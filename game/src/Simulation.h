@@ -151,6 +151,8 @@ public:
     // Heals (or hurts, negative) the player's health bar.
     void changeHealth(float amount);
     bool bodyEnabled = true;
+    // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
+    bool godMode = false;
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
