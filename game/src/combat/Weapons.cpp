@@ -24,6 +24,10 @@ const std::array<WeaponInfo, kWeaponCount> kWeapons = {{
      600.0f, 30, 150, 2.35f, false, 3.6f, 0.35f, 0.42f, 6.5f, 8.0f, 1.25f, 0.6f, 320.0f, 34.0f, 0.62f, 320.0f, 0, 0, 0},
     {"Mossbird 500", "12-gauge pump. Birds have nothing to do with it", WeaponClass::Shotgun, HoldStyle::LongGun, false, false,
      9, 17.0f, 75.0f, 8, 40, 0.52f, true, 4.6f, 3.4f, 1.2f, 7.0f, 6.0f, 5.5f, 1.4f, 55.0f, 11.0f, 0.68f, 260.0f, 0, 0, 0},
+    {"Wimpchester Model 70", ".30-06 bolt action, 4x scope. One shot, one dinner", WeaponClass::Rifle, HoldStyle::LongGun, false,
+     false, 1, 95.0f, 46.0f, 5, 20, 0.62f, true, 4.2f, 0.04f, 0.2f, 5.0f, 7.0f, 3.4f, 0.7f, 650.0f, 36.0f, 1.08f, 420.0f, 0, 0, 0},
+    {"Bare Bones Compound Bow", "70 lb draw. Whisper quiet, rude at 40 yards", WeaponClass::Bow, HoldStyle::Bow, false, false, 1,
+     85.0f, 50.0f, 1, 12, 0.85f, false, 3.0f, 0.25f, 0.2f, 3.0f, 6.0f, 0.6f, 0.2f, 160.0f, 14.0f, 0.45f, 9.0f, 0, 0, 0},
 }};
 
 } // namespace

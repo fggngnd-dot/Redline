@@ -119,6 +119,7 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     const float pitch = std::clamp(hold.aimPitch, -1.2f, 1.2f);
     const bool raised = hold.aiming && !reloading;
     const bool longGun = hold.style == HoldStyle::LongGun;
+    const bool bow = hold.style == HoldStyle::Bow;
 
     // Lean into the aim: the spine and chest share the pitch, and a long
     // gun turns the shoulders to the side (the bladed stance).
@@ -126,10 +127,11 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
         const glm::quat lean = glm::angleAxis(-pitch * 0.28f, glm::vec3(1, 0, 0));
         pose.local[Spine] = glm::normalize(pose.local[Spine] * lean);
         pose.local[Chest] = glm::normalize(pose.local[Chest] * lean);
-        if (longGun)
-            pose.local[Chest] = glm::normalize(pose.local[Chest] * glm::angleAxis(-0.32f, glm::vec3(0, 1, 0)));
+        if (longGun || bow)
+            pose.local[Chest] = glm::normalize(pose.local[Chest] * glm::angleAxis(bow ? -0.5f : -0.32f, glm::vec3(0, 1, 0)));
         // Keep the head level with the sights.
-        pose.local[Head] = glm::normalize(glm::angleAxis(pitch * 0.25f, glm::vec3(1, 0, 0)) * glm::angleAxis(longGun ? 0.3f : 0.0f, glm::vec3(0, 1, 0)));
+        pose.local[Head] = glm::normalize(glm::angleAxis(pitch * 0.25f, glm::vec3(1, 0, 0)) *
+                                          glm::angleAxis(bow ? 0.45f : longGun ? 0.3f : 0.0f, glm::vec3(0, 1, 0)));
     }
     ModelPose mp;
     forwardKinematics(pose, rig, mp);
@@ -144,6 +146,8 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
 
     glm::vec3 grip(0.0f), axis(0, 0, 1), up(0, 1, 0);
     glm::vec3 leftHand(0.0f);
+    glm::vec3 rightHand(0.0f);
+    bool ownRightHand = false; // the right hand isn't on the weapon's grip (a bow's string)
     bool useLeft = false, useRight = true;
 
     switch (hold.style) {
@@ -182,6 +186,37 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
             if (up.y < 0.0f)
                 up = -up;
             leftHand = grip + axis * (0.28f * s);
+        }
+        useLeft = true;
+        break;
+    }
+    case HoldStyle::Bow: {
+        // The bow in the left hand; the right draws the string back to the jaw.
+        if (raised) {
+            leftHand = shoulderL + aim * (0.64f * s) + left * (-0.02f * s) + aimUp * (0.01f * s);
+            grip = leftHand;
+            axis = aim;
+            up = aimUp;
+            const glm::vec3 anchor = mid + aimUp * (0.16f * s) + aim * (0.05f * s) - left * (0.06f * s);
+            // Released: the hand springs back past the ear for a moment.
+            rightHand = anchor - aim * (0.05f * hold.kick * s);
+            ownRightHand = true;
+        } else {
+            leftHand = shoulderL + glm::vec3(0.1f, -0.5f, 0.16f) * s;
+            grip = leftHand;
+            axis = glm::normalize(glm::vec3(0.0f, -0.35f, 1.0f));
+            up = glm::normalize(glm::cross(left, axis));
+            useRight = false;
+        }
+        if (reloading) {
+            // Reach over the shoulder for an arrow, then nock it.
+            const float r = hold.reload;
+            const glm::vec3 quiver = shoulderR + glm::vec3(-0.06f, 0.22f, -0.14f) * s;
+            const glm::vec3 nock = grip - axis * (0.12f * s);
+            const float t = r < 0.5f ? smooth(r / 0.5f) : 1.0f - smooth((r - 0.5f) / 0.5f);
+            rightHand = glm::mix(nock, quiver, t);
+            ownRightHand = true;
+            useRight = true;
         }
         useLeft = true;
         break;
@@ -233,7 +268,7 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
 
     // Reloading: the gun comes down in front of the chest and the left hand
     // fetches a fresh magazine from the belt.
-    if (reloading && hold.style != HoldStyle::Empty) {
+    if (reloading && hold.style != HoldStyle::Empty && !bow) {
         const float r = hold.reload;
         const float tiltIn = smooth(r / 0.15f) * (1.0f - smooth((r - 0.85f) / 0.15f));
         const glm::vec3 lowGrip = mid + glm::vec3(-0.04f, -0.12f, 0.3f) * s;
@@ -252,7 +287,7 @@ void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& ri
     }
 
     if (useRight)
-        solveArm(pose, mp, rig, UpperArmR, ForeArmR, grip, poleR);
+        solveArm(pose, mp, rig, UpperArmR, ForeArmR, ownRightHand ? rightHand : grip, poleR);
     if (useLeft)
         solveArm(pose, mp, rig, UpperArmL, ForeArmL, leftHand, poleL);
 

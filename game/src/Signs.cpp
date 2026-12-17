@@ -85,6 +85,12 @@ const Brand kBrands[] = {
     {"TRIBULATION TOWER", SignKind::Landmark, 0xD8CFC0, 0x2B2B2B, Face::Serif},
     {"Constantly Tardy Authority", SignKind::Landmark, 0x1B4C8C, 0xFFFFFF, Face::Wide},
     {"THE NAVEL GAZER", SignKind::Landmark, 0x0E2D5C, 0xF6D04D, Face::Tall},
+    // The wild country.
+    {"BASS ACKWARDS OUTDOOR WORLD", SignKind::Landmark, 0x2E3B1F, 0xF2E3B3, Face::Wide, 0xC8102E},
+    {"IRONBACK STATE FOREST", SignKind::Landmark, 0x5B3A1E, 0xF3E7C9, Face::Serif},
+    {"SASQUATCH CROSSING", SignKind::Landmark, 0xF5C400, 0x111111, Face::Bold},
+    {"IRONBACK CONSOLIDATED - KEEP OUT", SignKind::Landmark, 0x8A1C12, 0xF4F1E8, Face::Tall},
+    {"NO POACHING - KASKAW DEPT OF NATURAL RESOURCES", SignKind::Landmark, 0xF4F1E8, 0x0E5C2E, Face::Tall},
 };
 constexpr int kBrandCount = int(sizeof(kBrands) / sizeof(kBrands[0]));
 

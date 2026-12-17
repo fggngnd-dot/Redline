@@ -45,6 +45,9 @@ public:
 
     // Starts drawing into `out` (cleared), until the next begin().
     void begin(std::vector<OverlayVertex>& out);
+    // Starts drawing into `out` after what is already there (a second HUD
+    // layer sharing the same font image).
+    void append(std::vector<OverlayVertex>& out) { m_out = &out; }
 
     void triangle(glm::vec2 a, glm::vec2 b, glm::vec2 c, Rgba color);
     void quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgba color);
