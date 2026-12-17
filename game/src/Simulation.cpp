@@ -1099,9 +1099,14 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 
     // Hurt by gunfire: health comes back slowly once out of it.
     if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f && !godMode) {
-        if (bodyEnabled)
-            m_body->hurt(body::Body::Cause::Gunshot, ev.playerDamage);
-        changeHealth(-ev.playerDamage);
+        // Teo is tougher than anyone else on the street (body::Resilience):
+        // a headshot dazes him instead of killing him outright.
+        for (const ServiceEvents::PlayerHit& h : ev.playerHits) {
+            const auto zone = body::HitZone(h.zone);
+            if (bodyEnabled)
+                m_body->hurt(body::Body::Cause::Gunshot, h.damage, zone);
+            changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
+        }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
         // Health comes back faster on a full stomach (the health core).
         const float regen = bodyEnabled ? m_body->effects().healthRegen : 1.0f;
