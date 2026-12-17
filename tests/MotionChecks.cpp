@@ -214,6 +214,16 @@ int main(int argc, char** argv)
     });
     check(shot.steps >= 1, "shot in the leg: staggers (steps)", shot.steps);
 
+    const Outcome badly = run("shot_badly", 6.0f, [](float t, ActiveRagdoll& ar) {
+        if (std::abs(t - 0.5f) < 0.008f) {
+            Hit i = push({0, 0, 20.0f}, Spine, Hit::Kind::Bullet);
+            i.severity = 0.8f;
+            i.collapse = true;
+            ar.hit(i);
+        }
+    });
+    check(badly.fell && !badly.dead && badly.steps >= 1, "badly hurt: staggers, then sinks down alive (steps)", badly.steps);
+
     const Outcome killed = run("killed", 5.0f, [](float t, ActiveRagdoll& ar) {
         if (std::abs(t - 0.5f) < 0.008f) {
             Hit i = push({0, 0, 20.0f}, Chest, Hit::Kind::Bullet);

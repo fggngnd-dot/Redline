@@ -224,6 +224,10 @@ bool writeRadioDemo(const std::string& path)
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
 //   --walk S                   on foot: keep moving forward (S: 1 walk, 2 jog, 3 sprint)
 //   --ragdoll-at N             on foot: go limp at frame N
+//   --shove-at N S             shove the person --ped-cam frames, sideways at S m/s worth (active ragdoll)
+//   --shoot-ped-at N SEV       shoot the person --ped-cam frames in the chest (SEV 0..1; over 0.55 the legs give out)
+//   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
+//   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
@@ -345,6 +349,8 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
+    float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
     int wanted = 0;
     long carFireAt = -1;
@@ -499,6 +505,15 @@ Options parseOptions(int argc, char** argv)
             o.hasOrbit = true;
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
+            o.shoveAt = std::strtol(argv[++i], nullptr, 10);
+            o.shoveStrength = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--shoot-ped-at") && i + 2 < argc) {
+            o.shootPedAt = std::strtol(argv[++i], nullptr, 10);
+            o.shootSeverity = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--shove-player-at") && i + 2 < argc) {
+            o.shovePlayerAt = std::strtol(argv[++i], nullptr, 10);
+            o.shovePlayerStrength = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -840,6 +855,7 @@ int run(int argc, char** argv)
     std::string policeMessage;
     float policeMessageTime = 0.0f;
     bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
+    uint32_t pedCamId = 0; // the person --ped-cam follows
 
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
@@ -1602,7 +1618,6 @@ int run(int argc, char** argv)
         if (opt.pedCam >= 0 && frame >= opt.pedCam) {
             // Screenshot helper: frame someone near the player (someone waiting at a crossing, if anyone is), or,
             // with a negative distance, the player from behind, looking at the people running away.
-            static uint32_t pedCamId = 0;
             using S = sandbox::Pedestrian::State;
             const sandbox::Pedestrian* who = nullptr;
             for (const auto& p : sim.pedestrians().people())
@@ -1839,6 +1854,35 @@ int run(int argc, char** argv)
                 serviceView.subtitles = !serviceView.subtitles;
                 settings.subtitles = serviceView.subtitles;
                 redline::log::info(serviceView.subtitles ? "Subtitles on" : "Subtitles off");
+            }
+            // Active ragdoll demos (screenshots): shove or shoot the person the camera follows, or the player.
+            if (frame == opt.shoveAt || frame == opt.shootPedAt) {
+                if (sandbox::Pedestrian* p = sim.pedestrians().find(pedCamId)) {
+                    sandbox::motion::Hit h;
+                    const glm::vec3 right(std::cos(p->yaw), 0.0f, -std::sin(p->yaw));
+                    if (frame == opt.shoveAt) {
+                        h.kind = sandbox::motion::Hit::Kind::Push;
+                        h.bone = redline::physics::Chest;
+                        h.impulse = right * (opt.shoveStrength * 75.0f);
+                    } else {
+                        h.kind = sandbox::motion::Hit::Kind::Bullet;
+                        h.bone = redline::physics::Chest;
+                        h.impulse = right * 12.0f;
+                        h.severity = opt.shootSeverity;
+                        h.collapse = opt.shootSeverity > 0.55f;
+                        p->injury = std::max(p->injury, opt.shootSeverity);
+                    }
+                    sim.pedestrians().stagger(*p, h);
+                    redline::log::info("Demo: hit the person on camera");
+                }
+            }
+            if (frame == opt.shovePlayerAt) {
+                sandbox::motion::Hit h;
+                h.kind = sandbox::motion::Hit::Kind::Push;
+                h.bone = redline::physics::Chest;
+                const float yaw = sim.player().yaw();
+                h.impulse = glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * (opt.shovePlayerStrength * 75.0f);
+                sim.player().stagger(h);
             }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
@@ -2463,6 +2507,10 @@ int run(int argc, char** argv)
         }
 
         // Test runs: note how the car is doing once a second.
+        if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
+            std::printf("[frame] %ld\n", long(frame));
+            std::fflush(stdout);
+        }
         if (opt.frames >= 0 && frame % 60 == 0)
             if (const sandbox::Car* car = sim.playerCar()) {
                 const auto& vs = car->vehicle->state();

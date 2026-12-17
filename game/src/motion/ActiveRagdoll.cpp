@@ -83,7 +83,9 @@ void ActiveRagdoll::start(float facing, const HumanoidPose& stance, uint32_t see
     m_shaken = 0.0f;
     m_calm = 0.0f;
     m_fallTime = m_downTime = m_still = 0.0f;
-    m_dying = -1.0f;
+    m_dying = 0.0f;
+    m_legsGoing = false;
+    m_fatal = false;
     m_steps = 0;
     m_woundBone = -1;
     m_ragdoll.read(m_bones);
@@ -127,7 +129,7 @@ void ActiveRagdoll::hit(const Hit& impact)
     case K::Blow: loss = 0.15f + j / (mass * 2.0f) + impact.severity * 0.4f; break;
     case K::Bullet: loss = 0.22f + impact.severity * 0.6f + j / (mass * 1.5f); break;
     case K::Vehicle: loss = 2.0f; break;
-    case K::Blast: loss = 0.6f + j / (mass * 1.5f); break;
+    case K::Blast: loss = 0.25f + j / (mass * 2.2f); break;
     }
     // A hit to the legs takes the legs away; a head hit dazes.
     if (bone >= ThighL)
@@ -156,6 +158,8 @@ void ActiveRagdoll::hit(const Hit& impact)
     }
     if (impact.fatal)
         kill();
+    else if (impact.collapse)
+        collapse();
     if (m_mode == Mode::Down) {
         m_downTime = std::min(m_downTime, 0.3f);
         m_still = 0.0f;
@@ -168,8 +172,17 @@ void ActiveRagdoll::hit(const Hit& impact)
 
 void ActiveRagdoll::kill()
 {
-    if (m_dying < 0.0f)
+    if (!m_legsGoing)
         m_dying = 0.0f;
+    m_legsGoing = true;
+    m_fatal = true;
+}
+
+void ActiveRagdoll::collapse()
+{
+    if (!m_legsGoing)
+        m_dying = -0.5f - 0.4f * float(m_seed % 5u) / 4.0f; // a stagger first (counts up to 0)
+    m_legsGoing = true;
 }
 
 void ActiveRagdoll::readBody(PhysicsWorld& world)
@@ -254,10 +267,8 @@ void ActiveRagdoll::driveMuscles(const HumanoidPose& pose, float legs, float tru
     const float body = (m_rig.mass() / 75.0f) * m_rig.scale();
     for (int b = 1; b < BoneCount; ++b) {
         const float f = isLeg(b) ? legs : isArm(b) ? arms : trunk;
-        static const float legT = std::getenv("RD_LEGTQ") ? float(std::atof(std::getenv("RD_LEGTQ"))) : 1.0f;
-        static const float legH = std::getenv("RD_LEGHZ") ? float(std::atof(std::getenv("RD_LEGHZ"))) : 1.0f;
-        torque[size_t(b)] = kMuscle[size_t(b)] * f * body * (isLeg(b) ? legT : 1.0f);
-        freq[size_t(b)] = isArm(b) ? hz * 0.8f : isLeg(b) ? hz * legH : hz;
+        torque[size_t(b)] = kMuscle[size_t(b)] * f * body;
+        freq[size_t(b)] = isArm(b) ? hz * 0.8f : hz;
     }
     m_ragdoll.drive(pose, torque, freq);
 }
@@ -318,10 +329,10 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
 
     // The dying: legs give way over a moment.
     float legsLeft = 1.0f;
-    if (m_dying >= 0.0f) {
-        m_dying += dt;
-        legsLeft = std::max(0.0f, 1.0f - m_dying / 0.45f);
-        m_balance = std::min(m_balance, legsLeft);
+    if (m_legsGoing) {
+        m_dying += dt; // (negative: still staggering before the legs go)
+        legsLeft = std::max(0.0f, 1.0f - std::max(m_dying, 0.0f) / 0.45f);
+        m_balance = std::min(m_balance, std::max(legsLeft, 0.3f));
     }
 
     // --- The balance model: where the hips are going ---
@@ -362,7 +373,7 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
         m_balance -= dt * (speed - 1.6f * s) * 0.9f; // stumbling too fast to keep up
     if (glm::length(drift) > 0.35f)
         m_balance -= dt * 2.0f; // the body's been stopped or dragged away from its feet
-    if (m_balance <= 0.0f || tilt > 1.0f || pelvisHeight < 0.5f * s || (m_dying >= 0.0f && m_dying > 0.6f)) {
+    if (m_balance <= 0.0f || tilt > 1.0f || pelvisHeight < 0.5f * s || (m_legsGoing && m_dying > 0.6f)) {
         m_mode = Mode::Falling;
         m_fallTime = 0.0f;
         if (glm::length(flat(m_comVel)) > 0.2f)
@@ -372,7 +383,7 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
 
     // --- Feet: step to catch the weight ---
     const float threshold = 0.10f * s;
-    if (!swinging && err > threshold && m_dying < 0.0f) {
+    if (!swinging && err > threshold && !(m_legsGoing && m_dying > 0.0f)) {
         planStep(capture);
         swinging = true;
     }
@@ -471,7 +482,8 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
         orient(Chest, chestWant, 500.0f, 50.0f);
     }
 
-    if (std::getenv("RAGDOLL_DEBUG") && std::fmod(m_time, 0.25f) < dt)
+    static const bool debugPrints = std::getenv("RAGDOLL_DEBUG") != nullptr; // per-quarter-second balance trace
+    if (debugPrints && std::fmod(m_time, 0.25f) < dt)
         std::printf("    t %.2f bal %.2f tilt %.0f root-sup (%.2f %.2f) cp-sup %.2f v (%.2f %.2f) drift %.2f h %.2f planted %d%d steps %d\n",
                     double(m_time), double(m_balance), double(glm::degrees(tilt)), double(offset.x), double(offset.z),
                     double(err), double(m_rootVel.x), double(m_rootVel.z), double(glm::length(drift)),
@@ -479,16 +491,14 @@ void ActiveRagdoll::balanceStep(PhysicsWorld& world, float dt)
 
     // --- Steady again? ---
     const bool steady = !swinging && err < threshold && speed < 0.25f && tilt < 0.3f && m_balance > 0.45f &&
-                        m_dying < 0.0f;
+                        !m_legsGoing;
     m_calm = steady ? m_calm + dt : 0.0f;
 }
 
 void ActiveRagdoll::fallStep(float dt)
 {
     m_fallTime += dt;
-    const bool dead = m_dying >= 0.0f;
-    if (dead)
-        m_dying += dt;
+    const bool dead = m_fatal;
     HumanoidPose pose = bracePose(m_time);
     if (!dead) {
         // Hands out toward the ground the body is falling to.
@@ -554,7 +564,7 @@ void ActiveRagdoll::step(PhysicsWorld& world, float dt)
     case Mode::Balancing: balanceStep(world, dt); break;
     case Mode::Falling: fallStep(dt); break;
     case Mode::Down:
-        if (m_dying >= 0.0f) {
+        if (m_fatal) {
             m_mode = Mode::Dead;
             m_ragdoll.goLimp();
         } else {

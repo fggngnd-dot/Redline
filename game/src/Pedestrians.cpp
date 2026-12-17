@@ -526,12 +526,10 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.reactIn = -1.0f; // keeps their head
 }
 
-void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float severity)
+bool PedestrianSystem::makeRagdoll(Pedestrian& p, const glm::vec3& velocity)
 {
-    p.injury = std::max(p.injury, std::clamp(severity, 0.0f, 1.0f));
-    p.state = Pedestrian::State::Ragdoll;
-    p.stateTime = 0.0f;
-    p.stillTime = 0.0f;
+    if (p.ragdoll && p.ragdoll->active())
+        return true;
     // Only so many ragdolls at once: the oldest person lying still is frozen where they lie.
     int active = 0;
     Pedestrian* oldest = nullptr;
@@ -541,10 +539,75 @@ void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float
             if (o->state == Pedestrian::State::Down && (!oldest || o->stateTime > oldest->stateTime))
                 oldest = o.get();
         }
-    if (active >= kMaxRagdolls && oldest)
+    if (active >= kMaxRagdolls && oldest) {
+        oldest->active.reset();
         oldest->ragdoll.reset();
+    }
     p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
     p.ragdoll->activate(p.bones, velocity);
+    p.active = std::make_unique<motion::ActiveRagdoll>(*p.ragdoll);
+    p.mocapGetUp = false;
+    return true;
+}
+
+void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float severity)
+{
+    p.injury = std::max(p.injury, std::clamp(severity, 0.0f, 1.0f));
+    if (onFoot(p.state) || p.state == Pedestrian::State::GettingUp)
+        p.beforeStagger = p.state;
+    p.state = Pedestrian::State::Ragdoll;
+    p.stateTime = 0.0f;
+    p.stillTime = 0.0f;
+    if (p.ragdoll && p.ragdoll->active()) {
+        for (int b = 0; b < BoneCount; ++b)
+            p.ragdoll->addImpulse(b, velocity * p.ragdoll->rig().boneMass(b));
+    } else {
+        makeRagdoll(p, velocity);
+    }
+    p.active->startFalling(p.yaw, uint32_t(p.seed));
+    p.active->setStayDown(1.2f + 4.0f * p.injury);
+}
+
+bool PedestrianSystem::stagger(Pedestrian& p, const motion::Hit& hit)
+{
+    using S = Pedestrian::State;
+    if (p.hidden || p.state == S::Carried || p.state == S::Down)
+        return false;
+    if (!(p.ragdoll && p.ragdoll->active() && p.active)) {
+        p.beforeStagger = p.state == S::GettingUp ? S::Fleeing : p.state;
+        if (!makeRagdoll(p, glm::vec3(p.velocity.x, 0.0f, p.velocity.y)))
+            return false;
+        LocomotionState still = p.loco;
+        still.speed = 0.0f;
+        p.active->start(p.yaw, locomotionPose(still), uint32_t(p.seed));
+        p.active->setStayDown(1.0f + 4.0f * p.injury);
+        p.state = S::Ragdoll;
+        p.stateTime = 0.0f;
+        p.stillTime = 0.0f;
+    }
+    p.active->hit(hit);
+    // Where it came from (to look at, or run from, once they've caught themselves).
+    if (glm::length(hit.impulse) > 1e-3f)
+        p.threat = p.position - glm::normalize(hit.impulse) * 4.0f;
+    return true;
+}
+
+void PedestrianSystem::hitByCar(Pedestrian& p, const glm::vec3& carVelocity, const glm::vec2& side, float carSpeed)
+{
+    // The bumper takes the legs out from under them and the body folds onto
+    // the bonnet (or is thrown, at speed): legs pushed hardest, then the hips.
+    knockDown(p, glm::vec3(carVelocity.x * 0.55f + side.x * 0.5f, 0.6f + carSpeed * 0.08f,
+                           carVelocity.z * 0.55f + side.y * 0.5f),
+              (carSpeed - 4.0f) / 9.0f);
+    if (!p.ragdoll || !p.ragdoll->active())
+        return;
+    const HumanoidRig& rig = p.ragdoll->rig();
+    for (int b : {ShinL, ShinR, FootL, FootR, ThighL, ThighR}) {
+        const float m = rig.boneMass(b);
+        const float k = (b == ThighL || b == ThighR) ? 0.75f : 0.95f;
+        p.ragdoll->addImpulse(b, carVelocity * (m * k) + glm::vec3(0.0f, m * carSpeed * 0.12f, 0.0f));
+    }
+    p.ragdoll->addImpulse(Pelvis, carVelocity * (rig.boneMass(Pelvis) * 0.5f));
 }
 
 Pedestrian* PedestrianSystem::find(uint32_t id)
@@ -567,38 +630,31 @@ bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::ve
     const float scale = bone == Head ? 3.2f : (bone == Chest || bone == Spine) ? 1.1f : 0.75f;
     p.injury = std::min(1.0f, p.injury + damage * scale / 100.0f);
     const bool downForGood = p.injury >= 0.999f;
-    const float mass = 72.0f;
+    motion::Hit hit;
+    hit.kind = melee ? motion::Hit::Kind::Blow : motion::Hit::Kind::Bullet;
+    hit.bone = std::clamp(bone, 0, BoneCount - 1);
+    hit.point = point;
+    hit.impulse = impulse * (melee ? 1.0f : 1.6f);
+    hit.severity = std::min(1.0f, damage / 60.0f);
+    hit.fatal = downForGood;
     if (p.state == S::Ragdoll && p.ragdoll && p.ragdoll->active()) {
-        // Already falling: the hit shoves that part of them.
-        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
-        if (!body.IsInvalid())
-            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z) * 1.5f,
-                                          JPH::RVec3(point.x, point.y, point.z));
-        p.stateTime = 0.0f;
+        // Already reeling or down: the hit shoves that part of them.
+        if (p.active)
+            p.active->hit(hit);
+        else
+            p.ragdoll->addImpulseAt(hit.bone, impulse * 1.5f, point);
+        p.stateTime = std::min(p.stateTime, 0.5f);
         return downForGood;
     }
     if (!onFoot(p.state) && p.state != S::GettingUp)
         return downForGood; // lying hurt already
-    if (melee && damage < 40.0f && p.injury < 0.35f) {
-        // A punch: they stagger off and run.
-        Disturbance d;
-        d.kind = Disturbance::Kind::Panic;
-        d.position = point - impulse * 0.1f;
-        d.radius = 5.0f;
-        p.reactIn = -1.0f;
-        react(p, d, 0.5f);
-        p.reactIn = 0.05f;
-        return false;
-    }
     if (!melee || p.injury > 0.6f)
-        p.injury = std::max(p.injury, 0.6f); // shot: stays down until the paramedics (a later milestone)
-    knockDown(p, impulse / mass * 4.0f + glm::vec3(0.0f, melee ? 0.6f : 0.0f, 0.0f), p.injury);
-    if (p.ragdoll && p.ragdoll->active()) {
-        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
-        if (!body.IsInvalid())
-            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z),
-                                          JPH::RVec3(point.x, point.y, point.z));
-    }
+        p.injury = std::max(p.injury, 0.6f); // shot: down until the paramedics come
+    // Badly hurt (shot, or beaten): a stagger, then the legs give out. A light
+    // punch: they reel and catch themselves (then run).
+    hit.collapse = !downForGood && p.injury > 0.55f;
+    if (!stagger(p, hit))
+        knockDown(p, impulse / 72.0f * 4.0f, p.injury);
     return downForGood;
 }
 
@@ -614,6 +670,60 @@ void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
             p->position.x += d.x * (radius - len);
             p->position.z += d.y * (radius - len);
         }
+    }
+}
+
+void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, float radius)
+{
+    const glm::vec2 v{velocity.x, velocity.z};
+    const float speed = glm::length(v);
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (!onFoot(p.state) || p.hidden || p.stationed)
+            continue;
+        glm::vec2 d{p.position.x - who.x, p.position.z - who.z};
+        const float len = glm::length(d);
+        if (len > radius + 0.15f || len < 1e-3f)
+            continue;
+        d /= len;
+        // Running into them: how hard, along the line between you.
+        const float closing = glm::dot(v - p.velocity, d);
+        if (closing > 2.4f) {
+            motion::Hit h;
+            h.kind = motion::Hit::Kind::Push;
+            h.bone = closing > 4.5f ? Spine : Chest;
+            h.impulse = glm::vec3(d.x, 0.08f, d.y) * (closing * 75.0f * 0.5f);
+            if (stagger(p, h))
+                continue;
+        }
+        (void)speed;
+    }
+    makeWay(who, radius);
+}
+
+void PedestrianSystem::recover(Pedestrian& p)
+{
+    using S = Pedestrian::State;
+    // Caught their balance: back to animation, easing out of the ragdoll's pose.
+    p.ragdoll->read(p.bones);
+    p.blendFrom = p.bones;
+    p.recoverBlend = 0.0f;
+    p.yaw = p.active->facing();
+    p.position = {p.bones[Pelvis].position.x, p.position.y, p.bones[Pelvis].position.z};
+    p.velocity = glm::vec2(0.0f);
+    p.active.reset();
+    p.ragdoll.reset();
+    p.stateTime = 0.0f;
+    if (p.role != Pedestrian::Role::Civilian) {
+        p.state = S::Responding;
+    } else if (p.stationed) {
+        p.state = S::Idle;
+    } else if (p.injury > 0.05f || p.beforeStagger == S::Fleeing) {
+        p.state = S::Fleeing; // hurt or already scared: run from it
+        p.fear = std::max(p.fear, 0.8f);
+        p.calmIn = 6.0f;
+    } else {
+        p.state = S::Startled; // shoved: turn and stare
     }
 }
 
@@ -675,8 +785,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const float carSpeed = glm::length(car.velocity);
             if (carSpeed > 2.8f && glm::dot(car.velocity - p.velocity, rel) >= 0.0f) {
                 const glm::vec2 side = right * (across >= 0.0f ? 1.0f : -1.0f);
-                const glm::vec2 push = car.velocity * 1.05f + side * (0.6f + carSpeed * 0.12f);
-                knockDown(p, glm::vec3(push.x, 1.2f + carSpeed * 0.18f, push.y), (carSpeed - 4.0f) / 9.0f);
+                hitByCar(p, glm::vec3(car.velocity.x, 0.0f, car.velocity.y), side * (0.6f + carSpeed * 0.12f), carSpeed);
                 Disturbance d;
                 d.kind = K::PersonHit;
                 d.position = p.position;
@@ -945,7 +1054,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             break;
         case S::Ragdoll:
             if (p.ragdoll && p.ragdoll->active()) {
-                if (p.stateTime < 0.5f)
+                if (p.active)
+                    p.active->step(m_physics, dt); // staggering, bracing, lying hurt
+                else if (p.stateTime < 0.5f)
                     p.ragdoll->driveToward(bracePose(p.stateTime), 0.35f);
                 else
                     p.ragdoll->goLimp();
@@ -954,6 +1065,26 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         case S::Down:
             break;
         case S::GettingUp: {
+            if (p.mocapGetUp) {
+                LocomotionState still = p.loco;
+                still.speed = 0.0f;
+                const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+                const bool up = motion::stepGetUp(p.getUp, rig, locomotionPose(still), dt, p.bones);
+                p.position = p.getUp.feet;
+                p.yaw = p.getUp.yaw;
+                if (up) {
+                    p.mocapGetUp = false;
+                    p.stateTime = 0.0f;
+                    if (p.role != Pedestrian::Role::Civilian) {
+                        p.state = S::Responding;
+                    } else {
+                        p.state = S::Fleeing;
+                        p.threat = p.position - glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 5.0f;
+                        chooseNext(w, p, &p.threat);
+                    }
+                }
+                continue;
+            }
             const float t = std::clamp(p.stateTime / 1.4f, 0.0f, 1.0f);
             const HumanoidPose stand = locomotionPose(p.loco);
             const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
@@ -988,6 +1119,20 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     continue;
                 const glm::vec2 d = pos - glm::vec2(o->position.x, o->position.z);
                 const float len = glm::length(d);
+                // Someone running blind barges into a person in the way: shoved, they stagger.
+                const float closing = glm::dot(p.velocity - o->velocity, -d / std::max(len, 1e-3f));
+                if (p.state == S::Fleeing && len < 0.5f && closing > 3.0f && o->state != S::Fleeing &&
+                    o->role == Pedestrian::Role::Civilian && !o->stationed) {
+                    motion::Hit h;
+                    h.kind = motion::Hit::Kind::Push;
+                    h.bone = Chest;
+                    const glm::vec2 dir = -d / std::max(len, 1e-3f);
+                    h.impulse = glm::vec3(dir.x, 0.05f, dir.y) * (closing * 70.0f * 0.45f);
+                    if (stagger(*o, h)) {
+                        p.velocity *= 0.6f; // it slows the runner too
+                        continue;
+                    }
+                }
                 if (len < 0.85f && len > 1e-3f)
                     want += d / len * (0.85f - len) * 2.5f;
             }
@@ -1018,7 +1163,6 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
 void PedestrianSystem::pose(Pedestrian& p, float dt)
 {
     using S = Pedestrian::State;
-    (void)dt;
     HumanoidPose pose = locomotionPose(p.loco);
     switch (p.state) {
     case S::Idle:
@@ -1065,11 +1209,21 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
     rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
+    if (p.recoverBlend < 1.0f) {
+        // Just caught their balance: ease out of the ragdoll's pose.
+        p.recoverBlend = std::min(1.0f, p.recoverBlend + dt / 0.3f);
+        const float w = p.recoverBlend * p.recoverBlend * (3.0f - 2.0f * p.recoverBlend);
+        for (int b = 0; b < BoneCount; ++b) {
+            p.bones[size_t(b)].position = glm::mix(p.blendFrom[size_t(b)].position, p.bones[size_t(b)].position, w);
+            p.bones[size_t(b)].rotation = glm::slerp(p.blendFrom[size_t(b)].rotation, p.bones[size_t(b)].rotation, w);
+        }
+    }
 }
 
 void PedestrianSystem::afterPhysics()
 {
     using S = Pedestrian::State;
+    using Mode = motion::ActiveRagdoll::Mode;
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
         if (p.state != S::Ragdoll || !p.ragdoll || !p.ragdoll->active())
@@ -1078,26 +1232,46 @@ void PedestrianSystem::afterPhysics()
         p.position = {p.bones[Pelvis].position.x, p.position.y, p.bones[Pelvis].position.z};
         const float speed = p.ragdoll->speed();
         p.stillTime = speed < 0.35f ? p.stillTime + 1.0f / 60.0f : 0.0f;
-        if ((p.stillTime > 1.0f && p.stateTime > 1.5f) || p.stateTime > 8.0f) {
-            if (p.injury > 0.55f) {
-                // Hurt: stays down (paramedics come in a later milestone). The
-                // body stays where it lies; its ragdoll is freed for others.
-                p.state = S::Down;
-                p.stateTime = 0.0f;
-                p.ragdoll.reset();
-            } else {
-                const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
-                rig.worldToPose(p.bones, p.getUpFrom);
-                p.getUpPelvisFrom = p.bones[Pelvis].position;
-                const glm::vec3 up = p.bones[Spine].position - p.bones[Pelvis].position;
-                p.yaw = std::atan2(up.x, up.z) + 3.14159265f; // stand up facing away from where the head lay... roughly
-                p.getUpFrom.local[Pelvis] = glm::angleAxis(-p.yaw, glm::vec3(0, 1, 0)) * p.getUpFrom.local[Pelvis];
-                p.state = S::GettingUp;
-                p.stateTime = 0.0f;
-                p.loco = {};
-                p.ragdoll.reset();
-            }
+        if (p.active && p.active->recovered()) {
+            recover(p);
+            continue;
         }
+        if (p.active && p.active->mode() == Mode::Balancing)
+            continue; // still fighting for their balance
+        const bool dead = p.active && p.active->dead();
+        const bool settled = p.active ? (p.active->readyToGetUp() || (dead && p.stillTime > 1.0f) ||
+                                         (p.stillTime > 1.0f && p.stateTime > 6.0f) || p.stateTime > 12.0f)
+                                      : ((p.stillTime > 1.0f && p.stateTime > 1.5f) || p.stateTime > 8.0f);
+        if (!settled)
+            continue;
+        if (dead)
+            p.injury = 1.0f;
+        if (p.injury > 0.55f) {
+            // Hurt: stays down (the paramedics come). The body stays where
+            // it lies; its ragdoll is freed for others.
+            p.state = S::Down;
+            p.stateTime = 0.0f;
+            p.active.reset();
+            p.ragdoll.reset();
+            continue;
+        }
+        const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+        p.state = S::GettingUp;
+        p.stateTime = 0.0f;
+        p.loco = {};
+        const float ground = p.position.y;
+        p.mocapGetUp = motion::planGetUp(p.bones, rig, ground, uint32_t(p.seed), p.getUp);
+        if (p.mocapGetUp) {
+            p.getUp.rate = 1.25f + 0.25f * float(p.seed % 3u);
+        } else {
+            rig.worldToPose(p.bones, p.getUpFrom);
+            p.getUpPelvisFrom = p.bones[Pelvis].position;
+            const glm::vec3 up = p.bones[Spine].position - p.bones[Pelvis].position;
+            p.yaw = std::atan2(up.x, up.z) + 3.14159265f; // stand up facing away from where the head lay... roughly
+            p.getUpFrom.local[Pelvis] = glm::angleAxis(-p.yaw, glm::vec3(0, 1, 0)) * p.getUpFrom.local[Pelvis];
+        }
+        p.active.reset();
+        p.ragdoll.reset();
     }
 }
 

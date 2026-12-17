@@ -37,6 +37,7 @@ struct Hit {
     glm::vec3 impulse{0.0f};            // kg·m/s
     float severity = 0.0f;              // 0..1: how badly it hurts (shakes the balance more, longer on the ground)
     bool fatal = false;                 // the knees buckle and they go down for good
+    bool collapse = false;              // alive, but the legs give out after a stagger (badly hurt)
 };
 
 class ActiveRagdoll {
@@ -63,6 +64,9 @@ public:
     void hit(const Hit& impact);
     // Death: muscles let go over a moment (knees first).
     void kill();
+    // Badly hurt: stagger a moment, then the legs give out (alive).
+    void collapse();
+    bool dead() const { return m_mode == Mode::Dead; }
 
     // Before each physics step.
     void step(redline::physics::PhysicsWorld& world, float dt);
@@ -116,7 +120,9 @@ private:
     float m_shaken = 0.0f;     // recent hits: arms flail, steps get hurried
     float m_calm = 0.0f;       // seconds steady
     float m_fallTime = 0.0f, m_downTime = 0.0f, m_still = 0.0f, m_stayDown = 1.5f;
-    float m_dying = -1.0f;     // seconds since a fatal hit (-1: alive)
+    bool m_legsGoing = false;  // a fatal or collapsing hit: the legs are giving way
+    float m_dying = 0.0f;      // seconds since they started to (negative: a stagger first)
+    bool m_fatal = false;      // m_dying ends in death (else they lie hurt)
     int m_steps = 0;
     int m_lastSwing = 0;
     std::array<Leg, 2> m_legs; // 0 left, 1 right

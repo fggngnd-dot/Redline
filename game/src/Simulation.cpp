@@ -487,6 +487,25 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         bi.AddImpulse(car->vehicle->body(), toJolt(glm::normalize(d + glm::vec3(0.0f, 1.2f, 0.0f)) * strength * 0.6f * falloff * mass),
                       toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
     }
+    // People: thrown, or staggered and deafened further out.
+    for (auto& pp : m_peds->people()) {
+        Pedestrian& p = *pp;
+        if (p.hidden)
+            continue;
+        const glm::vec3 pd = p.bones[Pelvis].position - centre;
+        const float dist = glm::length(pd);
+        if (dist > radius * 1.3f)
+            continue;
+        const float falloff = 1.0f - dist / (radius * 1.3f);
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Blast;
+        h.bone = Chest;
+        h.impulse = glm::normalize(pd + glm::vec3(0.0f, 0.9f, 0.0f)) * strength * falloff * 75.0f * 0.45f;
+        h.severity = falloff;
+        if (dist < radius * 0.5f)
+            p.injury = std::max(p.injury, 0.4f + 0.6f * falloff);
+        m_peds->stagger(p, h);
+    }
     if (m_playerCar)
         return; // safe inside (for now)
     const glm::vec3 d = m_player->bones()[Pelvis].position - centre;
@@ -610,7 +629,7 @@ void Simulation::lookAround(const SimInput& /*input*/)
     if (pedestriansEnabled) {
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot)
-            m_peds->makeWay(m_player->feet(), 0.6f);
+            m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }

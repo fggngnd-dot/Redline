@@ -7,6 +7,8 @@
 
 #include "Animation.h"
 #include "combat/WeaponPose.h"
+#include "motion/ActiveRagdoll.h"
+#include "motion/GetUp.h"
 
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
@@ -43,6 +45,11 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+    // A hit the body may stagger from and catch itself (a shove, a punch, a
+    // bullet): an active ragdoll steps to keep its balance, or goes down.
+    void stagger(const motion::Hit& hit);
+    // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
+    const motion::ActiveRagdoll& activeRagdoll() const { return m_active; }
 
     // Cars. While in one, the body sits in the seat (call sitIn every step
     // with where the seat is) and the walking capsule waits out of the way.
@@ -93,6 +100,8 @@ private:
     void stepRagdoll(const PlayerInput& input, float dt);
     void stepGettingUp(float dt);
     void startRagdoll(const glm::vec3& velocity);
+    void startStagger();
+    void recoverFromStagger();
     void startGettingUp();
     void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
 
@@ -100,6 +109,7 @@ private:
     const redline::physics::HumanoidRig& m_rig;
     redline::physics::CharacterController m_controller;
     redline::physics::HumanoidRagdoll m_ragdoll;
+    motion::ActiveRagdoll m_active;
 
     State m_state = State::OnFoot;
     float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
@@ -112,9 +122,15 @@ private:
     float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
     bool m_wantsUp = false;
 
-    // Getting up: blend from where the ragdoll ended to standing.
+    // Getting up: blend from where the ragdoll ended to standing (motion
+    // capture when the clips are there).
     redline::physics::HumanoidPose m_getUpFrom;
     glm::vec3 m_getUpPelvisFrom{0.0f};
+    motion::GetUp m_getUp;
+    bool m_mocapGetUp = false;
+    // Caught their balance: blend from the ragdoll's last pose back into animation.
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_blendFrom{};
+    float m_recoverBlend = 1.0f;
 
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_bones{};
 };
