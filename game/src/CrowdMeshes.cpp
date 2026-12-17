@@ -22,12 +22,14 @@ bool CrowdMeshes::load(const PedestrianSystem& people)
         Look look;
         std::string error;
         const HumanoidRig& rig = people.rig(l.rig);
-        if (!loadHumanBody(rig, l.look, look.full, &error)) {
+        redline::SkinnedMeshData lightHair;
+        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair)) {
             redline::log::warn("People not loaded: " + error);
             m_looks.clear();
             return false;
         }
         look.light = simplifyBody(look.full, rig.height(), 0.045f);
+        appendSkinned(look.light, lightHair);
         full += look.full.bindPose.indices.size() / 3;
         light += look.light.bindPose.indices.size() / 3;
         m_looks.push_back(std::move(look));
@@ -45,6 +47,36 @@ size_t CrowdMeshes::triangles(bool detailed) const
     if (m_looks.empty())
         return 0;
     return (detailed ? m_looks[0].full : m_looks[0].light).bindPose.indices.size() / 3;
+}
+
+void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<int>& looks, const glm::vec3& start,
+                             float yaw, float spacing, std::vector<redline::MeshInstance>& out)
+{
+    if (m_looks.empty())
+        return;
+    if (m_lineup.empty()) {
+        const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+        for (size_t i = 0; i < looks.size(); ++i) {
+            const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
+            const HumanoidRig& rig = people.rig(pedLooks()[size_t(li)].rig);
+            const redline::SkinnedMeshData& skin = m_looks[size_t(li)].full;
+            const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);
+            const glm::vec3 anchor = feet + turn * rig.restJoint(Pelvis);
+            std::vector<glm::mat4> bones(BoneCount);
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+            redline::Bounds bounds;
+            std::vector<redline::Vertex> verts;
+            redline::skinVertices(skin, bones, verts, bounds);
+            redline::MeshData md = skin.bindPose;
+            md.vertices = verts;
+            md.bounds = bounds;
+            m_lineup.push_back(std::make_unique<redline::Mesh>(md));
+            m_lineupAt.push_back(anchor);
+        }
+    }
+    for (size_t i = 0; i < m_lineup.size(); ++i)
+        out.push_back({m_lineup[i].get(), glm::mat3(1.0f), m_lineupAt[i]});
 }
 
 void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,

@@ -61,6 +61,7 @@
 #include "ChaseCamera.h"
 #include "CharacterMeshes.h"
 #include "CrowdMeshes.h"
+#include "HumanDetail.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
@@ -190,6 +191,7 @@ bool writeRadioDemo(const std::string& path)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --showroom                 line every car model up along the street by the start
+//   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
@@ -257,6 +259,8 @@ struct Options {
     long warmup = 0;
     long flyAt = -1;
     bool showroom = false;
+    std::vector<int> lineup;
+    float lineupDistance = 4.0f, lineupHeight = 1.5f;
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
@@ -362,6 +366,17 @@ Options parseOptions(int argc, char** argv)
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
             o.warmup = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--lineup") && i + 1 < argc) {
+            for (const char* c = argv[++i]; *c;) {
+                char* end = nullptr;
+                o.lineup.push_back(int(std::strtol(c, &end, 10)));
+                c = *end == ',' ? end + 1 : end;
+                if (end == c && *c) break;
+            }
+            if (i + 2 < argc && argv[i + 1][0] != '-') {
+                o.lineupDistance = std::strtof(argv[++i], nullptr);
+                o.lineupHeight = std::strtof(argv[++i], nullptr);
+            }
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -634,6 +649,7 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
@@ -682,7 +698,7 @@ int run(int argc, char** argv)
 
     // People on the streets: every look's body, detailed and light.
     sandbox::CrowdMeshes crowd;
-    if (opt.people)
+    if (opt.people || !opt.lineup.empty())
         crowd.load(sim.pedestrians());
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
@@ -897,6 +913,30 @@ int run(int argc, char** argv)
         }
         redline::log::info("Showroom: " + std::to_string(sim.carModels().size()) + " cars along the kerb from x=" +
                            std::to_string(start.x - 22.0f) + " to " + std::to_string(x) + ", z=" + std::to_string(kerb));
+    }
+
+    glm::vec3 lineupStart{0.0f};
+    float lineupYaw = 0.0f;
+    const float lineupSpacing = 0.85f;
+    if (!opt.lineup.empty()) {
+        // A row of people 5 m ahead of the player, facing back toward the start.
+        const float py = sim.player().yaw();
+        const glm::vec3 fwd(std::sin(py), 0.0f, std::cos(py)), right(-fwd.z, 0.0f, fwd.x);
+        const float half = 0.5f * lineupSpacing * float(opt.lineup.size() - 1);
+        glm::vec3 c = sim.player().feet() + fwd * 5.0f;
+        const redline::physics::RayHit hit = sim.physics().castRay(c + glm::vec3(0, 3, 0), c - glm::vec3(0, 3, 0));
+        if (hit.hit) c.y = hit.point.y;
+        // Facing -fwd: the rig faces +Z, so turn it by py + 180 degrees; its +X (left) then points along -right.
+        lineupYaw = py + glm::radians(180.0f);
+        lineupStart = c - right * half;
+        if (!opt.hasCamera) {
+            flying = true;
+            const glm::vec3 eye = c - fwd * opt.lineupDistance + glm::vec3(0.0f, opt.lineupHeight, 0.0f);
+            const glm::vec3 d = c + glm::vec3(0.0f, opt.lineupDistance < 2.0f ? 1.6f : 1.0f, 0.0f) - eye;
+            camera.position = eye;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+        }
     }
 
     // Load what's around the camera before the first frame (only at startup
@@ -1500,6 +1540,8 @@ int run(int argc, char** argv)
         }
         // People.
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        if (!opt.lineup.empty())
+            crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);

@@ -32,6 +32,8 @@ struct CharacterLook {
     bool denim = true;         // jeans (true) or cotton trousers in the pants colour
     glm::vec3 denimTint{1.0f}; // the jeans' wash (white = the denim photo as it is)
     float hairLength = 0.0f;   // 0 short .. 1 down to the neck
+    bool female = false;       // which skin texture (HumanDetail.h): a woman's, or a man's
+    bool stubble = true;       // a man's: with stubble
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,

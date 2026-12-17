@@ -145,8 +145,11 @@ const std::vector<PedLook>& pedLooks()
                 c.body.push_back({b.target, 1.0f});
             }
             c.skin = b.skin * rng.range(0.94f, 1.05f);
+            c.female = b.female;
+            c.stubble = !b.female && rng.chance(0.55f);
             c.hair = b.older ? srgb(0.62f, 0.60f, 0.58f) * rng.range(0.8f, 1.1f) : hair[rng.range(0, 4)];
-            c.hairLength = b.female ? rng.range(0.6f, 1.0f) : (rng.chance(0.15f) ? 0.4f : 0.0f);
+            c.hairLength = b.female ? (rng.chance(0.3f) ? rng.range(0.25f, 0.5f) : rng.range(0.6f, 1.0f))
+                                   : (rng.chance(0.15f) ? 0.4f : 0.0f);
             c.shirt = tops[rng.range(0, 9)];
             c.wearsJacket = rng.chance(b.older ? 0.75f : 0.45f);
             c.jacket = jackets[rng.range(0, 5)];

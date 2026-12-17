@@ -35,6 +35,8 @@ enum class Material : uint32_t {
     Leaves = 18,  // leaf cards on trees and bushes: needs a texture layer whose ARM red channel is the
                   // leaf's outline (below 0.5 = a hole, cut out, also in the shadows). Lit from both
                   // sides, and sunlight glows through it from behind
+    Strands = 19, // hair cards (and eyelashes): cut out like Leaves (ARM red = outline), with a
+                  // sheen that runs along the strands (the texture's v direction)
 };
 
 // One corner of a triangle. 52 bytes.

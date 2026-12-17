@@ -36,6 +36,12 @@ public:
 
     size_t triangles(bool detailed) const;
 
+    // Screenshot helper (--lineup): the given looks standing in a row in
+    // their rest pose, `spacing` metres apart along +X (turned by `yaw`),
+    // detailed bodies, built once.
+    void drawLineup(const PedestrianSystem& people, const std::vector<int>& looks, const glm::vec3& start, float yaw,
+                    float spacing, std::vector<redline::MeshInstance>& out);
+
 private:
     struct Look {
         redline::SkinnedMeshData full, light;
@@ -48,6 +54,8 @@ private:
     };
     std::vector<Look> m_looks;
     std::unordered_map<uint32_t, Slot> m_slots;
+    std::vector<std::unique_ptr<redline::Mesh>> m_lineup;
+    std::vector<glm::vec3> m_lineupAt;
     std::vector<redline::Vertex> m_vertices;
     std::vector<glm::mat4> m_bones;
 };

@@ -227,7 +227,8 @@ ShadowVSOut ShadowVS(VSIn i)
     ShadowVSOut o;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
     o.uv = i.uv;
-    o.cutout = (uint)(i.mat + 0.5) == 18u ? (int)floor(i.layer + 0.5) : -1;
+    uint m = (uint)(i.mat + 0.5);
+    o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
     return o;
 }
 
@@ -269,7 +270,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -499,7 +500,15 @@ LitOut LitPS(LitVSOut i)
     // --- Surface textures ---
     bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
     bool leaves = i.mat == MAT_LEAVES;
+    bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
+    // Which way the texture's v runs across the surface (hair strands run along it).
+    float3 strandT;
+    {
+        float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
+        float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
+        strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+    }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
@@ -514,8 +523,8 @@ LitOut LitPS(LitVSOut i)
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
-        if (leaves) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves
+        if (leaves || strands) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
             texAO = 1.0;
         }
     }
@@ -651,6 +660,10 @@ LitOut LitPS(LitVSOut i)
     } else if (leaves) {
         roughness = 0.55;
         f0s = 0.03;
+    } else if (strands) {
+        // Hair's sheen comes from the strand highlights below, not the sky.
+        roughness = 0.7;
+        f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -765,6 +778,22 @@ LitOut LitPS(LitVSOut i)
             NdotL = 1.0;
         }
         float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (strands) {
+            // Hair: a sharp white sheen and a softer tinted one, both running
+            // across the strands (Kajiya-Kay), and light that wraps around.
+            float3 T = strandT - N * dot(strandT, N);
+            T = dot(T, T) > 1e-12 ? normalize(T) : float3(0.0, 1.0, 0.0);
+            float wrap = saturate((NdotLraw + 0.5) / 1.5);
+            float t1 = dot(T, H);
+            float3 T2 = normalize(T + N * 0.2);
+            float t2 = dot(T2, H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 140.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
+            float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            diffuse = diffuseColor / PI * wrap;
+            NdotL = 1.0;
+            spec = (0.05 * s1 + tint * 0.05 * s2) * saturate(NdotLraw * 0.8 + 0.25);
+        }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
