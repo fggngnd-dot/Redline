@@ -1,4 +1,8 @@
 #include "Traffic.h"
+
+#include <queue>
+#include <cstdio>
+#include <cstdlib>
 #include "Random.h"
 
 #include <redline/Log.h>
@@ -186,6 +190,12 @@ Heading TrafficSystem::bestTurn(const World& w, const TrafficAgent& a, int nx, i
         const float onRoad = glm::length(a.orders.destination - (a0 + e * t));
         const glm::vec2 rel = a.orders.destination - a1;
         float cost = std::abs(rel.x) + std::abs(rel.y); // city blocks still to drive
+        if (a.route) {
+            // A planned route: seconds still to drive taking this way out of the junction (in metres
+            // at city speed, so it compares with the distance along this road below).
+            const float t = a.route->at(nx, nz, options[i]);
+            cost = t < 1e29f ? t * 12.5f : 1e20f;
+        }
         if (onRoad < w.roadWidth())
             cost = std::min(cost, onRoad); // it's on this road
         if (i == 0)
@@ -199,10 +209,122 @@ Heading TrafficSystem::bestTurn(const World& w, const TrafficAgent& a, int nx, i
     return pick;
 }
 
+namespace {
+int junctionNear(const World& w, glm::vec2 p, int& lx, int& lz)
+{
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = p - w.origin() - glm::vec2(rw * 0.5f);
+    lx = int(std::round(rel.x / pitch));
+    lz = int(std::round(rel.y / pitch));
+    // The nearest actual junction (a ring at a time).
+    for (int ring = 0; ring <= 4; ++ring)
+        for (int dz = -ring; dz <= ring; ++dz)
+            for (int dx = -ring; dx <= ring; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dz)) != ring)
+                    continue;
+                if (streets::armCount(w, lx + dx, lz + dz) > 0) {
+                    lx += dx;
+                    lz += dz;
+                    return ring;
+                }
+            }
+    return -1;
+}
+} // namespace
+
+std::shared_ptr<const RouteField> TrafficSystem::routeTo(const World& w, glm::vec2 destination)
+{
+    int tx = 0, tz = 0;
+    if (junctionNear(w, destination, tx, tz) < 0)
+        return nullptr;
+    const int side = w.blocksPerSide() + 1;
+    if (tx < 0 || tz < 0 || tx >= side || tz >= side)
+        return nullptr;
+    const int target = tx + tz * side;
+    for (size_t i = 0; i < m_routes.size(); ++i)
+        if (m_routes[i]->target == target && m_routes[i]->side == side) {
+            auto r = m_routes[i];
+            m_routes.erase(m_routes.begin() + std::ptrdiff_t(i));
+            m_routes.insert(m_routes.begin(), r);
+            return r;
+        }
+    auto field = std::make_shared<RouteField>();
+    field->target = target;
+    field->side = side;
+    field->seconds.assign(size_t(side) * size_t(side) * 4, 1e30f);
+    // Dijkstra backward from the target over (junction, way out) states: leaving
+    // junction j along h reaches n = j + h, where the driver goes straight on or
+    // turns left or right (never back).
+    using Item = std::pair<float, int>; // seconds, state = junction * 4 + heading
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    const float pitch = w.pitch();
+    auto edge = [&](int x, int z, Heading h) {
+        const RoadKind kind = streets::roadFrom(w, x, z, h);
+        return kind == RoadKind::None ? -1.0f : pitch / streets::speedLimit(kind);
+    };
+    // Any road that ends at the target.
+    for (Heading h : {Heading::PosX, Heading::NegX, Heading::PosZ, Heading::NegZ}) {
+        int x = tx, z = tz;
+        step(x, z, opposite(h)); // the junction one block back
+        if (x < 0 || z < 0 || x >= side || z >= side)
+            continue;
+        const float t = edge(x, z, h);
+        if (t < 0.0f)
+            continue;
+        const int st = (x + z * side) * 4 + int(h);
+        if (t < field->seconds[size_t(st)]) {
+            field->seconds[size_t(st)] = t;
+            open.push({t, st});
+        }
+    }
+    while (!open.empty()) {
+        const auto [t, st] = open.top();
+        open.pop();
+        if (t > field->seconds[size_t(st)])
+            continue;
+        const int node = st / 4, x = node % side, z = node / side;
+        const Heading out = Heading(st % 4);
+        // Who could have arrived at (x, z) and then left along `out`: drivers heading
+        // `out` (straight on), or heading the way that `out` is a right or left turn from.
+        for (Heading in : {out, turnLeft(out), turnRight(out)}) {
+            int px = x, pz = z;
+            step(px, pz, opposite(in));
+            if (px < 0 || pz < 0 || px >= side || pz >= side)
+                continue;
+            const float e = edge(px, pz, in);
+            if (e < 0.0f)
+                continue;
+            const int ps = (px + pz * side) * 4 + int(in);
+            const float nt = t + e;
+            if (nt < field->seconds[size_t(ps)]) {
+                field->seconds[size_t(ps)] = nt;
+                open.push({nt, ps});
+            }
+        }
+    }
+    m_routes.insert(m_routes.begin(), field);
+    if (m_routes.size() > 12)
+        m_routes.pop_back();
+    return field;
+}
+
+float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
+{
+    const auto field = routeTo(w, to);
+    int fx = 0, fz = 0;
+    if (!field || junctionNear(w, from, fx, fz) < 0)
+        return 1e30f;
+    return field->at(fx, fz);
+}
+
 void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination)
 {
     a.orders.active = true;
     a.orders.destination = destination;
+    // Far off: a planned route. Close by (a chase, the last few blocks), turning toward it is enough.
+    const bool far = glm::length(glm::vec2(a.position.x, a.position.z) - destination) > 250.0f;
+    if (a.unit)
+        a.route = far ? routeTo(w, destination) : nullptr;
     a.arrived = false;
     // Pick the turn at the next junction again (unless already turning through it).
     if (a.pathS.size() >= 2 && a.s < a.pathS[1] - 6.0f) {
@@ -290,16 +412,18 @@ TrafficAgent* TrafficSystem::spawnService(const World& w, int model, uint32_t pa
     a.unit = unit;
     a.orders.active = true;
     a.orders.destination = toward;
+    a.route = routeTo(w, toward);
     a.driverSeed = uint32_t(hashOf(unit, 5150));
     // The nearest junction with a road, and the road from it heading most toward the destination.
     bool placed = false;
-    for (int ring = 0; ring <= 3 && !placed; ++ring) {
+    for (int ring = 1; ring <= 3 && !placed; ++ring) {
         float best = 1e30f;
         int blx = 0, blz = 0;
         Heading bh = Heading::PosX;
         for (int dz = -ring; dz <= ring; ++dz)
             for (int dx = -ring; dx <= ring; ++dx) {
-                if (std::max(std::abs(dx), std::abs(dz)) != ring)
+                // The first ring also looks at the junctions next door (`near` may be mid-block).
+                if (std::max(std::abs(dx), std::abs(dz)) != ring && !(ring == 1 && dx == 0 && dz == 0))
                     continue;
                 for (int k = 0; k < 4; ++k) {
                     const Heading h = Heading(k);
@@ -307,7 +431,15 @@ TrafficAgent* TrafficSystem::spawnService(const World& w, int model, uint32_t pa
                         continue;
                     const glm::vec2 c = streets::junctionCentre(w, gx + dx, gz + dz);
                     const glm::vec2 far = c + headingDir(h) * pitch;
-                    const float cost = glm::length(c - near) * 0.5f + glm::length(far - toward);
+                    float cost = glm::length(c - near) * 0.5f + glm::length(far - toward);
+                    if (a.route) {
+                        const float t = a.route->at(gx + dx, gz + dz, h);
+                        cost = glm::length(c - near) * 0.5f + (t < 1e29f ? t * 12.5f : 1e20f);
+                    }
+                    // Strongly prefer the road `near` is actually on (a station's bay is mid-block).
+                    const glm::vec2 e = far - c;
+                    const float t = std::clamp(glm::dot(near - c, e) / glm::dot(e, e), 0.0f, 1.0f);
+                    cost += glm::length(near - (c + e * t)) * 6.0f;
                     if (cost < best) {
                         best = cost;
                         blx = gx + dx;
@@ -322,6 +454,13 @@ TrafficAgent* TrafficSystem::spawnService(const World& w, int model, uint32_t pa
     if (!placed)
         return nullptr;
     a.s = 4.0f;
+    {
+        // Start level with `near` (out of the station's doors), when it's on this road.
+        float lateral = 0.0f;
+        const float sNear = project(a, near, 0.0f, a.pathS.back() - 2.0f, lateral);
+        if (glm::length(pointAt(a, sNear) - near) < 12.0f)
+            a.s = std::max(sNear, 0.5f);
+    }
     a.id = m_nextId++;
     a.model = model;
     a.paint = paint;
@@ -829,11 +968,15 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         const float sDest = project(a, a.orders.destination, a.s - 8.0f, a.pathS.back() + 30.0f, lateral);
         const float ahead = sDest - a.s;
         const float straight = glm::length(a.orders.destination - pos);
-        if (std::abs(lateral) < 18.0f && ahead > -6.0f && ahead < 80.0f) {
+        // (Lateral alone isn't enough: a destination far off along the same line, past the end
+        // of the window, has none.)
+        const float off = glm::length(pointAt(a, sDest) - a.orders.destination);
+        if (std::abs(lateral) < 18.0f && off < 18.0f && ahead > -6.0f && ahead < 80.0f) {
             stopAt = std::min(stopAt, sDest - a.orders.stopShort + a.halfLength);
             pullOver = a.orders.pullOver * std::clamp(1.0f - (ahead - a.orders.stopShort - 4.0f) / 26.0f, 0.0f, 1.0f);
-            if (std::abs(ahead - a.orders.stopShort) < 4.5f && std::abs(speed) < 0.8f)
+            if (std::abs(ahead - a.orders.stopShort) < 4.5f && std::abs(speed) < 0.8f) {
                 a.arrived = true;
+            }
         }
         if (straight < 7.0f + a.orders.stopShort && std::abs(speed) < 0.8f)
             a.arrived = true;
@@ -950,7 +1093,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         ++m_stats.stoppedAtLights;
 
     // Held up by someone standing still in front (the player, or a crash): honk.
-    const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && !waitingAtLight;
+    const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && (!waitingAtLight || a.unit);
     a.blockedTime = heldUp ? a.blockedTime + dt : 0.0f;
     // An emergency vehicle deadlocked with a car (both in a junction, each waiting on the other):
     // the car goes (out of the player's way if it can be; any car after a long wait).
@@ -962,6 +1105,22 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                     other->vanish = true;
                 break;
             }
+    // Two emergency vehicles nose to nose at a scene, each waiting on the other: the one
+    // without a siren stops waiting and eases through (physics sorts out the nudge).
+    if (a.unit && a.car && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 12.0f &&
+        (!a.orders.siren || a.blockedTime > 25.0f))
+        for (const auto& other : m_agents)
+            if (other->unit && (other->car ? other->car->id : (0x80000000u | other->id)) == blocker->carId) {
+                a.squeeze = 4.0f;
+                a.blockedTime = 0.0f;
+                break;
+            }
+    // Anything else that has had an emergency vehicle stuck for half a minute (a wreck it
+    // couldn't get round): it noses its way past.
+    if (a.unit && a.car && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 30.0f) {
+        a.squeeze = 4.0f;
+        a.blockedTime = 0.0f;
+    }
     // An emergency vehicle out of sight, stuck in a jam: it gets through somehow.
     if (a.unit && !a.car && a.blockedTime > 10.0f) {
         a.squeeze = 6.0f;
