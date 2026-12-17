@@ -1,0 +1,352 @@
+#include "Cars.h"
+#include "Random.h"
+
+#include <redline/Log.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using namespace redline::physics;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+// How common each model is on Shy Town's streets (same order as the catalogue).
+int pickModel(Random& rng)
+{
+    static const float weights[] = {5.0f, 4.0f, 2.0f, 3.0f, 2.2f, 0.6f, 1.5f, 1.2f};
+    const size_t n = std::min(carCatalogue().size(), sizeof(weights) / sizeof(weights[0]));
+    float total = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+        total += weights[i];
+    float r = rng.range(0.0f, total);
+    for (size_t i = 0; i < n; ++i) {
+        if (r < weights[i])
+            return int(i);
+        r -= weights[i];
+    }
+    return 0;
+}
+
+} // namespace
+
+void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
+{
+    const WorldSettings& s = world.settings();
+    const float rw = world.roadWidth(), pitch = world.pitch();
+    const float cx = world.origin().x + float(bx) * pitch, cz = world.origin().y + float(bz) * pitch;
+    const float kerbSide = rw * 0.5f - 1.25f; // car centre: a hand's width off the kerb
+
+    auto road = [&](bool alongX, int which) {
+        const bool town = alongX ? (world.isUrban(bx, bz) || world.isUrban(bx, bz - 1))
+                                 : (world.isUrban(bx, bz) || world.isUrban(bx - 1, bz));
+        if (!town)
+            return;
+        Random rng(hashOf(s.seed, 77, bx, bz, which));
+        const float centre = (alongX ? cz : cx) + rw * 0.5f;
+        const float a0 = (alongX ? cx : cz) + rw, a1 = (alongX ? cx : cz) + pitch;
+        int index = 0;
+        for (float a = a0 + 11.0f; a < a1 - 11.0f; a += 6.4f, ++index)
+            for (int side = 0; side < 2; ++side) {
+                if (!rng.chance(0.42f))
+                    continue;
+                // Right-hand traffic: on roads along X the +across side heads +X;
+                // on roads along Z the -across side heads +Z.
+                const float c = side == 0 ? kerbSide : -kerbSide;
+                float yaw;
+                if (alongX)
+                    yaw = c > 0.0f ? kPi * 0.5f : -kPi * 0.5f;
+                else
+                    yaw = c < 0.0f ? 0.0f : kPi;
+                ParkedSlot slot;
+                slot.id = hashOf(s.seed, 78, bx, bz, which, index, side) | 1u;
+                const float along = a + rng.range(-0.6f, 0.6f) + (side ? 3.0f : 0.0f);
+                const float across = centre + c + rng.range(-0.12f, 0.12f);
+                slot.position = alongX ? glm::vec3(along, 0.0f, across) : glm::vec3(across, 0.0f, along);
+                slot.yaw = yaw + rng.range(-0.03f, 0.03f);
+                slot.model = pickModel(rng);
+                slot.paint = rng.next();
+                out.push_back(slot);
+            }
+    };
+    if (world.roadAlongX(bx, bz))
+        road(true, 0);
+    if (world.roadAlongZ(bx, bz))
+        road(false, 1);
+}
+
+redline::physics::HumanoidPose seatedPose()
+{
+    HumanoidPose p;
+    const glm::vec3 X{1, 0, 0}, Z{0, 0, 1};
+    p.local[Spine] = glm::angleAxis(glm::radians(-12.0f), X);   // leaning back into the seat
+    p.local[Chest] = glm::angleAxis(glm::radians(4.0f), X);
+    p.local[Head] = glm::angleAxis(glm::radians(8.0f), X);
+    p.local[ThighL] = glm::angleAxis(glm::radians(-82.0f), X) * glm::angleAxis(glm::radians(-4.0f), Z);
+    p.local[ThighR] = glm::angleAxis(glm::radians(-82.0f), X) * glm::angleAxis(glm::radians(4.0f), Z);
+    p.local[ShinL] = p.local[ShinR] = glm::angleAxis(glm::radians(70.0f), X);
+    p.local[FootL] = p.local[FootR] = glm::angleAxis(glm::radians(5.0f), X);
+    // Hands on the wheel at ten to two.
+    p.local[UpperArmL] = glm::angleAxis(glm::radians(-55.0f), X) * glm::angleAxis(glm::radians(-12.0f), Z);
+    p.local[UpperArmR] = glm::angleAxis(glm::radians(-55.0f), X) * glm::angleAxis(glm::radians(12.0f), Z);
+    p.local[ForeArmL] = glm::angleAxis(glm::radians(-35.0f), X) * glm::angleAxis(glm::radians(-20.0f), Z);
+    p.local[ForeArmR] = glm::angleAxis(glm::radians(-35.0f), X) * glm::angleAxis(glm::radians(20.0f), Z);
+    return p;
+}
+
+void applyDents(const redline::MeshData& original, const std::vector<Dent>& dents, redline::MeshData& out)
+{
+    out.vertices = original.vertices;
+    if (out.indices.size() != original.indices.size())
+        out.indices = original.indices;
+    out.origin = original.origin;
+    out.bounds = original.bounds;
+    for (redline::Vertex& v : out.vertices) {
+        glm::vec3 offset(0.0f), tilt(0.0f);
+        float worst = 0.0f;
+        for (const Dent& d : dents) {
+            const glm::vec3 r = v.position - d.point;
+            const float dist = glm::length(r);
+            if (dist >= d.radius)
+                continue;
+            const float f = 1.0f - dist / d.radius;
+            offset += d.direction * (d.depth * f * f);
+            // The panel now slopes into the dent: tilt the normal toward its middle.
+            if (dist > 1e-4f)
+                tilt -= r / dist * (2.0f * d.depth * f / d.radius);
+            worst = std::max(worst, d.depth * f);
+        }
+        if (worst <= 0.0f)
+            continue;
+        v.position += offset;
+        v.normal = glm::normalize(v.normal + tilt * 1.5f);
+        const auto mat = redline::Material(int(v.material + 0.5f));
+        if (mat == redline::Material::CarGlass && worst > 0.035f) {
+            v.material = float(redline::Material::Plain); // shattered safety glass: milky and crazed
+            v.color = {0.42f, 0.45f, 0.47f};
+        } else if (mat == redline::Material::Lamp && worst > 0.03f) {
+            v.material = float(redline::Material::Plain); // smashed light
+            v.color = {0.05f, 0.05f, 0.05f};
+        }
+    }
+}
+
+CarSystem::CarSystem(PhysicsWorld& physics, const std::vector<CarModelData>& models)
+    : m_physics(physics), m_models(models)
+{
+}
+
+CarSystem::~CarSystem() { clear(); }
+
+void CarSystem::clear()
+{
+    m_cars.clear();
+    m_slots.clear();
+    m_slotCar.clear();
+    m_crashes.clear();
+}
+
+Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
+{
+    if (model < 0 || model >= int(m_models.size()))
+        return nullptr;
+    auto car = std::make_unique<Car>();
+    car->id = m_nextId++;
+    car->model = model;
+    car->paint = carPaint(carCatalogue()[size_t(model)], paint);
+    car->slot = slot;
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
+    car->current = car->previous = {position, rot};
+    car->wheels = car->previousWheels = car->vehicle->wheels();
+    car->spawnPosition = position;
+    if (slot) {
+        m_slots.insert(slot);
+        m_slotCar[slot] = car->id;
+    }
+    m_cars.push_back(std::move(car));
+    return m_cars.back().get();
+}
+
+void CarSystem::remove(Car* car)
+{
+    for (size_t i = 0; i < m_cars.size(); ++i)
+        if (m_cars[i].get() == car) {
+            if (car->slot)
+                m_slotCar.erase(car->slot);
+            m_cars.erase(m_cars.begin() + std::ptrdiff_t(i));
+            return;
+        }
+}
+
+void CarSystem::updateParked(const World& world, const glm::vec3& centre)
+{
+    // Tidy away cars far from the player.
+    for (size_t i = 0; i < m_cars.size();) {
+        Car& c = *m_cars[i];
+        const glm::vec3 p = c.current.position;
+        const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
+        const bool lost = p.y < -30.0f;
+        if (!c.driven && c.id != playerCarId && (d > kDespawnRange || lost)) {
+            if (c.slot) {
+                m_slotCar.erase(c.slot);
+                // Untouched: the spot shows its parked car again. Moved or dented: it stays empty.
+                if (glm::length(p - c.spawnPosition) < 1.0f && c.dents.empty())
+                    m_slots.erase(c.slot);
+            }
+            m_cars.erase(m_cars.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+    if (m_slots.size() > 6000) { // wandered a long way: forget old empty spots
+        std::unordered_set<uint64_t> keep;
+        for (const auto& kv : m_slotCar)
+            keep.insert(kv.first);
+        m_slots.swap(keep);
+    }
+
+    // Spawn the parked cars that have come into range (checked a few times a second).
+    if (--m_scanCountdown > 0)
+        return;
+    m_scanCountdown = 15;
+    const float reach = kPhysicsRange, pitch = world.pitch();
+    const int maxBlock = world.blocksPerSide() - 1;
+    const int bx0 = std::max(int(std::floor((centre.x - reach - world.origin().x) / pitch)), 0);
+    const int bx1 = std::min(int(std::floor((centre.x + reach - world.origin().x) / pitch)), maxBlock);
+    const int bz0 = std::max(int(std::floor((centre.z - reach - world.origin().y) / pitch)), 0);
+    const int bz1 = std::min(int(std::floor((centre.z + reach - world.origin().y) / pitch)), maxBlock);
+    int spawned = 0;
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            m_scratch.clear();
+            parkedCarsForBlock(world, bx, bz, m_scratch);
+            for (const ParkedSlot& s : m_scratch) {
+                if (m_slots.count(s.id))
+                    continue;
+                if (glm::length(glm::vec2(s.position.x - centre.x, s.position.z - centre.z)) > reach)
+                    continue;
+                // Only once the street under it is solid.
+                const RayHit hit = m_physics.castRay(s.position + glm::vec3(0, 3.0f, 0), s.position - glm::vec3(0, 1.0f, 0));
+                if (!hit.hit || hit.point.y < -0.5f)
+                    continue;
+                spawn(s.model, s.paint, glm::vec3(s.position.x, hit.point.y + 0.03f, s.position.z), s.yaw, s.id);
+                if (++spawned >= 12)
+                    return; // spread the work over a few steps
+            }
+        }
+}
+
+void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
+{
+    for (auto& c : m_cars) {
+        c->previous = c->current;
+        c->previousWheels = c->wheels;
+        c->driven = c.get() == driven;
+        if (c->driven)
+            c->vehicle->drive(input, dt);
+        else
+            c->vehicle->park();
+        c->headlights = c->driven && m_night;
+    }
+}
+
+void CarSystem::afterPhysics()
+{
+    for (auto& c : m_cars) {
+        c->vehicle->afterPhysics();
+        const VehicleState& s = c->vehicle->state();
+        c->current = {s.position, s.rotation};
+        c->wheels = c->vehicle->wheels();
+    }
+    for (const Impact& hit : m_physics.takeImpacts()) {
+        Car* a = find(hit.a);
+        Car* b = find(hit.b);
+        if (!a && !b)
+            continue;
+        if (a)
+            addDent(*a, hit.point, -hit.normal, hit.speed);
+        if (b)
+            addDent(*b, hit.point, hit.normal, hit.speed);
+        CrashEvent e;
+        e.position = hit.point;
+        e.speed = hit.speed;
+        e.glass = hit.speed > 11.0f;
+        e.involvesPlayer = (a && a->id == playerCarId) || (b && b->id == playerCarId);
+        if (m_crashes.size() < 64)
+            m_crashes.push_back(e);
+    }
+}
+
+void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed)
+{
+    if (speed < 2.5f)
+        return; // a nudge: no mark
+    const glm::quat inv = glm::inverse(car.current.rotation);
+    Dent d;
+    d.point = inv * (worldPoint - car.current.position);
+    d.direction = glm::normalize(inv * worldDirection);
+    d.depth = std::clamp(0.009f * (speed - 2.0f), 0.004f, 0.17f);
+    d.radius = std::clamp(0.3f + 0.035f * speed, 0.3f, 0.85f);
+    for (Dent& e : car.dents)
+        if (glm::length(e.point - d.point) < 0.25f) {
+            e.depth = std::min(std::max(e.depth, d.depth) + 0.3f * std::min(e.depth, d.depth), 0.22f);
+            e.radius = std::max(e.radius, d.radius);
+            e.direction = glm::normalize(e.direction + d.direction);
+            d.depth = 0.0f;
+            break;
+        }
+    if (d.depth > 0.0f) {
+        if (car.dents.size() >= 32) {
+            auto smallest = std::min_element(car.dents.begin(), car.dents.end(),
+                                             [](const Dent& x, const Dent& y) { return x.depth < y.depth; });
+            *smallest = d;
+        } else {
+            car.dents.push_back(d);
+        }
+    }
+    car.damage = std::min(1.0f, car.damage + d.depth * 2.5f + 0.004f * speed);
+    ++car.damageVersion;
+}
+
+Car* CarSystem::nearest(const glm::vec3& point, float reach)
+{
+    Car* best = nullptr;
+    float bestD = reach;
+    for (auto& c : m_cars) {
+        // Distance to the car's footprint, not its centre (a pickup is 6 m long).
+        const CarDesign& d = carCatalogue()[size_t(c->model)];
+        const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);
+        const glm::vec2 q{std::max(std::abs(local.x) - d.width * 0.5f, 0.0f), std::max(std::abs(local.z) - d.length * 0.5f, 0.0f)};
+        const float dist = glm::length(q);
+        if (dist < bestD && std::abs(local.y) < 3.0f) {
+            bestD = dist;
+            best = c.get();
+        }
+    }
+    return best;
+}
+
+Car* CarSystem::find(JPH::BodyID body)
+{
+    if (body.IsInvalid())
+        return nullptr;
+    for (auto& c : m_cars)
+        if (c->vehicle->body() == body)
+            return c.get();
+    return nullptr;
+}
+
+std::vector<CrashEvent> CarSystem::takeCrashes()
+{
+    std::vector<CrashEvent> out;
+    out.swap(m_crashes);
+    return out;
+}
+
+} // namespace sandbox

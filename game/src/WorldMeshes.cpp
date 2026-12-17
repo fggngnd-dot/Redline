@@ -51,7 +51,8 @@ const glm::vec3 kGlassTints[] = {
     {0.62f, 0.52f, 0.42f}, // bronze
     {0.55f, 0.58f, 0.62f}, // grey
 };
-const glm::vec3 kCarColors[] = {
+// Bright colours for packaging and clothes on shop shelves.
+const glm::vec3 kGoodsColors[] = {
     {0.75f, 0.10f, 0.10f}, {0.92f, 0.92f, 0.90f}, {0.10f, 0.10f, 0.12f}, {0.20f, 0.30f, 0.62f},
     {0.62f, 0.64f, 0.66f}, {0.95f, 0.78f, 0.15f}, {0.10f, 0.45f, 0.40f}, {0.85f, 0.45f, 0.70f},
 };
@@ -139,21 +140,10 @@ struct RoadFrame {
     }
 };
 
-void parkedCar(MeshBuilder& mb, const RoadFrame& f, float a, float c, Random& rng)
-{
-    const glm::vec3 paint = pick(rng, kCarColors);
-    const float len = rng.range(4.1f, 4.8f), wid = 1.8f;
-    f.box(mb, a - len * 0.45f, a + len * 0.45f, c - wid * 0.45f, c + wid * 0.45f, 0.0f, 0.42f, {0.06f, 0.06f, 0.07f},
-          Material::Plain); // tyres / underside
-    f.box(mb, a - len * 0.5f, a + len * 0.5f, c - wid * 0.5f, c + wid * 0.5f, 0.38f, 1.0f, paint, Material::Plain);
-    const float cabinShift = rng.range(-0.3f, 0.1f) * len;
-    f.box(mb, a + cabinShift - len * 0.24f, a + cabinShift + len * 0.24f, c - wid * 0.42f, c + wid * 0.42f, 1.0f,
-          1.45f, {0.16f, 0.2f, 0.25f}, Material::Glass);
-}
-
-// Lane markings, crosswalks and parked cars for one road between two intersections.
+// Lane markings and crosswalks for one road between two intersections.
+// (Parked cars are real cars now: see Cars.cpp.)
 void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool town, const WorldSettings& s,
-                  Random& rng)
+                  Random&)
 {
     constexpr float y = 0.03f; // just above the asphalt
     const float half = s.laneWidth * 2.0f;
@@ -178,11 +168,6 @@ void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool 
     f.rect(mb, a1 - 4.3f, a1 - 3.9f, side * 0.3f, side * half, y, kMarkingWhite, Material::Plain);
     f.rect(mb, a0 + 3.9f, a0 + 4.3f, -side * 0.3f, -side * half, y, kMarkingWhite, Material::Plain);
 
-    const float kerbLane = s.laneWidth * 1.5f;
-    for (float a = a0 + 10.0f; a < a1 - 10.0f; a += 6.5f) {
-        if (rng.chance(0.3f)) parkedCar(mb, f, a, kerbLane, rng);
-        if (rng.chance(0.3f)) parkedCar(mb, f, a + 3.0f, -kerbLane, rng);
-    }
 }
 
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
@@ -450,7 +435,7 @@ void shopInterior(MeshBuilder& mb, const Lot& lot, float baseY)
                 r.box(mb, u + 0.4f, u + 0.5f, v0, v1, 0.1f, 1.8f, steel);
                 for (float y = 0.35f; y < 1.7f; y += 0.45f)
                     for (float v = v0 + 0.1f; v < v1 - 0.4f; v += rng.range(0.35f, 0.7f)) {
-                        const glm::vec3 c = pick(rng, kCarColors);
+                        const glm::vec3 c = pick(rng, kGoodsColors);
                         r.box(mb, u + 0.05f, u + 0.85f, v, v + 0.3f, y, y + rng.range(0.2f, 0.35f), c);
                     }
                 v0 = v1 + 1.5f; // a gap to walk across
@@ -497,7 +482,7 @@ void shopInterior(MeshBuilder& mb, const Lot& lot, float baseY)
         // Mannequins in the window.
         for (float u : {1.2f, r.width - 1.2f}) {
             r.box(mb, u - 0.25f, u + 0.25f, 0.8f, 1.2f, 0.0f, 0.1f, steel);
-            r.box(mb, u - 0.2f, u + 0.2f, 0.9f, 1.1f, 0.9f, 1.6f, pick(rng, kCarColors));
+            r.box(mb, u - 0.2f, u + 0.2f, 0.9f, 1.1f, 0.9f, 1.6f, pick(rng, kGoodsColors));
             r.box(mb, u - 0.1f, u + 0.1f, 0.92f, 1.08f, 1.6f, 1.85f, white);
         }
         break;

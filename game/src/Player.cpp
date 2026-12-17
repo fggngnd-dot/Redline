@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "Cars.h"
 
 #include <redline/Log.h>
 
@@ -65,13 +66,14 @@ const char* Player::stateName() const
     case State::OnFoot: return m_controller.onGround() ? "on foot" : "in the air";
     case State::Ragdoll: return "ragdoll";
     case State::GettingUp: return "getting up";
+    case State::InCar: return "driving";
     }
     return "";
 }
 
 glm::vec3 Player::feet() const
 {
-    if (m_state == State::Ragdoll)
+    if (m_state == State::Ragdoll || m_state == State::InCar)
         return m_bones[Pelvis].position - glm::vec3(0.0f, m_rig.restJoint(Pelvis).y, 0.0f);
     return m_controller.position();
 }
@@ -119,6 +121,7 @@ void Player::step(const PlayerInput& input, float dt)
     case State::OnFoot: stepOnFoot(input, dt); break;
     case State::Ragdoll: stepRagdoll(input, dt); break;
     case State::GettingUp: stepGettingUp(dt); break;
+    case State::InCar: break; // sitIn() places the body
     }
 }
 
@@ -126,6 +129,55 @@ void Player::afterPhysics()
 {
     if (m_state == State::Ragdoll)
         m_ragdoll.read(m_bones);
+}
+
+void Player::enterCar()
+{
+    if (m_state == State::Ragdoll)
+        m_ragdoll.deactivate();
+    m_controller.park(m_controller.position());
+    m_state = State::InCar;
+    m_stateTime = 0.0f;
+    m_horizontalVelocity = glm::vec3(0.0f);
+    m_fallSpeed = 0.0f;
+}
+
+void Player::placeSeated(const glm::vec3& hips, const glm::quat& rotation)
+{
+    // poseToWorld stands the body on its feet, so put the feet where the hips land in the seat.
+    const glm::vec3 feet = hips - rotation * m_rig.restJoint(Pelvis);
+    m_rig.poseToWorld(seatedPose(), feet, rotation, m_bones);
+}
+
+void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
+{
+    if (m_state != State::InCar)
+        return;
+    placeSeated(hips, carRotation);
+    // Keep the capsule near the car (it's out of the way, below the street).
+    m_controller.park(hips);
+}
+
+void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity)
+{
+    m_yaw = yaw;
+    if (glm::length(carVelocity) > 7.0f) {
+        // Bailing out at speed: roll away from the car.
+        placeSeated(feet + glm::vec3(0.0f, 0.55f, 0.0f), yawRotation(yaw));
+        const glm::vec3 side(std::cos(yaw), 0.0f, -std::sin(yaw));
+        m_state = State::OnFoot;
+        startRagdoll(carVelocity * 0.85f + side * 2.0f + glm::vec3(0.0f, 1.0f, 0.0f));
+        return;
+    }
+    teleport(feet, yaw);
+}
+
+void Player::ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity)
+{
+    placeSeated(hips, carRotation);
+    m_state = State::OnFoot;
+    redline::log::info("Thrown through the windscreen");
+    startRagdoll(velocity);
 }
 
 void Player::stepOnFoot(const PlayerInput& input, float dt)

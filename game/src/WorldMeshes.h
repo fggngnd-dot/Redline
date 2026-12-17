@@ -6,7 +6,7 @@ namespace sandbox {
 
 // Streaming layers for each chunk of the world.
 enum ChunkLayer : int {
-    LayerDetailed = 0,  // close up: everything (road markings, cars, lamps, shop fronts)
+    LayerDetailed = 0,  // close up: everything (road markings, lamps, shop fronts)
     LayerFar = 1,       // far away: just the big shapes
     LayerInteriors = 2, // shop furniture and fittings, only when you're near
 };

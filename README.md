@@ -5,6 +5,11 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![Every car model lined up along a Shy Town kerb](docs/screenshots/m6-showroom.jpg)
+![A Toyoyo Calmly parked at the kerb: grille, mirrors, alloy wheels](docs/screenshots/m6-closeup.jpg)
+![Driving a Dodgy Chargeback, chase camera](docs/screenshots/m6-chase-cam.jpg)
+![Night: tail lights, headlights on the wall ahead](docs/screenshots/m6-night.jpg)
+![A Chargeback after nosing into a building](docs/screenshots/m6-after-crash.jpg)
 ![A Shy Town street corner: brick and stone facades, real window openings, cast-iron lamps](docs/screenshots/m5-street-corner.jpg)
 ![The player: a realistic body in a leather jacket and jeans](docs/screenshots/m5-player.jpg)
 ![Looking down a street from above](docs/screenshots/m5-aerial.jpg)
@@ -20,6 +25,53 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 6: cars you can drive
+
+Shy Town's kerbs fill up with real cars, and you can get in and drive any of them.
+
+- **Eight original car models** (parody brands, nothing real): the
+  **Toyoyo Calmly** (family saloon), **Hondon't Civic Duty** (hatchback),
+  **Dodgy Chargeback** (V8 muscle car), **Fraud Exploiter** (big SUV),
+  **Fraud F-1500** (pickup), **Porch 912 Carrion** (rear-engined sports car),
+  **BMV 5-Serious** (executive saloon) and **Tezla Model Ex** (electric).
+  Each is built in code at its real size (a Calmly is 4.88 m long) from
+  smooth cross-sections: wheel arches, a raked windscreen, glass, head and
+  tail lights, grilles, number plates, door seams, handles, mirrors, tyres,
+  alloy wheels with spokes and brake calipers. About 66,000 triangles a car
+  up close, a lighter version further away.
+- **Car paint, glass and lights in the shaders**: glossy clear-coat paint
+  (solid or metallic with flake), dark tinted glass that reflects, chrome and
+  rubber, and lamps that light up: headlights and tail lights (automatic at
+  night, or L), brake lights and reversing lights. A soft contact shadow
+  under every car keeps it sitting on the road.
+- **Real vehicle physics** (Jolt's vehicle constraint): every car has its own
+  weight (1,330 to 2,300 kg), centre of gravity, suspension (springs, dampers,
+  anti-roll bars, real travel), tyre grip curves, front, rear or all-wheel
+  drive, an engine torque curve, an automatic gearbox (one gear for the EV),
+  air drag and anti-lock brakes. Weight shifts under braking and cornering,
+  the handbrake locks the rear for slides and handbrake turns.
+  Measured in the headless checks: 0-100 km/h from 5.3 s (Porch) to
+  11.4 s (Civic Duty), top speeds 177 to 276 km/h, 100-0 km/h braking in
+  38 to 44 m, about 0.9 g of cornering grip.
+- **Get in and out**: walk up to a car and press F. The chase camera
+  follows behind (look around with the mouse; it swings back when you
+  stop), keeps out of walls and widens a little with speed.
+- **Crashes**: impacts are felt by both cars, the body dents where it was
+  hit (glass and lights shatter on hard hits), and a big crash throws you
+  out through the windscreen as a ragdoll. Jumping out of a moving car
+  rolls you along the road.
+- **Sound** (a small audio engine on **miniaudio**, public domain): every
+  engine is synthesised from its own firing pulses (four-cylinder buzz,
+  V8 burble, flat-six wail, electric whine), with overrun pops, plus tyre
+  squeal, road and wind noise, the horn (H) and crash sounds.
+  `--audio-demo out.wav` writes a sample of all of it to a file.
+- Parked cars sit along the kerbs of every town street; the ones near you
+  are real physics cars you can push, hit or steal.
+
+Driving controls are in the table further down. Test flags:
+`--drive N` starts you in car model N (0-7), `--showroom` lines every model
+up along the street, `--mute` turns the sound off.
 
 ## Milestone 5: the realistic look
 
@@ -228,6 +280,18 @@ On foot:
 | G | Drop a prop in front of you |
 | B | A blast a few metres ahead: knocks props, and you, flying |
 
+Driving (press F next to a car to get in, F again to get out):
+
+| Input | Action |
+| --- | --- |
+| W | Accelerate |
+| S | Brake; reverse once stopped |
+| A D | Steer |
+| Space | Handbrake (slides and handbrake turns) |
+| H | Horn |
+| L | Headlights on/off (they come on by themselves at night) |
+| Mouse | Look around; the camera swings back behind the car |
+
 Fly camera:
 
 | Input | Action |
@@ -255,7 +319,7 @@ Any time:
 
 The title bar shows frames per second, which **county and town** you're in,
 whether you're on foot, in the air or ragdolling (and how fast you're
-going), how many chunks are loaded (and how much graphics memory they use),
+going), or which car you're driving with its speed, gear and engine rpm, how many chunks are loaded (and how much graphics memory they use),
 how many are still loading, how many triangles are drawn and how many props
 are around.
 
@@ -314,9 +378,11 @@ engine/              The Redline engine: a reusable library. Future games link t
     WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
     Frustum.h        Skips drawing things that are off screen
     FlyCamera.h      Free-fly camera
-    physics/         Physics on Jolt: PhysicsWorld (bodies, ray casts), CollisionStreamer
+    Audio.h          Sound output (miniaudio) and a mixer for synthesised voices
+    physics/         Physics on Jolt: PhysicsWorld (bodies, ray casts, impacts), CollisionStreamer
                      (solid world around you), CharacterController (walking), Humanoid
-                     (skeleton, joint limits, ragdoll with muscles)
+                     (skeleton, joint limits, ragdoll with muscles), Vehicle (cars:
+                     suspension, tyres, engine, gearbox, brakes)
   src/               Engine implementation
     d3d12/           Direct3D 12 renderer (D3D12Shaders.inl holds its HLSL shaders)
     gl/              OpenGL 3.3 renderer, the fallback (GLShaders.inl holds its GLSL)
@@ -330,12 +396,17 @@ game/                Redline Sandbox, the test game built on the engine
   src/Surfaces.cpp       Which photo-scanned texture paints which surface, and its real size
   src/StreetProps.cpp    Lamps, hydrants, benches...: where they stand, their models
   src/Props.cpp          Crates, drums, cones...: physics shape + looks
+  src/CarModels.cpp      The car catalogue: each model's body shape, details and handling
+  src/Cars.cpp           Cars in the world: parked along kerbs, driven, dented in crashes
+  src/ChaseCamera.cpp    The camera behind the car you drive
+  src/CarAudio.cpp       Engine, tyre, horn and crash sounds
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
   src/World.cpp          The map's layout: counties, cities, towns, what's on each block
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
                          cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
-cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths) and Jolt Physics
+tests/DrivingChecks.cpp  Headless driving checks for every car (RedlineDrivingChecks)
+cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physics and miniaudio
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md
 tools/make_asset_list.py Regenerates assets/assets.txt and CREDITS.md
@@ -356,8 +427,8 @@ the heist spin-off and the time-travel game later.
    moving sun, car paint, temporal anti-aliasing
 4. ✅ **Physics: a walkable person at real scale, ragdolls that react, props**
 5. ✅ **The realistic look: photo-scanned textures, true-scale detailed buildings,
-   street furniture, a realistic person** (this milestone)
-6. Cars with real weight, handling, sound and reflections
+   street furniture, a realistic person**
+6. ✅ **Cars with real weight, handling, sound and reflections** (this milestone)
 7. Shy Town's real districts and landmarks built into the world
 8. Traffic, pedestrians, missions, online
 

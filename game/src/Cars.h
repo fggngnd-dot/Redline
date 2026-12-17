@@ -1,0 +1,125 @@
+#pragma once
+// Cars in the world: the ones parked along every city street (each one
+// a real physics vehicle once you're near it: push it, crash into it, get
+// in and drive it away), and whatever the player is driving.
+//
+// Pure simulation, like Player: nothing here draws or plays sounds. The
+// game reads cars() to do that.
+
+#include "CarModels.h"
+#include "World.h"
+
+#include <redline/physics/Humanoid.h>
+#include <redline/physics/PhysicsWorld.h>
+#include <redline/physics/Vehicle.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace sandbox {
+
+// A spot where a car is parked when nobody has touched it. Worked out from
+// the world plan, so the same street always has the same cars.
+struct ParkedSlot {
+    uint64_t id = 0;
+    glm::vec3 position{0.0f}; // on the road, under the car's centre
+    float yaw = 0.0f;         // radians, the way its nose points (0 = +Z)
+    int model = 0;            // index into carCatalogue()
+    uint32_t paint = 0;       // for carPaint()
+};
+
+// Parked cars along the roads on the low-X and low-Z sides of a block.
+void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
+
+// A dent: where the body was hit (car frame), which way it was pushed, how deep and how wide.
+struct Dent {
+    glm::vec3 point{0.0f};
+    glm::vec3 direction{0.0f};
+    float depth = 0.0f;
+    float radius = 0.0f;
+};
+
+struct Car {
+    uint32_t id = 0;
+    int model = 0;
+    CarPaint paint;
+    uint64_t slot = 0; // the parked spot it came from (0 = none)
+    std::unique_ptr<redline::physics::Vehicle> vehicle;
+    // Where it was at the last two steps (for smooth drawing between them).
+    redline::physics::BoneTransform previous, current;
+    std::array<redline::physics::WheelState, 4> previousWheels{}, wheels{};
+    std::vector<Dent> dents;
+    uint32_t damageVersion = 0; // goes up whenever dents change
+    float damage = 0.0f;        // 0 = new, 1 = wrecked
+    bool headlights = false;
+    bool driven = false;        // someone is at the wheel
+    glm::vec3 spawnPosition{0.0f};
+};
+
+// A crash worth hearing, for the audio.
+struct CrashEvent {
+    glm::vec3 position{0.0f};
+    float speed = 0.0f;      // closing speed, m/s
+    bool glass = false;      // a window broke
+    bool involvesPlayer = false;
+};
+
+class CarSystem {
+public:
+    CarSystem(redline::physics::PhysicsWorld& physics, const std::vector<CarModelData>& models);
+    ~CarSystem();
+
+    // Spawns and tidies away parked cars around `centre` (the player).
+    void updateParked(const World& world, const glm::vec3& centre);
+    void clear();
+
+    Car* spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot = 0);
+    void remove(Car* car);
+
+    // Before the physics step.
+    void beforePhysics(Car* driven, const redline::physics::DriverInput& input, float dt);
+    // After it: positions, wheels, crashes and dents.
+    void afterPhysics();
+
+    // The nearest car within `reach` of `point` (for getting in).
+    Car* nearest(const glm::vec3& point, float reach);
+    Car* find(JPH::BodyID body);
+
+    const std::vector<std::unique_ptr<Car>>& cars() const { return m_cars; }
+    // Slots currently stood in by a real car (or left empty because it was driven off).
+    bool slotTaken(uint64_t slot) const { return m_slots.count(slot) != 0; }
+    std::vector<CrashEvent> takeCrashes();
+    // Physics cars spawn this far from the player; parked cars further away are only drawn.
+    static constexpr float kPhysicsRange = 85.0f;
+    static constexpr float kDespawnRange = 140.0f;
+
+    void setNightLights(bool on) { m_night = on; }
+    uint32_t playerCarId = 0; // whose crashes count as the player's
+
+private:
+    void addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed);
+
+    redline::physics::PhysicsWorld& m_physics;
+    const std::vector<CarModelData>& m_models;
+    std::vector<std::unique_ptr<Car>> m_cars;
+    std::unordered_set<uint64_t> m_slots;          // spawned, or driven away
+    std::unordered_map<uint64_t, uint32_t> m_slotCar; // slot -> car id while spawned
+    std::vector<CrashEvent> m_crashes;
+    std::vector<ParkedSlot> m_scratch;
+    uint32_t m_nextId = 1;
+    int m_scanCountdown = 0;
+    bool m_night = false;
+};
+
+// Applies dents to a copy of a car's mesh: pushes the panels in, breaks
+// glass and lights near hard hits, and tilts normals so the dents show.
+void applyDents(const redline::MeshData& original, const std::vector<Dent>& dents, redline::MeshData& out);
+
+// How a person sits in a car seat (hands on the wheel).
+redline::physics::HumanoidPose seatedPose();
+
+} // namespace sandbox

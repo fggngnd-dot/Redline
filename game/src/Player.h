@@ -29,7 +29,7 @@ struct PlayerInput {
 
 class Player {
 public:
-    enum class State { OnFoot, Ragdoll, GettingUp };
+    enum class State { OnFoot, Ragdoll, GettingUp, InCar };
 
     Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
            float yaw);
@@ -42,6 +42,15 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+
+    // Cars. While in one, the body sits in the seat (call sitIn every step
+    // with where the seat is) and the walking capsule waits out of the way.
+    void enterCar();
+    void sitIn(const glm::vec3& hips, const glm::quat& carRotation);
+    // Gets out standing at `feet`. Faster than a jog: bails out and tumbles.
+    void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
+    // Thrown out (through the windscreen) by a crash.
+    void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
 
     State state() const { return m_state; }
     const char* stateName() const;
@@ -60,6 +69,7 @@ private:
     void stepGettingUp(float dt);
     void startRagdoll(const glm::vec3& velocity);
     void startGettingUp();
+    void placeSeated(const glm::vec3& hips, const glm::quat& rotation);
 
     redline::physics::PhysicsWorld& m_world;
     const redline::physics::HumanoidRig& m_rig;

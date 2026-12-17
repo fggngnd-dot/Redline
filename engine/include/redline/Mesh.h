@@ -21,6 +21,12 @@ enum class Material : uint32_t {
     Window = 8,   // a real window pane: glass with a lit room behind it ("interior mapping")
     Skin = 9,     // people's skin: soft light that bleeds through (subsurface look)
     Hair = 10,    // hair: dark, with a sheen running along the strands
+    Paint = 11,   // car paint under a clear coat. uv.x = metallic flake (0 solid .. 1 metallic; or
+                  // per instance). Multiplied by the instance's paint colour (MeshInstance::params)
+    Metal = 12,   // bare metal: chrome, alloy wheels, brake discs. uv.x = roughness (0 = 0.25)
+    CarGlass = 13,// tinted vehicle glass: dark, mirror-like
+    Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator.
+                  // Lit by the instance's light switches (MeshInstance::params.w)
 };
 
 // One corner of a triangle. 52 bytes.

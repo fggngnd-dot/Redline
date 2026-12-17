@@ -339,6 +339,17 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             lights[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
         }
         m_litShader->set("uIndoorCount", int(n));
+        const size_t no = std::min(groundOccluders.size(), kMaxGroundOccluders);
+        std::vector<glm::vec4> oa(no), ob(no);
+        for (size_t o = 0; o < no; ++o) {
+            oa[o] = glm::vec4(groundOccluders[o].center, groundOccluders[o].yaw);
+            ob[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
+        }
+        m_litShader->set("uOccluderCount", int(no));
+        if (no > 0) {
+            glUniform4fv(m_litShader->location("uOccluderA"), GLsizei(no), &oa[0].x);
+            glUniform4fv(m_litShader->location("uOccluderB"), GLsizei(no), &ob[0].x);
+        }
         if (n > 0) {
             glUniform4fv(m_litShader->location("uIndoorMin"), GLsizei(n), &mins[0].x);
             glUniform4fv(m_litShader->location("uIndoorMax"), GLsizei(n), &maxs[0].x);
@@ -349,6 +360,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     const Frustum cameraFrustum(viewProj);
     const GLint originLoc = m_litShader->location("uMeshOrigin");
     const GLint rotationLoc = m_litShader->location("uMeshRotation");
+    const GLint paramsLoc = m_litShader->location("uDrawParams");
     for (const DrawEntry& d : m_draws) {
         if (!cameraFrustum.intersects(d.bounds)) {
             ++m_stats.meshesCulled;
@@ -356,6 +368,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         }
         Shader::set(originLoc, d.origin);
         Shader::set(rotationLoc, d.rotation);
+        glUniform4fv(paramsLoc, 1, &d.params.x);
         static_cast<const GLMesh*>(d.mesh->gpu())->draw();
         ++m_stats.drawCalls;
         ++m_stats.meshesDrawn;

@@ -6,6 +6,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,10 @@ struct MeshInstance {
     const Mesh* mesh = nullptr;
     glm::mat3 rotation{1.0f};
     glm::vec3 position{0.0f};
+    // Per-instance values the shaders read. Cars: rgb = paint colour
+    // (linear), w = flags added up: 1 headlights + tail lights, 2 brake
+    // lights, 4 reversing lights, 8 metallic paint. Zero for everything else.
+    glm::vec4 params{0.0f};
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -66,6 +71,16 @@ struct MeshInstance {
 struct IndoorVolume {
     Bounds box;
     glm::vec3 light{1.0f, 0.9f, 0.76f}; // colour x brightness of the room's lighting
+};
+
+// Something standing on the ground that keeps light off it, such as a car:
+// the ground under and around its footprint is darkened softly (a contact
+// shadow that works even where the sun's shadow map can't see it).
+struct GroundOccluder {
+    glm::vec3 center{0.0f};   // middle of the footprint, at ground height
+    float yaw = 0.0f;         // turn about the up axis (radians); the footprint's z is its length
+    glm::vec2 halfSize{1.0f}; // half width (x) and half length (z), metres
+    float strength = 0.8f;    // 0 none .. 1 black right underneath
 };
 
 struct RenderStats {
@@ -108,6 +123,9 @@ public:
     // Rooms near the camera whose lights matter this frame (at most kMaxIndoorVolumes are used).
     static constexpr size_t kMaxIndoorVolumes = 16;
     std::vector<IndoorVolume> indoorVolumes;
+    // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
+    static constexpr size_t kMaxGroundOccluders = 24;
+    std::vector<GroundOccluder> groundOccluders;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
@@ -139,6 +157,7 @@ protected:
         glm::mat3 rotation{1.0f};
         glm::vec3 origin{0.0f}; // world position of the mesh's local (0,0,0)
         Bounds bounds;          // world space
+        glm::vec4 params{0.0f}; // MeshInstance::params
     };
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
