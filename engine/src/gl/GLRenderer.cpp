@@ -35,6 +35,9 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uSkyHorizon", env.skyHorizon);
     s.set("uGroundBounce", env.groundBounce);
     s.set("uExposure", env.exposure);
+    s.set("uCloudCover", env.cloudCover);
+    s.set("uCloudDensity", env.cloudDensity);
+    s.set("uAurora", env.aurora);
 }
 } // namespace
 
