@@ -18,6 +18,8 @@ struct WeaponModel {
     redline::MeshData mesh;
     glm::vec3 muzzle{0.0f};   // where the bullet leaves (and the flash is)
     glm::vec3 ejection{0.0f}; // where spent cases fly out
+    // Bows: where the string leaves the cams, and where it sits at rest.
+    glm::vec3 stringTop{0.0f}, stringBottom{0.0f}, stringRest{0.0f};
 };
 
 // Fists have no model (an empty mesh).
@@ -26,6 +28,10 @@ WeaponModel buildWeaponModel(WeaponId id);
 enum class CaseKind { Pistol, Rifle, Shell };
 redline::MeshData buildCasingMesh(CaseKind kind);
 CaseKind casingFor(WeaponId id);
+
+// An arrow 76 cm long: its origin at the broadhead's tip, the shaft back along -Z.
+redline::MeshData buildArrowMesh();
+constexpr float kArrowLength = 0.76f;
 
 // A star of crossed glowing petals around +Z (its origin at the muzzle).
 redline::MeshData buildMuzzleFlashMesh(bool big);

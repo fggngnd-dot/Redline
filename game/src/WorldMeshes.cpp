@@ -5,6 +5,7 @@
 #include "Signs.h"
 #include "Random.h"
 #include "StreetProps.h"
+#include "wild/WildCountry.h"
 #include "Surfaces.h"
 
 #include <algorithm>
@@ -143,6 +144,9 @@ struct RoadFrame {
             mb.box({centre + c0, y0, a0}, {centre + c1, y1, a1}, color, m);
     }
 };
+
+// Set while a chunk is built for physics: undergrowth you walk through is left out.
+thread_local bool g_buildingCollision = false;
 
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
@@ -1357,27 +1361,33 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     const glm::vec2 mid = (lo + hi) * 0.5f;
     const float forest = noise2(mid / 600.0f, worldSeed + 31);
     const float mountain = w.island().mountainAmount(mid);
-    // Woods where the forest noise is high (and all over the mountains' lower slopes).
-    const float cover = std::max(forest - 0.5f, mountain > 0.15f ? 0.35f : 0.0f);
-    const int trees = cover > 0.0f ? int(cover * (far ? 60.0f : 160.0f)) : rng.range(0, 3);
+    // Woods: thick in the forests, along the rivers and up the mountains
+    // (see wild::forestCover), with a few trees dotted over open fields.
+    const wild::WildCountry& wildPlaces = wild::wildCountry(w);
+    const float cover = wild::forestCover(w, mid);
+    const int trees = cover > 0.05f ? int(cover * (far ? 75.0f : 175.0f)) : rng.range(0, 3);
     for (int i = 0; i < trees; ++i) {
         const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
         const float h = groundAt(w, p);
-        if (h < 0.6f || glm::length(w.island().slopeAt(p)) > 0.9f)
+        const float slope = glm::length(w.island().slopeAt(p));
+        if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
             continue; // no trees on beaches, in water or on cliffs
-        if (h > 520.0f && rng.chance(0.85f))
+        if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
             continue; // thin out toward the tree line
-        if (mountain > 0.1f || h > 90.0f)
-            conifer(mb, {p.x, h - 0.2f, p.y}, rng.range(9.0f, 17.0f), hashOf(b.seed, 40, i), far);
-        else {
-            Random tr(hashOf(b.seed, 40, i));
+        if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f))
+            continue; // lakes, streams, trails and clearings
+        Random tr(hashOf(b.seed, 40, i));
+        const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
+        if (needles)
+            conifer(mb, {p.x, h - 0.2f, p.y}, tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f), hashOf(b.seed, 40, i), far);
+        else
             tree(mb, {p.x, h - 0.1f, p.y}, tr, far, true);
-        }
     }
+    wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
     // The odd farm on flat land: a house and a red barn.
     Random farm(hashOf(b.seed, 41));
-    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f)) {
+    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f)) {
         const float y = groundAt(w, mid);
         float lowest = y, highest = y;
         for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
@@ -1480,11 +1490,13 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     out.origin = {world.origin().x + float(chunkX) * world.chunkSize(), 0.0f,
                   world.origin().y + float(chunkZ) * world.chunkSize()};
     for (int layer : {int(LayerDetailed), int(LayerInteriors)}) {
+        g_buildingCollision = true;
         redline::MeshData d = buildChunk(world, chunkX, chunkZ, layer);
+        g_buildingCollision = false;
         for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
             const redline::Vertex* v[3] = {&d.vertices[d.indices[i]], &d.vertices[d.indices[i + 1]], &d.vertices[d.indices[i + 2]]};
             const auto mat = redline::Material(int(v[0]->material + 0.5f));
-            if (mat == redline::Material::Emissive)
+            if (mat == redline::Material::Emissive || mat == redline::Material::Water)
                 continue;
             if (mat == redline::Material::Foliage && std::min({v[0]->position.y, v[1]->position.y, v[2]->position.y}) > 1.0f)
                 continue; // leaves overhead

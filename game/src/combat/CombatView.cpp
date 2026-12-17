@@ -86,6 +86,7 @@ CombatView::CombatView(const HumanoidRig& rig, redline::audio::AudioDevice& audi
     }
     m_flashSmall = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(false));
     m_flashBig = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(true));
+    m_arrowMesh = std::make_unique<redline::Mesh>(buildArrowMesh());
     for (int k = 0; k < 3; ++k)
         m_casingMeshes[size_t(k)] = std::make_unique<redline::Mesh>(buildCasingMesh(CaseKind(k)));
 
@@ -186,7 +187,7 @@ CombatInput CombatView::readInput(const redline::Window& window, const Combat& c
     in.fire = captured && !clickToCapture && window.isMouseDown(MouseButton::Left);
     in.firePressed = captured && !clickToCapture && window.wasMousePressed(MouseButton::Left);
     in.reload = window.wasKeyPressed(Key::R) && isFirearm(combat.current());
-    const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7};
+    const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9};
     for (int i = 0; i < kWeaponCount; ++i)
         if (window.wasKeyPressed(numbers[i]))
             in.select = i;
@@ -299,13 +300,13 @@ void CombatView::rebuildDecals()
 
 void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
 {
-    if (s.swing || s.dry)
-        return;
+    if (s.swing || s.dry || isProjectile(s.weapon))
+        return; // (an arrow is drawn flying; no flash, no tracer, no case)
     const WeaponInfo& w = weaponInfo(s.weapon);
     // Muzzle flash (a frame or two) and a wisp of smoke.
     m_flash = 0.045f;
     m_flashRoll = random() * 2.0f * kPi;
-    m_flashBigNow = s.weapon == WeaponId::Rifle || s.weapon == WeaponId::Shotgun;
+    m_flashBigNow = s.weapon == WeaponId::Rifle || s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle;
     m_flashFromCar = s.fromCar;
     m_flashCarPos = s.muzzle;
     m_flashCarDir = glm::normalize(s.end - s.muzzle);
@@ -485,7 +486,7 @@ bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& 
         pos = chest + r * glm::vec3(side * 0.5f, 0.0f, 0.22f);
         return true;
     }
-    const BoneTransform fore = bones[ForeArmR].at(blend);
+    const BoneTransform fore = bones[weaponInfo(id).hold == HoldStyle::Bow ? ForeArmL : ForeArmR].at(blend);
     pos = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
     const WeaponHold& hold = combat.hold();
     if (player.state() == Player::State::OnFoot && hold.posed) {
@@ -510,13 +511,26 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     if (weaponTransform(sim, blend, gunPos, gunRot)) {
         const WeaponId id = combat.current();
         out.push_back({m_weaponMeshes[size_t(id)].get(), gunRot, gunPos});
-        if (m_flash > 0.0f && isFirearm(id)) {
+        if (weaponInfo(id).hold == HoldStyle::Bow)
+            drawBow(sim, blend, gunPos, gunRot, out);
+        else if (m_flash > 0.0f && isFirearm(id)) {
             const glm::vec3 muzzle = gunPos + gunRot * m_models[size_t(id)].muzzle;
             const glm::mat3 roll = glm::mat3_cast(glm::angleAxis(m_flashRoll, glm::vec3(0, 0, 1)));
             out.push_back({(m_flashBigNow ? m_flashBig : m_flashSmall).get(), gunRot * roll, muzzle});
         }
     } else if (m_flash > 0.0f && m_flashFromCar) {
         out.push_back({m_flashSmall.get(), basis(m_flashCarDir, glm::vec3(0, 1, 0)), m_flashCarPos});
+    }
+
+    // Arrows in flight, and stuck in the ground, trees and walls.
+    for (const Arrow& a : combat.arrows()) {
+        if (a.inFlesh || glm::length(a.position - viewPos) > 120.0f)
+            continue;
+        const glm::vec3 p = a.flying ? glm::mix(a.previous, a.position, blend) : a.position;
+        const glm::vec3 v = glm::length(a.velocity) > 0.1f ? a.velocity : a.position - a.previous;
+        if (glm::length(v) < 1e-4f)
+            continue;
+        out.push_back({m_arrowMesh.get(), basis(glm::normalize(v), glm::vec3(0, 1, 0)), p});
     }
 
     // Range dummies.
@@ -632,6 +646,55 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
     }
 }
 
+void CombatView::drawBow(const Simulation& sim, float blend, const glm::vec3& gunPos, const glm::mat3& gunRot,
+                         std::vector<MeshInstance>& out)
+{
+    const Combat& combat = sim.combat();
+    const WeaponModel& model = m_models[size_t(WeaponId::Bow)];
+    const glm::vec3 top = gunPos + gunRot * model.stringTop;
+    const glm::vec3 bottom = gunPos + gunRot * model.stringBottom;
+    glm::vec3 nock = gunPos + gunRot * model.stringRest;
+    // Drawn: the string goes back to the right hand at the jaw.
+    const bool drawn = combat.raised() && !combat.reloading() && sim.player().state() == Player::State::OnFoot;
+    if (drawn) {
+        const BoneTransform fore = sim.playerBones()[ForeArmR].at(blend);
+        nock = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    }
+    // The string: two thin rods meeting at the nock point.
+    redline::MeshBuilder mb;
+    const glm::vec3 kString{0.12f, 0.1f, 0.08f};
+    auto strand = [&](const glm::vec3& a, const glm::vec3& b) {
+        const glm::vec3 d = b - a;
+        const float len = glm::length(d);
+        if (len < 1e-3f)
+            return;
+        const size_t from = mb.vertexCount();
+        mb.cylinder({0, 0, 0}, 0.0016f, len, kString, Material::Plain, 6, false, false);
+        const glm::vec3 dir = d / len;
+        glm::vec3 axis = glm::cross(glm::vec3(0, 1, 0), dir);
+        const float s = glm::length(axis);
+        const glm::quat q = s < 1e-5f ? glm::quat(1, 0, 0, 0)
+                                      : glm::angleAxis(std::atan2(s, glm::dot(glm::vec3(0, 1, 0), dir)), axis / s);
+        mb.transformFrom(from, glm::mat3_cast(q), a - gunPos);
+    };
+    strand(top, nock);
+    strand(nock, bottom);
+    redline::Bounds bounds;
+    for (const redline::Vertex& v : mb.data().vertices)
+        bounds.include(v.position);
+    if (!m_stringMesh)
+        m_stringMesh = std::make_unique<redline::Mesh>(mb.data(), redline::MeshUsage::Dynamic);
+    else
+        m_stringMesh->updateVertices(mb.data().vertices, bounds);
+    out.push_back({m_stringMesh.get(), glm::mat3(1.0f), gunPos});
+    // A nocked arrow, resting on the rest with its nock on the string.
+    if (combat.magazine(WeaponId::Bow) > 0 && !combat.reloading()) {
+        const glm::vec3 rest = gunPos + gunRot * model.muzzle;
+        const glm::vec3 dir = glm::normalize(rest - nock);
+        out.push_back({m_arrowMesh.get(), basis(dir, gunRot[1]), nock + dir * kArrowLength});
+    }
+}
+
 // ---------------------------------------------------------------------------
 // HUD
 
@@ -650,8 +713,9 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
     const Rgba accent{0.86f, 0.13f, 0.16f, 1.0f}; // Redline red
 
     // --- Crosshair ---
+    const bool scoped = hasScope(id) && combat.aiming() && onFoot; // the scope has its own reticle
     const bool showCross = isFirearm(id) && (combat.raised() || combat.aiming()) && (onFoot || (driving && w.usableInCar)) &&
-                           !m_wheelOpen;
+                           !m_wheelOpen && !scoped;
     if (showCross) {
         const float spreadPx = std::tan(glm::radians(combat.spreadDegrees())) / std::tan(glm::radians(fovY * 0.5f)) *
                                (float(size.y) * 0.5f);
@@ -665,7 +729,7 @@ void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Sim
             m_hud.line(centre + d * gap, centre + d * (gap + len), thick, col);
         m_hud.disc(centre, 2.6f * s, Rgba::black(0.45f));
         m_hud.disc(centre, 1.6f * s, col);
-    } else if (onFoot && (combat.aiming() || combat.raised()) && !m_wheelOpen) {
+    } else if (onFoot && (combat.aiming() || combat.raised()) && !m_wheelOpen && !scoped) {
         m_hud.disc(centre, 3.0f * s, Rgba::black(0.4f));
         m_hud.disc(centre, 2.0f * s, Rgba::white(0.85f));
     }
