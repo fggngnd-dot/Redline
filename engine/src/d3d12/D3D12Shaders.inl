@@ -40,6 +40,7 @@ cbuffer FrameConstants : register(b0)
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
     float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
+    float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -86,7 +87,7 @@ float3 skyColor(float3 dir)
     float down = saturate(-dir.y * 4.0);
     sky = lerp(sky, gSkyHorizon * 0.75 + gGroundBounce * 0.25, down);
     float s = max(dot(dir, gSunDir), 0.0);
-    sky += gSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4);
+    sky += gSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(gSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -127,7 +128,7 @@ float3 skyWithClouds(float3 dir)
     float2 p = dir.xz / (dir.y + 0.06) * 1.3 + float2(gTime * 0.0035, gTime * 0.0012);
     float n = fbm(p);
     float detail = valueNoise(p * 9.0) * 0.08;
-    float cover = smoothstep(0.50, 0.78, n + detail);
+    float cover = smoothstep(1.0 - gCloudCover * 1.1, 1.28 - gCloudCover * 1.1, n + detail);
     // Thicker cloud is darker underneath: compare with a step toward the sun.
     float n2 = fbm(p + normalize(gSunDir.xz + 1e-4) * 0.12);
     float lit = clamp(0.62 + (n - n2) * 4.0, 0.3, 1.0);
@@ -174,8 +175,128 @@ float3 displayAdjust(float3 c, float4 settings, float2 pixel, float seed)
         float l = dot(c, float3(0.2126, 0.7152, 0.0722));
         float n = hash12(pixel + float2(frac(seed * 0.618) * 913.0, frac(seed * 0.381) * 577.0)) - 0.5;
         c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+// ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
+// A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
+// samples the cloud's density (a drifting "weather map" of where clouds
+// form, shaped into rounded bottoms and towering tops, eroded by 3D noise),
+// and a few steps toward the sun tell how much sunlight reaches it.
+// gCloudCover (0 clear .. 1 overcast) and gCloudDensity come from the game,
+// which sets them for wherever the camera is (so weather can differ across
+// the island).
+static const float kCloudBottom = 1500.0;
+static const float kCloudTop = 3400.0;
+
+float hash13(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return frac((p.x + p.y) * p.z);
+}
+
+float valueNoise3(float3 p)
+{
+    float3 i = floor(p), f = frac(p);
+    float3 u = f * f * (3.0 - 2.0 * f);
+    float a = lerp(lerp(hash13(i), hash13(i + float3(1.0, 0.0, 0.0)), u.x),
+                  lerp(hash13(i + float3(0.0, 1.0, 0.0)), hash13(i + float3(1.0, 1.0, 0.0)), u.x), u.y);
+    float b = lerp(lerp(hash13(i + float3(0.0, 0.0, 1.0)), hash13(i + float3(1.0, 0.0, 1.0)), u.x),
+                  lerp(hash13(i + float3(0.0, 1.0, 1.0)), hash13(i + float3(1.0, 1.0, 1.0)), u.x), u.y);
+    return lerp(a, b, u.z);
+}
+
+float cloudDensity(float3 p, float time, bool detail)
+{
+    float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+    if (h < 0.0 || h > 1.0) return 0.0;
+    float2 wind = float2(time * 7.0, time * 2.5);
+    float2 q = (p.xz + wind) * 0.00022;
+    float weather = valueNoise(q) * 0.55 + valueNoise(q * 2.7 + float2(3.1, 7.7)) * 0.3 + valueNoise(q * 6.1) * 0.15;
+    // Rounded bottoms; where the weather map is strongest, the tops tower higher.
+    float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, min(1.0, 0.35 + weather * 0.8), h));
+    float cover = max(gCloudCover, 0.0);
+    float d = clamp((weather * shape - (1.0 - cover) * 0.85) / max(cover * 0.85, 0.05), 0.0, 1.0);
+    if (detail && d > 0.0) {
+        float3 w3 = float3(wind.x, 0.0, wind.y);
+        float n = valueNoise3((p + w3) * 0.0011) * 0.65 + valueNoise3((p + w3 * 1.3) * 0.0042) * 0.35;
+        d = clamp(d * 1.5 - (1.0 - n) * 0.75, 0.0, 1.0);
+    }
+    return d * gCloudDensity;
+}
+
+float phaseHG(float c, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); // times 4 pi: 1 for even scattering
+}
+
+float3 starsAndAurora(float3 dir, float time)
+{
+    float3 c = (float3)0.0;
+    if (dir.y <= 0.0) return c;
+    // Stars, once the sky is dark.
+    float dark = 1.0 - smoothstep(0.015, 0.08, dot(gSkyZenith, float3(0.2126, 0.7152, 0.0722))); // a night sky
+    if (dark > 0.0) {
+        float3 cell = floor(dir * 300.0);
+        float h = hash13(cell);
+        float star = step(0.9965, h) * (1.0 - smoothstep(0.0, 0.35, length(frac(dir * 300.0) - 0.5)));
+        c += float3(0.8, 0.85, 1.0) * star * (h - 0.9965) * 900.0 * dark * smoothstep(0.0, 0.2, dir.y);
+    }
+    // The northern lights: curtains of green (pink at the top) over the
+    // northern sky (-Z), drifting and rippling.
+    if (gAurora > 0.001) {
+        float3 acc = (float3)0.0;
+        for (int i = 0; i < 20; ++i) {
+            float k = float(i) / 20.0;
+            float2 p = dir.xz / (dir.y + 0.1) * (0.9 + k * 0.5);
+            float wave = valueNoise(float2(p.x * 0.45 + time * 0.012, 1.7)) * 0.7 + valueNoise(float2(p.x * 1.3 - time * 0.02, 5.3)) * 0.3;
+            float curtain = 1.0 - smoothstep(0.0, 0.035, abs(p.y * 0.35 + 0.55 + (wave - 0.5) * 1.2));
+            float rays = 0.15 + 1.7 * pow(valueNoise(float2(p.x * 22.0 + wave * 10.0, time * 0.25)), 2.5);
+            float3 col = lerp(float3(0.12, 1.0, 0.42), float3(0.85, 0.2, 0.75), smoothstep(0.45, 1.0, k));
+            acc += col * curtain * rays * (1.0 - k * 0.6);
+        }
+        float north = smoothstep(-0.2, 0.55, -dir.z);
+        c += acc * (3.0 / 20.0) * gAurora * north * smoothstep(0.0, 0.12, dir.y) * dark;
     }
     return c;
+}
+
+float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
+{
+    float3 sky = skyColor(dir) + starsAndAurora(dir, time);
+    if (dir.y < 0.01 || gCloudCover <= 0.001 || gCloudDensity <= 0.0) return sky;
+    float t0 = max((kCloudBottom - cam.y) / dir.y, 0.0);
+    float t1 = (kCloudTop - cam.y) / dir.y;
+    if (t1 <= 0.0 || t0 > 60000.0) return sky;
+    t1 = min(t1, t0 + 14000.0);
+    const int kSteps = 36;
+    float stepLen = (t1 - t0) / float(kSteps);
+    float jitter = hash12(pixel);
+    float cosA = dot(dir, gSunDir);
+    float phase = lerp(phaseHG(cosA, 0.65), phaseHG(cosA, -0.2), 0.35);
+    float3 sun = gSunColor * gSunIntensity * smoothstep(-0.08, 0.12, gSunDir.y);
+    float3 ambient = lerp(gSkyHorizon, gSkyZenith, 0.45);
+    float T = 1.0;
+    float3 light = (float3)0.0;
+    for (int i = 0; i < kSteps; ++i) {
+        float3 p = cam + dir * (t0 + (float(i) + jitter) * stepLen);
+        float d = cloudDensity(p, time, true);
+        if (d < 0.003) continue;
+        float toward = 0.0;
+        for (int j = 1; j <= 4; ++j)
+            toward += cloudDensity(p + gSunDir * (float(j * j) * 70.0), time, false) * float(2 * j - 1) * 70.0;
+        float sunT = exp(-0.012 * toward);
+        float powder = 1.0 - 0.65 * exp(-d * 5.0);
+        float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+        float3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
+        float stepT = exp(-0.018 * d * stepLen);
+        light += T * scatter * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02) break;
+    }
+    float3 c = sky * T + light;
+    // Far-off clouds fade into the haze toward the horizon.
+    float haze = exp(-t0 * 0.000032);
+    return lerp(skyColor(dir), c, haze);
 }
 
 // Filmic tone mapping (ACES fit), a little colour grading, then gamma.
@@ -259,7 +380,8 @@ ShadowVSOut ShadowVS(VSIn i)
     ShadowVSOut o;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
     o.uv = i.uv;
-    o.cutout = (uint)(i.mat + 0.5) == 18u ? (int)floor(i.layer + 0.5) : -1;
+    uint m = (uint)(i.mat + 0.5);
+    o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
     return o;
 }
 
@@ -301,7 +423,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -512,6 +634,9 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
+    // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
+    bool pane = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 32u) != 0u;
+    float paneAlpha = 1.0;
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
@@ -528,7 +653,15 @@ LitOut LitPS(LitVSOut i)
     // --- Surface textures ---
     bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
     bool leaves = i.mat == MAT_LEAVES;
+    bool strands = i.mat == MAT_STRANDS;
     float texDetail = 1.0;
+    // Which way the texture's v runs across the surface (hair strands run along it).
+    float3 strandT;
+    {
+        float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
+        float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
+        strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+    }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
@@ -543,8 +676,8 @@ LitOut LitPS(LitVSOut i)
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
-        if (leaves) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves
+        if (leaves || strands) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
             texAO = 1.0;
         }
     }
@@ -585,7 +718,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.85;
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
-    } else if (i.mat == MAT_GLASS && wall) {
+    } else if (i.mat == MAT_GLASS && wall && !pane) {
         float2 gc = float2(across / 1.6, P.y / 3.4);
         float2 g = frac(gc);
         float2 fw = fwidth(gc);
@@ -680,6 +813,10 @@ LitOut LitPS(LitVSOut i)
     } else if (leaves) {
         roughness = 0.55;
         f0s = 0.03;
+    } else if (strands) {
+        // Hair's sheen comes from the strand highlights below, not the sky.
+        roughness = 0.7;
+        f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -794,6 +931,22 @@ LitOut LitPS(LitVSOut i)
             NdotL = 1.0;
         }
         float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (strands) {
+            // Hair: a sharp white sheen and a softer tinted one, both running
+            // across the strands (Kajiya-Kay), and light that wraps around.
+            float3 T = strandT - N * dot(strandT, N);
+            T = dot(T, T) > 1e-12 ? normalize(T) : float3(0.0, 1.0, 0.0);
+            float wrap = saturate((NdotLraw + 0.5) / 1.5);
+            float t1 = dot(T, H);
+            float3 T2 = normalize(T + N * 0.2);
+            float t2 = dot(T2, H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 140.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
+            float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            diffuse = diffuseColor / PI * wrap;
+            NdotL = 1.0;
+            spec = (0.05 * s1 + tint * 0.05 * s2) * saturate(NdotLraw * 0.8 + 0.25);
+        }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
@@ -811,7 +964,7 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
-    bool deferReflection = roughness < 0.3 && gReflections > 0.5;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
     if (!deferReflection) {
         float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
@@ -821,11 +974,19 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
+    if (pane) {
+        float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
+        float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
+        color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
+        paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+        reflectWeight = 0.0;
+    }
+
     float fog = fogAmount(i.rel, horizon);
     color = lerp(color, skyColor(-V) * 0.95, fog);
 
     LitOut o;
-    o.color = float4(color, 1.0);
+    o.color = float4(color, paneAlpha);
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
     return o;
@@ -843,7 +1004,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = skyWithClouds(dir);
+        float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);

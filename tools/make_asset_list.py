@@ -39,6 +39,12 @@ PINS = {
     "polyhaven-models-architecture": "06c6a289e147bc3990d1ef1138adf62ffcffb968",
     "polyhaven-models-containers-and-storage": "d89e0a55fbf5f46f4991ac72221ac9cef963e1aa",
     "polyhaven-models-furniture": "fd6b632966e74fc85721a912077fdd70d070fc04",
+    # Properties and businesses: floors, counters, fabrics, house plants, garage tools.
+    "polyhaven-textures-wood-2": "a6394e320168c8dc6dd5b69386483dc3645e7da5",
+    "polyhaven-textures-wood-3": "208f39d27b7abf79417849e0a599b229f82e6198",
+    "polyhaven-textures-textiles-and-leather-2": "027e0b7af6b56f78c4516e8b707412aecb42b146",
+    "polyhaven-models-nature": "5ee24cbc9ecffd4b83c6ef56191fc839acadd397",
+    "polyhaven-models-tools-and-equipment": "9a50b7d385bd29d967c3c2e8c20a4040e8f10ed0",
 }
 MAKEHUMAN_PIN = "a8bc2d54ff0ac92e78ff71431b1023eda42bf482"
 
@@ -52,6 +58,10 @@ TEXTURES = [
     ("metal_plate", "1k"), ("denim_fabric", "1k"), ("cotton_jersey", "1k"), ("brown_leather", "1k"),
     # Milestone 7: the island's natural ground.
     ("coast_sand_01", "1k"), ("aerial_rocks_02", "1k"),
+    # Properties and businesses: real floors, counters, walls and fabrics indoors.
+    ("herringbone_parquet", "1k"), ("wood_floor", "1k"), ("kitchen_wood", "1k"), ("granite_tile", "1k"),
+    ("marble_01", "1k"), ("large_grey_tiles", "1k"), ("beige_wall_001", "1k"), ("dark_paneled_wood", "1k"),
+    ("concrete_floor_painted", "1k"), ("poly_wool_herringbone", "1k"),
     # Visual pass: tree bark.
     ("bark_brown_02", "1k"), ("pine_bark", "1k"),
 ]
@@ -72,6 +82,15 @@ MODELS = [
     "fire_hydrant", "street_lamp_01", "street_lamp_02", "metal_trash_can", "utility_box_01",
     "concrete_road_barrier", "modular_fire_escape", "exterior_aircon_unit", "water_manhole_cover",
     "modular_street_seating", "power_box_01",
+    # Properties and businesses: furniture you can buy and place, shop and bank fittings.
+    "Sofa_01", "sofa_02", "sofa_03", "ArmChair_01", "modern_arm_chair_01", "mid_century_lounge_chair", "Ottoman_01",
+    "CoffeeTable_01", "modern_coffee_table_01", "industrial_coffee_table", "dining_table", "dining_chair_02",
+    "round_wooden_table_01", "WoodenChair_01", "GothicBed_01", "ClassicNightstand_01", "drawer_cabinet",
+    "modern_wooden_cabinet", "vintage_cabinet_01", "wooden_bookshelf_worn", "side_table_01", "Shelf_01",
+    "bar_chair_round_01", "metal_stool_01", "steel_frame_shelves_01", "tool_cart", "metal_tool_chest",
+    "metal_office_desk", "desk_lamp_arm_01", "modern_ceiling_lamp_01", "Chandelier_01", "hanging_industrial_lamp",
+    "mounted_fluorescent_lights", "calathea_orbifolia_01", "anthurium_botany_01", "fern_02", "cardboard_box_01",
+    "wooden_display_shelves_01", "plastic_crate_01", "metal_toolbox",
 ]
 MAKEHUMAN_FILES = [
     ("makehuman/data/3dobjs/base.obj", "human/base.obj"),

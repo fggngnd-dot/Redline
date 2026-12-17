@@ -42,6 +42,8 @@ add_library(RedlineGame STATIC
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
+    src/HumanDetail.cpp
+    src/Weather.cpp
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h
@@ -53,6 +55,19 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # The emergency services: police, ambulances, the fire department.
+    src/services/DispatchRadio.cpp
+    src/services/DispatchRadio.h
+    src/services/Places.cpp
+    src/services/Places.h
+    src/services/Services.cpp
+    src/services/Services.h
+    src/services/Stations.cpp
+    src/services/Stations.h
+    src/services/Wanted.cpp
+    src/services/ServiceView.cpp
+    src/services/ServiceView.h
+    src/services/Wanted.h
     # Weapons and fighting
     src/combat/Combat.cpp
     src/combat/Combat.h
@@ -69,6 +84,19 @@ add_library(RedlineGame STATIC
     src/combat/WeaponPose.h
     src/combat/Weapons.cpp
     src/combat/Weapons.h
+    # Hand-built businesses and homes
+    src/places/Furniture.cpp
+    src/places/Furniture.h
+    src/places/PlaceArt.cpp
+    src/places/PlaceArt.h
+    src/places/PlaceCatalog.cpp
+    src/places/PlaceCatalog.h
+    src/places/PlaceDesign.cpp
+    src/places/PlaceDesign.h
+    src/places/PlaceSystem.cpp
+    src/places/PlaceSystem.h
+    src/places/PlacesView.cpp
+    src/places/PlacesView.h
     # Wild country, wildlife and hunting
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h
@@ -109,6 +137,10 @@ add_library(RedlineGame STATIC
     src/ui/Widgets.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
+if(WIN32)
+    # The police radio's voice: the speech engine built into Windows.
+    target_link_libraries(RedlineGame PRIVATE sapi ole32)
+endif()
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.

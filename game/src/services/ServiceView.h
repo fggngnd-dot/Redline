@@ -1,0 +1,59 @@
+#pragma once
+// Drawing and hearing the emergency services: light bars flashing red and
+// blue, sirens, burning cars (flames and smoke), firefighters' hose water,
+// stretchers, officers' pistols and muzzle flashes, and the HUD: wanted
+// stars, what the police know, your health, the radio chatter, and the
+// big BUSTED / WASTED.
+
+#include "../CarAudio.h"
+
+#include <redline/Mesh.h>
+#include <redline/Overlay.h>
+#include <redline/Renderer.h>
+
+#include <cstdio>
+
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+
+class Simulation;
+
+class ServiceView {
+public:
+    ServiceView();
+    ~ServiceView();
+
+    // Adds the services' meshes (`time`: seconds, for flashing and flicker).
+    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
+              std::vector<redline::MeshInstance>& out);
+    // Every siren that's on (for CarAudio::sirens).
+    std::vector<SirenSource> sirens(const Simulation& sim) const;
+    // Radio chatter to show (from Simulation::takeMessages).
+    void message(const std::string& text, float time);
+    // Adds the HUD to a canvas that's already drawing (after the combat HUD).
+    void drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, float time, bool flying);
+
+private:
+    struct LightBar {
+        std::unique_ptr<redline::Mesh> leftOn, leftOff, rightOn, rightOff;
+    };
+    const LightBar& lightBar(const Simulation& sim, int model);
+
+    std::map<int, LightBar> m_bars;
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash;
+    glm::vec3 m_pistolMuzzle{0.0f};
+    struct Line {
+        std::string text;
+        float time;
+    };
+    std::deque<Line> m_lines;
+    std::string m_banner; // BUSTED / WASTED
+    float m_bannerTime = -100.0f;
+};
+
+} // namespace sandbox

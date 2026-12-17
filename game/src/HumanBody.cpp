@@ -1,4 +1,6 @@
 #include "HumanBody.h"
+#include "HumanDetail.h"
+#include "Random.h"
 #include "Surfaces.h"
 
 #include <algorithm>
@@ -115,9 +117,22 @@ int physicsBoneFor(const std::string& name)
 
 struct Corner { int v, vt; };
 struct Face { int group; std::array<Corner, 4> c; int count; };
-enum Group { Body, Hair, EyeL, EyeR, GroupCount };
+enum Group { Body, Hair, EyeL, EyeR, Lash, GroupCount };
 
-enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, EyeWhite, Iris, Count };
+enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, Eye, Lash, Count };
+
+// How far each cloth stands off the skin, in metres.
+float thicknessOf(Cloth c)
+{
+    switch (c) {
+    case Cloth::Tee: return 0.0025f;
+    case Cloth::Jacket: return 0.011f;
+    case Cloth::Jeans: return 0.0035f;
+    case Cloth::Shoes: return 0.006f;
+    case Cloth::Soles: return 0.006f;
+    default: return 0.0f;
+    }
+}
 
 glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 {
@@ -132,7 +147,8 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 
 } // namespace
 
-bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error)
+bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
+                   redline::SkinnedMeshData* lightHair)
 {
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
@@ -172,7 +188,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             } else if (line[0] == 'g' && line[1] == ' ') {
                 const std::string g = line.substr(2, line.find_last_not_of(" \r") - 1);
                 group = g == "body" ? Body : g == "helper-l-eye" ? EyeL
-                      : g == "helper-r-eye" ? EyeR : -1;
+                      : g == "helper-r-eye" ? EyeR
+                      : (g.rfind("helper-l-eyelashes", 0) == 0 || g.rfind("helper-r-eyelashes", 0) == 0) ? Lash : -1;
             } else if (line[0] == 'f' && line[1] == ' ' && group >= 0) {
                 Face f{group, {}, 0};
                 std::istringstream fs(line.substr(2));
@@ -308,17 +325,41 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 }
             }
     const float crown = rig.height();
-    auto isHair = [&](const glm::vec3& m) {
-        const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
-        if (m.y > crown - 0.06f && depth < 0.9f) return true;  // top, down to the hairline
-        if (m.y > crown - 0.12f && depth < 0.55f) return true; // sides, above the ears
-        if (m.y > crown - 0.2f && depth < 0.33f) return true; // back of the head
-        // Longer hair: down the back of the head to the neck, and over the sides.
-        return look.hairLength > 0.0f && m.y > crown - 0.2f - 0.12f * look.hairLength && depth < 0.3f + 0.25f * look.hairLength;
+    // How much of the scalp's hair colour a point gets: 1 well inside the
+    // hairline, 0 outside, a soft edge between (on the skin's side, so the
+    // hairline isn't the mesh's staircase).
+    auto band = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
     };
-    // Bare arms below this height on the upper arm (short sleeves), bare legs below this (shorts).
-    const float sleeveEnd = rig.restJoint(UpperArmL).y - 0.11f * rig.scale();
-    const float shortsEnd = rig.restJoint(ThighL).y - 0.24f * rig.scale();
+    auto hairField = [&](const glm::vec3& m) {
+        const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
+        float f = band(crown - 0.075f, crown - 0.045f, m.y) * (1.0f - band(0.85f, 0.95f, depth)); // top, down to the hairline
+        f = std::max(f, band(crown - 0.135f, crown - 0.105f, m.y) * (1.0f - band(0.5f, 0.6f, depth))); // sides, above the ears
+        f = std::max(f, band(crown - 0.215f, crown - 0.185f, m.y) * (1.0f - band(0.28f, 0.38f, depth))); // back
+        if (look.hairLength > 0.0f) // longer hair: down the back of the head to the neck, and over the sides
+            f = std::max(f, band(crown - 0.215f - 0.12f * look.hairLength, crown - 0.185f - 0.12f * look.hairLength, m.y) *
+                                (1.0f - band(0.25f + 0.25f * look.hairLength, 0.35f + 0.25f * look.hairLength, depth)));
+        return f;
+    };
+    auto isHair = [&](const glm::vec3& m) { return hairField(m) > 0.5f; };
+    // Short sleeves and shorts end at a set distance down the limb (measured
+    // along it, so the hem follows the mesh's rings instead of a staircase).
+    struct Axis { glm::vec3 from, to; };
+    auto axisOf = [&](const char* a, const char* b) {
+        glm::vec3 p(0.0f), q(0.0f, -1.0f, 0.0f);
+        joint(a, p);
+        joint(b, q);
+        return Axis{(p - glm::vec3(0.0f, minY, 0.0f)) * scale, (q - glm::vec3(0.0f, minY, 0.0f)) * scale};
+    };
+    const Axis upperArm[2] = {axisOf("upperarm01.L____head", "lowerarm01.L____head"),
+                              axisOf("upperarm01.R____head", "lowerarm01.R____head")};
+    const Axis thigh[2] = {axisOf("upperleg01.L____head", "lowerleg01.L____head"),
+                           axisOf("upperleg01.R____head", "lowerleg01.R____head")};
+    auto along = [](const Axis& ax, const glm::vec3& m) {
+        const glm::vec3 d = ax.to - ax.from;
+        return glm::dot(m - ax.from, d) / std::max(glm::dot(d, d), 1e-6f); // 0 at the joint .. 1 at the next
+    };
 
     auto clothOf = [&](const Face& f) {
         if (f.group == Hair) return Cloth::Hair;
@@ -330,24 +371,25 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (int b = 0; b < BoneCount; ++b) w[size_t(b)] += vw[size_t(v)][size_t(b)];
         }
         m /= float(f.count);
-        if (f.group == EyeL || f.group == EyeR) {
-            const glm::vec3 c = (eyeCentre[f.group - EyeL] - glm::vec3(0.0f, minY, 0.0f)) * scale;
-            return (m.z - c.z) > 0.0085f ? Cloth::Iris : Cloth::EyeWhite;
-        }
+        if (f.group == EyeL || f.group == EyeR)
+            return Cloth::Eye;
+        if (f.group == Lash)
+            return Cloth::Lash;
         const int b = int(std::max_element(w.begin(), w.end()) - w.begin());
         if (b == Head && isHair(m))
             return Cloth::Hair;
         if (b == FootL || b == FootR || m.y < 0.085f)
             return m.y < 0.025f ? Cloth::Soles : Cloth::Shoes;
         if (b == ThighL || b == ThighR || b == ShinL || b == ShinR || b == Pelvis) {
-            if (look.shorts && b != Pelvis && m.y < shortsEnd)
+            if (look.shorts && b != Pelvis && (b == ShinL || b == ShinR || along(thigh[b == ThighL ? 0 : 1], m) > 0.55f))
                 return Cloth::Skin;
             return Cloth::Jeans;
         }
         const bool torso = b == Spine || b == Chest;
         const bool arm = b == UpperArmL || b == UpperArmR || b == ForeArmL || b == ForeArmR;
         if (arm) {
-            if (!look.wearsJacket && look.shortSleeves && (b == ForeArmL || b == ForeArmR || m.y < sleeveEnd))
+            if (!look.wearsJacket && look.shortSleeves &&
+                (b == ForeArmL || b == ForeArmR || along(upperArm[b == UpperArmL ? 0 : 1], m) > 0.42f))
                 return Cloth::Skin;
             return look.wearsJacket ? Cloth::Jacket : Cloth::Tee; // sleeves; bare hands are sorted out below
         }
@@ -372,18 +414,22 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     }
 
     const Surfaces& sf = surfaces();
+    const HumanTextures& ht = humanTextures();
+    const int skinLayer = look.female ? ht.skinFemale : look.stubble ? ht.skinMaleStubble : ht.skinMale;
     struct ClothLook { glm::vec3 color; int layer; redline::Material material; float uvScale; };
     const ClothLook cloths[int(Cloth::Count)] = {
-        {look.skin, -1, redline::Material::Skin, 1.0f},
+        {look.skin, skinLayer, redline::Material::Skin, 1.0f},
         {look.shirt * 1.8f, sf.cotton, redline::Material::Plain, 1.6f}, // the jersey photo is mid-grey
         {look.jacket * 2.2f, sf.leather, redline::Material::Plain, 1.6f},
         look.denim ? ClothLook{look.denimTint, sf.denim, redline::Material::Plain, 1.6f}
                    : ClothLook{look.pants * 1.8f, sf.cotton, redline::Material::Plain, 1.6f},
         {look.shoes, sf.leather, redline::Material::Plain, 1.0f},
         {look.soles, -1, redline::Material::Plain, 1.0f},
-        {look.hair, -1, redline::Material::Hair, 1.0f},
-        {glm::vec3(0.9f, 0.88f, 0.85f), -1, redline::Material::Plain, 1.0f},
-        {glm::vec3(0.22f, 0.13f, 0.07f), -1, redline::Material::Plain, 1.0f},
+        {look.hair * (ht.hair >= 0 ? 0.7f : 1.0f), -1, redline::Material::Hair, 1.0f}, // the scalp, under the hair cards
+        skinLayer >= 0 ? ClothLook{glm::vec3(1.0f), skinLayer, redline::Material::Plain, 1.0f}
+                       : ClothLook{glm::vec3(0.85f, 0.82f, 0.8f), -1, redline::Material::Plain, 1.0f},
+        skinLayer >= 0 ? ClothLook{glm::vec3(0.035f, 0.03f, 0.027f), skinLayer, redline::Material::Strands, 1.0f}
+                       : ClothLook{glm::vec3(0.03f), -1, redline::Material::Hair, 1.0f},
     };
 
     // --- Build the mesh: one vertex per (MakeHuman vertex, cloth) ---
@@ -397,10 +443,12 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             return it->second;
         const ClothLook& cl = cloths[int(cloth)];
         redline::Vertex v;
-        v.position = pos[size_t(c.v)];
         const float nl = glm::length(normals[size_t(c.v)]);
         v.normal = nl > 0.0f ? normals[size_t(c.v)] / nl : glm::vec3(0, 1, 0);
+        v.position = pos[size_t(c.v)] + v.normal * (thicknessOf(cloth) / scale);
         v.color = cl.color;
+        if (cloth == Cloth::Skin && mainBone(c.v) == Head) // the soft edge of the hairline
+            v.color = glm::mix(v.color, cloths[int(Cloth::Hair)].color, std::clamp(hairField(metres(c.v)) * 1.6f, 0.0f, 1.0f));
         v.material = float(cl.material);
         v.uv = (c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f)) * cl.uvScale;
         v.layer = float(cl.layer);
@@ -423,7 +471,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         index.emplace(key, id);
         return id;
     };
-    for (const Face& f : faces) {
+    struct EdgeUse { Corner a, b; Cloth cloth; };
+    std::unordered_map<uint64_t, std::vector<EdgeUse>> edges;
+    Scalp scalp;
+    // Each face's cloth (bare hands: anything on a forearm past the wrist).
+    auto finalCloth = [&](const Face& f) {
         Cloth cloth = clothOf(f);
         if (cloth == Cloth::Jacket || cloth == Cloth::Tee) {
             // Bare hands: anything on a forearm past the wrist.
@@ -441,13 +493,165 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                     cloth = Cloth::Skin;
             }
         }
+        return cloth;
+    };
+    std::vector<Cloth> faceCloth(faces.size());
+    for (size_t i = 0; i < faces.size(); ++i)
+        faceCloth[i] = finalCloth(faces[i]);
+
+    // Clean hems: the faces split along the mesh's own edges, in steps. Move
+    // each vertex on a boundary between two cloths onto the line where the
+    // cut really is (a neckline, a cuff, the jacket's front edge...).
+    {
+        std::vector<uint16_t> clothMask(pos.size(), 0);
+        for (size_t i = 0; i < faces.size(); ++i)
+            if (faces[i].group == Body)
+                for (int k = 0; k < faces[i].count; ++k)
+                    clothMask[size_t(faces[i].c[size_t(k)].v)] |= uint16_t(1u << unsigned(faceCloth[i]));
+        auto has = [](uint16_t m, Cloth c) { return (m & (1u << unsigned(c))) != 0; };
+        glm::vec3 elbow[2];
+        joint("lowerarm01.L____head", elbow[0]);
+        joint("lowerarm01.R____head", elbow[1]);
+        for (int e = 0; e < 2; ++e) elbow[e] = (elbow[e] - glm::vec3(0.0f, minY, 0.0f)) * scale;
+        for (size_t v = 0; v < pos.size(); ++v) {
+            const uint16_t m = clothMask[v];
+            if (m == 0 || (m & (m - 1)) == 0 || ((m & (m - 1)) & ((m & (m - 1)) - 1)) != 0)
+                continue; // not on a boundary between exactly two cloths
+            glm::vec3 p = metres(int(v));
+            const glm::vec3 before = p;
+            const int b = mainBone(int(v));
+            const bool top = has(m, Cloth::Tee) || has(m, Cloth::Jacket);
+            auto alongTo = [&](const Axis& ax, float target) {
+                const glm::vec3 d = ax.to - ax.from;
+                p += d * (target - along(ax, p));
+            };
+            if (has(m, Cloth::Skin) && top) {
+                if (b == ForeArmL || b == ForeArmR) {
+                    const int sd = b == ForeArmL ? 0 : 1;
+                    const glm::vec3 dir = glm::normalize(wrist[sd] - elbow[sd]);
+                    p += dir * (-0.01f - glm::dot(p - wrist[sd], dir));
+                } else if (b == UpperArmL || b == UpperArmR) {
+                    alongTo(upperArm[b == UpperArmL ? 0 : 1], 0.42f);
+                } else if (b == Spine || b == Chest || b == Head) {
+                    p.y = restHead.y - 0.035f;
+                }
+            } else if (has(m, Cloth::Jacket) && has(m, Cloth::Tee) && (b == Spine || b == Chest)) {
+                if (p.z > 0.0f) p.x = (p.x >= 0.0f ? 1.0f : -1.0f) * 0.07f;
+            } else if (has(m, Cloth::Jeans) && has(m, Cloth::Skin) && (b == ThighL || b == ThighR)) {
+                alongTo(thigh[b == ThighL ? 0 : 1], 0.55f);
+            } else if (has(m, Cloth::Shoes) && !has(m, Cloth::Soles)) {
+                p.y = 0.085f;
+            } else if (has(m, Cloth::Soles)) {
+                p.y = 0.025f;
+            }
+            if (glm::length(p - before) < 0.03f)
+                pos[v] = p / scale + glm::vec3(0.0f, minY, 0.0f);
+        }
+    }
+
+    for (size_t fi = 0; fi < faces.size(); ++fi) {
+        const Face& f = faces[fi];
+        const Cloth cloth = faceCloth[fi];
         uint32_t ids[4];
         for (int k = 0; k < f.count; ++k)
             ids[k] = vertexFor(f.c[size_t(k)], cloth);
         for (int k = 1; k + 1 < f.count; ++k)
             out.bindPose.indices.insert(out.bindPose.indices.end(), {ids[0], ids[k], ids[k + 1]});
+        if (f.group == Body)
+            for (int k = 0; k < f.count; ++k) {
+                const Corner& ca = f.c[size_t(k)];
+                const Corner& cb = f.c[size_t((k + 1) % f.count)];
+                const uint64_t key = (uint64_t(uint32_t(std::min(ca.v, cb.v))) << 32) | uint32_t(std::max(ca.v, cb.v));
+                edges[key].push_back({ca, cb, cloth});
+            }
+        if (cloth == Cloth::Hair && f.group == Body)
+            for (int k = 1; k + 1 < f.count; ++k)
+                for (int i : {0, k, k + 1})
+                    scalp.corners.push_back(metres(f.c[size_t(i)].v));
+    }
+
+    // Hems: where a thicker layer ends over a thinner one (a jacket over a
+    // tee, a sleeve over skin), close the step with a strip of the thicker cloth.
+    for (const auto& [key, list] : edges) {
+        if (list.size() != 2 || list[0].cloth == list[1].cloth)
+            continue;
+        const bool firstOuter = thicknessOf(list[0].cloth) > thicknessOf(list[1].cloth);
+        const EdgeUse& outer = firstOuter ? list[0] : list[1];
+        const EdgeUse& inner = firstOuter ? list[1] : list[0];
+        if (thicknessOf(outer.cloth) - thicknessOf(inner.cloth) < 0.001f)
+            continue;
+        const uint32_t oa = vertexFor(outer.a, outer.cloth), ob = vertexFor(outer.b, outer.cloth);
+        // The strip's inner edge sits at the inner layer's offset.
+        const float pull = (thicknessOf(outer.cloth) - thicknessOf(inner.cloth)) / scale;
+        auto innerCopy = [&](uint32_t from) {
+            redline::Vertex v = out.bindPose.vertices[from];
+            v.position -= v.normal * pull;
+            v.color *= 0.8f; // the hem's underside, in its own shadow
+            out.bindPose.vertices.push_back(v);
+            out.bindPose.bounds.include(v.position);
+            out.weights.push_back(out.weights[from]);
+            return uint32_t(out.bindPose.vertices.size() - 1);
+        };
+        const uint32_t ia2 = innerCopy(oa), ib2 = innerCopy(ob);
+        out.bindPose.indices.insert(out.bindPose.indices.end(), {oa, ob, ib2, oa, ib2, ia2, oa, ib2, ob, oa, ia2, ib2});
+    }
+
+    // Hair: strand cards grown over the painted scalp.
+    if (!scalp.corners.empty() && humanTextures().hair >= 0) {
+        // The skull, as an ellipsoid: from the head above the ears.
+        const float eyeY = (eyeCentre[0].y - minY) * scale;
+        glm::vec3 lo(1e9f), hi(-1e9f);
+        for (size_t i = 0; i < pos.size(); ++i) {
+            if (mainBone(int(i)) != Head)
+                continue;
+            const glm::vec3 m = metres(int(i));
+            if (m.y < eyeY + 0.035f * rig.scale())
+                continue;
+            lo = glm::min(lo, m);
+            hi = glm::max(hi, m);
+        }
+        scalp.crownY = hi.y;
+        scalp.headCentre = glm::vec3(0.0f, eyeY, (lo.z + hi.z) * 0.5f);
+        scalp.headRadii = glm::vec3((hi.x - lo.x) * 0.5f, hi.y - eyeY, (hi.z - lo.z) * 0.5f) * 0.97f;
+        scalp.neckY = restHead.y + 0.02f * rig.scale();
+        scalp.shoulderY = rig.restJoint(UpperArmL).y + 0.02f * rig.scale();
+        scalp.bodyScale = rig.scale();
+        const uint64_t seed = hashOf(77, int(look.hair.r * 1000.0f), int(look.hairLength * 1000.0f), int(look.skin.g * 1000.0f),
+                                     int(rig.height() * 1000.0f));
+        auto addHair = [&](const redline::MeshData& hair, redline::SkinnedMeshData& dst) {
+            const uint32_t base = uint32_t(dst.bindPose.vertices.size());
+            redline::SkinWeights sw;
+            sw.bone = {uint8_t(Head), 0, 0, 0};
+            sw.weight = {1.0f, 0.0f, 0.0f, 0.0f};
+            for (redline::Vertex v : hair.vertices) {
+                v.position = v.position / scale + glm::vec3(0.0f, minY, 0.0f);
+                dst.bindPose.vertices.push_back(v);
+                dst.bindPose.bounds.include(v.position);
+                dst.weights.push_back(sw);
+            }
+            for (uint32_t i : hair.indices)
+                dst.bindPose.indices.push_back(base + i);
+        };
+        addHair(growHair(scalp, look, 1.0f, seed), out);
+        if (lightHair) {
+            lightHair->inverseBind = out.inverseBind;
+            lightHair->bindPose = {};
+            lightHair->weights.clear();
+            addHair(growHair(scalp, look, 0.16f, seed), *lightHair);
+        }
     }
     return true;
+}
+
+void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra)
+{
+    const uint32_t base = uint32_t(body.bindPose.vertices.size());
+    body.bindPose.vertices.insert(body.bindPose.vertices.end(), extra.bindPose.vertices.begin(), extra.bindPose.vertices.end());
+    body.weights.insert(body.weights.end(), extra.weights.begin(), extra.weights.end());
+    for (uint32_t i : extra.bindPose.indices)
+        body.bindPose.indices.push_back(base + i);
+    for (const redline::Vertex& v : extra.bindPose.vertices)
+        body.bindPose.bounds.include(v.position);
 }
 
 redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, float heightMetres, float cellMetres)
@@ -472,6 +676,10 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
     for (size_t i = 0; i < src.vertices.size(); ++i) {
         const redline::Vertex& v = src.vertices[i];
         const redline::SkinWeights& w = body.weights[i];
+        if (int(v.material + 0.5f) == int(redline::Material::Strands)) {
+            remap[i] = UINT32_MAX; // hair cards (and lashes): left out, see lightHair
+            continue;
+        }
         const auto q = glm::ivec3(glm::floor((v.position - src.bounds.min) / cell));
         // Same cell, same cloth, same main bone (so the legs never fuse together).
         uint64_t key = uint64_t(q.x & 0x3FF) | (uint64_t(q.y & 0x3FF) << 10) | (uint64_t(q.z & 0x3FF) << 20);
@@ -512,7 +720,7 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
     std::unordered_map<uint64_t, bool> seen;
     for (size_t t = 0; t + 2 < src.indices.size(); t += 3) {
         uint32_t a = remap[src.indices[t]], b = remap[src.indices[t + 1]], c = remap[src.indices[t + 2]];
-        if (a == b || b == c || a == c)
+        if (a == UINT32_MAX || b == UINT32_MAX || c == UINT32_MAX || a == b || b == c || a == c)
             continue;
         // Skip a triangle already there (two collapsed onto the same three corners).
         uint32_t k[3] = {a, b, c};

@@ -1,0 +1,28 @@
+#include "places/PlaceCatalog.h"
+
+namespace sandbox {
+
+namespace {
+
+// Rob tiers and prices follow the map draft (redline/mile-city): apartment
+// 1 car, house 2, mansion 6.
+const PlaceInfo kPlaces[kPlaceCount] = {
+    {PlaceId::PortlysBeef, "Portly's Italian Beef", "rivermark", PlaceKind::Business, {606, 498},
+     13.0f, 22.0f, 15.0f, 30.0f, 1, 0, 0},
+    {PlaceId::SevenElevated, "7-Elevated #3", "rivermark", PlaceKind::Business, {590, 470},
+     14.0f, 26.0f, 16.0f, 30.0f, 1, 0, 0},
+    {PlaceId::ChasedBankHQ, "Chased Bank HQ", "ring", PlaceKind::Business, {700, 612},
+     22.0f, 42.0f, 24.0f, 44.0f, 3, 0, 0},
+    {PlaceId::MillAveTwoFlat, "Mill Ave Two-Flat, 2nd floor", "kowal", PlaceKind::Home, {300, 104},
+     12.0f, 19.0f, 25.0f, 36.0f, 0, 68000, 1},
+    {PlaceId::LorranceBungalow, "Lorrance Ave Bungalow", "kowal", PlaceKind::Home, {276, 120},
+     13.5f, 21.0f, 27.0f, 38.0f, 0, 245000, 2},
+};
+
+} // namespace
+
+const PlaceInfo* placeCatalog() { return kPlaces; }
+
+const PlaceInfo& placeInfo(PlaceId id) { return kPlaces[int(id)]; }
+
+} // namespace sandbox

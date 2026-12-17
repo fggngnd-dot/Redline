@@ -24,6 +24,14 @@ namespace sandbox {
 class EngineVoice;
 class TyreVoice;
 class HornVoice;
+class SirenVoice;
+
+// An emergency vehicle on lights and siren.
+struct SirenSource {
+    glm::vec3 position{0.0f};
+    int kind = 0; // 0 police (wail), 1 ambulance (hi-lo), 2 fire engine (slow mechanical wail)
+    uint32_t id = 0;
+};
 
 class CarAudio {
 public:
@@ -37,12 +45,15 @@ public:
     // Other drivers' horns and gunshots, placed around the listener.
     void events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
                 const glm::vec3& listenerRight);
+    // The sirens wailing around the listener (the nearest two are heard).
+    void sirens(const std::vector<SirenSource>& sources, const glm::vec3& listener, const glm::vec3& listenerRight);
 
 private:
     redline::audio::AudioDevice& m_device;
     std::shared_ptr<EngineVoice> m_engine;
     std::shared_ptr<TyreVoice> m_tyres;
     std::shared_ptr<HornVoice> m_horn;
+    std::shared_ptr<SirenVoice> m_sirens[2];
     uint32_t m_engineCar = 0;
     uint32_t m_seed = 1;
 };

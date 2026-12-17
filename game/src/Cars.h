@@ -48,6 +48,7 @@ struct Car {
     uint32_t id = 0;
     int model = 0;
     CarPaint paint;
+    uint32_t paintPick = 0; // the pick carPaint() made `paint` from (to save the car)
     uint64_t slot = 0; // the parked spot it came from (0 = none)
     std::unique_ptr<redline::physics::Vehicle> vehicle;
     // Where it was at the last two steps (for smooth drawing between them).

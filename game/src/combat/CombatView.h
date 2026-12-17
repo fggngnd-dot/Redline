@@ -63,6 +63,8 @@ public:
 
     // Fills renderer.overlay with the HUD.
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, bool flying, float fovY);
+    // The HUD canvas (after drawHud, other views can add to it this frame).
+    redline::OverlayCanvas& hud() { return m_hud; }
 
 private:
     struct Particle {

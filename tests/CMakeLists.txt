@@ -11,6 +11,11 @@ target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 add_executable(RedlineTrafficChecks TrafficChecks.cpp)
 target_link_libraries(RedlineTrafficChecks PRIVATE RedlineGame)
 
+# Emergency services: car fire -> fire engine, collapse -> ambulance to hospital,
+# shooting -> police and an ambulance staging back, a suspect who gets away.
+add_executable(RedlineServicesChecks ServicesChecks.cpp)
+target_link_libraries(RedlineServicesChecks PRIVATE RedlineGame)
+
 # Wildlife and hunting in the wild country: animals spawn on land, herds flee,
 # a rifle shot kills, skinning makes a pelt, the store buys and sells, and the
 # legendary bear turns up by its den.

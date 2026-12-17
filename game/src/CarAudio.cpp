@@ -265,6 +265,50 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// A siren: a swept tone through a horn speaker. Police wail up and down,
+// ambulances go hi-lo, fire engines wind up slowly like the old mechanical ones.
+
+class SirenVoice final : public Voice {
+public:
+    std::atomic<float> gain{0.0f};
+    std::atomic<float> pan{0.0f};
+    std::atomic<int> kind{0};
+
+    void render(float* out, int frames, float sr) override
+    {
+        const float g = gain.load(std::memory_order_relaxed), p = pan.load(std::memory_order_relaxed);
+        const int k = kind.load(std::memory_order_relaxed);
+        for (int n = 0; n < frames; ++n) {
+            m_gain += (g - m_gain) * (1.0f - std::exp(-1.0f / (0.05f * sr)));
+            m_pan += (p - m_pan) * (1.0f - std::exp(-1.0f / (0.05f * sr)));
+            m_t += 1.0f / sr;
+            if (m_gain < 1e-4f)
+                continue;
+            float f;
+            if (k == 1) {
+                f = std::fmod(m_t, 1.2f) < 0.6f ? 960.0f : 770.0f;
+            } else if (k == 2) {
+                const float c = std::fmod(m_t, 7.0f) / 7.0f;
+                f = 420.0f + 720.0f * (c < 0.7f ? std::sqrt(c / 0.7f) : 1.0f - (c - 0.7f) / 0.3f);
+            } else {
+                f = 680.0f + 640.0f * (0.5f - 0.5f * std::cos(kTwoPi * m_t / 4.4f));
+            }
+            m_phase += f / sr;
+            m_phase -= std::floor(m_phase);
+            float x = std::tanh(std::sin(kTwoPi * m_phase) * (k == 2 ? 2.0f : 3.2f));
+            if (k == 2)
+                x += 0.35f * (2.0f * m_phase - 1.0f); // the growl of the rotor
+            x = m_lp.run(x, 3800.0f, sr);
+            panStereo(out + n * 2, x * 0.11f * m_gain, m_pan);
+        }
+    }
+
+private:
+    float m_gain = 0.0f, m_pan = 0.0f, m_t = 0.0f, m_phase = 0.0f;
+    LowPass m_lp;
+};
+
+// ---------------------------------------------------------------------------
 // A crash: a heavy thump, ringing panels, crunching metal, and glass.
 
 class CrashVoice final : public Voice {
@@ -398,6 +442,10 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_horn = std::make_shared<HornVoice>();
     m_device.add(m_tyres);
     m_device.add(m_horn);
+    for (auto& v : m_sirens) {
+        v = std::make_shared<SirenVoice>();
+        m_device.add(v);
+    }
 }
 
 CarAudio::~CarAudio()
@@ -406,6 +454,39 @@ CarAudio::~CarAudio()
         m_device.remove(m_engine.get());
     m_device.remove(m_tyres.get());
     m_device.remove(m_horn.get());
+    for (auto& v : m_sirens)
+        m_device.remove(v.get());
+}
+
+void CarAudio::sirens(const std::vector<SirenSource>& sources, const glm::vec3& listener, const glm::vec3& listenerRight)
+{
+    // The two nearest.
+    const SirenSource* best[2] = {nullptr, nullptr};
+    float dist[2] = {1e30f, 1e30f};
+    for (const SirenSource& s : sources) {
+        const float d = glm::length(s.position - listener);
+        if (d < dist[0]) {
+            best[1] = best[0];
+            dist[1] = dist[0];
+            best[0] = &s;
+            dist[0] = d;
+        } else if (d < dist[1]) {
+            best[1] = &s;
+            dist[1] = d;
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        SirenVoice& v = *m_sirens[i];
+        if (!best[i]) {
+            v.gain = 0.0f;
+            continue;
+        }
+        const glm::vec3 d = best[i]->position - listener;
+        const float len = glm::length(d);
+        v.kind = best[i]->kind;
+        v.pan = len > 0.5f ? glm::dot(d / len, listenerRight) * 0.7f : 0.0f;
+        v.gain = 1.0f / (1.0f + (len / 45.0f) * (len / 45.0f)); // sirens carry
+    }
 }
 
 void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,

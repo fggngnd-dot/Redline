@@ -73,6 +73,14 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                 slot.yaw = yaw + rng.range(-0.03f, 0.03f);
                 slot.model = pickModel(rng);
                 slot.paint = rng.next();
+                // Keep the kerb clear in front of the hand-built places (driveways, entrances).
+                bool blocked = false;
+                for (const PlaceSite& site : world.placeSites())
+                    if (site.valid() && slot.position.x > site.x0 - 14.0f && slot.position.x < site.x1 + 14.0f &&
+                        slot.position.z > site.z0 - 14.0f && slot.position.z < site.z1 + 14.0f)
+                        blocked = true;
+                if (blocked)
+                    continue;
                 out.push_back(slot);
             }
     };
@@ -165,6 +173,7 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     car->id = m_nextId++;
     car->model = model;
     car->paint = carPaint(carCatalogue()[size_t(model)], paint);
+    car->paintPick = paint;
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);

@@ -1,0 +1,46 @@
+#pragma once
+// The hand-built places of Kaskaw: businesses and homes with their own
+// detailed, furnished interiors (instead of the generic shop rooms). Each
+// one comes from the Shy Town map draft (vvslov's ~714 places): its name,
+// its district, what it costs, how many cars it keeps and how it can be
+// robbed. This file is pure data, so the world layout (World.cpp) can find
+// a plot for each place without knowing how it is built.
+//
+// More places are added here one at a time: give it an id, a row in
+// placeCatalog() and a design in PlaceDesigns.cpp.
+
+#include <cstdint>
+#include <glm/vec2.hpp>
+
+namespace sandbox {
+
+enum class PlaceId : int8_t {
+    None = -1,
+    PortlysBeef,    // Portly's Italian Beef, Rivermark: a classic beef stand (register stick-up)
+    SevenElevated,  // 7-Elevated #3, Rivermark: corner store (register and back-office safe)
+    ChasedBankHQ,   // Chased Bank HQ, The Ring: marble banking hall, tellers and the vault
+    MillAveTwoFlat, // Mill Ave Two-Flat, 2nd floor, Kowal Park: starter apartment (1 car)
+    LorranceBungalow, // Lorrance Ave Bungalow, Kowal Park: brick bungalow, 2-car garage on the drive
+    Count
+};
+constexpr int kPlaceCount = int(PlaceId::Count);
+
+enum class PlaceKind { Business, Home };
+
+struct PlaceInfo {
+    PlaceId id;
+    const char* name;     // as on the map draft
+    const char* district; // Shy Town district id (ShyTown.cpp)
+    PlaceKind kind;
+    glm::vec2 map;        // where the map draft puts it (map units); the nearest plot that fits is used
+    // The plot it needs (metres): width along the street, depth back from it.
+    float minWidth, maxWidth, minDepth, maxDepth;
+    int robTier = 0;      // 0 none, 1 stick-up, 2 crew job, 3 big score, 4 heist
+    int price = 0;        // homes: dollars to buy
+    int carSlots = 0;     // homes: cars kept (apartment 1, house 2, mansion 6)
+};
+
+const PlaceInfo& placeInfo(PlaceId id);
+const PlaceInfo* placeCatalog(); // kPlaceCount entries, in PlaceId order
+
+} // namespace sandbox

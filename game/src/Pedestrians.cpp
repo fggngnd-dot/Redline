@@ -36,7 +36,56 @@ glm::vec3 srgb(float r, float g, float b) { return {r, g, b}; }
 bool onFoot(Pedestrian::State s)
 {
     using S = Pedestrian::State;
-    return s != S::Ragdoll && s != S::Down && s != S::GettingUp;
+    return s != S::Ragdoll && s != S::Down && s != S::GettingUp && s != S::Carried;
+}
+
+// The uniforms of the emergency services (after the everyday looks).
+void addResponderLooks(std::vector<PedLook>& out)
+{
+    struct Uniform {
+        const char* target;
+        bool female;
+        glm::vec3 skin, hair;
+        float hairLength;
+        int rig;
+        glm::vec3 shirt, jacket, pants, shoes;
+        bool jacketOn, shortSleeves;
+    };
+    const glm::vec3 navy = srgb(0.06f, 0.08f, 0.16f), black = srgb(0.04f, 0.04f, 0.045f);
+    const glm::vec3 ppBlue = srgb(0.38f, 0.52f, 0.72f), turnout = srgb(0.50f, 0.42f, 0.25f), fireShirt = srgb(0.10f, 0.11f, 0.14f);
+    const Uniform u[int(ResponderLook::Count)] = {
+        // Shy Town Police: navy shirt and trousers, black shoes.
+        {"caucasian-male-young", false, srgb(0.82f, 0.63f, 0.50f), srgb(0.12f, 0.08f, 0.05f), 0.0f, 3, navy, navy, navy, black, false, false},
+        {"african-female-young", true, srgb(0.45f, 0.30f, 0.21f), srgb(0.05f, 0.04f, 0.03f), 0.35f, 1, navy, navy, navy, black, false, false},
+        {"african-male-young", false, srgb(0.38f, 0.25f, 0.17f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, navy, navy, navy, black, false, true},
+        // Paramedics: light blue short-sleeved shirt, navy cargo trousers.
+        {"asian-male-young", false, srgb(0.84f, 0.66f, 0.50f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, ppBlue, navy, navy, black, false, true},
+        {"caucasian-female-young", true, srgb(0.84f, 0.65f, 0.53f), srgb(0.40f, 0.26f, 0.12f), 0.45f, 1, ppBlue, navy, navy, black, false, true},
+        // Firefighters: tan turnout coat and trousers over a dark shirt, black boots.
+        {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, turnout, turnout, black, true, false},
+        {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, fireShirt, turnout, turnout, black, true, false},
+    };
+    for (const Uniform& x : u) {
+        PedLook l;
+        l.female = x.female;
+        l.rig = x.rig;
+        l.walkSpeed = 1.45f;
+        CharacterLook& c = l.look;
+        c.body = {{x.target, 1.0f}};
+        c.skin = x.skin;
+        c.hair = x.hair;
+        c.hairLength = x.hairLength;
+        c.shirt = x.shirt;
+        c.jacket = x.jacket;
+        c.wearsJacket = x.jacketOn;
+        c.shortSleeves = x.shortSleeves;
+        c.shorts = false;
+        c.denim = false;
+        c.pants = x.pants;
+        c.shoes = x.shoes;
+        c.soles = black;
+        out.push_back(l);
+    }
 }
 
 } // namespace
@@ -96,8 +145,11 @@ const std::vector<PedLook>& pedLooks()
                 c.body.push_back({b.target, 1.0f});
             }
             c.skin = b.skin * rng.range(0.94f, 1.05f);
+            c.female = b.female;
+            c.stubble = !b.female && rng.chance(0.55f);
             c.hair = b.older ? srgb(0.62f, 0.60f, 0.58f) * rng.range(0.8f, 1.1f) : hair[rng.range(0, 4)];
-            c.hairLength = b.female ? rng.range(0.6f, 1.0f) : (rng.chance(0.15f) ? 0.4f : 0.0f);
+            c.hairLength = b.female ? (rng.chance(0.3f) ? rng.range(0.25f, 0.5f) : rng.range(0.6f, 1.0f))
+                                   : (rng.chance(0.15f) ? 0.4f : 0.0f);
             c.shirt = tops[rng.range(0, 9)];
             c.wearsJacket = rng.chance(b.older ? 0.75f : 0.45f);
             c.jacket = jackets[rng.range(0, 5)];
@@ -110,6 +162,7 @@ const std::vector<PedLook>& pedLooks()
             c.soles = shoes[0] * 0.25f;
             out.push_back(l);
         }
+        addResponderLooks(out);
         return out;
     }();
     return looks;
@@ -173,6 +226,8 @@ PedestrianStats PedestrianSystem::stats() const
 void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
 {
     for (const auto& p : m_people) {
+        if (p->hidden || p->state == Pedestrian::State::Carried)
+            continue;
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
         if (p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll) {
@@ -312,7 +367,7 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         if (!clear)
             continue;
         p.id = m_nextId++;
-        p.look = rng.range(0, int(looks.size()) - 1);
+        p.look = rng.range(0, std::min(kCivilianLooks, int(looks.size())) - 1);
         p.walkSpeed = looks[size_t(p.look)].walkSpeed;
         p.position = {at.x, groundY(w, at), at.y};
         p.yaw = yawToward(b - a);
@@ -325,6 +380,37 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.previousBones = p.bones;
         m_people.push_back(std::move(person));
     }
+}
+
+uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
+{
+    auto pp = std::make_unique<Pedestrian>();
+    Pedestrian& p = *pp;
+    p.id = m_nextId++;
+    p.seed = hashOf(p.id, 0x57AFFull);
+    const auto& looks = pedLooks();
+    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+    p.position = feet;
+    p.yaw = yaw;
+    p.stationed = true;
+    p.post = feet;
+    p.postYaw = yaw;
+    p.state = Pedestrian::State::Idle;
+    p.loco.phase = 0.0f;
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(pp));
+    return p.id;
+}
+
+void PedestrianSystem::removeStaff(uint32_t id)
+{
+    for (size_t i = 0; i < m_people.size(); ++i)
+        if (m_people[i]->id == id) {
+            m_people.erase(m_people.begin() + std::ptrdiff_t(i));
+            return;
+        }
 }
 
 void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const glm::vec3& from, int look,
@@ -366,6 +452,10 @@ void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const
     p.witnessed = incident;
     p.witnessedWhat = what;
     p.witnessedWhere = from;
+    p.witnessedFrom = glm::length(glm::vec2(feet.x - from.x, feet.z - from.z));
+    p.witnessedSaw = true;
+    p.witnessedKind = Disturbance::Kind::Carjacking;
+    p.witnessedCrime = true;
     p.willCall = true;
     const glm::vec2 away = glm::vec2(feet.x - from.x, feet.z - from.z);
     p.yaw = yawToward(glm::length(away) > 0.01f ? away : glm::vec2(0, 1));
@@ -378,7 +468,7 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
 {
     using S = Pedestrian::State;
     using K = Disturbance::Kind;
-    if (!onFoot(p.state))
+    if (!onFoot(p.state) || p.role != Pedestrian::Role::Civilian || p.hidden)
         return;
     Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));
     // Did they see it? Things behind them only count when close or loud.
@@ -393,6 +483,10 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.witnessed = d.incident;
         p.witnessedWhat = d.what;
         p.witnessedWhere = d.position;
+        p.witnessedFrom = dist;
+        p.witnessedSaw = seen;
+        p.witnessedKind = d.kind;
+        p.witnessedCrime = true;
         p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
     }
     if (p.state == S::Fleeing) {
@@ -512,7 +606,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     for (size_t i = 0; i < m_people.size();) {
         const Pedestrian& p = *m_people[i];
         const float d = glm::length(glm::vec2(p.position.x, p.position.z) - c);
-        if (d > (p.state == S::Down ? range + 60.0f : range)) {
+        if (!p.stationed && !p.keep && d > (p.state == S::Down ? range + 60.0f : range)) {
             m_people.erase(m_people.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -541,7 +635,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     // Cars hitting people.
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
-        if (!onFoot(p.state))
+        if (!onFoot(p.state) || p.hidden)
             continue;
         const glm::vec2 pos{p.position.x, p.position.z};
         for (const TrafficObstacle& car : cars) {
@@ -569,7 +663,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 m_newDisturbances.push_back(d);
                 break;
             }
-            // Slow: step out of the way.
+            // Slow: step out of the way (not paramedics with a stretcher: they edge round).
+            if (p.state == S::Responding && p.orders.action == Pedestrian::Action::Carry)
+                continue;
             const float out = car.halfWidth + 0.35f - std::abs(across);
             p.position.x += right.x * (across >= 0.0f ? out : -out);
             p.position.z += right.y * (across >= 0.0f ? out : -out);
@@ -581,13 +677,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         Pedestrian& p = *pp;
         p.previousBones = p.bones;
         p.stateTime += dt;
+        if (p.state == S::Carried || p.hidden)
+            continue; // placed by whoever carries them (or out of sight in a vehicle)
         Random rng(hashOf(p.seed, uint64_t(time * 4.0f)));
         const glm::vec2 pos{p.position.x, p.position.z};
 
         // A delayed reaction to something they saw.
         if (p.reactIn >= 0.0f) {
             p.reactIn -= dt;
-            if (p.reactIn < 0.0f && onFoot(p.state)) {
+            if (p.reactIn < 0.0f && onFoot(p.state) && p.role == Pedestrian::Role::Civilian) {
                 const Disturbance& d = p.pending;
                 const float dist = glm::length(p.position - d.position);
                 p.threat = d.position;
@@ -614,6 +712,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         p.witnessed = d.incident;
                         p.witnessedWhat = d.what;
                         p.witnessedWhere = d.position;
+                        p.witnessedFrom = dist;
+                        p.witnessedSaw = true;
+                        p.witnessedKind = d.kind;
+                        p.witnessedCrime = d.crime;
                         p.willCall = d.incident != 0 && rng.chance(0.5f);
                     }
                     break;
@@ -626,6 +728,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 if (p.state == S::Fleeing)
                     chooseNext(w, p, &p.threat);
             }
+        }
+
+        // Staff stay at their post: no strolling off, and no running out into
+        // the street (they duck down behind the counter instead).
+        if (p.stationed) {
+            if (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross)
+                p.state = S::Idle;
+            else if (p.state == S::Fleeing)
+                p.state = S::Cowering;
         }
 
         glm::vec2 want{0.0f};      // where they want to go (velocity)
@@ -692,6 +803,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             break;
         }
         case S::Idle:
+            if (p.stationed) {
+                const glm::vec2 home{p.post.x, p.post.z};
+                const glm::vec2 back = home - pos;
+                if (glm::length(back) > 0.08f)
+                    want = back * std::min(2.0f, 1.0f / std::max(dt, 1e-3f) * 0.1f);
+                faceYaw = p.postYaw;
+                faceSet = true;
+                break;
+            }
             if (p.stateTime > 4.0f + float(p.seed % 9)) {
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
@@ -709,7 +829,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         case S::HandsUp:
             faceYaw = yawToward(glm::vec2(p.threat.x, p.threat.z) - pos);
             faceSet = true;
-            if (p.stateTime > 5.0f + float(p.seed % 4)) {
+            if (p.stationed && p.stateTime > 9.0f + float(p.seed % 4)) {
+                p.stateTime = 0.0f;
+                p.fear = 0.4f;
+                p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Idle;
+            } else if (!p.stationed && p.stateTime > 5.0f + float(p.seed % 4)) {
                 p.state = S::Fleeing;
                 p.stateTime = 0.0f;
                 chooseNext(w, p, &p.threat);
@@ -725,12 +849,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     for (PoliceCall& call : m_calls)
                         if (call.incident == p.witnessed) {
                             ++call.callers;
+                            call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
+                            call.saw = call.saw || p.witnessedSaw;
                             found = true;
                         }
                     const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
                                         m_reportedIncidents.end();
                     if (!found) {
-                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1};
+                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
+                                        p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
                         if (before)
                             call.callers = 2; // another caller about a reported incident
                         m_calls.push_back(call);
@@ -741,6 +868,55 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
             }
+            break;
+        case S::Responding: {
+            // Police, paramedics, firefighters: go where they're told, face what they're told.
+            const Pedestrian::Orders& o = p.orders;
+            if (o.hasGoal) {
+                const glm::vec2 d = o.goal - pos;
+                const float len = glm::length(d);
+                if (len > o.arriveWithin) {
+                    // Slow down over the last metre or two.
+                    const float v = std::min(o.speed, 0.6f + (len - o.arriveWithin) * 1.6f);
+                    want = d / len * v;
+                    // A car in the way: walk round it (along its side to the nearer end, then across).
+                    for (const TrafficObstacle& car : cars) {
+                        if (car.person || glm::length(car.velocity) > 1.0f)
+                            continue;
+                        const glm::vec2 rel = pos - car.position;
+                        if (glm::dot(rel, rel) > 100.0f)
+                            continue;
+                        const glm::vec2 right = rightOf(car.forward);
+                        const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
+                        const glm::vec2 grel = o.goal - car.position;
+                        const float gAlong = glm::dot(grel, car.forward), gAcross = glm::dot(grel, right);
+                        const float hw = car.halfWidth + 0.45f, hl = car.halfLength + 0.45f;
+                        const bool besideIt = std::abs(along) < hl && std::abs(across) < hw + 1.2f;
+                        const bool endOfIt = std::abs(across) < hw && std::abs(along) < hl + 1.2f;
+                        if (besideIt && std::abs(across) >= hw - 0.3f && across * gAcross < 0.0f) {
+                            // On one side, the goal's on the other: go round the end nearer the goal.
+                            const float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
+                            want = car.forward * (end * v);
+                            break;
+                        }
+                        if (endOfIt && std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) {
+                            // At one end, the goal's past the other: step out to the side first.
+                            want = right * ((gAcross >= 0.0f || across >= 0.0f ? 1.0f : -1.0f) * v);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (o.hasFace && glm::length(want) < 0.8f) {
+                const glm::vec2 f{o.face.x - pos.x, o.face.z - pos.y};
+                if (glm::length(f) > 0.05f) {
+                    faceYaw = yawToward(f);
+                    faceSet = true;
+                }
+            }
+            break;
+        }
+        case S::Carried:
             break;
         case S::Ragdoll:
             if (p.ragdoll && p.ragdoll->active()) {
@@ -757,12 +933,17 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const HumanoidPose stand = locomotionPose(p.loco);
             const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
             const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
-            const glm::vec3 feet{p.getUpPelvisFrom.x, groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}), p.getUpPelvisFrom.z};
+            const glm::vec3 feet{p.getUpPelvisFrom.x,
+                                 p.stationed ? p.post.y : groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}),
+                                 p.getUpPelvisFrom.z};
             p.position = feet;
             HumanoidPose lifted = blended;
             lifted.pelvisOffset.y += (1.0f - t) * (p.getUpPelvisFrom.y - feet.y - rig.restJoint(Pelvis).y);
             rig.poseToWorld(lifted, feet, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
-            if (t >= 1.0f) {
+            if (t >= 1.0f && p.role != Pedestrian::Role::Civilian) {
+                p.stateTime = 0.0f;
+                p.state = S::Responding; // back to work
+            } else if (t >= 1.0f) {
                 p.stateTime = 0.0f;
                 p.state = S::Fleeing;
                 p.threat = p.position - glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 5.0f;
@@ -775,9 +956,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             continue;
 
         // Keep a little room from the people around them.
-        if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing) {
+        if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
+            (p.state == S::Responding && glm::length(want) > 0.3f)) {
             for (const auto& o : m_people) {
-                if (o.get() == &p || !onFoot(o->state))
+                if (o.get() == &p || !onFoot(o->state) || o->hidden)
                     continue;
                 const glm::vec2 d = pos - glm::vec2(o->position.x, o->position.z);
                 const float len = glm::length(d);
@@ -786,18 +968,18 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             }
         }
         // Smooth starts and stops.
-        const float accel = p.state == S::Fleeing ? 7.0f : 3.0f;
+        const float accel = p.state == S::Fleeing || (p.state == S::Responding && p.orders.speed > 3.0f) ? 7.0f : 3.0f;
         const glm::vec2 dv = want - p.velocity;
         const float dvl = glm::length(dv);
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
-        const float ground = groundY(w, {p.position.x, p.position.z});
+        const float ground = p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z});
         p.position.y += (ground - p.position.y) * std::min(1.0f, dt * 14.0f); // step up a kerb over a moment
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)
             faceYaw = yawToward(p.velocity);
-        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing ? 9.0f : 4.5f));
+        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : 4.5f));
         p.loco.speed = speed;
         p.loco.phase += strideAdvance(speed * dt, speed);
         p.loco.time += dt;
@@ -825,6 +1007,32 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     case S::HandsUp:
         pose = blendPoses(pose, handsUpPose(p.loco.time), std::clamp(p.stateTime / 0.35f, 0.0f, 1.0f));
         break;
+    case S::Responding: {
+        using A = Pedestrian::Action;
+        const bool moving = p.loco.speed > 0.6f;
+        float pitch = 0.0f;
+        if (p.orders.hasFace) {
+            const glm::vec3 chest = p.position + glm::vec3(0.0f, 1.4f, 0.0f);
+            const glm::vec3 d = p.orders.face - chest;
+            pitch = std::atan2(d.y, std::max(0.1f, glm::length(glm::vec2(d.x, d.z))));
+        }
+        switch (p.orders.action) {
+        case A::AimPistol: aimTwoHands(pose, std::clamp(pitch, -0.8f, 0.8f)); break;
+        case A::PistolLow: pistolLowReady(pose); break;
+        case A::Kneel:
+            if (!moving)
+                pose = kneelPose(p.loco.time);
+            break;
+        case A::Hose: holdHose(pose, p.loco.time); break;
+        case A::Carry: carryHandles(pose); break;
+        case A::Talk: if (!moving) talkGesture(pose, p.loco.time + float(p.id)); break;
+        case A::Notepad: if (!moving) writeNotes(pose); break;
+        case A::Cuff: reachToCuff(pose, p.loco.time); break;
+        case A::Radio: shoulderRadio(pose); break;
+        case A::None: break;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -864,6 +1072,51 @@ void PedestrianSystem::afterPhysics()
             }
         }
     }
+}
+
+void PedestrianSystem::remove(uint32_t id)
+{
+    for (size_t i = 0; i < m_people.size(); ++i)
+        if (m_people[i]->id == id) {
+            m_people.erase(m_people.begin() + std::ptrdiff_t(i));
+            return;
+        }
+}
+
+Pedestrian* PedestrianSystem::spawnResponder(const World& w, Pedestrian::Role role, int look, const glm::vec3& feet,
+                                             float yaw, uint32_t unit)
+{
+    auto person = std::make_unique<Pedestrian>();
+    Pedestrian& p = *person;
+    p.id = m_nextId++;
+    p.seed = hashOf(m_rng++, 9110);
+    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
+    p.role = role;
+    p.unit = unit;
+    p.keep = true;
+    p.state = Pedestrian::State::Responding;
+    p.position = {feet.x, groundY(w, {feet.x, feet.z}), feet.z};
+    p.yaw = yaw;
+    p.bx = p.fromBx = w.blockX(feet.x);
+    p.bz = p.fromBz = w.blockZ(feet.z);
+    p.loco.phase = float(p.id % 7);
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(person));
+    return m_people.back().get();
+}
+
+void PedestrianSystem::poseLying(Pedestrian& p, const glm::vec3& pelvis, float yaw)
+{
+    // Lying on the back: the standing skeleton tipped back by 90 degrees,
+    // placed so the pelvis lands where asked.
+    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(-kPi * 0.5f, glm::vec3(1, 0, 0));
+    const glm::vec3 restPelvis = rig.restJoint(Pelvis);
+    const glm::vec3 feet = pelvis - rot * restPelvis;
+    rig.poseToWorld(lyingPose(), feet, rot, p.bones);
+    p.position = {pelvis.x, p.position.y, pelvis.z};
 }
 
 } // namespace sandbox

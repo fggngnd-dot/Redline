@@ -12,6 +12,9 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform float uCloudCover;   // 0 clear .. 1 overcast
+uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
+uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 
 vec3 skyColor(vec3 dir)
 {
@@ -22,7 +25,7 @@ vec3 skyColor(vec3 dir)
     sky = mix(sky, uSkyHorizon * 0.75 + uGroundBounce * 0.25, down);
     // Warm haze around the sun.
     float s = max(dot(dir, uSunDir), 0.0);
-    sky += uSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4);
+    sky += uSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(uSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -64,7 +67,7 @@ vec3 skyWithClouds(vec3 dir, float time)
     vec2 p = dir.xz / (dir.y + 0.06) * 1.3 + vec2(time * 0.0035, time * 0.0012);
     float n = fbm(p);
     float detail = valueNoise(p * 9.0) * 0.08;
-    float cover = smoothstep(0.50, 0.78, n + detail);
+    float cover = smoothstep(1.0 - uCloudCover * 1.1, 1.28 - uCloudCover * 1.1, n + detail);
     // Thicker cloud is darker underneath: compare with a step toward the sun.
     float n2 = fbm(p + normalize(uSunDir.xz + vec2(1e-4)) * 0.12);
     float lit = clamp(0.62 + (n - n2) * 4.0, 0.3, 1.0);
@@ -106,8 +109,128 @@ vec3 displayAdjust(vec3 c, vec4 settings, vec2 pixel, float seed)
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         float n = hash12(pixel + vec2(fract(seed * 0.618) * 913.0, fract(seed * 0.381) * 577.0)) - 0.5;
         c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+// ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
+// A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
+// samples the cloud's density (a drifting "weather map" of where clouds
+// form, shaped into rounded bottoms and towering tops, eroded by 3D noise),
+// and a few steps toward the sun tell how much sunlight reaches it.
+// uCloudCover (0 clear .. 1 overcast) and uCloudDensity come from the game,
+// which sets them for wherever the camera is (so weather can differ across
+// the island).
+const float kCloudBottom = 1500.0;
+const float kCloudTop = 3400.0;
+
+float hash13(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+float valueNoise3(vec3 p)
+{
+    vec3 i = floor(p), f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    float a = mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
+                  mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x), u.y);
+    float b = mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
+                  mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+float cloudDensity(vec3 p, float time, bool detail)
+{
+    float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+    if (h < 0.0 || h > 1.0) return 0.0;
+    vec2 wind = vec2(time * 7.0, time * 2.5);
+    vec2 q = (p.xz + wind) * 0.00022;
+    float weather = valueNoise(q) * 0.55 + valueNoise(q * 2.7 + vec2(3.1, 7.7)) * 0.3 + valueNoise(q * 6.1) * 0.15;
+    // Rounded bottoms; where the weather map is strongest, the tops tower higher.
+    float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, min(1.0, 0.35 + weather * 0.8), h));
+    float cover = max(uCloudCover, 0.0);
+    float d = clamp((weather * shape - (1.0 - cover) * 0.85) / max(cover * 0.85, 0.05), 0.0, 1.0);
+    if (detail && d > 0.0) {
+        vec3 w3 = vec3(wind.x, 0.0, wind.y);
+        float n = valueNoise3((p + w3) * 0.0011) * 0.65 + valueNoise3((p + w3 * 1.3) * 0.0042) * 0.35;
+        d = clamp(d * 1.5 - (1.0 - n) * 0.75, 0.0, 1.0);
+    }
+    return d * uCloudDensity;
+}
+
+float phaseHG(float c, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); // times 4 pi: 1 for even scattering
+}
+
+vec3 starsAndAurora(vec3 dir, float time)
+{
+    vec3 c = vec3(0.0);
+    if (dir.y <= 0.0) return c;
+    // Stars, once the sky is dark.
+    float dark = 1.0 - smoothstep(0.015, 0.08, dot(uSkyZenith, vec3(0.2126, 0.7152, 0.0722))); // a night sky
+    if (dark > 0.0) {
+        vec3 cell = floor(dir * 300.0);
+        float h = hash13(cell);
+        float star = step(0.9965, h) * (1.0 - smoothstep(0.0, 0.35, length(fract(dir * 300.0) - 0.5)));
+        c += vec3(0.8, 0.85, 1.0) * star * (h - 0.9965) * 900.0 * dark * smoothstep(0.0, 0.2, dir.y);
+    }
+    // The northern lights: curtains of green (pink at the top) over the
+    // northern sky (-Z), drifting and rippling.
+    if (uAurora > 0.001) {
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < 20; ++i) {
+            float k = float(i) / 20.0;
+            vec2 p = dir.xz / (dir.y + 0.1) * (0.9 + k * 0.5);
+            float wave = valueNoise(vec2(p.x * 0.45 + time * 0.012, 1.7)) * 0.7 + valueNoise(vec2(p.x * 1.3 - time * 0.02, 5.3)) * 0.3;
+            float curtain = 1.0 - smoothstep(0.0, 0.035, abs(p.y * 0.35 + 0.55 + (wave - 0.5) * 1.2));
+            float rays = 0.15 + 1.7 * pow(valueNoise(vec2(p.x * 22.0 + wave * 10.0, time * 0.25)), 2.5);
+            vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.85, 0.2, 0.75), smoothstep(0.45, 1.0, k));
+            acc += col * curtain * rays * (1.0 - k * 0.6);
+        }
+        float north = smoothstep(-0.2, 0.55, -dir.z);
+        c += acc * (3.0 / 20.0) * uAurora * north * smoothstep(0.0, 0.12, dir.y) * dark;
     }
     return c;
+}
+
+vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
+{
+    vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    float t0 = max((kCloudBottom - cam.y) / dir.y, 0.0);
+    float t1 = (kCloudTop - cam.y) / dir.y;
+    if (t1 <= 0.0 || t0 > 60000.0) return sky;
+    t1 = min(t1, t0 + 14000.0);
+    const int kSteps = 36;
+    float stepLen = (t1 - t0) / float(kSteps);
+    float jitter = hash12(pixel);
+    float cosA = dot(dir, uSunDir);
+    float phase = mix(phaseHG(cosA, 0.65), phaseHG(cosA, -0.2), 0.35);
+    vec3 sun = uSunColor * uSunIntensity * smoothstep(-0.08, 0.12, uSunDir.y);
+    vec3 ambient = mix(uSkyHorizon, uSkyZenith, 0.45);
+    float T = 1.0;
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < kSteps; ++i) {
+        vec3 p = cam + dir * (t0 + (float(i) + jitter) * stepLen);
+        float d = cloudDensity(p, time, true);
+        if (d < 0.003) continue;
+        float toward = 0.0;
+        for (int j = 1; j <= 4; ++j)
+            toward += cloudDensity(p + uSunDir * (float(j * j) * 70.0), time, false) * float(2 * j - 1) * 70.0;
+        float sunT = exp(-0.012 * toward);
+        float powder = 1.0 - 0.65 * exp(-d * 5.0);
+        float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+        vec3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
+        float stepT = exp(-0.018 * d * stepLen);
+        light += T * scatter * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02) break;
+    }
+    vec3 c = sky * T + light;
+    // Far-off clouds fade into the haze toward the horizon.
+    float haze = exp(-t0 * 0.000032);
+    return mix(skyColor(dir), c, haze);
 }
 
 // Filmic tone mapping (ACES fit), a little colour grading, then gamma.
@@ -209,7 +332,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -377,11 +500,21 @@ void main()
 
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCameraPos - vWorldPos);
+    // Which way the texture's v runs across the surface (hair strands run along it).
+    vec3 strandT;
+    {
+        vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
+        vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
+        strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+    }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
+    // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
+    bool pane = (int(max(uDrawParams.w, 0.0) + 0.5) & 32) != 0;
+    float paneAlpha = 1.0;
 
     vec3 albedo = vAlbedo;
     float roughness = 0.75;
@@ -396,6 +529,7 @@ void main()
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
     bool leaves = vMaterial == MAT_LEAVES;
+    bool strands = vMaterial == MAT_STRANDS;
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
@@ -408,8 +542,8 @@ void main()
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
-        if (leaves) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves
+        if (leaves || strands) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
             texAO = 1.0;
         }
     }
@@ -448,7 +582,7 @@ void main()
         float F = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
         emissive = room * (1.0 - F * 0.6);
         textured = false;
-    } else if (vMaterial == MAT_GLASS && wall) {
+    } else if (vMaterial == MAT_GLASS && wall && !pane) {
         vec2 gc = vec2(across / 1.6, P.y / 3.4);
         vec2 g = fract(gc);
         vec2 fw = fwidth(gc);
@@ -544,6 +678,10 @@ void main()
         // Leaves deeper inside the crown get less sky (vertex colour carries it).
         roughness = 0.55;
         f0s = 0.03;
+    } else if (strands) {
+        // Hair's sheen comes from the strand highlights below, not the sky.
+        roughness = 0.7;
+        f0s = 0.012;
     } else if (vMaterial == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -649,6 +787,21 @@ void main()
             diffuse = diffuseColor / PI * (wrap * 0.8 + through * clamp(-NdotLraw + 0.3, 0.0, 1.0) * vec3(0.9, 1.0, 0.55));
         }
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (strands) {
+            // Hair: a sharp white sheen and a softer tinted one, both running
+            // across the strands (Kajiya-Kay), and light that wraps around.
+            vec3 T = strandT - N * dot(strandT, N);
+            T = dot(T, T) > 1e-12 ? normalize(T) : vec3(0.0, 1.0, 0.0);
+            float wrap = clamp((NdotLraw + 0.5) / 1.5, 0.0, 1.0);
+            float t1 = dot(T, H);
+            vec3 T2 = normalize(T + N * 0.2);
+            float t2 = dot(T2, H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 140.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
+            vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            diffuse = diffuseColor / PI * wrap;
+            spec = (vec3(0.05) * s1 + tint * 0.05 * s2) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0);
+        }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
@@ -672,6 +825,13 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
+    if (pane) {
+        float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
+        vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
+        color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
+        paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+    }
+
     float dist = length(uCameraPos - P);
     float rayY = (P.y - uCameraPos.y) / max(dist, 1e-3);
     float k = uFogFalloff;
@@ -682,7 +842,7 @@ void main()
     if (uFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
 }
@@ -701,7 +861,8 @@ flat out int vCutout; // texture layer whose outline cuts holes (leaves), or -1
 void main()
 {
     vUV = aUV;
-    vCutout = int(aMaterial + 0.5) == 18 ? int(floor(aLayer + 0.5)) : -1;
+    int m = int(aMaterial + 0.5);
+    vCutout = (m == 18 || m == 19) ? int(floor(aLayer + 0.5)) : -1;
     gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0);
 }
 )GLSL";
@@ -743,7 +904,7 @@ void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = skyWithClouds(dir, uTime);
+    vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);
