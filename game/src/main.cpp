@@ -160,6 +160,8 @@ struct Options {
     bool aim = false;
     long fireAt = -1;
     float clock = 0.0f;
+    long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -236,6 +238,11 @@ Options parseOptions(int argc, char** argv)
             o.aim = true;
         } else if (!std::strcmp(argv[i], "--fire-at") && i + 1 < argc) {
             o.fireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
+            o.pedCam = std::strtol(argv[++i], nullptr, 10);
+            o.pedCamDistance = std::strtof(argv[++i], nullptr);
+            o.pedCamAngle = std::strtof(argv[++i], nullptr);
+            o.pedCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
             o.clock = std::strtof(argv[++i], nullptr);
         }
@@ -482,6 +489,7 @@ int run(int argc, char** argv)
     std::string policeMessage;
     float policeMessageTime = 0.0f;
     bool aiming = false;
+    bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
     if (opt.pistol) {
         sandbox::SimInput draw;
         draw.toggleWeapon = true;
@@ -723,6 +731,61 @@ int run(int argc, char** argv)
                 streamer.preload(sim.player().focus(), 400.0f);
             }
         }
+        if (opt.pedCam >= 0 && frame >= opt.pedCam) {
+            // Screenshot helper: frame someone near the player (someone waiting at a crossing, if anyone is), or,
+            // with a negative distance, the player from behind, looking at the people running away.
+            static uint32_t pedCamId = 0;
+            using S = sandbox::Pedestrian::State;
+            const sandbox::Pedestrian* who = nullptr;
+            for (const auto& p : sim.pedestrians().people())
+                if (p->id == pedCamId)
+                    who = p.get();
+            if (!who) {
+                float best = 1e30f;
+                for (const auto& p : sim.pedestrians().people()) {
+                    float d = glm::length(p->position - sim.player().feet());
+                    if (p->state == S::WaitingToCross)
+                        d *= 0.5f;
+                    if (p->state != S::Ragdoll && p->state != S::Down && d < best) {
+                        best = d;
+                        who = p.get();
+                    }
+                }
+            }
+            glm::vec3 subject{0.0f}, look{0.0f};
+            float facing = 0.0f;
+            bool have = false;
+            if (opt.pedCamDistance < 0.0f) {
+                subject = sim.player().feet();
+                glm::vec3 sum{0.0f};
+                int n = 0;
+                for (const auto& p : sim.pedestrians().people())
+                    if (glm::length(p->position - subject) < 45.0f &&
+                        (p->state == S::Fleeing || p->state == S::Cowering || p->state == S::HandsUp || p->state == S::Startled)) {
+                        sum += p->position;
+                        ++n;
+                    }
+                const glm::vec3 target = n > 0 ? sum / float(n) : subject + glm::vec3(std::sin(sim.player().yaw()), 0, std::cos(sim.player().yaw())) * 10.0f;
+                const glm::vec3 d = target - subject;
+                facing = std::atan2(d.x, d.z) + glm::radians(180.0f); // camera behind the player
+                look = glm::mix(subject, target, 0.35f) + glm::vec3(0.0f, 1.2f, 0.0f);
+                have = true;
+            } else if (who) {
+                pedCamId = who->id;
+                subject = who->position;
+                facing = who->yaw;
+                look = who->position + glm::vec3(0.0f, 1.25f, 0.0f);
+                have = true;
+            }
+            if (have) {
+                const float a = facing + glm::radians(opt.pedCamAngle), dist = std::abs(opt.pedCamDistance);
+                camera.position = subject + glm::vec3(std::sin(a) * dist, opt.pedCamHeight, std::cos(a) * dist);
+                const glm::vec3 d = look - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
+            }
+        }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -837,9 +900,10 @@ int run(int argc, char** argv)
             focus += pelvisNow - bones[redline::physics::Pelvis].current.position;
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && sim.playerCar() != nullptr;
-        const glm::vec3 viewPos = flying ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 viewFwd = flying ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
+        const bool freeCamera = flying || shotCam;
+        const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
 
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen)
@@ -848,7 +912,7 @@ int run(int argc, char** argv)
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
-        const redline::CameraView view = flying
+        const redline::CameraView view = freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
@@ -1096,8 +1160,11 @@ int run(int argc, char** argv)
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
             const std::vector<glm::vec3> shots = sim.takeShots();
-            if (!shots.empty())
+            if (!shots.empty()) {
                 muzzleFlash = 0.05f;
+                if (frame == opt.fireAt || frame == opt.fireAt + 1)
+                    redline::log::info("Shot fired at frame " + std::to_string(frame));
+            }
             carAudio.events(sim.takeHorns(), shots, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
