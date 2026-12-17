@@ -1,7 +1,7 @@
 #pragma once
-#include "redline/GL.h"
 #include <cstdint>
 #include <glm/vec3.hpp>
+#include <memory>
 #include <vector>
 
 namespace redline {
@@ -49,6 +49,25 @@ struct MeshData {
     bool empty() const { return indices.empty(); }
 };
 
+// A mesh's copy on the graphics card. Each renderer (Direct3D 12, OpenGL)
+// has its own kind; only that renderer looks inside.
+class GpuMesh {
+public:
+    virtual ~GpuMesh() = default;
+};
+
+// Something that can put geometry on the graphics card: the running renderer.
+class MeshUploader {
+public:
+    virtual ~MeshUploader() = default;
+    virtual std::unique_ptr<GpuMesh> upload(const MeshData& data) = 0;
+};
+
+// The renderer calls this when it starts (and with nullptr when it stops).
+// Every Mesh made after that goes to it. Meshes must be made and destroyed
+// on the main thread, while the renderer exists.
+void setMeshUploader(MeshUploader* uploader);
+
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
 public:
@@ -57,15 +76,15 @@ public:
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
 
-    void draw() const;
+    const GpuMesh* gpu() const { return m_gpu.get(); }
     const Bounds& bounds() const { return m_bounds; }
     const glm::vec3& origin() const { return m_origin; }
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
 
 private:
-    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0;
-    GLsizei m_indexCount = 0;
+    std::unique_ptr<GpuMesh> m_gpu;
+    size_t m_indexCount = 0;
     size_t m_vertexCount = 0;
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};

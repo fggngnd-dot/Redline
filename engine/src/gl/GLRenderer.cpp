@@ -1,6 +1,7 @@
-#include "redline/Renderer.h"
+#include "GLRenderer.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
+#include "redline/Window.h"
 
 #include <cmath>
 #include <glm/glm.hpp>
@@ -8,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "Shaders.inl"
+#include "GLShaders.inl"
 
 namespace redline {
 
@@ -34,23 +35,68 @@ void applyEnvironment(const Shader& s, const Environment& env)
 }
 } // namespace
 
-Renderer::Renderer()
+GLMesh::GLMesh(const MeshData& data) : m_indexCount(GLsizei(data.indices.size()))
 {
+    glGenVertexArrays(1, &m_vao);
+    glGenBuffers(1, &m_vbo);
+    glGenBuffers(1, &m_ibo);
+    glBindVertexArray(m_vao);
+
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.vertices.size() * sizeof(Vertex)), data.vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(data.indices.size() * sizeof(uint32_t)), data.indices.data(), GL_STATIC_DRAW);
+
+    constexpr GLsizei stride = sizeof(Vertex);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, normal)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, color)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, material)));
+
+    glBindVertexArray(0);
+}
+
+GLMesh::~GLMesh()
+{
+    glDeleteBuffers(1, &m_ibo);
+    glDeleteBuffers(1, &m_vbo);
+    glDeleteVertexArrays(1, &m_vao);
+}
+
+void GLMesh::draw() const
+{
+    glBindVertexArray(m_vao);
+    glDrawElements(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr);
+}
+
+GLRenderer::GLRenderer(Window& window)
+{
+    if (!window.hasOpenGL())
+        throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
+    m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
     glGenVertexArrays(1, &m_emptyVao);
     createShadowMap();
+    setMeshUploader(this);
 }
 
-Renderer::~Renderer()
+std::unique_ptr<GpuMesh> GLRenderer::upload(const MeshData& data) { return std::make_unique<GLMesh>(data); }
+
+GLRenderer::~GLRenderer()
 {
+    setMeshUploader(nullptr);
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
     glDeleteVertexArrays(1, &m_emptyVao);
 }
 
-void Renderer::createShadowMap()
+void GLRenderer::createShadowMap()
 {
     if (m_shadowTexture) {
         glDeleteFramebuffers(1, &m_shadowFbo);
@@ -81,7 +127,7 @@ void Renderer::createShadowMap()
 }
 
 // Fits an orthographic "sun camera" around the area that gets shadows.
-glm::mat4 Renderer::computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const
+glm::mat4 GLRenderer::computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const
 {
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     const glm::vec3 up = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
@@ -125,7 +171,7 @@ glm::mat4 Renderer::computeLightViewProj(const std::vector<const Mesh*>& meshes,
     return lightProj * lightView;
 }
 
-void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+void GLRenderer::render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
                       glm::ivec2 viewportSize)
 {
     m_stats = {};
@@ -154,10 +200,10 @@ void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& 
         m_depthShader->set("uLightViewProj", lightViewProj);
         const GLint originLoc = m_depthShader->location("uMeshOrigin");
         for (const Mesh* m : meshes) {
-            if (!m->triangleCount() || !lightFrustum.intersects(m->bounds(), true))
+            if (!m->gpu() || !lightFrustum.intersects(m->bounds(), true))
                 continue;
             Shader::set(originLoc, m->origin());
-            m->draw();
+            static_cast<const GLMesh*>(m->gpu())->draw();
             ++m_stats.drawCalls;
         }
         glDisable(GL_DEPTH_CLAMP);
@@ -209,14 +255,14 @@ void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& 
     const Frustum cameraFrustum(viewProj);
     const GLint originLoc = m_litShader->location("uMeshOrigin");
     for (const Mesh* m : meshes) {
-        if (!m->triangleCount())
+        if (!m->gpu())
             continue;
         if (!cameraFrustum.intersects(m->bounds())) {
             ++m_stats.meshesCulled;
             continue;
         }
         Shader::set(originLoc, m->origin());
-        m->draw();
+        static_cast<const GLMesh*>(m->gpu())->draw();
         ++m_stats.drawCalls;
         ++m_stats.meshesDrawn;
         m_stats.triangles += m->triangleCount();

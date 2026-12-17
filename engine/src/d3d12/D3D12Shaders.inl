@@ -1,0 +1,509 @@
+// HLSL shader sources for the Direct3D 12 renderer, compiled when the game
+// starts (by d3dcompiler_47.dll, which ships with Windows). Included only by
+// D3D12Renderer.cpp.
+//
+// Conventions
+//   * Positions are camera-relative ("rel" = world - camera), which keeps
+//     numbers small and precise anywhere on a big map.
+//   * Depth is reversed: 1 at the near plane, 0 at infinity. Much more
+//     precise far away than the usual 0..1, so distant buildings don't flicker.
+//   * Matrices come straight from glm (column-major), used as mul(M, v).
+
+namespace redline::d3d12shaders {
+
+constexpr const char* kCommon = R"HLSL(
+#define PI 3.14159265
+
+cbuffer FrameConstants : register(b0)
+{
+    float4x4 gViewProj;        // camera-relative, reversed-Z
+    float4x4 gInvViewProj;
+    float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
+    float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
+    float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
+    float3 gCameraPos;   float gTime;
+    float3 gSunDir;      float gSunIntensity;
+    float3 gSunColor;    float gAmbientIntensity;
+    float3 gSkyZenith;   float gExposure;
+    float3 gSkyHorizon;  float gFogDensity;
+    float3 gGroundBounce; float gFogFalloff;
+    float3 gCameraForward; float gFogEnd;
+    float2 gScreenSize;  float2 gInvScreenSize;
+    float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
+    float gNearPlane; float gReflections; float gBloomStrength; float gPad0;
+};
+
+cbuffer DrawConstants : register(b1)
+{
+    float3 gMeshOrigin; // camera-relative position of the mesh's (0,0,0)
+    uint gDrawIndex;    // shadow cascade, or a pass-specific number
+    float4 gDrawParams;
+};
+
+Texture2D tSrc0 : register(t0);
+Texture2D tSrc1 : register(t1);
+Texture2D tSrc2 : register(t2);
+Texture2DArray tShadowMap : register(t3);
+
+SamplerState sLinear : register(s0);
+SamplerState sPoint : register(s1);
+SamplerComparisonState sShadow : register(s2);
+
+float3 skyColor(float3 dir)
+{
+    float up = saturate(dir.y);
+    float3 sky = lerp(gSkyHorizon, gSkyZenith, pow(up, 0.55));
+    float down = saturate(-dir.y * 4.0);
+    sky = lerp(sky, gSkyHorizon * 0.75 + gGroundBounce * 0.25, down);
+    float s = max(dot(dir, gSunDir), 0.0);
+    sky += gSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4);
+    return sky;
+}
+
+// What a mirror sees in direction R when the screen doesn't show it.
+float3 skyReflection(float3 R)
+{
+    float3 refl = skyColor(R);
+    return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+}
+
+float hash12(float2 p)
+{
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise(float2 p)
+{
+    float2 i = floor(p), f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(hash12(i), hash12(i + float2(1, 0)), u.x),
+                lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), u.x), u.y);
+}
+
+float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
+
+// Camera-relative position of a screen pixel at a given depth.
+float3 relFromDepth(float2 uv, float depth)
+{
+    float4 ndc = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    float4 p = mul(gInvViewProj, ndc);
+    return p.xyz / p.w;
+}
+
+// Height fog, integrated along the view ray (thick near the ground, thin up high).
+float fogAmount(float3 rel)
+{
+    float dist = length(rel);
+    float3 P = rel + gCameraPos;
+    float rayY = (P.y - gCameraPos.y) / max(dist, 1e-3);
+    float k = gFogFalloff;
+    float amount = gFogDensity * exp(-k * max(gCameraPos.y, 0.0)) * dist;
+    if (abs(rayY * dist * k) > 1e-4)
+        amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
+    float fog = 1.0 - exp(-amount);
+    if (gFogEnd > 0.0) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
+    return fog;
+}
+
+struct FullscreenOut
+{
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+// One triangle that covers the whole screen.
+FullscreenOut FullscreenVS(uint id : SV_VertexID)
+{
+    FullscreenOut o;
+    float2 uv = float2((id << 1) & 2, id & 2);
+    o.uv = uv;
+    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return o;
+}
+)HLSL";
+
+// ---------------------------------------------------------------------------
+// Scene geometry: shadow maps and the main lit pass.
+constexpr const char* kScene = R"HLSL(
+struct VSIn
+{
+    float3 pos : POSITION;
+    float3 nrm : NORMAL;
+    float3 col : COLOR;
+    float mat : MATERIAL;
+};
+
+float4 ShadowVS(VSIn i) : SV_Position
+{
+    return mul(gLightViewProj[gDrawIndex], float4(i.pos + gMeshOrigin, 1.0));
+}
+
+struct LitVSOut
+{
+    float4 svPos : SV_Position;
+    float3 rel : RELPOS;
+    float3 nrm : NORMAL;
+    float3 albedo : COLOR;
+    nointerpolation uint mat : MATERIAL;
+};
+
+LitVSOut LitVS(VSIn i)
+{
+    LitVSOut o;
+    o.rel = i.pos + gMeshOrigin;
+    o.nrm = i.nrm;
+    o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
+    o.mat = (uint)(i.mat + 0.5);
+    o.svPos = mul(gViewProj, float4(o.rel, 1.0));
+    return o;
+}
+
+static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
+                  MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7;
+
+float sunShadow(float3 rel, float3 N, float viewDepth)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 3; ++k)
+        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    // Look the point up a little off the surface, scaled to the cascade's
+    // pixel size, to avoid "shadow acne".
+    float3 p = rel + N * gCascadeTexel[c] * 1.5;
+    float4 ls = mul(gLightViewProj[c], float4(p, 1.0));
+    float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float sum = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            sum += tShadowMap.SampleCmpLevelZero(sShadow, float3(uv + float2(x, y) * gShadowTexel, c), ls.z - 0.0002);
+    float s = sum / 9.0;
+    float fade = saturate((viewDepth - gCascadeSplits.w * 0.85) / (gCascadeSplits.w * 0.15));
+    return lerp(s, 1.0, fade);
+}
+
+// Physically based light: GGX microfacet specular + Lambert diffuse.
+float D_GGX(float NdotH, float a)
+{
+    float a2 = a * a;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-7);
+}
+
+float V_SmithGGX(float NdotV, float NdotL, float a)
+{
+    float a2 = a * a;
+    float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    return 0.5 / (gv + gl + 1e-5);
+}
+
+float fresnelSchlick(float f0, float cosTheta)
+{
+    return f0 + (1.0 - f0) * pow(1.0 - saturate(cosTheta), 5.0);
+}
+
+// How much of the surroundings a surface mirrors, averaged over its
+// roughness (an analytic fit of the usual pre-computed table).
+float envSpecular(float f0, float NdotV, float roughness)
+{
+    const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+struct LitOut
+{
+    float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
+    float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
+};
+
+LitOut LitPS(LitVSOut i)
+{
+    float3 N = normalize(i.nrm);
+    float dist = length(i.rel);
+    float3 V = -i.rel / max(dist, 1e-4);
+    float3 L = normalize(gSunDir);
+    float3 P = i.rel + gCameraPos;
+
+    float3 albedo = i.albedo;
+    float roughness = 0.75;
+    float f0 = 0.04;
+    float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
+    float3 emissive = 0.0;
+    bool wall = abs(N.y) < 0.5;
+    float across = abs(N.x) > 0.5 ? P.z : P.x;
+    // Rain: water sits on flat ground, and darkens and smooths everything.
+    float wet = gWetness * (wall ? 0.35 : 1.0);
+
+    if (i.mat == MAT_FACADE && wall) {
+        const float floorH = 3.4, bayW = 3.2;
+        float2 cell = float2(across / bayW, P.y / floorH);
+        float2 f = frac(cell);
+        float2 id = floor(cell);
+        bool storefront = P.y < 4.2;
+        bool window = storefront
+            ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
+            : (f.x > 0.2 && f.x < 0.8 && f.y > 0.24 && f.y < 0.84);
+        if (!storefront && f.y < 0.05) albedo *= 0.72;
+        float3 wallColor = albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
+        float rnd = hash12(id + float2(N.x * 7.0, N.z * 13.0));
+        float3 glassColor = lerp(float3(0.025, 0.035, 0.05), float3(0.07, 0.06, 0.05), rnd);
+        float2 fw = fwidth(cell);
+        float detail = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y));
+        float w = lerp(storefront ? 0.6 : 0.35, window ? 1.0 : 0.0, detail);
+        albedo = lerp(wallColor, glassColor, w);
+        roughness = lerp(0.85, 0.06, w);
+        mirror = 0.6 * w;
+        // Lights on inside: a few by day, most at night, warm or cool.
+        float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
+        if (storefront) lit = window ? lerp(0.15, 1.0, gNightLights) : 0.0;
+        float3 lamp = lerp(float3(1.0, 0.70, 0.40), float3(0.80, 0.88, 1.0), step(0.8, frac(rnd * 37.0)));
+        emissive = lamp * lit * lerp(0.05, 0.45, gNightLights) * (0.35 + 0.65 * frac(rnd * 13.0));
+        emissive += lamp * w * (1.0 - detail) * gNightLights * 0.12; // far away: the average glow
+    } else if (i.mat == MAT_GLASS && wall) {
+        float2 gc = float2(across / 1.6, P.y / 3.4);
+        float2 g = frac(gc);
+        float2 fw = fwidth(gc);
+        float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
+        float frame = lerp(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
+        albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
+        roughness = lerp(0.03, 0.4, frame);
+        mirror = 1.0 - frame;
+        float rnd = hash12(floor(float2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
+        float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
+        emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
+    } else if (i.mat == MAT_ASPHALT) {
+        float n = valueNoise(P.xz * 3.0) * 0.5 + valueNoise(P.xz * 0.35) * 0.5;
+        albedo *= 0.8 + 0.4 * n;
+        roughness = 0.82 - 0.12 * n;
+        // Puddles: low spots of a large-scale noise fill with water first.
+        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25) * gWetness;
+        mirror = max(mirror, puddle * 0.9);
+        roughness = lerp(roughness, 0.02, puddle);
+    } else if (i.mat == MAT_CONCRETE) {
+        float2 tile = frac(P.xz / 2.0);
+        if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
+        albedo *= 0.92 + 0.12 * valueNoise(P.xz * 4.0);
+        roughness = 0.9;
+    } else if (i.mat == MAT_FOLIAGE) {
+        albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
+        roughness = 0.7;
+    } else if (i.mat == MAT_EMISSIVE) {
+        emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
+    }
+    // Wet surfaces are darker (water fills the pores) and much smoother.
+    albedo *= lerp(1.0, 0.55, wet);
+    roughness = lerp(roughness, min(roughness, 0.12), wet);
+    mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
+
+    float ao = wall ? lerp(0.55, 1.0, smoothstep(0.0, 4.0, P.y)) : 1.0;
+    float NdotV = max(dot(N, V), 1e-4);
+    float a = max(roughness * roughness, 0.002);
+
+    float3 color;
+    if (i.mat == MAT_INTERIOR) {
+        // Indoors: warm ceiling lights instead of the sun and sky.
+        float up = max(N.y, 0.0), down = max(-N.y, 0.0);
+        float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
+        color = albedo * float3(1.0, 0.9, 0.76) * 1.05 * lightAmount + emissive;
+        color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+        roughness = 1.0;
+        mirror = 0.0;
+    } else {
+        float viewDepth = dot(i.rel, gCameraForward);
+        float shadow = sunShadow(i.rel, N, viewDepth);
+        float NdotL = saturate(dot(N, L));
+        float3 H = normalize(L + V);
+        float NdotH = saturate(dot(N, H));
+        float F = fresnelSchlick(f0, saturate(dot(V, H)));
+        float3 radiance = gSunColor * gSunIntensity * PI;
+        float3 diffuse = albedo / PI * (1.0 - F);
+        float spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        float3 direct = (diffuse + spec) * radiance * NdotL * shadow;
+
+        float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
+        float3 ambient = albedo * hemi * gAmbientIntensity * ao;
+        color = direct + ambient + emissive;
+    }
+
+    // Reflections of the surroundings. Smooth surfaces leave theirs to the
+    // composite pass (which finds them on screen, or falls back to the sky);
+    // rough ones get a blurry sky reflection right here.
+    float envSpec = envSpecular(f0, NdotV, roughness);
+    float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
+    if (i.mat == MAT_INTERIOR) reflectWeight = 0.0;
+    float3 R = reflect(-V, N);
+    bool deferReflection = roughness < 0.3 && gReflections > 0.5;
+    if (!deferReflection) {
+        float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
+        color = lerp(color, rough * gAmbientIntensity * 1.6, reflectWeight);
+        reflectWeight = 0.0;
+    } else {
+        color *= 1.0 - reflectWeight;
+    }
+
+    float fog = fogAmount(i.rel);
+    color = lerp(color, skyColor(-V) * 0.95, fog);
+
+    LitOut o;
+    o.color = float4(color, 1.0);
+    o.surface = float4(N, reflectWeight * (1.0 - fog));
+    return o;
+}
+)HLSL";
+
+// ---------------------------------------------------------------------------
+// Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
+constexpr const char* kPost = R"HLSL(
+// t0 = lit colour, t1 = depth, t2 = surface (normal + reflection weight)
+float4 CompositePS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float depth = tSrc1.Load(px).r;
+    if (depth <= 0.0) {
+        // Nothing drawn here: sky.
+        float3 dir = normalize(relFromDepth(i.uv, 1.0));
+        float3 c = skyColor(dir);
+        float s = dot(dir, normalize(gSunDir));
+        c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
+        return float4(c, 1.0);
+    }
+
+    float3 color = tSrc0.Load(px).rgb;
+    float4 surf = tSrc2.Load(px);
+    float weight = surf.w;
+    if (weight > 0.002) {
+        float3 rel = relFromDepth(i.uv, depth);
+        float dist = length(rel);
+        float3 V = -rel / dist;
+        float3 N = normalize(surf.xyz);
+        float3 R = reflect(-V, N);
+        float3 refl = skyReflection(R);
+
+        // Screen-space reflection: walk along the mirrored ray and look for
+        // the first point where it goes behind something on screen.
+        float3 start = rel + N * (0.03 + dist * 0.002);
+        float stepLen = max(0.3, dist * 0.015);
+        float t = stepLen, prevT = 0.0;
+        [loop] for (int s = 0; s < 40; ++s) {
+            float3 p = start + R * t;
+            float4 clip = mul(gViewProj, float4(p, 1.0));
+            if (clip.w < gNearPlane) break;
+            float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
+            if (any(uv < 0.0) || any(uv > 1.0)) break;
+            float sceneDepth = tSrc1.SampleLevel(sPoint, uv, 0).r;
+            float sceneDist = sceneDepth > 0.0 ? gNearPlane / sceneDepth : 1e9;
+            float behind = clip.w - sceneDist;
+            if (behind > 0.0 && behind < (t - prevT) * 1.5 + 0.25) {
+                // Close in on the exact hit point.
+                float lo = prevT, hi = t;
+                [unroll] for (int b = 0; b < 5; ++b) {
+                    float mid = (lo + hi) * 0.5;
+                    float4 c2 = mul(gViewProj, float4(start + R * mid, 1.0));
+                    float2 uv2 = c2.xy / c2.w * float2(0.5, -0.5) + 0.5;
+                    float d2 = tSrc1.SampleLevel(sPoint, uv2, 0).r;
+                    float sd2 = d2 > 0.0 ? gNearPlane / d2 : 1e9;
+                    if (c2.w > sd2) hi = mid; else lo = mid;
+                }
+                float4 ch = mul(gViewProj, float4(start + R * hi, 1.0));
+                float2 hitUV = ch.xy / ch.w * float2(0.5, -0.5) + 0.5;
+                float edge = saturate(min(min(hitUV.x, 1.0 - hitUV.x), min(hitUV.y, 1.0 - hitUV.y)) * 10.0);
+                float fade = edge * (1.0 - s / 40.0);
+                float3 hitColor = tSrc0.SampleLevel(sLinear, hitUV, 0).rgb;
+                refl = lerp(refl, hitColor, fade);
+                break;
+            }
+            prevT = t;
+            t += stepLen;
+            stepLen *= 1.12;
+        }
+        color += refl * weight;
+    }
+    return float4(color, 1.0);
+}
+
+// Bloom, going down: each level is half the size of the one before.
+// t0 = the bigger level; gDrawParams.xy = its pixel size in UV units.
+float4 BloomDownPS(FullscreenOut i) : SV_Target
+{
+    float2 t = gDrawParams.xy;
+    float3 c = tSrc0.SampleLevel(sLinear, i.uv + float2(-1, -1) * t, 0).rgb
+             + tSrc0.SampleLevel(sLinear, i.uv + float2(1, -1) * t, 0).rgb
+             + tSrc0.SampleLevel(sLinear, i.uv + float2(-1, 1) * t, 0).rgb
+             + tSrc0.SampleLevel(sLinear, i.uv + float2(1, 1) * t, 0).rgb;
+    c *= 0.25;
+    if (gDrawIndex == 0)
+        c *= 1.0 / (1.0 + luminance(c) / 24.0); // tame single super-bright pixels so they don't flicker
+    return float4(c, 1.0);
+}
+
+// Bloom, going up: blur the smaller level and add it onto the bigger one.
+float4 BloomUpPS(FullscreenOut i) : SV_Target
+{
+    float2 t = gDrawParams.xy;
+    float3 c = tSrc0.SampleLevel(sLinear, i.uv, 0).rgb * 4.0;
+    c += (tSrc0.SampleLevel(sLinear, i.uv + float2(-t.x, 0), 0).rgb + tSrc0.SampleLevel(sLinear, i.uv + float2(t.x, 0), 0).rgb
+        + tSrc0.SampleLevel(sLinear, i.uv + float2(0, -t.y), 0).rgb + tSrc0.SampleLevel(sLinear, i.uv + float2(0, t.y), 0).rgb) * 2.0;
+    c += tSrc0.SampleLevel(sLinear, i.uv + float2(-t.x, -t.y), 0).rgb + tSrc0.SampleLevel(sLinear, i.uv + float2(t.x, -t.y), 0).rgb
+       + tSrc0.SampleLevel(sLinear, i.uv + float2(-t.x, t.y), 0).rgb + tSrc0.SampleLevel(sLinear, i.uv + float2(t.x, t.y), 0).rgb;
+    return float4(c / 16.0, 1.0);
+}
+
+// t0 = HDR scene, t1 = bloom. Filmic tone mapping (ACES fit), then gamma.
+// Alpha keeps the brightness for the anti-aliasing pass.
+float4 TonemapPS(FullscreenOut i) : SV_Target
+{
+    float3 c = tSrc0.Load(int3(i.pos.xy, 0)).rgb;
+    if (gBloomStrength > 0.0) {
+        float3 bloom = tSrc1.SampleLevel(sLinear, i.uv, 0).rgb / 6.0;
+        c = lerp(c, bloom, gBloomStrength);
+    }
+    c *= gExposure;
+    c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
+    // A gentle vignette, like a real camera lens.
+    float2 d = i.uv - 0.5;
+    c *= 1.0 - dot(d, d) * 0.35;
+    c = pow(c, 1.0 / 2.2);
+    c += (hash12(i.pos.xy) - 0.5) / 255.0; // dither: no banding in the sky
+    return float4(c, sqrt(luminance(saturate(c))));
+}
+
+// FXAA: finds jagged edges by their brightness and blends along them.
+float4 FxaaPS(FullscreenOut i) : SV_Target
+{
+    float2 t = gInvScreenSize;
+    float2 uv = i.uv;
+    float lNW = tSrc0.SampleLevel(sLinear, uv + float2(-1, -1) * t, 0).a;
+    float lNE = tSrc0.SampleLevel(sLinear, uv + float2(1, -1) * t, 0).a;
+    float lSW = tSrc0.SampleLevel(sLinear, uv + float2(-1, 1) * t, 0).a;
+    float lSE = tSrc0.SampleLevel(sLinear, uv + float2(1, 1) * t, 0).a;
+    float4 m = tSrc0.SampleLevel(sLinear, uv, 0);
+    float lM = m.a;
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.125))
+        return float4(m.rgb, 1.0);
+
+    float2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y = ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * (0.25 * 0.125), 1.0 / 128.0);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, -8.0, 8.0) * t;
+
+    float3 a = 0.5 * (tSrc0.SampleLevel(sLinear, uv + dir * (1.0 / 3.0 - 0.5), 0).rgb +
+                      tSrc0.SampleLevel(sLinear, uv + dir * (2.0 / 3.0 - 0.5), 0).rgb);
+    float3 b = a * 0.5 + 0.25 * (tSrc0.SampleLevel(sLinear, uv + dir * -0.5, 0).rgb +
+                                 tSrc0.SampleLevel(sLinear, uv + dir * 0.5, 0).rgb);
+    float lB = sqrt(luminance(saturate(b)));
+    return float4((lB < lMin || lB > lMax) ? a : b, 1.0);
+}
+)HLSL";
+
+} // namespace redline::d3d12shaders

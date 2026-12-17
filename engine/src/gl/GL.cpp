@@ -1,4 +1,4 @@
-#include "redline/GL.h"
+#include "GL.h"
 #include "redline/Log.h"
 
 #define RL_GL_DEFINE(ret, name, params) PFN_rlgl_##name rlgl_##name = nullptr;

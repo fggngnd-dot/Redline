@@ -1,14 +1,21 @@
 #pragma once
 #include "redline/Mesh.h"
-#include "redline/Shader.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
-#include <memory>
+#include <string>
 #include <vector>
 
 namespace redline {
+
+// Which graphics API draws the game.
+enum class GraphicsApi {
+    Auto,       // Direct3D 12 where it works (Windows), otherwise OpenGL
+    Direct3D12, // the main renderer: PBR, HDR, cascaded shadows, reflections, bloom
+    OpenGL,     // the original renderer, kept as a fallback and for Linux / macOS
+};
+const char* graphicsApiName(GraphicsApi api);
 
 // Lighting and atmosphere for the whole scene. Colours are linear (not sRGB).
 struct Environment {
@@ -23,11 +30,18 @@ struct Environment {
     float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
     float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
     float exposure = 1.0f;
+    float wetness = 0.0f;            // 0 = dry, 1 = just rained: dark, shiny streets with puddles (Direct3D 12)
+    float nightLights = 0.0f;        // 0 = day, 1 = night: lights come on in windows (Direct3D 12)
+
+    // Ready-made times of day.
+    enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
+    static Environment preset(TimeOfDay time);
+    static const char* timeOfDayName(TimeOfDay time);
 };
 
 struct CameraView {
     glm::mat4 view{1.0f};
-    glm::mat4 projection{1.0f};
+    glm::mat4 projection{1.0f}; // OpenGL-style (glm::perspective); each renderer adapts it
     glm::vec3 position{0.0f};
 };
 
@@ -36,43 +50,50 @@ struct RenderStats {
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
+    float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
+    float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
 };
 
-// Draws meshes with sun lighting, shadows, a sky and distance fog.
-class Renderer {
+// Draws a list of meshes with sun lighting, shadows, a sky and fog.
+//
+// The renderer only draws what it is given. It knows nothing about the game,
+// so the same game code can run with a window (players) or without one
+// (a future online server, which never makes a renderer at all).
+class Renderer : public MeshUploader {
 public:
-    Renderer();
-    ~Renderer();
+    ~Renderer() override = default;
 
     bool shadowsEnabled = true;
     bool wireframe = false;
-    int shadowMapSize = 4096;
+    bool reflectionsEnabled = true; // screen-space reflections (Direct3D 12)
+    bool bloomEnabled = true;       // glow around bright lights (Direct3D 12)
+    bool antiAliasing = true;       // smooths jagged edges (Direct3D 12: FXAA; OpenGL uses MSAA)
+
     // Where the sun's shadows are sharpest. In a big world, shadows can only
     // cover the area around the camera: set shadowRadius (metres) and move
-    // shadowCenter with the camera every frame. The shadow map stays locked to
-    // its pixel grid as it moves, so shadow edges don't shimmer.
+    // shadowCenter with the camera every frame.
+    //   OpenGL: one shadow map covering shadowRadius around shadowCenter.
+    //   Direct3D 12: four cascades that follow the camera on their own, sharp
+    //   up close and reaching shadowDistance; shadowCenter is ignored.
     glm::vec3 shadowCenter{0.0f};
     float shadowRadius = 0.0f;
-    // Used only when shadowRadius is 0: a fixed area the shadows cover
-    // (empty = fit every mesh drawn). Fine for small scenes.
+    float shadowDistance = 900.0f; // Direct3D 12: how far shadows reach
+    // OpenGL, used only when shadowRadius is 0: a fixed area the shadows
+    // cover (empty = fit every mesh drawn). Fine for small scenes.
     Bounds shadowArea;
 
-    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
-                glm::ivec2 viewportSize);
+    // Draws one frame. Direct3D 12 also shows it on screen; with OpenGL,
+    // Window::endFrame() does that.
+    virtual void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+                        glm::ivec2 viewportSize) = 0;
+
+    virtual GraphicsApi api() const = 0;
+    // The graphics card's name, e.g. "NVIDIA GeForce RTX 5060".
+    virtual const std::string& deviceName() const = 0;
 
     const RenderStats& stats() const { return m_stats; }
 
-private:
-    void createShadowMap();
-    glm::mat4 computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const;
-
-    std::unique_ptr<Shader> m_litShader;
-    std::unique_ptr<Shader> m_depthShader;
-    std::unique_ptr<Shader> m_skyShader;
-    GLuint m_emptyVao = 0;
-    GLuint m_shadowFbo = 0;
-    GLuint m_shadowTexture = 0;
-    int m_allocatedShadowSize = 0;
+protected:
     RenderStats m_stats;
 };
 

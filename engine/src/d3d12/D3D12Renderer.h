@@ -1,0 +1,167 @@
+#pragma once
+// The Direct3D 12 renderer: Redline's main renderer on Windows.
+//
+// Frame, in order:
+//   1. Shadows: four cascades (sharp up close, wide far away) from the sun.
+//   2. Scene: every visible mesh, lit with physically based (GGX) lighting,
+//      into a high-dynamic-range colour target plus a "surface" target that
+//      remembers each pixel's normal and how mirror-like it is.
+//   3. Composite: sky, and screen-space reflections on glass and wet streets.
+//   4. Bloom: bright things glow.
+//   5. Tone mapping: HDR -> screen colours, with a filmic curve.
+//   6. FXAA anti-aliasing, straight into the window.
+#include "redline/Renderer.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace redline {
+
+class Window;
+using Microsoft::WRL::ComPtr;
+
+class D3D12Renderer;
+
+class D3D12Mesh final : public GpuMesh {
+public:
+    D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const D3D12_VERTEX_BUFFER_VIEW& vbv,
+              const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
+    ~D3D12Mesh() override;
+
+    D3D12_VERTEX_BUFFER_VIEW vbv{};
+    D3D12_INDEX_BUFFER_VIEW ibv{};
+    uint32_t indexCount = 0;
+
+private:
+    D3D12Renderer& m_owner;
+    ComPtr<ID3D12Resource> m_buffer;
+};
+
+class D3D12Renderer final : public Renderer {
+public:
+    // Throws std::runtime_error if Direct3D 12 can't start on this PC.
+    explicit D3D12Renderer(Window& window);
+    ~D3D12Renderer() override;
+
+    std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
+    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+                glm::ivec2 viewportSize) override;
+    GraphicsApi api() const override { return GraphicsApi::Direct3D12; }
+    const std::string& deviceName() const override { return m_deviceName; }
+
+    int shadowMapSize = 2048; // pixels per side, per cascade (changing it takes effect at once)
+
+    // Called by D3D12Mesh: frees a GPU buffer once the GPU has finished with it.
+    void retire(ComPtr<ID3D12Resource> resource);
+
+private:
+    static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
+    static constexpr uint32_t kCascades = 4;
+    static constexpr uint32_t kBloomLevels = 6;
+    static constexpr uint32_t kTableSize = 8;    // shader-resource slots per pass
+
+    struct Texture {
+        ComPtr<ID3D12Resource> resource;
+        D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv{}; // or DSV, for depth textures
+        uint32_t width = 0, height = 0;
+    };
+
+    struct Frame {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        ComPtr<ID3D12CommandAllocator> uploadAllocator;
+        ComPtr<ID3D12Resource> constants; // upload heap, mapped for its whole life
+        uint8_t* constantsPtr = nullptr;
+        uint64_t fenceValue = 0;
+        std::vector<ComPtr<ID3D12Resource>> staging; // mesh data on its way to the GPU
+    };
+
+    // Device setup.
+    void createDevice();
+    void createSwapChain(Window& window);
+    void createRootSignatureAndPipelines();
+    void createSizeDependentTargets(uint32_t width, uint32_t height);
+    void createShadowMaps();
+    void releaseSizeDependentTargets();
+    void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
+                       bool depth, const float* clearColor);
+
+    // Descriptors.
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle(uint32_t index) const;
+    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle(uint32_t index) const;
+    D3D12_GPU_DESCRIPTOR_HANDLE tableGpu(uint32_t table) const;
+    void writeSrv(uint32_t table, uint32_t slot, ID3D12Resource* resource, DXGI_FORMAT format, uint32_t arraySize = 0);
+    void fillTablesWithNulls();
+
+    // Synchronisation.
+    void signalAndWait();
+    void waitForFence(uint64_t value);
+    void releaseCompleted();
+    void openUploadList();
+    void flushUploads();
+
+    void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
+    void drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target, uint32_t table,
+                        uint32_t drawIndex = 0, const float* params = nullptr);
+
+    std::string m_deviceName;
+    bool m_vsync = true;
+    bool m_tearingSupported = false;
+
+    ComPtr<IDXGIFactory4> m_factory;
+    ComPtr<IDXGIAdapter1> m_adapter;
+    ComPtr<ID3D12Device> m_device;
+    ComPtr<ID3D12CommandQueue> m_queue;
+    ComPtr<IDXGISwapChain3> m_swapChain;
+    ComPtr<ID3D12Fence> m_fence;
+    void* m_fenceEvent = nullptr; // a Windows HANDLE
+    uint64_t m_lastSignaled = 0;
+
+    ComPtr<ID3D12GraphicsCommandList> m_commandList;
+    ComPtr<ID3D12GraphicsCommandList> m_uploadList;
+    bool m_uploadListOpen = false;
+    size_t m_pendingUploadBytes = 0;
+    std::array<Frame, kFrames> m_frames;
+    uint32_t m_frameIndex = 0;
+
+    ComPtr<ID3D12DescriptorHeap> m_rtvHeap, m_dsvHeap, m_srvHeap;
+    uint32_t m_rtvSize = 0, m_dsvSize = 0, m_srvSize = 0;
+
+    ComPtr<ID3D12RootSignature> m_rootSignature;
+    ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
+        m_tonemapPso, m_fxaaPso;
+
+    // Render targets.
+    std::array<Texture, kFrames> m_backBuffers;
+    Texture m_sceneColor;   // lit scene, HDR
+    Texture m_surface;      // normal + reflection weight
+    Texture m_depth;        // reversed-Z
+    Texture m_composite;    // scene + sky + reflections, HDR
+    Texture m_ldr;          // tone-mapped, before anti-aliasing
+    std::array<Texture, kBloomLevels> m_bloom;
+    uint32_t m_bloomCount = 0;
+    Texture m_shadowMap;    // one array slice per cascade
+    int m_allocatedShadowSize = 0;
+    uint32_t m_width = 0, m_height = 0;
+
+    struct Retired {
+        uint64_t fenceValue;
+        ComPtr<ID3D12Resource> resource;
+    };
+    std::vector<Retired> m_retired;
+};
+
+} // namespace redline

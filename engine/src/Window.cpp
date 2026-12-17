@@ -1,9 +1,13 @@
 #include "redline/Window.h"
-#include "redline/GL.h"
+#include "gl/GL.h"
 #include "redline/Log.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#if defined(_WIN32)
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#endif
 
 #include <algorithm>
 #include <iterator>
@@ -26,7 +30,7 @@ void* loadProc(const char* name)
 }
 } // namespace
 
-Window::Window(const WindowSettings& settings)
+Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL)
 {
     if (g_windowCount == 0) {
         glfwSetErrorCallback(onGlfwError);
@@ -34,26 +38,38 @@ Window::Window(const WindowSettings& settings)
             throw std::runtime_error("Could not initialise GLFW");
     }
 
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    glfwWindowHint(GLFW_SAMPLES, settings.msaaSamples);
-    glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
+    glfwDefaultWindowHints();
+    if (m_openGL) {
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+        glfwWindowHint(GLFW_SAMPLES, settings.msaaSamples);
+        glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
+    } else {
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Direct3D 12 makes its own swap chain
+    }
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
 
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
     if (!m_window) {
         if (g_windowCount == 0)
             glfwTerminate();
-        throw std::runtime_error("Could not create a window with OpenGL 3.3. Are your graphics drivers up to date?");
+        throw std::runtime_error(m_openGL ? "Could not create a window with OpenGL 3.3. Are your graphics drivers up to date?"
+                                          : "Could not create a window");
     }
     ++g_windowCount;
+    glfwSetWindowUserPointer(m_window, this);
+    glfwSetScrollCallback(m_window, &Window::onScroll);
+
+    if (!m_openGL) {
+        pollInput();
+        return;
+    }
 
     glfwMakeContextCurrent(m_window);
     glfwSwapInterval(settings.vsync ? 1 : 0);
-    glfwSetWindowUserPointer(m_window, this);
-    glfwSetScrollCallback(m_window, &Window::onScroll);
 
     if (!gl::loadFunctions(&loadProc))
         throw std::runtime_error("Your graphics driver is missing OpenGL 3.3 functions");
@@ -84,9 +100,19 @@ glm::ivec2 Window::framebufferSize() const
     return {w, h};
 }
 
+void* Window::nativeHandle() const
+{
+#if defined(_WIN32)
+    return glfwGetWin32Window(m_window);
+#else
+    return nullptr;
+#endif
+}
+
 void Window::endFrame()
 {
-    glfwSwapBuffers(m_window);
+    if (m_openGL)
+        glfwSwapBuffers(m_window);
     glfwPollEvents();
     pollInput();
 }
