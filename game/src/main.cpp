@@ -12,6 +12,14 @@
 //   R                 go limp (ragdoll); press again to get up
 //   G                 drop a prop in front of you
 //   B                 a blast a few metres ahead (knocks props and you flying)
+//   F                 get into the nearest car (any parked car will do)
+//
+// Driving
+//   W / S             accelerate / brake (hold S when stopped to reverse)
+//   A / D             steer           Space       handbrake (slides the back out)
+//   F                 get out (at speed: jump out and tumble)
+//   H                 horn            L           headlights on/off
+//   Mouse             look around (swings back behind the car)
 //
 // Fly camera
 //   W A S D           fly forward / left / back / right
@@ -30,6 +38,10 @@
 //   F8                reflections on/off (Direct3D 12)
 //   F9                anti-aliasing on/off (Direct3D 12)
 
+#include "CarAudio.h"
+#include "CarModels.h"
+#include "Cars.h"
+#include "ChaseCamera.h"
 #include "CharacterMeshes.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -40,6 +52,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 
+#include <redline/Audio.h>
 #include <redline/FlyCamera.h>
 #include <redline/Graphics.h>
 #include <redline/Log.h>
@@ -62,6 +75,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 namespace {
 
@@ -83,6 +97,16 @@ namespace {
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
+//   --drive M                  start at the wheel of car model M (0-7) on the road by the start
+//   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
+//   --brake-at N               stamp on the brakes from frame N
+//   --handbrake-at N           pull the handbrake from frame N for a second
+//   --enter-at N               press F at frame N (get into the nearest car / out)
+//   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
+//   --warmup N                 test runs: simulate the first N frames without drawing them
+//   --showroom                 line every car model up along the street by the start
+//   --mute                     no sound
+//   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -103,6 +127,17 @@ struct Options {
     long pauseAt = -1;
     float fall = 0.0f;
     int textureSize = 2048;
+    int drive = -1;
+    float throttle = 0.0f;
+    float steer = 0.0f;
+    long brakeAt = -1;
+    long handbrakeAt = -1;
+    long enterAt = -1;
+    long warmup = 0;
+    long flyAt = -1;
+    bool showroom = false;
+    bool mute = false;
+    std::string audioDemo;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -147,6 +182,28 @@ Options parseOptions(int argc, char** argv)
             o.props = false;
         } else if (!std::strcmp(argv[i], "--textures") && i + 1 < argc) {
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
+            o.drive = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
+            o.throttle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
+            o.steer = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--brake-at") && i + 1 < argc) {
+            o.brakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--handbrake-at") && i + 1 < argc) {
+            o.handbrakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--enter-at") && i + 1 < argc) {
+            o.enterAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fly-at") && i + 1 < argc) {
+            o.flyAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
+            o.warmup = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--showroom")) {
+            o.showroom = true;
+        } else if (!std::strcmp(argv[i], "--mute")) {
+            o.mute = true;
+        } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
+            o.audioDemo = argv[++i];
         }
     }
     return o;
@@ -196,6 +253,25 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     return s;
 }
 
+// A spot in the right-hand lane of the road beside `near`, and the way traffic goes there.
+glm::vec3 roadStartNear(const sandbox::World& w, const glm::vec3& near, float& yaw)
+{
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const int bz = int(std::floor((near.z - w.origin().y) / pitch));
+    const float roadZ = w.origin().y + float(bz) * pitch + rw * 0.5f;     // the road along X at this block's low-Z side
+    const float roadZ2 = roadZ + pitch;                                     // and the one at its high-Z side
+    const float z = std::abs(near.z - roadZ) < std::abs(near.z - roadZ2) ? roadZ : roadZ2;
+    yaw = 1.5707963f; // heading +X: right-hand traffic keeps to the +Z half
+    return {near.x, 0.0f, z + w.settings().laneWidth * 0.5f};
+}
+
+std::string gearName(int gear)
+{
+    if (gear < 0) return "R";
+    if (gear == 0) return "N";
+    return std::to_string(gear);
+}
+
 std::string placeName(const sandbox::World& w, glm::vec3 p)
 {
     const glm::vec2 xz{p.x, p.z};
@@ -210,6 +286,11 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
 int run(int argc, char** argv)
 {
     const Options opt = parseOptions(argc, argv);
+    if (!opt.audioDemo.empty()) {
+        const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
+        redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
+        return ok ? 0 : 1;
+    }
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
@@ -260,6 +341,7 @@ int run(int argc, char** argv)
     struct BlockExtras {
         std::vector<sandbox::StreetProp> props;
         std::vector<redline::Bounds> shopRooms;
+        std::vector<sandbox::ParkedSlot> parked;
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
 
@@ -301,10 +383,53 @@ int run(int argc, char** argv)
     for (int k = 0; k < int(sandbox::PropKind::Count); ++k)
         propMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::propMesh(sandbox::PropKind(k))));
 
+    // Cars: one set of meshes per model (each car on the street is drawn with
+    // its own paint colour), plus a private copy for each dented car.
+    struct CarMeshes {
+        std::unique_ptr<redline::Mesh> body, bodyFar, wheel, wheelFar, caliper;
+    };
+    std::vector<CarMeshes> carMeshes;
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        size_t triangles = 0;
+        for (const sandbox::CarModelData& m : sim.carModels()) {
+            CarMeshes cm;
+            cm.body = std::make_unique<redline::Mesh>(m.body);
+            cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+            cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
+            cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
+            cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
+            carMeshes.push_back(std::move(cm));
+        }
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Cars: %zu models, about %zuk triangles each up close, ready in %.2f s",
+                      carMeshes.size(), triangles / carMeshes.size() / 1000,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
+    struct DentedMesh {
+        uint32_t version = 0;
+        redline::MeshData data;
+        std::unique_ptr<redline::Mesh> mesh;
+        bool seen = false;
+    };
+    std::unordered_map<uint32_t, DentedMesh> dentedMeshes;
+
+    // Sound.
+    std::unique_ptr<redline::audio::AudioDevice> audio;
+    if (opt.mute)
+        audio = std::make_unique<redline::audio::AudioDevice>(false);
+    else
+        audio = std::make_unique<redline::audio::AudioDevice>();
+    sandbox::CarAudio carAudio(*audio);
+
     bool flying = opt.fly || opt.hasCamera;
     redline::FlyCamera camera;
     camera.farPlane = 2400.0f;
     sandbox::ThirdPersonCamera follow;
+    sandbox::ChaseCamera chase;
+    uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -332,6 +457,39 @@ int run(int argc, char** argv)
         follow.pitch = opt.view[1];
         follow.distance = opt.view[2];
     }
+    if (opt.drive >= 0) {
+        float yaw = 0.0f;
+        const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+        sim.spawnPlayerInCar(std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1), at, yaw);
+        flying = false;
+    }
+    if (opt.showroom) {
+        // Every model in a row along the kerb, nose to tail.
+        float yaw = 0.0f;
+        const glm::vec3 start = roadStartNear(*world.world, sim.player().feet(), yaw);
+        const sandbox::World& w = *world.world;
+        const float kerb = start.z - w.settings().laneWidth * 0.5f + w.roadWidth() * 0.5f - 1.25f;
+        float x = start.x - 22.0f;
+        sim.physics().optimizeBroadPhase();
+        for (size_t m = 0; m < sim.carModels().size(); ++m) {
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[m];
+            x += d.length * 0.5f + 0.9f;
+            const redline::physics::RayHit hit =
+                sim.physics().castRay({x, 3.0f, kerb}, {x, -1.0f, kerb});
+            sim.cars().spawn(int(m), uint32_t(m * 3 + 1), {x, hit.hit ? hit.point.y + 0.03f : 0.05f, kerb}, yaw);
+            x += d.length * 0.5f;
+        }
+        if (!opt.hasCamera && opt.drive < 0) {
+            // Stand in the road ahead of the row, looking back along it.
+            flying = true;
+            camera.position = {x + 4.5f, 1.45f, kerb - 3.6f};
+            camera.yaw = -112.0f;
+            camera.pitch = -5.0f;
+        }
+        redline::log::info("Showroom: " + std::to_string(sim.carModels().size()) + " cars along the kerb from x=" +
+                           std::to_string(start.x - 22.0f) + " to " + std::to_string(x) + ", z=" + std::to_string(kerb));
+    }
+
     // Load what's around the camera before the first frame (only at startup
     // and when teleporting; moving around never waits).
     streamer.preload(flying ? camera.position : sim.player().focus(), 500.0f);
@@ -353,7 +511,10 @@ int run(int argc, char** argv)
     while (window.isOpen()) {
         const double now = window.time();
         const float rawDt = float(now - lastTime);
-        const float dt = std::min(rawDt, 0.1f);
+        // Test runs (--frames) step exactly 1/60 s per frame, so they play
+        // out the same however fast the machine is.
+        const float dt = opt.frames >= 0 ? sandbox::Simulation::kStep : std::min(rawDt, 0.1f);
+        const bool warming = frame < opt.warmup;
         lastTime = now;
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
@@ -417,6 +578,12 @@ int run(int argc, char** argv)
                 streamer.preload(sim.player().focus(), 400.0f);
             }
         }
+        if (frame == opt.flyAt && opt.hasCamera) {
+            flying = true;
+            camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
+            camera.yaw = opt.cam[3];
+            camera.pitch = opt.cam[4];
+        }
         if (window.wasKeyPressed(redline::Key::V)) {
             flying = !flying;
             if (flying) {
@@ -437,7 +604,31 @@ int run(int argc, char** argv)
 
         // --- Simulation ---
         sandbox::SimInput in;
-        if (!flying) {
+        const bool driving = sim.playerCar() != nullptr;
+        bool horn = false;
+        static bool headlightsManual = false, headlightsOn = false;
+        if (!flying && driving) {
+            redline::physics::DriverInput& d = in.drive;
+            d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : opt.throttle;
+            d.brake = window.isKeyDown(redline::Key::S) ? 1.0f : 0.0f;
+            d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
+            if (d.steer == 0.0f)
+                d.steer = opt.steer;
+            d.handbrake = window.isKeyDown(redline::Key::Space) ||
+                          (opt.handbrakeAt >= 0 && frame >= opt.handbrakeAt && frame < opt.handbrakeAt + 60);
+            if (opt.brakeAt >= 0 && frame >= opt.brakeAt) {
+                d.throttle = 0.0f;
+                d.brake = 1.0f;
+            }
+            horn = window.isKeyDown(redline::Key::H);
+            if (window.wasKeyPressed(redline::Key::L)) {
+                headlightsManual = true;
+                headlightsOn = !headlightsOn;
+            }
+        }
+        if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
+            in.enterExit = true;
+        if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             in.sprint = window.isKeyDown(redline::Key::LeftShift);
@@ -458,10 +649,8 @@ int run(int argc, char** argv)
         const bool paused = opt.pauseAt >= 0 && frame >= opt.pauseAt;
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
-        // Test runs (--frames) step exactly 1/60 s per frame, so they play
-        // out the same however fast the machine is.
         if (!paused)
-            sim.update(in, opt.frames >= 0 ? sandbox::Simulation::kStep : dt);
+            sim.update(in, dt);
 
         // --- Cameras ---
         const float blend = sim.blend();
@@ -471,7 +660,24 @@ int run(int argc, char** argv)
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
             }
+        } else if (const sandbox::Car* car = sim.playerCar()) {
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
+            const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
+            const glm::quat rot = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+            if (chaseCar != car->id) {
+                chase.snapBehind(pos, rot, {d.length, d.roofHeight});
+                chaseCar = car->id;
+            }
+            chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
+                         sim.physics());
         } else {
+            if (chaseCar != 0) {
+                // Just got out: carry on looking the same way.
+                follow.yaw = chase.yaw;
+                follow.pitch = -10.0f;
+                follow.snapTo(sim.player().focus());
+                chaseCar = 0;
+            }
             // Follow the drawn (smoothed) body, not the last physics step.
             const auto& bones = sim.playerBones();
             glm::vec3 focus = sim.player().focus();
@@ -479,8 +685,9 @@ int run(int argc, char** argv)
             focus += pelvisNow - bones[redline::physics::Pelvis].current.position;
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const glm::vec3 viewPos = flying ? camera.position : follow.position();
-        const glm::vec3 viewFwd = flying ? camera.forward() : follow.forward();
+        const bool chasing = !flying && sim.playerCar() != nullptr;
+        const glm::vec3 viewPos = flying ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 viewFwd = flying ? camera.forward() : chasing ? chase.forward() : follow.forward();
 
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen)
@@ -491,7 +698,8 @@ int run(int argc, char** argv)
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView view = flying
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
-            : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
+            : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
+                      : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
         renderer.shadowCenter = viewPos + glm::vec3(viewFwd.x, 0.0f, viewFwd.z) * 120.0f;
         renderer.shadowCenter.y = 20.0f;
 
@@ -499,8 +707,11 @@ int run(int argc, char** argv)
         drawList.push_back(world.outerGround.get());
         streamer.collectMeshes(viewPos, drawList);
         instances.clear();
+        renderer.groundOccluders.clear();
         const auto& bones = sim.playerBones();
-        if (humanMesh) {
+        if (sim.playerCar()) {
+            // Behind tinted glass: nothing to draw.
+        } else if (humanMesh) {
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
             for (int b = 0; b < redline::physics::BoneCount; ++b) {
@@ -521,6 +732,89 @@ int run(int argc, char** argv)
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
         }
+        // --- Cars ---
+        const bool night = timeOfDay >= int(TimeOfDay::Dusk);
+        sim.setNight(headlightsManual ? headlightsOn : night);
+        auto carParams = [](const sandbox::CarPaint& paint, int lights) {
+            return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
+        };
+        auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
+                           const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
+                           const std::array<redline::physics::WheelState, 4>* previousWheels) {
+            const float dist = glm::length(pos - viewPos);
+            const bool near = dist < 55.0f;
+            const CarMeshes& cm = carMeshes[size_t(model)];
+            const glm::mat3 r = glm::mat3_cast(rot);
+            instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+            if (dist > 300.0f)
+                return;
+            const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
+            if (dist < 120.0f) {
+                // A soft dark patch on the road under the car.
+                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+                redline::GroundOccluder o;
+                o.center = pos + rot * glm::vec3(md.center.x, 0.0f, md.center.z);
+                o.yaw = std::atan2(fwd.x, fwd.z);
+                o.halfSize = {md.halfExtents.x * 0.92f, md.halfExtents.z * 0.95f};
+                o.strength = 0.82f;
+                renderer.groundOccluders.push_back(o);
+            }
+            for (int i = 0; i < 4; ++i) {
+                const bool left = (i % 2) == 0;
+                glm::vec3 wp;
+                glm::quat steering;
+                float spin = 0.0f;
+                if (wheels) {
+                    const auto& a = (*previousWheels)[size_t(i)];
+                    const auto& b = (*wheels)[size_t(i)];
+                    wp = glm::mix(a.position, b.position, blend);
+                    steering = glm::slerp(a.steering, b.steering, blend);
+                    spin = b.spinAngle;
+                } else {
+                    const bool front = i < 2;
+                    const float track = front ? md.physics.frontTrack : md.physics.rearTrack;
+                    const glm::vec3 local{(left ? 0.5f : -0.5f) * track, md.physics.wheelRadius,
+                                          md.physics.axleCenter + (front ? 0.5f : -0.5f) * md.physics.wheelbase};
+                    wp = pos + rot * local;
+                    steering = rot;
+                }
+                const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
+                const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
+                instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                if (near)
+                    instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
+            }
+        };
+        for (auto& kv : dentedMeshes)
+            kv.second.seen = false;
+        for (const auto& c : sim.cars().cars()) {
+            const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
+            const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+            const auto& vs = c->vehicle->state();
+            int lights = c->headlights ? 1 : 0;
+            if (c->driven && vs.braking) lights |= 2;
+            if (c->driven && vs.reversing) lights |= 4;
+            const redline::Mesh* body = nullptr;
+            if (!c->dents.empty()) {
+                DentedMesh& dm = dentedMeshes[c->id];
+                dm.seen = true;
+                if (dm.version != c->damageVersion || !dm.mesh) {
+                    const redline::MeshData& original = sim.carModels()[size_t(c->model)].body;
+                    sandbox::applyDents(original, c->dents, dm.data);
+                    if (!dm.mesh)
+                        dm.mesh = std::make_unique<redline::Mesh>(dm.data, redline::MeshUsage::Dynamic);
+                    else
+                        dm.mesh->updateVertices(dm.data.vertices, dm.data.bounds);
+                    dm.version = c->damageVersion;
+                }
+                if (glm::length(pos - viewPos) < 55.0f)
+                    body = dm.mesh.get();
+            }
+            drawCar(c->model, body, pos, rot, carParams(c->paint, lights), &c->wheels, &c->previousWheels);
+        }
+        for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
+            it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
+
         renderer.indoorVolumes.clear();
         {
             const sandbox::World& w = *world.world;
@@ -536,6 +830,7 @@ int run(int argc, char** argv)
                     if (it == streetPropCache.end()) {
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
+                        sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
                         const float k = w.settings().kerbHeight;
                         for (const sandbox::Lot& lot : w.planBlock(bx, bz).lots)
                             if (lot.shop != sandbox::ShopKind::None) {
@@ -552,6 +847,17 @@ int run(int argc, char** argv)
                             renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
                             renderer.indoorVolumes.push_back({room});
                     }
+                    // Parked cars that aren't real (physics) cars yet: just drawn.
+                    for (const sandbox::ParkedSlot& s : it->second.parked) {
+                        if (sim.cars().slotTaken(s.id))
+                            continue;
+                        const glm::vec3 d = s.position - viewPos;
+                        if (glm::dot(d, d) > 250.0f * 250.0f)
+                            continue;
+                        const glm::quat rot = glm::angleAxis(s.yaw, glm::vec3(0, 1, 0));
+                        const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(s.model)], s.paint);
+                        drawCar(s.model, nullptr, s.position, rot, carParams(paint, 0), nullptr, nullptr);
+                    }
                     for (const sandbox::StreetProp& p : it->second.props) {
                         const float range = sandbox::streetPropDrawDistance(p.kind);
                         const glm::vec3 d = p.position - viewPos;
@@ -567,7 +873,27 @@ int run(int argc, char** argv)
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
                 streetPropCache.clear();
         }
+        if (warming) {
+            // Fast-forward: skip the expensive part, and load the
+            // surroundings properly on the last skipped frame.
+            drawList.clear();
+            instances.clear();
+            if (frame + 1 == opt.warmup)
+                streamer.preload(viewPos, 400.0f);
+        }
+        std::sort(renderer.groundOccluders.begin(), renderer.groundOccluders.end(),
+                  [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
+                      return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
+                  });
+        const bool shadows = renderer.shadowsEnabled;
+        renderer.shadowsEnabled = shadows && !warming;
         renderer.render(drawList, instances, view, environment, size);
+        renderer.shadowsEnabled = shadows;
+
+        {
+            const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
+            carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
+        }
 
         window.endFrame();
 
@@ -580,10 +906,16 @@ int run(int argc, char** argv)
             char vram[64] = "";
             if (rs.gpuBudgetMB > 0.0f)
                 std::snprintf(vram, sizeof vram, "  |  VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
-            char mode[96];
+            char mode[160];
             if (flying)
                 std::snprintf(mode, sizeof mode, "fly camera %.0f m/s", double(camera.speed));
-            else {
+            else if (const sandbox::Car* car = sim.playerCar()) {
+                const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
+                const auto& vs = car->vehicle->state();
+                std::snprintf(mode, sizeof mode, "%s %s, %.0f km/h, gear %s, %.0f rpm%s", d.make.c_str(), d.model.c_str(),
+                              double(std::abs(vs.forwardSpeed) * 3.6f), gearName(vs.gear).c_str(), double(vs.rpm),
+                              car->damage > 0.05f ? (car->damage > 0.5f ? ", wrecked" : ", dented") : "");
+            } else {
                 const glm::vec3 v = sim.player().velocity();
                 std::snprintf(mode, sizeof mode, "%s, %.1f m/s", sim.player().stateName(),
                               double(glm::length(glm::vec2(v.x, v.z))));
@@ -600,6 +932,17 @@ int run(int argc, char** argv)
             fpsFrames = 0;
         }
 
+        // Test runs: note how the car is doing once a second.
+        if (opt.frames >= 0 && frame % 60 == 0)
+            if (const sandbox::Car* car = sim.playerCar()) {
+                const auto& vs = car->vehicle->state();
+                char line[200];
+                std::snprintf(line, sizeof line, "t=%.1fs %.1f km/h gear %s %.0f rpm, wheels down %d, at %.1f %.2f %.1f, damage %.2f",
+                              double(frame) / 60.0, double(vs.forwardSpeed * 3.6f), gearName(vs.gear).c_str(),
+                              double(vs.rpm), vs.wheelsOnGround, double(vs.position.x), double(vs.position.y),
+                              double(vs.position.z), double(car->damage));
+                redline::log::info(line);
+            }
         if (opt.frames >= 0 && ++frame >= opt.frames)
             window.close();
         else if (opt.frames < 0)

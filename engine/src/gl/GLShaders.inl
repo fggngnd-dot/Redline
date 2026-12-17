@@ -118,12 +118,17 @@ uniform int uIndoorCount;
 uniform vec4 uIndoorMin[16];
 uniform vec4 uIndoorMax[16];
 uniform vec4 uIndoorLight[16];
+uniform int uOccluderCount;
+uniform vec4 uOccluderA[24]; // xyz: footprint centre at ground height, w: yaw
+uniform vec4 uOccluderB[24]; // xy: half width and length, z: strength
 
 out vec4 fragColor;
 
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
-          MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10;
+          MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
+          MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14;
+uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
 float sunShadow()
@@ -230,6 +235,25 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
         light = daylight * 1.4 + lamp * lit * mix(0.6, 1.5, night) * 0.6;
     }
     return c * shade * light;
+}
+
+// Soft darkening of the ground under cars (see Renderer::groundOccluders).
+float groundOcclusion(vec3 P, vec3 N)
+{
+    float occ = 1.0;
+    if (N.y < 0.5) return occ;
+    for (int k = 0; k < uOccluderCount; ++k) {
+        vec4 A = uOccluderA[k], B = uOccluderB[k];
+        float h = P.y - A.y;
+        if (h < -0.4 || h > 0.6) continue;
+        vec2 d = P.xz - A.xz;
+        float c = cos(A.w), s = sin(A.w);
+        vec2 q = abs(vec2(c * d.x - s * d.y, s * d.x + c * d.y)) - B.xy;
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+        float under = 1.0 - smoothstep(-0.8, 0.7, sd);
+        occ *= 1.0 - B.z * under * (1.0 - smoothstep(0.05, 0.6, h));
+    }
+    return occ;
 }
 
 vec3 indoorLight(vec3 P)
@@ -358,12 +382,51 @@ void main()
         albedo *= 0.65 + 0.7 * strands;
         roughness = 0.38;
         f0s = 0.046;
+    } else if (vMaterial == MAT_PAINT) {
+        vec3 tint = any(greaterThan(uDrawParams.rgb, vec3(0.0))) ? uDrawParams.rgb : vec3(1.0);
+        float flake = (int(max(uDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
+        albedo = vAlbedo * tint;
+        metal = flake * 0.6;
+        roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
+        mirror = 0.32;
+        textured = false;
+    } else if (vMaterial == MAT_METAL) {
+        metal = 1.0;
+        roughness = vUV.x > 0.0 ? vUV.x : 0.25;
+        textured = false;
+    } else if (vMaterial == MAT_CARGLASS) {
+        albedo = vec3(0.012, 0.014, 0.016);
+        roughness = 0.03;
+        mirror = 0.6;
+        textured = false;
+    } else if (vMaterial == MAT_LAMP) {
+        int bits = int(max(uDrawParams.w, 0.0) + 0.5);
+        roughness = 0.1;
+        mirror = 0.45;
+        if (vUV.x < 0.5) {
+            albedo = vec3(0.78, 0.8, 0.84);
+            metal = 0.9;
+            emissive = vec3(1.0, 0.95, 0.86) * ((bits & 1) != 0 ? 10.0 : 0.0);
+        } else if (vUV.x < 1.5) {
+            albedo = vec3(0.42, 0.01, 0.01);
+            emissive = vec3(1.0, 0.03, 0.015) * (((bits & 2) != 0 ? 7.0 : 0.0) + ((bits & 1) != 0 ? 1.8 : 0.0));
+        } else if (vUV.x < 2.5) {
+            albedo = vec3(0.72, 0.72, 0.74);
+            metal = 0.8;
+            emissive = vec3(1.0) * ((bits & 4) != 0 ? 5.0 : 0.0);
+        } else {
+            albedo = vec3(0.8, 0.36, 0.02);
+        }
+        textured = false;
     }
     albedo *= mix(1.0, 0.55, wet);
     roughness = mix(roughness, min(roughness, 0.12), wet);
     mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
 
     float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    float contact = groundOcclusion(P, N);
+    ao *= contact;
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
     vec3 f0 = mix(vec3(f0s), albedo, metal);
@@ -385,7 +448,7 @@ void main()
             color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
         mirror = 0.0;
     } else {
-        shadow = sunShadow();
+        shadow = sunShadow() * contact;
         float NdotLraw = dot(N, L);
         float NdotL = clamp(NdotLraw, 0.0, 1.0);
         vec3 H = normalize(L + V);
@@ -411,6 +474,8 @@ void main()
         vec3 refl = skyColor(R);
         refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
         refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
+        if (vMaterial == MAT_CARGLASS)
+            refl *= 0.55; // the street and buildings reflected in it are darker than open sky
         float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
         float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
         color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;

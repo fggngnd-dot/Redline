@@ -42,7 +42,9 @@ cbuffer FrameConstants : register(b0)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
-    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded
+    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders
+    float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
+    float4 gOccluderB[24];   // xy half width and length, z strength
     TextureLayerParams gLayers[128];
 };
 
@@ -195,7 +197,8 @@ LitVSOut LitVS(VSIn i)
 
 static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
-                  MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10;
+                  MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
+                  MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14;
 
 float sunShadow(float3 rel, float3 N, float viewDepth)
 {
@@ -343,6 +346,26 @@ struct LitOut
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
+// Soft darkening of the ground under cars (see Renderer::groundOccluders).
+float groundOcclusion(float3 rel, float3 N)
+{
+    float occ = 1.0;
+    if (N.y < 0.5) return occ;
+    int count = int(gIndoorInfo.z + 0.5);
+    for (int k = 0; k < count; ++k) {
+        float4 A = gOccluderA[k], B = gOccluderB[k];
+        float h = rel.y - A.y;
+        if (h < -0.4 || h > 0.6) continue;
+        float2 d = rel.xz - A.xz;
+        float c = cos(A.w), s = sin(A.w);
+        float2 q = abs(float2(c * d.x - s * d.y, s * d.x + c * d.y)) - B.xy;
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+        float under = 1.0 - smoothstep(-0.8, 0.7, sd);
+        occ *= 1.0 - B.z * under * (1.0 - smoothstep(0.05, 0.6, h));
+    }
+    return occ;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -482,6 +505,45 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.65 + 0.7 * strands;
         roughness = 0.38;
         f0s = 0.046;
+    } else if (i.mat == MAT_PAINT) {
+        // Car paint: colour (each car its own, from the instance) under a
+        // glassy clear coat that mirrors the street. Metallic paints sparkle.
+        float3 tint = any(gDrawParams.rgb > 0.0) ? gDrawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = ((uint)(max(gDrawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
+        albedo = i.albedo * tint;
+        metal = flake * 0.6;
+        roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
+        mirror = 0.32;
+        textured = false;
+    } else if (i.mat == MAT_METAL) {
+        metal = 1.0;
+        roughness = i.uv.x > 0.0 ? i.uv.x : 0.25;
+        textured = false;
+    } else if (i.mat == MAT_CARGLASS) {
+        albedo = float3(0.012, 0.014, 0.016);
+        roughness = 0.03;
+        mirror = 0.7;
+        textured = false;
+    } else if (i.mat == MAT_LAMP) {
+        uint bits = (uint)(max(gDrawParams.w, 0.0) + 0.5);
+        roughness = 0.1;
+        mirror = 0.45;
+        if (i.uv.x < 0.5) {        // headlight: a chrome reflector behind clear glass
+            albedo = float3(0.78, 0.8, 0.84);
+            metal = 0.9;
+            emissive = float3(1.0, 0.95, 0.86) * ((bits & 1u) ? 10.0 : 0.0);
+        } else if (i.uv.x < 1.5) { // tail light: deep red lens, brighter when braking
+            albedo = float3(0.42, 0.01, 0.01);
+            emissive = float3(1.0, 0.03, 0.015) * (((bits & 2u) ? 7.0 : 0.0) + ((bits & 1u) ? 1.8 : 0.0));
+        } else if (i.uv.x < 2.5) { // reversing light
+            albedo = float3(0.72, 0.72, 0.74);
+            metal = 0.8;
+            emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
+        } else {                   // indicator
+            albedo = float3(0.8, 0.36, 0.02);
+        }
+        textured = false;
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     albedo *= lerp(1.0, 0.55, wet);
@@ -489,6 +551,8 @@ LitOut LitPS(LitVSOut i)
     mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    float contact = groundOcclusion(i.rel, N);
+    ao *= contact;
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
     float3 f0 = lerp(f0s.xxx, albedo, metal);
@@ -511,7 +575,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
-        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth);
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth) * contact;
         float NdotLraw = dot(N, L);
         float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);

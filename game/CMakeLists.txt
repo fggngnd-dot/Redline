@@ -5,6 +5,14 @@ add_executable(RedlineSandbox
     src/HumanBody.h
     src/Animation.cpp
     src/Animation.h
+    src/CarAudio.cpp
+    src/CarAudio.h
+    src/CarModels.cpp
+    src/CarModels.h
+    src/Cars.cpp
+    src/Cars.h
+    src/ChaseCamera.cpp
+    src/ChaseCamera.h
     src/CharacterMeshes.cpp
     src/CharacterMeshes.h
     src/Player.cpp

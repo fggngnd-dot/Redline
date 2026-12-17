@@ -63,7 +63,9 @@ struct FrameConstants {
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
-    glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0)
+    glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0), z: ground occluders
+    glm::vec4 occluderA[Renderer::kMaxGroundOccluders]; // xyz: footprint centre (camera-relative), w: yaw
+    glm::vec4 occluderB[Renderer::kMaxGroundOccluders]; // xy: half size, z: strength
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -1092,7 +1094,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.indoorMax[v] = glm::vec4(indoorVolumes[v].box.max - camPos, 0.0f);
             fc.indoorLight[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
         }
-        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, 0.0f, 0.0f};
+        const size_t no = std::min(groundOccluders.size(), size_t(kMaxGroundOccluders));
+        for (size_t o = 0; o < no; ++o) {
+            fc.occluderA[o] = glm::vec4(groundOccluders[o].center - camPos, groundOccluders[o].yaw);
+            fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
+        }
+        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), 0.0f};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
     }
@@ -1113,6 +1120,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         DrawConstants dc{};
         dc.origin = d.origin - camPos;
         dc.index = index;
+        dc.params = d.params;
         for (int r = 0; r < 3; ++r) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
             dc.rotationRows[r] = {d.rotation[0][r], d.rotation[1][r], d.rotation[2][r], 0.0f};
         cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);

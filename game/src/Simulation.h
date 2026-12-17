@@ -4,6 +4,7 @@
 // can later run on an online server (with no window at all) and on every
 // player's machine.
 
+#include "Cars.h"
 #include "Player.h"
 #include "Props.h"
 #include "World.h"
@@ -20,6 +21,8 @@ namespace sandbox {
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
+    bool enterExit = false; // get into the nearest car, or out of this one
+    redline::physics::DriverInput drive; // pedals and steering, while in a car
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -60,6 +63,17 @@ public:
     };
     const std::vector<Prop>& props() const { return m_props; }
 
+    // Cars: every model (meshes and handling), the cars in the world, and the player's.
+    const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    CarSystem& cars() { return *m_cars; }
+    const CarSystem& cars() const { return *m_cars; }
+    const Car* playerCar() const { return m_playerCar; }
+    // Puts the player at the wheel of a new car here (for testing).
+    void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    void setNight(bool night) { m_cars->setNightLights(night); }
+    // Where the driver's hips are in this car (world).
+    glm::vec3 seatPosition(const Car& car) const;
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
@@ -67,6 +81,7 @@ public:
 private:
     void step(const SimInput& input);
     void blastAt(const glm::vec3& centre, float radius, float strength);
+    void getInOrOut();
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -74,6 +89,10 @@ private:
     std::unique_ptr<redline::physics::CollisionStreamer> m_collision;
     JPH::BodyID m_safetyFloor;
     std::unique_ptr<Player> m_player;
+    std::vector<CarModelData> m_carModels;
+    std::unique_ptr<CarSystem> m_cars;
+    Car* m_playerCar = nullptr;
+    glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step

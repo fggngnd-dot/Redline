@@ -47,6 +47,9 @@ BoneTransform Moving::at(float t) const
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
+    for (const CarDesign& d : carCatalogue())
+        m_carModels.push_back(buildCarModel(d));
+    m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, just below the ground, so nothing falls
@@ -65,6 +68,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 
 Simulation::~Simulation()
 {
+    m_playerCar = nullptr;
+    m_cars.reset();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();
@@ -79,6 +84,8 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();
+    m_playerCar = nullptr;
+    m_cars->clear();
     m_world = std::move(world);
     m_collision->reset(collisionGenerator(m_world));
     glm::vec3 eye, look;
@@ -89,6 +96,10 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
 
 void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 {
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
     m_collision->preload(feet, 60.0f);
     m_player->teleport(feet, yaw);
     for (int b = 0; b < BoneCount; ++b)
@@ -101,6 +112,64 @@ void Simulation::dropPlayerAt(float x, float z, float yaw)
     // Find the top surface under that spot (a roof, a kerb, the road...).
     const RayHit hit = m_physics->castRay({x, 600.0f, z}, {x, -5.0f, z});
     spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : 0.5f, z}, yaw);
+}
+
+glm::vec3 Simulation::seatPosition(const Car& car) const
+{
+    return car.current.position + car.current.rotation * m_carModels[size_t(car.model)].driverSeat;
+}
+
+void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float yaw)
+{
+    m_collision->preload(position, 60.0f);
+    const RayHit hit = m_physics->castRay(position + glm::vec3(0, 3.0f, 0), position - glm::vec3(0, 5.0f, 0));
+    const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
+    Car* car = m_cars->spawn(model, uint32_t(model * 7 + 3), at, yaw);
+    if (!car)
+        return;
+    m_player->enterCar();
+    m_playerCar = car;
+    m_cars->playerCarId = car->id;
+    m_player->sitIn(seatPosition(*car), car->current.rotation);
+    for (int b = 0; b < BoneCount; ++b)
+        m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+}
+
+void Simulation::getInOrOut()
+{
+    if (m_playerCar) {
+        // Out through the driver's door (or the other one if that side is blocked).
+        const Car& car = *m_playerCar;
+        const CarModelData& model = m_carModels[size_t(car.model)];
+        const glm::quat rot = car.current.rotation;
+        glm::vec3 feet = car.current.position + rot * model.driverDoor;
+        const glm::vec3 seat = seatPosition(car);
+        const glm::vec3 seatLevel(feet.x, seat.y + 0.3f, feet.z);
+        if (m_physics->castRay(seat + glm::vec3(0, 0.3f, 0), seatLevel, false).hit) {
+            const glm::vec3 other = model.driverDoor * glm::vec3(-1.0f, 1.0f, 1.0f);
+            feet = car.current.position + rot * other;
+        }
+        const RayHit ground = m_physics->castRay(feet + glm::vec3(0, 1.5f, 0), feet - glm::vec3(0, 3.0f, 0));
+        if (ground.hit)
+            feet.y = ground.point.y + 0.03f;
+        const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+        m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+        redline::log::info("Out of the car");
+        return;
+    }
+    if (m_player->state() != Player::State::OnFoot)
+        return;
+    Car* car = m_cars->nearest(m_player->feet(), 2.6f);
+    if (!car)
+        return;
+    m_player->enterCar();
+    m_playerCar = car;
+    m_cars->playerCarId = car->id;
+    m_playerCarVelocity = car->vehicle->state().velocity;
+    const CarDesign& d = carCatalogue()[size_t(car->model)];
+    redline::log::info("Driving a " + d.make + " " + d.model);
 }
 
 void Simulation::spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity)
@@ -152,6 +221,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.toggleRagdoll |= input.toggleRagdoll;
     m_pending.dropProp |= input.dropProp;
     m_pending.blast |= input.blast;
+    m_pending.enterExit |= input.enterExit;
 
     m_accumulator += std::min(frameSeconds, 0.25f);
     int steps = 0;
@@ -161,6 +231,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.toggleRagdoll = m_pending.toggleRagdoll;
         in.dropProp = m_pending.dropProp;
         in.blast = m_pending.blast;
+        in.enterExit = m_pending.enterExit;
         m_pending = SimInput{};
         step(in);
         m_accumulator -= kStep;
@@ -184,6 +255,18 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         bi.AddImpulse(p.body, toJolt(dir * strength * falloff * propInfo(p.kind).mass));
         bi.AddAngularImpulse(p.body, toJolt(glm::vec3(d.z, 0.0f, -d.x) * 0.2f * falloff * propInfo(p.kind).mass));
     }
+    for (const auto& car : m_cars->cars()) {
+        const glm::vec3 d = car->current.position - centre;
+        const float dist = glm::length(d);
+        if (dist > radius * 1.5f)
+            continue;
+        const float falloff = 1.0f - dist / (radius * 1.5f);
+        const float mass = car->vehicle->settings().mass;
+        bi.AddImpulse(car->vehicle->body(), toJolt(glm::normalize(d + glm::vec3(0.0f, 1.2f, 0.0f)) * strength * 0.6f * falloff * mass),
+                      toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
+    }
+    if (m_playerCar)
+        return; // safe inside (for now)
     const glm::vec3 d = m_player->bones()[Pelvis].position - centre;
     const float dist = glm::length(d);
     if (dist < radius) {
@@ -199,6 +282,9 @@ void Simulation::step(const SimInput& input)
     for (Prop& p : m_props)
         p.motion.previous = p.motion.current;
 
+    if (input.enterExit)
+        getInOrOut();
+    m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     m_player->step(input, kStep);
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
@@ -211,11 +297,38 @@ void Simulation::step(const SimInput& input)
     if (input.blast)
         blastAt(m_player->feet() + fwd * 3.5f + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
 
-    // Keep solid ground under the player.
-    m_collision->update({m_player->feet()});
+    // Keep solid ground under the player, and ahead of a fast car.
+    if (m_playerCar) {
+        const glm::vec3 p = m_playerCar->current.position, v = m_playerCar->vehicle->state().velocity;
+        m_collision->update({p, p + v * 1.5f});
+    } else {
+        m_collision->update({m_player->feet()});
+    }
 
     m_physics->step(kStep);
     m_player->afterPhysics();
+    m_cars->afterPhysics();
+    if (m_playerCar) {
+        Car& car = *m_playerCar;
+        const glm::vec3 v = car.vehicle->state().velocity;
+        const glm::vec3 lost = m_playerCarVelocity - v;
+        const float hit = glm::length(lost);
+        if (hit > 17.0f && glm::length(m_playerCarVelocity) > 18.0f) {
+            // A crash that stops the car dead throws the driver out through the windscreen.
+            const CarDesign& d = carCatalogue()[size_t(car.model)];
+            const glm::quat rot = car.current.rotation;
+            const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+            const float cowlZ = d.length * 0.5f - d.windshieldBase;
+            const glm::vec3 hips = car.current.position + rot * glm::vec3(0.0f, d.roofHeight + 0.35f, cowlZ + 0.2f);
+            m_player->ejectFromCar(hips, rot, m_playerCarVelocity * 0.8f + glm::vec3(0.0f, 2.5f, 0.0f) - fwd * 0.0f);
+            m_playerCar = nullptr;
+            m_cars->playerCarId = 0;
+        } else {
+            m_player->sitIn(seatPosition(car), car.current.rotation);
+            m_playerCarVelocity = v;
+        }
+    }
+    m_cars->updateParked(*m_world, m_player->feet());
 
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];

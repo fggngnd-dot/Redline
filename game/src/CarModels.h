@@ -1,0 +1,86 @@
+#pragma once
+// The cars of Kaskaw: each make and model is a design (sizes, body lines,
+// engine, gearbox, weight) that is turned into a detailed mesh and a set of
+// physics settings when the game starts. Every body is generated from smooth
+// cross-sections at true size (a family sedan is 4.9 m long, 1.84 m wide),
+// with real wheel arches, glass, lights, grille, door seams, mirrors, and
+// multi-spoke alloy wheels on tyres with tread grooves.
+//
+// The brands are parodies, in keeping with the rest of the world
+// (Toyoyo, Hondon't, Dodgy, Fraud, Porch, BMV, Tezla).
+
+#include <redline/Mesh.h>
+#include <redline/physics/Vehicle.h>
+
+#include <glm/vec3.hpp>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+
+enum class BodyStyle { Sedan, Hatchback, Muscle, SUV, Pickup, Coupe };
+
+// What the engine sounds like (the audio synthesiser reads this).
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
+
+struct CarDesign {
+    std::string make, model;
+    BodyStyle style = BodyStyle::Sedan;
+
+    // Size (metres)
+    float length = 4.88f, width = 1.84f;
+    float frontOverhang = 0.95f, wheelbase = 2.83f;
+    float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
+    float frontTrack = 1.58f, rearTrack = 1.58f;
+
+    // Body lines. Heights above the ground; "from front" distances along the car.
+    float clearance = 0.15f;
+    float bumperFront = 0.26f, bumperRear = 0.30f; // underside height at each end
+    float beltFront = 0.92f, beltRear = 0.98f;     // where the side windows start
+    float noseHeight = 0.74f, cowlHeight = 0.98f;  // hood: at the nose, at the windscreen
+    float deckHeight = 1.02f, tailHeight = 0.96f;  // trunk / bed: at the back window, at the tail
+    float roofHeight = 1.44f;
+    float windshieldBase = 1.65f, roofFront = 2.45f, roofBack = 3.40f, backlightBase = 4.05f; // from front
+    float tumblehome = 0.76f;  // roof width / body width
+    float planRoundness = 5.0f; // how square the corners are seen from above (bigger = squarer)
+    float noseRake = 0.10f, tailRake = 0.06f; // how far the top of each end leans back (m)
+    bool grille = true, chromeTrim = false, blackCladding = false, twoDoors = false, bed = false;
+    int spokes = 5;
+    glm::vec3 rimColor{0.72f, 0.73f, 0.75f};
+    float rimRoughness = 0.22f;
+    bool redCalipers = false;
+    std::vector<glm::vec3> paints; // sRGB paint colours this model is sold in
+    float metallicShare = 0.6f;    // how many of them are metallic
+
+    // Driving
+    redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
+    EngineSound sound = EngineSound::Inline4;
+    int cylinders = 4;
+};
+
+// Every model on the road, in a fixed order (an index is a model id).
+const std::vector<CarDesign>& carCatalogue();
+
+// A design turned into geometry, ready to upload.
+struct CarModelData {
+    redline::MeshData body, bodyFar;     // near (detailed) and far (simple) versions
+    redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
+    redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
+    redline::physics::VehicleSettings physics;
+    glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
+    glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
+    glm::vec3 center{0.0f};
+};
+
+CarModelData buildCarModel(const CarDesign& design);
+
+// One of the model's paint colours (linear, ready for MeshInstance::params)
+// and whether it is metallic.
+struct CarPaint {
+    glm::vec3 linear{1.0f};
+    bool metallic = false;
+};
+CarPaint carPaint(const CarDesign& design, uint32_t pick);
+
+} // namespace sandbox

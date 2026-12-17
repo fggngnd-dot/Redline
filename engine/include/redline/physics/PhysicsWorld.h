@@ -21,6 +21,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
+#include <vector>
 
 namespace redline::physics {
 
@@ -49,6 +50,15 @@ struct PhysicsSettings {
     unsigned maxContactConstraints = 16384;
     int workerThreads = 0; // 0 = pick from the CPU core count
     glm::vec3 gravity{0.0f, -9.81f, 0.0f};
+};
+
+// Two things that hit each other hard this step (see PhysicsWorld::takeImpacts).
+struct Impact {
+    JPH::BodyID a, b;           // b may be the static world
+    glm::vec3 point{0.0f};      // where (world)
+    glm::vec3 normal{0.0f};     // from a toward b
+    float speed = 0.0f;         // how fast they were closing (m/s)
+    float massA = 0.0f, massB = 0.0f; // kg (0 = static or unknown)
 };
 
 struct RayHit {
@@ -92,11 +102,20 @@ public:
     // camera out of walls.
     float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const;
 
+    // Collisions since the last call where something heavier than
+    // `impactMinMass` (a car) hit anything at more than impactMinSpeed.
+    // Cleared by the call. For crash damage and crash sounds.
+    std::vector<Impact> takeImpacts();
+    float impactMinMass = 300.0f;  // kg
+    float impactMinSpeed = 1.5f;   // m/s
+
     // Call after adding a lot of static bodies at once (e.g. at load time).
     void optimizeBroadPhase() { m_system->OptimizeBroadPhase(); }
 
 private:
     struct Filters;
+    class ImpactListener;
+    std::unique_ptr<ImpactListener> m_impacts;
     std::unique_ptr<Filters> m_filters;
     std::unique_ptr<JPH::TempAllocatorImpl> m_tempAllocator;
     std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;

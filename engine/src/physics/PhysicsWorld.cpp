@@ -9,6 +9,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
@@ -131,6 +132,50 @@ void initializePhysics()
     });
 }
 
+// Notices hard hits involving heavy things (cars). Jolt calls it from its
+// worker threads, so it only records them; the game reads them after the step.
+class PhysicsWorld::ImpactListener final : public JPH::ContactListener {
+public:
+    explicit ImpactListener(PhysicsWorld& world) : m_world(world) {}
+
+    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& m,
+                        JPH::ContactSettings&) override
+    {
+        const float massA = float(a.GetUserData()) / 1000.0f, massB = float(b.GetUserData()) / 1000.0f;
+        if (std::max(a.IsStatic() ? 0.0f : massA, b.IsStatic() ? 0.0f : massB) < m_world.impactMinMass)
+            return;
+        const JPH::RVec3 p = m.GetWorldSpaceContactPointOn1(0);
+        const JPH::Vec3 rel = a.GetPointVelocity(p) - b.GetPointVelocity(p);
+        const float closing = rel.Dot(m.mWorldSpaceNormal); // normal points from a to b
+        if (closing < m_world.impactMinSpeed)
+            return;
+        Impact hit;
+        hit.a = a.GetID();
+        hit.b = b.GetID();
+        hit.point = toGlm(JPH::Vec3(p));
+        hit.normal = toGlm(m.mWorldSpaceNormal);
+        hit.speed = closing;
+        hit.massA = a.IsStatic() ? 0.0f : massA;
+        hit.massB = b.IsStatic() ? 0.0f : massB;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_hits.size() < 256)
+            m_hits.push_back(hit);
+    }
+
+    std::vector<Impact> take()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::vector<Impact> out;
+        out.swap(m_hits);
+        return out;
+    }
+
+private:
+    PhysicsWorld& m_world;
+    std::mutex m_mutex;
+    std::vector<Impact> m_hits;
+};
+
 struct PhysicsWorld::Filters {
     BroadPhaseLayers broadPhaseLayers;
     ObjectVsBroadFilter objectVsBroad;
@@ -150,7 +195,11 @@ PhysicsWorld::PhysicsWorld(const PhysicsSettings& settings)
     m_system->Init(settings.maxBodies, 0, settings.maxBodyPairs, settings.maxContactConstraints,
                    m_filters->broadPhaseLayers, m_filters->objectVsBroad, m_filters->objectPairs);
     m_system->SetGravity(toJolt(settings.gravity));
+    m_impacts = std::make_unique<ImpactListener>(*this);
+    m_system->SetContactListener(m_impacts.get());
 }
+
+std::vector<Impact> PhysicsWorld::takeImpacts() { return m_impacts->take(); }
 
 PhysicsWorld::~PhysicsWorld()
 {
@@ -166,6 +215,7 @@ PhysicsWorld::~PhysicsWorld()
         }
     }
     m_system.reset();
+    m_impacts.reset();
     m_jobs.reset();
     m_tempAllocator.reset();
     m_filters.reset();

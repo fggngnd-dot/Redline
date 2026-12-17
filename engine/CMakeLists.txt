@@ -31,6 +31,12 @@ add_library(RedlineEngine STATIC
     src/physics/CollisionStreamer.cpp
     src/physics/Humanoid.cpp
     src/physics/PhysicsWorld.cpp
+    include/redline/physics/Vehicle.h
+    src/physics/Vehicle.cpp
+    # Sound
+    include/redline/Audio.h
+    src/audio/Audio.cpp
+    src/audio/miniaudio.c
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp
     src/gl/GL.h
@@ -56,12 +62,19 @@ if(WIN32 AND REDLINE_D3D12)
 endif()
 
 target_include_directories(RedlineEngine PUBLIC include)
+target_include_directories(RedlineEngine PRIVATE ${miniaudio_SOURCE_DIR})
+if(MSVC)
+    set_source_files_properties(src/audio/miniaudio.c PROPERTIES COMPILE_OPTIONS "/W0")
+else()
+    set_source_files_properties(src/audio/miniaudio.c PROPERTIES COMPILE_OPTIONS "-w")
+    target_link_libraries(RedlineEngine PRIVATE ${CMAKE_DL_LIBS} m)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(RedlineEngine PUBLIC glfw glm::glm Jolt Threads::Threads)
 target_compile_definitions(RedlineEngine PUBLIC GLM_FORCE_SILENT_WARNINGS)
 
 if(MSVC)
-    target_compile_options(RedlineEngine PRIVATE /W4 /permissive- /utf-8)
+    target_compile_options(RedlineEngine PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /permissive- /utf-8>)
 else()
-    target_compile_options(RedlineEngine PRIVATE -Wall -Wextra)
+    target_compile_options(RedlineEngine PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 endif()

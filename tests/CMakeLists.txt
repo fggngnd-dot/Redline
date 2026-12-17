@@ -1,3 +1,7 @@
 # Headless checks (no window needed): build and run RedlinePhysicsChecks.
 add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
+
+# Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h)
+target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
