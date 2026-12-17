@@ -52,6 +52,9 @@ std::string descriptionUpdate(const SuspectDescription& d, float time, uint32_t 
 
 // Picks one of several ways to say something.
 const char* pick(uint32_t seed, std::initializer_list<const char*> options);
+// The words as the voice should say them: parody names the speech engine
+// mangles respelled ("Michigain" is read like "Michigan"), "Ave" spelled out.
+std::string sayable(const std::string& text);
 
 } // namespace radio
 } // namespace sandbox

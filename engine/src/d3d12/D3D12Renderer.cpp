@@ -80,6 +80,8 @@ struct FrameConstants {
     glm::vec4 localPos[Renderer::kMaxLocalLights];      // xyz: position (camera-relative), w: reach
     glm::vec4 localColor[Renderer::kMaxLocalLights];    // rgb: colour x brightness, w: cos of the cone's edge
     glm::vec4 localDir[Renderer::kMaxLocalLights];      // xyz: cone direction, w: cos where it's at full brightness
+    glm::vec4 blackout[Renderer::kMaxBlackouts];        // xy: min corner, zw: max corner (world X/Z)
+    glm::vec4 blackoutLevel[Renderer::kMaxBlackouts / 4];
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -1314,6 +1316,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
         const size_t nl = packLocalLights(camPos, camPos, fc.localPos, fc.localColor, fc.localDir);
+        packBlackouts(fc.blackout, &fc.blackoutLevel[0].x);
         fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(nl)};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];

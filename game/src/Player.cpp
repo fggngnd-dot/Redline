@@ -1,5 +1,6 @@
 #include "Player.h"
 #include "Cars.h"
+#include "stealth/StealthPoses.h"
 
 #include <redline/Log.h>
 
@@ -28,6 +29,8 @@ constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
 constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
 constexpr float kAimTurnRate = 22.0f;  // snappier while aiming
 constexpr float kAimMoveSpeed = 2.4f;  // m/s with a weapon raised
+constexpr float kSneakSpeed = 1.6f;    // m/s crouched (sneaking)
+constexpr float kSneakSlow = 0.85f;    // crouched and creeping (walk key held)
 
 // Ragdoll triggers.
 constexpr float kHardLanding = 10.0f;  // m/s downward on landing: a ~5 m drop knocks you down
@@ -69,6 +72,7 @@ const char* Player::stateName() const
     case State::Ragdoll: return "ragdoll";
     case State::GettingUp: return "getting up";
     case State::InCar: return "driving";
+    case State::Hidden: return "hiding";
     }
     return "";
 }
@@ -77,6 +81,8 @@ glm::vec3 Player::feet() const
 {
     if (m_state == State::Ragdoll || m_state == State::InCar)
         return m_bones[Pelvis].position - glm::vec3(0.0f, m_rig.restJoint(Pelvis).y, 0.0f);
+    if (m_state == State::Hidden)
+        return m_hideSpot;
     return m_controller.position();
 }
 
@@ -88,7 +94,9 @@ glm::vec3 Player::velocity() const
 glm::vec3 Player::focus() const
 {
     if (m_state == State::OnFoot)
-        return m_controller.position() + glm::vec3(0.0f, m_rig.height() * 0.82f, 0.0f);
+        return m_controller.position() + glm::vec3(0.0f, m_rig.height() * (0.82f - 0.22f * m_crouchBlend), 0.0f);
+    if (m_state == State::Hidden)
+        return m_hideSpot + glm::vec3(0.0f, 1.1f, 0.0f);
     return m_bones[Pelvis].position + glm::vec3(0.0f, 0.4f, 0.0f);
 }
 
@@ -122,7 +130,7 @@ void Player::knockDown(const glm::vec3& push)
 
 void Player::stagger(const motion::Hit& hit)
 {
-    if (m_state == State::InCar)
+    if (m_state == State::InCar || m_state == State::Hidden)
         return;
     if (m_state != State::Ragdoll)
         startStagger();
@@ -164,6 +172,37 @@ void Player::recoverFromStagger()
     redline::log::info("Caught their balance");
 }
 
+void Player::hide(const glm::vec3& spot, float yaw)
+{
+    if (m_state == State::Ragdoll) {
+        m_active.stop();
+        m_ragdoll.deactivate();
+    }
+    m_controller.park(m_controller.position());
+    m_state = State::Hidden;
+    m_stateTime = 0.0f;
+    m_hideSpot = spot;
+    m_yaw = yaw;
+    m_horizontalVelocity = glm::vec3(0.0f);
+    m_takedown = 0.0f;
+}
+
+void Player::unhide(const glm::vec3& feet, float yaw)
+{
+    teleport(feet, yaw);
+    m_crouched = true; // climb out low
+    m_crouchBlend = 1.0f;
+}
+
+void Player::startTakedown(float yaw, float seconds)
+{
+    if (m_state != State::OnFoot)
+        return;
+    m_yaw = yaw;
+    m_takedown = m_takedownLength = std::max(seconds, 0.1f);
+    m_horizontalVelocity = glm::vec3(0.0f);
+}
+
 void Player::step(const PlayerInput& input, float dt)
 {
     if (m_state != State::OnFoot)
@@ -175,6 +214,7 @@ void Player::step(const PlayerInput& input, float dt)
     case State::Ragdoll: stepRagdoll(input, dt); break;
     case State::GettingUp: stepGettingUp(dt); break;
     case State::InCar: break; // sitIn() places the body
+    case State::Hidden: break; // out of sight: nothing moves
     }
 }
 
@@ -251,8 +291,20 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             wish = glm::normalize(wish + side * drift * body.stagger * 0.9f) * amount;
         }
     }
+    if (input.crouch)
+        m_crouched = !m_crouched;
+    if (input.sprint && amount > 0.05f && m_crouched && body.canSprint)
+        m_crouched = false; // breaking into a run stands you up
+    m_crouchBlend += ((m_crouched ? 1.0f : 0.0f) - m_crouchBlend) * std::min(1.0f, dt * 8.0f);
+    if (m_takedown > 0.0f) {
+        m_takedown = std::max(0.0f, m_takedown - dt);
+        wish = glm::vec3(0.0f);
+        amount = 0.0f;
+    }
     const bool aiming = weaponHold.aiming;
     float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
+    if (m_crouched)
+        maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
     maxSpeed *= body.speed;
     if (aiming)
         maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
@@ -283,7 +335,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     glm::vec3 v(0.0f);
     if (grounded && current.y - ground.y < 0.1f) {
         v.y = ground.y;
-        if (input.jump && body.canJump && !body.frozen)
+        if (input.jump && body.canJump && !body.frozen && m_takedown <= 0.0f)
             v.y += kJumpSpeed;
     } else {
         v.y = current.y;
@@ -347,16 +399,29 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     const float speed = glm::length(glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z));
     m_loco.speed = nowGrounded ? speed : m_loco.speed;
     // How the walk looks: a limp, drunk weaving, or the everyday walk.
-    m_loco.gait = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
-                : body.stagger > 0.4f ? motion::Gait::Drunk
-                : crouching ? motion::Gait::Crouch : motion::Gait::Normal;
+    // Crouched (stealth): the motion-captured crouch walk.
+    const motion::Gait upright = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
+                               : body.stagger > 0.4f ? motion::Gait::Drunk : motion::Gait::Normal;
+    m_loco.gait = m_crouched ? motion::Gait::Crouch : upright;
     m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed, m_loco), 2.0f * kPi);
     m_loco.grounded = nowGrounded;
     m_loco.verticalSpeed = actual.y;
     m_loco.time = m_time;
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
-    redline::physics::HumanoidPose pose = locomotionPose(m_loco);
+    redline::physics::HumanoidPose pose;
+    {
+        // Ease between the upright and the crouched walk (same phase, so the feet agree).
+        LocomotionState up = m_loco, low = m_loco;
+        up.gait = upright;
+        low.gait = motion::Gait::Crouch;
+        if (!motion::available() || m_crouchBlend <= 0.01f)
+            pose = locomotionPose(up);
+        else if (m_crouchBlend >= 0.99f)
+            pose = locomotionPose(low);
+        else
+            pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+    }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
         using namespace redline::physics;
@@ -369,7 +434,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     }
     if (body.frozen) // doubled over
         pose.local[redline::physics::Spine] = pose.local[redline::physics::Spine] * glm::angleAxis(0.7f, glm::vec3(1.0f, 0.0f, 0.0f));
+    if (m_crouchBlend > 0.01f && nowGrounded && !motion::available())
+        pose = blendPoses(pose, stealth::sneakPose(m_loco), m_crouchBlend); // (no mocap: the hand-made crouch)
     combat::applyWeaponHold(pose, weaponHold, m_rig);
+    if (m_takedown > 0.0f)
+        stealth::takedownArms(pose, 1.0f - m_takedown / m_takedownLength, weaponHold.posed);
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.

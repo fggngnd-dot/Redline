@@ -15,6 +15,8 @@
 #include "combat/Combat.h"
 #include "damage/Scene.h"
 #include "hunting/Hunting.h"
+#include "power/PowerGrid.h"
+#include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
 #include <redline/physics/CollisionStreamer.h>
@@ -35,6 +37,7 @@ struct SimInput : PlayerInput {
     redline::physics::DriverInput drive; // pedals and steering, while in a car
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
+    power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -161,6 +164,19 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
 
+    // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
+    power::PowerGrid& grid() { return *m_grid; }
+    const power::PowerGrid& grid() const { return *m_grid; }
+    // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
+    stealth::Stealth& stealth() { return *m_stealth; }
+    const stealth::Stealth& stealth() const { return *m_stealth; }
+    // How much daylight there is (1 noon .. 0 night): the game sets it from the sky.
+    void setDaylight(float d) { m_daylight = d; }
+    float daylight() const { return m_daylight; }
+    bool stealthEnabled = true;
+    // Sparks from substations this last moment (for drawing): where, and when.
+    const std::vector<std::pair<glm::vec3, float>>& powerSparks() const { return m_powerSparks; }
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -175,6 +191,16 @@ private:
     void respawnAt(StationKind kind, const char* what);
     void goDown(const std::string& why); // health ran out: WASTED
     void stepBody(const SimInput& input);
+    void stepStealth(const SimInput& input);
+    void stepPower(const SimInput& input);
+    std::unique_ptr<power::PowerGrid> m_grid;
+    std::unique_ptr<stealth::Stealth> m_stealth;
+    float m_daylight = 1.0f;
+    double m_powerShotsUpTo = -1.0;
+    uint32_t m_prowlIncident = 0;
+    float m_prowlTime = -100.0f;
+    bool m_stealthAct = false; // F went to stealth this step
+    std::vector<std::pair<glm::vec3, float>> m_powerSparks;
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;

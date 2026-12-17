@@ -69,6 +69,14 @@ float speedLimit(RoadKind kind);
 
 // Busy city junctions have traffic lights; the rest are all-way stops.
 bool hasSignals(const World& w, int lx, int lz);
+// Is there power to the lights here? A blacked-out district's signals go
+// dark and its junctions turn into all-way stops (power/PowerGrid). The game
+// sets where there is power; without it, everywhere has.
+using PowerQuery = bool (*)(const void* context, glm::vec2 point);
+void setPowerQuery(PowerQuery query, const void* context);
+bool hasPower(glm::vec2 point);
+// Lights that exist and are on.
+bool signalsWorking(const World& w, int lx, int lz);
 // The light facing traffic that travels along X (or along Z) into the
 // junction, `time` seconds into the game.
 Signal signalFor(const World& w, int lx, int lz, bool travellingAlongX, float time);

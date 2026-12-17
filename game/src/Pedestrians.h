@@ -55,6 +55,7 @@ struct Disturbance {
     bool crime = false;     // worth calling the police about
     uint32_t incident = 0;  // which incident (so several calls about one thing count as one)
     std::string what;       // for the police report, e.g. "a man waving a gun"
+    uint32_t onlyFor = 0;   // non-zero: only this person noticed it (stealth/: their detection meter filled)
 };
 
 // A call to the police: what a witness reported, where and when.
@@ -104,6 +105,7 @@ struct Pedestrian {
         GettingUp,
         Responding,    // police, paramedics, firefighters: doing what their orders say (services/)
         Carried,       // a patient on a stretcher: placed by the paramedics carrying them
+        Investigating, // something caught their eye (stealth/): stop and stare, or walk over for a look (orders.goal)
     };
     // Who they are. Everyone but civilians works for the emergency services
     // and is told what to do by them (services/Services.h): they don't run
@@ -175,6 +177,7 @@ struct Pedestrian {
     // wander off or run away (they duck behind the counter instead) and are
     // only removed by removeStaff().
     bool stationed = false;
+    bool hurtByPlayer = false; // the player shot, hit or took them down: a body someone finding it reports
     glm::vec3 post{0.0f};
     float postYaw = 0.0f;
 

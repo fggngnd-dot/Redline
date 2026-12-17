@@ -88,9 +88,27 @@ bool hasSignals(const World& w, int lx, int lz)
     return w.isUrban(lx, lz) || w.isUrban(lx - 1, lz) || w.isUrban(lx, lz - 1) || w.isUrban(lx - 1, lz - 1);
 }
 
+namespace {
+PowerQuery g_powerQuery = nullptr;
+const void* g_powerContext = nullptr;
+} // namespace
+
+void setPowerQuery(PowerQuery query, const void* context)
+{
+    g_powerQuery = query;
+    g_powerContext = context;
+}
+
+bool hasPower(glm::vec2 point) { return !g_powerQuery || g_powerQuery(g_powerContext, point); }
+
+bool signalsWorking(const World& w, int lx, int lz)
+{
+    return hasSignals(w, lx, lz) && hasPower(junctionCentre(w, lx, lz));
+}
+
 Signal signalFor(const World& w, int lx, int lz, bool travellingAlongX, float time)
 {
-    if (!hasSignals(w, lx, lz))
+    if (!signalsWorking(w, lx, lz))
         return Signal::None;
     float t = cyclePhase(w, lx, lz, time);
     if (!travellingAlongX)
@@ -114,8 +132,8 @@ bool walkSignal(const World& w, int lx, int lz, bool crossingRoadAlongX, float t
 {
     // People get the "walk" while the traffic they'd cross has a red light,
     // but not in the last seconds before it turns green again.
-    if (!hasSignals(w, lx, lz))
-        return true; // all-way stop: look both ways (the walker checks for cars)
+    if (!signalsWorking(w, lx, lz))
+        return true; // all-way stop (or the lights are out): look both ways (the walker checks for cars)
     if (signalFor(w, lx, lz, crossingRoadAlongX, time) != Signal::Red)
         return false;
     return signalTimeLeft(w, lx, lz, crossingRoadAlongX, time) > 7.0f;

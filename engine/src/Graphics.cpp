@@ -40,7 +40,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     m_draws.reserve(meshes.size() + instances.size());
     for (const Mesh* m : meshes)
         if (m && m->gpu())
-            m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds()});
+            m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params});

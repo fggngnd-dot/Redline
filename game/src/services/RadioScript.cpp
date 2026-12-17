@@ -1,5 +1,7 @@
 #include "RadioScript.h"
 
+#include <cstring>
+
 #include <cctype>
 #include <initializer_list>
 #include <vector>
@@ -298,6 +300,21 @@ std::string descriptionUpdate(const SuspectDescription& d, float time, uint32_t 
     for (const std::string& part : {describeSuspect(d, time, seed), describeVehicle(d, time, seed), describeMovement(d, time, seed)})
         if (!part.empty())
             out += " " + part;
+    return out;
+}
+
+std::string sayable(const std::string& text)
+{
+    // Checked against the voice's own phonemes: these came out garbled as written.
+    static const std::pair<const char*, const char*> kRespell[] = {
+        {"Michigain", "Michigan"}, {"Hurin'", "Hurrin'"},       {"Laramie", "Lara-mee"},
+        {"Ruse-evelt", "Rooza-velt"}, {"Fullofit", "Full-of-it"}, {"P.D.", "P D"},
+        {" Ave ", " Avenue "},   {" Ave.", " Avenue."},       {" Ave,", " Avenue,"},
+    };
+    std::string out = text;
+    for (const auto& [from, to] : kRespell)
+        for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + std::strlen(to)))
+            out.replace(at, std::strlen(from), to);
     return out;
 }
 
