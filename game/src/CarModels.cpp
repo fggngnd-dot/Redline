@@ -341,12 +341,13 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.shiftUpRpm = 4600.0f;
         d.physics.gearRatios = {3.97f, 2.32f, 1.52f, 1.15f, 0.86f, 0.67f};
         d.physics.finalDrive = 4.1f;
-        d.physics.centerOfMassHeight = 0.95f;
+        d.physics.centerOfMassHeight = 0.80f;
         d.physics.centerOfMassForward = 0.3f;
         d.physics.frontalArea = 5.4f;
         d.physics.dragCoefficient = 0.48f;
         d.physics.suspensionTravel = 0.24f;
-        d.physics.antiRollStiffness = 6500.0f;
+        d.physics.antiRollStiffness = 22000.0f;
+        d.physics.maxPitchRollDegrees = 40.0f;
         d.physics.frontSpringHz = 1.45f;
         d.physics.rearSpringHz = 1.65f;
         d.physics.brakeTorque = 6500.0f;
@@ -384,12 +385,14 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.shiftDownRpm = 1200.0f;
         d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
         d.physics.finalDrive = 5.3f;
-        d.physics.centerOfMassHeight = 1.15f;
+        // (Low and stiff: the tank, pump and frame sit low, and a game fire engine mustn't tip over in a swerve.)
+        d.physics.centerOfMassHeight = 0.80f;
         d.physics.centerOfMassForward = 0.4f;
         d.physics.frontalArea = 7.5f;
         d.physics.dragCoefficient = 0.7f;
         d.physics.suspensionTravel = 0.22f;
-        d.physics.antiRollStiffness = 16000.0f;
+        d.physics.antiRollStiffness = 20000.0f;
+        d.physics.maxPitchRollDegrees = 35.0f; // a game fire engine doesn't end up on its roof
         d.physics.frontSpringHz = 1.5f;
         d.physics.rearSpringHz = 1.7f;
         d.physics.maxSteerDegrees = 40.0f;

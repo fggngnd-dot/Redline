@@ -100,6 +100,9 @@ struct ServiceUnit {
     glm::vec3 stretcher{0.0f};
     float stretcherYaw = 0.0f;
     bool stretcherOut = false;
+    bool loaded = false;         // the patient is in the back
+    float stoppedFor = 0.0f;     // seconds the vehicle has stood still (stuck behind something?)
+    float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
 };
 
 struct Incident {
@@ -120,6 +123,7 @@ struct ServiceEvents {
     float playerDamage = 0.0f;           // hit points lost this step
     bool busted = false;                 // cuffed
     std::vector<std::string> messages;   // radio chatter for the screen
+    std::vector<std::string> radio;      // what the dispatcher and units say out loud
     std::vector<glm::vec3> explosions;   // burning cars going up
     std::vector<Disturbance> disturbances;
 };
@@ -152,11 +156,15 @@ public:
     bool sceneSafe(glm::vec2 where, float time) const;
     // A line for the title bar: wanted stars, what the police know, who's coming.
     std::string status(float time) const;
+    // Something said over the police radio next step (from outside, e.g. "officer down").
+    void radioLine(const std::string& text, float delay = 0.0f) { m_pendingRadio.push_back({m_time + delay, text}); }
+    // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
+    static std::string callsign(const ServiceUnit& u);
     int policeModel() const { return m_policeModel; }
     int ambulanceModel() const { return m_ambulanceModel; }
     int engineModel() const { return m_engineModel; }
 
-    int maxPolice = 6, maxAmbulances = 3, maxEngines = 2;
+    int maxPolice = 7, maxAmbulances = 3, maxEngines = 2;
 
     // What each crew member is doing (by person id).
     struct CrewState {
@@ -195,6 +203,7 @@ private:
     glm::vec2 stagingPoint(const World& world, glm::vec2 scene, glm::vec2 from) const;
     Incident* incident(uint32_t id);
     void say(ServiceEvents& out, const std::string& text);
+    void radio(float when, const std::string& text) { m_pendingRadio.push_back({when, text}); }
 
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
@@ -212,6 +221,9 @@ private:
     float m_complyTimer = 0.0f;
     float m_arrestTimer = 0.0f;
     std::vector<std::pair<float, std::string>> m_pendingMessages;
+    std::vector<std::pair<float, std::string>> m_pendingRadio;
+    std::string m_vehicleOnAir;   // the suspect vehicle the radio last gave out
+    int m_starsOnAir = 0;
     float m_time = 0.0f;
 };
 

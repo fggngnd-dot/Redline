@@ -1,5 +1,7 @@
 #include "Simulation.h"
+#include "CharacterMeshes.h"
 #include "WorldMeshes.h"
+#include "services/Places.h"
 
 #include <redline/Log.h>
 
@@ -272,12 +274,13 @@ void Simulation::getInOrOut()
         d.incident = incident;
         d.what = "a carjacking";
         m_disturbances.push_back(d);
-        SuspectDescription seen;
+        SuspectDescription seen = describePlayer();
         seen.inCar = true;
         seen.carId = car->id;
         seen.carModel = car->model;
-        seen.text = std::string("driving off in a stolen ") + colourName(car->paint.linear) + " " +
-                    carCatalogue()[size_t(car->model)].make + " " + carCatalogue()[size_t(car->model)].model;
+        seen.set(Trait::Vehicle, carCatalogue()[size_t(car->model)].make + " " + carCatalogue()[size_t(car->model)].model, 1.0f, m_time);
+        seen.set(Trait::VehicleColour, colourName(car->paint.linear), 1.0f, m_time);
+        seen.set(Trait::VehicleState, "stolen", 1.0f, m_time);
         m_incidentDescriptions[incident] = seen;
         redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
                            carCatalogue()[size_t(car->model)].model);
@@ -637,7 +640,10 @@ void Simulation::step(const SimInput& rawInput)
         }
         if (servicesEnabled) {
             auto it = m_incidentDescriptions.find(c.incident);
-            m_services->call(*m_world, c, it != m_incidentDescriptions.end() ? it->second : describePlayer(), m_time);
+            // What the callers could tell: the closer the nearest one stood, the more they saw.
+            const SuspectDescription truth = it != m_incidentDescriptions.end() ? it->second : describePlayer();
+            m_services->call(*m_world, c, witnessed(truth, c.distance, c.saw, c.callers, c.incident * 31u + uint32_t(c.callers), m_time),
+                             m_time);
         }
     }
 
@@ -666,17 +672,59 @@ void Simulation::step(const SimInput& rawInput)
 
 SuspectDescription Simulation::describePlayer() const
 {
+    // Everything a witness could see right now (witnessed() picks what one of them actually noticed).
     SuspectDescription d;
+    const float t = m_time;
+    const CharacterLook look{}; // the player's clothes (one outfit for now)
+    d.set(Trait::Sex, "male", 1.0f, t);
+    d.set(Trait::Build, "medium build, about 5'10\"", 1.0f, t);
+    d.set(Trait::Hair, std::string("short ") + (look.hair.r < 0.2f ? "dark" : colourName(look.hair)) + " hair", 1.0f, t);
+    d.set(Trait::Top, look.wearsJacket ? std::string(colourName(look.jacket)) + " bomber jacket over a " + colourName(look.shirt) + " tee"
+                                       : std::string(colourName(look.shirt)) + (look.shortSleeves ? " T-shirt" : " long-sleeved top"),
+          1.0f, t);
+    d.set(Trait::Bottoms, look.shorts ? std::string(colourName(look.pants)) + " shorts"
+                          : look.denim ? std::string("blue jeans") : std::string(colourName(look.pants)) + " trousers",
+          1.0f, t);
+    d.set(Trait::Shoes, std::string(colourName(look.shoes)) + " trainers", 1.0f, t);
+    using combat::WeaponId;
+    const WeaponId w = m_combat->current();
+    if (!m_playerCar && w != WeaponId::Fists) {
+        const char* what = w == WeaponId::Knife ? "a knife" : w == WeaponId::Bat ? "a baseball bat" : w == WeaponId::Pistol ? "a handgun"
+                         : w == WeaponId::Smg ? "a small machine gun" : w == WeaponId::Rifle ? "an assault rifle" : "a shotgun";
+        d.set(Trait::Weapon, what, 1.0f, t);
+    }
+    glm::vec3 v = m_player->velocity();
     if (m_playerCar) {
         const CarDesign& cd = carCatalogue()[size_t(m_playerCar->model)];
         d.inCar = true;
         d.carId = m_playerCar->id;
         d.carModel = m_playerCar->model;
-        d.text = std::string("driving a ") + colourName(m_playerCar->paint.linear) + " " + cd.make + " " + cd.model;
-    } else {
-        d.text = "on foot: dark bomber jacket over a white tee, jeans, white trainers";
+        d.set(Trait::Vehicle, cd.make + " " + cd.model, 1.0f, t);
+        d.set(Trait::VehicleColour, colourName(m_playerCar->paint.linear), 1.0f, t);
+        std::string state;
+        if (m_playerCar->damage > 0.5f)
+            state = "badly smashed up";
+        else if (m_playerCar->damage > 0.15f)
+            state = "dented";
+        for (int k = 0; k < 4; ++k)
+            if (m_playerCar->vehicle->flat(k)) {
+                state += state.empty() ? "a flat tyre" : ", a flat tyre";
+                break;
+            }
+        if (!state.empty())
+            d.set(Trait::VehicleState, state, 1.0f, t);
+        v = m_playerCar->vehicle->state().velocity;
     }
+    if (glm::length(glm::vec2(v.x, v.z)) > 1.5f)
+        d.set(Trait::Heading, std::string(m_playerCar ? "last seen heading " : "last seen running ") + compassName(v.x, v.z), 1.0f, t);
     return d;
+}
+
+std::vector<std::string> Simulation::takeRadio()
+{
+    std::vector<std::string> out;
+    out.swap(m_radio);
+    return out;
 }
 
 std::vector<std::string> Simulation::takeMessages()
@@ -707,6 +755,8 @@ bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)
     if (!best)
         return false;
     best->damage = std::max(best->damage, 0.7f);
+    if (const TrafficAgent* a = m_traffic->agentFor(best); a && !a->unit)
+        m_traffic->release(best); // its driver gets out (the car stops being traffic)
     m_services->igniteCar(*best, 1.0f);
     redline::log::info("A car caught fire " + std::to_string(int(bestD)) + " m away");
     return true;
@@ -774,6 +824,8 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
         m_services->wanted().crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
+        m_services->radioLine(m_officersHit >= 2 ? "Officer down! Officer down! All units, " + services::radioPlace(*m_world, ps.feet) + "."
+                                                 : "Shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + ". All units respond.");
         m_officersHit = 0;
     }
 
@@ -791,6 +843,8 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_serviceDisturbances.push_back(d);
         m_serviceShots.push_back(at); // a bang
     }
+    for (std::string& m : ev.radio)
+        m_radio.push_back(std::move(m));
     for (std::string& m : ev.messages) {
         redline::log::info(m);
         m_messages.push_back(std::move(m));
@@ -828,6 +882,21 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         if (m_bustedTimer <= 0.0f)
             respawnAt(StationKind::Police, "Busted: released from");
     }
+}
+
+void Simulation::reportPlayer(int stars)
+{
+    if (!m_services || stars <= 0)
+        return;
+    PoliceCall call;
+    call.time = m_time;
+    call.position = m_playerCar ? m_playerCar->vehicle->state().position : m_player->feet();
+    call.what = stars >= 3 ? "shots fired" : "a person with a gun";
+    call.kind = stars >= 3 ? Disturbance::Kind::Gunshot : Disturbance::Kind::WeaponShown;
+    const SuspectDescription d = describePlayer();
+    m_services->call(*m_world, call, d, m_time);
+    for (int i = 0; i < 6 && m_services->wanted().stars() < stars; ++i)
+        m_services->wanted().crime(stars, call.position, m_time, d, false);
 }
 
 } // namespace sandbox

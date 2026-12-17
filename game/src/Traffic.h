@@ -35,6 +35,7 @@ struct TrafficObstacle {
     uint32_t carId = 0;    // a car's id (so a car doesn't see itself)
     bool siren = false;          // an emergency vehicle on lights and siren: pull over
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
+    bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
 };
 
 struct HornEvent {
@@ -103,6 +104,9 @@ struct TrafficAgent {
     bool lightsOn = false;  // emergency lights flashing (drawn by the game)
     float overtake = 0.0f;  // seconds left going round something in the lane (on the wrong side)
     float lastReplan = 0.0f;
+    bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
+    float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
+    float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
 };
 
 struct TrafficStats {

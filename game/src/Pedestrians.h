@@ -62,6 +62,8 @@ struct PoliceCall {
     int callers = 1;
     bool crime = true;  // false: an accident (an ambulance, not a manhunt)
     Disturbance::Kind kind = Disturbance::Kind::Panic;
+    float distance = 20.0f;   // the closest caller's distance from it (close: a better description)
+    bool saw = true;          // somebody saw it (not just heard shots)
 };
 
 // The first kCivilianLooks of pedLooks() are everyday people; after them
@@ -155,6 +157,8 @@ struct Pedestrian {
     uint32_t witnessed = 0;         // incident they saw (0 = none)
     std::string witnessedWhat;
     glm::vec3 witnessedWhere{0.0f};
+    float witnessedFrom = 20.0f;  // how far away they were (how much they could make out)
+    bool witnessedSaw = true;     // saw it (false: only heard it)
     Disturbance::Kind witnessedKind = Disturbance::Kind::Panic;
     bool witnessedCrime = false;
     bool willCall = false;

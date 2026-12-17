@@ -286,13 +286,23 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
             std::string line = wanted.hot(simTime) ? "POLICE HAVE EYES ON YOU" : "SEARCHING THE AREA";
             hud.shadowedText(line, {float(size.x) - 40.0f * s, 112.0f * s}, 26.0f * s,
                              wanted.hot(simTime) ? Rgba{1.0f, 0.35f, 0.3f, 1.0f} : Rgba::white(0.9f), TextAlign::Right);
-            if (!wanted.description().text.empty()) {
-                const int sure = int(std::round(wanted.confidence(simTime) * 100.0f));
-                hud.shadowedText("Looking for: " + wanted.description().text, {float(size.x) - 40.0f * s, 142.0f * s},
-                                 21.0f * s, Rgba::white(0.8f), TextAlign::Right);
-                hud.shadowedText("Description " + std::to_string(sure) + "% fresh", {float(size.x) - 40.0f * s, 168.0f * s},
-                                 21.0f * s, Rgba::white(0.6f), TextAlign::Right);
+            // What they're going on: who, what car, and how fresh it is.
+            float y = 142.0f * s;
+            const SuspectDescription& d = wanted.description();
+            const std::string who = d.person(simTime), car = d.vehicle(simTime);
+            if (!who.empty()) {
+                hud.shadowedText("Suspect: " + who, {float(size.x) - 40.0f * s, y}, 20.0f * s, Rgba::white(0.85f), TextAlign::Right);
+                y += 25.0f * s;
             }
+            if (!car.empty()) {
+                hud.shadowedText("Vehicle: " + car, {float(size.x) - 40.0f * s, y}, 20.0f * s, Rgba::white(0.85f), TextAlign::Right);
+                y += 25.0f * s;
+            }
+            const int sure = int(std::round(wanted.confidence(simTime) * 100.0f));
+            char line2[128];
+            std::snprintf(line2, sizeof line2, "Description %d%% fresh  |  %d crime%s, heat %.0f", sure, wanted.crimes(),
+                          wanted.crimes() == 1 ? "" : "s", double(wanted.heat()));
+            hud.shadowedText(line2, {float(size.x) - 40.0f * s, y}, 19.0f * s, Rgba::white(0.6f), TextAlign::Right);
         }
         // Health, bottom left (only once hurt).
         if (sim.health() < 99.5f) {

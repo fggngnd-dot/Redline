@@ -1256,6 +1256,9 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
                 continue;
             if (mat == redline::Material::Foliage && std::min({v[0]->position.y, v[1]->position.y, v[2]->position.y}) > 1.0f)
                 continue; // leaves overhead
+            if (mat == redline::Material::Plain && std::max({v[0]->position.y, v[1]->position.y, v[2]->position.y}) < 0.1f &&
+                std::abs(v[0]->normal.y) > 0.9f)
+                continue; // paint on the road (lane lines, crosswalks): flat, and its edges would jolt tyres
             const auto base = uint32_t(out.vertices.size());
             for (const redline::Vertex* p : v) {
                 redline::Vertex c = *p;

@@ -11,6 +11,8 @@
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
 
+#include <cstdio>
+
 #include <deque>
 #include <map>
 #include <memory>

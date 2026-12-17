@@ -10,3 +10,8 @@ target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
 # at red lights, people walk and cross, panic spreads, witnesses call the police.
 add_executable(RedlineTrafficChecks TrafficChecks.cpp)
 target_link_libraries(RedlineTrafficChecks PRIVATE RedlineGame)
+
+# Emergency services: car fire -> fire engine, collapse -> ambulance to hospital,
+# shooting -> police and an ambulance staging back, a suspect who gets away.
+add_executable(RedlineServicesChecks ServicesChecks.cpp)
+target_link_libraries(RedlineServicesChecks PRIVATE RedlineGame)

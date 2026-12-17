@@ -486,6 +486,14 @@ void TrafficSystem::makePhysical(const World& w, TrafficAgent& a)
     const RayHit hit = m_physics.castRay(p + glm::vec3(0, 2.5f, 0), p - glm::vec3(0, 3.0f, 0));
     if (!hit.hit || !solidAhead(a))
         return; // no road under it (or just ahead of it) yet: stay a ghost for now
+    // Something solid where it would appear (a car, a wreck): stay a ghost until it's clear.
+    const glm::vec3 along(std::sin(a.yaw) * a.halfLength, 0.0f, std::cos(a.yaw) * a.halfLength);
+    for (float t : {-0.9f, 0.0f, 0.9f}) {
+        const glm::vec3 q = p + along * t;
+        const RayHit any = m_physics.castRay(q + glm::vec3(0, 2.5f, 0), q - glm::vec3(0, 3.0f, 0), false);
+        if (any.hit && any.point.y > hit.point.y + 0.3f)
+            return;
+    }
     Car* car = m_cars.spawn(a.model, a.paint, glm::vec3(p.x, hit.point.y + 0.04f, p.z), a.yaw);
     if (!car)
         return;
@@ -562,8 +570,14 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         o.halfWidth = md.halfExtents.x;
         o.carId = car->id;
         o.player = car->id == m_cars.playerCarId;
+        o.stalled = !o.player && glm::length(o.velocity) < 0.5f && (car->damage > 0.3f || !car->traffic);
         m_obstacles.push_back(o);
     }
+    for (const auto& a : m_agents)
+        if (a->car && a->mode != TrafficAgent::Mode::Driving)
+            for (TrafficObstacle& o : m_obstacles)
+                if (o.carId == a->car->id)
+                    o.stalled = glm::length(o.velocity) < 0.5f; // crashed or abandoned in the road
     for (const auto& a : m_agents)
         if (a->car && a->unit)
             for (TrafficObstacle& o : m_obstacles)
@@ -582,6 +596,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             o.carId = 0x80000000u | a->id;
             o.siren = a->unit && a->orders.siren && !a->hold;
             o.parkedService = a->unit && (a->hold || a->arrived);
+            o.stalled = a->mode != TrafficAgent::Mode::Driving;
             m_obstacles.push_back(o);
         }
 
@@ -591,9 +606,15 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         TrafficAgent& a = *m_agents[i];
         const float dist = glm::length(glm::vec2(a.position.x, a.position.z) - c);
         // Ghost <-> physics car, as the player comes and goes.
-        if (!a.car && dist < physicsRange && (conversions < 3 || a.unit) && a.mode == TrafficAgent::Mode::Driving) {
+        if (!a.car && dist < physicsRange && (conversions < 3 || a.unit) && a.mode == TrafficAgent::Mode::Driving &&
+            a.squeeze <= 0.0f) {
             makePhysical(w, a);
             ++conversions;
+        } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
+            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
+            makeGhost(a);
+            a.squeeze = 8.0f;
+            a.blockedTime = 0.0f;
         } else if (a.car && (dist > ghostAgainRange ||
                              (a.mode == TrafficAgent::Mode::Driving && !a.hold && !a.orders.chase && !solidAhead(a)))) {
             const bool healthy = a.unit || (a.mode == TrafficAgent::Mode::Driving && a.car->damage < 0.15f && a.lostTime == 0.0f &&
@@ -606,7 +627,15 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
                 continue;
             }
         }
-        if (!a.car && !a.unit && (dist > ghostRange || a.mode != TrafficAgent::Mode::Driving)) {
+        if (a.vanish) {
+            if (a.car)
+                m_cars.remove(a.car);
+            m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        // Ghosts out of sight that have been stuck for ages (gridlock in a junction) go too.
+        if (!a.car && !a.unit && (dist > ghostRange || a.mode != TrafficAgent::Mode::Driving ||
+                                  (a.blockedTime > 30.0f && dist > physicsRange + 40.0f))) {
             m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -736,7 +765,9 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     const bool ax = alongX(a.heading);
     const Signal light = streets::signalFor(w, bx, bz, ax, time);
     bool waitingAtLight = false;
-    if (siren && beforeLine && !a.deadEnd && (light == Signal::Red || light == Signal::Yellow ||
+    // An emergency vehicle stuck behind us for a while: edge through the red to let it by.
+    const bool clearingWay = !a.unit && a.sirenWait > 4.0f;
+    if ((siren || clearingWay) && beforeLine && !a.deadEnd && (light == Signal::Red || light == Signal::Yellow ||
                                               (light == Signal::None && streets::armCount(w, bx, bz) >= 3))) {
         // Lights and siren: through the junction, but slowly enough to stop for anyone in it.
         const float toLine = std::max(0.0f, stopLine - front);
@@ -823,9 +854,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     float threatSide = 0.0f;
     bool yieldToSiren = false;
     float yieldSide = 0.0f;
+    a.squeeze = std::max(0.0f, a.squeeze - dt);
     for (const TrafficObstacle& seen : obstacles) {
         if (seen.carId == selfId)
             continue;
+        if (a.squeeze > 0.0f && !seen.person && !seen.player)
+            continue; // slipping past a jam of other ghosts
         if (seen.siren && !a.unit) {
             // Lights and siren behind (or coming the other way): pull over to the right and slow down.
             const glm::vec2 rel = seen.position - pos;
@@ -871,7 +905,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             if (alongMe <= 0.0f || std::abs(lateral) > clearance)
                 continue;
             const float edge = so - extentAlong; // its back, along my path
-            if (!o.person && (o.parkedService || (siren && glm::length(o.velocity) < 4.0f)) && alongMe < 30.0f &&
+            if (!o.person && (o.parkedService || o.stalled || (siren && glm::length(o.velocity) < 4.0f)) && alongMe < 30.0f &&
                 a.overtake <= 0.0f && !a.orders.chase) {
                 // Stopped emergency vehicles (or, on a siren, traffic that won't move): go round on the other side.
                 bool oncoming = false;
@@ -918,6 +952,21 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Held up by someone standing still in front (the player, or a crash): honk.
     const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && !waitingAtLight;
     a.blockedTime = heldUp ? a.blockedTime + dt : 0.0f;
+    // An emergency vehicle deadlocked with a car (both in a junction, each waiting on the other):
+    // the car goes (out of the player's way if it can be; any car after a long wait).
+    if (a.unit && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 15.0f)
+        for (auto& other : m_agents)
+            if (!other->unit && (other->car ? other->car->id : (0x80000000u | other->id)) == blocker->carId) {
+                const float fromPlayer = glm::length(glm::vec2(other->position.x - m_centre.x, other->position.z - m_centre.z));
+                if (fromPlayer > 12.0f || a.blockedTime > 40.0f)
+                    other->vanish = true;
+                break;
+            }
+    // An emergency vehicle out of sight, stuck in a jam: it gets through somehow.
+    if (a.unit && !a.car && a.blockedTime > 10.0f) {
+        a.squeeze = 6.0f;
+        a.blockedTime = 0.0f;
+    }
     if ((a.blockedTime > 2.0f || threat) && a.hornCooldown <= 0.0f && (threat || (blocker ? blocker->player : true))) {
         m_horns.push_back({a.position, threat ? 1.4f : rng.range(0.25f, 0.7f), rng.range(0.9f, 1.15f)});
         a.hornCooldown = threat ? 3.0f : rng.range(2.5f, 5.0f);
@@ -925,7 +974,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
 
     // Dodge sideways from a threat (within reason: there are parked cars).
     a.overtake = std::max(0.0f, a.overtake - dt);
-    if (yieldToSiren) {
+    a.sirenWait = yieldToSiren ? a.sirenWait + dt : 0.0f;
+    if (yieldToSiren && a.overtake <= 0.0f && !clearingWay) {
         target = std::min(target, yieldSide > 0.9f ? 2.0f : 4.0f);
         a.swerve += (1.5f * yieldSide - a.swerve) * std::min(1.0f, dt * 1.5f);
     } else if (threat) {

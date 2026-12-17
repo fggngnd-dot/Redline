@@ -418,6 +418,8 @@ void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const
     p.witnessed = incident;
     p.witnessedWhat = what;
     p.witnessedWhere = from;
+    p.witnessedFrom = glm::length(glm::vec2(feet.x - from.x, feet.z - from.z));
+    p.witnessedSaw = true;
     p.witnessedKind = Disturbance::Kind::Carjacking;
     p.witnessedCrime = true;
     p.willCall = true;
@@ -447,6 +449,8 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.witnessed = d.incident;
         p.witnessedWhat = d.what;
         p.witnessedWhere = d.position;
+        p.witnessedFrom = dist;
+        p.witnessedSaw = seen;
         p.witnessedKind = d.kind;
         p.witnessedCrime = true;
         p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
@@ -625,7 +629,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 m_newDisturbances.push_back(d);
                 break;
             }
-            // Slow: step out of the way.
+            // Slow: step out of the way (not paramedics with a stretcher: they edge round).
+            if (p.state == S::Responding && p.orders.action == Pedestrian::Action::Carry)
+                continue;
             const float out = car.halfWidth + 0.35f - std::abs(across);
             p.position.x += right.x * (across >= 0.0f ? out : -out);
             p.position.z += right.y * (across >= 0.0f ? out : -out);
@@ -672,6 +678,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         p.witnessed = d.incident;
                         p.witnessedWhat = d.what;
                         p.witnessedWhere = d.position;
+                        p.witnessedFrom = dist;
+                        p.witnessedSaw = true;
                         p.witnessedKind = d.kind;
                         p.witnessedCrime = d.crime;
                         p.willCall = d.incident != 0 && rng.chance(0.5f);
@@ -785,12 +793,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     for (PoliceCall& call : m_calls)
                         if (call.incident == p.witnessed) {
                             ++call.callers;
+                            call.distance = std::min(call.distance, p.witnessedSaw ? p.witnessedFrom : 60.0f);
+                            call.saw = call.saw || p.witnessedSaw;
                             found = true;
                         }
                     const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
                                         m_reportedIncidents.end();
                     if (!found) {
-                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind};
+                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1, p.witnessedCrime, p.witnessedKind,
+                                        p.witnessedSaw ? p.witnessedFrom : 60.0f, p.witnessedSaw};
                         if (before)
                             call.callers = 2; // another caller about a reported incident
                         m_calls.push_back(call);
@@ -812,6 +823,32 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     // Slow down over the last metre or two.
                     const float v = std::min(o.speed, 0.6f + (len - o.arriveWithin) * 1.6f);
                     want = d / len * v;
+                    // A car in the way: walk round it (along its side to the nearer end, then across).
+                    for (const TrafficObstacle& car : cars) {
+                        if (car.person || glm::length(car.velocity) > 1.0f)
+                            continue;
+                        const glm::vec2 rel = pos - car.position;
+                        if (glm::dot(rel, rel) > 100.0f)
+                            continue;
+                        const glm::vec2 right = rightOf(car.forward);
+                        const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
+                        const glm::vec2 grel = o.goal - car.position;
+                        const float gAlong = glm::dot(grel, car.forward), gAcross = glm::dot(grel, right);
+                        const float hw = car.halfWidth + 0.45f, hl = car.halfLength + 0.45f;
+                        const bool besideIt = std::abs(along) < hl && std::abs(across) < hw + 1.2f;
+                        const bool endOfIt = std::abs(across) < hw && std::abs(along) < hl + 1.2f;
+                        if (besideIt && std::abs(across) >= hw - 0.3f && across * gAcross < 0.0f) {
+                            // On one side, the goal's on the other: go round the end nearer the goal.
+                            const float end = (std::abs(gAlong) > 0.5f ? (gAlong > 0.0f ? 1.0f : -1.0f) : (along >= 0.0f ? 1.0f : -1.0f));
+                            want = car.forward * (end * v);
+                            break;
+                        }
+                        if (endOfIt && std::abs(along) >= hl - 0.3f && along * gAlong < 0.0f && std::abs(gAcross) < hw) {
+                            // At one end, the goal's past the other: step out to the side first.
+                            want = right * ((gAcross >= 0.0f || across >= 0.0f ? 1.0f : -1.0f) * v);
+                            break;
+                        }
+                    }
                 }
             }
             if (o.hasFace && glm::length(want) < 0.8f) {

@@ -1,0 +1,226 @@
+// Headless checks of the emergency services on the real island (no window):
+// the game's own simulation, downtown in Shy Town.
+//
+//   * a car set on fire is reported, a fire engine comes, and the
+//     firefighters put it out;
+//   * someone who collapses gets an ambulance: paramedics treat them, load
+//     them and drive them to a hospital (and deliver them there);
+//   * a shooting called in: police are dispatched and officers get out, and
+//     an ambulance for someone hurt there stages back while it isn't safe;
+//   * a suspect who gets well away is lost, and the wanted level goes.
+//
+// Run RedlineServicesChecks; it prints what happened and returns non-zero if
+// any check failed. SERVICES_VERBOSE=1 also prints every unit, its vehicle and
+// crew every ten seconds (for chasing down a unit that gets stuck).
+
+#include "Simulation.h"
+#include "World.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <glm/geometric.hpp>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+
+namespace {
+
+int g_failures = 0;
+std::vector<std::string> g_heard;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.1f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+// Runs up to `seconds` of game time, until `done` says so. Returns the seconds it took.
+float run(Simulation& sim, float seconds, const std::function<bool()>& done = {})
+{
+    SimInput idle;
+    const float start = sim.time();
+    const int steps = int(seconds * 60.0f);
+    for (int i = 0; i < steps; ++i) {
+        sim.update(idle, Simulation::kStep);
+        for (std::string& m : sim.takeMessages()) {
+            std::printf("    %6.1f s  %s\n", double(sim.time()), m.c_str());
+            g_heard.push_back(std::move(m));
+        }
+        for (std::string& m : sim.takeRadio()) {
+            std::printf("    %6.1f s  [radio] %s\n", double(sim.time()), m.c_str());
+            g_heard.push_back("[radio] " + std::move(m));
+        }
+        if (std::getenv("SERVICES_VERBOSE") && i % 600 == 0)
+            for (const auto& u : sim.services().units()) {
+                glm::vec3 at{0.0f};
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent)
+                        at = a->car ? a->car->current.position : a->position;
+                std::printf("      unit %u kind %d phase %d crewOut %d crew %zu at %.0f %.0f scene %.0f %.0f (%.0f m) patient %u\n",
+                            u->id, int(u->kind), int(u->phase), int(u->crewOut), u->crew.size(), double(at.x), double(at.z),
+                            double(u->scene.x), double(u->scene.y), double(glm::length(glm::vec2(at.x, at.z) - u->scene)), u->patient);
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent) {
+                        std::printf("        agent up %.2f spd %.1f mode %d phys %d blocked %.1f swerve %.1f overtake %.1f hold %d arrived %d junction %d,%d h %d s %.1f/%.1f dest %.0f %.0f\n",
+                                    a->car ? double((a->car->current.rotation * glm::vec3(0, 1, 0)).y) : 1.0, double(a->speed), int(a->mode), a->car != nullptr, double(a->blockedTime), double(a->swerve),
+                                    double(a->overtake), int(a->hold), int(a->arrived), a->lx, a->lz, int(a->heading), double(a->s),
+                                    a->pathS.empty() ? 0.0 : double(a->pathS.back()), double(a->orders.destination.x), double(a->orders.destination.y));
+                        const glm::vec3 me = a->car ? a->car->current.position : a->position;
+                        for (const auto& c : sim.cars().cars()) {
+                            const glm::vec3 d = c->current.position - me;
+                            if (glm::length(d) < 12.0f && glm::length(d) > 0.5f)
+                                std::printf("          car %u at %.1f %.1f (%.1f m) traffic %d dmg %.2f v %.1f\n", c->id, double(c->current.position.x),
+                                            double(c->current.position.z), double(glm::length(d)), int(c->traffic), double(c->damage),
+                                            double(glm::length(c->vehicle->state().velocity)));
+                        }
+                        for (const auto& o : sim.traffic().agents())
+                            if (o.get() != a.get() && glm::length(o->position - me) < 14.0f)
+                                std::printf("          agent %u car %u at %.1f %.1f spd %.1f unit %u blocked %.1f swerve %.1f overtake %.1f h %d j %d,%d mode %d\n", o->id,
+                                            o->car ? o->car->id : 0u, double(o->position.x), double(o->position.z), double(o->speed), o->unit,
+                                            double(o->blockedTime), double(o->swerve), double(o->overtake), int(o->heading), o->lx, o->lz, int(o->mode));
+                    }
+                for (uint32_t id : u->crew)
+                    if (const Pedestrian* p = sim.pedestrians().find(id))
+                        std::printf("        crew %u state %d hidden %d at %.1f %.1f goal %.1f %.1f has %d\n", id, int(p->state),
+                                    int(p->hidden), double(p->position.x), double(p->position.z), double(p->orders.goal.x),
+                                    double(p->orders.goal.y), int(p->orders.hasGoal));
+            }
+        if (done && i % 30 == 0 && done())
+            break;
+    }
+    return sim.time() - start;
+}
+
+bool heard(const std::string& part)
+{
+    for (const std::string& m : g_heard)
+        if (m.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
+} // namespace
+
+int main()
+{
+    {
+        std::printf("The wanted level and the description:\n");
+        // The truth: a man on foot with a pistol out, running north.
+        SuspectDescription truth;
+        truth.set(Trait::Sex, "male", 1, 0);
+        truth.set(Trait::Build, "medium build", 1, 0);
+        truth.set(Trait::Hair, "short dark hair", 1, 0);
+        truth.set(Trait::Top, "black bomber jacket over a white tee", 1, 0);
+        truth.set(Trait::Bottoms, "blue jeans", 1, 0);
+        truth.set(Trait::Shoes, "white trainers", 1, 0);
+        truth.set(Trait::Weapon, "a handgun", 1, 0);
+        truth.set(Trait::Heading, "last seen running north", 1, 0);
+        auto count = [](const SuspectDescription& d) {
+            int n = 0;
+            for (int t = 0; t < kTraits; ++t)
+                n += d.knows(Trait(t)) ? 1 : 0;
+            return n;
+        };
+        int nearTotal = 0, farTotal = 0;
+        for (uint32_t seed = 1; seed <= 40; ++seed) {
+            nearTotal += count(witnessed(truth, 4.0f, true, 1, seed, 0));
+            farTotal += count(witnessed(truth, 35.0f, true, 1, seed, 0));
+        }
+        check(nearTotal > farTotal * 2, "a witness up close describes far more than one across the street",
+              double(nearTotal) / std::max(farTotal, 1));
+        check(count(witnessed(truth, 10.0f, false, 3, 7, 0)) <= 1, "someone who only heard shots can't describe you", 0);
+
+        WantedLevel w;
+        float t = 0.0f;
+        for (int i = 0; i < 6; ++i, t += 20.0f)
+            w.crime(1, {0, 0, 0}, t, witnessed(truth, 6.0f, true, 2, 100u + uint32_t(i), t), false);
+        check(w.stars() >= 3, "six small crimes in a row ramp the wanted level up", w.stars());
+        check(w.crimes() == 6, "every crime counted", w.crimes());
+        WantedLevel one;
+        one.crime(3, {0, 0, 0}, 0, truth, false);
+        check(one.stars() == 3, "a shooting is three stars at once", one.stars());
+        for (int i = 0; i < 4; ++i)
+            one.crime(3, {0, 0, 0}, 10.0f + 10.0f * float(i), truth, i % 2 == 0);
+        check(one.stars() == 5, "a shooting spree goes all the way to five stars", one.stars());
+
+        WantedLevel m;
+        m.crime(2, {0, 0, 0}, 0, truth, true);
+        SuspectDescription same = truth, holstered = truth, otherGuy = truth;
+        holstered.set(Trait::Weapon, "", 0, 0);
+        otherGuy.set(Trait::Top, "red hoodie", 1, 0);
+        otherGuy.set(Trait::Bottoms, "black trousers", 1, 0);
+        otherGuy.set(Trait::Hair, "long blond hair", 1, 0);
+        otherGuy.set(Trait::Weapon, "", 0, 0);
+        const float mSame = m.match(same, 5.0f), mHolstered = m.match(holstered, 5.0f), mOther = m.match(otherGuy, 5.0f);
+        check(mSame > 0.8f, "the suspect matches the description", mSame);
+        check(mHolstered > 0.6f && mHolstered <= mSame, "gun put away: still matches on clothes", mHolstered);
+        check(mOther < 0.35f, "someone dressed differently doesn't", mOther);
+        check(m.match(same, 600.0f) < mSame, "the description fades with time", m.match(same, 600.0f));
+        std::printf("    radio: %s\n", m.description().text(5.0f).c_str());
+    }
+
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation sim(world);
+    const auto t0 = std::chrono::steady_clock::now();
+    run(sim, 8.0f);
+
+    std::printf("A car fire downtown:\n");
+    check(sim.igniteNearestCar(sim.player().feet(), 120.0f), "a car near the player caught fire", 1.0);
+    float took = run(sim, 300.0f, [] { return heard("fire's out"); });
+    check(heard("Fire engine on scene"), "a fire engine came", took);
+    check(heard("fire's out"), "the firefighters put it out", took);
+    run(sim, 20.0f);
+
+    std::printf("Somebody collapses:\n");
+    g_heard.clear();
+    check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
+    took = run(sim, 420.0f, [] { return heard("Patient delivered"); });
+    check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
+    check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
+    check(heard("Patient delivered"), "the patient was delivered", took);
+    check(heard("[radio] Medic") && heard("transporting one to"), "the ambulance crew called it in on the radio", took);
+
+    std::printf("Shots fired, someone hurt, the shooter still there:\n");
+    g_heard.clear();
+    sim.reportPlayer(3);
+    check(sim.services().wanted().stars() >= 3, "the call raised the wanted level", sim.services().wanted().stars());
+    sim.injureNearestPerson(sim.player().feet(), 120.0f);
+    int officersOut = 0;
+    took = run(sim, 150.0f, [&] {
+        for (const auto& u : sim.services().units())
+            if (u->kind == UnitKind::Police && u->crewOut)
+                officersOut = std::max(officersOut, int(u->crew.size()));
+        return officersOut > 0 && heard("Ambulance staging back") && (sim.busted() || sim.wasted() || heard("Busted"));
+    });
+    check(heard("Dispatch: units responding"), "police were dispatched", took);
+    check(heard("[radio] All units, shots fired") || heard("[radio] All units, report of"), "the dispatcher put the call out on the radio", took);
+    check(heard("Suspect is described as") || heard("No description"), "the callout gave a description", took);
+    check(heard(", show me responding from"), "a unit called in on the radio", took);
+    check(officersOut > 0, "officers got out at the scene", officersOut);
+    check(heard("Ambulance staging back"), "the ambulance staged back while it wasn't safe", took);
+    std::printf("    (busted %d, wasted %d)\n", int(sim.busted() || heard("Busted")), int(sim.wasted() || heard("Wasted")));
+    run(sim, 12.0f);
+
+    std::printf("A suspect who gets away:\n");
+    g_heard.clear();
+    sim.services().standDown();
+    sim.reportPlayer(2);
+    const int startStars = sim.services().wanted().stars();
+    const glm::vec3 f = sim.player().feet();
+    sim.dropPlayerAt(f.x + 1400.0f, f.z - 900.0f, 0.0f);
+    took = run(sim, 360.0f, [&] { return sim.services().wanted().stars() == 0; });
+    check(startStars >= 2, "the call raised the wanted level", startStars);
+    check(sim.services().wanted().stars() == 0, "the police lost them and the stars went", took);
+
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("%s (%.0f s game time in %.0f s)\n", g_failures ? "SOME CHECKS FAILED" : "All checks passed",
+                double(sim.time()), wall);
+    return g_failures ? 1 : 0;
+}

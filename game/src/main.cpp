@@ -67,6 +67,8 @@
 #include "GroundMeshes.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
+#include "services/DispatchRadio.h"
+#include "services/ServiceView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -98,6 +100,55 @@
 #include <unordered_map>
 
 namespace {
+
+// A sample callout through the police radio, written to a 16-bit mono WAV.
+bool writeRadioDemo(const std::string& path)
+{
+    const char* lines[] = {
+        "All units, shots fired, Michigain Avenue and Madcap Street, The Ring. Suspect is described as male, medium build, "
+        "five ten, short dark hair, wearing a red bomber jacket, possibly blue jeans, armed with a pistol.",
+        "Squad 12, show me responding from the Ring District station, code three.",
+        "Squad 12, in pursuit of a blue Toyoyo Calmly, heading north. Requesting backup.",
+    };
+    std::vector<float> all;
+    float rate = 22050.0f;
+    bool voice = true;
+    for (uint32_t i = 0; i < 3; ++i) {
+        std::vector<float> speech;
+        if (!sandbox::synthesizeSpeech(lines[i], speech, rate)) {
+            voice = false;
+            speech.assign(size_t(rate * 0.4f), 0.0f);
+        }
+        const std::vector<float> tx = sandbox::radioTransmission(speech, rate, i + 1);
+        all.insert(all.end(), tx.begin(), tx.end());
+        all.insert(all.end(), size_t(rate * 0.5f), 0.0f);
+    }
+    if (!voice)
+        redline::log::warn("No speech engine found: the demo has only the radio's chirps and static");
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f)
+        return false;
+    const uint32_t sr = uint32_t(rate), bytes = uint32_t(all.size() * 2), riff = 36 + bytes, fmtSize = 16, byteRate = sr * 2;
+    const uint16_t pcm = 1, channels = 1, align = 2, bits = 16;
+    std::fwrite("RIFF", 1, 4, f);
+    std::fwrite(&riff, 4, 1, f);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    std::fwrite(&fmtSize, 4, 1, f);
+    std::fwrite(&pcm, 2, 1, f);
+    std::fwrite(&channels, 2, 1, f);
+    std::fwrite(&sr, 4, 1, f);
+    std::fwrite(&byteRate, 4, 1, f);
+    std::fwrite(&align, 2, 1, f);
+    std::fwrite(&bits, 2, 1, f);
+    std::fwrite("data", 1, 4, f);
+    std::fwrite(&bytes, 4, 1, f);
+    for (float v : all) {
+        const int16_t s16 = int16_t(std::clamp(v, -1.0f, 1.0f) * 32767.0f);
+        std::fwrite(&s16, 2, 1, f);
+    }
+    std::fclose(f);
+    return true;
+}
 
 // Optional command-line flags, handy for screenshots and testing:
 //   --camera x y z yaw pitch   start the camera here
@@ -138,6 +189,15 @@ namespace {
 //   --notraffic / --nopeople   empty streets
 //   --pistol                   start with the pistol in hand (same as --weapon 3)
 //   --clock S                  start the traffic lights' clock at S seconds
+//   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
+//   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
+//   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
+//   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
+//                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
+//                              5 firefighter) from D m away, A degrees round from its front, H m up
+//   --noservices               no police, ambulances or fire engines
+//   --noradio                  no police radio voice (dispatch callouts)
+//   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -170,6 +230,8 @@ struct Options {
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
+    std::string radioDemo;
+    bool radio = true;
     int weapon = -1;
     bool aim = false;
     long fireAt = -1;
@@ -183,6 +245,13 @@ struct Options {
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
+    int wanted = 0;
+    long carFireAt = -1;
+    long injureAt = -1;
+    long serviceCam = -1;
+    int serviceCamWho = 0;
+    float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
+    bool services = true;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -277,6 +346,24 @@ Options parseOptions(int argc, char** argv)
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
             o.pedCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--wanted") && i + 1 < argc) {
+            o.wanted = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
+            o.carFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
+            o.injureAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--service-cam") && i + 5 < argc) {
+            o.serviceCam = std::strtol(argv[++i], nullptr, 10);
+            o.serviceCamWho = int(std::strtol(argv[++i], nullptr, 10));
+            o.serviceCamDistance = std::strtof(argv[++i], nullptr);
+            o.serviceCamAngle = std::strtof(argv[++i], nullptr);
+            o.serviceCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--noservices")) {
+            o.services = false;
+        } else if (!std::strcmp(argv[i], "--noradio")) {
+            o.radio = false;
+        } else if (!std::strcmp(argv[i], "--radio-demo") && i + 1 < argc) {
+            o.radioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
             o.clock = std::strtof(argv[++i], nullptr);
         }
@@ -421,6 +508,11 @@ int run(int argc, char** argv)
     if (!opt.audioDemo.empty()) {
         const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.radioDemo.empty()) {
+        const bool ok = writeRadioDemo(opt.radioDemo);
+        redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
     if (!opt.gunAudioDemo.empty()) {
@@ -582,6 +674,10 @@ int run(int argc, char** argv)
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     combatView.loadHud(renderer);
+    sandbox::ServiceView serviceView;
+    // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
+    sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
+    sim.servicesEnabled = opt.services;
     if (opt.weapon >= 0)
         sim.combat().select(sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1)));
 
@@ -807,6 +903,46 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.serviceCam >= 0 && frame >= opt.serviceCam) {
+            // Screenshot helper: frame an emergency vehicle or one of its crew.
+            using UK = sandbox::UnitKind;
+            const UK kind = opt.serviceCamWho % 3 == 0 ? UK::Police : opt.serviceCamWho % 3 == 1 ? UK::Ambulance : UK::FireEngine;
+            const bool crew = opt.serviceCamWho >= 3;
+            glm::vec3 subject{0.0f};
+            float facing = 0.0f, lookUp = 1.2f;
+            bool have = false;
+            for (const auto& u : sim.services().units()) {
+                if (u->kind != kind || have)
+                    continue;
+                if (crew && u->crewOut)
+                    for (uint32_t id : u->crew)
+                        if (const sandbox::Pedestrian* p = sim.pedestrians().find(id); p && !p->hidden && !have) {
+                            subject = p->position;
+                            facing = p->yaw;
+                            have = true;
+                        }
+                if (!have)
+                    for (const auto& a : sim.traffic().agents())
+                        if (a->id == u->agent) {
+                            subject = a->car ? a->car->current.position : a->position;
+                            facing = a->car ? glm::eulerAngles(a->car->current.rotation).y : a->yaw;
+                            if (a->car) {
+                                const glm::vec3 f = a->car->current.rotation * glm::vec3(0, 0, 1);
+                                facing = std::atan2(f.x, f.z);
+                            }
+                            lookUp = 1.0f;
+                            have = true;
+                        }
+            }
+            if (have) {
+                const float a = facing + glm::radians(opt.serviceCamAngle), dist = opt.serviceCamDistance;
+                camera.position = subject + glm::vec3(std::sin(a) * dist, opt.serviceCamHeight, std::cos(a) * dist);
+                const glm::vec3 d = subject + glm::vec3(0.0f, lookUp, 0.0f) - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
+            }
+        }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -878,6 +1014,16 @@ int run(int argc, char** argv)
             }
             if (opt.dummies && frame == 1)
                 in.combat.spawnDummies = true;
+        }
+        // Emergency services test keys: J sets the nearest car on fire, K makes someone collapse.
+        {
+            const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+            if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
+                redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
+                redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
+            if (frame == 2 && opt.wanted > 0)
+                sim.reportPlayer(opt.wanted);
         }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
@@ -1135,6 +1281,8 @@ int run(int argc, char** argv)
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        // Light bars, fires, hoses, stretchers, officers' guns.
+        serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
 
 
         renderer.indoorVolumes.clear();
@@ -1209,6 +1357,19 @@ int run(int argc, char** argv)
                   });
         combatView.drawHud(renderer, size, sim, flying || warming,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
+        for (const std::string& m : sim.takeMessages()) {
+            serviceView.message(m, float(sim.time()));
+            char stamp[64];
+            std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
+            redline::log::info(stamp + m);
+        }
+        serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming);
+        for (const std::string& line : sim.takeRadio()) {
+            redline::log::info("[radio] " + line);
+            if (!warming)
+                dispatchRadio.say(line);
+        }
+        dispatchRadio.update(float(dt));
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
@@ -1219,7 +1380,8 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
-            carAudio.events(sim.takeHorns(), {}, viewPos, right); // gunshots: CombatView's GunAudio
+            carAudio.events(sim.takeHorns(), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
+            carAudio.sirens(serviceView.sirens(sim), viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
@@ -1273,7 +1435,11 @@ int run(int argc, char** argv)
                           st.queued + st.generating + st.readyToUpload, streamingFrozen ? " (FROZEN)" : "",
                           double(rs.triangles) / 1000.0, vram, policeMessageTime > 0.0f ? "  |  " : "",
                           policeMessageTime > 0.0f ? policeMessage.c_str() : "");
-            window.setTitle(title);
+            std::string fullTitle = title;
+            const std::string wanted = sim.services().status(sim.time());
+            if (!wanted.empty())
+                fullTitle += "  |  " + wanted;
+            window.setTitle(fullTitle.c_str());
             fpsTimer = 0.0;
             fpsFrames = 0;
         }

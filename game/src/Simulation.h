@@ -111,6 +111,8 @@ public:
     bool busted() const { return m_bustedTimer > 0.0f; }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
+    // Lines for the police radio's voice since the last call.
+    std::vector<std::string> takeRadio();
     // Officers' gunshots since the last call (for the sound).
     std::vector<glm::vec3> takeServiceShots();
     // What a witness would say the player looks like right now.
@@ -118,6 +120,8 @@ public:
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
+    // Test helper: somebody calls the police on the player (`stars`: how bad).
+    void reportPlayer(int stars);
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -149,6 +153,7 @@ private:
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
+    std::vector<std::string> m_radio;
     std::vector<glm::vec3> m_serviceShots;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
     float m_health = 100.0f;

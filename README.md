@@ -42,6 +42,53 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Milestone 9: police, ambulances and the fire department
+
+Nobody knows what you did until somebody calls it in, and the help that
+comes is the nearest, from a real station, through real traffic.
+
+- **Witness calls feed dispatch.** People who see a crime (or only hear the
+  shots) call 911. The call goes to the nearest station: Shy Town P.D.
+  district stations, hospitals (Northlake Memorial and others) and fire
+  houses placed on the Shy Town map. How long help takes depends on the
+  distance and the traffic between them.
+- **Police cars** drive through traffic with lights and sirens; traffic
+  pulls over and edges through red lights to let them pass. Officers get out
+  and search the area for someone who matches the caller's description,
+  chase on foot or in the car, arrest you if you stop, and shoot back when
+  you're armed and dangerous (3 stars with a gun out, 4+, or if you aim at
+  them). Units go home after a bust or when the search is called off.
+- **A wanted level that ramps up.** Every crime adds heat: a few small
+  crimes become 2 or 3 stars, a shooting is 3 at once, shooting at officers
+  goes to 4 or 5. More stars, more cars (1, 2, 3, 5, 7). The stars fade only
+  once the police lose track of you.
+- **A description, not magic.** Each caller reports what they saw: sex,
+  build, hair, top, trousers, shoes, weapon, the car's make, colour and
+  damage, and which way you went. Someone up close sees much more than
+  someone across the street; someone who only heard shots knows nothing.
+  Callers who agree make it surer, and every detail fades on its own clock.
+  Officers check people against it, so change your clothes or your car and
+  they may walk right past you. The HUD shows what the police know
+  ("Suspect: ...", "Vehicle: ...") and how fresh it is.
+- **A police radio.** A dispatcher reads out each call over the radio
+  (crime, nearest corner and district, the suspect's description and car),
+  units call in responding, in pursuit and heading which way, the wanted
+  level ramping up, "officer down", "code four" when it's over, and the
+  ambulance and fire crews' traffic. The voice is the speech engine built
+  into Windows (no download, no licence), put through a radio filter with
+  static, squelch and a chirp. Turn it off with `--noradio`.
+- **Ambulances and fire engines stay back** a block or two while the scene
+  isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
+  injured, load them on a stretcher and drive them to a hospital (lights
+  and siren only when it's serious). Firefighters put out burning cars with
+  hoses before they explode.
+
+New keys: **J** sets the nearest car on fire, **K** makes the nearest person
+collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
+`--injure-at N`, `--service-cam F W D A H`, `--noservices`, `--noradio`,
+`--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
+collapse, a shooting and a getaway with no window.
+
 ## Milestone 8: a living city (traffic, people, and the skyline from afar)
 
 - **The skyline from far away**: Shy Town's towers and landmarks now show
@@ -384,6 +431,8 @@ On foot:
 | Right mouse (hold) | Aim the pistol |
 | Left click | Fire (with the pistol out and the mouse grabbed) |
 | F | Get into a car (a traffic car's driver is pulled out) |
+| J | Set the nearest car on fire (the fire department comes) |
+| K | The nearest person collapses (an ambulance comes) |
 
 Driving (press F next to a car to get in, F again to get out):
 

@@ -70,7 +70,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     JPH::VehicleConstraintSettings vc;
     vc.mUp = JPH::Vec3::sAxisY();
     vc.mForward = JPH::Vec3::sAxisZ();
-    vc.mMaxPitchRollAngle = kPi; // cars can roll over
+    vc.mMaxPitchRollAngle = std::clamp(s.maxPitchRollDegrees, 5.0f, 180.0f) * kPi / 180.0f; // 180: cars can roll over
     const float minLength = 0.06f;
     const float maxLength = minLength + s.suspensionTravel;
     for (int i = 0; i < 4; ++i) {
