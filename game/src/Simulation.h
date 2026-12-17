@@ -5,8 +5,10 @@
 // player's machine.
 
 #include "Cars.h"
+#include "Pedestrians.h"
 #include "Player.h"
 #include "Props.h"
+#include "Traffic.h"
 #include "World.h"
 
 #include <redline/physics/CollisionStreamer.h>
@@ -22,6 +24,8 @@ struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
+    bool toggleWeapon = false; // draw / put away the pistol
+    bool fire = false;      // fire it (into the air, for now: no one gets hurt)
     redline::physics::DriverInput drive; // pedals and steering, while in a car
 };
 
@@ -74,6 +78,24 @@ public:
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
 
+    // Traffic and people.
+    TrafficSystem& traffic() { return *m_traffic; }
+    const TrafficSystem& traffic() const { return *m_traffic; }
+    PedestrianSystem& pedestrians() { return *m_peds; }
+    const PedestrianSystem& pedestrians() const { return *m_peds; }
+    bool trafficEnabled = true;
+    bool pedestriansEnabled = true;
+    float time() const { return m_time; } // game seconds (traffic lights run on this)
+    void setTime(float t) { m_time = t; }
+    bool weaponOut() const { return m_weaponOut; }
+    // Since the last call: shots fired (for the sound and the muzzle flash),
+    // horns, and calls to the police.
+    std::vector<glm::vec3> takeShots();
+    std::vector<HornEvent> takeHorns() { return m_traffic->takeHorns(); }
+    std::vector<PoliceCall> takePoliceCalls();
+    // Every police call so far (the latest last).
+    const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
@@ -82,6 +104,8 @@ private:
     void step(const SimInput& input);
     void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
+    void lookAround(const SimInput& input); // traffic and people: their step
+    uint32_t newIncident() { return ++m_incident; }
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -91,6 +115,17 @@ private:
     std::unique_ptr<Player> m_player;
     std::vector<CarModelData> m_carModels;
     std::unique_ptr<CarSystem> m_cars;
+    std::unique_ptr<TrafficSystem> m_traffic;
+    std::unique_ptr<PedestrianSystem> m_peds;
+    std::vector<Disturbance> m_disturbances; // seen next step
+    std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<glm::vec3> m_shots;
+    std::vector<PoliceCall> m_newCalls, m_policeLog;
+    float m_time = 0.0f;
+    bool m_weaponOut = false;
+    uint32_t m_incident = 0;
+    uint32_t m_weaponIncident = 0, m_shotIncident = 0;
+    float m_lastShot = -100.0f;
     Car* m_playerCar = nullptr;
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};

@@ -198,7 +198,13 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
-    if (amount > 0.05f && grounded) {
+    if (input.aiming && grounded) {
+        // Aiming: face where the camera looks, whichever way you walk.
+        const float desired = std::atan2(camForward.x, camForward.z);
+        const float diff = wrapAngle(desired - m_yaw);
+        turn = diff * std::min(1.0f, kTurnRate * 1.5f * dt);
+        m_yaw = wrapAngle(m_yaw + turn);
+    } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
         const float diff = wrapAngle(desired - m_yaw);
         turn = diff * std::min(1.0f, kTurnRate * dt);
@@ -269,7 +275,12 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     m_loco.time = m_time;
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
-    m_rig.poseToWorld(locomotionPose(m_loco), m_controller.position(), yawRotation(m_yaw), m_bones);
+    HumanoidPose pose = locomotionPose(m_loco);
+    if (input.aiming)
+        aimRightArm(pose, 0.0f);
+    else if (input.weaponOut)
+        aimRightArm(pose, -1.05f); // low ready
+    m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
 }
 
 void Player::startRagdoll(const glm::vec3& velocity)

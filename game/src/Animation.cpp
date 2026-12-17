@@ -129,4 +129,69 @@ HumanoidPose blendPoses(const HumanoidPose& a, const HumanoidPose& b, float t)
     return out;
 }
 
+HumanoidPose cowerPose(float time)
+{
+    HumanoidPose p;
+    const float shake = 0.03f * std::sin(time * 23.0f);
+    // Crouched low, curled forward, hands clasped over the head.
+    p.pelvisOffset = {0.0f, -0.40f, -0.06f};
+    p.local[ThighL] = rotX(-1.35f) * rotZ(0.18f);
+    p.local[ThighR] = rotX(-1.25f) * rotZ(-0.18f);
+    p.local[ShinL] = rotX(1.95f);
+    p.local[ShinR] = rotX(1.85f);
+    p.local[FootL] = rotX(-0.55f);
+    p.local[FootR] = rotX(-0.55f);
+    p.local[Spine] = rotX(0.55f);
+    p.local[Chest] = rotX(0.35f + shake);
+    p.local[Head] = rotX(0.45f);
+    p.local[UpperArmL] = rotZ(0.45f) * rotX(-2.45f + shake);
+    p.local[UpperArmR] = rotZ(-0.45f) * rotX(-2.45f - shake);
+    p.local[ForeArmL] = rotX(-1.95f);
+    p.local[ForeArmR] = rotX(-1.95f);
+    return p;
+}
+
+HumanoidPose handsUpPose(float time)
+{
+    HumanoidPose p;
+    const float shake = 0.025f * std::sin(time * 19.0f);
+    // Arms out to the sides, forearms straight up: "don't shoot".
+    p.local[UpperArmL] = rotZ(1.35f + shake) * rotX(-0.25f);
+    p.local[UpperArmR] = rotZ(-1.35f - shake) * rotX(-0.25f);
+    p.local[ForeArmL] = rotZ(1.65f);
+    p.local[ForeArmR] = rotZ(-1.65f);
+    p.local[Spine] = rotX(-0.04f);
+    p.local[Chest] = rotX(-0.05f + shake);
+    p.local[Head] = rotX(0.05f);
+    p.local[ThighL] = rotZ(0.06f);
+    p.local[ThighR] = rotZ(-0.06f);
+    return p;
+}
+
+void phoneToEar(HumanoidPose& p)
+{
+    // Right hand up at the ear, elbow out.
+    p.local[UpperArmR] = rotZ(-0.45f) * rotX(-0.55f);
+    p.local[ForeArmR] = rotX(-2.35f) * rotZ(0.25f);
+    p.local[Head] = p.local[Head] * rotZ(-0.08f);
+}
+
+void phoneInHands(HumanoidPose& p)
+{
+    // Looking down at a phone held in both hands.
+    p.local[UpperArmL] = rotZ(0.06f) * rotX(-0.2f);
+    p.local[UpperArmR] = rotZ(-0.06f) * rotX(-0.2f);
+    p.local[ForeArmL] = rotX(-1.35f) * rotZ(-0.35f);
+    p.local[ForeArmR] = rotX(-1.35f) * rotZ(0.35f);
+    p.local[Head] = rotX(0.42f);
+}
+
+void aimRightArm(HumanoidPose& p, float pitch)
+{
+    // Right arm straight out at the target, a little across the body.
+    p.local[UpperArmR] = rotY(0.0f) * rotZ(0.16f) * rotX(-1.52f - pitch);
+    p.local[ForeArmR] = rotX(-0.06f);
+    p.local[Chest] = p.local[Chest] * rotY(-0.12f);
+}
+
 } // namespace sandbox

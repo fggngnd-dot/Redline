@@ -1,0 +1,144 @@
+#pragma once
+// Traffic: cars that drive themselves around the street grid. They keep to
+// their lane, stop at red lights and stop signs, turn at junctions, keep
+// their distance, give way to oncoming traffic when turning left, stop for
+// people in the road, honk at whoever is in the way, swerve and brake hard
+// when the player comes at them, and now and then a distracted driver
+// rear-ends someone.
+//
+// Near the player every traffic car is a real physics car (the same ones
+// you drive: Cars.h), steered by an AI "driver" through the pedals and the
+// wheel, so it handles, crashes and dents like any other car. Further away,
+// where there is no collision to drive on, cars are "ghosts": moved along
+// their lane by the same rules without physics, and turned back into
+// physics cars as the player comes near. Pure simulation: nothing here
+// draws or plays sound.
+
+#include "Cars.h"
+#include "Streets.h"
+#include "World.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace sandbox {
+
+// Something a driver must not hit: a car, a person, the player.
+struct TrafficObstacle {
+    glm::vec2 position{0.0f};
+    glm::vec2 velocity{0.0f};
+    glm::vec2 forward{0.0f, 1.0f}; // which way it faces
+    float halfLength = 0.4f, halfWidth = 0.4f;
+    bool person = false;
+    bool player = false;   // the player, or the player's car
+    uint32_t carId = 0;    // a car's id (so a car doesn't see itself)
+};
+
+struct HornEvent {
+    glm::vec3 position{0.0f};
+    float seconds = 0.5f;
+    float pitch = 1.0f;
+};
+
+struct TrafficAgent {
+    enum class Mode { Driving, Crashed, Abandoned };
+
+    uint32_t id = 0;
+    int model = 0;
+    uint32_t paint = 0;
+    uint32_t driverSeed = 0;      // who is at the wheel (for when they get out)
+    Car* car = nullptr;           // the physics car, while near the player; nullptr = a ghost
+    Mode mode = Mode::Driving;
+
+    // Route: driving away from junction (lx, lz) along `heading`, then turning to `next`.
+    int lx = 0, lz = 0;
+    Heading heading = Heading::PosX;
+    Heading next = Heading::PosX;
+    bool deadEnd = false;
+    RoadKind road = RoadKind::Street;
+    std::vector<glm::vec2> path;  // this road's lane, then the turn through the next junction
+    std::vector<float> pathS;     // distance along the path at each point
+    float s = 0.0f;               // where the car's centre is along the path
+
+    // Where it is (for ghosts, set by the traffic code; for physics cars, read back).
+    glm::vec3 position{0.0f}, previousPosition{0.0f};
+    float yaw = 0.0f, previousYaw = 0.0f;  // radians (0 = +Z)
+    float speed = 0.0f;                    // m/s along the path
+    bool braking = false;
+
+    // The driver.
+    float speedFactor = 1.0f;     // how close to the limit they drive
+    float gap = 2.2f;             // metres they leave to the car ahead when stopped
+    float distraction = 0.0f;     // > 0: looking at their phone (not watching the car ahead)
+    float stoppedAt = 0.0f;       // seconds stopped at the stop line (all-way stops)
+    float blockedTime = 0.0f;     // seconds held up by someone who isn't moving
+    float hornCooldown = 0.0f;
+    float swerve = 0.0f;          // metres to the side, dodging (decays)
+    float lostTime = 0.0f;        // seconds off its route (after a crash)
+    float modeTime = 0.0f;
+    float lastDamage = 0.0f;
+
+    float halfLength = 2.3f, halfWidth = 0.95f;
+};
+
+struct TrafficStats {
+    int physics = 0, ghosts = 0;
+    int stoppedAtLights = 0;
+    int crashes = 0;      // fender-benders so far
+    int redLightRuns = 0; // should stay 0
+};
+
+class TrafficSystem {
+public:
+    TrafficSystem(redline::physics::PhysicsWorld& physics, CarSystem& cars, const std::vector<CarModelData>& models);
+    ~TrafficSystem();
+
+    void clear();
+    // Before the physics step: decide what every driver does. `centre` is
+    // the player (traffic lives around them), `obstacles` everything else
+    // drivers must not hit (people, the player). `time`: game seconds (for the lights).
+    void beforePhysics(const World& world, const glm::vec3& centre, const std::vector<TrafficObstacle>& people,
+                       float time, float dt);
+    // After it: read back the physics cars.
+    void afterPhysics();
+
+    const std::vector<std::unique_ptr<TrafficAgent>>& agents() const { return m_agents; }
+    // The player took this car (carjacking): it stops being traffic.
+    void release(const Car* car);
+    TrafficAgent* agentFor(const Car* car);
+    std::vector<HornEvent> takeHorns();
+    TrafficStats stats() const { return m_stats; }
+
+    // How many cars there should be around a point at most (scaled by how busy the streets are).
+    int maxCars = 110;
+    float ghostRange = 400.0f;    // ghosts further than this from the player are removed
+    float physicsRange = 105.0f;  // ghosts nearer than this become physics cars
+    float ghostAgainRange = 150.0f; // physics cars further than this go back to being ghosts
+
+private:
+    bool startRoute(const World& world, TrafficAgent& a, int lx, int lz, Heading h, uint32_t seed);
+    void buildPath(const World& world, TrafficAgent& a);
+    bool advanceRoute(const World& world, TrafficAgent& a, uint32_t seed);
+    glm::vec2 pointAt(const TrafficAgent& a, float s, glm::vec2* tangent = nullptr) const;
+    float project(const TrafficAgent& a, glm::vec2 p, float s0, float s1, float& lateral) const;
+    void spawnAround(const World& world, const glm::vec3& centre, bool initial);
+    void drive(const World& world, TrafficAgent& a, const std::vector<TrafficObstacle>& obstacles, float time, float dt);
+    void makePhysical(const World& world, TrafficAgent& a);
+    bool solidAhead(const TrafficAgent& a) const;
+    void makeGhost(TrafficAgent& a);
+
+    redline::physics::PhysicsWorld& m_physics;
+    CarSystem& m_cars;
+    const std::vector<CarModelData>& m_models;
+    std::vector<std::unique_ptr<TrafficAgent>> m_agents;
+    std::vector<TrafficObstacle> m_obstacles;
+    std::vector<HornEvent> m_horns;
+    TrafficStats m_stats;
+    uint32_t m_nextId = 1;
+    uint32_t m_rng = 12345;
+    bool m_started = false;
+    glm::vec3 m_centre{0.0f};
+};
+
+} // namespace sandbox

@@ -321,6 +321,75 @@ private:
     BandPass m_crunch;
 };
 
+
+// ---------------------------------------------------------------------------
+// Another driver's horn: a short (or long, angry) blast, placed in the street.
+
+class HornBlipVoice final : public Voice {
+public:
+    HornBlipVoice(float seconds, float pitch, float pan, float gain) : m_len(seconds), m_pitch(pitch), m_pan(pan), m_gain(gain) {}
+
+    void render(float* out, int frames, float sr) override
+    {
+        const float dt = 1.0f / sr;
+        for (int n = 0; n < frames; ++n) {
+            const float target = m_t < m_len ? 1.0f : 0.0f;
+            m_env += (target - m_env) * (1.0f - std::exp(-1.0f / (0.012f * sr)));
+            m_p1 += 400.0f * m_pitch * dt;
+            m_p2 += 505.0f * m_pitch * dt;
+            m_p1 -= std::floor(m_p1);
+            m_p2 -= std::floor(m_p2);
+            float x = std::tanh(std::sin(kTwoPi * m_p1) * 4.0f) + std::tanh(std::sin(kTwoPi * m_p2) * 4.0f);
+            x = m_lp.run(x, 2200.0f, sr);
+            panStereo(out + n * 2, x * 0.13f * m_env * m_gain, m_pan);
+            m_t += dt;
+        }
+    }
+    bool finished() const override { return m_t > m_len + 0.2f; }
+
+private:
+    float m_len, m_pitch, m_pan, m_gain;
+    float m_t = 0.0f, m_env = 0.0f, m_p1 = 0.0f, m_p2 = 0.25f;
+    LowPass m_lp;
+};
+
+// A pistol shot: a sharp crack, a low boom, and the echo off the buildings.
+
+class GunshotVoice final : public Voice {
+public:
+    GunshotVoice(float pan, float gain, uint32_t seed) : m_pan(pan), m_gain(gain), m_rng(seed) {}
+
+    void render(float* out, int frames, float sr) override
+    {
+        const float dt = 1.0f / sr;
+        for (int n = 0; n < frames; ++n) {
+            const float t = m_t;
+            const float noise = m_rng.next();
+            float x = 0.0f;
+            // The crack: bright noise, gone in a few milliseconds.
+            x += (noise - m_crackLp.run(noise, 900.0f, sr)) * 1.6f * std::exp(-t / 0.006f);
+            // The boom.
+            x += m_boomLp.run(noise, 260.0f, sr) * 5.0f * std::exp(-t / 0.05f);
+            x += std::sin(kTwoPi * 70.0f * t) * 0.6f * std::exp(-t / 0.09f);
+            // Echoes from the street walls, softer and duller each time.
+            for (int e = 1; e <= 4; ++e) {
+                const float te = t - 0.11f * float(e) - 0.03f * float(e * e);
+                if (te > 0.0f)
+                    x += m_echoLp[e - 1].run(noise, 1400.0f / float(e), sr) * 1.4f / float(e + 1) * std::exp(-te / 0.09f);
+            }
+            panStereo(out + n * 2, std::tanh(x) * 0.8f * m_gain, m_pan);
+            m_t += dt;
+        }
+    }
+    bool finished() const override { return m_t > 1.4f; }
+
+private:
+    float m_pan, m_gain;
+    Noise m_rng;
+    float m_t = 0.0f;
+    LowPass m_crackLp, m_boomLp, m_echoLp[4];
+};
+
 // ---------------------------------------------------------------------------
 
 CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device)
@@ -337,6 +406,26 @@ CarAudio::~CarAudio()
         m_device.remove(m_engine.get());
     m_device.remove(m_tyres.get());
     m_device.remove(m_horn.get());
+}
+
+void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
+                      const glm::vec3& listenerRight)
+{
+    auto panOf = [&](const glm::vec3& p) {
+        const glm::vec3 d = p - listener;
+        const float len = glm::length(d);
+        return len > 0.5f ? glm::dot(d / len, listenerRight) * 0.7f : 0.0f;
+    };
+    for (const HornEvent& h : horns) {
+        const float d = glm::length(h.position - listener);
+        const float gain = 1.0f / (1.0f + (d / 14.0f) * (d / 14.0f));
+        if (gain > 0.02f)
+            m_device.add(std::make_shared<HornBlipVoice>(h.seconds, h.pitch, panOf(h.position), gain));
+    }
+    for (const glm::vec3& p : shots) {
+        const float d = glm::length(p - listener);
+        m_device.add(std::make_shared<GunshotVoice>(panOf(p), 1.0f / (1.0f + d / 25.0f), ++m_seed));
+    }
 }
 
 void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, const glm::vec3& listener,

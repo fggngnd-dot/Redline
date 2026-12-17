@@ -25,6 +25,8 @@ struct PlayerInput {
     bool walk = false;
     bool jump = false;        // pressed this step
     bool toggleRagdoll = false;
+    bool weaponOut = false;   // holding the pistol (low, pointing at the ground)
+    bool aiming = false;      // pointing it where the camera looks (the body turns to face that way)
 };
 
 class Player {

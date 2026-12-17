@@ -56,8 +56,12 @@ struct Car {
     uint32_t damageVersion = 0; // goes up whenever dents change
     float damage = 0.0f;        // 0 = new, 1 = wrecked
     bool headlights = false;
-    bool driven = false;        // someone is at the wheel
+    bool driven = false;        // someone is at the wheel (the player or a traffic driver)
     glm::vec3 spawnPosition{0.0f};
+    // Traffic (Traffic.h): an AI driver works the controls through aiInput.
+    bool traffic = false;       // owned by the traffic system (not tidied away as a parked car)
+    bool aiDriving = false;
+    redline::physics::DriverInput aiInput;
 };
 
 // A crash worth hearing, for the audio.
@@ -93,6 +97,8 @@ public:
     // Slots currently stood in by a real car (or left empty because it was driven off).
     bool slotTaken(uint64_t slot) const { return m_slots.count(slot) != 0; }
     std::vector<CrashEvent> takeCrashes();
+    // The crashes of the last physics step only (for people who see them).
+    const std::vector<CrashEvent>& stepCrashes() const { return m_stepCrashes; }
     // Physics cars spawn this far from the player; parked cars further away are only drawn.
     static constexpr float kPhysicsRange = 85.0f;
     static constexpr float kDespawnRange = 140.0f;
@@ -109,6 +115,7 @@ private:
     std::unordered_set<uint64_t> m_slots;          // spawned, or driven away
     std::unordered_map<uint64_t, uint32_t> m_slotCar; // slot -> car id while spawned
     std::vector<CrashEvent> m_crashes;
+    std::vector<CrashEvent> m_stepCrashes;
     std::vector<ParkedSlot> m_scratch;
     uint32_t m_nextId = 1;
     int m_scanCountdown = 0;
