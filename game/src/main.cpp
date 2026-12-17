@@ -62,6 +62,7 @@
 #include "CharacterMeshes.h"
 #include "CrowdMeshes.h"
 #include "HumanDetail.h"
+#include "Weather.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
@@ -193,6 +194,7 @@ bool writeRadioDemo(const std::string& path)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --showroom                 line every car model up along the street by the start
+//   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
@@ -261,6 +263,7 @@ struct Options {
     long warmup = 0;
     long flyAt = -1;
     bool showroom = false;
+    float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     bool mute = false;
@@ -384,6 +387,10 @@ Options parseOptions(int argc, char** argv)
                 o.lineupDistance = std::strtof(argv[++i], nullptr);
                 o.lineupHeight = std::strtof(argv[++i], nullptr);
             }
+        } else if (!std::strcmp(argv[i], "--aurora") && i + 1 < argc) {
+            o.aurora = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
+            o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
         } else if (!std::strcmp(argv[i], "--mute")) {
@@ -1752,7 +1759,15 @@ int run(int argc, char** argv)
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
         environment.time = waveClock;
-        renderer.render(drawList, instances, view, environment, size);
+        {
+            // The sky where the camera is (cloud cover, the northern lights): set per frame from the time of day's own.
+            const float baseCover = environment.cloudCover;
+            sandbox::applyRegionalSky(viewPos, environment);
+            if (opt.aurora >= 0.0f) environment.aurora = opt.aurora;
+            if (opt.cloudCover >= 0.0f) environment.cloudCover = opt.cloudCover;
+            renderer.render(drawList, instances, view, environment, size);
+            environment.cloudCover = baseCover;
+        }
         renderer.shadowsEnabled = shadows;
 
         {

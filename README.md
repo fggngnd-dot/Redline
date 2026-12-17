@@ -77,6 +77,16 @@ New flags: `--body "drunk 6;break leg;..."` runs body dev commands (see `Body::d
 
 Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mapping shader compiles in a validator and the Windows build compiles with MinGW, but nobody has seen it run), and how the body feels to play at real speed.
 
+## Visual pass 3: volumetric clouds and the northern lights
+
+![Volumetric clouds at golden hour](docs/screenshots/sky-volumetric-golden.jpg)
+![The northern lights over the north of Kaskaw](docs/screenshots/sky-aurora.jpg)
+
+- **Volumetric clouds**: a layer of cumulus 1.5-3.4 km up, ray-marched in the sky pass (36 steps, 4 toward the sun for self-shadowing, forward-scattering silver linings, fading into the haze), drifting with the wind. Both renderers.
+- **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Weather systems (fronts, storms, a hurricane hitting one side of the island) will plug in there later.
+- **Northern lights** over the far north of the island at night, stronger the further north you are, plus **stars** and a smaller moon glow.
+- Flags: `--clouds C` (0 clear .. 1 overcast), `--aurora A` (0..1) force them for screenshots.
+
 ## Visual pass 2: people
 
 | Before | After |
