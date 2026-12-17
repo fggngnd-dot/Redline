@@ -29,8 +29,9 @@ public:
     ~GLRenderer() override;
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
-    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
-                glm::ivec2 viewportSize) override;
+    using Renderer::render;
+    void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
+                const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) override;
     GraphicsApi api() const override { return GraphicsApi::OpenGL; }
     const std::string& deviceName() const override { return m_deviceName; }
 
@@ -38,7 +39,7 @@ public:
 
 private:
     void createShadowMap();
-    glm::mat4 computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const;
+    glm::mat4 computeLightViewProj(const Environment& env) const;
 
     std::unique_ptr<Shader> m_litShader;
     std::unique_ptr<Shader> m_depthShader;

@@ -22,6 +22,7 @@ public:
     // For uniforms set many times a frame: look the slot up once, then set it.
     GLint location(const char* name) const;
     static void set(GLint location, const glm::vec3& value);
+    static void set(GLint location, const glm::mat3& value);
 
 private:
     GLuint m_program = 0;

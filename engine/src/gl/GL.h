@@ -123,6 +123,7 @@ constexpr GLenum GL_MULTISAMPLE = 0x809D;
     X(void, Uniform1f, (GLint loc, GLfloat v))                                                      \
     X(void, Uniform3fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, UniformMatrix4fv, (GLint loc, GLsizei count, GLboolean transpose, const GLfloat* v))    \
+    X(void, UniformMatrix3fv, (GLint loc, GLsizei count, GLboolean transpose, const GLfloat* v))    \
     X(void, GenTextures, (GLsizei n, GLuint* textures))                                             \
     X(void, BindTexture, (GLenum target, GLuint texture))                                           \
     X(void, DeleteTextures, (GLsizei n, const GLuint* textures))                                    \
@@ -188,6 +189,7 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glUniform1f rlgl_Uniform1f
 #define glUniform3fv rlgl_Uniform3fv
 #define glUniformMatrix4fv rlgl_UniformMatrix4fv
+#define glUniformMatrix3fv rlgl_UniformMatrix3fv
 #define glGenTextures rlgl_GenTextures
 #define glBindTexture rlgl_BindTexture
 #define glDeleteTextures rlgl_DeleteTextures

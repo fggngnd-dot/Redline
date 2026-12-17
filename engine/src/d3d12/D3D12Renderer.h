@@ -57,7 +57,9 @@ public:
     ~D3D12Renderer() override;
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
-    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+    using Renderer::render;
+    void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
+                const CameraView& camera, const Environment& env,
                 glm::ivec2 viewportSize) override;
     GraphicsApi api() const override { return GraphicsApi::Direct3D12; }
     const std::string& deviceName() const override { return m_deviceName; }

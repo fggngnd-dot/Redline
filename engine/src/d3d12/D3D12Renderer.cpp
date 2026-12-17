@@ -69,8 +69,10 @@ struct DrawConstants {
     glm::vec3 origin;
     uint32_t index;
     glm::vec4 params;
+    glm::vec4 rotationRows[3]; // the mesh's rotation, row by row (identity for the static world)
 };
-static_assert(sizeof(DrawConstants) == 32);
+static_assert(sizeof(DrawConstants) == 80);
+constexpr UINT kDrawConstantCount = sizeof(DrawConstants) / 4;
 
 std::string hex(HRESULT hr)
 {
@@ -446,7 +448,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     params[1].Constants.ShaderRegister = 1;
-    params[1].Constants.Num32BitValues = 8;
+    params[1].Constants.Num32BitValues = kDrawConstantCount;
     params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[2].DescriptorTable.NumDescriptorRanges = 1;
@@ -815,10 +817,11 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
 // ---------------------------------------------------------------------------
 // The frame
 
-void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
-                           glm::ivec2 viewportSize)
+void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
+                           const CameraView& camera, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
         return;
@@ -929,12 +932,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const CameraV
     cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
     cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    auto drawMesh = [&](const Mesh* m, uint32_t index) {
-        const auto* gm = static_cast<const D3D12Mesh*>(m->gpu());
+    auto drawMesh = [&](const DrawEntry& d, uint32_t index) {
+        const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
         DrawConstants dc{};
-        dc.origin = m->origin() - camPos;
+        dc.origin = d.origin - camPos;
         dc.index = index;
-        cl->SetGraphicsRoot32BitConstants(1, 4, &dc, 0);
+        for (int r = 0; r < 3; ++r) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
+            dc.rotationRows[r] = {d.rotation[0][r], d.rotation[1][r], d.rotation[2][r], 0.0f};
+        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
         cl->IASetVertexBuffers(0, 1, &gm->vbv);
         cl->IASetIndexBuffer(&gm->ibv);
         cl->DrawIndexedInstanced(gm->indexCount, 1, 0, 0, 0);
@@ -956,9 +961,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const CameraV
                 continue;
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
             const Frustum lightFrustum(lightViewProj[c]);
-            for (const Mesh* m : meshes)
-                if (m->gpu() && lightFrustum.intersects(m->bounds(), true))
-                    drawMesh(m, c);
+            for (const DrawEntry& d : m_draws)
+                if (lightFrustum.intersects(d.bounds, true))
+                    drawMesh(d, c);
         }
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -982,16 +987,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const CameraV
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
 
         const Frustum cameraFrustum(camera.projection * camera.view);
-        for (const Mesh* m : meshes) {
-            if (!m->gpu())
-                continue;
-            if (!cameraFrustum.intersects(m->bounds())) {
+        for (const DrawEntry& d : m_draws) {
+            if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;
             }
-            drawMesh(m, 0);
+            drawMesh(d, 0);
             ++m_stats.meshesDrawn;
-            m_stats.triangles += m->triangleCount();
+            m_stats.triangles += d.mesh->triangleCount();
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

@@ -17,6 +17,7 @@ include(cmake/Dependencies.cmake)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it
+add_subdirectory(tests)    # headless checks
 
 # In a Visual Studio solution, make the sandbox the project that runs on F5.
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT RedlineSandbox)

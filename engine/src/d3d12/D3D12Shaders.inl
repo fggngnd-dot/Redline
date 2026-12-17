@@ -38,7 +38,15 @@ cbuffer DrawConstants : register(b1)
     float3 gMeshOrigin; // camera-relative position of the mesh's (0,0,0)
     uint gDrawIndex;    // shadow cascade, or a pass-specific number
     float4 gDrawParams;
+    float4 gMeshRot0;   // the mesh's rotation, row by row (identity for the static world)
+    float4 gMeshRot1;
+    float4 gMeshRot2;
 };
+
+float3 meshRotate(float3 v)
+{
+    return float3(dot(gMeshRot0.xyz, v), dot(gMeshRot1.xyz, v), dot(gMeshRot2.xyz, v));
+}
 
 Texture2D tSrc0 : register(t0);
 Texture2D tSrc1 : register(t1);
@@ -137,7 +145,7 @@ struct VSIn
 
 float4 ShadowVS(VSIn i) : SV_Position
 {
-    return mul(gLightViewProj[gDrawIndex], float4(i.pos + gMeshOrigin, 1.0));
+    return mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
 }
 
 struct LitVSOut
@@ -152,8 +160,8 @@ struct LitVSOut
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
-    o.rel = i.pos + gMeshOrigin;
-    o.nrm = i.nrm;
+    o.rel = meshRotate(i.pos) + gMeshOrigin;
+    o.nrm = meshRotate(i.nrm);
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
     o.mat = (uint)(i.mat + 0.5);
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));

@@ -1,0 +1,344 @@
+#include "Player.h"
+
+#include <redline/Log.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using namespace redline::physics;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+// Movement, tuned to feel like a person rather than a floating camera.
+constexpr float kWalkSpeed = 1.5f;     // m/s, a stroll
+constexpr float kJogSpeed = 3.6f;      // default pace
+constexpr float kSprintSpeed = 6.8f;   // flat out
+constexpr float kGroundAccel = 13.0f;  // m/s² speeding up
+constexpr float kGroundBrake = 18.0f;  // m/s² slowing down
+constexpr float kAirControl = 2.5f;    // m/s² of steering in the air
+constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
+constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
+
+// Ragdoll triggers.
+constexpr float kHardLanding = 10.0f;  // m/s downward on landing: a ~5 m drop knocks you down
+constexpr float kFreeFall = 15.0f;     // m/s downward in the air: you're tumbling (an ~11 m fall)
+constexpr float kHeavyHit = 110.0f;    // kg·m/s from something hitting you (a 20 kg crate at 5.5 m/s)
+
+glm::quat yawRotation(float yaw) { return glm::angleAxis(yaw, glm::vec3(0, 1, 0)); }
+
+float wrapAngle(float a)
+{
+    while (a > kPi) a -= 2.0f * kPi;
+    while (a < -kPi) a += 2.0f * kPi;
+    return a;
+}
+
+glm::vec3 moveToward(const glm::vec3& from, const glm::vec3& to, float maxStep)
+{
+    const glm::vec3 d = to - from;
+    const float len = glm::length(d);
+    return len <= maxStep || len < 1e-6f ? to : from + d * (maxStep / len);
+}
+
+float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+
+} // namespace
+
+Player::Player(PhysicsWorld& world, const HumanoidRig& rig, const glm::vec3& feet, float yaw)
+    : m_world(world), m_rig(rig),
+      m_controller(world, CharacterSettings{.height = rig.height(), .mass = rig.mass()}, feet),
+      m_ragdoll(world, rig), m_yaw(yaw)
+{
+    m_rig.poseToWorld(locomotionPose(m_loco), feet, yawRotation(m_yaw), m_bones);
+}
+
+const char* Player::stateName() const
+{
+    switch (m_state) {
+    case State::OnFoot: return m_controller.onGround() ? "on foot" : "in the air";
+    case State::Ragdoll: return "ragdoll";
+    case State::GettingUp: return "getting up";
+    }
+    return "";
+}
+
+glm::vec3 Player::feet() const
+{
+    if (m_state == State::Ragdoll)
+        return m_bones[Pelvis].position - glm::vec3(0.0f, m_rig.restJoint(Pelvis).y, 0.0f);
+    return m_controller.position();
+}
+
+glm::vec3 Player::velocity() const
+{
+    return m_state == State::Ragdoll ? m_ragdoll.velocity(Pelvis) : m_controller.velocity();
+}
+
+glm::vec3 Player::focus() const
+{
+    if (m_state == State::OnFoot)
+        return m_controller.position() + glm::vec3(0.0f, m_rig.height() * 0.82f, 0.0f);
+    return m_bones[Pelvis].position + glm::vec3(0.0f, 0.4f, 0.0f);
+}
+
+void Player::teleport(const glm::vec3& feet, float yaw)
+{
+    m_ragdoll.deactivate();
+    m_state = State::OnFoot;
+    m_yaw = yaw;
+    m_horizontalVelocity = glm::vec3(0.0f);
+    m_fallSpeed = 0.0f;
+    m_controller.teleport(feet);
+    m_rig.poseToWorld(locomotionPose(m_loco), feet, yawRotation(m_yaw), m_bones);
+}
+
+void Player::knockDown(const glm::vec3& push)
+{
+    if (m_state != State::Ragdoll) {
+        startRagdoll(velocity() + push);
+        return;
+    }
+    for (int b = 0; b < BoneCount; ++b)
+        m_ragdoll.addImpulse(b, push * humanoidBone(b).mass * (m_rig.mass() / 75.0f));
+    m_stateTime = std::min(m_stateTime, 0.5f); // brace again
+    m_stillTime = 0.0f;
+}
+
+void Player::step(const PlayerInput& input, float dt)
+{
+    m_time += dt;
+    m_stateTime += dt;
+    switch (m_state) {
+    case State::OnFoot: stepOnFoot(input, dt); break;
+    case State::Ragdoll: stepRagdoll(input, dt); break;
+    case State::GettingUp: stepGettingUp(dt); break;
+    }
+}
+
+void Player::afterPhysics()
+{
+    if (m_state == State::Ragdoll)
+        m_ragdoll.read(m_bones);
+}
+
+void Player::stepOnFoot(const PlayerInput& input, float dt)
+{
+    // Where the player wants to go, relative to the camera.
+    const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
+    const glm::vec3 camRight(std::cos(input.cameraYaw), 0.0f, std::sin(input.cameraYaw));
+    glm::vec3 wish = camForward * input.move.y + camRight * input.move.x;
+    const float amount = std::min(glm::length(wish), 1.0f);
+    if (amount > 1e-3f)
+        wish = glm::normalize(wish) * amount;
+    const float maxSpeed = input.walk ? kWalkSpeed : input.sprint ? kSprintSpeed : kJogSpeed;
+    const glm::vec3 target = wish * maxSpeed;
+
+    const bool grounded = m_controller.onGround();
+    const float accel = !grounded ? kAirControl : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
+
+    // Turn the body to face the way it's going.
+    float turn = 0.0f;
+    if (amount > 0.05f && grounded) {
+        const float desired = std::atan2(wish.x, wish.z);
+        const float diff = wrapAngle(desired - m_yaw);
+        turn = diff * std::min(1.0f, kTurnRate * dt);
+        m_yaw = wrapAngle(m_yaw + turn);
+    }
+
+    // Up and down: stand on the ground, jump, fall.
+    const glm::vec3 current = m_controller.velocity();
+    const glm::vec3 ground = m_controller.groundVelocity();
+    glm::vec3 v(0.0f);
+    if (grounded && current.y - ground.y < 0.1f) {
+        v.y = ground.y;
+        if (input.jump)
+            v.y += kJumpSpeed;
+    } else {
+        v.y = current.y;
+    }
+    v.y += m_world.gravity().y * dt;
+    v.x = m_horizontalVelocity.x + (grounded ? ground.x : 0.0f);
+    v.z = m_horizontalVelocity.z + (grounded ? ground.z : 0.0f);
+    if (!grounded)
+        m_fallSpeed = std::max(m_fallSpeed, -current.y);
+
+    m_controller.update(dt, v);
+
+    // What actually happened (walls stop you; don't keep pushing into them).
+    const glm::vec3 actual = m_controller.velocity();
+    const bool nowGrounded = m_controller.onGround();
+    if (nowGrounded) {
+        glm::vec3 h(actual.x - ground.x, 0.0f, actual.z - ground.z);
+        if (glm::length(h) < glm::length(m_horizontalVelocity))
+            m_horizontalVelocity = h;
+    }
+
+    // --- Knocked down? ---
+    if (!grounded && nowGrounded) {
+        if (m_fallSpeed > kHardLanding) {
+            redline::log::info("Hard landing: knocked down");
+            startRagdoll(m_horizontalVelocity + glm::vec3(0.0f, -m_fallSpeed * 0.5f, 0.0f));
+            return;
+        }
+        m_fallSpeed = 0.0f;
+    }
+    if (nowGrounded)
+        m_fallSpeed = 0.0f;
+    if (!nowGrounded && actual.y < -kFreeFall) {
+        startRagdoll(actual);
+        return;
+    }
+    if (m_controller.lastHitMomentum() > kHeavyHit) {
+        redline::log::info("Hit by something heavy: knocked down");
+        startRagdoll(actual + m_controller.lastHitDirection() * (m_controller.lastHitMomentum() / m_rig.mass()));
+        return;
+    }
+    if (input.toggleRagdoll) {
+        // Stumble forward and go down.
+        const glm::vec3 facing(std::sin(m_yaw), 0.0f, std::cos(m_yaw));
+        startRagdoll(actual + facing * 1.2f);
+        return;
+    }
+
+    // --- Animate ---
+    const float speed = glm::length(glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z));
+    m_loco.speed = nowGrounded ? speed : m_loco.speed;
+    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed), 2.0f * kPi);
+    m_loco.grounded = nowGrounded;
+    m_loco.verticalSpeed = actual.y;
+    m_loco.time = m_time;
+    const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
+    m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
+    m_rig.poseToWorld(locomotionPose(m_loco), m_controller.position(), yawRotation(m_yaw), m_bones);
+}
+
+void Player::startRagdoll(const glm::vec3& velocity)
+{
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
+    redline::log::info(msg);
+    m_ragdoll.activate(m_bones, velocity);
+    m_controller.park(m_controller.position());
+    m_state = State::Ragdoll;
+    m_stateTime = 0.0f;
+    m_stillTime = 0.0f;
+    m_wantsUp = false;
+    m_fallSpeed = 0.0f;
+}
+
+void Player::stepRagdoll(const PlayerInput& input, float dt)
+{
+    const float speed = m_ragdoll.speed();
+
+    // Reflexes: for the first couple of seconds the body tries to brace
+    // (arms out, knees up), then goes limp once it has come to rest.
+    float strength = 0.0f;
+    if (m_stateTime < 2.5f) {
+        strength = 0.65f * (1.0f - m_stateTime / 2.5f);
+        if (speed < 1.0f)
+            strength *= speed;
+    }
+    if (strength > 0.02f)
+        m_ragdoll.driveToward(bracePose(m_time), strength);
+    else
+        m_ragdoll.goLimp();
+
+    m_stillTime = speed < 0.4f ? m_stillTime + dt : 0.0f;
+    if (input.toggleRagdoll && m_stateTime > 0.3f)
+        m_wantsUp = true;
+
+    const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
+    if ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || (settled && m_stateTime > 2.0f))
+        startGettingUp();
+
+    // Fell out of the world (collision not loaded yet)? Put them back on their feet.
+    if (m_bones[Pelvis].position.y < -40.0f) {
+        redline::log::warn("Ragdoll fell out of the world; resetting");
+        teleport(glm::vec3(m_bones[Pelvis].position.x, 2.0f, m_bones[Pelvis].position.z), m_yaw);
+    }
+}
+
+void Player::startGettingUp()
+{
+    m_ragdoll.read(m_bones);
+    const BoneTransform pelvis = m_bones[Pelvis];
+
+    // Stand up facing the way the head was pointing (or the hips, if sitting up).
+    glm::vec3 dir = m_bones[Head].position - pelvis.position;
+    dir.y = 0.0f;
+    if (glm::length(dir) < 0.25f) {
+        dir = pelvis.rotation * glm::vec3(0, 0, 1);
+        dir.y = 0.0f;
+    }
+    if (glm::length(dir) > 1e-4f)
+        m_yaw = std::atan2(dir.x, dir.z);
+
+    // Find the ground under the hips.
+    glm::vec3 feet = pelvis.position - glm::vec3(0.0f, 0.5f, 0.0f);
+    const RayHit hit = m_world.castRay(pelvis.position + glm::vec3(0, 0.6f, 0), pelvis.position - glm::vec3(0, 3.0f, 0), false);
+    if (hit.hit)
+        feet = hit.point + glm::vec3(0.0f, 0.02f, 0.0f);
+
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Getting up after %.1f s", double(m_stateTime));
+    redline::log::info(msg);
+    m_rig.worldToPose(m_bones, m_getUpFrom);
+    m_getUpPelvisFrom = pelvis.position;
+    m_ragdoll.deactivate();
+    m_controller.teleport(feet);
+    m_horizontalVelocity = glm::vec3(0.0f);
+    m_state = State::GettingUp;
+    m_stateTime = 0.0f;
+}
+
+void Player::stepGettingUp(float dt)
+{
+    constexpr float kDuration = 1.1f;
+    const float t = m_stateTime / kDuration;
+
+    // Keep the (invisible) body standing on the ground meanwhile.
+    glm::vec3 v(0.0f, m_world.gravity().y * dt, 0.0f);
+    if (m_controller.onGround())
+        v.y = 0.0f;
+    m_controller.update(dt, v);
+
+    // Limbs come in first, then the hips rise.
+    m_loco = LocomotionState{};
+    m_loco.time = m_time;
+    const HumanoidPose stand = locomotionPose(m_loco);
+    const float limbs = smooth01(t / 0.55f);
+    const float rise = smooth01((t - 0.15f) / 0.85f);
+    std::array<BoneTransform, BoneCount> target;
+    const glm::quat facing = yawRotation(m_yaw);
+    m_rig.poseToWorld(stand, m_controller.position(), facing, target);
+
+    HumanoidPose blended = blendPoses(m_getUpFrom, stand, limbs);
+    // The pelvis is placed in the world directly.
+    blended.local[Pelvis] = glm::slerp(m_getUpFrom.local[Pelvis], target[Pelvis].rotation, rise);
+    const glm::vec3 pelvisPos = glm::mix(m_getUpPelvisFrom, target[Pelvis].position, rise);
+    for (int b = 0; b < BoneCount; ++b) {
+        const int parent = humanoidBone(b).parent;
+        if (parent < 0) {
+            m_bones[size_t(b)] = {pelvisPos, glm::normalize(blended.local[Pelvis])};
+        } else {
+            const BoneTransform& p = m_bones[size_t(parent)];
+            m_bones[size_t(b)].position = p.position + p.rotation * m_rig.restOffset(b);
+            m_bones[size_t(b)].rotation = glm::normalize(p.rotation * blended.local[size_t(b)]);
+        }
+    }
+
+    if (t >= 1.0f) {
+        m_state = State::OnFoot;
+        m_stateTime = 0.0f;
+    }
+}
+
+} // namespace sandbox

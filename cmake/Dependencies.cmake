@@ -21,7 +21,31 @@ FetchContent_Declare(glm
     URL_HASH SHA256=9a995de4da09723bd33ef194e6b79818950e5a8f2e154792f02e4615277cfb8d
     DOWNLOAD_NO_EXTRACT TRUE)
 
-FetchContent_MakeAvailable(glfw glm)
+# Jolt Physics: rigid bodies, the character controller, ragdolls (and later,
+# vehicles). MIT licensed. Only its CPU code is built: no GPU compute, no
+# debug renderer, no extra SDKs needed.
+set(JPH_USE_DX12                     OFF CACHE BOOL "" FORCE)
+set(JPH_USE_VK                       OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL                      OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE              OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY  OFF CACHE BOOL "" FORCE) # match the rest of the game (/MD)
+set(ENABLE_ALL_WARNINGS              OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION     OFF CACHE BOOL "" FORCE)
+set(ENABLE_INSTALL                   OFF CACHE BOOL "" FORCE)
+set(ENABLE_OBJECT_STREAM             OFF CACHE BOOL "" FORCE)
+set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(PROFILER_IN_DEBUG_AND_RELEASE    OFF CACHE BOOL "" FORCE)
+set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+set(CPP_RTTI_ENABLED                 ON  CACHE BOOL "" FORCE) # the game uses RTTI; keep both sides the same
+set(CPP_EXCEPTIONS_ENABLED           ON  CACHE BOOL "" FORCE)
+set(GENERATE_DEBUG_SYMBOLS           OFF CACHE BOOL "" FORCE)
+set(USE_AVX512                       OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(JoltPhysics
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.zip
+    SOURCE_SUBDIR Build
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+FetchContent_MakeAvailable(glfw glm JoltPhysics)
 
 set(GLM_INCLUDE_ROOT ${CMAKE_BINARY_DIR}/_deps/glm-headers)
 if(NOT EXISTS ${GLM_INCLUDE_ROOT}/glm/glm.hpp)

@@ -1,0 +1,86 @@
+#pragma once
+// The person you play: walks, runs, jumps, and goes limp (ragdolls) when
+// knocked down or when you ask, then gets back up.
+//
+// Pure simulation: nothing in here draws anything. The renderer reads
+// bones() to know where to draw each body part.
+
+#include "Animation.h"
+
+#include <redline/physics/CharacterController.h>
+#include <redline/physics/Humanoid.h>
+
+#include <array>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <memory>
+
+namespace sandbox {
+
+// What the person at the keyboard wants this step.
+struct PlayerInput {
+    glm::vec2 move{0.0f};     // x = right, y = forward, each -1..1 (relative to the camera)
+    float cameraYaw = 0.0f;   // radians: which way the camera looks (0 = toward -Z)
+    bool sprint = false;
+    bool walk = false;
+    bool jump = false;        // pressed this step
+    bool toggleRagdoll = false;
+};
+
+class Player {
+public:
+    enum class State { OnFoot, Ragdoll, GettingUp };
+
+    Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
+           float yaw);
+
+    // Before the physics step: movement, muscles, decisions.
+    void step(const PlayerInput& input, float dt);
+    // After the physics step: read back where the ragdoll ended up.
+    void afterPhysics();
+    void teleport(const glm::vec3& feet, float yaw);
+
+    // Knocks the player over, flying off with this extra velocity (m/s).
+    void knockDown(const glm::vec3& push);
+
+    State state() const { return m_state; }
+    const char* stateName() const;
+    // Where each body part is (world space), after the last step.
+    const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones() const { return m_bones; }
+    glm::vec3 feet() const;
+    glm::vec3 velocity() const;
+    float yaw() const { return m_yaw; }
+    // A good point for the camera to look at (upper chest).
+    glm::vec3 focus() const;
+    bool onGround() const { return m_controller.onGround(); }
+
+private:
+    void stepOnFoot(const PlayerInput& input, float dt);
+    void stepRagdoll(const PlayerInput& input, float dt);
+    void stepGettingUp(float dt);
+    void startRagdoll(const glm::vec3& velocity);
+    void startGettingUp();
+
+    redline::physics::PhysicsWorld& m_world;
+    const redline::physics::HumanoidRig& m_rig;
+    redline::physics::CharacterController m_controller;
+    redline::physics::HumanoidRagdoll m_ragdoll;
+
+    State m_state = State::OnFoot;
+    float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
+    glm::vec3 m_horizontalVelocity{0.0f};
+    LocomotionState m_loco;
+    float m_time = 0.0f;
+    float m_stateTime = 0.0f;
+    float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground
+    float m_stillTime = 0.0f;         // ragdoll: how long it has lain still
+    bool m_wantsUp = false;
+
+    // Getting up: blend from where the ragdoll ended to standing.
+    redline::physics::HumanoidPose m_getUpFrom;
+    glm::vec3 m_getUpPelvisFrom{0.0f};
+
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_bones{};
+};
+
+} // namespace sandbox
