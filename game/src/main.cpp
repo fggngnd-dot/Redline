@@ -917,6 +917,7 @@ int run(int argc, char** argv)
     float policeMessageTime = 0.0f;
     bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
     uint32_t pedCamId = 0; // the person --ped-cam follows
+    float pedCamFlip = 0.0f; // --ped-cam: looking from the other side (a wall was in the way)
 
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
@@ -1755,7 +1756,23 @@ int run(int argc, char** argv)
                 have = true;
             }
             if (have) {
-                const float a = facing + glm::radians(opt.pedCamAngle), dist = std::abs(opt.pedCamDistance);
+                float a = facing + glm::radians(opt.pedCamAngle) + pedCamFlip;
+                float dist = std::abs(opt.pedCamDistance);
+                // Keep a wall or a parked car from coming between the camera and them:
+                // try the other side once, else move in close.
+                auto blocked = [&](float angle) {
+                    const glm::vec3 want = subject + glm::vec3(std::sin(angle) * dist, opt.pedCamHeight, std::cos(angle) * dist);
+                    const redline::physics::RayHit hit = sim.physics().castRay(look, want);
+                    return hit.hit ? std::max(0.0f, glm::length(hit.point - look) - 0.3f) : -1.0f;
+                };
+                if (const float near = blocked(a); near >= 0.0f) {
+                    if (blocked(a + 3.14159265f) < 0.0f) {
+                        pedCamFlip += 3.14159265f;
+                        a += 3.14159265f;
+                    } else {
+                        dist = std::max(1.2f, near);
+                    }
+                }
                 camera.position = subject + glm::vec3(std::sin(a) * dist, opt.pedCamHeight, std::cos(a) * dist);
                 const glm::vec3 d = look - camera.position;
                 camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
