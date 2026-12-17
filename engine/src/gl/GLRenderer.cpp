@@ -323,8 +323,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         const GLint originLoc = m_depthShader->location("uMeshOrigin");
         const GLint rotationLoc = m_depthShader->location("uMeshRotation");
         for (const DrawEntry& d : m_draws) {
-            if (isHorizonDraw(d.params))
-                continue; // far beyond the shadows' reach
+            if (isHorizonDraw(d.params) || isGlassDraw(d.params))
+                continue; // far beyond the shadows' reach, or see-through
             if (!lightFrustum.intersects(d.bounds, true))
                 continue;
             Shader::set(originLoc, d.origin);
@@ -421,11 +421,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     const GLint originLoc = m_litShader->location("uMeshOrigin");
     const GLint rotationLoc = m_litShader->location("uMeshRotation");
     const GLint paramsLoc = m_litShader->location("uDrawParams");
-    for (const DrawEntry& d : m_draws) {
-        if (!cameraFrustum.intersects(d.bounds)) {
-            ++m_stats.meshesCulled;
-            continue;
-        }
+    std::vector<std::pair<float, const DrawEntry*>> glass;
+    auto drawOne = [&](const DrawEntry& d) {
         Shader::set(originLoc, d.origin);
         Shader::set(rotationLoc, d.rotation);
         glUniform4fv(paramsLoc, 1, &d.params.x);
@@ -433,6 +430,29 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         ++m_stats.drawCalls;
         ++m_stats.meshesDrawn;
         m_stats.triangles += d.mesh->triangleCount();
+    };
+    for (const DrawEntry& d : m_draws) {
+        if (!cameraFrustum.intersects(d.bounds)) {
+            ++m_stats.meshesCulled;
+            continue;
+        }
+        if (isGlassDraw(d.params)) {
+            const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
+            glass.push_back({glm::dot(c, c), &d});
+            continue;
+        }
+        drawOne(d);
+    }
+    // See-through glass last, farthest first, blended over the scene.
+    if (!glass.empty()) {
+        std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (const auto& g : glass)
+            drawOne(*g.second);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
 
     if (wireframe)

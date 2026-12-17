@@ -110,13 +110,24 @@ std::vector<redline::MeshData> loadFurnitureModels(redline::TextureLibrary& text
         std::string error;
         redline::MeshData data;
         if (redline::loadGltfModel(redline::assetPath(f.file), textures, data, opt, &error)) {
-            if (f.yawOffset != 0.0f) {
-                const float c = std::cos(f.yawOffset), s = std::sin(f.yawOffset);
-                const glm::mat3 r{glm::vec3(c, 0, -s), glm::vec3(0, 1, 0), glm::vec3(s, 0, c)};
+            // Some files are authored in odd units: if the model is far off its
+            // catalogue height, scale it to that height.
+            const glm::vec3 raw = data.bounds.max - data.bounds.min;
+            float scale = 1.0f;
+            if (raw.y > 0.01f && (raw.y > f.size.y * 2.2f || raw.y < f.size.y / 2.2f)) {
+                scale = f.size.y / raw.y;
+                char note[160];
+                std::snprintf(note, sizeof note, "Furniture %s: %.2f m tall in its file, scaled to %.2f m", f.name,
+                              double(raw.y), double(f.size.y));
+                redline::log::info(note);
+            }
+            if (f.yawOffset != 0.0f || scale != 1.0f) {
+                const float c = std::cos(f.yawOffset), sn = std::sin(f.yawOffset);
+                const glm::mat3 r{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
                 redline::MeshData turned;
                 turned.origin = glm::vec3(0.0f);
                 for (redline::Vertex v : data.vertices) {
-                    v.position = r * (v.position + data.origin);
+                    v.position = r * ((v.position + data.origin) * scale);
                     v.normal = r * v.normal;
                     turned.vertices.push_back(v);
                     turned.bounds.include(v.position);

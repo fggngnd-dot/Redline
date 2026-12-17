@@ -327,6 +327,37 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
     }
 }
 
+uint32_t PedestrianSystem::spawnStaff(const glm::vec3& feet, float yaw, int look)
+{
+    auto pp = std::make_unique<Pedestrian>();
+    Pedestrian& p = *pp;
+    p.id = m_nextId++;
+    p.seed = hashOf(p.id, 0x57AFFull);
+    const auto& looks = pedLooks();
+    p.look = std::clamp(look, 0, int(looks.size()) - 1);
+    p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+    p.position = feet;
+    p.yaw = yaw;
+    p.stationed = true;
+    p.post = feet;
+    p.postYaw = yaw;
+    p.state = Pedestrian::State::Idle;
+    p.loco.phase = 0.0f;
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(pp));
+    return p.id;
+}
+
+void PedestrianSystem::removeStaff(uint32_t id)
+{
+    for (size_t i = 0; i < m_people.size(); ++i)
+        if (m_people[i]->id == id) {
+            m_people.erase(m_people.begin() + std::ptrdiff_t(i));
+            return;
+        }
+}
+
 void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const glm::vec3& from, int look,
                                     uint32_t incident, const std::string& what)
 {
@@ -512,7 +543,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     for (size_t i = 0; i < m_people.size();) {
         const Pedestrian& p = *m_people[i];
         const float d = glm::length(glm::vec2(p.position.x, p.position.z) - c);
-        if (d > (p.state == S::Down ? range + 60.0f : range)) {
+        if (!p.stationed && d > (p.state == S::Down ? range + 60.0f : range)) {
             m_people.erase(m_people.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -628,6 +659,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             }
         }
 
+        // Staff stay at their post: no strolling off, and no running out into
+        // the street (they duck down behind the counter instead).
+        if (p.stationed) {
+            if (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross)
+                p.state = S::Idle;
+            else if (p.state == S::Fleeing)
+                p.state = S::Cowering;
+        }
+
         glm::vec2 want{0.0f};      // where they want to go (velocity)
         float faceYaw = p.yaw;
         bool faceSet = false;
@@ -692,6 +732,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             break;
         }
         case S::Idle:
+            if (p.stationed) {
+                const glm::vec2 home{p.post.x, p.post.z};
+                const glm::vec2 back = home - pos;
+                if (glm::length(back) > 0.08f)
+                    want = back * std::min(2.0f, 1.0f / std::max(dt, 1e-3f) * 0.1f);
+                faceYaw = p.postYaw;
+                faceSet = true;
+                break;
+            }
             if (p.stateTime > 4.0f + float(p.seed % 9)) {
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
@@ -709,7 +758,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         case S::HandsUp:
             faceYaw = yawToward(glm::vec2(p.threat.x, p.threat.z) - pos);
             faceSet = true;
-            if (p.stateTime > 5.0f + float(p.seed % 4)) {
+            if (p.stationed && p.stateTime > 9.0f + float(p.seed % 4)) {
+                p.stateTime = 0.0f;
+                p.fear = 0.4f;
+                p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Idle;
+            } else if (!p.stationed && p.stateTime > 5.0f + float(p.seed % 4)) {
                 p.state = S::Fleeing;
                 p.stateTime = 0.0f;
                 chooseNext(w, p, &p.threat);
@@ -757,7 +810,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const HumanoidPose stand = locomotionPose(p.loco);
             const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
             const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
-            const glm::vec3 feet{p.getUpPelvisFrom.x, groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}), p.getUpPelvisFrom.z};
+            const glm::vec3 feet{p.getUpPelvisFrom.x,
+                                 p.stationed ? p.post.y : groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}),
+                                 p.getUpPelvisFrom.z};
             p.position = feet;
             HumanoidPose lifted = blended;
             lifted.pelvisOffset.y += (1.0f - t) * (p.getUpPelvisFrom.y - feet.y - rig.restJoint(Pelvis).y);
@@ -792,7 +847,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
-        const float ground = groundY(w, {p.position.x, p.position.z});
+        const float ground = p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z});
         p.position.y += (ground - p.position.y) * std::min(1.0f, dt * 14.0f); // step up a kerb over a moment
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)

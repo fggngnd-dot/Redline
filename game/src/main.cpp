@@ -19,8 +19,14 @@
 // Weapons
 //   Right mouse       aim over the shoulder     Left mouse  fire / swing / punch
 //   R                 reload                    Tab (hold)  weapon wheel: move the mouse, let go
-//   1-7, Q / E        pick a weapon / previous / next
+//   1-7, Q / E        pick a weapon / previous / next (E acts instead where a prompt shows)
 //   T                 a row of range dummies to practise on
+//
+// Places (Portly's, 7-Elevated, Chased Bank HQ, two homes for sale)
+//   P                 go to the next place's front door
+//   E                 the action on screen (hold it to empty a till, crack a safe...)
+//   Point a gun at a cashier or teller to start a hold-up
+//   Furniture mode (in a home you own): N / M browse, Z / C turn, Enter buy, Backspace sell back, E done
 //   Y                 refill ammo
 //   Driving: hold the right mouse to aim a pistol or SMG out of the window, left mouse to fire
 //
@@ -67,6 +73,11 @@
 #include "GroundMeshes.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
+#include "places/Furniture.h"
+#include "places/PlaceArt.h"
+#include "places/PlaceDesign.h"
+#include "places/PlaceSystem.h"
+#include "places/PlacesView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -175,6 +186,9 @@ struct Options {
     long fireAt = -1;
     long fireFor = 1;
     bool dummies = false;
+    int place = -1;         // --place N: start at a place's front door
+    bool freshGame = false; // --fresh: don't load the saved game
+    bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
     long wheelAt = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
@@ -267,6 +281,12 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) {
+            o.place = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--fresh")) {
+            o.freshGame = true;
+        } else if (!std::strcmp(argv[i], "--own-homes")) {
+            o.ownHomes = true;
         } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
             for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
             o.hasOrbit = true;
@@ -455,6 +475,9 @@ int run(int argc, char** argv)
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
+    sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
+    sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
+    auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -582,6 +605,24 @@ int run(int argc, char** argv)
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     combatView.loadHud(renderer);
+    // The hand-built places: doors, staff, hold-ups, homes to buy.
+    std::unique_ptr<sandbox::PlaceSystem> places;
+    std::unique_ptr<sandbox::PlacesView> placesView;
+    auto makePlaces = [&] {
+        if (places)
+            places->shutdown(sim);
+        placesView.reset();
+        places = std::make_unique<sandbox::PlaceSystem>(*world.world);
+        if (opt.ownHomes) {
+            places->savePath = "redline_save_screenshots.txt";
+            places->ownAllHomes();
+        } else if (!opt.freshGame) {
+            places->load(places->savePath);
+        }
+        placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
+        placesView->loadHud();
+    };
+    makePlaces();
     if (opt.weapon >= 0)
         sim.combat().select(sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1)));
 
@@ -697,6 +738,7 @@ int run(int argc, char** argv)
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             sim.setWorld(world.world);
+            makePlaces();
             if (opt.props)
                 sim.spawnPlayground();
             goToSpawn();
@@ -878,6 +920,26 @@ int run(int argc, char** argv)
             }
             if (opt.dummies && frame == 1)
                 in.combat.spawnDummies = true;
+            // E acts on the place prompt (not "next weapon") while one is up.
+            if (places->interactKeyTaken() && in.combat.cycle > 0)
+                in.combat.cycle = 0;
+        }
+        sandbox::PlaceInput placeIn;
+        if (!flying) {
+            placeIn.interact = window.wasKeyPressed(redline::Key::E);
+            placeIn.interactHeld = window.isKeyDown(redline::Key::E);
+            placeIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
+            placeIn.rotate = int(window.wasKeyPressed(redline::Key::C)) - int(window.wasKeyPressed(redline::Key::Z));
+            placeIn.place = window.wasKeyPressed(redline::Key::Enter);
+            placeIn.remove = window.wasKeyPressed(redline::Key::Backspace);
+            placeIn.viewPos = driving ? chase.position() : follow.position();
+            placeIn.viewDir = driving ? chase.forward() : follow.forward();
+            if (window.wasKeyPressed(redline::Key::P))
+                places->teleportNext(sim);
+        }
+        if (opt.place >= 0 && frame == 2) {
+            places->teleport(sim, opt.place);
+            faceCameraBehindPlayer();
         }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
@@ -915,8 +977,10 @@ int run(int argc, char** argv)
         const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen;
         chase.mouseLook = !wheelOpen;
-        if (!paused)
+        if (!paused) {
             sim.update(in, wheelOpen ? dt * 0.3f : dt);
+            places->update(sim, placeIn, wheelOpen ? dt * 0.3f : dt);
+        }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
@@ -1135,9 +1199,19 @@ int run(int argc, char** argv)
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        // The places: furniture, doors, glass, for-sale signs.
+        placesView->draw(*places, viewPos, instances);
 
 
         renderer.indoorVolumes.clear();
+        {
+            // The places' rooms first (nearest first): they matter most when you're in one.
+            std::vector<redline::Bounds> placeRooms;
+            places->litRooms(viewPos, 70.0f, placeRooms);
+            for (const redline::Bounds& room : placeRooms)
+                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2)
+                    renderer.indoorVolumes.push_back({room});
+        }
         {
             const sandbox::World& w = *world.world;
             const float reach = 260.0f, pitch = w.pitch();
@@ -1209,6 +1283,7 @@ int run(int argc, char** argv)
                   });
         combatView.drawHud(renderer, size, sim, flying || warming,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
+        placesView->drawHud(*places, renderer, size, flying || warming);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
@@ -1295,6 +1370,7 @@ int run(int argc, char** argv)
             ++frame;
     }
 
+    places->shutdown(sim);
     const redline::StreamerStats st = streamer.stats();
     char report[256];
     std::snprintf(report, sizeof report,

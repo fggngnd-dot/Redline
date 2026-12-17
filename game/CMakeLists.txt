@@ -77,6 +77,10 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/places/PlaceSystem.cpp
+    src/places/PlaceSystem.h
+    src/places/PlacesView.cpp
+    src/places/PlacesView.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

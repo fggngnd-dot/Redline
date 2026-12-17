@@ -139,12 +139,32 @@ public:
             quadFacing(mb, at(ra0, f0, ry0), at(ra1, f0, ry0), at(ra1, f0, ry1), at(ra0, f0, ry1), nNeg, neg);
             quadFacing(mb, at(ra0, f1, ry0), at(ra1, f1, ry0), at(ra1, f1, ry1), at(ra0, f1, ry1), -nNeg, pos);
         };
-        float cursor = a0;
+        // Solid wall between the holes: cut into strips at every hole's edge,
+        // each strip filled round the holes stacked in it (windows above a door...).
+        std::vector<float> cuts{a0, a1};
         for (const Opening& o : ops) {
-            rect(cursor, o.a0, y0, y1);
-            rect(o.a0, o.a1, y0, o.y0);
-            rect(o.a0, o.a1, o.y1, y1);
-            cursor = o.a1;
+            cuts.push_back(std::clamp(o.a0, a0, a1));
+            cuts.push_back(std::clamp(o.a1, a0, a1));
+        }
+        std::sort(cuts.begin(), cuts.end());
+        for (size_t c = 0; c + 1 < cuts.size(); ++c) {
+            const float c0 = cuts[c], c1 = cuts[c + 1];
+            if (c1 - c0 < 1e-3f)
+                continue;
+            const float mid = (c0 + c1) * 0.5f;
+            std::vector<std::pair<float, float>> holes;
+            for (const Opening& o : ops)
+                if (o.a0 <= mid && mid <= o.a1)
+                    holes.push_back({o.y0, o.y1});
+            std::sort(holes.begin(), holes.end());
+            float y = y0;
+            for (const auto& h : holes) {
+                rect(c0, c1, y, h.first);
+                y = std::max(y, h.second);
+            }
+            rect(c0, c1, y, y1);
+        }
+        for (const Opening& o : ops) {
             // Reveals: the thickness of the wall round the hole.
             quadFacing(mb, at(o.a0, f0, o.y0), at(o.a0, f1, o.y0), at(o.a0, f1, o.y1), at(o.a0, f0, o.y1), nA, neg);
             quadFacing(mb, at(o.a1, f0, o.y0), at(o.a1, f1, o.y0), at(o.a1, f1, o.y1), at(o.a1, f0, o.y1), -nA, neg);
@@ -153,7 +173,6 @@ public:
             if (o.y1 < y1 - 1e-3f)
                 quadFacing(mb, at(o.a0, f0, o.y1), at(o.a1, f0, o.y1), at(o.a1, f1, o.y1), at(o.a0, f1, o.y1), {0, -1, 0}, neg);
         }
-        rect(cursor, a1, y0, y1);
         quadFacing(mb, at(a0, f0, y1), at(a1, f0, y1), at(a1, f1, y1), at(a0, f1, y1), {0, 1, 0}, neg);
         if (ends) {
             quadFacing(mb, at(a0, f0, y0), at(a0, f1, y0), at(a0, f1, y1), at(a0, f0, y1), -nA, neg);
@@ -386,7 +405,7 @@ Finishes finishes()
     f.plasterOut = {s.plaster, {0.95f, 0.93f, 0.88f}, Material::Plain};
     f.plaster = {s.plaster, {1.3f, 1.27f, 1.2f}, Material::Interior};
     f.cream = {s.plaster, {1.35f, 1.25f, 1.02f}, Material::Interior};
-    f.white = {s.plaster, {1.45f, 1.45f, 1.42f}, Material::Interior};
+    f.white = {-1, {0.88f, 0.87f, 0.84f}, Material::Interior};
     f.wood = {s.wood, {1.2f, 1.1f, 1.0f}, Material::Interior};
     f.darkWood = {s.wood, {0.8f, 0.72f, 0.66f}, Material::Interior};
     f.parquet = {s.wood, {1.25f, 1.12f, 0.98f}, Material::Interior};
@@ -1162,7 +1181,7 @@ void designTwoFlat(Designer& g, const Finishes& f, uint64_t seed)
 
     // --- The lot: lawn, a walk to the stoop, a driveway down the side to the parking pad.
     const float dr0 = bu1 + 0.6f, dr1 = W - 0.4f;
-    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, f.grass);
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.035f, f.grass);
     g.floor(g.shell, bu0 + 1.0f, bu0 + 2.4f, 0.0f, bv0, 0.05f, f.sidewalk);
     g.floor(g.shell, dr0, dr1, 0.0f, D - 0.5f, 0.06f, f.sidewalk);
     const float padV0 = bv1 + 1.0f, padV1 = std::min(D - 0.5f, padV0 + 6.2f);
@@ -1381,7 +1400,7 @@ void designBungalow(Designer& g, const Finishes& f, uint64_t seed)
     Random rng(seed);
 
     // --- Lot: lawn, front walk, driveway to the garage, kerb ramp.
-    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.02f, f.grass);
+    g.floor(g.shell, 0.0f, W, 0.0f, D, 0.035f, f.grass);
     const float doorU = hu0 + 1.4f, doorW = 1.0f;
     g.floor(g.shell, doorU - 0.2f, doorU + doorW + 0.2f, 0.0f, hv0 - 1.4f, 0.05f, f.sidewalk);
     g.floor(g.shell, dr0, dr1, 0.0f, gv0, 0.06f, f.sidewalk);

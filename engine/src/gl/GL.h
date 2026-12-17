@@ -92,6 +92,7 @@ constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
 constexpr GLenum GL_STREAM_DRAW = 0x88E0;
 constexpr GLenum GL_BLEND = 0x0BE2;
 constexpr GLenum GL_ONE = 1;
+constexpr GLenum GL_SRC_ALPHA = 0x0302;
 constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
 constexpr GLenum GL_RGBA = 0x1908;

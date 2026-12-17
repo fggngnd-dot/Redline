@@ -219,7 +219,7 @@ std::vector<Item> items()
                      c.fit("ATM", Wide, 20, 10, float(c.w - 20), 84, 0xFFFFFF);
                      c.fit("FEES MAY APPLY. THEY WILL.", Tall, 16, 92, float(c.w - 16), 118, 0xDDEEFF);
                  }});
-    v.push_back({A::CigaretteRack, 768, 384, [](const Canvas& c) {
+    v.push_back({A::CigaretteRack, 640, 320, [](const Canvas& c) {
                      // Rows of cigarette packs behind the counter.
                      const uint32_t packs[][2] = {{0xC8102E, 0xFFFFFF}, {0x1C7C54, 0xFFFFFF}, {0x0B2D6B, 0xE8D49A},
                                                   {0xF2F2F2, 0xC8102E}, {0x6E1E3A, 0xF2C230}, {0x222222, 0xC4CED4}};
@@ -291,7 +291,7 @@ std::vector<Item> items()
                      c.all(0x1B1B1D);
                      c.fit("VAULT  ·  TIME LOCK ENGAGED", Tall, 14, 22, float(c.w - 14), 76, 0xC9A45C);
                  }});
-    v.push_back({A::DepositBoxes, 512, 512, [](const Canvas& c) {
+    v.push_back({A::DepositBoxes, 384, 384, [](const Canvas& c) {
                      // A wall of safe-deposit doors: brushed steel, keyholes, numbers.
                      c.all(0x5E6166);
                      const int cols = 8, rows = 8, bw = c.w / cols, bh = c.h / rows;
@@ -350,7 +350,7 @@ std::vector<Item> items()
     v.push_back({A::PaintingA, 320, 256, painting(11)});
     v.push_back({A::PaintingB, 320, 256, painting(22)});
     v.push_back({A::PaintingC, 320, 256, painting(36)});
-    v.push_back({A::TvPicture, 512, 288, [](const Canvas& c) {
+    v.push_back({A::TvPicture, 448, 252, [](const Canvas& c) {
                      // WGN-ope Channel 9 news, frozen mid-weather report.
                      for (int y = 0; y < c.h; ++y)
                          c.fill(0, y, c.w, y + 1, mix(0x2E6FB0, 0x0D2C4F, float(y) / float(c.h)));
@@ -387,7 +387,11 @@ void registerPlaceArt(redline::TextureLibrary& library)
     // Shelf packing: tallest first.
     std::vector<Item> list = items();
     std::stable_sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.h > b.h; });
-    int x = 0, y = 0, rowH = 0;
+    struct Shelf {
+        int y, h, x;
+    };
+    std::vector<Shelf> shelves;
+    int top = 0;
     redline::TextureLayerDesc d;
     d.name = "place_art";
     d.albedoPixels = pixels;
@@ -398,15 +402,24 @@ void registerPlaceArt(redline::TextureLibrary& library)
     const int layer = library.add(d);
     const int pad = 4;
     for (const Item& it : list) {
-        if (x + it.w + pad > kSheet) {
-            x = 0;
-            y += rowH + pad;
-            rowH = 0;
+        // The first shelf with room (tall enough, wide enough), else a new one.
+        Shelf* shelf = nullptr;
+        for (Shelf& sh : shelves)
+            if (sh.h >= it.h && sh.x + it.w <= kSheet) {
+                shelf = &sh;
+                break;
+            }
+        if (!shelf) {
+            if (top + it.h > kSheet) {
+                redline::log::warn("Place art sheet is full");
+                break;
+            }
+            shelves.push_back({top, it.h, 0});
+            top += it.h + pad;
+            shelf = &shelves.back();
         }
-        if (y + it.h > kSheet) {
-            redline::log::warn("Place art sheet is full");
-            break;
-        }
+        const int x = shelf->x, y = shelf->y;
+        shelf->x += it.w + pad;
         Canvas c{*pixels, fonts, x, y, it.w, it.h};
         it.paint(c);
         ArtRef& r = g_art[size_t(int(it.id))];
@@ -415,8 +428,6 @@ void registerPlaceArt(redline::TextureLibrary& library)
         r.uv0 = {(float(x) + inset) / kSheet, (float(y) + inset) / kSheet};
         r.uv1 = {(float(x + it.w) - inset) / kSheet, (float(y + it.h) - inset) / kSheet};
         r.aspect = float(it.w) / float(it.h);
-        x += it.w + pad;
-        rowH = std::max(rowH, it.h);
     }
 }
 

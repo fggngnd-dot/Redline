@@ -173,6 +173,7 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     car->id = m_nextId++;
     car->model = model;
     car->paint = carPaint(carCatalogue()[size_t(model)], paint);
+    car->paintPick = paint;
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
