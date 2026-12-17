@@ -60,6 +60,7 @@ struct CarFire {
     bool out = false;        // put out (still smoking for a while)
     bool reported = false;
     bool exploded = false;
+    float hosedAt = -1e9f;   // game time water was last on it (cools the tank: it won't go up)
     float sinceStart = 0.0f;
 };
 

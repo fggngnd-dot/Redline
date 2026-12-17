@@ -871,8 +871,19 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             u.agent = 0;
             continue;
         }
-        if (const TrafficAgent* a = traffic.findAgent(u.agent))
+        if (TrafficAgent* a = traffic.findAgent(u.agent)) {
             u.stoppedFor = a->speed < 0.8f ? u.stoppedFor + dt : 0.0f;
+            // On the move but standing still for ages (wedged in somewhere): work out the
+            // route again and ease through whatever is in the way.
+            const bool travelling = u.phase == ServiceUnit::Phase::Driving || u.phase == ServiceUnit::Phase::Transport ||
+                                    (u.phase == ServiceUnit::Phase::Returning && !u.crewOut);
+            if (travelling && !a->hold && !a->arrived && u.stoppedFor > 40.0f) {
+                traffic.setDestination(w, *a, a->orders.destination);
+                a->squeeze = 4.0f;
+                a->blockedTime = 0.0f;
+                u.stoppedFor = 0.0f;
+            }
+        }
         switch (u.kind) {
         case UnitKind::Police: police(w, traffic, people, physics, player, u, time, dt, out); break;
         case UnitKind::Ambulance: ambulance(w, traffic, people, player, u, time, dt, out); break;
@@ -1621,7 +1632,9 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
             f.burning += dt;
             f.intensity = std::min(1.0f, f.intensity + dt * 0.06f);
             // Left to burn, it goes up.
-            if (!f.exploded && f.burning > 75.0f) {
+            // (Firefighters on it with hoses keep the tank cool. Help drives in from the
+            // firehouse now, so give them a fair chance to get there.)
+            if (!f.exploded && f.burning > 110.0f && time - f.hosedAt > 5.0f) {
                 f.exploded = true;
                 out.explosions.push_back(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f));
                 say(out, "A burning car exploded");
@@ -1765,8 +1778,10 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
             const bool there = m->atGoal();
             o.action = there ? A::Hose : A::None;
             m_crew[m->id].task = there ? Task::Hose : Task::ToScene;
-            if (there && fire->smoulder <= 0.0f)
+            if (there && fire->smoulder <= 0.0f) {
                 fire->intensity -= dt * 0.055f;
+                fire->hosedAt = time;
+            }
         }
         if (fire->intensity <= 0.0f && fire->smoulder <= 0.0f && fire->burning > 0.0f) {
             fire->intensity = 0.0f;

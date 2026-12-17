@@ -267,7 +267,7 @@ int main()
     std::printf("Somebody collapses:\n");
     g_heard.clear();
     check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
-    took = run(sim, 420.0f, [] { return heard("Patient delivered"); });
+    took = run(sim, 600.0f, [] { return heard("Patient delivered"); }); // help drives in from the station
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
