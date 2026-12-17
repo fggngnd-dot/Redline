@@ -48,6 +48,8 @@ struct VehicleSettings {
     float frontSpringHz = 1.45f, rearSpringHz = 1.55f; // stiffness, as a bounce frequency
     float damping = 0.42f;                // 0..1 of critical damping
     float antiRollStiffness = 1000.0f;    // N/m: resists leaning in corners
+    // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
+    float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
     float frontGrip = 1.0f, rearGrip = 1.0f; // tyre friction multipliers
     float brakeTorque = 2200.0f;          // Nm per wheel

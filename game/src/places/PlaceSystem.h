@@ -1,0 +1,136 @@
+#pragma once
+// The hand-built places as you play them: doors that open for you (or stay
+// locked until you own the place, or until the vault's time lock is
+// drilled), the staff at their posts, robbing a till, a teller's drawer, the
+// back-office safe or the bank vault, ordering food, buying a home, sleeping
+// in it to save, keeping cars in its garage and furnishing it.
+//
+// Nothing here draws: PlacesView turns this into meshes and the HUD.
+
+#include "places/PlaceDesign.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyID.h>
+
+#include <glm/vec3.hpp>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+
+class Simulation;
+
+struct PlaceInput {
+    bool interact = false;     // E pressed this frame
+    bool interactHeld = false; // E held down
+    int browse = 0;            // furniture mode: -1 / +1 through the catalogue (N / M)
+    int rotate = 0;            // furniture mode: turn the piece (Z / C)
+    bool place = false;        // furniture mode: buy and put it down (Enter)
+    bool remove = false;       // furniture mode: sell the nearest piece back (Backspace)
+    glm::vec3 viewPos{0.0f}, viewDir{0.0f, 0.0f, -1.0f};
+};
+
+struct DoorState {
+    float open = 0.0f; // 0 shut .. 1 wide open
+    bool locked = false;
+    JPH::BodyID blocker; // a solid panel while it is locked shut
+};
+
+// A car kept in a home's garage or parking pad.
+struct StoredCar {
+    int bay = 0;
+    int model = 0;
+    uint32_t paint = 0;
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f;
+    uint32_t carId = 0; // the car standing there now (0: not spawned)
+};
+
+struct PlaceState {
+    PlaceDesign design;
+    std::vector<DoorState> doors;
+    std::vector<uint32_t> staffIds; // pedestrians at the staff posts (while the player is near)
+    bool staffHere = false;
+    std::vector<uint8_t> spotUsed;  // per spot: already emptied
+    uint32_t incident = 0;          // the robbery under way (0: none)
+    float robbedAt = -1.0f;
+    bool alarm = false;             // the police were called
+    float drill = -1.0f;            // vault time lock: seconds drilled (-1: no drill)
+    bool vaultOpen = false;
+    bool owned = false;             // homes
+    std::vector<Fitting> furniture; // homes: what's in it
+    std::vector<StoredCar> cars;    // homes: kept cars
+    std::vector<JPH::BodyID> furnitureBodies;
+    bool furnitureDirty = true;
+};
+
+class PlaceSystem {
+public:
+    explicit PlaceSystem(const World& world);
+    ~PlaceSystem();
+
+    void update(Simulation& sim, const PlaceInput& in, float dt);
+    // Removes every physics body and person the places own (before the simulation goes).
+    void shutdown(Simulation& sim);
+
+    // Is E taken by the places this frame (a prompt, or furniture mode)?
+    bool interactKeyTaken() const { return !m_prompt.empty() || m_decorating; }
+
+    const std::vector<PlaceState>& places() const { return m_places; }
+    int cash() const { return m_cash; }
+    const std::string& prompt() const { return m_prompt; }
+    float progress() const { return m_progress; } // a hold action, 0..1 (negative: none)
+    const std::string& message() const { return m_message; }
+    float messageAge() const { return m_messageAge; }
+    const std::string& status() const { return m_status; } // e.g. "Drilling the time lock: 18 s"
+
+    // Furniture mode.
+    bool decorating() const { return m_decorating; }
+    FurnitureId decorItem() const { return m_decorItem; }
+    const Fitting& decorGhost() const { return m_ghost; }
+    bool decorGhostValid() const { return m_ghostValid; }
+
+    // Rooms with their lights on near `around`, nearest first.
+    void litRooms(const glm::vec3& around, float reach, std::vector<redline::Bounds>& out) const;
+
+    // Puts the player at a place's front door (cycles with P).
+    void teleport(Simulation& sim, int index);
+    void teleportNext(Simulation& sim) { teleport(sim, (m_lastTeleport + 1) % kPlaceCount); }
+
+    // Saves and loads the game (cash, homes owned, their furniture and cars).
+    bool save(const std::string& path) const;
+    bool load(const std::string& path);
+    // Every home bought and furnished with its starter pieces (for screenshots).
+    void ownAllHomes();
+    std::string savePath = "redline_save.txt";
+
+private:
+    void updateDoors(Simulation& sim, PlaceState& p, int index, const glm::vec3& player, bool inCar, float dt);
+    void updateStaff(Simulation& sim, PlaceState& p, float distance);
+    void updateRobbery(Simulation& sim, PlaceState& p, const PlaceInput& in);
+    void updateGarage(Simulation& sim, PlaceState& p, float distance);
+    void updateFurnitureBodies(Simulation& sim, PlaceState& p, float distance);
+    void interact(Simulation& sim, PlaceState& p, int index, const PlaceInput& in, const glm::vec3& player, float dt,
+                  bool& prompted);
+    void decorate(Simulation& sim, PlaceState& p, const PlaceInput& in, const glm::vec3& player);
+    void say(const std::string& text);
+    bool guardComplies(Simulation& sim, const PlaceState& p, int guards) const;
+
+    const World& m_world;
+    std::vector<PlaceState> m_places;
+    int m_cash = 300000;
+    std::string m_prompt, m_message, m_status;
+    float m_messageAge = 100.0f;
+    float m_progress = -1.0f;
+    int m_holdPlace = -1, m_holdSpot = -1;
+    bool m_decorating = false;
+    int m_decorPlace = -1;
+    FurnitureId m_decorItem = FurnitureId::Sofa;
+    float m_decorYaw = 0.0f;
+    Fitting m_ghost;
+    bool m_ghostValid = false;
+    int m_lastTeleport = -1;
+    uint64_t m_rng = 0x9E3779B97F4A7C15ull;
+};
+
+} // namespace sandbox

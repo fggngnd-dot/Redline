@@ -117,7 +117,10 @@ bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, 
     }
     a.deadEnd = total <= 0.0f;
     a.next = h;
-    if (!a.deadEnd) {
+    if (a.orders.active) {
+        // Sent somewhere: the turn that brings it closest.
+        a.next = bestTurn(w, a, nx, nz, a.deadEnd);
+    } else if (!a.deadEnd) {
         float r = rng.range(0.0f, total);
         for (int i = 0; i < 3; ++i) {
             if (!open[i])
@@ -162,6 +165,178 @@ void TrafficSystem::buildPath(const World& w, TrafficAgent& a)
     a.pathS.assign(a.path.size(), 0.0f);
     for (size_t i = 1; i < a.path.size(); ++i)
         a.pathS[i] = a.pathS[i - 1] + glm::length(a.path[i] - a.path[i - 1]);
+}
+
+Heading TrafficSystem::bestTurn(const World& w, const TrafficAgent& a, int nx, int nz, bool& deadEnd) const
+{
+    const Heading h = a.heading;
+    const Heading options[3] = {h, turnRight(h), turnLeft(h)};
+    float best = 1e30f;
+    Heading pick = h;
+    deadEnd = true;
+    for (int i = 0; i < 3; ++i) {
+        if (streets::roadFrom(w, nx, nz, options[i]) == RoadKind::None)
+            continue;
+        int fx = nx, fz = nz;
+        step(fx, fz, options[i]);
+        // Where that road leads (its far junction), and whether the destination is on it.
+        const glm::vec2 a0 = streets::junctionCentre(w, nx, nz), a1 = streets::junctionCentre(w, fx, fz);
+        const glm::vec2 e = a1 - a0;
+        const float t = std::clamp(glm::dot(a.orders.destination - a0, e) / glm::dot(e, e), 0.0f, 1.0f);
+        const float onRoad = glm::length(a.orders.destination - (a0 + e * t));
+        const glm::vec2 rel = a.orders.destination - a1;
+        float cost = std::abs(rel.x) + std::abs(rel.y); // city blocks still to drive
+        if (onRoad < w.roadWidth())
+            cost = std::min(cost, onRoad); // it's on this road
+        if (i == 0)
+            cost -= 2.0f; // straight on when it's a tie
+        if (cost < best) {
+            best = cost;
+            pick = options[i];
+            deadEnd = false;
+        }
+    }
+    return pick;
+}
+
+void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination)
+{
+    a.orders.active = true;
+    a.orders.destination = destination;
+    a.arrived = false;
+    // Pick the turn at the next junction again (unless already turning through it).
+    if (a.pathS.size() >= 2 && a.s < a.pathS[1] - 6.0f) {
+        int nx = a.lx, nz = a.lz;
+        step(nx, nz, a.heading);
+        bool deadEnd = false;
+        const Heading next = bestTurn(w, a, nx, nz, deadEnd);
+        if (next != a.next || deadEnd != a.deadEnd) {
+            a.next = next;
+            a.deadEnd = deadEnd;
+            buildPath(w, a);
+        }
+    }
+}
+
+void TrafficSystem::rejoin(const World& w, TrafficAgent& a)
+{
+    // The junction behind the car, and the road from it that runs the way the car faces.
+    const glm::vec2 pos{a.position.x, a.position.z};
+    const glm::vec2 fwd{std::sin(a.yaw), std::cos(a.yaw)};
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = pos - w.origin() - glm::vec2(rw * 0.5f);
+    const int gx = int(std::round(rel.x / pitch)), gz = int(std::round(rel.y / pitch));
+    float best = 1e30f;
+    int bx = gx, bz = gz;
+    Heading bh = Heading::PosX;
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int k = 0; k < 4; ++k) {
+                const int lx = gx + dx, lz = gz + dz;
+                const Heading h = Heading(k);
+                if (streets::roadFrom(w, lx, lz, h) == RoadKind::None)
+                    continue;
+                const glm::vec2 c = streets::junctionCentre(w, lx, lz), d = headingDir(h);
+                const glm::vec2 q = pos - c;
+                const float along = glm::dot(q, d);
+                if (along < -2.0f || along > pitch + 2.0f)
+                    continue;
+                const float off = std::abs(glm::dot(q, rightOf(d)) - streets::laneOffset(w));
+                const float cost = off + (1.0f - glm::dot(fwd, d)) * 6.0f;
+                if (cost < best) {
+                    best = cost;
+                    bx = lx;
+                    bz = lz;
+                    bh = h;
+                }
+            }
+    if (best > 1e29f)
+        return;
+    const uint32_t seed = a.driverSeed;
+    if (startRoute(w, a, bx, bz, bh, seed)) {
+        float lateral = 0.0f;
+        a.s = project(a, pos, -5.0f, a.pathS.back(), lateral);
+    }
+    a.lostTime = 0.0f;
+}
+
+TrafficAgent* TrafficSystem::findAgent(uint32_t id)
+{
+    for (auto& a : m_agents)
+        if (a->id == id)
+            return a.get();
+    return nullptr;
+}
+
+void TrafficSystem::removeAgent(uint32_t id)
+{
+    for (size_t i = 0; i < m_agents.size(); ++i)
+        if (m_agents[i]->id == id) {
+            if (m_agents[i]->car)
+                m_cars.remove(m_agents[i]->car);
+            m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
+            return;
+        }
+}
+
+TrafficAgent* TrafficSystem::spawnService(const World& w, int model, uint32_t paint, glm::vec2 near, glm::vec2 toward,
+                                          uint32_t unit)
+{
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = near - w.origin() - glm::vec2(rw * 0.5f);
+    const int gx = int(std::round(rel.x / pitch)), gz = int(std::round(rel.y / pitch));
+    auto agent = std::make_unique<TrafficAgent>();
+    TrafficAgent& a = *agent;
+    a.unit = unit;
+    a.orders.active = true;
+    a.orders.destination = toward;
+    a.driverSeed = uint32_t(hashOf(unit, 5150));
+    // The nearest junction with a road, and the road from it heading most toward the destination.
+    bool placed = false;
+    for (int ring = 0; ring <= 3 && !placed; ++ring) {
+        float best = 1e30f;
+        int blx = 0, blz = 0;
+        Heading bh = Heading::PosX;
+        for (int dz = -ring; dz <= ring; ++dz)
+            for (int dx = -ring; dx <= ring; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dz)) != ring)
+                    continue;
+                for (int k = 0; k < 4; ++k) {
+                    const Heading h = Heading(k);
+                    if (streets::roadFrom(w, gx + dx, gz + dz, h) == RoadKind::None)
+                        continue;
+                    const glm::vec2 c = streets::junctionCentre(w, gx + dx, gz + dz);
+                    const glm::vec2 far = c + headingDir(h) * pitch;
+                    const float cost = glm::length(c - near) * 0.5f + glm::length(far - toward);
+                    if (cost < best) {
+                        best = cost;
+                        blx = gx + dx;
+                        blz = gz + dz;
+                        bh = h;
+                    }
+                }
+            }
+        if (best < 1e29f)
+            placed = startRoute(w, a, blx, blz, bh, a.driverSeed);
+    }
+    if (!placed)
+        return nullptr;
+    a.s = 4.0f;
+    a.id = m_nextId++;
+    a.model = model;
+    a.paint = paint;
+    a.speedFactor = 1.0f;
+    a.gap = 2.0f;
+    const CarModelData& md = m_models[size_t(model)];
+    a.halfLength = md.halfExtents.z;
+    a.halfWidth = md.halfExtents.x;
+    glm::vec2 tan;
+    const glm::vec2 p = pointAt(a, a.s, &tan);
+    a.position = a.previousPosition = {p.x, streets::roadHeight(w, p), p.y};
+    a.yaw = a.previousYaw = yawOf(tan);
+    a.speed = 0.0f;
+    m_agents.push_back(std::move(agent));
+    return m_agents.back().get();
 }
 
 bool TrafficSystem::advanceRoute(const World& w, TrafficAgent& a, uint32_t seed)
@@ -311,6 +486,14 @@ void TrafficSystem::makePhysical(const World& w, TrafficAgent& a)
     const RayHit hit = m_physics.castRay(p + glm::vec3(0, 2.5f, 0), p - glm::vec3(0, 3.0f, 0));
     if (!hit.hit || !solidAhead(a))
         return; // no road under it (or just ahead of it) yet: stay a ghost for now
+    // Something solid where it would appear (a car, a wreck): stay a ghost until it's clear.
+    const glm::vec3 along(std::sin(a.yaw) * a.halfLength, 0.0f, std::cos(a.yaw) * a.halfLength);
+    for (float t : {-0.9f, 0.0f, 0.9f}) {
+        const glm::vec3 q = p + along * t;
+        const RayHit any = m_physics.castRay(q + glm::vec3(0, 2.5f, 0), q - glm::vec3(0, 3.0f, 0), false);
+        if (any.hit && any.point.y > hit.point.y + 0.3f)
+            return;
+    }
     Car* car = m_cars.spawn(a.model, a.paint, glm::vec3(p.x, hit.point.y + 0.04f, p.z), a.yaw);
     if (!car)
         return;
@@ -387,8 +570,21 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         o.halfWidth = md.halfExtents.x;
         o.carId = car->id;
         o.player = car->id == m_cars.playerCarId;
+        o.stalled = !o.player && glm::length(o.velocity) < 0.5f && (car->damage > 0.3f || !car->traffic);
         m_obstacles.push_back(o);
     }
+    for (const auto& a : m_agents)
+        if (a->car && a->mode != TrafficAgent::Mode::Driving)
+            for (TrafficObstacle& o : m_obstacles)
+                if (o.carId == a->car->id)
+                    o.stalled = glm::length(o.velocity) < 0.5f; // crashed or abandoned in the road
+    for (const auto& a : m_agents)
+        if (a->car && a->unit)
+            for (TrafficObstacle& o : m_obstacles)
+                if (o.carId == a->car->id) {
+                    o.siren = a->orders.siren && !a->hold;
+                    o.parkedService = a->hold || a->arrived;
+                }
     for (const auto& a : m_agents)
         if (!a->car) {
             TrafficObstacle o;
@@ -398,6 +594,9 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             o.halfLength = a->halfLength;
             o.halfWidth = a->halfWidth;
             o.carId = 0x80000000u | a->id;
+            o.siren = a->unit && a->orders.siren && !a->hold;
+            o.parkedService = a->unit && (a->hold || a->arrived);
+            o.stalled = a->mode != TrafficAgent::Mode::Driving;
             m_obstacles.push_back(o);
         }
 
@@ -407,12 +606,19 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
         TrafficAgent& a = *m_agents[i];
         const float dist = glm::length(glm::vec2(a.position.x, a.position.z) - c);
         // Ghost <-> physics car, as the player comes and goes.
-        if (!a.car && dist < physicsRange && conversions < 3 && a.mode == TrafficAgent::Mode::Driving) {
+        if (!a.car && dist < physicsRange && (conversions < 3 || a.unit) && a.mode == TrafficAgent::Mode::Driving &&
+            a.squeeze <= 0.0f) {
             makePhysical(w, a);
             ++conversions;
-        } else if (a.car && (dist > ghostAgainRange || (a.mode == TrafficAgent::Mode::Driving && !solidAhead(a)))) {
-            const bool healthy = a.mode == TrafficAgent::Mode::Driving && a.car->damage < 0.15f && a.lostTime == 0.0f &&
-                                 (a.car->current.rotation * glm::vec3(0, 1, 0)).y > 0.9f;
+        } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
+            // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
+            makeGhost(a);
+            a.squeeze = 8.0f;
+            a.blockedTime = 0.0f;
+        } else if (a.car && (dist > ghostAgainRange ||
+                             (a.mode == TrafficAgent::Mode::Driving && !a.hold && !a.orders.chase && !solidAhead(a)))) {
+            const bool healthy = a.unit || (a.mode == TrafficAgent::Mode::Driving && a.car->damage < 0.15f && a.lostTime == 0.0f &&
+                                            (a.car->current.rotation * glm::vec3(0, 1, 0)).y > 0.9f);
             if (healthy) {
                 makeGhost(a);
             } else {
@@ -421,7 +627,15 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
                 continue;
             }
         }
-        if (!a.car && (dist > ghostRange || a.mode != TrafficAgent::Mode::Driving)) {
+        if (a.vanish) {
+            if (a.car)
+                m_cars.remove(a.car);
+            m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        // Ghosts out of sight that have been stuck for ages (gridlock in a junction) go too.
+        if (!a.car && !a.unit && (dist > ghostRange || a.mode != TrafficAgent::Mode::Driving ||
+                                  (a.blockedTime > 30.0f && dist > physicsRange + 40.0f))) {
             m_agents.erase(m_agents.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -455,21 +669,44 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         a.speed = std::max(0.0f, speed);
         float lateral = 0.0f;
         a.s = project(a, pos, a.s - 6.0f, a.s + 14.0f, lateral);
-        if (std::abs(lateral) > 4.5f)
+        if (std::abs(lateral - a.swerve) > 4.5f && !a.hold)
             a.lostTime += dt;
         else
             a.lostTime = 0.0f;
+        if (a.unit && a.lostTime > 1.5f && !a.hold) {
+            // An emergency vehicle off its road (a chase, a crash): find the road again.
+            rejoin(w, a);
+        }
         // A crash: stop, put the hazards on (later), honk, carry on if the car still goes.
         if (a.car->damage > a.lastDamage + 0.02f) {
-            if (a.mode == TrafficAgent::Mode::Driving) {
+            if (a.unit) {
+                a.lastDamage = a.car->damage; // emergency crews keep going
+            } else if (a.mode == TrafficAgent::Mode::Driving) {
                 a.mode = TrafficAgent::Mode::Crashed;
                 a.modeTime = 0.0f;
                 ++m_stats.crashes;
             }
             a.lastDamage = a.car->damage;
         }
-        if (a.lostTime > 4.0f || a.car->damage > 0.5f || (a.car->current.rotation * glm::vec3(0, 1, 0)).y < 0.5f)
+        if ((!a.unit && (a.lostTime > 4.0f || a.car->damage > 0.5f)) || (a.car->current.rotation * glm::vec3(0, 1, 0)).y < 0.5f)
             a.mode = TrafficAgent::Mode::Abandoned;
+    }
+
+    // Parked at a scene (or wherever it was told to wait): engine on, handbrake on.
+    if (a.hold) {
+        a.braking = false;
+        if (a.car) {
+            a.car->aiInput = {};
+            a.car->aiInput.handbrake = true;
+            a.car->aiInput.brake = std::abs(speed) > 0.5f ? 1.0f : 0.0f;
+        } else {
+            a.speed = 0.0f;
+            glm::vec2 tan;
+            const glm::vec2 p = pointAt(a, a.s, &tan) + rightOf(tan) * a.swerve;
+            a.position = {p.x, streets::roadHeight(w, p), p.y};
+            a.yaw = yawOf(tan);
+        }
+        return;
     }
 
     // Moved past the end of this road and junction: on to the next.
@@ -502,14 +739,15 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     }
 
     // --- How fast to go ---
-    const float limit = streets::speedLimit(a.road) * a.speedFactor;
+    const bool siren = a.unit && a.orders.siren;
+    const float limit = siren ? std::min(streets::speedLimit(a.road) * 1.55f, 26.0f) : streets::speedLimit(a.road) * a.speedFactor;
     float target = limit;
     const float front = a.s + a.halfLength; // the front bumper, along the path
 
     // Slow for the turn.
     const float roadLen = a.pathS[1];
     if (a.next != a.heading && !a.deadEnd) {
-        const float turnSpeed = a.next == turnRight(a.heading) ? 4.6f : 6.2f;
+        const float turnSpeed = (a.next == turnRight(a.heading) ? 4.6f : 6.2f) * (siren ? 1.25f : 1.0f);
         const float toTurn = std::max(0.0f, roadLen - front);
         if (a.s < a.pathS.back())
             target = std::min(target, std::sqrt(turnSpeed * turnSpeed + 2.0f * kComfortBrake * toTurn));
@@ -527,7 +765,21 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     const bool ax = alongX(a.heading);
     const Signal light = streets::signalFor(w, bx, bz, ax, time);
     bool waitingAtLight = false;
-    if (beforeLine && !a.deadEnd) {
+    // An emergency vehicle stuck behind us for a while: edge through the red to let it by.
+    const bool clearingWay = !a.unit && a.sirenWait > 4.0f;
+    if ((siren || clearingWay) && beforeLine && !a.deadEnd && (light == Signal::Red || light == Signal::Yellow ||
+                                              (light == Signal::None && streets::armCount(w, bx, bz) >= 3))) {
+        // Lights and siren: through the junction, but slowly enough to stop for anyone in it.
+        const float toLine = std::max(0.0f, stopLine - front);
+        target = std::min(target, std::sqrt(6.5f * 6.5f + 2.0f * kFirmBrake * toLine));
+        const glm::vec2 jc = streets::junctionCentre(w, bx, bz);
+        for (const TrafficObstacle& o : obstacles)
+            if (!o.person && glm::length(o.velocity) > 2.0f && glm::length(o.position - jc) < w.roadWidth() * 0.5f + 2.0f &&
+                std::abs(glm::dot(glm::normalize(o.velocity), headingDir(a.heading))) < 0.5f && toLine < 12.0f) {
+                stopAt = std::min(stopAt, stopLine); // someone crossing in front: wait for them
+                break;
+            }
+    } else if (beforeLine && !a.deadEnd) {
         const float toLine = stopLine - front;
         if (light == Signal::Red) {
             stopAt = std::min(stopAt, stopLine);
@@ -570,6 +822,22 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             }
         }
     }
+    // Sent somewhere: pull over and stop there.
+    float pullOver = 0.0f;
+    if (a.unit && a.orders.active && !a.orders.chase) {
+        float lateral = 0.0f;
+        const float sDest = project(a, a.orders.destination, a.s - 8.0f, a.pathS.back() + 30.0f, lateral);
+        const float ahead = sDest - a.s;
+        const float straight = glm::length(a.orders.destination - pos);
+        if (std::abs(lateral) < 18.0f && ahead > -6.0f && ahead < 80.0f) {
+            stopAt = std::min(stopAt, sDest - a.orders.stopShort + a.halfLength);
+            pullOver = a.orders.pullOver * std::clamp(1.0f - (ahead - a.orders.stopShort - 4.0f) / 26.0f, 0.0f, 1.0f);
+            if (std::abs(ahead - a.orders.stopShort) < 4.5f && std::abs(speed) < 0.8f)
+                a.arrived = true;
+        }
+        if (straight < 7.0f + a.orders.stopShort && std::abs(speed) < 0.8f)
+            a.arrived = true;
+    }
     if (!beforeLine)
         a.stoppedAt = 0.0f;
     if (beforeLine && light == Signal::Red && front > stopLine + 0.6f)
@@ -584,9 +852,26 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     const TrafficObstacle* blocker = nullptr;
     bool threat = false;
     float threatSide = 0.0f;
+    bool yieldToSiren = false;
+    float yieldSide = 0.0f;
+    a.squeeze = std::max(0.0f, a.squeeze - dt);
     for (const TrafficObstacle& seen : obstacles) {
         if (seen.carId == selfId)
             continue;
+        if (a.squeeze > 0.0f && !seen.person && !seen.player)
+            continue; // slipping past a jam of other ghosts
+        if (seen.siren && !a.unit) {
+            // Lights and siren behind (or coming the other way): pull over to the right and slow down.
+            const glm::vec2 rel = seen.position - pos;
+            const float dist = glm::length(rel);
+            const float behind = -glm::dot(rel, fwd);
+            const bool sameWay = glm::dot(seen.forward, fwd) > 0.5f;
+            if ((sameWay && behind > 0.0f && dist < 55.0f) || (!sameWay && behind < 0.0f && dist < 30.0f &&
+                                                                std::abs(glm::dot(rel, rightOf(fwd))) < 8.0f)) {
+                yieldToSiren = true;
+                yieldSide = sameWay ? 1.0f : 0.5f;
+            }
+        }
         // People: also where they'll be in a second (someone stepping off the kerb).
         for (int when = 0; when < (seen.person && glm::length(seen.velocity) > 0.5f ? 2 : 1); ++when) {
             TrafficObstacle o = seen;
@@ -597,6 +882,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                 continue;
             float lateral = 0.0f;
             const float so = project(a, o.position, a.s - 1.0f, a.s + kLookAhead, lateral);
+            lateral -= a.swerve; // relative to where the car actually is (swerving, pulled over, overtaking)
             const float alongMe = so - a.s;
             // The obstacle's size across and along my path.
             glm::vec2 tan;
@@ -619,6 +905,21 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             if (alongMe <= 0.0f || std::abs(lateral) > clearance)
                 continue;
             const float edge = so - extentAlong; // its back, along my path
+            if (!o.person && (o.parkedService || o.stalled || (siren && glm::length(o.velocity) < 4.0f)) && alongMe < 30.0f &&
+                a.overtake <= 0.0f && !a.orders.chase) {
+                // Stopped emergency vehicles (or, on a siren, traffic that won't move): go round on the other side.
+                bool oncoming = false;
+                for (const TrafficObstacle& q : obstacles) {
+                    if (q.person || q.carId == selfId || q.carId == seen.carId)
+                        continue;
+                    const glm::vec2 r = q.position - pos;
+                    if (glm::dot(r, fwd) > 0.0f && glm::length(r) < 40.0f && glm::dot(q.velocity, fwd) < -1.0f &&
+                        glm::dot(r, rightOf(fwd)) < -1.0f && glm::dot(r, rightOf(fwd)) > -6.0f)
+                        oncoming = true;
+                }
+                if (!oncoming)
+                    a.overtake = 3.0f + alongMe / 6.0f;
+            }
             if (o.person)
                 obstacleStop = std::min(obstacleStop, edge - 2.5f);
             else if (edge - a.gap < obstacleStop) {
@@ -651,16 +952,42 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Held up by someone standing still in front (the player, or a crash): honk.
     const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && !waitingAtLight;
     a.blockedTime = heldUp ? a.blockedTime + dt : 0.0f;
+    // An emergency vehicle deadlocked with a car (both in a junction, each waiting on the other):
+    // the car goes (out of the player's way if it can be; any car after a long wait).
+    if (a.unit && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 15.0f)
+        for (auto& other : m_agents)
+            if (!other->unit && (other->car ? other->car->id : (0x80000000u | other->id)) == blocker->carId) {
+                const float fromPlayer = glm::length(glm::vec2(other->position.x - m_centre.x, other->position.z - m_centre.z));
+                if (fromPlayer > 12.0f || a.blockedTime > 40.0f)
+                    other->vanish = true;
+                break;
+            }
+    // An emergency vehicle out of sight, stuck in a jam: it gets through somehow.
+    if (a.unit && !a.car && a.blockedTime > 10.0f) {
+        a.squeeze = 6.0f;
+        a.blockedTime = 0.0f;
+    }
     if ((a.blockedTime > 2.0f || threat) && a.hornCooldown <= 0.0f && (threat || (blocker ? blocker->player : true))) {
         m_horns.push_back({a.position, threat ? 1.4f : rng.range(0.25f, 0.7f), rng.range(0.9f, 1.15f)});
         a.hornCooldown = threat ? 3.0f : rng.range(2.5f, 5.0f);
     }
 
     // Dodge sideways from a threat (within reason: there are parked cars).
-    if (threat)
+    a.overtake = std::max(0.0f, a.overtake - dt);
+    a.sirenWait = yieldToSiren ? a.sirenWait + dt : 0.0f;
+    if (yieldToSiren && a.overtake <= 0.0f && !clearingWay) {
+        target = std::min(target, yieldSide > 0.9f ? 2.0f : 4.0f);
+        a.swerve += (1.5f * yieldSide - a.swerve) * std::min(1.0f, dt * 1.5f);
+    } else if (threat) {
         a.swerve = std::clamp(-threatSide, -1.0f, 1.0f) * 1.8f + (threatSide == 0.0f ? 1.8f : 0.0f);
-    else
+    } else if (a.overtake > 0.0f) {
+        a.swerve += (-3.4f - a.swerve) * std::min(1.0f, dt * 1.6f);
+        target = std::min(target, siren ? 12.0f : 6.0f);
+    } else if (pullOver > 0.0f) {
+        a.swerve += (pullOver - a.swerve) * std::min(1.0f, dt * 2.0f);
+    } else {
         a.swerve *= std::exp(-dt * 0.8f);
+    }
 
     a.braking = target < speed - 0.3f;
 
@@ -675,7 +1002,9 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
                 break;
         glm::vec2 tan;
-        const glm::vec2 p = pointAt(a, a.s, &tan);
+        glm::vec2 p = pointAt(a, a.s, &tan);
+        if (a.unit)
+            p += rightOf(tan) * a.swerve;
         a.position = {p.x, streets::roadHeight(w, p), p.y};
         a.yaw = yawOf(tan);
         return;
@@ -695,10 +1024,28 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             in.brake = 1.0f;
     }
     // Pure pursuit: aim at a point ahead on the lane.
-    const float look = std::clamp(4.5f + speed * 0.55f, 5.5f, 16.0f);
+    float look = std::clamp(4.5f + speed * 0.55f, 5.5f, 16.0f);
     glm::vec2 tan;
     glm::vec2 aim = pointAt(a, a.s + look, &tan);
     aim += rightOf(tan) * a.swerve;
+    if (a.orders.chase) {
+        // A chase, close up: straight at where the target is going, as fast as it takes.
+        const glm::vec2 lead = a.orders.destination + a.orders.targetVelocity * 0.7f;
+        const float dist = glm::length(lead - pos);
+        if (dist < 45.0f) {
+            aim = lead;
+            look = std::max(dist, 4.0f);
+            const float want = glm::length(a.orders.targetVelocity) + (dist - 9.0f) * 0.7f;
+            const float e = std::clamp(want, 0.0f, 40.0f) - speed;
+            in = {};
+            if (e > 0.0f)
+                in.throttle = std::clamp(e * 0.25f + 0.2f, 0.0f, 1.0f);
+            else if (speed > 1.5f)
+                in.brake = std::clamp(-e * 0.2f, 0.05f, 1.0f);
+            else if (dist < 9.0f)
+                in.handbrake = true;
+        }
+    }
     const glm::vec3 local = glm::inverse(a.car->current.rotation) * glm::vec3(aim.x - pos.x, 0.0f, aim.y - pos.y);
     const float alpha = std::atan2(local.x, std::max(local.z, 0.1f)); // + = to the car's left
     const VehicleSettings& vsSet = a.car->vehicle->settings();

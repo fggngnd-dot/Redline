@@ -118,6 +118,109 @@ World::World(const WorldSettings& s) : m_s(s)
     classifyBlocks();
     layRoads();
     layEl();
+    findPlaceSites();
+}
+
+bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const
+{
+    // Must cut exactly as planBlock does (same random stream).
+    const BlockInfo* in = info(bx, bz);
+    if (in->kind != BlockKind::Urban)
+        return false;
+    DistrictKind style;
+    if (in->district >= 0)
+        style = shytown::districts()[size_t(in->district)].kind;
+    else
+        style = in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+    const glm::vec2 lo = blockMin(bx, bz);
+    Random rng(hashOf(m_s.seed, 1, bx, bz));
+    houses = style == DistrictKind::Bungalow || (in->district < 0 && in->density < 0.3f);
+    industrial = style == DistrictKind::Industrial;
+    const float sw = m_s.sidewalkWidth;
+    const float minLot = houses ? 12.0f : industrial ? 26.0f : 14.0f;
+    const int maxPieces = houses ? 4 : industrial ? 2 : 3;
+    xs = splitRange(lo.x + sw, lo.x + m_s.blockSize - sw, minLot, maxPieces, rng);
+    zs = splitRange(lo.y + sw, lo.y + m_s.blockSize - sw, minLot, maxPieces, rng);
+    return true;
+}
+
+void World::findPlaceSites()
+{
+    // Each place goes on the plot nearest where the map draft puts it that
+    // fits it: whole lots along one side of a block, facing a street, one
+    // place per block.
+    m_sites.assign(size_t(kPlaceCount), PlaceSite{});
+    std::vector<std::pair<int, int>> used;
+    for (int k = 0; k < kPlaceCount; ++k) {
+        const PlaceInfo& pi = placeCatalog()[k];
+        const glm::vec2 want = shytown::toWorld(pi.map, m_origin);
+        const int cbx = blockX(want.x), cbz = blockZ(want.y);
+        PlaceSite best;
+        float bestScore = 1e30f;
+        for (int r = 0; r <= 8 && !best.valid(); ++r)
+            for (int bz = cbz - r; bz <= cbz + r; ++bz)
+                for (int bx = cbx - r; bx <= cbx + r; ++bx) {
+                    if (std::max(std::abs(bx - cbx), std::abs(bz - cbz)) != r)
+                        continue;
+                    if (std::find(used.begin(), used.end(), std::pair{bx, bz}) != used.end())
+                        continue;
+                    std::vector<float> xs, zs;
+                    bool houses = false, industrial = false;
+                    if (!lotGrid(bx, bz, xs, zs, houses, industrial) || industrial)
+                        continue;
+                    const int nx = int(xs.size()) - 1, nz = int(zs.size()) - 1;
+                    const float lotGap = houses ? 2.5f : 0.25f;
+                    for (int facing = 0; facing < 4; ++facing) {
+                        const bool street = facing == 0 ? roadX(bx, bz) == RoadKind::Street
+                                          : facing == 1 ? roadX(bx, bz + 1) == RoadKind::Street
+                                          : facing == 2 ? roadZ(bx, bz) == RoadKind::Street
+                                                        : roadZ(bx + 1, bz) == RoadKind::Street;
+                        if (!street)
+                            continue;
+                        // Along the street: cells a0..a1; back from it: the first `deep` cells.
+                        const bool alongX = facing <= 1;
+                        const int nAlong = alongX ? nx : nz, nDeep = alongX ? nz : nx;
+                        const auto& along = alongX ? xs : zs;
+                        const auto& deepCuts = alongX ? zs : xs;
+                        const bool fromLow = facing == 0 || facing == 2;
+                        for (int a0 = 0; a0 < nAlong; ++a0)
+                            for (int a1 = a0; a1 < nAlong; ++a1)
+                                for (int deep = 1; deep <= nDeep; ++deep) {
+                                    const float w = along[size_t(a1 + 1)] - along[size_t(a0)] - 2.0f * lotGap;
+                                    const int d0 = fromLow ? 0 : nDeep - deep, d1 = fromLow ? deep - 1 : nDeep - 1;
+                                    const float d = deepCuts[size_t(d1 + 1)] - deepCuts[size_t(d0)] - 2.0f * lotGap;
+                                    if (w < pi.minWidth || w > pi.maxWidth || d < pi.minDepth || d > pi.maxDepth)
+                                        continue;
+                                    PlaceSite s;
+                                    s.id = pi.id;
+                                    s.bx = bx;
+                                    s.bz = bz;
+                                    s.facing = facing;
+                                    if (alongX) {
+                                        s.i0 = a0; s.i1 = a1; s.j0 = d0; s.j1 = d1;
+                                    } else {
+                                        s.j0 = a0; s.j1 = a1; s.i0 = d0; s.i1 = d1;
+                                    }
+                                    s.x0 = xs[size_t(s.i0)] + lotGap;
+                                    s.x1 = xs[size_t(s.i1 + 1)] - lotGap;
+                                    s.z0 = zs[size_t(s.j0)] + lotGap;
+                                    s.z1 = zs[size_t(s.j1 + 1)] - lotGap;
+                                    // Closest to the draft's spot, and as snug a fit as possible.
+                                    const glm::vec2 mid{(s.x0 + s.x1) * 0.5f, (s.z0 + s.z1) * 0.5f};
+                                    const float score = glm::length(mid - want) +
+                                                        3.0f * ((w - pi.minWidth) + (d - pi.minDepth));
+                                    if (score < bestScore) {
+                                        bestScore = score;
+                                        best = s;
+                                    }
+                                }
+                    }
+                }
+        if (best.valid()) {
+            m_sites[size_t(k)] = best;
+            used.push_back({best.bx, best.bz});
+        }
+    }
 }
 
 glm::vec2 World::blockMin(int bx, int bz) const
@@ -483,17 +586,24 @@ BlockPlan World::planBlock(int bx, int bz) const
     if (b.kind != BlockKind::Urban)
         return b;
 
-    Random rng(b.seed);
-    const bool houses = b.style == DistrictKind::Bungalow || (b.district < 0 && b.density < 0.3f);
-    const bool industrial = b.style == DistrictKind::Industrial;
-    const float sw = m_s.sidewalkWidth;
-    const float minLot = houses ? 12.0f : industrial ? 26.0f : 14.0f;
-    const int maxPieces = houses ? 4 : industrial ? 2 : 3;
-    const auto xs = splitRange(b.x0 + sw, b.x1 - sw, minLot, maxPieces, rng);
-    const auto zs = splitRange(b.z0 + sw, b.z1 - sw, minLot, maxPieces, rng);
+    std::vector<float> xs, zs;
+    bool houses = false, industrial = false;
+    lotGrid(bx, bz, xs, zs, houses, industrial);
+    const PlaceSite* site = nullptr;
+    for (const PlaceSite& ps : m_sites)
+        if (ps.valid() && ps.bx == bx && ps.bz == bz)
+            site = &ps;
+    if (site) {
+        Lot lot{site->x0, site->z0, site->x1, site->z1, hashOf(b.seed, 77)};
+        lot.place = site->id;
+        lot.facing = site->facing;
+        b.lots.push_back(lot);
+    }
     const float gap = houses ? 2.5f : 0.25f;
     for (size_t i = 0; i + 1 < xs.size(); ++i)
         for (size_t j = 0; j + 1 < zs.size(); ++j) {
+            if (site && int(i) >= site->i0 && int(i) <= site->i1 && int(j) >= site->j0 && int(j) <= site->j1)
+                continue; // the hand-built place stands here
             Lot lot{xs[i] + gap, zs[j] + gap, xs[i + 1] - gap, zs[j + 1] - gap, hashOf(b.seed, 7, i, j)};
             lot.house = houses;
             // Shops sit on the edge of the block, with the door to the street.

@@ -5,6 +5,9 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
+![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
+![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
 ![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
 ![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
 ![After](docs/screenshots/visual-after-street.jpg)
@@ -61,6 +64,80 @@ and look at.
 - **Hair** as hundreds of strand cards combed over the scalp and hung with gravity around the head and shoulders (crops, medium cuts, long hair), with a new `Strands` material: cut-out, sheen running along the strands (both renderers).
 - **Clothes** stand off the body by their thickness (jackets ~1 cm) with hems where one layer ends over another; necklines, cuffs, sleeve and shorts hems and the jacket's front edge follow clean lines instead of the mesh's staircase; soft hairlines.
 - `--lineup 0,2,6 [distance height]` stands people looks in a row for screenshots. `REDLINE_DUMP_SKIN=/path/prefix` writes the baked maps as images.
+
+## Properties and businesses: the first hand-built places
+
+Five places you can walk into, each with its own floor plan, products and
+outside look. Press **P** to go to the next one's front door.
+
+- **Portly's Italian Beef** (Rivermark): a brick storefront with a striped awning, a red counter with a sneeze guard, menu boards, a kitchen line and team pennants. Order a beef at the counter (E, $9).
+- **7-Elevated #3** (Rivermark): a corner store with glass doors, aisles of 20 parody products (Lazy's, Doritnos, Coca-Colada, Mountain Dooom...), coolers, Slurrpee machines, an ATM, and a back office with a safe.
+- **Chased Bank HQ** (The Ring): limestone columns, a coffered marble hall with chandeliers, four teller windows behind glass, and a round vault door with cash carts behind it.
+- **Mill Ave Two-Flat, 2nd floor** (Kowal Park, $68,000): limestone front, stoop and stair hall, parquet floors, kitchen, bath, bedroom, and one parking spot out back.
+- **Lorrance Ave Bungalow** (Kowal Park, $245,000): brick with a hip roof, oak floors, a furnished living and dining room, and a detached two-car garage.
+
+**Hold-ups.** Point a gun at a cashier or teller and they put their hands up. Then hold **E** at the till or drawer to empty it. In the 7-Elevated the staff buzz you into the back office, and you can crack the safe there. At the bank, a silent alarm calls the police as soon as you draw on a teller. Set a drill on the vault (30 seconds), then load up the cash carts. Staff who saw it call the police afterwards.
+
+**Homes.** Hold **E** at the front door to buy. The doors then unlock, the sign says SOLD, and the starter furniture moves in. Sleep in the bed to save (redline_save.txt next to the game). A car left in a garage bay or on the parking pad is kept and saved: one car at the flat, two at the house. **Furniture mode** (E in the living room): N / M browse 30+ pieces, Z / C turn, Enter buy, Backspace sell back at half price, E done.
+
+**Engine.** Real see-through glass: instances flagged 32 are drawn last, blended, with no depth writes and no shadows, in OpenGL and Direct3D 12. Doors swing, roll up or (the vault) slowly open, and a locked door is a solid physics panel. Staff are pedestrians who stay at their posts (`Pedestrian::stationed`). Furniture models are from Poly Haven (CC0). New flags: `--place N`, `--fresh` (ignore the save), `--own-homes`.
+
+![Portly's Italian Beef from across the street](docs/screenshots/places-portly-out.jpg)
+![Portly's counter, menus and kitchen](docs/screenshots/places-portly-in.jpg)
+![7-Elevated aisles, coolers and ATM](docs/screenshots/places-seven-in.jpg)
+![Chased Bank HQ front](docs/screenshots/places-bank-out.jpg)
+![Chased Bank HQ banking hall and tellers](docs/screenshots/places-bank-in.jpg)
+![Mill Ave two-flat, for sale](docs/screenshots/places-flat-out.jpg)
+![Lorrance Ave bungalow, sold, with its garage](docs/screenshots/places-bung-out.jpg)
+![The bungalow's furnished living room](docs/screenshots/places-bung-in.jpg)
+
+Not yet checked on Windows: the Direct3D 12 glass pipeline, the place art and furniture downloads in Visual Studio, and frame rate inside the places. 60 more texture sets make startup slower.
+## Milestone 9: police, ambulances and the fire department
+
+Nobody knows what you did until somebody calls it in, and the help that
+comes is the nearest, from a real station, through real traffic.
+
+- **Witness calls feed dispatch.** People who see a crime (or only hear the
+  shots) call 911. The call goes to the nearest station: Shy Town P.D.
+  district stations, hospitals (Northlake Memorial and others) and fire
+  houses placed on the Shy Town map. How long help takes depends on the
+  distance and the traffic between them.
+- **Police cars** drive through traffic with lights and sirens; traffic
+  pulls over and edges through red lights to let them pass. Officers get out
+  and search the area for someone who matches the caller's description,
+  chase on foot or in the car, arrest you if you stop, and shoot back when
+  you're armed and dangerous (3 stars with a gun out, 4+, or if you aim at
+  them). Units go home after a bust or when the search is called off.
+- **A wanted level that ramps up.** Every crime adds heat: a few small
+  crimes become 2 or 3 stars, a shooting is 3 at once, shooting at officers
+  goes to 4 or 5. More stars, more cars (1, 2, 3, 5, 7). The stars fade only
+  once the police lose track of you.
+- **A description, not magic.** Each caller reports what they saw: sex,
+  build, hair, top, trousers, shoes, weapon, the car's make, colour and
+  damage, and which way you went. Someone up close sees much more than
+  someone across the street; someone who only heard shots knows nothing.
+  Callers who agree make it surer, and every detail fades on its own clock.
+  Officers check people against it, so change your clothes or your car and
+  they may walk right past you. The HUD shows what the police know
+  ("Suspect: ...", "Vehicle: ...") and how fresh it is.
+- **A police radio.** A dispatcher reads out each call over the radio
+  (crime, nearest corner and district, the suspect's description and car),
+  units call in responding, in pursuit and heading which way, the wanted
+  level ramping up, "officer down", "code four" when it's over, and the
+  ambulance and fire crews' traffic. The voice is the speech engine built
+  into Windows (no download, no licence), put through a radio filter with
+  static, squelch and a chirp. Turn it off with `--noradio`.
+- **Ambulances and fire engines stay back** a block or two while the scene
+  isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
+  injured, load them on a stretcher and drive them to a hospital (lights
+  and siren only when it's serious). Firefighters put out burning cars with
+  hoses before they explode.
+
+New keys: **J** sets the nearest car on fire, **K** makes the nearest person
+collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
+`--injure-at N`, `--service-cam F W D A H`, `--noservices`, `--noradio`,
+`--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
+collapse, a shooting and a getaway with no window.
 
 ## Visual pass 1: trees, towers, light and air
 
@@ -438,6 +515,8 @@ On foot:
 | Right mouse (hold) | Aim the pistol |
 | Left click | Fire (with the pistol out and the mouse grabbed) |
 | F | Get into a car (a traffic car's driver is pulled out) |
+| J | Set the nearest car on fire (the fire department comes) |
+| K | The nearest person collapses (an ambulance comes) |
 
 Driving (press F next to a car to get in, F again to get out):
 

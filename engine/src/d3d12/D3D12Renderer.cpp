@@ -594,6 +594,26 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         make(d, m_litPso, "Scene pipeline");
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
+        // See-through glass: same shaders, blended over the colour target, the
+        // surface target left alone, depth tested but not written.
+        d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        d.BlendState.IndependentBlendEnable = TRUE;
+        D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        b.BlendOp = D3D12_BLEND_OP_ADD;
+        b.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        d.BlendState.RenderTarget[1] = d.BlendState.RenderTarget[0];
+        d.BlendState.RenderTarget[1].BlendEnable = FALSE;
+        d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
+        d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
+        if (FAILED(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_glassPso))))
+            m_glassPso.Reset(); // glass is then simply not drawn
     }
     // Full-screen passes.
     auto fullscreen = [&](const ComPtr<ID3DBlob>& ps, DXGI_FORMAT format, bool additive, ComPtr<ID3D12PipelineState>& pso,
@@ -1324,7 +1344,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
             const Frustum lightFrustum(lightViewProj[c]);
             for (const DrawEntry& d : m_draws)
-                if (!isHorizonDraw(d.params) && lightFrustum.intersects(d.bounds, true))
+                if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
                     drawMesh(d, c);
         }
     }
@@ -1351,14 +1371,30 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
 
         const Frustum cameraFrustum(camera.projection * camera.view);
+        std::vector<std::pair<float, const DrawEntry*>> glass;
         for (const DrawEntry& d : m_draws) {
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;
             }
+            if (isGlassDraw(d.params)) {
+                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
+                glass.push_back({glm::dot(c, c), &d});
+                continue;
+            }
             drawMesh(d, 0);
             ++m_stats.meshesDrawn;
             m_stats.triangles += d.mesh->triangleCount();
+        }
+        // See-through glass last, farthest first.
+        if (!glass.empty() && m_glassPso && !wireframe) {
+            std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            cl->SetPipelineState(m_glassPso.Get());
+            for (const auto& g : glass) {
+                drawMesh(*g.second, 0);
+                ++m_stats.meshesDrawn;
+                m_stats.triangles += g.second->mesh->triangleCount();
+            }
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
