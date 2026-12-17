@@ -5,6 +5,9 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
+![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
+![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
 ![Shy Town's skyline 4 km away across Lake Kaskaw, drawn from the far skyline tiles](docs/screenshots/m8-skyline-from-the-lake.jpg)
 ![The whole city from the Ironback Mountains](docs/screenshots/m8-skyline-from-the-mountains.jpg)
 ![Traffic downtown: signal heads on mast arms, cars in their lanes, people at the corners](docs/screenshots/m8-traffic-lights.jpg)

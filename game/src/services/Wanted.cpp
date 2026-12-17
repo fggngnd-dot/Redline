@@ -172,7 +172,7 @@ std::string SuspectDescription::spokenPerson(float time) const
         add((single ? "a " : "") + p, wearing ? "" : "wearing ");
         wearing = true;
     }
-    add(part(Trait::Weapon), "armed with a ");
+    add(part(Trait::Weapon), "armed with ");
     return out;
 }
 
