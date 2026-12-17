@@ -62,6 +62,8 @@ add_library(RedlineGame STATIC
     src/vehicles/softbody/CarStructure.h
     src/vehicles/softbody/CrashSystem.cpp
     src/vehicles/softbody/CrashSystem.h
+    src/vehicles/softbody/DamageView.cpp
+    src/vehicles/softbody/DamageView.h
     src/vehicles/softbody/Skin.h
     src/vehicles/softbody/WorkerPool.cpp
     src/vehicles/softbody/WorkerPool.h

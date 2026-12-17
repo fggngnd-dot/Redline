@@ -410,14 +410,11 @@ void CarCrash::publish(Result& out, bool shapeChanged)
     for (size_t p = 0; p < st.parts.size(); ++p)
         L.rigidFit(st.parts[p].nodes, s.partRot[p], s.partPos[p], true);
     s.wheels = out.wheels;
-    if (!shapeChanged && !s.grad.empty() && s.grad.size() == n && s.shapeVersion != 0) {
-        // Only loose panels moved: their gradients follow their swing.
-        for (size_t p = 0; p < st.parts.size(); ++p)
-            if (m_parts[p] == PartState::Loose)
-                shapeChanged = true;
-        if (!shapeChanged)
-            return;
-    }
+    bool anyLoose = false;
+    for (PartState ps : m_parts)
+        anyLoose |= ps == PartState::Loose;
+    if (!shapeChanged && !anyLoose && s.shapeVersion != 0)
+        return; // nothing moved
     // Each node's deformation, from its beams: F = (sum d r^T)(sum r r^T)^-1, nudged
     // toward its part's rotation so flat panels keep a sensible normal.
     std::vector<int> partOfNode(n, -1);
@@ -449,9 +446,13 @@ void CarCrash::publish(Result& out, bool shapeChanged)
         s.crumple[b.a] = std::max(s.crumple[b.a], c);
         s.crumple[b.b] = std::max(s.crumple[b.b], c);
     }
-    ++m_shapeVersion;
-    s.shapeVersion = m_shapeVersion;
-    out.shapeChanged = true;
+    // Only a real change of shape (a crash, a panel popping or falling off)
+    // re-bends the mesh; a loose panel swinging just moves its piece.
+    if (shapeChanged || s.shapeVersion == 0) {
+        ++m_shapeVersion;
+        s.shapeVersion = m_shapeVersion;
+        out.shapeChanged = true;
+    }
 
     if (out.crashed) {
         out.hull.resize(st.hull.size());

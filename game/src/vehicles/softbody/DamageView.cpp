@@ -1,0 +1,406 @@
+#include "DamageView.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/matrix.hpp>
+
+namespace sandbox::softbody {
+
+using redline::Material;
+using redline::MeshBuilder;
+using redline::MeshData;
+using redline::Vertex;
+
+namespace {
+
+// Folds in crushed sheet metal: ridges whose height and slope we know exactly.
+struct Crease {
+    float height;
+    glm::vec3 slope;
+};
+Crease crease(const glm::vec3& p)
+{
+    const glm::vec3 a1{17.0f, 9.0f, 13.0f}, a2{-11.0f, 21.0f, 7.5f};
+    const float s1 = std::sin(glm::dot(p, a1) + 0.7f * std::sin(p.z * 5.0f)), c1 = std::cos(glm::dot(p, a1));
+    const float s2 = std::sin(glm::dot(p, a2)), c2 = std::cos(glm::dot(p, a2));
+    return {s1 * s2, c1 * s2 * a1 + s1 * c2 * a2};
+}
+
+float noise3(const glm::vec3& p)
+{
+    return 0.5f + 0.5f * std::sin(p.x * 5.3f + std::sin(p.y * 7.1f) * 2.0f) * std::sin(p.z * 4.7f + std::sin(p.x * 3.3f) * 1.7f);
+}
+
+const MeshData& variantOf(const CarModelData& md, int v) { return v == 0 ? md.body : v == 1 ? md.glass : md.bodyFar; }
+
+redline::Bounds boundsOf(const std::vector<Vertex>& vs)
+{
+    redline::Bounds b;
+    for (const Vertex& v : vs)
+        b.include(v.position);
+    return b;
+}
+
+} // namespace
+
+DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSystem& crashes)
+    : m_models(models), m_crashes(crashes)
+{
+    m_split.resize(models.size());
+    {
+        // The engine bay you see with the hood open or gone: block, rocker covers, radiator, battery.
+        MeshBuilder mb;
+        const glm::vec3 block{0.16f, 0.16f, 0.17f}, alloy{0.55f, 0.56f, 0.58f}, black{0.025f, 0.025f, 0.028f};
+        mb.box({-0.28f, -0.22f, -0.3f}, {0.28f, 0.2f, 0.3f}, block, Material::Metal);
+        mb.box({-0.24f, 0.2f, -0.26f}, {-0.04f, 0.28f, 0.26f}, alloy, Material::Metal);
+        mb.box({0.04f, 0.2f, -0.26f}, {0.24f, 0.28f, 0.26f}, alloy, Material::Metal);
+        mb.box({-0.55f, -0.2f, 0.48f}, {0.55f, 0.28f, 0.54f}, black, Material::Plain);  // radiator
+        mb.box({0.34f, -0.05f, -0.2f}, {0.6f, 0.17f, 0.08f}, black, Material::Plain);   // battery
+        mb.box({-0.62f, -0.3f, -0.5f}, {0.62f, -0.24f, 0.55f}, black, Material::Plain); // the bay's floor
+        mb.cylinder({-0.4f, 0.0f, 0.0f}, 0.09f, 0.32f, alloy, Material::Metal);          // air box
+        m_engine = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.86f, 0.87f, 0.88f}, Material::Plain, 10, 7);
+        m_steam = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.07f, 0.07f, 0.075f}, Material::Plain, 10, 7);
+        m_smoke = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        // A fuel puddle: a thin dark film with a sheen.
+        MeshBuilder mb;
+        mb.ellipsoid({0, 0, 0}, {0.42f, 0.006f, 0.42f}, {0.018f, 0.017f, 0.02f}, Material::Metal, 16, 3);
+        m_puddle = std::make_unique<redline::Mesh>(mb.data());
+    }
+}
+
+DamageView::~DamageView() = default;
+
+void DamageView::build(int model, int variant)
+{
+    Split& split = m_split[size_t(model)];
+    if (split.built[variant])
+        return;
+    split.built[variant] = true;
+    const CarModelData& md = m_models[size_t(model)];
+    const CarStructure& st = m_crashes.structure(model);
+    const MeshData& src = variantOf(md, variant);
+    const bool glass = variant == 1;
+    if (split.shell.size() < 3)
+        split.shell.resize(3);
+    if (split.parts.size() != st.parts.size())
+        split.parts.assign(st.parts.size(), std::vector<Piece>(3));
+
+    // Sort every triangle into the shell or a part.
+    const size_t pieces = st.parts.size() + 1;
+    std::vector<std::vector<uint32_t>> tris(pieces);
+    for (size_t i = 0; i + 2 < src.indices.size(); i += 3) {
+        const Vertex& a = src.vertices[src.indices[i]];
+        const Vertex& b = src.vertices[src.indices[i + 1]];
+        const Vertex& c = src.vertices[src.indices[i + 2]];
+        const glm::vec3 centre = (a.position + b.position + c.position) / 3.0f + src.origin;
+        glm::vec3 n = a.normal + b.normal + c.normal;
+        n = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0, 1, 0);
+        const int part = st.partOf(md.shape, centre, n, glass);
+        tris[size_t(part + 1)].push_back(uint32_t(i));
+    }
+    std::vector<int32_t> remap(src.vertices.size(), -1);
+    for (size_t p = 0; p < pieces; ++p) {
+        Piece& piece = p == 0 ? split.shell[size_t(variant)] : split.parts[p - 1][size_t(variant)];
+        piece.glass = glass;
+        MeshData& d = piece.data;
+        d.origin = src.origin;
+        std::fill(remap.begin(), remap.end(), -1);
+        for (uint32_t t : tris[p])
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t o = src.indices[t + uint32_t(k)];
+                if (remap[o] < 0) {
+                    remap[o] = int32_t(d.vertices.size());
+                    d.vertices.push_back(src.vertices[o]);
+                }
+                d.indices.push_back(uint32_t(remap[o]));
+            }
+        d.bounds = boundsOf(d.vertices);
+        const std::vector<uint16_t>& candidates = p == 0 ? st.skinBody : st.parts[p - 1].nodes;
+        piece.skin.resize(d.vertices.size());
+        WorkerPool::shared().parallelFor(d.vertices.size(), 4096, [&](size_t b, size_t e) {
+            for (size_t i = b; i < e; ++i)
+                piece.skin[i] = bindPoint(st.lattice.nodes, candidates, d.vertices[i].position + d.origin);
+        });
+    }
+}
+
+void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap,
+                           const std::vector<Dent>& dents, int part, Bent& out, bool* shatteredOut)
+{
+    const MeshData& src = piece.data;
+    out.vertices.resize(src.vertices.size());
+    glm::mat3 rt(1.0f);
+    glm::vec3 t(0.0f);
+    if (part >= 0) {
+        rt = glm::transpose(snap.partRot[size_t(part)]);
+        t = snap.partPos[size_t(part)];
+    }
+    std::atomic<bool> shattered{false};
+    WorkerPool::shared().parallelFor(src.vertices.size(), 4096, [&](size_t b, size_t e) {
+        bool broke = false;
+        for (size_t i = b; i < e; ++i) {
+            Vertex v = src.vertices[i];
+            glm::vec3 X = v.position + src.origin;
+            glm::vec3 n = v.normal;
+            // Small dents first (bullets, kerbs, light knocks), on the shape as built.
+            float dentDepth = 0.0f;
+            bool shot = false;
+            for (const Dent& d : dents) {
+                const glm::vec3 r = X - d.point;
+                const float dist = glm::length(r);
+                shot |= dist < d.shatter;
+                if (dist >= d.radius || piece.glass)
+                    continue;
+                const float f = 1.0f - dist / d.radius;
+                X += d.direction * (d.depth * f * f);
+                if (dist > 1e-4f)
+                    n = glm::normalize(n - r / dist * (3.0f * d.depth * f / d.radius));
+                dentDepth = std::max(dentDepth, d.depth * f);
+            }
+            glm::mat3 f;
+            glm::vec3 x = deformPoint(piece.skin[i], st.lattice.nodes, snap, X, &f);
+            float crumple = 0.0f;
+            for (int k = 0; k < 4; ++k)
+                crumple += piece.skin[i].weight[size_t(k)] * snap.crumple[piece.skin[i].node[size_t(k)]];
+            glm::mat3 cof = glm::transpose(glm::inverse(f));
+            glm::vec3 nn = cof * n;
+            n = glm::length(nn) > 1e-6f ? glm::normalize(nn) : n;
+            const auto mat = Material(int(v.material + 0.5f));
+            if (!piece.glass && crumple > 0.02f) {
+                // Creases where it folded.
+                const float amp = std::min(0.032f, crumple * 0.04f);
+                const Crease c = crease(X);
+                x += n * (amp * c.height);
+                const glm::vec3 slope = c.slope - n * glm::dot(c.slope, n);
+                n = glm::normalize(n - slope * amp * 0.85f);
+                // Paint scraped and cracked off where it folded hardest.
+                if (mat == Material::Paint && crumple > 0.25f && noise3(X * 3.0f) > 1.05f - crumple * 0.7f) {
+                    v.material = float(Material::Metal);
+                    v.color = {0.46f, 0.46f, 0.48f};
+                    v.uv.x = 0.55f;
+                }
+            }
+            if (mat == Material::Lamp && (crumple > 0.05f || dentDepth > 0.03f || shot)) {
+                v.material = float(Material::Plain); // smashed light
+                v.color = {0.05f, 0.05f, 0.05f};
+            }
+            if (mat == Material::CarGlass || piece.glass) {
+                if (crumple > 0.04f || dentDepth > 0.035f || shot) {
+                    if (part >= 0) {
+                        broke = true; // a door's toughened glass: it all goes
+                    } else {
+                        // Windscreens are laminated: crazed white, still in the frame.
+                        v.material = float(Material::Plain);
+                        const float crack = 0.82f + 0.18f * noise3(X * 23.0f);
+                        v.color = glm::vec3(0.58f, 0.62f, 0.64f) * crack;
+                    }
+                }
+            }
+            if (part >= 0) {
+                x = rt * (x - t);
+                n = rt * n;
+            }
+            v.position = x - src.origin;
+            v.normal = n;
+            out.vertices[i] = v;
+        }
+        if (broke)
+            shattered = true;
+    });
+    if (shatteredOut && shattered)
+        *shatteredOut = true;
+    const redline::Bounds bounds = boundsOf(out.vertices);
+    if (!out.mesh) {
+        MeshData d;
+        d.vertices = out.vertices;
+        d.indices = src.indices;
+        d.origin = src.origin;
+        d.bounds = bounds;
+        if (!d.indices.empty())
+            out.mesh = std::make_unique<redline::Mesh>(d, redline::MeshUsage::Dynamic);
+    } else {
+        out.mesh->updateVertices(out.vertices, bounds);
+    }
+}
+
+void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
+{
+    const auto start = std::chrono::steady_clock::now();
+    const CarStructure& st = car.crash->structure();
+    const DamageSnapshot& snap = car.crash->view();
+    Split& split = m_split[size_t(car.model)];
+    bendPiece(split.shell[size_t(variant)], st, snap, car.dents, -1, cm.shell[variant], nullptr);
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        bool shattered = false;
+        bendPiece(split.parts[p][size_t(variant)], st, snap, car.dents, int(p), cm.parts[p][size_t(variant)],
+                  variant == 1 ? &shattered : nullptr);
+        if (shattered)
+            cm.shattered[p] = true;
+    }
+    cm.shapeVersion[variant] = snap.shapeVersion;
+    cm.dentVersion[variant] = car.damageVersion;
+    m_lastBendMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
+                          const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out)
+{
+    if (!car.crash)
+        return false;
+    const CarCrash& crash = *car.crash;
+    const DamageSnapshot& snap = crash.view();
+    const CarStructure& st = crash.structure();
+    CarMeshes& cm = m_cars[car.id];
+    cm.seen = true;
+    if (cm.parts.size() != st.parts.size()) {
+        cm.parts.resize(st.parts.size());
+        cm.shattered.assign(st.parts.size(), false);
+    }
+    const int variants[2] = {near ? 0 : 2, near ? 1 : -1};
+    for (int v : variants) {
+        if (v < 0)
+            continue;
+        build(car.model, v);
+        if (cm.shapeVersion[v] != snap.shapeVersion || cm.dentVersion[v] != car.damageVersion || !cm.shell[v].mesh)
+            bend(car, cm, v);
+    }
+    const glm::mat3 r = glm::mat3_cast(rot);
+    const glm::vec4 glassParams(0.0f, 0.0f, 0.0f, 32.0f);
+    const int body = near ? 0 : 2;
+    if (cm.shell[body].mesh)
+        out.push_back({cm.shell[body].mesh.get(), r, pos, params});
+    if (near && cm.shell[1].mesh)
+        out.push_back({cm.shell[1].mesh.get(), r, pos, glassParams});
+    bool hoodOpen = false;
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        const PartState state = snap.parts[p];
+        if (st.parts[p].kind == PartKind::Hood && state != PartState::Shut)
+            hoodOpen = true;
+        if (state == PartState::Gone)
+            continue;
+        const glm::mat3 pr = r * snap.partRot[p];
+        const glm::vec3 pp = pos + r * snap.partPos[p];
+        if (cm.parts[p][size_t(body)].mesh)
+            out.push_back({cm.parts[p][size_t(body)].mesh.get(), pr, pp, params});
+        if (near && !cm.shattered[p] && cm.parts[p][1].mesh)
+            out.push_back({cm.parts[p][1].mesh.get(), pr, pp, glassParams});
+    }
+    const float dist = glm::length(pos - viewPos);
+    if (hoodOpen && dist < 120.0f) {
+        const glm::vec3 e = 0.5f * (snap.pos[st.engineFront] + snap.pos[st.engineBack]);
+        out.push_back({m_engine.get(), r, pos + r * e});
+    }
+    // Steam from a split radiator, then smoke as the engine cooks.
+    if (crash.engineHealth < 0.6f && !crash.exploded && dist < 300.0f) {
+        const float h = crash.engineHealth;
+        const bool smoke = h < 0.3f;
+        const glm::vec3 top = snap.pos[st.engineFront] + glm::vec3(0.0f, 0.45f, 0.2f);
+        const float seed = float(car.id) * 1.37f;
+        const int puffs = smoke ? 12 : 8;
+        const float rate = smoke ? 0.5f + (0.3f - h) * 2.0f : 0.35f + (0.6f - h);
+        for (int i = 0; i < puffs; ++i) {
+            const float life = smoke ? 4.5f : 2.6f;
+            const float age = std::fmod(time + float(i) * life / float(puffs) + seed, life) / life;
+            const glm::vec3 drift{std::sin(float(i) * 2.1f + seed) * age * 0.9f, age * (smoke ? 5.5f : 2.8f),
+                                  -age * 1.2f + std::cos(float(i) * 1.3f) * age * 0.6f};
+            const glm::vec3 at = pos + r * top + drift;
+            const float size = (0.25f + age * (smoke ? 1.8f : 1.1f)) * rate * (1.0f - age * 0.45f);
+            if (size < 0.04f)
+                continue;
+            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size), at});
+        }
+    }
+    return true;
+}
+
+void DamageView::drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
+                            const std::vector<const redline::Mesh*>& wheelMeshes,
+                            std::vector<redline::MeshInstance>& out)
+{
+    for (auto& kv : m_debris)
+        kv.second.seen = false;
+    for (const Debris& d : m_crashes.debris()) {
+        const glm::vec3 pos = glm::mix(d.previous.position, d.current.position, blend);
+        if (glm::length(pos - viewPos) > 250.0f)
+            continue;
+        const glm::quat rot = glm::slerp(d.previous.rotation, d.current.rotation, blend);
+        const glm::vec4 params(d.paint.linear, d.paint.metallic ? 8.0f : 0.0f);
+        if (d.wheel >= 0) {
+            if (size_t(d.model) < wheelMeshes.size() && wheelMeshes[size_t(d.model)]) {
+                const glm::quat flip = (d.wheel % 2) == 0 ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
+                out.push_back({wheelMeshes[size_t(d.model)], glm::mat3_cast(rot * flip), pos});
+            }
+            continue;
+        }
+        DebrisMesh& dm = m_debris[d.id];
+        dm.seen = true;
+        if (!dm.mesh) {
+            build(d.model, 0);
+            const Piece& piece = m_split[size_t(d.model)].parts[size_t(d.part)][0];
+            const CarStructure& st = m_crashes.structure(d.model);
+            const PartDef& def = st.parts[size_t(d.part)];
+            MeshData md = piece.data;
+            for (size_t i = 0; i < md.vertices.size(); ++i) {
+                glm::vec3 x = md.vertices[i].position + piece.data.origin;
+                glm::vec3 shift(0.0f);
+                for (int k = 0; k < 4; ++k) {
+                    const uint16_t node = piece.skin[i].node[size_t(k)];
+                    for (size_t j = 0; j < def.nodes.size(); ++j)
+                        if (def.nodes[j] == node)
+                            shift += piece.skin[i].weight[size_t(k)] * (d.nodes[j] - st.lattice.nodes[node].rest);
+                }
+                md.vertices[i].position = x + shift - d.centre;
+            }
+            md.origin = glm::vec3(0.0f);
+            md.bounds = boundsOf(md.vertices);
+            if (!md.indices.empty())
+                dm.mesh = std::make_unique<redline::Mesh>(md);
+        }
+        if (dm.mesh)
+            out.push_back({dm.mesh.get(), glm::mat3_cast(rot), pos, params});
+    }
+    for (auto it = m_debris.begin(); it != m_debris.end();)
+        it = it->second.seen ? std::next(it) : m_debris.erase(it);
+    // Fuel on the road.
+    for (const auto& c : cars) {
+        if (!c->crash || c->crash->puddles.empty())
+            continue;
+        const auto& puddles = c->crash->puddles;
+        for (size_t i = 0; i < puddles.size(); ++i) {
+            if (glm::length(puddles[i] - viewPos) > 120.0f)
+                continue;
+            const float grow = 0.55f + 0.08f * float(std::min<size_t>(puddles.size() - i, 12));
+            out.push_back({m_puddle.get(), glm::mat3(grow, 0, 0, 0, 1, 0, 0, 0, grow), puddles[i]});
+        }
+    }
+}
+
+void DamageView::endFrame()
+{
+    for (auto it = m_cars.begin(); it != m_cars.end();) {
+        if (!it->second.seen) {
+            it = m_cars.erase(it);
+            continue;
+        }
+        it->second.seen = false;
+        ++it;
+    }
+}
+
+} // namespace sandbox::softbody

@@ -1474,6 +1474,23 @@ void EmergencyServices::igniteCar(Car& car, float smoulder)
     car.traffic = true; // nobody tidies a burning car away
 }
 
+void EmergencyServices::hurryExplosion(uint32_t carId, float seconds)
+{
+    for (CarFire& f : m_fires)
+        if (f.carId == carId && !f.out && !f.exploded) {
+            f.smoulder = std::min(f.smoulder, 1.0f);
+            f.burning = std::max(f.burning, 75.0f - seconds);
+        }
+}
+
+bool EmergencyServices::burning(uint32_t carId) const
+{
+    for (const CarFire& f : m_fires)
+        if (f.carId == carId && !f.out && f.smoulder <= 0.0f)
+            return true;
+    return false;
+}
+
 void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player,
                                     float time, float dt, ServiceEvents& out)
 {

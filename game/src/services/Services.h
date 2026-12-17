@@ -144,6 +144,9 @@ public:
 
     // A car catches fire (after `smoulder` seconds of smoke).
     void igniteCar(Car& car, float smoulder = 0.0f);
+    // Fuel pouring out under a burning car: it goes up within `seconds`, not the usual minute or so.
+    void hurryExplosion(uint32_t carId, float seconds);
+    bool burning(uint32_t carId) const;
     // The player was arrested or died: the manhunt is over, everyone goes back to work.
     void standDown();
 

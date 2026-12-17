@@ -1,0 +1,87 @@
+#pragma once
+// Drawing crashed cars: the body mesh bent to follow its crash lattice
+// (CrashSystem.h), with creases where the metal folded and bare metal where
+// the paint scraped off; hood, trunk, doors and bumpers drawn as their own
+// pieces so they can swing and fall off; shattered side windows gone and
+// windscreens crazed; the engine block showing when the hood is open or gone;
+// steam and smoke from a hurt engine; fuel puddles; and the pieces lying in
+// the road.
+//
+// Meshes are only re-bent when a car's shape changes (a crash), spread over
+// the worker threads; swinging panels just move their piece.
+
+#include "CrashSystem.h"
+
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace sandbox::softbody {
+
+class DamageView {
+public:
+    DamageView(const std::vector<CarModelData>& models, const CrashSystem& crashes);
+    ~DamageView();
+
+    // Draws a crashed car's body, glass and panels (not its wheels). `near`:
+    // the detailed model (with see-through glass) or the far one. Returns
+    // false (and draws nothing) if the car hasn't crashed: draw it as usual.
+    bool drawBody(const Car& car, const glm::vec3& pos, const glm::quat& rot, const glm::vec4& params, bool near,
+                  const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    // Pieces in the road and fuel on the ground.
+    void drawDebris(float blend, const glm::vec3& viewPos, const std::vector<std::unique_ptr<Car>>& cars,
+                    const std::vector<const redline::Mesh*>& wheelMeshes, std::vector<redline::MeshInstance>& out);
+    // Forget cars not drawn since the last call (they've been tidied away or are far off).
+    void endFrame();
+
+    // How long the last re-bend took (ms, main thread + helpers).
+    float lastBendMs() const { return m_lastBendMs; }
+
+private:
+    // One model's meshes split into the shell and each part, tied to the lattice.
+    struct Piece {
+        redline::MeshData data;                // vertices in the car frame, as built
+        std::vector<SkinWeights> skin;
+        bool glass = false;
+    };
+    struct Split {
+        std::vector<Piece> shell;              // [near body, near glass, far body]
+        std::vector<std::vector<Piece>> parts; // [part][near body, near glass, far body]
+        bool built[3] = {false, false, false};
+    };
+    struct Bent {
+        std::unique_ptr<redline::Mesh> mesh;
+        std::vector<redline::Vertex> vertices;
+        bool hidden = false;                   // shattered side window, gone
+    };
+    struct CarMeshes {
+        uint32_t shapeVersion[3] = {0, 0, 0};
+        uint32_t dentVersion[3] = {0, 0, 0};
+        Bent shell[3];
+        std::vector<std::array<Bent, 3>> parts;
+        std::vector<bool> shattered;           // per part: its window has gone
+        bool seen = false;
+    };
+    struct DebrisMesh {
+        std::unique_ptr<redline::Mesh> mesh;
+        bool seen = false;
+    };
+
+    void build(int model, int variant);
+    void bend(const Car& car, CarMeshes& cm, int variant);
+    void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
+                   int part, Bent& out, bool* shatteredOut);
+
+    const std::vector<CarModelData>& m_models;
+    const CrashSystem& m_crashes;
+    std::vector<Split> m_split;
+    std::unordered_map<uint32_t, CarMeshes> m_cars;
+    std::unordered_map<uint32_t, DebrisMesh> m_debris;
+    std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;
+    float m_lastBendMs = 0.0f;
+};
+
+} // namespace sandbox::softbody
