@@ -213,6 +213,15 @@ public:
     // Every dev command, for a menu.
     static const std::vector<const char*>& devCommandList();
 
+    // Dev menu cheats. Simulation calls applyCheats() after each step.
+    struct Cheats {
+        bool infiniteStamina = false; // stamina and focus bars always full, never winded
+        bool noInjuries = false;      // hurt() does nothing; existing injuries and bleeding cleared
+        bool noSubstances = false;    // no highs, addiction, withdrawal or sickness
+        bool maxCores = false;        // health, stamina and focus cores held at 100
+    } cheats;
+    void applyCheats();
+
     // Experimental: 0 heal, 1 boost, 2 worse (-1: random).
     std::string vial(int outcome = -1);
 

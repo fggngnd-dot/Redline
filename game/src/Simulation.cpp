@@ -638,6 +638,8 @@ void Simulation::stepWildlife(const SimInput& input)
     for (const wildlife::AnimalAttack& a : m_wildlife->takeAttacks()) {
         if (m_playerCar || m_player->state() != Player::State::OnFoot)
             continue;
+        if (godMode)
+            continue;
         m_hunting->playerHurt(a.damage, a.species);
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
@@ -1046,7 +1048,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
 
     // Hurt by gunfire: health comes back slowly once out of it.
-    if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f) {
+    if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f && !godMode) {
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Gunshot, ev.playerDamage);
         changeHealth(-ev.playerDamage);
@@ -1075,7 +1077,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 
 void Simulation::changeHealth(float amount)
 {
-    if (amount == 0.0f || m_wastedTimer > 0.0f || m_bustedTimer > 0.0f)
+    if (amount == 0.0f || m_wastedTimer > 0.0f || m_bustedTimer > 0.0f || (godMode && amount < 0.0f))
         return;
     m_health = std::min(100.0f, m_health + amount);
     if (amount < 0.0f)
@@ -1117,6 +1119,7 @@ void Simulation::stepBody(const SimInput& input)
             m_bodyShotsUpTo = g.time;
         }
     m_body->step(a, kStep);
+    m_body->applyCheats();
 
     // A hard landing: bruises, maybe a broken leg, and a knock to health.
     if (const float landing = m_player->takeLanding(); landing > 0.0f && m_wastedTimer <= 0.0f) {
@@ -1128,7 +1131,7 @@ void Simulation::stepBody(const SimInput& input)
     if (m_body->effects().blackout > 0.8f && m_player->state() == Player::State::OnFoot && !m_playerCar)
         m_player->knockDown(m_player->velocity() * 0.3f + glm::vec3(0.0f, 0.2f, 0.0f));
     changeHealth(m_body->takeHealthChange());
-    if (const std::string why = m_body->takeCollapse(); !why.empty() && m_wastedTimer <= 0.0f)
+    if (const std::string why = m_body->takeCollapse(); !why.empty() && m_wastedTimer <= 0.0f && !godMode)
         goDown(why);
     // (The body's own messages are read by BodyView from body().takeMessages().)
 }

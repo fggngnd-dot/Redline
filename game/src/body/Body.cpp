@@ -942,9 +942,31 @@ void Body::addScar(BodySpot spot, ScarKind kind)
     m_groom.scars.push_back({spot, kind, day()});
 }
 
+void Body::applyCheats()
+{
+    if (cheats.infiniteStamina) {
+        m_stamina = effects().staminaMax;
+        m_focus = 100.0f;
+        m_winded = false;
+    }
+    if (cheats.noInjuries) {
+        m_injuries.clear();
+        if (m_healthChange < 0.0f)
+            m_healthChange = 0.0f;
+    }
+    if (cheats.noSubstances) {
+        for (SubstanceState& s : m_sub)
+            s = SubstanceState{};
+        m_sick.fill(0.0f);
+        m_collapse.clear();
+    }
+    if (cheats.maxCores)
+        m_core.fill(100.0f);
+}
+
 void Body::hurt(Cause cause, float amount)
 {
-    if (amount <= 0.0f)
+    if (amount <= 0.0f || cheats.noInjuries)
         return;
     const bool left = random() < 0.5f;
     switch (cause) {

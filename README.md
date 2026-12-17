@@ -65,6 +65,7 @@ and look at.
 ![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
 ![Pause menu](docs/screenshots/menu-pause.jpg)
 ![Dev menu (F12) with the stats corner](docs/screenshots/menu-dev.jpg)
+![Dev menu: god mode and body cheats](docs/screenshots/menu-dev-player.jpg)
 
 - **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
 - **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
@@ -77,7 +78,7 @@ and look at.
   - Gameplay: slow motion while aiming, game speed, camera shake, HUD on/off, units.
   - Accessibility: subtitles (size, background, speaker names and colours), sound captions with direction, on-screen direction markers for gunfire/horns/crashes/blasts, colour-blind filters (protanopia, deuteranopia, tritanopia, with strength), high-contrast menus, menu and text size, an easy-to-read font (Atkinson Hyperlegible), menu narration read aloud (Windows text-to-speech, adjustable rate), reduced motion, hold-or-toggle for every button, mono audio, slower game speed, left-handed layout.
 - **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
-- **Dev menu** (F12, or Back + Start on a pad): teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
+- **Dev menu** (F12, or Back + Start on a pad): player cheats (god mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal), teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
 - Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
 ## Visual pass 4: detailed cars
 

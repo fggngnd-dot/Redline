@@ -1167,6 +1167,32 @@ int run(int argc, char** argv)
                 }
             });
         }
+        // The player: god mode and body cheats (body/Body.h Cheats).
+        {
+            dev.addHeader("PLAYER", "CHEATS");
+            dev.addToggle("PLAYER", "God mode", "Nothing hurts or kills you: gunfire, falls, crashes, animals, overdoses.",
+                          [&] { return sim.godMode; }, [&](bool v) { sim.godMode = v; });
+            dev.addToggle("PLAYER", "Infinite stamina", "Stamina and focus bars always full; never winded.",
+                          [&] { return sim.body().cheats.infiniteStamina; }, [&](bool v) { sim.body().cheats.infiniteStamina = v; });
+            dev.addToggle("PLAYER", "No injuries", "No broken bones, bleeding or scars; clears the ones you have.",
+                          [&] { return sim.body().cheats.noInjuries; }, [&](bool v) { sim.body().cheats.noInjuries = v; });
+            dev.addToggle("PLAYER", "No addiction or sickness", "No highs, hangovers, cravings, withdrawal or food poisoning.",
+                          [&] { return sim.body().cheats.noSubstances; }, [&](bool v) { sim.body().cheats.noSubstances = v; });
+            dev.addToggle("PLAYER", "Max cores", "Health, stamina and focus cores held at 100: no need to eat or sleep.",
+                          [&] { return sim.body().cheats.maxCores; }, [&](bool v) { sim.body().cheats.maxCores = v; });
+            dev.addButton("PLAYER", "All of the above", "Turns every cheat on.", [&] {
+                sim.godMode = true;
+                sandbox::body::Body::Cheats& c = sim.body().cheats;
+                c.infiniteStamina = c.noInjuries = c.noSubstances = c.maxCores = true;
+                sim.changeHealth(100.0f);
+                frontEnd.dev().notify("God mode and every body cheat on");
+            });
+            dev.addButton("PLAYER", "Heal me", "Full health, injuries treated, sober.", [&] {
+                sim.body().devCommand("heal");
+                sim.changeHealth(100.0f);
+                frontEnd.dev().notify("Healed");
+            });
+        }
         // World state.
         {
             dev.addHeader("WORLD", "TIME AND WEATHER");
