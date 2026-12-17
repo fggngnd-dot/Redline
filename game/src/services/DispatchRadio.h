@@ -1,16 +1,25 @@
 #pragma once
-// The police radio: a dispatcher reading out calls, descriptions and unit
-// traffic in a text-to-speech voice, squeezed through a radio (narrow band,
-// a bit of crunch, static, the squelch opening and closing with a chirp).
+// The police radio: the dispatcher and the units talking, out loud.
 //
-// The voice comes from what the computer already has, so nothing is
-// downloaded and nothing needs a licence: on Windows the speech engine
-// built into Windows (SAPI, the voices you hear in Narrator); elsewhere the
-// espeak-ng program if it's installed (run as a separate program). With
-// neither, the radio still chirps and hisses and the words show on screen.
+// Voices, best first:
+//  1. Piper neural voices (natural, human-sounding). Piper (MIT licence) and
+//     the voices (public domain recordings) are downloaded into
+//     bin/assets/voices when CMake configures, and run offline as a separate
+//     program. The dispatcher has her own voice; each unit gets one of the
+//     officers' voices.
+//  2. The speech engine built into Windows (SAPI): a woman's voice for
+//     dispatch, men's and women's voices for the units where installed.
+//  3. espeak-ng, if it's installed (Linux).
+// With none of them the radio still keys up and the subtitles show.
 //
-// Speech is made on a worker thread (it takes a moment), then played one
-// transmission at a time, in order.
+// Clarity first: the radio effect is light (a band-limited speaker, a touch
+// of compression, faint static, the squelch at each end) and never covers
+// the words. Speech is made on a worker thread and played in order. The
+// main channel carries the call and the units answering, one at a time with
+// a short gap; background traffic from other units plays quieter on a
+// second channel and can talk over it, like a real radio.
+
+#include "RadioScript.h"
 
 #include <redline/Audio.h>
 
@@ -25,11 +34,28 @@
 
 namespace sandbox {
 
-// Text to mono speech samples. Returns false if there's no speech engine.
-bool synthesizeSpeech(const std::string& text, std::vector<float>& samples, float& sampleRate);
-// Puts speech through the radio: band-limited, driven, with static, squelch and the chirps.
-// `seed` varies the static. The result is at `sampleRate`.
-std::vector<float> radioTransmission(const std::vector<float>& speech, float sampleRate, uint32_t seed);
+// Turns radio lines into speech. Blocking: use it off the main thread.
+class SpeechEngine {
+public:
+    SpeechEngine();
+    ~SpeechEngine();
+    SpeechEngine(const SpeechEngine&) = delete;
+    SpeechEngine& operator=(const SpeechEngine&) = delete;
+
+    // Mono samples of `line` in its speaker's voice. False if there's no speech engine at all.
+    bool speak(const RadioLine& line, std::vector<float>& samples, float& sampleRate);
+    // "Piper neural voices", "Windows speech", "espeak-ng" or "no speech engine".
+    std::string backend() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m;
+};
+
+// Speech through the radio: light band-limiting and compression, faint
+// static, the squelch and a short chirp. Field units sound a touch rougher
+// than the dispatcher's console. Result at `sampleRate`, mono.
+std::vector<float> radioTransmission(const std::vector<float>& speech, float sampleRate, uint32_t seed, RadioVoice voice);
 
 class DispatchRadio {
 public:
@@ -38,32 +64,31 @@ public:
     DispatchRadio(const DispatchRadio&) = delete;
     DispatchRadio& operator=(const DispatchRadio&) = delete;
 
-    // Something the dispatcher (or a unit) says. Old lines are dropped if the queue backs up.
-    void say(const std::string& text);
-    // Once a frame: starts the next transmission when the last one's done.
+    void say(const RadioLine& line);
+    // Once a frame: starts the next transmission when the channel's free.
     void update(float dt);
-    std::atomic<float> volume{0.7f};
+    std::atomic<float> volume{0.9f};
     bool enabled = true;
-    // False if no speech engine was found (only static and chirps).
-    bool hasVoice() const { return m_hasVoice; }
+    std::string backend() const;
 
 private:
     struct Clip {
         std::vector<float> samples;
         float rate = 22050.0f;
+        bool overlap = false;
     };
     class ClipVoice;
     void worker();
 
     redline::audio::AudioDevice* m_device;
+    std::unique_ptr<SpeechEngine> m_engine;
     std::thread m_thread;
-    std::mutex m_mutex;
+    mutable std::mutex m_mutex;
     std::condition_variable m_wake;
-    std::deque<std::string> m_todo;
-    std::deque<Clip> m_ready;
+    std::deque<RadioLine> m_todo;
+    std::deque<Clip> m_ready, m_readyOverlap;
     bool m_quit = false;
-    std::atomic<bool> m_hasVoice{true};
-    std::shared_ptr<ClipVoice> m_playing;
+    std::shared_ptr<ClipVoice> m_playing, m_playingOverlap;
     float m_gap = 0.0f;
     uint32_t m_seed = 1;
 };

@@ -15,6 +15,7 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "services/RadioScript.h"
 
 #include <chrono>
 #include <cmath>
@@ -52,9 +53,9 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
             std::printf("    %6.1f s  %s\n", double(sim.time()), m.c_str());
             g_heard.push_back(std::move(m));
         }
-        for (std::string& m : sim.takeRadio()) {
-            std::printf("    %6.1f s  [radio] %s\n", double(sim.time()), m.c_str());
-            g_heard.push_back("[radio] " + std::move(m));
+        for (RadioLine& m : sim.takeRadio()) {
+            std::printf("    %6.1f s  [radio] %s: %s\n", double(sim.time()), m.who.c_str(), m.text.c_str());
+            g_heard.push_back("[radio] " + m.who + ": " + m.text);
         }
         if (std::getenv("SERVICES_VERBOSE") && i % 600 == 0)
             for (const auto& u : sim.services().units()) {
@@ -162,7 +163,52 @@ int main()
         check(mHolstered > 0.6f && mHolstered <= mSame, "gun put away: still matches on clothes", mHolstered);
         check(mOther < 0.35f, "someone dressed differently doesn't", mOther);
         check(m.match(same, 600.0f) < mSame, "the description fades with time", m.match(same, 600.0f));
-        std::printf("    radio: %s\n", m.description().text(5.0f).c_str());
+        std::printf("    HUD: %s\n", m.description().text(5.0f).c_str());
+    }
+
+    {
+        std::printf("The police radio's words:\n");
+        check(radio::phoneticPlate("7KX") == "seven, King, X-ray", "a partial plate in the phonetic alphabet", 0);
+        check(radio::spokenHeight("5'10\"") == "five foot ten", "heights read out in words", 0);
+        SuspectDescription d;
+        d.set(Trait::Sex, "male", 0.95f, 0);
+        d.set(Trait::Age, "twenties", 0.9f, 0);
+        d.set(Trait::Build, "medium build", 0.9f, 0);
+        d.set(Trait::Height, "5'10\"", 0.9f, 0);
+        d.set(Trait::Hair, "short dark brown hair", 0.9f, 0);
+        d.set(Trait::Top, "black bomber jacket", 0.9f, 0);
+        d.set(Trait::Shirt, "white T-shirt", 0.9f, 0);
+        d.set(Trait::Bottoms, "blue jeans", 0.9f, 0);
+        d.set(Trait::Shoes, "white sneakers", 0.3f, 0);
+        d.set(Trait::Carrying, "black duffel bag", 0.9f, 0);
+        d.set(Trait::Weapon, "handgun", 0.9f, 0);
+        const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
+        std::printf("    \"%s\"\n", said.c_str());
+        auto has = [&](const char* part) { return said.find(part) != std::string::npos; };
+        check(has("in his twenties") && has("about five foot ten") && (has("short dark brown hair") || has("Short dark brown hair")), "who: age, height, hair", 0);
+        check(has("a black bomber jacket over a white T-shirt, blue jeans") && has("possibly white sneakers"),
+              "every piece of clothing, with the shaky one marked possibly", 0);
+        check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
+        // Plates: witnesses read what they can; partial reads agree with the whole.
+        SuspectDescription car;
+        car.inCar = true;
+        car.set(Trait::Vehicle, "Toyoyo Calmly", 1, 0);
+        car.set(Trait::Plate, "7KXD418", 1, 0);
+        check(witnessed(car, 4.0f, true, 1, 3, 0).get(Trait::Plate).size() <= 7 &&
+                  witnessed(car, 15.0f, true, 4, 3, 0).get(Trait::Plate).size() <= 3,
+              "close witnesses read more of the plate", 0);
+        WantedLevel p;
+        SuspectDescription partial = car;
+        partial.set(Trait::Plate, "7KX", 0.8f, 0);
+        p.crime(2, {0, 0, 0}, 0, partial, false);
+        check(p.match(car, 1.0f) > 0.8f, "a partial plate matches the car it came from", p.match(car, 1.0f));
+        SuspectDescription otherCar = car;
+        otherCar.carId = 99;
+        otherCar.set(Trait::Plate, "3ABC111", 1, 0);
+        check(p.match(otherCar, 1.0f) < p.match(car, 1.0f) - 0.2f, "a different plate on the same model doesn't", p.match(otherCar, 1.0f));
+        const std::string chase = radio::describeVehicle(partial, 1.0f, 2);
+        std::printf("    \"%s\"\n", chase.c_str());
+        check(chase.find("partial plate seven, King, X-ray") != std::string::npos, "the partial plate goes out on the radio", 0);
     }
 
     WorldSettings settings;
@@ -200,9 +246,12 @@ int main()
         return officersOut > 0 && heard("Ambulance staging back") && (sim.busted() || sim.wasted() || heard("Busted"));
     });
     check(heard("Dispatch: units responding"), "police were dispatched", took);
-    check(heard("[radio] All units, shots fired") || heard("[radio] All units, report of"), "the dispatcher put the call out on the radio", took);
-    check(heard("Suspect is described as") || heard("No description"), "the callout gave a description", took);
-    check(heard(", show me responding from"), "a unit called in on the radio", took);
+    check(heard("[radio] Dispatch: All units, shots fired") || heard("[radio] Dispatch: Any unit in the area, shots fired") ||
+              heard("[radio] Dispatch: Attention all units, shots fired") || heard("report of a person with a gun"),
+          "the dispatcher put the call out on the radio", took);
+    check(heard("Suspect is") || heard("We're looking for") || heard("Caller describes") || heard("No suspect description"),
+          "the callout gave a description", took);
+    check(heard("[radio] Squad"), "a unit called in on the radio", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);
     check(heard("Ambulance staging back"), "the ambulance staged back while it wasn't safe", took);
     std::printf("    (busted %d, wasted %d)\n", int(sim.busted() || heard("Busted")), int(sim.wasted() || heard("Wasted")));

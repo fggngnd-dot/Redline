@@ -359,6 +359,9 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         m_cash += amount;
         p.spotUsed[size_t(best)] = 1;
         say(std::string("You took ") + dollars(amount) + " from the " + what + ".");
+        // Big money goes in a bag, and a bag of cash is something witnesses remember.
+        if (amount >= 1000 && sim.carrying().empty())
+            sim.setCarrying("black duffel bag");
     };
 
     switch (spot.kind) {

@@ -130,13 +130,36 @@ comes is the nearest, from a real station, through real traffic.
   Officers check people against it, so change your clothes or your car and
   they may walk right past you. The HUD shows what the police know
   ("Suspect: ...", "Vehicle: ...") and how fresh it is.
-- **A police radio.** A dispatcher reads out each call over the radio
-  (crime, nearest corner and district, the suspect's description and car),
-  units call in responding, in pursuit and heading which way, the wanted
-  level ramping up, "officer down", "code four" when it's over, and the
-  ambulance and fire crews' traffic. The voice is the speech engine built
-  into Windows (no download, no licence), put through a radio filter with
-  static, squelch and a chirp. Turn it off with `--noradio`.
+- **A police radio you hear, not read.** A dispatcher reads out each call
+  in full: the crime, the nearest corner and district, then everything the
+  witnesses gave ("a male in his twenties, medium build, about five foot
+  ten, short dark brown hair and stubble, wearing a black bomber jacket over
+  a white T-shirt, blue jeans and possibly white sneakers, carrying a black
+  duffel bag, armed with a handgun"), the car with its partial plate in the
+  phonetic alphabet, and which way you went on which street. Officers call
+  in what they're doing and what they find: responding, on scene, victims
+  down and how bad, eyes on the suspect, foot pursuits, car chases with
+  streets and speeds, shots fired, holding you at gunpoint, suspect lost,
+  in custody. Paramedics and fire crews talk too, and other units' routine
+  traffic (traffic stops, plate checks) murmurs underneath and sometimes
+  talks over it. The wording changes from call to call.
+- **Natural voices.** The radio uses Piper, an offline neural
+  text-to-speech program (MIT licence), with voices trained on
+  public-domain recordings: one for the dispatcher, three for the units.
+  CMake downloads them (about 330 MB, pinned and hash-checked) into
+  `bin/assets/voices` the first time you configure; turn that off with
+  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
+  built into Windows. The radio effect is light on purpose (band-limited,
+  gentle compression, faint static, squelch and a chirp) so every word is
+  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+  sample.
+- **Subtitles are optional.** Press **U** (or start with `--subtitles`) to
+  show the radio's words at the bottom of the screen, the call log and what
+  the police know about you. Off by default: you hear it instead.
+- **A bag of cash.** Taking big money from a bank (a teller's drawer, the
+  safe, the vault) puts it in a black duffel bag in your hand, and
+  witnesses describe it. You lose it if you're busted or wasted (`--carry`
+  starts you with one).
 - **Ambulances and fire engines stay back** a block or two while the scene
   isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
   injured, load them on a stretcher and drive them to a hospital (lights
@@ -527,6 +550,7 @@ On foot:
 | F | Get into a car (a traffic car's driver is pulled out) |
 | J | Set the nearest car on fire (the fire department comes) |
 | K | The nearest person collapses (an ambulance comes) |
+| U | Subtitles on/off (the police radio's words, the call log, what the police know) |
 
 Driving (press F next to a car to get in, F again to get out):
 
