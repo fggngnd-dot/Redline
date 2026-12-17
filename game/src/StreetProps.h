@@ -1,0 +1,50 @@
+#pragma once
+// Street furniture: lamps, fire hydrants, trash cans, benches, utility
+// boxes and manhole covers. These are detailed photo-scanned models (see
+// assets/CREDITS.md), far too detailed to bake into every chunk, so each
+// kind is one mesh on the graphics card, drawn as many times as needed near
+// the camera. Where they stand is worked out from the world plan, so the
+// same street always has the same hydrant in the same place.
+
+#include "World.h"
+
+#include <array>
+#include <glm/vec3.hpp>
+#include <redline/Mesh.h>
+#include <redline/Textures.h>
+#include <vector>
+
+namespace sandbox {
+
+enum class StreetPropKind { Lamp, Hydrant, TrashCan, Bench, UtilityBox, Manhole, Count };
+
+struct StreetProp {
+    StreetPropKind kind;
+    glm::vec3 position; // where it stands (on the sidewalk or road)
+    float yaw;          // radians, turning around +Y
+};
+
+// The street furniture of one block: on its sidewalks, and on the roads
+// along its low-X and low-Z sides (each road belongs to one block).
+void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetProp>& out);
+
+// How far away each kind is still drawn (metres).
+float streetPropDrawDistance(StreetPropKind kind);
+
+// A solid box for the physics world, around a placed prop (none for manholes).
+bool streetPropCollider(const StreetProp& prop, glm::vec3& min, glm::vec3& max);
+
+// Loads the models (registering their textures, so call this before the
+// texture library is built). A kind whose files are missing gets a simple
+// stand-in shape, so the game always runs.
+std::array<redline::MeshData, size_t(StreetPropKind::Count)> loadStreetPropModels(redline::TextureLibrary& textures);
+
+// Simple stand-in shapes, drawn instead of the detailed models further away
+// than streetPropDetailDistance (and used if a model's files are missing).
+redline::MeshData streetPropSimpleMesh(StreetPropKind kind);
+float streetPropDetailDistance(StreetPropKind kind);
+
+// Height of a street lamp's light above the ground (for the glowing bulb).
+constexpr float kStreetLampLightHeight = 3.35f;
+
+} // namespace sandbox

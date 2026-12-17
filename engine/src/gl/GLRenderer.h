@@ -6,6 +6,8 @@
 #include "Shader.h"
 
 #include <memory>
+#include <vector>
+#include <glm/vec4.hpp>
 #include <string>
 
 namespace redline {
@@ -14,9 +16,10 @@ class Window;
 
 class GLMesh final : public GpuMesh {
 public:
-    explicit GLMesh(const MeshData& data);
+    GLMesh(const MeshData& data, MeshUsage usage);
     ~GLMesh() override;
     void draw() const;
+    void updateVertices(const Vertex* vertices, size_t count) override;
 
 private:
     GLuint m_vao = 0, m_vbo = 0, m_ibo = 0;
@@ -28,7 +31,8 @@ public:
     explicit GLRenderer(Window& window); // the window must have an OpenGL context
     ~GLRenderer() override;
 
-    std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
+    std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
+    void setTextures(const TextureSetData& textures) override;
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) override;
@@ -48,6 +52,8 @@ private:
     GLuint m_shadowFbo = 0;
     GLuint m_shadowTexture = 0;
     int m_allocatedShadowSize = 0;
+    GLuint m_surfaceTextures[3] = {}; // colour, normal, ARM arrays
+    std::vector<glm::vec4> m_layerParams;
     std::string m_deviceName;
 };
 

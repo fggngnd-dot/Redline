@@ -1,0 +1,22 @@
+#pragma once
+// The player's body: a realistic human mesh (the MakeHuman base mesh, CC0)
+// with its own skin weights, bound to the 14-bone physics rig so the same
+// skeleton drives walking, running and ragdolls. Clothes are painted onto
+// the body by region (a leather jacket over a tee, jeans, trainers) using
+// the photo-scanned fabric textures.
+
+#include "CharacterMeshes.h"
+
+#include <redline/Skinning.h>
+#include <redline/physics/Humanoid.h>
+#include <string>
+
+namespace sandbox {
+
+// Loads and binds the body (assets/human/). Call before the texture library
+// is built. Returns false (and the game falls back to the simple shapes in
+// CharacterMeshes) if the files are missing.
+bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
+                   std::string* error);
+
+} // namespace sandbox

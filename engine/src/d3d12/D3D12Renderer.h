@@ -40,10 +40,17 @@ public:
     D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const D3D12_VERTEX_BUFFER_VIEW& vbv,
               const D3D12_INDEX_BUFFER_VIEW& ibv, uint32_t indexCount);
     ~D3D12Mesh() override;
+    void updateVertices(const Vertex* vertices, size_t count) override;
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
     uint32_t indexCount = 0;
+
+    // Dynamic meshes: vertices live in CPU-writable memory, one copy per
+    // frame in flight, so the CPU never overwrites what the GPU is reading.
+    ComPtr<ID3D12Resource> dynamicVertices;
+    uint8_t* dynamicMapped = nullptr;
+    uint64_t dynamicSlotBytes = 0;
 
 private:
     D3D12Renderer& m_owner;
@@ -56,7 +63,9 @@ public:
     explicit D3D12Renderer(Window& window);
     ~D3D12Renderer() override;
 
-    std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
+    std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
+    void setTextures(const TextureSetData& textures) override;
+    uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env,
@@ -70,7 +79,9 @@ public:
     void retire(ComPtr<ID3D12Resource> resource);
 
 private:
+public:
     static constexpr uint32_t kFrames = 3;       // back buffers = frames the CPU may run ahead
+private:
     static constexpr uint32_t kCascades = 4;
     static constexpr uint32_t kBloomLevels = 6;
     static constexpr uint32_t kTableSize = 8;    // shader-resource slots per pass
@@ -156,6 +167,10 @@ private:
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade
+    // Surface textures: colour, normal and ARM arrays (one layer per texture set).
+    std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
+    std::vector<TextureLayerParams> m_layerParams;
+    void writeSurfaceTextureViews();
     int m_allocatedShadowSize = 0;
     uint32_t m_width = 0, m_height = 0;
 

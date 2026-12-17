@@ -14,6 +14,14 @@ namespace redline::d3d12shaders {
 constexpr const char* kCommon = R"HLSL(
 #define PI 3.14159265
 
+struct TextureLayerParams
+{
+    float uvScale;        // texture repeats per metre (world) or 1 (models)
+    float normalStrength;
+    float roughness;
+    float metalness;
+};
+
 cbuffer FrameConstants : register(b0)
 {
     float4x4 gViewProj;        // camera-relative, reversed-Z
@@ -31,6 +39,11 @@ cbuffer FrameConstants : register(b0)
     float2 gScreenSize;  float2 gInvScreenSize;
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gPad0;
+    float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
+    float4 gIndoorMax[16];
+    float4 gIndoorLight[16];
+    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded
+    TextureLayerParams gLayers[128];
 };
 
 cbuffer DrawConstants : register(b1)
@@ -52,10 +65,14 @@ Texture2D tSrc0 : register(t0);
 Texture2D tSrc1 : register(t1);
 Texture2D tSrc2 : register(t2);
 Texture2DArray tShadowMap : register(t3);
+Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
+Texture2DArray tNormalMap : register(t5);
+Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
 
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
+SamplerState sAniso : register(s3);
 
 float3 skyColor(float3 dir)
 {
@@ -141,6 +158,8 @@ struct VSIn
     float3 nrm : NORMAL;
     float3 col : COLOR;
     float mat : MATERIAL;
+    float2 uv : TEXCOORD;
+    float layer : LAYER;
 };
 
 float4 ShadowVS(VSIn i) : SV_Position
@@ -154,7 +173,10 @@ struct LitVSOut
     float3 rel : RELPOS;
     float3 nrm : NORMAL;
     float3 albedo : COLOR;
+    float2 uv : TEXCOORD0;
+    float3 rawColor : COLOR1; // the vertex colour as stored (windows keep numbers in it)
     nointerpolation uint mat : MATERIAL;
+    nointerpolation int layer : LAYER;
 };
 
 LitVSOut LitVS(VSIn i)
@@ -163,13 +185,17 @@ LitVSOut LitVS(VSIn i)
     o.rel = meshRotate(i.pos) + gMeshOrigin;
     o.nrm = meshRotate(i.nrm);
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
+    o.rawColor = i.col;
+    o.uv = i.uv;
     o.mat = (uint)(i.mat + 0.5);
+    o.layer = (int)floor(i.layer + 0.5);
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
     return o;
 }
 
 static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
-                  MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7;
+                  MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
+                  MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10;
 
 float sunShadow(float3 rel, float3 N, float viewDepth)
 {
@@ -208,6 +234,11 @@ float V_SmithGGX(float NdotV, float NdotL, float a)
     return 0.5 / (gv + gl + 1e-5);
 }
 
+float3 fresnelSchlick3(float3 f0, float cosTheta)
+{
+    return f0 + (1.0 - f0) * pow(1.0 - saturate(cosTheta), 5.0);
+}
+
 float fresnelSchlick(float f0, float cosTheta)
 {
     return f0 + (1.0 - f0) * pow(1.0 - saturate(cosTheta), 5.0);
@@ -215,14 +246,94 @@ float fresnelSchlick(float f0, float cosTheta)
 
 // How much of the surroundings a surface mirrors, averaged over its
 // roughness (an analytic fit of the usual pre-computed table).
-float envSpecular(float f0, float NdotV, float roughness)
+float2 envBRDF(float NdotV, float roughness)
 {
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
     const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
     float4 r = roughness * c0 + c1;
     float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-    return f0 * ab.x + ab.y;
+    return float2(-1.04, 1.04) * a004 + r.zw;
+}
+
+// Bends the surface normal by a normal map, building the tangent frame from
+// screen-space derivatives (no tangents needed in the vertices).
+// Normal maps use the OpenGL convention (green = up = toward smaller v).
+float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
+{
+    float3 dp1 = ddx(p), dp2 = ddy(p);
+    float2 duv1 = ddx(uv), duv2 = ddy(uv);
+    float3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float m = max(dot(T, T), dot(B, B));
+    if (m < 1e-20) return N;
+    float invmax = rsqrt(m);
+    return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+
+// A room behind a window pane ("interior mapping"): the view ray is traced
+// into a box behind the glass, so you see walls, floor and ceiling with
+// real perspective, from any angle, at the cost of a few instructions.
+// uv: 0..1 across the pane (v down). seed: 0..1. size: pane width/height (m).
+float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
+{
+    float3 dp1 = ddx(P), dp2 = ddy(P);
+    float2 duv1 = ddx(uv), duv2 = ddy(uv);
+    float det = duv1.x * duv2.y - duv1.y * duv2.x;
+    float3 Tu = (dp1 * duv2.y - dp2 * duv1.y) / det; // metres per unit u
+    float3 Tv = (dp2 * duv1.x - dp1 * duv2.x) / det; // metres per unit v
+    float3 right = normalize(Tu), down = normalize(Tv);
+    float3 d = -V; // into the room
+    float depth = 3.5 + 2.5 * frac(seed * 7.13);
+    float3 rd = float3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
+    float3 ro = float3(saturate(uv), 0.0);
+    // Exit point of the unit box [0,1]^3.
+    float3 tExit = ((rd > 0.0 ? 1.0 : 0.0) - ro) / (abs(rd) > 1e-5 ? rd : 1e-5);
+    float t = min(min(tExit.x, tExit.y), tExit.z);
+    float3 h = ro + rd * t;
+
+    // Which surface was hit.
+    float3 wallTint = lerp(float3(0.75, 0.72, 0.66), float3(0.62, 0.66, 0.70), frac(seed * 3.7));
+    wallTint = lerp(wallTint, float3(0.72, 0.60, 0.50), step(0.75, frac(seed * 11.3)));
+    float3 c;
+    float shade;
+    if (t == tExit.z) {            // back wall
+        c = wallTint;
+        shade = 0.85;
+        // a picture frame, or a doorway
+        float2 q = h.xy;
+        if (frac(seed * 5.1) > 0.5 && abs(q.x - 0.5) < 0.15 && q.y > 0.3 && q.y < 0.55) c = float3(0.3, 0.25, 0.2);
+        else if (frac(seed * 5.1) < 0.3 && abs(q.x - 0.25) < 0.1 && q.y > 0.3) c = wallTint * 0.45;
+    } else if (t == tExit.y) {
+        if (rd.y > 0.0) {          // floor (v grows downward)
+            float boards = frac(h.x * 6.0 * size.x);
+            c = lerp(float3(0.36, 0.24, 0.15), float3(0.45, 0.42, 0.38), step(0.6, frac(seed * 2.3)));
+            c *= 0.85 + 0.15 * step(0.05, boards);
+            shade = 0.7;
+        } else {                   // ceiling, with a lamp
+            c = float3(0.85, 0.84, 0.80);
+            shade = 1.0;
+        }
+    } else {                       // side walls
+        c = wallTint * 0.9;
+        shade = 0.75;
+        // furniture silhouette near the floor on one side
+        if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
+    }
+    // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
+    lit = step(lerp(0.88, 0.45, night), frac(seed * 17.31));
+    float3 lamp = lerp(float3(1.0, 0.72, 0.45), float3(0.85, 0.9, 1.0), step(0.75, frac(seed * 41.7)));
+    float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
+    float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
+    float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
+    // Blinds pulled part-way down.
+    float blind = frac(seed * 23.9) * 0.6;
+    if (uv.y < blind) {
+        c = lerp(float3(0.82, 0.78, 0.68), float3(0.55, 0.58, 0.6), step(0.5, frac(seed * 3.3)));
+        shade = 1.0;
+        light = daylight * 1.4 + lamp * lit * lerp(0.6, 1.5, night) * 0.6;
+    }
+    return c * shade * light;
 }
 
 struct LitOut
@@ -230,6 +341,20 @@ struct LitOut
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
 };
+
+// Is this point inside a lit room? Returns the room's light (0 outside).
+float3 indoorLight(float3 rel)
+{
+    float3 light = 0.0;
+    uint n = (uint)gIndoorInfo.x;
+    [loop] for (uint k = 0; k < n; ++k) {
+        if (all(rel >= gIndoorMin[k].xyz) && all(rel <= gIndoorMax[k].xyz)) {
+            light = gIndoorLight[k].rgb;
+            break;
+        }
+    }
+    return light;
+}
 
 LitOut LitPS(LitVSOut i)
 {
@@ -241,13 +366,34 @@ LitOut LitPS(LitVSOut i)
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
-    float f0 = 0.04;
+    float metal = 0.0;
+    float f0s = 0.04;
     float mirror = 0.0;      // 0..1: extra mirror-like reflection (glass, puddles)
     float3 emissive = 0.0;
+    float texAO = 1.0;
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     // Rain: water sits on flat ground, and darkens and smooths everything.
     float wet = gWetness * (wall ? 0.35 : 1.0);
+
+    // --- Surface textures ---
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5;
+    float texDetail = 1.0;
+    if (textured) {
+        TextureLayerParams lp = gLayers[i.layer];
+        float2 tuv = i.uv * lp.uvScale;
+        float3 tc = float3(tuv, i.layer);
+        float3 a = tAlbedo.Sample(sAniso, tc).rgb; // BC1 sRGB: already linear here
+        albedo *= a;
+        float2 nxy = tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0;
+        nxy *= lp.normalStrength;
+        float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
+        N = perturbNormal(N, P, tuv, tn);
+        float3 arm = tArm.Sample(sAniso, tc).rgb;
+        texAO = lerp(1.0, arm.r, 0.8);
+        roughness = saturate(arm.g * lp.roughness);
+        metal = saturate(arm.b * lp.metalness);
+    }
 
     if (i.mat == MAT_FACADE && wall) {
         const float floorH = 3.4, bayW = 3.2;
@@ -259,14 +405,15 @@ LitOut LitPS(LitVSOut i)
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
             : (f.x > 0.2 && f.x < 0.8 && f.y > 0.24 && f.y < 0.84);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
-        float3 wallColor = albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
+        float3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
         float rnd = hash12(id + float2(N.x * 7.0, N.z * 13.0));
         float3 glassColor = lerp(float3(0.025, 0.035, 0.05), float3(0.07, 0.06, 0.05), rnd);
         float2 fw = fwidth(cell);
         float detail = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y));
         float w = lerp(storefront ? 0.6 : 0.35, window ? 1.0 : 0.0, detail);
         albedo = lerp(wallColor, glassColor, w);
-        roughness = lerp(0.85, 0.06, w);
+        roughness = lerp(textured ? roughness : 0.85, 0.06, w);
+        metal *= 1.0 - w;
         mirror = 0.6 * w;
         // Lights on inside: a few by day, most at night, warm or cool.
         float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
@@ -274,6 +421,16 @@ LitOut LitPS(LitVSOut i)
         float3 lamp = lerp(float3(1.0, 0.70, 0.40), float3(0.80, 0.88, 1.0), step(0.8, frac(rnd * 37.0)));
         emissive = lamp * lit * lerp(0.05, 0.45, gNightLights) * (0.35 + 0.65 * frac(rnd * 13.0));
         emissive += lamp * w * (1.0 - detail) * gNightLights * 0.12; // far away: the average glow
+    } else if (i.mat == MAT_WINDOW) {
+        // Real glass with a room behind it. The vertex colour holds
+        // (room seed, pane width / 4 m, pane height / 4 m).
+        float lit;
+        float3 room = fakeRoom(P, V, N, i.uv, i.rawColor.r, max(i.rawColor.gb * 4.0, 0.2), gNightLights, lit);
+        albedo = float3(0.02, 0.025, 0.03);
+        roughness = 0.04;
+        mirror = 0.85;
+        emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
+        textured = false;
     } else if (i.mat == MAT_GLASS && wall) {
         float2 gc = float2(across / 1.6, P.y / 3.4);
         float2 g = frac(gc);
@@ -287,70 +444,108 @@ LitOut LitPS(LitVSOut i)
         float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
         emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
     } else if (i.mat == MAT_ASPHALT) {
-        float n = valueNoise(P.xz * 3.0) * 0.5 + valueNoise(P.xz * 0.35) * 0.5;
-        albedo *= 0.8 + 0.4 * n;
-        roughness = 0.82 - 0.12 * n;
+        float n = valueNoise(P.xz * 0.35);
+        if (!textured) {
+            n = valueNoise(P.xz * 3.0) * 0.5 + n * 0.5;
+            albedo *= 0.8 + 0.4 * n;
+            roughness = 0.82 - 0.12 * n;
+        } else {
+            albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08); // large patches of newer and older tarmac
+        }
         // Puddles: low spots of a large-scale noise fill with water first.
         float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25) * gWetness;
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
+        N = normalize(lerp(N, float3(0, 1, 0), puddle));
     } else if (i.mat == MAT_CONCRETE) {
-        float2 tile = frac(P.xz / 2.0);
-        if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
-        albedo *= 0.92 + 0.12 * valueNoise(P.xz * 4.0);
-        roughness = 0.9;
+        if (!textured) {
+            float2 tile = frac(P.xz / 2.0);
+            if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
+            albedo *= 0.92 + 0.12 * valueNoise(P.xz * 4.0);
+            roughness = 0.9;
+        } else {
+            albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.3); // grime and staining
+        }
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
-        roughness = 0.7;
+        if (!textured) roughness = 0.7;
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
+    } else if (i.mat == MAT_SKIN) {
+        // Fine pores and blotchiness that a flat colour lacks.
+        float pores = valueNoise(i.uv * 900.0) - 0.5;
+        albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
+        roughness = textured ? roughness : 0.48 + pores * 0.1;
+        f0s = 0.028;
+    } else if (i.mat == MAT_HAIR) {
+        float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
+        albedo *= 0.65 + 0.7 * strands;
+        roughness = 0.38;
+        f0s = 0.046;
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     albedo *= lerp(1.0, 0.55, wet);
     roughness = lerp(roughness, min(roughness, 0.12), wet);
     mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
 
-    float ao = wall ? lerp(0.55, 1.0, smoothstep(0.0, 4.0, P.y)) : 1.0;
+    float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
+    float3 f0 = lerp(f0s.xxx, albedo, metal);
+    float3 diffuseColor = albedo * (1.0 - metal);
 
     float3 color;
-    if (i.mat == MAT_INTERIOR) {
-        // Indoors: warm ceiling lights instead of the sun and sky.
+    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 : indoorLight(i.rel);
+    bool indoors = any(roomLight > 0.0);
+    if (indoors) {
+        // Indoors: lit by the room's ceiling lights instead of the sun and sky.
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
         float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
-        color = albedo * float3(1.0, 0.9, 0.76) * 1.05 * lightAmount + emissive;
-        color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
-        roughness = 1.0;
+        float3 Lc = normalize(float3(0.2, 1.0, 0.3));
+        float3 H = normalize(Lc + V);
+        float NdotL = saturate(dot(N, Lc));
+        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
+        if (i.mat == MAT_INTERIOR)
+            color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
-        float shadow = sunShadow(i.rel, N, viewDepth);
-        float NdotL = saturate(dot(N, L));
+        float shadow = sunShadow(i.rel, normalize(i.nrm), viewDepth);
+        float NdotLraw = dot(N, L);
+        float NdotL = saturate(NdotLraw);
         float3 H = normalize(L + V);
         float NdotH = saturate(dot(N, H));
-        float F = fresnelSchlick(f0, saturate(dot(V, H)));
+        float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
         float3 radiance = gSunColor * gSunIntensity * PI;
-        float3 diffuse = albedo / PI * (1.0 - F);
-        float spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, NdotL, a) * F;
-        float3 direct = (diffuse + spec) * radiance * NdotL * shadow;
+        float3 diffuse = diffuseColor / PI * (1.0 - F);
+        if (i.mat == MAT_SKIN) {
+            // Light bleeds a little past the shadow line, reddened by blood under the skin.
+            float wrap = saturate((NdotLraw + 0.45) / 1.45);
+            diffuse = diffuseColor / PI * (wrap * float3(1.0, 0.92, 0.88) + float3(0.10, 0.02, 0.0) * saturate(1.0 - abs(NdotLraw) * 2.0));
+            NdotL = 1.0;
+        }
+        float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        float3 ambient = albedo * hemi * gAmbientIntensity * ao;
+        float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
         color = direct + ambient + emissive;
     }
 
     // Reflections of the surroundings. Smooth surfaces leave theirs to the
     // composite pass (which finds them on screen, or falls back to the sky);
     // rough ones get a blurry sky reflection right here.
-    float envSpec = envSpecular(f0, NdotV, roughness);
+    float2 brdf = envBRDF(NdotV, roughness);
+    float3 envSpec3 = f0 * brdf.x + brdf.y;
+    float envSpec = luminance(envSpec3);
     float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
-    if (i.mat == MAT_INTERIOR) reflectWeight = 0.0;
+    if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
     bool deferReflection = roughness < 0.3 && gReflections > 0.5;
     if (!deferReflection) {
         float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
-        color = lerp(color, rough * gAmbientIntensity * 1.6, reflectWeight);
+        color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
     } else {
         color *= 1.0 - reflectWeight;

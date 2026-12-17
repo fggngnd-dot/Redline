@@ -1,0 +1,425 @@
+#include "HumanBody.h"
+#include "Surfaces.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <cmath>
+#include <fstream>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <map>
+#include <sstream>
+#include <unordered_map>
+#include <vector>
+#include <redline/Textures.h>
+
+namespace sandbox {
+
+using namespace redline::physics;
+
+namespace {
+
+bool readFile(const std::string& path, std::string& out)
+{
+    std::ifstream f(redline::assetPath(path), std::ios::binary);
+    if (!f)
+        return false;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
+}
+
+// MakeHuman's skeleton and weight files are JSON shaped like
+//   "name": [numbers or [numbers]...]
+// Pulls out every such named array of numbers, flattened (nested objects are
+// walked through, so "joints" and "weights" entries both turn up).
+std::map<std::string, std::vector<double>> namedNumberArrays(const std::string& text)
+{
+    std::map<std::string, std::vector<double>> out;
+    std::string lastKey;
+    size_t i = 0;
+    const size_t n = text.size();
+    while (i < n) {
+        const char c = text[i];
+        if (c == '"') {
+            const size_t end = text.find('"', i + 1);
+            if (end == std::string::npos)
+                break;
+            std::string s = text.substr(i + 1, end - i - 1);
+            i = end + 1;
+            while (i < n && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+            if (i < n && text[i] == ':')
+                lastKey = s;
+            continue;
+        }
+        if (c == '[' && !lastKey.empty()) {
+            // An array right after a key: read numbers until its closing bracket.
+            int depth = 0;
+            std::vector<double> nums;
+            bool numeric = true;
+            while (i < n) {
+                const char d = text[i];
+                if (d == '[') { ++depth; ++i; continue; }
+                if (d == ']') { --depth; ++i; if (depth == 0) break; continue; }
+                if (d == '-' || d == '.' || std::isdigit(static_cast<unsigned char>(d))) {
+                    char* endp = nullptr;
+                    nums.push_back(std::strtod(text.c_str() + i, &endp));
+                    i = size_t(endp - text.c_str());
+                    continue;
+                }
+                if (d == '"' || d == '{') { numeric = false; break; }
+                ++i;
+            }
+            if (numeric)
+                out[lastKey] = std::move(nums);
+            lastKey.clear();
+            continue;
+        }
+        if (c == '{' || c == ',')
+            lastKey.clear();
+        ++i;
+    }
+    return out;
+}
+
+// Which of the 14 physics bones a MakeHuman bone moves with.
+int physicsBoneFor(const std::string& name)
+{
+    const bool left = name.size() > 2 && name.compare(name.size() - 2, 2, ".L") == 0;
+    auto starts = [&](const char* p) { return name.rfind(p, 0) == 0; };
+    auto side = [&](int l, int r) { return left ? l : r; };
+    if (starts("root") || starts("spine05") || starts("pelvis")) return Pelvis;
+    if (starts("spine04") || starts("spine03") || starts("spine02")) return Spine;
+    if (starts("spine01") || starts("breast") || starts("clavicle") || starts("shoulder")) return Chest;
+    if (starts("upperarm")) return side(UpperArmL, UpperArmR);
+    if (starts("lowerarm") || starts("wrist") || starts("metacarpal") || starts("finger")) return side(ForeArmL, ForeArmR);
+    if (starts("upperleg")) return side(ThighL, ThighR);
+    if (starts("lowerleg")) return side(ShinL, ShinR);
+    if (starts("foot") || starts("toe")) return side(FootL, FootR);
+    return Head; // neck, head, face, eyes, tongue...
+}
+
+struct Corner { int v, vt; };
+struct Face { int group; std::array<Corner, 4> c; int count; };
+enum Group { Body, Hair, EyeL, EyeR, GroupCount };
+
+enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, EyeWhite, Iris, Count };
+
+glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
+{
+    from = glm::normalize(from);
+    to = glm::normalize(to);
+    const float d = glm::dot(from, to);
+    if (d > 0.9999f)
+        return glm::quat(1, 0, 0, 0);
+    const glm::vec3 axis = glm::normalize(glm::cross(from, to));
+    return glm::angleAxis(std::acos(std::clamp(d, -1.0f, 1.0f)), axis);
+}
+
+} // namespace
+
+bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error)
+{
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    std::string objText, targetText, skelText, weightText;
+    if (!readFile("human/base.obj", objText) || !readFile("human/caucasian-male-young.target", targetText) ||
+        !readFile("human/default.mhskel", skelText) || !readFile("human/default_weights.mhw", weightText))
+        return fail("assets/human/ files missing (re-run CMake configure to download them)");
+
+    // --- The mesh ---
+    std::vector<glm::vec3> pos;
+    std::vector<glm::vec2> uvs;
+    std::vector<Face> faces;
+    {
+        std::istringstream in(objText);
+        std::string line;
+        int group = -1;
+        while (std::getline(in, line)) {
+            if (line.size() < 2)
+                continue;
+            if (line[0] == 'v' && line[1] == ' ') {
+                glm::vec3 p;
+                std::sscanf(line.c_str() + 2, "%f %f %f", &p.x, &p.y, &p.z);
+                pos.push_back(p);
+            } else if (line[0] == 'v' && line[1] == 't') {
+                glm::vec2 t;
+                std::sscanf(line.c_str() + 3, "%f %f", &t.x, &t.y);
+                uvs.push_back(t);
+            } else if (line[0] == 'g' && line[1] == ' ') {
+                const std::string g = line.substr(2, line.find_last_not_of(" \r") - 1);
+                group = g == "body" ? Body : g == "helper-l-eye" ? EyeL
+                      : g == "helper-r-eye" ? EyeR : -1;
+            } else if (line[0] == 'f' && line[1] == ' ' && group >= 0) {
+                Face f{group, {}, 0};
+                std::istringstream fs(line.substr(2));
+                std::string tok;
+                while (fs >> tok && f.count < 4) {
+                    int v = 0, t = 0;
+                    std::sscanf(tok.c_str(), "%d/%d", &v, &t);
+                    f.c[size_t(f.count++)] = {v - 1, t - 1};
+                }
+                if (f.count >= 3)
+                    faces.push_back(f);
+            }
+        }
+    }
+    if (faces.empty())
+        return fail("human/base.obj has no body");
+
+    // The young adult male shape (a "target": per-vertex offsets).
+    {
+        std::istringstream in(targetText);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#')
+                continue;
+            int i;
+            glm::vec3 d;
+            if (std::sscanf(line.c_str(), "%d %f %f %f", &i, &d.x, &d.y, &d.z) == 4 && i >= 0 && size_t(i) < pos.size())
+                pos[size_t(i)] += d;
+        }
+    }
+
+    // --- Skeleton: where MakeHuman's joints are, from the vertices around them ---
+    const auto joints = namedNumberArrays(skelText.substr(skelText.find("\"joints\"")));
+    auto joint = [&](const std::string& name, glm::vec3& p) {
+        auto it = joints.find(name);
+        if (it == joints.end() || it->second.empty())
+            return false;
+        p = glm::vec3(0.0f);
+        for (double i : it->second)
+            p += pos[size_t(i)];
+        p /= float(it->second.size());
+        return true;
+    };
+    // The physics bones' joints (and the next joint down each limb) on this mesh.
+    struct BoneJoints { const char* joint; const char* end; };
+    const BoneJoints boneJoints[BoneCount] = {
+        {"spine05____head", nullptr},                     {"spine04____head", nullptr},
+        {"spine01____head", nullptr},                     {"neck01____head", nullptr},
+        {"upperarm01.L____head", "lowerarm01.L____head"}, {"lowerarm01.L____head", "wrist.L____head"},
+        {"upperarm01.R____head", "lowerarm01.R____head"}, {"lowerarm01.R____head", "wrist.R____head"},
+        {"upperleg01.L____head", "lowerleg01.L____head"}, {"lowerleg01.L____head", "foot.L____head"},
+        {"foot.L____head", nullptr},                      {"upperleg01.R____head", "lowerleg01.R____head"},
+        {"lowerleg01.R____head", "foot.R____head"},       {"foot.R____head", nullptr},
+    };
+
+    // Size: the mesh is in decimetres; scale it to the rig's height.
+    float minY = 1e9f, maxY = -1e9f;
+    for (const Face& f : faces)
+        if (f.group == Body)
+            for (int k = 0; k < f.count; ++k) {
+                minY = std::min(minY, pos[size_t(f.c[size_t(k)].v)].y);
+                maxY = std::max(maxY, pos[size_t(f.c[size_t(k)].v)].y);
+            }
+    const float scale = rig.height() / (maxY - minY);
+
+    out.inverseBind.assign(BoneCount, glm::mat4(1.0f));
+    for (int b = 0; b < BoneCount; ++b) {
+        glm::vec3 j;
+        if (!joint(boneJoints[b].joint, j))
+            return fail(std::string("human skeleton has no joint ") + boneJoints[b].joint);
+        // Limbs: MakeHuman models arms and legs spread a little (an "A" pose);
+        // the rig's rest pose has them straight down, so turn them to match.
+        glm::quat turn(1, 0, 0, 0);
+        glm::vec3 e;
+        if (boneJoints[b].end && joint(boneJoints[b].end, e))
+            turn = rotationBetween(e - j, humanoidBone(b).boneDirection);
+        out.inverseBind[size_t(b)] = glm::mat4_cast(turn) * glm::scale(glm::mat4(1.0f), glm::vec3(scale)) *
+                                     glm::translate(glm::mat4(1.0f), -j);
+    }
+
+    // --- Weights: MakeHuman's 160-odd bones folded onto the 14 physics bones ---
+    std::vector<std::array<float, BoneCount>> vw(pos.size());
+    for (auto& w : vw) w.fill(0.0f);
+    {
+        const size_t at = weightText.find("\"weights\"");
+        const auto lists = namedNumberArrays(weightText.substr(at == std::string::npos ? 0 : at + 9));
+        for (const auto& [name, nums] : lists) {
+            const int pb = physicsBoneFor(name);
+            for (size_t k = 0; k + 1 < nums.size(); k += 2) {
+                const size_t vi = size_t(nums[k]);
+                if (vi < vw.size())
+                    vw[vi][size_t(pb)] += float(nums[k + 1]);
+            }
+        }
+    }
+
+    // --- Smooth normals (per group, so eyes don't share with eyelids) ---
+    std::vector<glm::vec3> normals(pos.size(), glm::vec3(0.0f));
+    for (const Face& f : faces)
+        for (int k = 1; k + 1 < f.count; ++k) {
+            const glm::vec3 a = pos[size_t(f.c[0].v)], b = pos[size_t(f.c[size_t(k)].v)], c = pos[size_t(f.c[size_t(k + 1)].v)];
+            const glm::vec3 n = glm::cross(b - a, c - a);
+            for (int i : {0, k, k + 1})
+                normals[size_t(f.c[size_t(i)].v)] += n;
+        }
+
+    // --- Clothes: decide each face's cloth from where it is on the body ---
+    const glm::vec3 restHead = rig.restJoint(Head);
+    auto metres = [&](int v) { return (pos[size_t(v)] - glm::vec3(0.0f, minY, 0.0f)) * scale; }; // feet at y = 0
+    auto mainBone = [&](int v) {
+        return int(std::max_element(vw[size_t(v)].begin(), vw[size_t(v)].end()) - vw[size_t(v)].begin());
+    };
+    glm::vec3 eyeCentre[2] = {glm::vec3(0.0f), glm::vec3(0.0f)};
+    int eyeCount[2] = {0, 0};
+    for (const Face& f : faces)
+        if (f.group == EyeL || f.group == EyeR)
+            for (int k = 0; k < f.count; ++k) {
+                eyeCentre[f.group - EyeL] += pos[size_t(f.c[size_t(k)].v)];
+                ++eyeCount[f.group - EyeL];
+            }
+    for (int e = 0; e < 2; ++e)
+        eyeCentre[e] /= float(std::max(1, eyeCount[e]));
+
+    // Short hair, painted on the scalp: above the hairline, and down the back of the head.
+    float headBackZ = 1e9f, headFrontZ = -1e9f;
+    for (const Face& f : faces)
+        if (f.group == Body)
+            for (int k = 0; k < f.count; ++k) {
+                const glm::vec3 p = metres(f.c[size_t(k)].v);
+                if (p.y > restHead.y + 0.12f) {
+                    headBackZ = std::min(headBackZ, p.z);
+                    headFrontZ = std::max(headFrontZ, p.z);
+                }
+            }
+    const float crown = rig.height();
+    auto isHair = [&](const glm::vec3& m) {
+        const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
+        if (m.y > crown - 0.06f && depth < 0.9f) return true;  // top, down to the hairline
+        if (m.y > crown - 0.12f && depth < 0.55f) return true; // sides, above the ears
+        return m.y > crown - 0.2f && depth < 0.33f;            // back of the head
+    };
+
+    auto clothOf = [&](const Face& f) {
+        if (f.group == Hair) return Cloth::Hair;
+        glm::vec3 m(0.0f);
+        std::array<float, BoneCount> w{};
+        for (int k = 0; k < f.count; ++k) {
+            const int v = f.c[size_t(k)].v;
+            m += metres(v);
+            for (int b = 0; b < BoneCount; ++b) w[size_t(b)] += vw[size_t(v)][size_t(b)];
+        }
+        m /= float(f.count);
+        if (f.group == EyeL || f.group == EyeR) {
+            const glm::vec3 c = (eyeCentre[f.group - EyeL] - glm::vec3(0.0f, minY, 0.0f)) * scale;
+            return (m.z - c.z) > 0.0085f ? Cloth::Iris : Cloth::EyeWhite;
+        }
+        const int b = int(std::max_element(w.begin(), w.end()) - w.begin());
+        if (b == Head && isHair(m))
+            return Cloth::Hair;
+        if (b == FootL || b == FootR || m.y < 0.085f)
+            return m.y < 0.025f ? Cloth::Soles : Cloth::Shoes;
+        if (b == ThighL || b == ThighR || b == ShinL || b == ShinR || b == Pelvis)
+            return Cloth::Jeans;
+        const bool torso = b == Spine || b == Chest;
+        const bool arm = b == UpperArmL || b == UpperArmR || b == ForeArmL || b == ForeArmR;
+        if (arm)
+            return Cloth::Jacket; // sleeves; bare hands are sorted out below
+        if (torso) {
+            if (m.y > restHead.y - 0.035f) return Cloth::Skin; // neck
+            // An open jacket shows the tee down the middle of the chest.
+            if (std::abs(m.x) < 0.07f && m.z > 0.0f) return Cloth::Tee;
+            return Cloth::Jacket;
+        }
+        return Cloth::Skin;
+    };
+
+    // Wrist positions in metres, for bare hands.
+    glm::vec3 wrist[2];
+    {
+        glm::vec3 w;
+        joint("wrist.L____head", w);
+        wrist[0] = (w - glm::vec3(0.0f, minY, 0.0f)) * scale;
+        joint("wrist.R____head", w);
+        wrist[1] = (w - glm::vec3(0.0f, minY, 0.0f)) * scale;
+    }
+
+    const Surfaces& sf = surfaces();
+    struct ClothLook { glm::vec3 color; int layer; redline::Material material; float uvScale; };
+    const ClothLook cloths[int(Cloth::Count)] = {
+        {look.skin, -1, redline::Material::Skin, 1.0f},
+        {look.shirt * 1.8f, sf.cotton, redline::Material::Plain, 1.6f}, // the jersey photo is mid-grey
+        {look.jacket * 2.2f, sf.leather, redline::Material::Plain, 1.6f},
+        {glm::vec3(1.0f), sf.denim, redline::Material::Plain, 1.6f},
+        {look.shoes, sf.leather, redline::Material::Plain, 1.0f},
+        {look.soles, -1, redline::Material::Plain, 1.0f},
+        {look.hair, -1, redline::Material::Hair, 1.0f},
+        {glm::vec3(0.9f, 0.88f, 0.85f), -1, redline::Material::Plain, 1.0f},
+        {glm::vec3(0.22f, 0.13f, 0.07f), -1, redline::Material::Plain, 1.0f},
+    };
+
+    // --- Build the mesh: one vertex per (MakeHuman vertex, cloth) ---
+    out.bindPose = {};
+    out.weights.clear();
+    std::unordered_map<uint64_t, uint32_t> index;
+    auto vertexFor = [&](const Corner& c, Cloth cloth) {
+        const uint64_t key = (uint64_t(uint32_t(c.v)) << 20) ^ (uint64_t(uint32_t(c.vt)) << 4) ^ uint64_t(cloth);
+        auto it = index.find(key);
+        if (it != index.end())
+            return it->second;
+        const ClothLook& cl = cloths[int(cloth)];
+        redline::Vertex v;
+        v.position = pos[size_t(c.v)];
+        const float nl = glm::length(normals[size_t(c.v)]);
+        v.normal = nl > 0.0f ? normals[size_t(c.v)] / nl : glm::vec3(0, 1, 0);
+        v.color = cl.color;
+        v.material = float(cl.material);
+        v.uv = (c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f)) * cl.uvScale;
+        v.layer = float(cl.layer);
+        const auto id = uint32_t(out.bindPose.vertices.size());
+        out.bindPose.vertices.push_back(v);
+        out.bindPose.bounds.include(v.position);
+        // Up to four strongest bones.
+        std::array<std::pair<float, int>, BoneCount> order;
+        for (int b = 0; b < BoneCount; ++b) order[size_t(b)] = {vw[size_t(c.v)][size_t(b)], b};
+        std::partial_sort(order.begin(), order.begin() + 4, order.end(), std::greater<>());
+        redline::SkinWeights sw;
+        float total = 0.0f;
+        for (int k = 0; k < 4; ++k) total += order[size_t(k)].first;
+        for (int k = 0; k < 4; ++k) {
+            sw.bone[size_t(k)] = uint8_t(order[size_t(k)].second);
+            sw.weight[size_t(k)] = total > 0.0f ? order[size_t(k)].first / total : (k == 0 ? 1.0f : 0.0f);
+        }
+        if (total <= 0.0f) sw.bone[0] = uint8_t(Head);
+        out.weights.push_back(sw);
+        index.emplace(key, id);
+        return id;
+    };
+    for (const Face& f : faces) {
+        Cloth cloth = clothOf(f);
+        if (cloth == Cloth::Jacket) {
+            // Bare hands: anything on a forearm past the wrist.
+            const int b = mainBone(f.c[0].v);
+            if (b == ForeArmL || b == ForeArmR) {
+                const glm::vec3 w = wrist[b == ForeArmL ? 0 : 1];
+                glm::vec3 m(0.0f);
+                for (int k = 0; k < f.count; ++k) m += metres(f.c[size_t(k)].v);
+                m /= float(f.count);
+                glm::vec3 el;
+                joint(b == ForeArmL ? "lowerarm01.L____head" : "lowerarm01.R____head", el);
+                el = (el - glm::vec3(0.0f, minY, 0.0f)) * scale;
+                const glm::vec3 dir = glm::normalize(w - el);
+                if (glm::dot(m - w, dir) > -0.01f)
+                    cloth = Cloth::Skin;
+            }
+        }
+        uint32_t ids[4];
+        for (int k = 0; k < f.count; ++k)
+            ids[k] = vertexFor(f.c[size_t(k)], cloth);
+        for (int k = 1; k + 1 < f.count; ++k)
+            out.bindPose.indices.insert(out.bindPose.indices.end(), {ids[0], ids[k], ids[k + 1]});
+    }
+    return true;
+}
+
+} // namespace sandbox

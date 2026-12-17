@@ -5,6 +5,10 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![A Shy Town street corner: brick and stone facades, real window openings, cast-iron lamps](docs/screenshots/m5-street-corner.jpg)
+![The player: a realistic body in a leather jacket and jeans](docs/screenshots/m5-player.jpg)
+![Looking down a street from above](docs/screenshots/m5-aerial.jpg)
+![Inside a shop: lit by the room's lights, not the sun](docs/screenshots/m5-inside-shop.jpg)
 ![On foot outside a shop, Direct3D 12](docs/screenshots/m4-on-foot.jpg)
 ![Ragdoll: knocked down, arms out to break the fall](docs/screenshots/m4-ragdoll.jpg)
 ![A blast throws the player and the crates](docs/screenshots/m4-blast.jpg)
@@ -16,6 +20,51 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 5: the realistic look
+
+Shy Town stops looking like boxes. Everything is built at real-world size and
+painted with photo-scanned materials.
+
+- **Photo-scanned textures** (colour, surface relief and roughness for every
+  surface): asphalt, paving slabs, kerb concrete, four kinds of brick,
+  sandstone, plaster, concrete panels, roof gravel, grass, shop floors and
+  ceilings, wood, metal and fabrics. They come from **Poly Haven** and are
+  **CC0** (free for anything, no credit required; we credit them anyway in
+  `assets/CREDITS.md`). They are downloaded when CMake configures the
+  project (about 175 MB, checked against fixed SHA-256 hashes) into
+  `out/.../bin/assets/`, so the git repository stays small.
+  The game compresses them for the graphics card when it starts
+  (BC1/BC5, with mipmaps; about 235 MB of video memory at the default 2048 px,
+  a few seconds of loading on several threads). `--textures 1024` uses less.
+- **Buildings at true scale, built for real up close**: 3.4 m floors over a
+  4.2 m ground floor; every window is a real opening in the wall with depth,
+  a painted frame and sash bar, a stone sill and lintel, and a room behind
+  the glass (a shader trick: each window shows its own furnished room, lit or
+  dark). Brick buildings get belt courses, bracketed cornices, parapets with
+  coping stones, black iron **fire escapes**, and wooden **water towers** on
+  the roofs. Street-level storefronts with display windows, sign bands and
+  roll-down shutters. Far away, the same buildings become cheap textured
+  boxes with painted windows, lined up with the real ones.
+- **Shops** have display windows either side of the door, and tiled,
+  linoleum or wooden floors inside.
+- **Street furniture** from detailed scanned models: cast-iron street lamps,
+  fire hydrants, trash cans, benches, utility boxes and manhole covers, all
+  solid. Each kind is loaded once and drawn many times near the camera.
+- **Trees** with tapering trunks and crowns of several leaf clumps.
+- **glTF 2.0 model loading** in the engine (the standard format Blender and
+  most asset stores export), with their materials and textures.
+- **A realistic person**: the player is now a full human body (the
+  **MakeHuman** base mesh, CC0), skinned to the same 14-bone physics
+  skeleton, so walking, ragdolls and getting up all move a real body with
+  bending elbows and knees. Clothes are painted on (leather jacket over a
+  tee, jeans, trainers, short hair). The skeleton was re-measured from this
+  body, so joints sit where the body's joints are.
+- **Fixed: the player looked dark inside shops.** Each shop room now lights
+  whoever (and whatever) is inside it with the room's own ceiling lights.
+
+If the downloads are blocked, the game still runs: anything missing is drawn
+with flat colours or simple shapes, and a warning says what is missing.
 
 ## Milestone 4: on foot, with physics and ragdolls
 
@@ -226,8 +275,13 @@ V, hold **Shift** and scroll the **mouse wheel** up, then press V again to land.
   driver (NVIDIA, AMD or Intel website). Any graphics card from the last ten
   years supports OpenGL 3.3.
 - **CMake fails while downloading**: the first build needs an internet
-  connection (it downloads GLFW, GLM and Jolt Physics, about 30 MB). Check you're online, then in Visual Studio use
+  connection (it downloads GLFW, GLM and Jolt Physics, about 30 MB, and the
+  textures and models, about 175 MB). Check you're online, then in Visual Studio use
   **Project → Delete Cache and Reconfigure**.
+- **"Texture missing" or "model missing" warnings, flat-looking walls**: an
+  asset download failed. **Project → Delete Cache and Reconfigure** downloads
+  what is missing (already downloaded files are kept). To skip downloads
+  entirely, configure with `-DREDLINE_DOWNLOAD_ASSETS=OFF`.
 - **RedlineSandbox.exe isn't in the startup dropdown**: wait until CMake
   generation has finished, or use **Project → Configure Cache**.
 
@@ -252,8 +306,11 @@ engine/              The Redline engine: a reusable library. Future games link t
     Window.h         OS window (with an OpenGL context if asked), keyboard and mouse
     Graphics.h       Opens a window + the best renderer (Direct3D 12, else OpenGL)
     Renderer.h       What every renderer offers; lighting and time-of-day settings
-    Mesh.h           Geometry on the GPU; materials (facade, glass, asphalt, interior, ...)
-    MeshBuilder.h    Build geometry out of boxes, quads and triangles
+    Mesh.h           Geometry on the GPU; materials (facade, window, glass, skin, ...)
+    MeshBuilder.h    Build geometry out of boxes, quads, lofts; texture coordinates in metres
+    Textures.h       Texture sets (colour, normal, roughness): load, mipmap, compress
+    Model.h          Load glTF 2.0 models with their materials
+    Skinning.h       Skinned meshes (a body that bends at its joints)
     WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
     Frustum.h        Skips drawing things that are off screen
     FlyCamera.h      Free-fly camera
@@ -268,13 +325,21 @@ game/                Redline Sandbox, the test game built on the engine
   src/Simulation.cpp     The fixed-rate simulation: physics, the player, props (no rendering)
   src/Player.cpp         Walking, jumping, knock-downs, ragdoll and getting up
   src/Animation.cpp      Hand-made walk / run / jump / brace poses
-  src/CharacterMeshes.cpp  The player's look, one smooth mesh per body part
+  src/HumanBody.cpp      The player's body: MakeHuman mesh, weights, clothes, bound to the skeleton
+  src/CharacterMeshes.cpp  Simple stand-in body (used if the body files are missing)
+  src/Surfaces.cpp       Which photo-scanned texture paints which surface, and its real size
+  src/StreetProps.cpp    Lamps, hydrants, benches...: where they stand, their models
   src/Props.cpp          Crates, drums, cones...: physics shape + looks
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
   src/World.cpp          The map's layout: counties, cities, towns, what's on each block
-  src/WorldMeshes.cpp    Turns one chunk of the layout into geometry (incl. shop interiors)
+  src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
+                         cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
 cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths) and Jolt Physics
+cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
+assets/                  The asset list (URLs + hashes) and CREDITS.md
+tools/make_asset_list.py Regenerates assets/assets.txt and CREDITS.md
+engine/third_party/      stb_image, stb_dxt (public domain), cgltf (MIT)
 ```
 
 The engine has no game-specific code in it, so the same library can power
@@ -289,9 +354,11 @@ the heist spin-off and the time-travel game later.
    reflections, bloom, wet streets and times of day**
    Next for graphics: real textures, ambient occlusion, street lights and a
    moving sun, car paint, temporal anti-aliasing
-4. ✅ **Physics: a walkable person at real scale, ragdolls that react, props** (this milestone)
-5. Cars with real weight, handling, sound and reflections
-6. Mile City / Shy Town built into the world; realistic, detailed art
-7. Traffic, pedestrians, missions, online
+4. ✅ **Physics: a walkable person at real scale, ragdolls that react, props**
+5. ✅ **The realistic look: photo-scanned textures, true-scale detailed buildings,
+   street furniture, a realistic person** (this milestone)
+6. Cars with real weight, handling, sound and reflections
+7. Shy Town's real districts and landmarks built into the world
+8. Traffic, pedestrians, missions, online
 
 To change the map size, edit `chunksPerSide` in `game/src/World.h`.

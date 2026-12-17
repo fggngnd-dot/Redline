@@ -6,7 +6,10 @@ add_library(RedlineEngine STATIC
     include/redline/Log.h
     include/redline/Mesh.h
     include/redline/MeshBuilder.h
+    include/redline/Model.h
     include/redline/Renderer.h
+    include/redline/Skinning.h
+    include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
     src/FlyCamera.cpp
@@ -14,6 +17,9 @@ add_library(RedlineEngine STATIC
     src/Graphics.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
+    src/Model.cpp
+    src/Skinning.cpp
+    src/Textures.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls

@@ -3,7 +3,9 @@
 #include "redline/Log.h"
 #include "redline/Window.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <stdexcept>
@@ -35,7 +37,7 @@ void applyEnvironment(const Shader& s, const Environment& env)
 }
 } // namespace
 
-GLMesh::GLMesh(const MeshData& data) : m_indexCount(GLsizei(data.indices.size()))
+GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(data.indices.size()))
 {
     glGenVertexArrays(1, &m_vao);
     glGenBuffers(1, &m_vbo);
@@ -43,7 +45,8 @@ GLMesh::GLMesh(const MeshData& data) : m_indexCount(GLsizei(data.indices.size())
     glBindVertexArray(m_vao);
 
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.vertices.size() * sizeof(Vertex)), data.vertices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.vertices.size() * sizeof(Vertex)), data.vertices.data(),
+                 usage == MeshUsage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(data.indices.size() * sizeof(uint32_t)), data.indices.data(), GL_STATIC_DRAW);
 
@@ -56,6 +59,10 @@ GLMesh::GLMesh(const MeshData& data) : m_indexCount(GLsizei(data.indices.size())
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, color)));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, material)));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, uv)));
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, layer)));
 
     glBindVertexArray(0);
 }
@@ -65,6 +72,13 @@ GLMesh::~GLMesh()
     glDeleteBuffers(1, &m_ibo);
     glDeleteBuffers(1, &m_vbo);
     glDeleteVertexArrays(1, &m_vao);
+}
+
+void GLMesh::updateVertices(const Vertex* vertices, size_t count)
+{
+    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(count * sizeof(Vertex)), vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void GLMesh::draw() const
@@ -86,7 +100,56 @@ GLRenderer::GLRenderer(Window& window)
     setMeshUploader(this);
 }
 
-std::unique_ptr<GpuMesh> GLRenderer::upload(const MeshData& data) { return std::make_unique<GLMesh>(data); }
+std::unique_ptr<GpuMesh> GLRenderer::upload(const MeshData& data, MeshUsage usage)
+{
+    return std::make_unique<GLMesh>(data, usage);
+}
+
+void GLRenderer::setTextures(const TextureSetData& tex)
+{
+    glDeleteTextures(3, m_surfaceTextures);
+    for (GLuint& t : m_surfaceTextures)
+        t = 0;
+    m_layerParams.clear();
+    m_textureBytes = 0;
+    if (tex.empty())
+        return;
+    const GLenum formats[3] = {GL_COMPRESSED_SRGB_S3TC_DXT1_EXT, GL_COMPRESSED_RG_RGTC2, GL_COMPRESSED_RGB_S3TC_DXT1_EXT};
+    const std::vector<uint8_t>* sources[3] = {&tex.albedo, &tex.normal, &tex.arm};
+    const uint32_t blockBytes[3] = {8, 16, 8};
+    glGenTextures(3, m_surfaceTextures);
+    for (int i = 0; i < 3; ++i) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);
+        const size_t layerBytes = tex.layerBytes(blockBytes[i]);
+        size_t mipOffset = 0;
+        for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
+            const GLsizei s = GLsizei(std::max(tex.size >> mip, 1u));
+            const size_t bytes = TextureSetData::mipBytes(tex.size, mip, blockBytes[i]);
+            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), formats[i], s, s, GLsizei(tex.layerCount), 0,
+                                   GLsizei(bytes * tex.layerCount), nullptr);
+            for (uint32_t layer = 0; layer < tex.layerCount; ++layer)
+                glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY, GLint(mip), 0, 0, GLint(layer), s, s, 1, formats[i],
+                                          GLsizei(bytes), sources[i]->data() + layerBytes * layer + mipOffset);
+            mipOffset += bytes;
+        }
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, GLint(tex.mipCount - 1));
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY, 8.0f);
+        glGetError(); // anisotropy is an extension on some drivers: ignore if it's missing
+        m_textureBytes += layerBytes * tex.layerCount;
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    for (const TextureLayerParams& p : tex.params)
+        m_layerParams.emplace_back(p.uvScale, p.normalStrength, p.roughness, p.metalness);
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
+                  tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
+    log::info(msg);
+}
 
 GLRenderer::~GLRenderer()
 {
@@ -94,6 +157,7 @@ GLRenderer::~GLRenderer()
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
     glDeleteVertexArrays(1, &m_emptyVao);
+    glDeleteTextures(3, m_surfaceTextures);
 }
 
 void GLRenderer::createShadowMap()
@@ -254,6 +318,33 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
     m_litShader->set("uShadowMap", 0);
+    m_litShader->set("uWetness", env.wetness);
+    m_litShader->set("uNightLights", env.nightLights);
+    const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};
+    for (int i = 0; i < 3; ++i) {
+        glActiveTexture(GL_TEXTURE0 + 1 + GLenum(i));
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);
+        m_litShader->set(texNames[i], 1 + i);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    m_litShader->set("uTexturesLoaded", m_surfaceTextures[0] ? 1 : 0);
+    if (!m_layerParams.empty())
+        glUniform4fv(m_litShader->location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
+    {
+        const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
+        std::vector<glm::vec4> mins(n), maxs(n), lights(n);
+        for (size_t v = 0; v < n; ++v) {
+            mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
+            maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
+            lights[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
+        }
+        m_litShader->set("uIndoorCount", int(n));
+        if (n > 0) {
+            glUniform4fv(m_litShader->location("uIndoorMin"), GLsizei(n), &mins[0].x);
+            glUniform4fv(m_litShader->location("uIndoorMax"), GLsizei(n), &maxs[0].x);
+            glUniform4fv(m_litShader->location("uIndoorLight"), GLsizei(n), &lights[0].x);
+        }
+    }
 
     const Frustum cameraFrustum(viewProj);
     const GLint originLoc = m_litShader->location("uMeshOrigin");

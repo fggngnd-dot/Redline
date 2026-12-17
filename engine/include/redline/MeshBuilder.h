@@ -18,6 +18,17 @@ struct LoftRing {
 // rounded shapes (lofts, ellipsoids, cylinders) for people and props.
 class MeshBuilder {
 public:
+    // The texture set painted on everything added from now on (-1 = none).
+    // Flat shapes (box, quad, triangle) get texture coordinates in metres,
+    // laid flat on each face, so a texture keeps its real-world size
+    // whatever the shape. Walls run left-to-right and bottom-to-top.
+    int texture = -1;
+    // Shifts the texture along a face (metres), e.g. to line up bricks with a window.
+    glm::vec2 textureOffset{0.0f};
+
+    // Texture coordinates (metres) for a point on a surface facing `normal`.
+    static glm::vec2 planarUV(const glm::vec3& p, const glm::vec3& normal);
+
     // Axis-aligned box from min corner to max corner.
     // skipBottom leaves out the face you'd never see (e.g. a building's floor).
     void box(const glm::vec3& min, const glm::vec3& max, const glm::vec3& color, Material material,
@@ -49,6 +60,12 @@ public:
     // An upright cylinder standing on `base`.
     void cylinder(const glm::vec3& base, float radius, float height, const glm::vec3& color, Material material,
                   int segments = 24, bool capBottom = true, bool capTop = true);
+
+    // Adds finished geometry (e.g. a loaded model), moved by a rotation and offset.
+    void append(const MeshData& data, const glm::mat3& rotation, const glm::vec3& offset);
+    // Adds one vertex / one triangle by hand (indices count from the first vertex of the whole mesh).
+    uint32_t vertex(const Vertex& v);
+    void addTriangle(uint32_t a, uint32_t b, uint32_t c) { m_data.indices.insert(m_data.indices.end(), {a, b, c}); }
 
     // Moves every vertex added after `firstVertex` by a rotation and offset.
     void transformFrom(size_t firstVertex, const glm::mat3& rotation, const glm::vec3& offset);

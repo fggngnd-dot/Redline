@@ -22,24 +22,26 @@ constexpr float kReferenceHeight = 1.78f;
 constexpr float kPi = 3.14159265f;
 constexpr float deg(float d) { return d * kPi / 180.0f; }
 
-// The body of a 1.78 m, 75 kg adult. Joint positions follow standard
-// anthropometric proportions (hips at ~52% of height, shoulders at ~81%).
+// The body of a 1.78 m, 75 kg adult. Joint positions are measured off the
+// MakeHuman base mesh (CC0; the same body the game draws), so the skeleton
+// and the skin agree: hips at 54% of height, shoulders at 81%, and the gentle
+// S-curve of a real spine (the z offsets).
 const HumanoidBoneInfo kBones[BoneCount] = {
     //  name         parent      offset from parent            direction       len    radius  mass
-    {"pelvis",      -1,        {0.0f, 0.98f, 0.0f},           {0, 1, 0},      0.10f, 0.12f,  11.0f},
-    {"spine",       Pelvis,    {0.0f, 0.10f, 0.0f},           {0, 1, 0},      0.20f, 0.11f,  9.0f},
-    {"chest",       Spine,     {0.0f, 0.20f, 0.0f},           {0, 1, 0},      0.25f, 0.12f,  15.0f},
-    {"head",        Chest,     {0.0f, 0.25f, 0.0f},           {0, 1, 0},      0.27f, 0.105f, 5.5f},
-    {"upperarm_l",  Chest,     {0.19f, 0.16f, 0.0f},          {0, -1, 0},     0.29f, 0.048f, 2.2f},
-    {"forearm_l",   UpperArmL, {0.0f, -0.29f, 0.0f},          {0, -1, 0},     0.44f, 0.040f, 1.8f},
-    {"upperarm_r",  Chest,     {-0.19f, 0.16f, 0.0f},         {0, -1, 0},     0.29f, 0.048f, 2.2f},
-    {"forearm_r",   UpperArmR, {0.0f, -0.29f, 0.0f},          {0, -1, 0},     0.44f, 0.040f, 1.8f},
-    {"thigh_l",     Pelvis,    {0.095f, -0.07f, 0.0f},        {0, -1, 0},     0.43f, 0.072f, 9.0f},
-    {"shin_l",      ThighL,    {0.0f, -0.43f, 0.0f},          {0, -1, 0},     0.40f, 0.052f, 4.0f},
-    {"foot_l",      ShinL,     {0.0f, -0.40f, 0.0f},          {0, 0, 1},      0.24f, 0.045f, 1.2f},
-    {"thigh_r",     Pelvis,    {-0.095f, -0.07f, 0.0f},       {0, -1, 0},     0.43f, 0.072f, 9.0f},
-    {"shin_r",      ThighR,    {0.0f, -0.43f, 0.0f},          {0, -1, 0},     0.40f, 0.052f, 4.0f},
-    {"foot_r",      ShinR,     {0.0f, -0.40f, 0.0f},          {0, 0, 1},      0.24f, 0.045f, 1.2f},
+    {"pelvis",      -1,        {0.0f, 0.955f, 0.0f},          {0, 1, 0},      0.09f, 0.12f,  11.0f},
+    {"spine",       Pelvis,    {0.0f, 0.089f, -0.033f},       {0, 1, 0},      0.27f, 0.11f,  9.0f},
+    {"chest",       Spine,     {0.0f, 0.274f, -0.021f},       {0, 1, 0},      0.21f, 0.12f,  15.0f},
+    {"head",        Chest,     {0.0f, 0.212f, 0.062f},        {0, 1, 0},      0.25f, 0.105f, 5.5f},
+    {"upperarm_l",  Chest,     {0.192f, 0.105f, 0.069f},      {0, -1, 0},     0.26f, 0.048f, 2.2f},
+    {"forearm_l",   UpperArmL, {0.0f, -0.259f, 0.0f},         {0, -1, 0},     0.44f, 0.040f, 1.8f},
+    {"upperarm_r",  Chest,     {-0.192f, 0.105f, 0.069f},     {0, -1, 0},     0.26f, 0.048f, 2.2f},
+    {"forearm_r",   UpperArmR, {0.0f, -0.259f, 0.0f},         {0, -1, 0},     0.44f, 0.040f, 1.8f},
+    {"thigh_l",     Pelvis,    {0.112f, -0.006f, -0.011f},    {0, -1, 0},     0.44f, 0.072f, 9.0f},
+    {"shin_l",      ThighL,    {0.0f, -0.438f, 0.0f},         {0, -1, 0},     0.44f, 0.052f, 4.0f},
+    {"foot_l",      ShinL,     {0.0f, -0.443f, 0.0f},         {0, 0, 1},      0.24f, 0.045f, 1.2f},
+    {"thigh_r",     Pelvis,    {-0.112f, -0.006f, -0.011f},   {0, -1, 0},     0.44f, 0.072f, 9.0f},
+    {"shin_r",      ThighR,    {0.0f, -0.438f, 0.0f},         {0, -1, 0},     0.44f, 0.052f, 4.0f},
+    {"foot_r",      ShinR,     {0.0f, -0.443f, 0.0f},         {0, 0, 1},      0.24f, 0.045f, 1.2f},
 };
 
 float referenceMass()

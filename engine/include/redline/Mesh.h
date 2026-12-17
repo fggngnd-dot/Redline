@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
 #include <vector>
@@ -17,14 +18,21 @@ enum class Material : uint32_t {
     Glass = 5,    // glass towers: reflective curtain wall
     Emissive = 6, // light sources, glows
     Interior = 7, // indoor surfaces: lit by room lights, not the sun
+    Window = 8,   // a real window pane: glass with a lit room behind it ("interior mapping")
+    Skin = 9,     // people's skin: soft light that bleeds through (subsurface look)
+    Hair = 10,    // hair: dark, with a sheen running along the strands
 };
 
+// One corner of a triangle. 52 bytes.
 struct Vertex {
     glm::vec3 position;
     glm::vec3 normal;
-    glm::vec3 color; // sRGB, 0..1
-    float material;  // a Material value
+    glm::vec3 color;     // sRGB, 0..1. Multiplies the texture (white = the texture's own colour)
+    float material;      // a Material value
+    glm::vec2 uv{0.0f};  // texture coordinates (in metres for world surfaces: see TextureLayerDesc::tileMetres)
+    float layer = -1.0f; // which texture set paints it (an index from TextureLibrary), -1 = none
 };
+static_assert(sizeof(Vertex) == 52, "the renderers' vertex layouts assume 52 bytes");
 
 struct Bounds {
     glm::vec3 min{1e30f};
@@ -54,13 +62,19 @@ struct MeshData {
 class GpuMesh {
 public:
     virtual ~GpuMesh() = default;
+    // Dynamic meshes only: replaces every vertex (same count; the triangles stay).
+    virtual void updateVertices(const Vertex* vertices, size_t count) = 0;
 };
+
+// Static meshes are uploaded once. Dynamic ones (skinned characters) get new
+// vertex positions every frame.
+enum class MeshUsage { Static, Dynamic };
 
 // Something that can put geometry on the graphics card: the running renderer.
 class MeshUploader {
 public:
     virtual ~MeshUploader() = default;
-    virtual std::unique_ptr<GpuMesh> upload(const MeshData& data) = 0;
+    virtual std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) = 0;
 };
 
 // The renderer calls this when it starts (and with nullptr when it stops).
@@ -71,8 +85,10 @@ void setMeshUploader(MeshUploader* uploader);
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
 public:
-    explicit Mesh(const MeshData& data);
+    explicit Mesh(const MeshData& data, MeshUsage usage = MeshUsage::Static);
     ~Mesh();
+    // Dynamic meshes: new positions for every vertex (same count), and the new world bounds.
+    void updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds);
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
 

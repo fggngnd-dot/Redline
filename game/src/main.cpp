@@ -31,8 +31,11 @@
 //   F9                anti-aliasing on/off (Direct3D 12)
 
 #include "CharacterMeshes.h"
+#include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "StreetProps.h"
+#include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
 #include "WorldMeshes.h"
@@ -41,10 +44,12 @@
 #include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
+#include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -52,7 +57,9 @@
 #include <cstring>
 #include <exception>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -75,6 +82,7 @@ namespace {
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
+//   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -94,6 +102,7 @@ struct Options {
     bool props = true;
     long pauseAt = -1;
     float fall = 0.0f;
+    int textureSize = 2048;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -136,6 +145,8 @@ Options parseOptions(int argc, char** argv)
             o.pauseAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--noprops")) {
             o.props = false;
+        } else if (!std::strcmp(argv[i], "--textures") && i + 1 < argc) {
+            o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         }
     }
     return o;
@@ -221,6 +232,37 @@ int run(int argc, char** argv)
     renderer.shadowRadius = 260.0f; // OpenGL's single shadow map
     renderer.shadowDistance = 900.0f; // Direct3D 12's cascades
 
+    // Photo-scanned surface textures (downloaded at configure time; see
+    // assets/CREDITS.md). They must be registered before any chunk is built.
+    redline::TextureLibrary textureLibrary;
+    sandbox::registerSurfaces(textureLibrary);
+    auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
+    if (opt.textureSize > 0) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const uint32_t size = std::bit_ceil(uint32_t(std::clamp(opt.textureSize, 64, 4096)));
+        renderer.setTextures(textureLibrary.build(size));
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Textures: %zu sets at %u px, %.0f MB on the GPU, ready in %.1f s",
+                      textureLibrary.size(), size, double(renderer.textureBytes()) / (1024.0 * 1024.0),
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
+
+    std::vector<std::unique_ptr<redline::Mesh>> streetPropMeshes;
+    std::vector<std::unique_ptr<redline::Mesh>> streetPropFarMeshes;
+    for (const redline::MeshData& d : streetPropData)
+        streetPropMeshes.push_back(std::make_unique<redline::Mesh>(d));
+    for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k)
+        streetPropFarMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::streetPropSimpleMesh(sandbox::StreetPropKind(k))));
+    streetPropData = {};
+    // Street furniture of the blocks near the camera, worked out once per block.
+    // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
+    struct BlockExtras {
+        std::vector<sandbox::StreetProp> props;
+        std::vector<redline::Bounds> shopRooms;
+    };
+    std::map<std::pair<int, int>, BlockExtras> streetPropCache;
+
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
     redline::WorldStreamer streamer(streamerSettings(*world.world), chunkGenerator(world.world));
@@ -232,10 +274,29 @@ int run(int argc, char** argv)
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
 
-    // Meshes for drawing the player's body parts and each kind of prop.
+    // The player's body: a realistic skinned human, or (if its files are
+    // missing) the simple one-shape-per-bone body.
+    redline::SkinnedMeshData humanSkin;
+    std::unique_ptr<redline::Mesh> humanMesh;
+    {
+        std::string error;
+        if (sandbox::loadHumanBody(sim.rig(), sandbox::CharacterLook{}, humanSkin, &error)) {
+            humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
+            char msg[128];
+            std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
+                          humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
+            redline::log::info(msg);
+        } else {
+            redline::log::warn("Realistic body not loaded, using simple shapes: " + error);
+        }
+    }
+    std::vector<redline::Vertex> skinnedVertices;
+    std::vector<glm::mat4> boneMatrices(redline::physics::BoneCount);
     std::vector<std::unique_ptr<redline::Mesh>> bodyMeshes;
-    for (const redline::MeshData& part : sandbox::buildCharacterMeshes(sim.rig(), sandbox::CharacterLook{}))
-        bodyMeshes.push_back(std::make_unique<redline::Mesh>(part));
+    if (!humanMesh)
+        for (const redline::MeshData& part : sandbox::buildCharacterMeshes(sim.rig(), sandbox::CharacterLook{}))
+            bodyMeshes.push_back(std::make_unique<redline::Mesh>(part));
+    // Meshes for each kind of prop.
     std::vector<std::unique_ptr<redline::Mesh>> propMeshes;
     for (int k = 0; k < int(sandbox::PropKind::Count); ++k)
         propMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::propMesh(sandbox::PropKind(k))));
@@ -311,6 +372,7 @@ int run(int argc, char** argv)
         if (window.wasKeyPressed(redline::Key::F3)) {
             world = makeWorld(++seed);
             streamer.reset(chunkGenerator(world.world));
+            streetPropCache.clear();
             sim.setWorld(world.world);
             if (opt.props)
                 sim.spawnPlayground();
@@ -438,13 +500,72 @@ int run(int argc, char** argv)
         streamer.collectMeshes(viewPos, drawList);
         instances.clear();
         const auto& bones = sim.playerBones();
-        for (int b = 0; b < redline::physics::BoneCount; ++b) {
-            const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
-            instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
+        if (humanMesh) {
+            // Skin the body around the pelvis (small numbers keep it precise far from the origin).
+            const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
+            for (int b = 0; b < redline::physics::BoneCount; ++b) {
+                const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
+                boneMatrices[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
+            }
+            redline::Bounds bounds;
+            redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            humanMesh->updateVertices(skinnedVertices, bounds);
+            instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
+        } else {
+            for (int b = 0; b < redline::physics::BoneCount; ++b) {
+                const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
+                instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
+            }
         }
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
+        }
+        renderer.indoorVolumes.clear();
+        {
+            const sandbox::World& w = *world.world;
+            const float reach = 260.0f, pitch = w.pitch();
+            const int bx0 = int(std::floor((viewPos.x - reach - w.origin().x) / pitch));
+            const int bx1 = int(std::floor((viewPos.x + reach - w.origin().x) / pitch));
+            const int bz0 = int(std::floor((viewPos.z - reach - w.origin().y) / pitch));
+            const int bz1 = int(std::floor((viewPos.z + reach - w.origin().y) / pitch));
+            const int maxBlock = w.settings().chunksPerSide * w.settings().blocksPerChunk - 1;
+            for (int bz = std::max(bz0, 0); bz <= std::min(bz1, maxBlock); ++bz)
+                for (int bx = std::max(bx0, 0); bx <= std::min(bx1, maxBlock); ++bx) {
+                    auto it = streetPropCache.find({bx, bz});
+                    if (it == streetPropCache.end()) {
+                        BlockExtras extras;
+                        sandbox::streetPropsForBlock(w, bx, bz, extras.props);
+                        const float k = w.settings().kerbHeight;
+                        for (const sandbox::Lot& lot : w.planBlock(bx, bz).lots)
+                            if (lot.shop != sandbox::ShopKind::None) {
+                                redline::Bounds room;
+                                room.min = {lot.x0 + 0.25f, k - 0.5f, lot.z0 + 0.25f};
+                                room.max = {lot.x1 - 0.25f, k + 3.9f, lot.z1 - 0.25f};
+                                extras.shopRooms.push_back(room);
+                            }
+                        it = streetPropCache.emplace(std::pair{bx, bz}, std::move(extras)).first;
+                    }
+                    for (const redline::Bounds& room : it->second.shopRooms) {
+                        const glm::vec3 c = (room.min + room.max) * 0.5f;
+                        if (glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 90.0f &&
+                            renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
+                            renderer.indoorVolumes.push_back({room});
+                    }
+                    for (const sandbox::StreetProp& p : it->second.props) {
+                        const float range = sandbox::streetPropDrawDistance(p.kind);
+                        const glm::vec3 d = p.position - viewPos;
+                        if (glm::dot(d, d) > range * range)
+                            continue;
+                        const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
+                        const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                        const float detail = sandbox::streetPropDetailDistance(p.kind);
+                        const bool near = glm::dot(d, d) < detail * detail;
+                        instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position});
+                    }
+                }
+            if (streetPropCache.size() > 4000) // wandered far: forget the old streets
+                streetPropCache.clear();
         }
         renderer.render(drawList, instances, view, environment, size);
 

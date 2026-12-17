@@ -14,6 +14,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Third-party libraries are downloaded automatically the first time you configure.
 include(cmake/Dependencies.cmake)
+# Free (CC0) textures and models, downloaded once into bin/assets.
+include(cmake/Assets.cmake)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it

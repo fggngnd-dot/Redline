@@ -1,6 +1,8 @@
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
 add_executable(RedlineSandbox
     src/main.cpp
+    src/HumanBody.cpp
+    src/HumanBody.h
     src/Animation.cpp
     src/Animation.h
     src/CharacterMeshes.cpp
@@ -12,6 +14,10 @@ add_executable(RedlineSandbox
     src/Random.h
     src/Simulation.cpp
     src/Simulation.h
+    src/StreetProps.cpp
+    src/StreetProps.h
+    src/Surfaces.cpp
+    src/Surfaces.h
     src/ThirdPersonCamera.cpp
     src/ThirdPersonCamera.h
     src/World.cpp
