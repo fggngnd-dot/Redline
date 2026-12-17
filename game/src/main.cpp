@@ -156,6 +156,7 @@ namespace {
 //   --store-pick-at N K        at the counter: pick menu line K (1-8) at frame N
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
+//   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -217,6 +218,7 @@ struct Options {
     int storePick = 0;
     bool licence = false;
     bool pose = false;
+    bool lookAtAnimal = false;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -343,6 +345,8 @@ Options parseOptions(int argc, char** argv)
             o.licence = true;
         } else if (!std::strcmp(argv[i], "--pose")) {
             o.pose = true;
+        } else if (!std::strcmp(argv[i], "--look-at-animal")) {
+            o.lookAtAnimal = true;
         }
     }
     return o;
@@ -1101,6 +1105,23 @@ int run(int argc, char** argv)
             glm::vec3 focus = sim.player().focus();
             const glm::vec3 pelvisNow = bones[redline::physics::Pelvis].at(blend).position;
             focus += pelvisNow - bones[redline::physics::Pelvis].current.position;
+            if (opt.lookAtAnimal) {
+                // Screenshots: turn toward the nearest animal's chest.
+                const sandbox::wildlife::Animal* best = nullptr;
+                float bestD = 1e9f;
+                for (const auto& a : sim.wildlife().animals()) {
+                    const float d = glm::distance(a->position, focus);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = a.get();
+                    }
+                }
+                if (best) {
+                    const glm::vec3 d = best->bones[sandbox::wildlife::Chest].position - follow.position();
+                    follow.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    follow.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                }
+            }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
         const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
