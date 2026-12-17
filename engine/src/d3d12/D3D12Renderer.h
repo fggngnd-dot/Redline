@@ -65,6 +65,7 @@ public:
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
+    void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     uint32_t frameSlot() const { return m_frameIndex; } // which per-frame copy the CPU may write now
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
@@ -100,6 +101,9 @@ private:
         uint8_t* constantsPtr = nullptr;
         uint64_t fenceValue = 0;
         std::vector<ComPtr<ID3D12Resource>> staging; // mesh data on its way to the GPU
+        ComPtr<ID3D12Resource> overlayVertices;      // upload heap, mapped: this frame's HUD triangles
+        uint8_t* overlayPtr = nullptr;
+        size_t overlayBytes = 0;
     };
 
     // Device setup.
@@ -171,6 +175,12 @@ private:
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
     std::vector<TextureLayerParams> m_layerParams;
     void writeSurfaceTextureViews();
+    // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.
+    void createOverlayPipeline();
+    void writeOverlayView();
+    void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target);
+    ComPtr<ID3D12PipelineState> m_overlayPso;
+    ComPtr<ID3D12Resource> m_overlayTexture;
     int m_allocatedShadowSize = 0;
     uint32_t m_width = 0, m_height = 0;
 

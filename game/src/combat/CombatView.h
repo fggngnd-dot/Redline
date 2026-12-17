@@ -1,0 +1,162 @@
+#pragma once
+// Everything about fighting that you see, hear and touch: reads the mouse
+// and keys into CombatInput (with the weapon wheel), draws the weapons in
+// the player's hands, muzzle flashes, tracers, sparks, dust, glass, spent
+// cases, bullet holes in walls and cars, the range dummies, and the HUD
+// (crosshair, hit marker, ammo, the wheel), and plays the gun sounds.
+//
+// The simulation (Combat) knows none of this.
+
+#include "Combat.h"
+#include "GunAudio.h"
+#include "WeaponMeshes.h"
+
+#include <redline/Mesh.h>
+#include <redline/Overlay.h>
+#include <redline/Renderer.h>
+#include <redline/Skinning.h>
+
+#include <deque>
+#include <map>
+#include <memory>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+namespace redline {
+class MeshBuilder;
+class Window;
+namespace audio { class AudioDevice; }
+} // namespace redline
+
+namespace sandbox {
+class Simulation;
+}
+
+namespace sandbox::combat {
+
+class CombatView {
+public:
+    CombatView(const redline::physics::HumanoidRig& rig, redline::audio::AudioDevice& audio);
+    ~CombatView();
+
+    // Bakes the HUD font into the renderer's overlay image (once).
+    void loadHud(redline::Renderer& renderer);
+
+    // Reads the controls for this frame. `onFoot`: walking (not flying, not
+    // driving). While the weapon wheel is open, wheelOpen() is true: slow
+    // the game down and keep the mouse off the camera.
+    CombatInput readInput(const redline::Window& window, const Combat& combat, bool onFoot, bool driving,
+                          const glm::vec3& cameraPos, const glm::vec3& cameraDir);
+    bool wheelOpen() const { return m_wheelOpen; }
+    // Is R (reload) taken by the weapon in hand? Then R doesn't ragdoll.
+    static bool reloadKeyTaken(const Combat& combat) { return isFirearm(combat.current()); }
+
+    // After the simulation has stepped: turns this frame's shots and hits
+    // into effects and sounds. Returns the recoil kick for the camera
+    // (degrees: x up, y right).
+    glm::vec2 update(Simulation& sim, float dt, const glm::vec3& viewPos, const glm::vec3& viewRight);
+
+    // Adds everything to draw.
+    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, const glm::vec3& viewForward,
+              std::vector<redline::MeshInstance>& out);
+
+    // Fills renderer.overlay with the HUD.
+    void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, bool flying, float fovY);
+
+private:
+    struct Particle {
+        glm::vec3 position{0.0f}, velocity{0.0f};
+        glm::vec3 color{1.0f};
+        float size = 0.02f, grow = 0.0f;
+        float life = 0.0f, maxLife = 1.0f;
+        float gravity = 9.81f;
+        float drag = 0.0f;
+        float stretch = 0.0f; // > 0: drawn as a streak along its velocity (sparks, tracers)
+        bool glow = false;
+        bool bounce = false;
+        float floor = -1e9f;
+    };
+    struct Decal {
+        glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
+        float size = 1.0f;
+        float spin = 0.0f;
+    };
+    struct CarDecals {
+        std::vector<Decal> holes; // in the car's own frame
+        std::unique_ptr<redline::Mesh> mesh;
+        bool dirty = false;
+        bool seen = false;
+    };
+    struct Casing {
+        glm::vec3 position{0.0f}, velocity{0.0f};
+        glm::quat rotation{1, 0, 0, 0};
+        glm::vec3 spin{0.0f};
+        float floor = 0.0f, life = 0.0f;
+        CaseKind kind = CaseKind::Pistol;
+        bool resting = false;
+    };
+    struct DummyBody {
+        std::unique_ptr<redline::Mesh> mesh;
+        bool seen = false;
+    };
+
+    void onShot(const ShotEvent& s, const Simulation& sim);
+    void onImpact(const ImpactEvent& e);
+    void addDecal(const glm::vec3& p, const glm::vec3& n, float size);
+    void rebuildDecals();
+    void addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const glm::vec3& anchor) const;
+    void burst(const glm::vec3& p, const glm::vec3& n, const glm::vec3& dir, int count, float speed, const glm::vec3& color,
+               float size, float life, bool glow, float stretch, float gravity, float spreadUp = 0.5f);
+    void puff(const glm::vec3& p, const glm::vec3& n, int count, const glm::vec3& color, float size, float life);
+    // Where the weapon in the player's hands is this frame (false if not drawn).
+    bool weaponTransform(const Simulation& sim, float blend, glm::vec3& pos, glm::mat3& rot);
+    float random() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(m_rng); }
+    glm::vec3 randomDir() ;
+
+    const redline::physics::HumanoidRig& m_rig;
+    GunAudio m_audio;
+    redline::OverlayCanvas m_hud;
+    bool m_hudReady = false;
+
+    std::array<WeaponModel, kWeaponCount> m_models;
+    std::array<std::unique_ptr<redline::Mesh>, kWeaponCount> m_weaponMeshes;
+    std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
+    std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
+    std::array<redline::SkinnedMeshData, 4> m_dummySkins;
+    bool m_dummySkinned = false;
+    std::unordered_map<uint32_t, DummyBody> m_dummyBodies;
+    std::vector<redline::Vertex> m_skinScratch;
+    std::vector<glm::mat4> m_boneScratch;
+
+    // Effects.
+    std::vector<Particle> m_particles;
+    std::unique_ptr<redline::Mesh> m_particleMesh;
+    redline::MeshData m_particleData;
+    std::deque<Decal> m_decals;
+    std::unique_ptr<redline::Mesh> m_decalMesh;
+    glm::vec3 m_decalAnchor{0.0f};
+    bool m_decalsDirty = false;
+    std::unordered_map<uint32_t, CarDecals> m_carDecals;
+    std::deque<Casing> m_casings;
+    float m_recoilDebt = 0.0f;  // degrees of kick still to settle back
+    float m_sinceKick = 0.0f;
+    float m_flash = 0.0f;       // seconds the muzzle flash still shows
+    float m_flashRoll = 0.0f;
+    bool m_flashBigNow = false;
+    glm::vec3 m_flashCarPos{0.0f}, m_flashCarDir{0.0f};
+    bool m_flashFromCar = false;
+    glm::quat m_gunRelative{1, 0, 0, 0}; // weapon vs forearm, from the last posed frame
+    float m_time = 0.0f;
+
+    // HUD and the wheel.
+    bool m_wheelOpen = false;
+    glm::vec2 m_wheelCursor{0.0f};
+    int m_wheelHover = -1;
+    bool m_wasCaptured = false;
+    float m_hitMarker = 0.0f;
+    float m_hintTime = 0.0f;
+    std::mt19937 m_rng{77u};
+};
+
+} // namespace sandbox::combat

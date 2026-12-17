@@ -19,6 +19,7 @@
 
 namespace JPH {
 class WheeledVehicleController;
+class WheelSettingsWV;
 class VehicleCollisionTester;
 } // namespace JPH
 
@@ -116,6 +117,11 @@ public:
 
     void teleport(const glm::vec3& position, const glm::quat& rotation);
 
+    // A tyre shot out (or torn on a kerb): it goes flat, so the car sits
+    // lower on that corner, grips far less, pulls to that side and drags.
+    void puncture(int wheel);
+    bool flat(int wheel) const { return wheel >= 0 && wheel < 4 && m_flat[size_t(wheel)]; }
+
     const VehicleState& state() const { return m_state; }
     const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
     const VehicleSettings& settings() const { return m_settings; }
@@ -131,6 +137,8 @@ private:
     JPH::WheeledVehicleController* m_controller = nullptr;
     VehicleState m_state;
     std::array<WheelState, 4> m_wheels{};
+    std::array<JPH::WheelSettingsWV*, 4> m_wheelSettings{}; // owned by the constraint; changed when a tyre goes flat
+    std::array<bool, 4> m_flat{};
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;

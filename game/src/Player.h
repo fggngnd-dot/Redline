@@ -6,6 +6,7 @@
 // bones() to know where to draw each body part.
 
 #include "Animation.h"
+#include "combat/WeaponPose.h"
 
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
@@ -62,6 +63,14 @@ public:
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
+
+    // What's in the player's hands and whether they're aiming (set by the
+    // combat system before each step). While aiming, the body faces
+    // weaponHold.aimYaw and strafes instead of turning to run.
+    combat::WeaponHold weaponHold;
+    float aimYaw = 0.0f; // radians, same convention as yaw()
+    // The ragdoll's bodies while it is active (so the player's own bullets skip them).
+    const redline::physics::HumanoidRagdoll& ragdoll() const { return m_ragdoll; }
 
 private:
     void stepOnFoot(const PlayerInput& input, float dt);

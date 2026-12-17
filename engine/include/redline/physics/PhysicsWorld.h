@@ -97,6 +97,10 @@ public:
     // Casts a ray from `from` to `to` against the world only (Layers::Static)
     // or against everything solid (props too).
     RayHit castRay(const glm::vec3& from, const glm::vec3& to, bool staticOnly = true) const;
+    // Casts a bullet's path: hits the world, props, cars and ragdolls (not
+    // a walking character's capsule), skipping the bodies in `ignore` (e.g.
+    // the shooter's own ragdoll).
+    RayHit castBullet(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore = {}) const;
     // Sweeps a sphere from `from` to `to` against the static world. Returns
     // how far it got (0..1) before touching something. Used to keep the
     // camera out of walls.

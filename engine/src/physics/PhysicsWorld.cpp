@@ -278,6 +278,47 @@ RayHit PhysicsWorld::castRay(const glm::vec3& from, const glm::vec3& to, bool st
     return out;
 }
 
+namespace {
+class BulletLayerFilter final : public JPH::ObjectLayerFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer layer) const override
+    {
+        return layer == Layers::Static || layer == Layers::Moving || layer == Layers::Ragdoll;
+    }
+};
+class IgnoreBodies final : public JPH::BodyFilter {
+public:
+    explicit IgnoreBodies(const std::vector<JPH::BodyID>& ignore) : m_ignore(ignore) {}
+    bool ShouldCollide(const JPH::BodyID& id) const override
+    {
+        return std::find(m_ignore.begin(), m_ignore.end(), id) == m_ignore.end();
+    }
+
+private:
+    const std::vector<JPH::BodyID>& m_ignore;
+};
+} // namespace
+
+RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore) const
+{
+    RayHit out;
+    const JPH::RRayCast ray{toJolt(from), toJolt(to - from)};
+    JPH::RayCastResult result;
+    const JPH::BroadPhaseLayerFilter broad; // every broad phase layer
+    const BulletLayerFilter layers;
+    const IgnoreBodies bodies(ignore);
+    if (!m_system->GetNarrowPhaseQuery().CastRay(ray, result, broad, layers, bodies))
+        return out;
+    out.hit = true;
+    out.fraction = result.mFraction;
+    out.point = from + (to - from) * result.mFraction;
+    out.body = result.mBodyID;
+    JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded())
+        out.normal = toGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction)));
+    return out;
+}
+
 float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const
 {
     JPH::SphereShape sphere(radius);

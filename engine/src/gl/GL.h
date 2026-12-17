@@ -60,6 +60,7 @@ constexpr GLenum GL_TEXTURE_WRAP_T = 0x2803;
 constexpr GLenum GL_POLYGON_OFFSET_FILL = 0x8037;
 constexpr GLenum GL_TEXTURE_BORDER_COLOR = 0x1004;
 constexpr GLenum GL_CLAMP_TO_BORDER = 0x812D;
+constexpr GLenum GL_CLAMP_TO_EDGE = 0x812F;
 constexpr GLenum GL_DEPTH_COMPONENT24 = 0x81A6;
 constexpr GLenum GL_TEXTURE0 = 0x84C0;
 constexpr GLenum GL_TEXTURE_COMPARE_MODE = 0x884C;
@@ -88,6 +89,13 @@ constexpr GLenum GL_TEXTURE_MAX_ANISOTROPY = 0x84FE;
 constexpr GLenum GL_TEXTURE_BASE_LEVEL = 0x813C;
 constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
 constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
+constexpr GLenum GL_STREAM_DRAW = 0x88E0;
+constexpr GLenum GL_BLEND = 0x0BE2;
+constexpr GLenum GL_ONE = 1;
+constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
+constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
+constexpr GLenum GL_RGBA = 0x1908;
+constexpr GLenum GL_RGBA8 = 0x8058;
 
 // ---- Functions: X(return type, name without "gl", parameter list) -----------
 #define RL_GL_FUNCTIONS(X)                                                                          \
@@ -157,6 +165,7 @@ constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
       (GLenum target, GLenum attachment, GLenum texTarget, GLuint texture, GLint level))            \
     X(GLenum, CheckFramebufferStatus, (GLenum target))                                              \
     X(void, DrawBuffer, (GLenum buf))                                                               \
+    X(void, BlendFunc, (GLenum src, GLenum dst))                                                    \
     X(void, ReadBuffer, (GLenum buf))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
@@ -227,6 +236,7 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glCheckFramebufferStatus rlgl_CheckFramebufferStatus
 #define glDrawBuffer rlgl_DrawBuffer
 #define glReadBuffer rlgl_ReadBuffer
+#define glBlendFunc rlgl_BlendFunc
 
 namespace redline::gl {
 

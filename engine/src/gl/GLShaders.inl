@@ -625,4 +625,31 @@ void main()
 }
 )GLSL";
 
+// The 2D overlay (HUD): pixels in, straight to the screen, already in sRGB.
+constexpr const char* kOverlayVertex = R"GLSL(
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+uniform vec4 uOverlayScreen; // 2 / width, 2 / height
+out vec2 vUv;
+out vec4 vColor;
+void main()
+{
+    vUv = aUv;
+    vColor = aColor;
+    gl_Position = vec4(aPos.x * uOverlayScreen.x - 1.0, 1.0 - aPos.y * uOverlayScreen.y, 0.0, 1.0);
+}
+)GLSL";
+
+constexpr const char* kOverlayFragment = R"GLSL(
+in vec2 vUv;
+in vec4 vColor;
+uniform sampler2D uOverlayImage;
+out vec4 fragColor;
+void main()
+{
+    fragColor = vColor * texture(uOverlayImage, vUv).r;
+}
+)GLSL";
+
 } // namespace redline::shaders

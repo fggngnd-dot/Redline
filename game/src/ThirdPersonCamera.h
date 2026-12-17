@@ -22,6 +22,9 @@ public:
     float nearPlane = 0.12f;
     float farPlane = 16000.0f; // the whole island
     float mouseSensitivity = 0.12f;
+    bool mouseLook = true; // false: the mouse is busy (the weapon wheel)
+    // 0..1: aiming down the sights over the shoulder (closer, further right, narrower view).
+    float aimZoom = 0.0f;
 
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,
@@ -34,11 +37,13 @@ public:
     float yawRadians() const;
     glm::mat4 view() const;
     glm::mat4 projection(float aspect) const;
+    float currentFov() const { return m_fov; } // degrees, vertical
 
 private:
     glm::vec3 m_target{0.0f};
     glm::vec3 m_position{0.0f};
     float m_currentDistance = 3.3f;
+    float m_fov = 62.0f;
     bool m_hasTarget = false;
 };
 

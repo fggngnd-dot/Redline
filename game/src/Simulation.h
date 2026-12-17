@@ -8,6 +8,7 @@
 #include "Player.h"
 #include "Props.h"
 #include "World.h"
+#include "combat/Combat.h"
 
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -23,6 +24,7 @@ struct SimInput : PlayerInput {
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    combat::CombatInput combat;          // weapons: aim, fire, reload, switch
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -74,6 +76,13 @@ public:
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
 
+    // Weapons and fighting. noise() is what pedestrian AI can read
+    // (weapon drawn, aiming, shots fired and where).
+    combat::Combat& combat() { return *m_combat; }
+    const combat::Combat& combat() const { return *m_combat; }
+    const combat::CombatNoise& noise() const { return m_combat->noise(); }
+    double time() const { return m_time; }
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
@@ -92,6 +101,8 @@ private:
     std::vector<CarModelData> m_carModels;
     std::unique_ptr<CarSystem> m_cars;
     Car* m_playerCar = nullptr;
+    std::unique_ptr<combat::Combat> m_combat;
+    double m_time = 0.0; // simulated seconds
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;

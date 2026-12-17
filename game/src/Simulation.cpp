@@ -50,6 +50,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d));
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
+    m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
     m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
@@ -70,6 +71,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 Simulation::~Simulation()
 {
     m_playerCar = nullptr;
+    m_combat.reset();
     m_cars.reset();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
@@ -86,6 +88,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();
     m_playerCar = nullptr;
+    m_combat->clear();
     m_cars->clear();
     m_world = std::move(world);
     m_collision->reset(collisionGenerator(m_world));
@@ -224,6 +227,15 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.dropProp |= input.dropProp;
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
+    combat::CombatInput& pc = m_pending.combat;
+    pc.firePressed |= input.combat.firePressed;
+    pc.reload |= input.combat.reload;
+    pc.spawnDummies |= input.combat.spawnDummies;
+    pc.refillAmmo |= input.combat.refillAmmo;
+    if (input.combat.select >= 0)
+        pc.select = input.combat.select;
+    if (input.combat.cycle != 0)
+        pc.cycle = input.combat.cycle;
 
     m_accumulator += std::min(frameSeconds, 0.25f);
     int steps = 0;
@@ -234,6 +246,12 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.dropProp = m_pending.dropProp;
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
+        in.combat.firePressed = m_pending.combat.firePressed;
+        in.combat.reload = m_pending.combat.reload;
+        in.combat.spawnDummies = m_pending.combat.spawnDummies;
+        in.combat.refillAmmo = m_pending.combat.refillAmmo;
+        in.combat.select = m_pending.combat.select;
+        in.combat.cycle = m_pending.combat.cycle;
         m_pending = SimInput{};
         step(in);
         m_accumulator -= kStep;
@@ -286,8 +304,12 @@ void Simulation::step(const SimInput& input)
 
     if (input.enterExit)
         getInOrOut();
+    m_time += kStep;
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, m_time);
     m_player->step(input, kStep);
+    m_combat->afterPlayer(*m_player, m_playerCar);
+    m_combat->dummies().beforePhysics(kStep);
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
     if (input.dropProp) {
@@ -309,6 +331,7 @@ void Simulation::step(const SimInput& input)
 
     m_physics->step(kStep);
     m_player->afterPhysics();
+    m_combat->afterPhysics(*m_player);
     if (!m_playerCar) {
         // Fell through the world before its collision loaded, or waded out
         // into deep water (no swimming yet): back to the nearest dry land.

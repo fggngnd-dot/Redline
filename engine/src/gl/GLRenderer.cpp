@@ -96,6 +96,19 @@ GLRenderer::GLRenderer(Window& window)
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
     glGenVertexArrays(1, &m_emptyVao);
+    m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
+    glGenVertexArrays(1, &m_overlayVao);
+    glGenBuffers(1, &m_overlayVbo);
+    glBindVertexArray(m_overlayVao);
+    glBindBuffer(GL_ARRAY_BUFFER, m_overlayVbo);
+    constexpr GLsizei stride = sizeof(OverlayVertex);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(OverlayVertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(OverlayVertex, uv)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(OverlayVertex, color)));
+    glBindVertexArray(0);
     createShadowMap();
     setMeshUploader(this);
 }
@@ -158,6 +171,50 @@ GLRenderer::~GLRenderer()
     glDeleteTextures(1, &m_shadowTexture);
     glDeleteVertexArrays(1, &m_emptyVao);
     glDeleteTextures(3, m_surfaceTextures);
+    glDeleteTextures(1, &m_overlayTexture);
+    glDeleteBuffers(1, &m_overlayVbo);
+    glDeleteVertexArrays(1, &m_overlayVao);
+}
+
+void GLRenderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
+{
+    if (rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    if (!m_overlayTexture)
+        glGenTextures(1, &m_overlayTexture);
+    glBindTexture(GL_TEXTURE_2D, m_overlayTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(GL_RGBA8), GLsizei(width), GLsizei(height), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
+{
+    if (overlay.empty() || !m_overlayTexture)
+        return;
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    m_overlayShader->bind();
+    const float screen[4] = {2.0f / float(viewportSize.x), 2.0f / float(viewportSize.y), 0.0f, 0.0f};
+    glUniform4fv(m_overlayShader->location("uOverlayScreen"), 1, screen);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_overlayTexture);
+    m_overlayShader->set("uOverlayImage", 0);
+    glBindVertexArray(m_overlayVao);
+    glBindBuffer(GL_ARRAY_BUFFER, m_overlayVbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(overlay.size() * sizeof(OverlayVertex)), overlay.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, GLsizei(overlay.size()));
+    ++m_stats.drawCalls;
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void GLRenderer::createShadowMap()
@@ -379,6 +436,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     if (wireframe)
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glBindVertexArray(0);
+    drawOverlay(viewportSize);
 }
 
 } // namespace redline

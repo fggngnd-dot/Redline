@@ -40,6 +40,7 @@ enum Table : uint32_t {
     T_FXAA = 3,      // tone-mapped image
     T_BLOOM_DOWN = 4,  // + level (6 tables)
     T_BLOOM_UP = 10,   // + level (5 tables)
+    T_OVERLAY = 15,    // the HUD's image
     T_COUNT = 16,
 };
 
@@ -601,6 +602,148 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(bloomUpPS, kBloomFormat, true, m_bloomUpPso, "Bloom pipeline");
     fullscreen(tonemapPS, kLdrFormat, false, m_tonemapPso, "Tone mapping pipeline");
     fullscreen(fxaaPS, kBackBufferFormat, false, m_fxaaPso, "FXAA pipeline");
+    createOverlayPipeline();
+}
+
+void D3D12Renderer::createOverlayPipeline()
+{
+    try {
+        const std::string src = d3d12shaders::kOverlay;
+        const auto vs = compileShader(src, "OverlayVS", "vs_5_0");
+        const auto ps = compileShader(src, "OverlayPS", "ps_5_0");
+        static const D3D12_INPUT_ELEMENT_DESC layout[] = {
+            {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(OverlayVertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(OverlayVertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+            {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, UINT(offsetof(OverlayVertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        };
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
+        d.VS = bytecode(vs);
+        d.PS = bytecode(ps);
+        d.InputLayout = {layout, UINT(std::size(layout))};
+        d.NumRenderTargets = 1;
+        d.RTVFormats[0] = kBackBufferFormat;
+        D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_ONE; // colours come premultiplied by their alpha
+        b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        b.SrcBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_overlayPso)), "Overlay pipeline");
+    } catch (const std::exception& e) {
+        m_overlayPso.Reset();
+        log::warn(std::string("The HUD overlay is switched off: ") + e.what());
+    }
+}
+
+void D3D12Renderer::writeOverlayView()
+{
+    if (m_overlayTexture)
+        writeSrv(T_OVERLAY, 0, m_overlayTexture.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);
+}
+
+void D3D12Renderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
+{
+    if (width == 0 || height == 0 || rgba.size() < size_t(width) * size_t(height) * 4)
+        return;
+    flushUploads();
+    signalAndWait(); // nothing may still be drawing with the old image
+    m_overlayTexture.Reset();
+
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = width;
+    d.Height = height;
+    d.DepthOrArraySize = 1;
+    d.MipLevels = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                            IID_PPV_ARGS(&m_overlayTexture)),
+          "Creating the overlay image");
+
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
+    UINT rows = 0;
+    UINT64 rowBytes = 0, total = 0;
+    m_device->GetCopyableFootprints(&d, 0, 1, 0, &fp, &rows, &rowBytes, &total);
+    ComPtr<ID3D12Resource> staging;
+    const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+    const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+    check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                            IID_PPV_ARGS(&staging)),
+          "Creating the overlay upload buffer");
+    uint8_t* mapped = nullptr;
+    const D3D12_RANGE noRead{0, 0};
+    check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping the overlay upload buffer");
+    for (UINT r = 0; r < rows; ++r)
+        std::memcpy(mapped + fp.Offset + size_t(r) * fp.Footprint.RowPitch, rgba.data() + size_t(r) * width * 4,
+                    size_t(width) * 4);
+    staging->Unmap(0, nullptr);
+
+    openUploadList();
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.pResource = m_overlayTexture.Get();
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = 0;
+    D3D12_TEXTURE_COPY_LOCATION src{};
+    src.pResource = staging.Get();
+    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.PlacedFootprint = fp;
+    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = m_overlayTexture.Get();
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    m_uploadList->ResourceBarrier(1, &barrier);
+    m_frames[m_frameIndex].staging.push_back(std::move(staging));
+    flushUploads();
+    writeOverlayView();
+}
+
+void D3D12Renderer::drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target)
+{
+    if (overlay.empty() || !m_overlayPso || !m_overlayTexture)
+        return;
+    Frame& frame = m_frames[m_frameIndex];
+    const size_t bytes = overlay.size() * sizeof(OverlayVertex);
+    if (bytes > frame.overlayBytes) {
+        // Grow this frame's buffer (the GPU finished with this frame slot's old one before render() began).
+        if (frame.overlayVertices)
+            retire(std::move(frame.overlayVertices));
+        const size_t capacity = std::max<size_t>(bytes * 2, 256 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.overlayVertices)),
+              "Creating the overlay vertex buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.overlayVertices->Map(0, &noRead, reinterpret_cast<void**>(&frame.overlayPtr)),
+              "Mapping the overlay vertex buffer");
+        frame.overlayBytes = capacity;
+    }
+    std::memcpy(frame.overlayPtr, overlay.data(), bytes);
+
+    cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
+    const D3D12_VIEWPORT vp{0.0f, 0.0f, float(target.width), float(target.height), 0.0f, 1.0f};
+    const D3D12_RECT sc{0, 0, LONG(target.width), LONG(target.height)};
+    cl->RSSetViewports(1, &vp);
+    cl->RSSetScissorRects(1, &sc);
+    cl->SetPipelineState(m_overlayPso.Get());
+    cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_OVERLAY));
+    DrawConstants dc{};
+    dc.params = {2.0f / float(target.width), 2.0f / float(target.height), 0.0f, 0.0f};
+    cl->SetGraphicsRoot32BitConstants(1, 8, &dc, 0);
+    D3D12_VERTEX_BUFFER_VIEW vbv{};
+    vbv.BufferLocation = frame.overlayVertices->GetGPUVirtualAddress();
+    vbv.SizeInBytes = UINT(bytes);
+    vbv.StrideInBytes = sizeof(OverlayVertex);
+    cl->IASetVertexBuffers(0, 1, &vbv);
+    cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    cl->DrawInstanced(UINT(overlay.size()), 1, 0, 0);
+    ++m_stats.drawCalls;
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE D3D12Renderer::rtvHandle(uint32_t index) const
@@ -774,6 +917,7 @@ void D3D12Renderer::releaseSizeDependentTargets()
         b = {};
     m_bloomCount = 0;
     fillTablesWithNulls();
+    writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
     writeSurfaceTextureViews();
 }
@@ -799,6 +943,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     m_layerParams = tex.params;
     m_textureBytes = 0;
     fillTablesWithNulls();
+    writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
     if (m_width > 0) { // the size-dependent tables were wiped too
         writeSrv(T_COMPOSITE, 0, m_sceneColor.resource.Get(), kHdrFormat);
@@ -1217,6 +1362,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     } else {
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP); // same format as the LDR target
     }
+    drawOverlay(cl, back);
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
 

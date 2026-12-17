@@ -853,4 +853,38 @@ float4 FxaaPS(FullscreenOut i) : SV_Target
 }
 )HLSL";
 
+// The 2D overlay (HUD), drawn last, straight into the window. Stands alone
+// (not joined to kCommon), so a problem here can only switch the HUD off.
+constexpr const char* kOverlay = R"HLSL(
+cbuffer OverlayConstants : register(b1)
+{
+    float3 oUnused;
+    uint oIndex;
+    float4 oScreen; // x: 2 / width, y: 2 / height
+};
+Texture2D tOverlay : register(t0);
+SamplerState sOverlay : register(s0);
+
+struct OverlayOut
+{
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR0;
+};
+
+OverlayOut OverlayVS(float2 pos : POSITION, float2 uv : TEXCOORD, float4 color : COLOR)
+{
+    OverlayOut o;
+    o.pos = float4(pos.x * oScreen.x - 1.0, 1.0 - pos.y * oScreen.y, 0.0, 1.0);
+    o.uv = uv;
+    o.color = color;
+    return o;
+}
+
+float4 OverlayPS(OverlayOut i) : SV_Target
+{
+    return i.color * tOverlay.Sample(sOverlay, i.uv).r;
+}
+)HLSL";
+
 } // namespace redline::d3d12shaders

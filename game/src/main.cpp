@@ -9,10 +9,18 @@
 //   W A S D           move (the camera decides which way is forward)
 //   Shift             sprint          Ctrl        walk
 //   Space             jump            Mouse wheel camera distance
-//   R                 go limp (ragdoll); press again to get up
+//   R                 go limp (ragdoll); press again to get up (with a gun in hand: reload; X always ragdolls)
 //   G                 drop a prop in front of you
 //   B                 a blast a few metres ahead (knocks props and you flying)
 //   F                 get into the nearest car (any parked car will do)
+//
+// Weapons
+//   Right mouse       aim over the shoulder     Left mouse  fire / swing / punch
+//   R                 reload                    Tab (hold)  weapon wheel: move the mouse, let go
+//   1-7, Q / E        pick a weapon / previous / next
+//   T                 a row of range dummies to practise on
+//   Y                 refill ammo
+//   Driving: hold the right mouse to aim a pistol or SMG out of the window, left mouse to fire
 //
 // Driving
 //   W / S             accelerate / brake (hold S when stopped to reverse)
@@ -53,6 +61,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Signs.h"
+#include "combat/CombatView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -109,6 +118,14 @@ namespace {
 //   --showroom                 line every car model up along the street by the start
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
+//   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun)
+//   --aim                      hold the aim button
+//   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
+//   --dummies                  stand a row of range dummies ahead at the start
+//   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
+//                              from straight ahead of them (90 = their left), H m up, looking at them
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -140,6 +157,15 @@ struct Options {
     bool showroom = false;
     bool mute = false;
     std::string audioDemo;
+    std::string gunAudioDemo;
+    int weapon = -1;
+    bool aim = false;
+    long fireAt = -1;
+    long fireFor = 1;
+    bool dummies = false;
+    long wheelAt = -1;
+    bool hasOrbit = false;
+    float orbit[3] = {0, 0, 0};
 };
 
 Options parseOptions(int argc, char** argv)
@@ -206,6 +232,23 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
+            o.gunAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
+            o.weapon = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--aim")) {
+            o.aim = true;
+        } else if (!std::strcmp(argv[i], "--fire-at") && i + 1 < argc) {
+            o.fireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fire-for") && i + 1 < argc) {
+            o.fireFor = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--dummies")) {
+            o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
+            for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
+            o.hasOrbit = true;
+        } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
+            o.wheelAt = std::strtol(argv[++i], nullptr, 10);
         }
     }
     return o;
@@ -308,6 +351,11 @@ int run(int argc, char** argv)
     if (!opt.audioDemo.empty()) {
         const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.gunAudioDemo.empty()) {
+        const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
         return ok ? 0 : 1;
     }
 
@@ -443,6 +491,11 @@ int run(int argc, char** argv)
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
     sandbox::CarAudio carAudio(*audio);
+    // Weapons: what you see and hear of them, and the HUD.
+    sandbox::combat::CombatView combatView(sim.rig(), *audio);
+    combatView.loadHud(renderer);
+    if (opt.weapon >= 0)
+        sim.combat().select(sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1)));
 
     bool flying = opt.fly || opt.hasCamera;
     redline::FlyCamera camera;
@@ -611,6 +664,13 @@ int run(int argc, char** argv)
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
         }
+        if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
+            flying = true;
+            const glm::vec3 focus = sim.player().focus();
+            const float a = sim.player().yaw() + glm::radians(opt.orbit[0]);
+            camera.position = focus + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * opt.orbit[1] + glm::vec3(0, opt.orbit[2], 0);
+            camera.lookAt(focus);
+        }
         if (window.wasKeyPressed(redline::Key::V)) {
             flying = !flying;
             if (flying) {
@@ -655,13 +715,29 @@ int run(int argc, char** argv)
         }
         if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
             in.enterExit = true;
+        // Weapons (the camera this frame starts from is where the last frame's was).
+        {
+            const bool chasingNow = !flying && driving;
+            const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
+            const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
+            in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
+            if (opt.aim)
+                in.combat.aim = true;
+            if (opt.fireAt >= 0 && frame >= opt.fireAt && frame < opt.fireAt + std::max(opt.fireFor, 1L)) {
+                in.combat.fire = true;
+                in.combat.firePressed = frame == opt.fireAt;
+            }
+            if (opt.dummies && frame == 1)
+                in.combat.spawnDummies = true;
+        }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             in.sprint = window.isKeyDown(redline::Key::LeftShift);
             in.walk = window.isKeyDown(redline::Key::LeftControl) || window.isKeyDown(redline::Key::LeftAlt);
             in.jump = window.wasKeyPressed(redline::Key::Space);
-            in.toggleRagdoll = window.wasKeyPressed(redline::Key::R);
+            in.toggleRagdoll = window.wasKeyPressed(redline::Key::X) ||
+                               (window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat()));
             in.dropProp = window.wasKeyPressed(redline::Key::G);
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
@@ -676,8 +752,18 @@ int run(int argc, char** argv)
         const bool paused = opt.pauseAt >= 0 && frame >= opt.pauseAt;
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
+        // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
+        const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        follow.mouseLook = !wheelOpen;
+        chase.mouseLook = !wheelOpen;
         if (!paused)
-            sim.update(in, dt);
+            sim.update(in, wheelOpen ? dt * 0.3f : dt);
+        {
+            const bool zoom = !flying && !driving && sim.combat().aiming() &&
+                              sim.player().state() == sandbox::Player::State::OnFoot;
+            follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
+            chase.holdLook = driving && sim.combat().raised();
+        }
 
         // --- Cameras ---
         const float blend = sim.blend();
@@ -715,6 +801,16 @@ int run(int argc, char** argv)
         const bool chasing = !flying && sim.playerCar() != nullptr;
         const glm::vec3 viewPos = flying ? camera.position : chasing ? chase.position() : follow.position();
         const glm::vec3 viewFwd = flying ? camera.forward() : chasing ? chase.forward() : follow.forward();
+
+        // Weapons: effects, sounds, and the recoil kick for the camera.
+        {
+            const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
+            const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right);
+            if (chasing)
+                chase.kick(kick.x, kick.y);
+            else
+                follow.pitch += kick.x, follow.yaw += kick.y;
+        }
 
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen)
@@ -843,6 +939,8 @@ int run(int argc, char** argv)
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
+        // Weapons, bullet holes, sparks, spent cases, range dummies.
+        combatView.draw(sim, blend, viewPos, viewFwd, instances);
 
         renderer.indoorVolumes.clear();
         {
@@ -914,6 +1012,8 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
+        combatView.drawHud(renderer, size, sim, flying || warming,
+                           flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;

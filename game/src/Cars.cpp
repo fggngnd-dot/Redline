@@ -111,9 +111,11 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
     for (redline::Vertex& v : out.vertices) {
         glm::vec3 offset(0.0f), tilt(0.0f);
         float worst = 0.0f;
+        bool shattered = false;
         for (const Dent& d : dents) {
             const glm::vec3 r = v.position - d.point;
             const float dist = glm::length(r);
+            shattered |= dist < d.shatter;
             if (dist >= d.radius)
                 continue;
             const float f = 1.0f - dist / d.radius;
@@ -123,15 +125,17 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
                 tilt -= r / dist * (2.0f * d.depth * f / d.radius);
             worst = std::max(worst, d.depth * f);
         }
-        if (worst <= 0.0f)
+        if (worst <= 0.0f && !shattered)
             continue;
-        v.position += offset;
-        v.normal = glm::normalize(v.normal + tilt * 1.5f);
+        if (worst > 0.0f) {
+            v.position += offset;
+            v.normal = glm::normalize(v.normal + tilt * 1.5f);
+        }
         const auto mat = redline::Material(int(v.material + 0.5f));
-        if (mat == redline::Material::CarGlass && worst > 0.035f) {
+        if (mat == redline::Material::CarGlass && (worst > 0.035f || shattered)) {
             v.material = float(redline::Material::Plain); // shattered safety glass: milky and crazed
             v.color = {0.42f, 0.45f, 0.47f};
-        } else if (mat == redline::Material::Lamp && worst > 0.03f) {
+        } else if (mat == redline::Material::Lamp && (worst > 0.03f || shattered)) {
             v.material = float(redline::Material::Plain); // smashed light
             v.color = {0.05f, 0.05f, 0.05f};
         }
