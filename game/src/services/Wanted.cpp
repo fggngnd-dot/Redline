@@ -14,33 +14,53 @@ float searchSeconds(int stars) { return 35.0f + 15.0f * float(stars); }
 // How long each detail lasts unconfirmed (seconds for its certainty to fall to ~37%).
 constexpr std::array<float, kTraits> kLife = {
     900.0f, // sex
+    700.0f, // age
     600.0f, // build
+    600.0f, // height
     420.0f, // hair
+    300.0f, // facial hair
     260.0f, // top
+    240.0f, // shirt
     300.0f, // bottoms
     200.0f, // shoes
+    150.0f, // carrying
     100.0f, // weapon
     170.0f, // vehicle
     200.0f, // vehicle colour
     120.0f, // vehicle state
+    240.0f, // plate
     25.0f,  // heading
+    25.0f,  // street
 };
 // How much each detail counts when officers size someone up.
 constexpr std::array<float, kTraits> kWeight = {
     0.5f, // sex
+    0.2f, // age
     0.4f, // build
+    0.3f, // height
     0.5f, // hair
+    0.2f, // facial hair
     1.0f, // top
+    0.5f, // shirt
     0.7f, // bottoms
     0.4f, // shoes
+    0.9f, // carrying (a duffel bag stands out)
     0.8f, // weapon
     1.2f, // vehicle
     0.9f, // vehicle colour
     0.6f, // vehicle state
+    1.5f, // plate
     0.0f, // heading (where to look, not who)
+    0.0f, // street
 };
 bool personTrait(Trait t) { return int(t) <= int(Trait::Weapon); }
-bool vehicleTrait(Trait t) { return t == Trait::Vehicle || t == Trait::VehicleColour || t == Trait::VehicleState; }
+bool vehicleTrait(Trait t)
+{
+    return t == Trait::Vehicle || t == Trait::VehicleColour || t == Trait::VehicleState || t == Trait::Plate;
+}
+// Visible on a driver through the windscreen.
+bool seenInCar(Trait t) { return t == Trait::Sex || t == Trait::Hair || t == Trait::FacialHair || t == Trait::Age || t == Trait::Top; }
+bool movement(Trait t) { return t == Trait::Heading || t == Trait::Street; }
 
 uint32_t mix(uint32_t a, uint32_t b)
 {
@@ -85,24 +105,22 @@ std::string SuspectDescription::person(float time) const
             return {};
         return get(t) + (f < 0.4f ? "?" : "");
     };
+    auto join = [](std::string& out, const std::string& p, const char* sep) {
+        if (!p.empty())
+            out += (out.empty() ? "" : sep) + p;
+    };
     std::string who;
-    for (Trait t : {Trait::Sex, Trait::Build, Trait::Hair}) {
-        const std::string p = part(t);
-        if (!p.empty())
-            who += (who.empty() ? "" : ", ") + p;
-    }
+    for (Trait t : {Trait::Sex, Trait::Age, Trait::Build, Trait::Height, Trait::Hair, Trait::FacialHair})
+        join(who, part(t), ", ");
     std::string clothes;
-    for (Trait t : {Trait::Top, Trait::Bottoms, Trait::Shoes}) {
-        const std::string p = part(t);
-        if (!p.empty())
-            clothes += (clothes.empty() ? "" : ", ") + p;
-    }
+    for (Trait t : {Trait::Top, Trait::Shirt, Trait::Bottoms, Trait::Shoes})
+        join(clothes, part(t), ", ");
     std::string out = who;
-    if (!clothes.empty())
-        out += (out.empty() ? "" : "; ") + clothes;
-    const std::string weapon = part(Trait::Weapon);
-    if (!weapon.empty())
-        out += (out.empty() ? "" : "; ") + std::string("armed: ") + weapon;
+    join(out, clothes, "; ");
+    if (const std::string c = part(Trait::Carrying); !c.empty())
+        join(out, "carrying " + c, "; ");
+    if (const std::string w = part(Trait::Weapon); !w.empty())
+        join(out, "armed: " + w, "; ");
     return out;
 }
 
@@ -118,6 +136,8 @@ std::string SuspectDescription::vehicle(float time) const
     if (colour.empty() && model.empty())
         return {};
     std::string out = colour.empty() ? model : model.empty() ? colour + " car" : colour + " " + model;
+    if (const std::string plate = part(Trait::Plate); !plate.empty())
+        out += ", plate " + plate + (inCar && plate.size() < 7 ? "..." : "");
     if (!state.empty())
         out += " (" + state + ")";
     return out;
@@ -129,65 +149,8 @@ std::string SuspectDescription::text(float time) const
     std::string out = p;
     if (!v.empty())
         out += (out.empty() ? "in a " : "; in a ") + v;
-    const float h = freshness(Trait::Heading, time);
-    if (h > 0.25f)
-        out += (out.empty() ? "" : "; ") + get(Trait::Heading);
-    return out;
-}
-
-namespace {
-// "5'10\"" reads badly to a speech engine.
-std::string sayable(std::string s)
-{
-    const size_t q = s.find("5'10\"");
-    if (q != std::string::npos)
-        s.replace(q, 5, "five ten");
-    return s;
-}
-} // namespace
-
-std::string SuspectDescription::spokenPerson(float time) const
-{
-    auto part = [&](Trait t) -> std::string {
-        const float f = freshness(t, time);
-        if (f < 0.15f || get(t).empty())
-            return {};
-        return (f < 0.4f || sure[size_t(t)] < 0.5f ? "possibly " : "") + sayable(get(t));
-    };
-    std::string out;
-    auto add = [&](const std::string& p, const char* lead) {
-        if (!p.empty())
-            out += (out.empty() ? std::string() : std::string(", ")) + lead + p;
-    };
-    add(part(Trait::Sex), "");
-    add(part(Trait::Build), "");
-    add(part(Trait::Hair), "");
-    bool wearing = false;
-    for (Trait t : {Trait::Top, Trait::Bottoms, Trait::Shoes}) {
-        const std::string p = part(t);
-        if (p.empty())
-            continue;
-        // "a grey jacket", but "blue jeans", "white trainers".
-        const bool single = t == Trait::Top && p.rfind("possibly ", 0) != 0;
-        add((single ? "a " : "") + p, wearing ? "" : "wearing ");
-        wearing = true;
-    }
-    add(part(Trait::Weapon), "armed with ");
-    return out;
-}
-
-std::string SuspectDescription::spokenVehicle(float time) const
-{
-    const float fc = freshness(Trait::VehicleColour, time), fm = freshness(Trait::Vehicle, time);
-    const std::string colour = fc >= 0.15f ? get(Trait::VehicleColour) : std::string();
-    const std::string model = fm >= 0.15f ? get(Trait::Vehicle) : std::string();
-    if (colour.empty() && model.empty())
-        return {};
-    const bool unsure = (!colour.empty() && fc < 0.4f) || (!model.empty() && fm < 0.4f) ||
-                        sure[size_t(Trait::Vehicle)] < 0.5f;
-    std::string out = std::string(unsure ? "possibly " : "") + "a " + (colour.empty() ? model : model.empty() ? colour + " car" : colour + " " + model);
-    if (freshness(Trait::VehicleState, time) >= 0.15f && !get(Trait::VehicleState).empty())
-        out += ", " + get(Trait::VehicleState);
+    if (freshness(Trait::Heading, time) > 0.25f)
+        out += (out.empty() ? "" : "; ") + std::string("heading ") + get(Trait::Heading);
     return out;
 }
 
@@ -199,8 +162,8 @@ SuspectDescription witnessed(const SuspectDescription& truth, float distance, bo
     d.carId = truth.carId;
     d.carModel = truth.carModel;
     if (!saw) {
-        // Only heard it: where, and maybe which way a car went.
-        if (truth.knows(Trait::Heading))
+        // Only heard it: maybe which way a car went, by the sound of it.
+        if (truth.knows(Trait::Heading) && truth.inCar)
             d.set(Trait::Heading, truth.get(Trait::Heading), 0.4f, time);
         return d;
     }
@@ -209,31 +172,49 @@ SuspectDescription witnessed(const SuspectDescription& truth, float distance, bo
     // Bigger, brighter things first; small things only up close.
     constexpr std::array<float, kTraits> kNoticed = {
         0.95f, // sex
+        0.55f, // age
         0.70f, // build
-        0.55f, // hair
+        0.45f, // height
+        0.60f, // hair
+        0.30f, // facial hair
         0.95f, // top
+        0.55f, // shirt (under a jacket)
         0.70f, // bottoms
         0.35f, // shoes
+        0.85f, // carrying
         0.90f, // weapon
         0.75f, // vehicle (make and model: not everyone knows cars)
         0.95f, // vehicle colour
         0.60f, // vehicle state
+        0.50f, // plate
         0.70f, // heading
+        0.60f, // street
     };
     // More callers: more chances that somebody noticed each thing.
     const int tries = std::clamp(callers, 1, 4);
     for (int t = 0; t < kTraits; ++t) {
-        if (!truth.knows(Trait(t)))
+        const Trait tr = Trait(t);
+        if (!truth.knows(tr))
             continue;
-        if (truth.inCar && personTrait(Trait(t)) && Trait(t) != Trait::Sex && Trait(t) != Trait::Hair &&
-            Trait(t) != Trait::Weapon && distance > 6.0f)
-            continue; // the driver's clothes, from the pavement? Not much.
-        float p = kNoticed[size_t(t)] * clarity * (t == int(Trait::Shoes) && distance > 12.0f ? 0.2f : 1.0f);
+        if (truth.inCar && personTrait(tr) && !seenInCar(tr) && Trait(t) != Trait::Weapon && distance > 6.0f)
+            continue; // the driver's jeans, from the pavement? No.
+        float p = kNoticed[size_t(t)] * clarity;
+        if ((tr == Trait::Shoes || tr == Trait::FacialHair) && distance > 12.0f)
+            p *= 0.2f;
+        if (tr == Trait::Plate && distance > 25.0f)
+            p = 0.0f;
         bool noticed = false;
         for (int k = 0; k < tries && !noticed; ++k)
             noticed = chance01(mix(seed, uint32_t(k)), t) < p;
-        if (noticed)
-            d.set(Trait(t), truth.get(Trait(t)), std::clamp(0.35f + 0.6f * clarity, 0.3f, 0.95f), time);
+        if (!noticed)
+            continue;
+        std::string v = truth.get(tr);
+        if (tr == Trait::Plate) {
+            // As much as they could read, from the start: all of it up close, a couple of characters from across the street.
+            const size_t chars = distance < 6.0f ? v.size() : distance < 12.0f ? 4 : distance < 18.0f ? 3 : 2;
+            v = v.substr(0, std::min(chars, v.size()));
+        }
+        d.set(tr, v, std::clamp(0.35f + 0.6f * clarity, 0.3f, 0.95f), time);
     }
     return d;
 }
@@ -258,6 +239,16 @@ void WantedLevel::absorb(const SuspectDescription& r, float time)
         if (!r.knows(tr))
             continue;
         const float mine = m_description.freshness(tr, time), theirs = r.freshness(tr, time);
+        if (tr == Trait::Plate && m_description.knows(tr)) {
+            // Partial plates: one that starts like the other one agrees with it (and the longer one wins).
+            const std::string& a = m_description.get(tr);
+            const std::string& b = r.get(tr);
+            const bool agree = a.compare(0, std::min(a.size(), b.size()), b, 0, std::min(a.size(), b.size())) == 0;
+            if (agree) {
+                m_description.set(tr, b.size() > a.size() ? b : a, 1.0f - (1.0f - mine) * (1.0f - theirs), time);
+                continue;
+            }
+        }
         if (m_description.get(tr) == r.get(tr)) {
             // Agreed: surer.
             m_description.set(tr, r.get(tr), 1.0f - (1.0f - mine) * (1.0f - theirs), time);
@@ -341,7 +332,7 @@ float WantedLevel::confidence(float time) const
     // The best few details carry the description.
     std::array<float, kTraits> f{};
     for (int t = 0; t < kTraits; ++t)
-        f[size_t(t)] = Trait(t) == Trait::Heading ? 0.0f : m_description.freshness(Trait(t), time);
+        f[size_t(t)] = movement(Trait(t)) ? 0.0f : m_description.freshness(Trait(t), time);
     std::sort(f.begin(), f.end(), std::greater<float>());
     return (f[0] + f[1] + f[2]) / 3.0f;
 }
@@ -367,12 +358,16 @@ float WantedLevel::match(const SuspectDescription& now, float time) const
             continue;
         if (vehicleTrait(tr) && !now.inCar)
             continue; // looking for a car; this is someone on foot (they may have ditched it: the person still counts)
-        if (personTrait(tr) && now.inCar && tr != Trait::Sex && tr != Trait::Hair)
-            continue; // can't see a driver's clothes from the road
+        if (personTrait(tr) && now.inCar && !seenInCar(tr) && tr != Trait::Carrying)
+            continue; // can't see a driver's jeans from the road
+        if (movement(tr))
+            continue;
+        if (tr == Trait::Carrying && !now.knows(tr))
+            continue; // dumped the bag: they still might be the one
         if ((tr == Trait::Weapon || tr == Trait::VehicleState) && !now.knows(tr))
             continue; // put away: neither for nor against
         known += f;
-        if (now.get(tr) == d.get(tr))
+        if (tr == Trait::Plate ? now.get(tr).rfind(d.get(tr), 0) == 0 : now.get(tr) == d.get(tr))
             agree += f;
         else
             against += f;

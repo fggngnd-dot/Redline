@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -65,6 +66,10 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
 };
+
+// A car's Kaskaw licence plate, made up from its id (seven characters, no
+// space: "7KXD418"; a digit, three letters, three digits). Same id, same plate.
+std::string plateOf(uint32_t carId);
 
 // A crash worth hearing, for the audio.
 struct CrashEvent {
