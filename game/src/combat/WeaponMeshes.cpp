@@ -423,6 +423,179 @@ WeaponModel buildKnife()
     return m;
 }
 
+// --- Wimpchester Model 70 (.30-06 bolt-action hunting rifle, 4-12x scope) ----
+WeaponModel buildHuntingRifle()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const float bore = 0.058f;
+    const glm::vec3 kStockWood{0.42f, 0.22f, 0.09f};
+    // Receiver: a round steel action with a flat bottom.
+    size_t from = mb.vertexCount();
+    rod(mb, {0.0f, bore, -0.04f}, {0.0f, bore, 0.17f}, 0.0165f, kBlued, Material::Metal, 20);
+    block(mb, {0.0f, bore - 0.012f, 0.065f}, {0.0155f, 0.012f, 0.105f}, 0.003f, kBlued, Material::Metal);
+    // The bolt: a shroud at the back and the handle out to the right with a round knob.
+    rod(mb, {0.0f, bore, -0.08f}, {0.0f, bore, -0.04f}, 0.012f, kSteel, Material::Metal, 16);
+    rod(mb, {-0.004f, bore + 0.002f, -0.02f}, {-0.058f, bore - 0.018f, -0.035f}, 0.0045f, kSteel, Material::Metal, 10);
+    mb.ellipsoid({-0.062f, bore - 0.02f, -0.036f}, {0.0095f, 0.0095f, 0.0095f}, kSteel, Material::Metal, 12, 8);
+    metal(mb, from, 0.32f);
+    // Barrel: a long slow taper to a crowned muzzle 61 cm out.
+    from = mb.vertexCount();
+    {
+        std::vector<redline::LoftRing> barrel;
+        for (int i = 0; i <= 6; ++i) {
+            const float t = float(i) / 6.0f;
+            const float r = 0.0135f - 0.0055f * t;
+            barrel.push_back({{0.0f, bore, 0.16f + t * 0.61f}, r, r, kBlued});
+        }
+        lathe(mb, barrel, 18, Material::Metal);
+    }
+    metal(mb, from, 0.4f);
+    muzzleFace(mb, {0.0f, bore, 0.7705f}, 0.008f, 0.0038f, kBlued);
+    // The scope: two rings, a 25 mm tube, the eyepiece bell, turrets, the big objective bell.
+    from = mb.vertexCount();
+    const float sy = bore + 0.052f;
+    block(mb, {0.0f, bore + 0.024f, -0.005f}, {0.012f, 0.02f, 0.009f}, 0.003f, kGunmetal, Material::Metal);
+    block(mb, {0.0f, bore + 0.024f, 0.13f}, {0.012f, 0.02f, 0.009f}, 0.003f, kGunmetal, Material::Metal);
+    {
+        std::vector<redline::LoftRing> tube;
+        const float zs[] = {-0.115f, -0.11f, -0.07f, -0.05f, -0.03f, 0.16f, 0.2f, 0.235f, 0.25f};
+        const float rs[] = {0.016f, 0.0205f, 0.02f, 0.0135f, 0.0127f, 0.0127f, 0.0215f, 0.0225f, 0.0215f};
+        for (int i = 0; i < 9; ++i)
+            tube.push_back({{0.0f, sy, zs[i]}, rs[i], rs[i], kPolymer});
+        lathe(mb, tube, 22, Material::Metal);
+    }
+    rod(mb, {0.0f, sy, 0.06f}, {0.0f, sy + 0.024f, 0.06f}, 0.0105f, kPolymer, Material::Metal, 14); // elevation
+    rod(mb, {0.0f, sy, 0.06f}, {-0.024f, sy, 0.06f}, 0.0105f, kPolymer, Material::Metal, 14);       // windage
+    metal(mb, from, 0.55f);
+    // The lenses: dark glass that catches the sky.
+    mb.ellipsoid({0.0f, sy, 0.249f}, {0.0195f, 0.0195f, 0.003f}, {0.05f, 0.09f, 0.12f}, Material::CarGlass, 16, 6);
+    mb.ellipsoid({0.0f, sy, -0.114f}, {0.0145f, 0.0145f, 0.003f}, {0.05f, 0.08f, 0.1f}, Material::CarGlass, 14, 6);
+    // Walnut sporter stock: forend under the barrel, a curved wrist, a Monte Carlo comb, a rubber pad.
+    {
+        std::vector<redline::LoftRing> fore;
+        for (int i = 0; i <= 8; ++i) {
+            const float t = float(i) / 8.0f;
+            const float z = -0.05f + t * 0.5f;
+            const float end = i == 8 ? 0.7f : 1.0f;
+            fore.push_back({{0.0f, bore - 0.02f - 0.004f * t, z}, (0.021f - 0.003f * t) * end, (0.028f - 0.006f * t) * end,
+                            kStockWood});
+        }
+        lathe(mb, fore, 18, Material::Plain);
+        std::vector<redline::LoftRing> butt;
+        const int n = 10;
+        for (int i = 0; i <= n; ++i) {
+            const float t = float(i) / n;
+            const float z = -0.05f - t * 0.36f;
+            // The wrist is thin where the hand closes, then the stock deepens to the butt.
+            const float wrist = std::exp(-std::pow((t - 0.2f) / 0.13f, 2.0f));
+            const float h = 0.026f + t * 0.052f - wrist * 0.006f;
+            const float w = 0.019f + t * 0.004f - wrist * 0.003f;
+            const float top = bore - 0.004f - t * 0.012f; // the comb stays high for the scope
+            butt.push_back({{0.0f, top - h, z}, w, h, kStockWood});
+        }
+        lathe(mb, butt, 18, Material::Plain);
+        // The wrist curves down into a gentle grip.
+        from = mb.vertexCount();
+        block(mb, {0.0f, -0.03f, 0.0f}, {0.0145f, 0.042f, 0.022f}, 0.008f, kStockWood, Material::Plain);
+        place(mb, from, glm::angleAxis(-0.55f, glm::vec3(1, 0, 0)), {0.0f, 0.004f, -0.02f});
+        block(mb, {0.0f, bore - 0.088f, -0.414f}, {0.022f, 0.066f, 0.008f}, 0.007f, {0.05f, 0.05f, 0.05f}, Material::Plain);
+    }
+    triggerAndGuard(mb, bore - 0.03f, 0.04f, -0.02f, kBlued, true);
+    // Sling studs.
+    rod(mb, {0.0f, bore - 0.05f, 0.4f}, {0.0f, bore - 0.06f, 0.4f}, 0.003f, kSteel, Material::Metal, 8);
+    rod(mb, {0.0f, bore - 0.13f, -0.33f}, {0.0f, bore - 0.14f, -0.33f}, 0.003f, kSteel, Material::Metal, 8);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, bore, 0.772f};
+    m.ejection = {-0.02f, bore + 0.01f, 0.06f};
+    return m;
+}
+
+// --- Bare Bones compound bow --------------------------------------------------
+// Held in the left hand at the grip; the riser runs up and down (Y), the
+// limbs sweep back toward the archer to the cams, and the string runs
+// between the cams behind the grip (-Z).
+WeaponModel buildBow()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const glm::vec3 kRiser{0.16f, 0.17f, 0.12f};  // olive-drab anodised aluminium
+    const glm::vec3 kCamo{0.25f, 0.22f, 0.15f};
+    const glm::vec3 kLimb{0.08f, 0.08f, 0.07f};
+    // The riser: a bent aluminium spine, thick at the grip, with cut-outs suggested by thin sections.
+    struct R { float y, z, w, d; };
+    const R riser[] = {{-0.37f, 0.01f, 0.011f, 0.026f}, {-0.26f, 0.06f, 0.012f, 0.02f}, {-0.14f, 0.07f, 0.012f, 0.018f},
+                       {-0.07f, 0.035f, 0.016f, 0.024f}, {-0.035f, 0.0f, 0.017f, 0.03f}, {0.035f, 0.0f, 0.017f, 0.03f},
+                       {0.07f, 0.035f, 0.013f, 0.024f}, {0.14f, 0.07f, 0.012f, 0.018f}, {0.26f, 0.06f, 0.012f, 0.02f},
+                       {0.37f, 0.01f, 0.011f, 0.026f}};
+    size_t from = mb.vertexCount();
+    for (int i = 0; i + 1 < 10; ++i) {
+        const R& a = riser[i];
+        const R& b = riser[i + 1];
+        const glm::vec3 pa{0.0f, a.y, a.z}, pb{0.0f, b.y, b.z};
+        const glm::vec3 mid = (pa + pb) * 0.5f;
+        const float len = glm::length(pb - pa);
+        const size_t part = mb.vertexCount();
+        block(mb, {0.0f, 0.0f, 0.0f}, {(a.w + b.w) * 0.5f, len * 0.5f + 0.004f, (a.d + b.d) * 0.25f}, 0.003f, kRiser,
+              Material::Metal);
+        place(mb, part, turnBetween(glm::vec3(0, 1, 0), (pb - pa) / len), mid);
+    }
+    metal(mb, from, 0.5f);
+    // The grip: a rubbery camo wrap where the hand closes.
+    mb.ellipsoid({0.0f, 0.0f, -0.004f}, {0.02f, 0.05f, 0.026f}, kCamo, Material::Plain, 14, 10);
+    // Split limbs: two thin blades each end, sweeping back to the cams.
+    glm::vec3 cam[2];
+    for (int e = 0; e < 2; ++e) {
+        const float sgn = e == 0 ? 1.0f : -1.0f;
+        const glm::vec3 root{0.0f, 0.36f * sgn, 0.02f}, tip{0.0f, 0.5f * sgn, -0.085f};
+        cam[e] = tip + glm::vec3(0.0f, 0.02f * sgn, -0.01f);
+        for (int k = 0; k < 2; ++k) {
+            const float x = k == 0 ? 0.011f : -0.011f;
+            const glm::vec3 a = root + glm::vec3(x, 0, 0), b = tip + glm::vec3(x, 0, 0);
+            const glm::vec3 d = glm::normalize(b - a);
+            const float len = glm::length(b - a);
+            const size_t part = mb.vertexCount();
+            block(mb, {0.0f, 0.0f, 0.0f}, {0.0045f, len * 0.5f, 0.009f}, 0.001f, kLimb, Material::Plain);
+            place(mb, part, turnBetween(glm::vec3(0, 1, 0), d), (a + b) * 0.5f);
+        }
+        // Limb pocket where the limbs meet the riser.
+        block(mb, root + glm::vec3(0.0f, -0.02f * sgn, 0.0f), {0.021f, 0.025f, 0.02f}, 0.004f, kLimb, Material::Plain);
+        // The cam: an eccentric wheel turning about X, with an axle.
+        from = mb.vertexCount();
+        rod(mb, cam[e] + glm::vec3(0.007f, 0, 0), cam[e] - glm::vec3(0.007f, 0, 0), 0.042f, kGunmetal, Material::Metal, 20);
+        rod(mb, cam[e] + glm::vec3(0.016f, 0, 0), cam[e] - glm::vec3(0.016f, 0, 0), 0.006f, kSteel, Material::Metal, 10);
+        metal(mb, from, 0.35f);
+    }
+    // Cables: two thin lines from cam to cam, held aside by the cable guard.
+    const glm::vec3 kCable{0.1f, 0.1f, 0.1f};
+    for (int k = 0; k < 2; ++k) {
+        const float x = k == 0 ? 0.03f : 0.034f;
+        const glm::vec3 guard{x, 0.0f, -0.05f};
+        rod(mb, cam[0] + glm::vec3(0.004f, -0.03f, 0.02f), guard, 0.0018f, kCable, Material::Plain, 6, false);
+        rod(mb, guard, cam[1] + glm::vec3(0.004f, 0.03f, 0.02f), 0.0018f, kCable, Material::Plain, 6, false);
+    }
+    rod(mb, {0.0f, -0.07f, 0.03f}, {0.036f, -0.07f, -0.06f}, 0.004f, kGunmetal, Material::Metal, 8);
+    // Sight: a ring housing with glowing fibre pins, on the archer's side (-X).
+    from = mb.vertexCount();
+    rod(mb, {-0.012f, 0.07f, 0.06f}, {-0.012f, 0.07f, 0.14f}, 0.005f, kGunmetal, Material::Metal, 8);
+    rod(mb, {-0.012f, 0.07f, 0.14f}, {-0.012f, 0.07f, 0.15f}, 0.026f, kGunmetal, Material::Metal, 20, false);
+    metal(mb, from, 0.5f);
+    const glm::vec3 pins[3] = {{0.2f, 1.0f, 0.25f}, {1.0f, 0.85f, 0.1f}, {1.0f, 0.2f, 0.1f}};
+    for (int i = 0; i < 3; ++i)
+        block(mb, {-0.012f, 0.078f - 0.008f * float(i), 0.145f}, {0.0025f, 0.0025f, 0.002f}, 0.0f, pins[i], Material::Emissive);
+    // Stabilizer: a rod out the front below the grip, with a rubber dampener.
+    rod(mb, {0.0f, -0.055f, 0.04f}, {0.0f, -0.06f, 0.26f}, 0.009f, kPolymer, Material::Plain, 12);
+    rod(mb, {0.0f, -0.06f, 0.26f}, {0.0f, -0.061f, 0.3f}, 0.014f, kCamo, Material::Plain, 12);
+    // The arrow rest just above the grip.
+    block(mb, {-0.016f, 0.035f, 0.03f}, {0.008f, 0.006f, 0.012f}, 0.002f, kPolymer, Material::Plain);
+    m.mesh = mb.data();
+    m.stringTop = cam[0] + glm::vec3(0.0f, -0.01f, -0.036f);
+    m.stringBottom = cam[1] + glm::vec3(0.0f, 0.01f, -0.036f);
+    m.stringRest = {-0.012f, 0.035f, -0.17f}; // brace height: 17 cm behind the grip
+    m.muzzle = {-0.016f, 0.042f, 0.04f};
+    return m;
+}
+
 } // namespace
 
 WeaponModel buildWeaponModel(WeaponId id)
@@ -434,13 +607,15 @@ WeaponModel buildWeaponModel(WeaponId id)
     case WeaponId::Shotgun: return buildShotgun();
     case WeaponId::Bat: return buildBat();
     case WeaponId::Knife: return buildKnife();
+    case WeaponId::HuntingRifle: return buildHuntingRifle();
+    case WeaponId::Bow: return buildBow();
     default: return {};
     }
 }
 
 CaseKind casingFor(WeaponId id)
 {
-    return id == WeaponId::Rifle ? CaseKind::Rifle : id == WeaponId::Shotgun ? CaseKind::Shell : CaseKind::Pistol;
+    return id == WeaponId::Rifle || id == WeaponId::HuntingRifle ? CaseKind::Rifle : id == WeaponId::Shotgun ? CaseKind::Shell : CaseKind::Pistol;
 }
 
 redline::MeshData buildCasingMesh(CaseKind kind)
@@ -460,6 +635,42 @@ redline::MeshData buildCasingMesh(CaseKind kind)
             mb.cylinder({0.0f, len * 0.5f - 0.004f, 0.0f}, r * 0.7f, 0.006f, brass, Material::Metal, 10);
         metal(mb, 0, 0.2f);
     }
+    return mb.data();
+}
+
+redline::MeshData buildArrowMesh()
+{
+    MeshBuilder mb;
+    const glm::vec3 kShaft{0.05f, 0.05f, 0.055f};
+    // Carbon shaft from the nock to the insert behind the broadhead.
+    size_t from = mb.vertexCount();
+    rod(mb, {0.0f, 0.0f, -kArrowLength}, {0.0f, 0.0f, -0.045f}, 0.0038f, kShaft, Material::Metal, 8, false);
+    metal(mb, from, 0.4f);
+    // The nock: a bright orange plastic cap with a slot.
+    block(mb, {0.0f, 0.0f, -kArrowLength - 0.006f}, {0.0042f, 0.0042f, 0.007f}, 0.001f, {1.0f, 0.42f, 0.05f}, Material::Plain);
+    // Three vanes near the nock, 120 degrees apart (one bright "cock" vane).
+    for (int i = 0; i < 3; ++i) {
+        const float a = float(i) * 2.0f * kPi / 3.0f;
+        const glm::vec3 out{std::cos(a), std::sin(a), 0.0f};
+        const glm::vec3 c = i == 0 ? glm::vec3(1.0f, 0.4f, 0.05f) : glm::vec3(0.93f, 0.93f, 0.9f);
+        const glm::vec3 r0 = out * 0.0038f, r1 = out * 0.016f;
+        const float z0 = -kArrowLength + 0.03f, z1 = -kArrowLength + 0.11f;
+        const glm::vec3 a0{r0.x, r0.y, z0}, a1{r0.x, r0.y, z1}, b0{r1.x, r1.y, z0 + 0.012f}, b1{r1.x * 0.4f, r1.y * 0.4f, z1};
+        mb.quad(a0, a1, b1, b0, c, Material::Plain);
+        mb.quad(a0, b0, b1, a1, c, Material::Plain);
+    }
+    // Broadhead: a steel ferrule and three razor blades to the point.
+    from = mb.vertexCount();
+    rod(mb, {0.0f, 0.0f, -0.048f}, {0.0f, 0.0f, -0.025f}, 0.0045f, kSteel, Material::Metal, 8);
+    for (int i = 0; i < 3; ++i) {
+        const float a = float(i) * 2.0f * kPi / 3.0f + 0.5f;
+        const glm::vec3 out{std::cos(a), std::sin(a), 0.0f};
+        const glm::vec3 base0 = glm::vec3(0, 0, -0.03f), base1 = out * 0.014f + glm::vec3(0, 0, -0.03f);
+        const glm::vec3 tip{0.0f, 0.0f, 0.0f};
+        mb.triangle(base0, base1, tip, kSteel, Material::Metal);
+        mb.triangle(base0, tip, base1, kSteel, Material::Metal);
+    }
+    metal(mb, from, 0.15f);
     return mb.data();
 }
 

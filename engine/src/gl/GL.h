@@ -97,6 +97,15 @@ constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
 constexpr GLenum GL_RGBA = 0x1908;
 constexpr GLenum GL_RGBA8 = 0x8058;
+constexpr GLenum GL_RGBA16F = 0x881A;
+constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
+constexpr GLenum GL_R8 = 0x8229;
+constexpr GLenum GL_RED = 0x1903;
+constexpr GLenum GL_RGB = 0x1907;
+constexpr GLenum GL_HALF_FLOAT = 0x140B;
+constexpr GLenum GL_NEAREST = 0x2600;
+constexpr GLenum GL_COLOR_ATTACHMENT0 = 0x8CE0;
+constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
 
 // ---- Functions: X(return type, name without "gl", parameter list) -----------
 #define RL_GL_FUNCTIONS(X)                                                                          \
@@ -167,6 +176,8 @@ constexpr GLenum GL_RGBA8 = 0x8058;
     X(GLenum, CheckFramebufferStatus, (GLenum target))                                              \
     X(void, DrawBuffer, (GLenum buf))                                                               \
     X(void, BlendFunc, (GLenum src, GLenum dst))                                                    \
+    X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                           \
+    X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
@@ -238,6 +249,8 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glDrawBuffer rlgl_DrawBuffer
 #define glReadBuffer rlgl_ReadBuffer
 #define glBlendFunc rlgl_BlendFunc
+#define glDrawBuffers rlgl_DrawBuffers
+#define glUniform2fv rlgl_Uniform2fv
 
 namespace redline::gl {
 

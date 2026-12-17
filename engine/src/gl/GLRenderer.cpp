@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <stdexcept>
@@ -95,6 +96,13 @@ GLRenderer::GLRenderer(Window& window)
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
+    m_ssaoShader = makeShader(shaders::kPostVertex, shaders::kSsaoFragment, "ambient occlusion");
+    m_ssaoBlurShader = makeShader(shaders::kPostVertex, shaders::kSsaoBlurFragment, "ambient occlusion blur");
+    m_resolveShader = makeShader(shaders::kPostVertex, shaders::kResolveFragment, "resolve");
+    m_bloomDownShader = makeShader(shaders::kPostVertex, shaders::kBloomDownFragment, "bloom down");
+    m_bloomUpShader = makeShader(shaders::kPostVertex, shaders::kBloomUpFragment, "bloom up");
+    m_tonemapShader = makeShader(shaders::kPostVertex, shaders::kTonemapFragment, "tone mapping");
+    m_fxaaShader = makeShader(shaders::kPostVertex, shaders::kFxaaFragment, "FXAA");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     glGenVertexArrays(1, &m_overlayVao);
@@ -167,6 +175,7 @@ void GLRenderer::setTextures(const TextureSetData& tex)
 GLRenderer::~GLRenderer()
 {
     setMeshUploader(nullptr);
+    releaseTargets();
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
     glDeleteVertexArrays(1, &m_emptyVao);
@@ -215,6 +224,100 @@ void GLRenderer::drawOverlay(glm::ivec2 viewportSize)
     glBindVertexArray(0);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
+}
+
+namespace {
+GLuint makeTexture(GLenum internalFormat, GLenum format, GLenum type, int w, int h, GLenum filter)
+{
+    GLuint t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexImage2D(GL_TEXTURE_2D, 0, GLint(internalFormat), w, h, 0, format, type, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GLint(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GLint(filter));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return t;
+}
+} // namespace
+
+// The off-screen images the frame is drawn through (resized with the window).
+void GLRenderer::createTargets(glm::ivec2 size)
+{
+    releaseTargets();
+    m_targetSize = size;
+    const int w = size.x, h = size.y;
+    m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
+    m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
+    glGenFramebuffers(1, &m_sceneFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_sceneColor, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, m_sceneSurface, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 2, GL_TEXTURE_2D, m_sceneAmbient, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_sceneDepth, 0);
+    const GLenum bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
+    glDrawBuffers(3, bufs);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        throw std::runtime_error("Scene framebuffer is incomplete");
+
+    auto target = [](Target& t, GLenum internalFormat, GLenum format, GLenum type, int tw, int th) {
+        t.width = tw;
+        t.height = th;
+        t.texture = makeTexture(internalFormat, format, type, tw, th, GL_LINEAR);
+        glGenFramebuffers(1, &t.fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            throw std::runtime_error("Post-processing framebuffer is incomplete");
+    };
+    target(m_ao, GL_R8, GL_RED, GL_UNSIGNED_BYTE, w, h);
+    target(m_aoBlur, GL_R8, GL_RED, GL_UNSIGNED_BYTE, w, h);
+    target(m_hdr, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+    target(m_ldr, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, w, h);
+    m_bloomCount = 0;
+    for (int i = 0; i < kBloomLevels; ++i) {
+        const int bw = w >> (i + 1), bh = h >> (i + 1);
+        if (bw < 4 || bh < 4)
+            break;
+        target(m_bloom[i], GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, bw, bh);
+        ++m_bloomCount;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GLRenderer::releaseTargets()
+{
+    if (m_sceneFbo) {
+        glDeleteFramebuffers(1, &m_sceneFbo);
+        const GLuint textures[4] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth};
+        glDeleteTextures(4, textures);
+    }
+    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = 0;
+    auto drop = [](Target& t) {
+        if (t.fbo) {
+            glDeleteFramebuffers(1, &t.fbo);
+            glDeleteTextures(1, &t.texture);
+        }
+        t = {};
+    };
+    drop(m_ao);
+    drop(m_aoBlur);
+    drop(m_hdr);
+    drop(m_ldr);
+    for (Target& b : m_bloom)
+        drop(b);
+    m_bloomCount = 0;
+    m_targetSize = {0, 0};
+}
+
+void GLRenderer::drawFullscreen()
+{
+    glBindVertexArray(m_emptyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    ++m_stats.drawCalls;
 }
 
 void GLRenderer::createShadowMap()
@@ -320,6 +423,13 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonOffset(2.0f, 4.0f);
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
+        glActiveTexture(GL_TEXTURE0 + 3);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[2]);
+        m_depthShader->set("uArmMaps", 3);
+        m_depthShader->set("uTexturesLoaded", m_surfaceTextures[2] ? 1 : 0);
+        if (!m_layerParams.empty())
+            glUniform4fv(m_depthShader->location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
+        glActiveTexture(GL_TEXTURE0);
         const GLint originLoc = m_depthShader->location("uMeshOrigin");
         const GLint rotationLoc = m_depthShader->location("uMeshRotation");
         for (const DrawEntry& d : m_draws) {
@@ -337,9 +447,13 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
-    // 2) Main pass.
+    // 2) Main pass, into the off-screen HDR images.
+    if (m_targetSize != viewportSize)
+        createTargets(viewportSize);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
     glViewport(0, 0, viewportSize.x, viewportSize.y);
-    glEnable(GL_MULTISAMPLE);
+    glDisable(GL_MULTISAMPLE);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
     const glm::mat4 viewProj = camera.projection * camera.view;
@@ -351,6 +465,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     applyEnvironment(*m_skyShader, env);
     m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
     m_skyShader->set("uCameraPos", camera.position);
+    m_skyShader->set("uTime", env.time);
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     ++m_stats.drawCalls;
@@ -449,14 +564,110 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
+        // Colour only: the surface and ambient targets keep what's behind the glass.
+        const GLenum colourOnly[3] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE};
+        glDrawBuffers(3, colourOnly);
         for (const auto& g : glass)
             drawOne(*g.second);
+        const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
+        glDrawBuffers(3, all);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
 
     if (wireframe)
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+    // 3) Ambient occlusion, then take the occluded sky light back out.
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    auto bindTexture = [](int unit, GLuint texture) {
+        glActiveTexture(GL_TEXTURE0 + GLenum(unit));
+        glBindTexture(GL_TEXTURE_2D, texture);
+    };
+    const glm::vec2 texel(1.0f / float(viewportSize.x), 1.0f / float(viewportSize.y));
+    if (ambientOcclusion) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_ao.fbo);
+        m_ssaoShader->bind();
+        bindTexture(0, m_sceneSurface);
+        m_ssaoShader->set("uSurface", 0);
+        m_ssaoShader->set("uViewProj", viewProj);
+        m_ssaoShader->set("uInvViewProj", glm::inverse(viewProj));
+        m_ssaoShader->set("uCameraPos", camera.position);
+        drawFullscreen();
+        glBindFramebuffer(GL_FRAMEBUFFER, m_aoBlur.fbo);
+        m_ssaoBlurShader->bind();
+        bindTexture(0, m_ao.texture);
+        bindTexture(1, m_sceneSurface);
+        m_ssaoBlurShader->set("uAo", 0);
+        m_ssaoBlurShader->set("uSurface", 1);
+        m_ssaoBlurShader->set("uTexel", texel);
+        drawFullscreen();
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m_hdr.fbo);
+    m_resolveShader->bind();
+    bindTexture(0, m_sceneColor);
+    bindTexture(1, m_sceneAmbient);
+    bindTexture(2, m_aoBlur.texture);
+    m_resolveShader->set("uScene", 0);
+    m_resolveShader->set("uAmbient", 1);
+    m_resolveShader->set("uAo", 2);
+    static const bool showAo = std::getenv("REDLINE_SHOW_AO") != nullptr; // debugging: draw only the occlusion
+    m_resolveShader->set("uAoEnabled", ambientOcclusion ? (showAo ? 2 : 1) : 0);
+    drawFullscreen();
+
+    // 4) Bloom: shrink step by step, then grow back adding each level.
+    const bool bloom = bloomEnabled && m_bloomCount > 0;
+    if (bloom) {
+        m_bloomDownShader->bind();
+        m_bloomDownShader->set("uSource", 0);
+        for (int i = 0; i < m_bloomCount; ++i) {
+            const Target& src = i == 0 ? m_hdr : m_bloom[i - 1];
+            glBindFramebuffer(GL_FRAMEBUFFER, m_bloom[i].fbo);
+            glViewport(0, 0, m_bloom[i].width, m_bloom[i].height);
+            bindTexture(0, src.texture);
+            m_bloomDownShader->set("uTexel", glm::vec2(1.0f / float(src.width), 1.0f / float(src.height)));
+            m_bloomDownShader->set("uFirst", i == 0 ? 1 : 0);
+            drawFullscreen();
+        }
+        m_bloomUpShader->bind();
+        m_bloomUpShader->set("uSource", 0);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        for (int i = m_bloomCount - 2; i >= 0; --i) {
+            const Target& src = m_bloom[i + 1];
+            glBindFramebuffer(GL_FRAMEBUFFER, m_bloom[i].fbo);
+            glViewport(0, 0, m_bloom[i].width, m_bloom[i].height);
+            bindTexture(0, src.texture);
+            m_bloomUpShader->set("uTexel", glm::vec2(1.0f / float(src.width), 1.0f / float(src.height)));
+            drawFullscreen();
+        }
+        glDisable(GL_BLEND);
+        glViewport(0, 0, viewportSize.x, viewportSize.y);
+    }
+
+    // 5) Tone mapping, 6) anti-aliasing, into the window.
+    glBindFramebuffer(GL_FRAMEBUFFER, antiAliasing ? m_ldr.fbo : 0);
+    m_tonemapShader->bind();
+    applyEnvironment(*m_tonemapShader, env);
+    bindTexture(0, m_hdr.texture);
+    bindTexture(1, bloom ? m_bloom[0].texture : m_hdr.texture);
+    m_tonemapShader->set("uScene", 0);
+    m_tonemapShader->set("uBloom", 1);
+    m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
+    drawFullscreen();
+    if (antiAliasing) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        m_fxaaShader->bind();
+        bindTexture(0, m_ldr.texture);
+        m_fxaaShader->set("uImage", 0);
+        m_fxaaShader->set("uTexel", texel);
+        drawFullscreen();
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
     glBindVertexArray(0);
     drawOverlay(viewportSize);
 }

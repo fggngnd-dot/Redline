@@ -56,6 +56,10 @@ Shader::~Shader() { glDeleteProgram(m_program); }
 void Shader::bind() const { glUseProgram(m_program); }
 void Shader::set(const char* name, int v) const { glUniform1i(glGetUniformLocation(m_program, name), v); }
 void Shader::set(const char* name, float v) const { glUniform1f(glGetUniformLocation(m_program, name), v); }
+void Shader::set(const char* name, const glm::vec2& v) const
+{
+    glUniform2fv(glGetUniformLocation(m_program, name), 1, glm::value_ptr(v));
+}
 void Shader::set(const char* name, const glm::vec3& v) const
 {
     glUniform3fv(glGetUniformLocation(m_program, name), 1, glm::value_ptr(v));

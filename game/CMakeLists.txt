@@ -41,6 +41,7 @@ add_library(RedlineGame STATIC
     src/StreetProps.cpp
     src/StreetProps.h
     src/Surfaces.cpp
+    src/Foliage.cpp
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h
@@ -81,6 +82,23 @@ add_library(RedlineGame STATIC
     src/places/PlaceSystem.h
     src/places/PlacesView.cpp
     src/places/PlacesView.h
+    # Wild country, wildlife and hunting
+    src/wild/WildCountry.cpp
+    src/wild/WildCountry.h
+    src/hunting/Hunting.cpp
+    src/hunting/Hunting.h
+    src/hunting/HuntingView.cpp
+    src/hunting/HuntingView.h
+    src/wildlife/AnimalBody.cpp
+    src/wildlife/AnimalBody.h
+    src/wildlife/AnimalMeshes.cpp
+    src/wildlife/AnimalMeshes.h
+    src/wildlife/AnimalRagdoll.cpp
+    src/wildlife/AnimalRagdoll.h
+    src/wildlife/Species.cpp
+    src/wildlife/Species.h
+    src/wildlife/Wildlife.cpp
+    src/wildlife/Wildlife.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

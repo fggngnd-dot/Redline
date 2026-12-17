@@ -28,6 +28,7 @@ PINS = {
     "polyhaven-textures-stone": "23c97006b0473a12d97188c5d9b05d098819091c",
     "polyhaven-textures-stone-2": "58b6d0dc907e4e5f137801a59c2a12709a56b99d",
     "polyhaven-textures-wood": "f05c7edfe1f7c7a88ede052ad82093f87498b760",
+    "polyhaven-textures-wood-3": "208f39d27b7abf79417849e0a599b229f82e6198",
     "polyhaven-textures-textiles-and-leather": "2dd8f809852102bc16d85956adedb52b5bf7c4b7",
     "polyhaven-textures-ground-and-terrain": "66e5a39d73bd7d1885ed74c5f93bc62cc9e568c0",
     "polyhaven-textures-ground-and-terrain-2": "55bd14aa239c929c780783d4d0209498db53572c",
@@ -61,6 +62,8 @@ TEXTURES = [
     ("herringbone_parquet", "1k"), ("wood_floor", "1k"), ("kitchen_wood", "1k"), ("granite_tile", "1k"),
     ("marble_01", "1k"), ("large_grey_tiles", "1k"), ("beige_wall_001", "1k"), ("dark_paneled_wood", "1k"),
     ("concrete_floor_painted", "1k"), ("poly_wool_herringbone", "1k"),
+    # Visual pass: tree bark.
+    ("bark_brown_02", "1k"), ("pine_bark", "1k"),
 ]
 # Fonts for shop signs (SIL Open Font License: free to use and bundle with a
 # game; the licence file travels with each font). From google/fonts, pinned.

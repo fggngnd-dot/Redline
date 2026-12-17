@@ -116,8 +116,9 @@ public:
     bool shadowsEnabled = true;
     bool wireframe = false;
     bool reflectionsEnabled = true; // screen-space reflections (Direct3D 12)
-    bool bloomEnabled = true;       // glow around bright lights (Direct3D 12)
-    bool antiAliasing = true;       // smooths jagged edges (Direct3D 12: FXAA; OpenGL uses MSAA)
+    bool bloomEnabled = true;       // glow around bright lights
+    bool antiAliasing = true;       // smooths jagged edges (FXAA)
+    bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
 
     // Where the sun's shadows are sharpest. In a big world, shadows can only
     // cover the area around the camera: set shadowRadius (metres) and move

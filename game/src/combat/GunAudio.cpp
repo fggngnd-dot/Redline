@@ -320,7 +320,8 @@ Sound shotSound(WeaponId id)
 {
     switch (id) {
     case WeaponId::Smg: return Sound::SmgShot;
-    case WeaponId::Rifle: return Sound::RifleShot;
+    case WeaponId::Rifle:
+    case WeaponId::HuntingRifle: return Sound::RifleShot;
     case WeaponId::Shotgun: return Sound::ShotgunShot;
     default: return Sound::PistolShot;
     }
@@ -388,7 +389,11 @@ void GunAudio::update(const std::vector<ShotEvent>& shots, const std::vector<Imp
             play(Sound::DryClick, s.muzzle, 0.5f);
             continue;
         }
-        play(shotSound(s.weapon), s.muzzle, s.weapon == WeaponId::Shotgun ? 1.0f : 0.85f);
+        if (isProjectile(s.weapon)) {
+            play(Sound::Whoosh, s.muzzle, 0.3f); // the string's thrum and the arrow's hiss
+            continue;
+        }
+        play(shotSound(s.weapon), s.muzzle, s.weapon == WeaponId::Shotgun || s.weapon == WeaponId::HuntingRifle ? 1.0f : 0.85f);
         if (casings++ < 2 && !s.fromCar) // brass on the pavement a moment later
             play(s.weapon == WeaponId::Shotgun ? Sound::ShellCasing : Sound::Casing, s.muzzle - glm::vec3(0, 1.2f, 0), 0.5f,
                  s.weapon == WeaponId::Shotgun ? 0.75f : 0.35f);
