@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <glm/geometric.hpp>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,16 @@ namespace {
 
 int g_failures = 0;
 std::vector<std::string> g_heard;
+// Where each unit's vehicle was first seen, and last seen (to check they come
+// from and go back to their stations).
+struct UnitTrack {
+    float firstFromHome = -1.0f;
+    float lastFromHome = 0.0f;
+    bool returning = false;
+};
+std::map<uint32_t, UnitTrack> g_units;
+float g_worstStart = 0.0f;     // furthest a vehicle first appeared from its station
+int g_wentHome = 0, g_vanished = 0;
 
 void check(bool ok, const std::string& what, double value)
 {
@@ -57,6 +68,35 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
         for (RadioLine& m : sim.takeRadio()) {
             std::printf("    %6.1f s  [radio] %s: %s\n", double(sim.time()), m.who.c_str(), m.text.c_str());
             g_heard.push_back("[radio] " + m.who + ": " + m.text);
+        }
+        {
+            std::map<uint32_t, bool> alive;
+            for (const auto& u : sim.services().units()) {
+                alive[u->id] = true;
+                UnitTrack& t = g_units[u->id];
+                t.returning = u->phase == ServiceUnit::Phase::Returning;
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent) {
+                        const glm::vec3 at = a->car ? a->car->current.position : a->position;
+                        const float d = glm::length(glm::vec2(at.x, at.z) - u->home);
+                        if (t.firstFromHome < 0.0f) {
+                            t.firstFromHome = d;
+                            g_worstStart = std::max(g_worstStart, d);
+                            if (d > 40.0f)
+                                std::printf("      (unit %u first seen %.0f m from %s, phase %d)\n", u->id, double(d), u->homeName.c_str(), int(u->phase));
+                        }
+                        t.lastFromHome = d;
+                    }
+            }
+            for (auto it = g_units.begin(); it != g_units.end();) {
+                if (!alive.count(it->first)) {
+                    if (it->second.firstFromHome >= 0.0f)
+                        (it->second.lastFromHome < 60.0f ? g_wentHome : g_vanished) += 1;
+                    it = g_units.erase(it);
+                } else {
+                    ++it;
+                }
+            }
         }
         if (std::getenv("SERVICES_VERBOSE") && i % 600 == 0)
             for (const auto& u : sim.services().units()) {
@@ -228,7 +268,7 @@ int main()
     std::printf("Somebody collapses:\n");
     g_heard.clear();
     check(sim.injureNearestPerson(sim.player().feet(), 120.0f), "someone near the player collapsed", 1.0);
-    took = run(sim, 420.0f, [] { return heard("Patient delivered"); });
+    took = run(sim, 600.0f, [] { return heard("Patient delivered"); }); // help drives in from the station
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
@@ -254,9 +294,63 @@ int main()
           "the callout gave a description", took);
     check(heard("[radio] Squad"), "a unit called in on the radio", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);
-    check(heard("Ambulance staging back"), "the ambulance staged back while it wasn't safe", took);
+    // Police now drive all the way from their station, so sometimes the suspect is in
+    // custody before the ambulance gets there: then there's nothing to stage back from.
+    const bool securedFirst = heard("Busted") && !heard("Ambulance staging back");
+    check(heard("Ambulance staging back") || securedFirst, "the ambulance staged back while it wasn't safe (or the scene was secured before it came)", took);
     std::printf("    (busted %d, wasted %d)\n", int(sim.busted() || heard("Busted")), int(sim.wasted() || heard("Wasted")));
     run(sim, 12.0f);
+
+    std::printf("Every unit comes from a station with a car free:\n");
+    g_heard.clear();
+    sim.services().standDown();
+    {
+        // Somewhere quiet, away from any station (so it takes a while for anyone to get there).
+        const glm::vec3 here = sim.player().feet();
+        sim.dropPlayerAt(here.x - 900.0f, here.z + 700.0f, 0.0f);
+        run(sim, 3.0f);
+    }
+    sim.reportPlayer(5);
+    int most = 0, stationsUsed = 0;
+    bool withinRoster = true, freeAddsUp = true;
+    int roster = 0;
+    for (const Station& st : services::stations(*world))
+        roster += EmergencyServices::roster(st, UnitKind::Police);
+    took = run(sim, 40.0f, [&] {
+        std::map<int, int> fromStation;
+        int units = 0, out = 0;
+        for (const auto& u : sim.services().units()) {
+            if (u->kind != UnitKind::Police)
+                continue;
+            ++out;
+            if (u->phase != ServiceUnit::Phase::Returning) {
+                ++units;
+                ++fromStation[u->station];
+            }
+        }
+        for (const auto& [st, n] : fromStation)
+            if (st < 0 || n > EmergencyServices::roster(services::stations(*world)[size_t(st)], UnitKind::Police))
+                withinRoster = false;
+        if (sim.services().freeUnits(*world, UnitKind::Police) != roster - out)
+            freeAddsUp = false;
+        most = std::max(most, units);
+        stationsUsed = std::max(stationsUsed, int(fromStation.size()));
+        return false;
+    });
+    check(most >= 5, "a five-star manhunt sent several cars", most);
+    check(stationsUsed >= 2, "they came from more than one station (each has only a few cars)", stationsUsed);
+    check(withinRoster, "no station sent more cars than it has", stationsUsed);
+    check(freeAddsUp, "cars out on calls (or driving back) aren't free for other calls", roster);
+    check(g_worstStart < 40.0f, "every vehicle so far pulled out of its own station (none appeared near the scene)", g_worstStart);
+    sim.services().standDown();
+    took = run(sim, 240.0f, [&] {
+        for (const auto& u : sim.services().units())
+            if (u->kind == UnitKind::Police)
+                return false;
+        return true;
+    });
+    check(g_wentHome > 0, "units drove back to their stations when done", double(g_wentHome));
+    std::printf("    (%d units went home, %d were taken off the road elsewhere)\n", g_wentHome, g_vanished);
 
     std::printf("Officer down:\n");
     {
