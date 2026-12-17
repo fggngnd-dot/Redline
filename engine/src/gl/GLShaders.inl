@@ -12,6 +12,9 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform float uCloudCover;   // 0 clear .. 1 overcast
+uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
+uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 
 vec3 skyColor(vec3 dir)
 {
@@ -22,7 +25,7 @@ vec3 skyColor(vec3 dir)
     sky = mix(sky, uSkyHorizon * 0.75 + uGroundBounce * 0.25, down);
     // Warm haze around the sun.
     float s = max(dot(dir, uSunDir), 0.0);
-    sky += uSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4);
+    sky += uSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(uSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -64,7 +67,7 @@ vec3 skyWithClouds(vec3 dir, float time)
     vec2 p = dir.xz / (dir.y + 0.06) * 1.3 + vec2(time * 0.0035, time * 0.0012);
     float n = fbm(p);
     float detail = valueNoise(p * 9.0) * 0.08;
-    float cover = smoothstep(0.50, 0.78, n + detail);
+    float cover = smoothstep(1.0 - uCloudCover * 1.1, 1.28 - uCloudCover * 1.1, n + detail);
     // Thicker cloud is darker underneath: compare with a step toward the sun.
     float n2 = fbm(p + normalize(uSunDir.xz + vec2(1e-4)) * 0.12);
     float lit = clamp(0.62 + (n - n2) * 4.0, 0.3, 1.0);
@@ -77,6 +80,130 @@ vec3 skyWithClouds(vec3 dir, float time)
     // Fade into the haze at the horizon.
     float fade = smoothstep(0.0, 0.22, dir.y);
     return mix(sky, mix(cloud, sky, 1.0 - fade), cover * fade * 0.92);
+}
+
+// ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
+// A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
+// samples the cloud's density (a drifting "weather map" of where clouds
+// form, shaped into rounded bottoms and towering tops, eroded by 3D noise),
+// and a few steps toward the sun tell how much sunlight reaches it.
+// uCloudCover (0 clear .. 1 overcast) and uCloudDensity come from the game,
+// which sets them for wherever the camera is (so weather can differ across
+// the island).
+const float kCloudBottom = 1500.0;
+const float kCloudTop = 3400.0;
+
+float hash13(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
+float valueNoise3(vec3 p)
+{
+    vec3 i = floor(p), f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    float a = mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
+                  mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x), u.y);
+    float b = mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
+                  mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+
+float cloudDensity(vec3 p, float time, bool detail)
+{
+    float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+    if (h < 0.0 || h > 1.0) return 0.0;
+    vec2 wind = vec2(time * 7.0, time * 2.5);
+    vec2 q = (p.xz + wind) * 0.00022;
+    float weather = valueNoise(q) * 0.55 + valueNoise(q * 2.7 + vec2(3.1, 7.7)) * 0.3 + valueNoise(q * 6.1) * 0.15;
+    // Rounded bottoms; where the weather map is strongest, the tops tower higher.
+    float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, min(1.0, 0.35 + weather * 0.8), h));
+    float cover = max(uCloudCover, 0.0);
+    float d = clamp((weather * shape - (1.0 - cover) * 0.85) / max(cover * 0.85, 0.05), 0.0, 1.0);
+    if (detail && d > 0.0) {
+        vec3 w3 = vec3(wind.x, 0.0, wind.y);
+        float n = valueNoise3((p + w3) * 0.0011) * 0.65 + valueNoise3((p + w3 * 1.3) * 0.0042) * 0.35;
+        d = clamp(d * 1.5 - (1.0 - n) * 0.75, 0.0, 1.0);
+    }
+    return d * uCloudDensity;
+}
+
+float phaseHG(float c, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5); // times 4 pi: 1 for even scattering
+}
+
+vec3 starsAndAurora(vec3 dir, float time)
+{
+    vec3 c = vec3(0.0);
+    if (dir.y <= 0.0) return c;
+    // Stars, once the sky is dark.
+    float dark = 1.0 - smoothstep(0.015, 0.08, dot(uSkyZenith, vec3(0.2126, 0.7152, 0.0722))); // a night sky
+    if (dark > 0.0) {
+        vec3 cell = floor(dir * 300.0);
+        float h = hash13(cell);
+        float star = step(0.9965, h) * (1.0 - smoothstep(0.0, 0.35, length(fract(dir * 300.0) - 0.5)));
+        c += vec3(0.8, 0.85, 1.0) * star * (h - 0.9965) * 900.0 * dark * smoothstep(0.0, 0.2, dir.y);
+    }
+    // The northern lights: curtains of green (pink at the top) over the
+    // northern sky (-Z), drifting and rippling.
+    if (uAurora > 0.001) {
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < 20; ++i) {
+            float k = float(i) / 20.0;
+            vec2 p = dir.xz / (dir.y + 0.1) * (0.9 + k * 0.5);
+            float wave = valueNoise(vec2(p.x * 0.45 + time * 0.012, 1.7)) * 0.7 + valueNoise(vec2(p.x * 1.3 - time * 0.02, 5.3)) * 0.3;
+            float curtain = 1.0 - smoothstep(0.0, 0.035, abs(p.y * 0.35 + 0.55 + (wave - 0.5) * 1.2));
+            float rays = 0.15 + 1.7 * pow(valueNoise(vec2(p.x * 22.0 + wave * 10.0, time * 0.25)), 2.5);
+            vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.85, 0.2, 0.75), smoothstep(0.45, 1.0, k));
+            acc += col * curtain * rays * (1.0 - k * 0.6);
+        }
+        float north = smoothstep(-0.2, 0.55, -dir.z);
+        c += acc * (3.0 / 20.0) * uAurora * north * smoothstep(0.0, 0.12, dir.y) * dark;
+    }
+    return c;
+}
+
+vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
+{
+    vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
+    if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
+    float t0 = max((kCloudBottom - cam.y) / dir.y, 0.0);
+    float t1 = (kCloudTop - cam.y) / dir.y;
+    if (t1 <= 0.0 || t0 > 60000.0) return sky;
+    t1 = min(t1, t0 + 14000.0);
+    const int kSteps = 36;
+    float stepLen = (t1 - t0) / float(kSteps);
+    float jitter = hash12(pixel);
+    float cosA = dot(dir, uSunDir);
+    float phase = mix(phaseHG(cosA, 0.65), phaseHG(cosA, -0.2), 0.35);
+    vec3 sun = uSunColor * uSunIntensity * smoothstep(-0.08, 0.12, uSunDir.y);
+    vec3 ambient = mix(uSkyHorizon, uSkyZenith, 0.45);
+    float T = 1.0;
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < kSteps; ++i) {
+        vec3 p = cam + dir * (t0 + (float(i) + jitter) * stepLen);
+        float d = cloudDensity(p, time, true);
+        if (d < 0.003) continue;
+        float toward = 0.0;
+        for (int j = 1; j <= 4; ++j)
+            toward += cloudDensity(p + uSunDir * (float(j * j) * 70.0), time, false) * float(2 * j - 1) * 70.0;
+        float sunT = exp(-0.012 * toward);
+        float powder = 1.0 - 0.65 * exp(-d * 5.0);
+        float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+        vec3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
+        float stepT = exp(-0.018 * d * stepLen);
+        light += T * scatter * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02) break;
+    }
+    vec3 c = sky * T + light;
+    // Far-off clouds fade into the haze toward the horizon.
+    float haze = exp(-t0 * 0.000032);
+    return mix(skyColor(dir), c, haze);
 }
 
 // Filmic tone mapping (ACES fit), a little colour grading, then gamma.
@@ -750,7 +877,7 @@ void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = skyWithClouds(dir, uTime);
+    vec3 c = volumetricSky(dir, uCameraPos, uTime, gl_FragCoord.xy);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
     fragColor = vec4(c, 1.0);

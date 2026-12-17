@@ -69,6 +69,7 @@ struct FrameConstants {
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, aoEnabled;
+    float cloudCover, cloudDensity, aurora, weatherPad;
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -1284,6 +1285,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
     fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
+    fc.cloudCover = env.cloudCover;
+    fc.cloudDensity = env.cloudDensity;
+    fc.aurora = env.aurora;
+    fc.weatherPad = 0.0f;
     {
         const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
         for (size_t v = 0; v < n; ++v) {

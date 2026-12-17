@@ -38,6 +38,10 @@ struct Environment {
     float wetness = 0.0f;            // 0 = dry, 1 = just rained: dark, shiny streets with puddles (Direct3D 12)
     float nightLights = 0.0f;        // 0 = day, 1 = night: lights come on in windows (Direct3D 12)
     float time = 0.0f;               // seconds, for things that move by themselves (waves)
+    // The sky's weather where the camera is (the game sets these per region):
+    float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
+    float cloudDensity = 1.0f;       // how thick they are
+    float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
 
     // Ready-made times of day.
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
