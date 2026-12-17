@@ -78,6 +78,11 @@
 #include "GroundMeshes.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
+#include "ui/Controls.h"
+#include "ui/FrontEnd.h"
+#include "ui/Settings.h"
+#include "wild/WildCountry.h"
+#include "wildlife/Species.h"
 #include "places/Furniture.h"
 #include "places/PlaceArt.h"
 #include "places/PlaceDesign.h"
@@ -274,6 +279,13 @@ bool writeRadioDemo(const std::string& path)
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
+//   --skip-menu                straight into the game (test runs with --frames, --pause-at, --camera... skip it anyway)
+//   --menu SCREEN              screenshots of the front end: intro, title, main, settings, pause, credits, dev
+//   --settings-tab N           with --menu settings: which tab (0 display .. 6 accessibility)
+//   --menu-row N               with --menu: move the selection down N rows
+//   --menu-time S              with --menu intro: start the intro S seconds in
+//   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
+//   --settings-file PATH       read and write settings here instead of the usual place
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -358,6 +370,15 @@ struct Options {
     bool licence = false;
     bool pose = false;
     bool lookAtAnimal = false;
+    bool skipMenu = false;
+    std::string menu;
+    int settingsTab = 0;
+    int menuRow = 0;
+    float menuTime = 0.0f;
+    std::string menuAudioDemo;
+    std::string settingsFile;
+    std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
+    long devTestAt = -1;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -539,6 +560,23 @@ Options parseOptions(int argc, char** argv)
             o.pose = true;
         } else if (!std::strcmp(argv[i], "--look-at-animal")) {
             o.lookAtAnimal = true;
+        } else if (!std::strcmp(argv[i], "--skip-menu")) {
+            o.skipMenu = true;
+        } else if (!std::strcmp(argv[i], "--menu") && i + 1 < argc) {
+            o.menu = argv[++i];
+        } else if (!std::strcmp(argv[i], "--settings-tab") && i + 1 < argc) {
+            o.settingsTab = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--menu-row") && i + 1 < argc) {
+            o.menuRow = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--menu-time") && i + 1 < argc) {
+            o.menuTime = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--menu-audio-demo") && i + 1 < argc) {
+            o.menuAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
+            o.devTest = argv[++i];
+            o.devTestAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
+            o.settingsFile = argv[++i];
         }
     }
     return o;
@@ -694,9 +732,24 @@ int run(int argc, char** argv)
         return ok ? 0 : 1;
     }
 
+    if (!opt.menuAudioDemo.empty()) {
+        const bool ok = sandbox::ui::renderMenuAudioDemo(opt.menuAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.menuAudioDemo : "Could not write " + opt.menuAudioDemo);
+        return ok ? 0 : 1;
+    }
+
+    // The player's settings (menus, controls, accessibility). Test runs leave
+    // the window as it is and go straight into the game.
+    const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
+                         opt.pedCam >= 0 || opt.poi >= 0 || opt.showroom;
+    const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
+    const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
+    sandbox::ui::GameSettings settings;
+    sandbox::ui::loadSettings(settings, settingsFile);
+
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
-    redline::Graphics graphics = redline::createGraphics({.title = "Redline Sandbox", .vsync = opt.vsync}, opt.api);
+    redline::Graphics graphics = redline::createGraphics({.title = "Redline", .vsync = opt.vsync && settings.vsync}, opt.api);
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
@@ -860,6 +913,9 @@ int run(int argc, char** argv)
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     combatView.loadHud(renderer);
+    // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
+    sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
+    frontEnd.loadFonts(renderer);
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
@@ -937,6 +993,328 @@ int run(int argc, char** argv)
         follow.pitch = opt.view[1];
         follow.distance = opt.view[2];
     }
+    bool streamingFrozen = false;
+    // --- Settings: applied now, and again whenever the menus change them ---
+    int appliedTextures = -1;
+    bool appliedDisplay = false;
+    auto applySettings = [&] {
+        serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
+        using namespace sandbox::ui;
+        window.setVsync(opt.vsync && settings.vsync);
+        window.setBindings(settings.bindings);
+        redline::LookSettings look;
+        look.mouseSensitivity = settings.mouseSensitivity;
+        look.invertMouseY = settings.invertMouseY;
+        look.padLookSpeed = settings.padSensitivity;
+        look.invertPadY = settings.invertPadY;
+        look.padDeadzone = settings.padDeadzone;
+        window.setLook(look);
+        renderer.shadowsEnabled = settings.shadows > 0;
+        renderer.shadowDistance = shadowDistanceFor(settings.shadows);
+        renderer.shadowRadius = shadowRadiusFor(settings.shadows);
+        renderer.ambientOcclusion = settings.ambientOcclusion;
+        renderer.reflectionsEnabled = settings.reflections;
+        renderer.bloomEnabled = settings.bloom;
+        renderer.antiAliasing = settings.antiAliasing;
+        renderer.display.brightness = settings.brightness;
+        renderer.display.gamma = settings.gamma;
+        renderer.display.filmGrain = settings.filmGrain;
+        renderer.display.colorblind = settings.colorblind;
+        renderer.display.colorblindStrength = settings.colorblindStrength;
+        follow.fovY = settings.fov;
+        chase.baseFov = settings.fov - 2.0f;
+        // Textures: rebuilt only when their quality changes (takes a few seconds), not in test runs that set their own.
+        if (opt.textureSize > 0 && opt.textureSize == 2048 && appliedTextures != settings.textureQuality) {
+            if (appliedTextures >= 0) {
+                const uint32_t px = uint32_t(textureSizeFor(settings.textureQuality));
+                renderer.setTextures(textureLibrary.build(px));
+                redline::log::info("Textures rebuilt at " + std::to_string(px) + " px");
+            } else if (settings.textureQuality < 2) {
+                renderer.setTextures(textureLibrary.build(uint32_t(textureSizeFor(settings.textureQuality))));
+            }
+            appliedTextures = settings.textureQuality;
+        }
+        if (!appliedDisplay && !testRun) {
+            window.setWindowMode(redline::WindowMode(settings.windowMode), settings.width, settings.height);
+            appliedDisplay = true;
+        }
+    };
+    applySettings();
+
+    // --- The dev menu (F12 in game): quick tools for playtesting ---
+    float devTimeScale = 1.0f;
+    bool infiniteAmmo = false;
+    struct Scheduled {
+        float at;
+        std::function<void()> run;
+    };
+    std::vector<Scheduled> devSchedule; // things a test sets off over the next few seconds
+    float devClock = 0.0f;
+    struct Benchmark {
+        bool running = false;
+        float time = 0.0f;
+        std::vector<float> frames;
+    } bench;
+    sandbox::ui::TitleScene benchPath(*world.world);
+    int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
+    // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
+    auto playerAhead = [&](float d) {
+        const float y = sim.player().yaw();
+        return sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * d;
+    };
+    auto teleport = [&](glm::vec2 at, const std::string& name) {
+        flying = false;
+        sim.dropPlayerAt(at.x, at.y, sim.player().yaw());
+        faceCameraBehindPlayer();
+        streamer.preload(sim.player().focus(), 400.0f);
+        frontEnd.dev().notify("Teleported to " + name);
+    };
+    {
+        sandbox::ui::DevMenu& dev = frontEnd.dev();
+        // World: places.
+        {
+            std::vector<std::string> towns, sights;
+            for (const sandbox::Settlement& t : world.world->settlements())
+                towns.push_back(t.name);
+            for (const sandbox::LandmarkPlacement& l : world.world->landmarks())
+                sights.push_back(l.name);
+            dev.addHeader("TELEPORT", "PLACES");
+            dev.addChoice("TELEPORT", "Town", "Pick a town, then press Go below.", towns, [&] { return devTownPick; }, [&](int v) { devTownPick = v; });
+            dev.addButton("TELEPORT", "Go to that town", "", [&] {
+                const auto& t = world.world->settlements();
+                if (!t.empty()) {
+                    const sandbox::Settlement& s = t[size_t(devTownPick) % t.size()];
+                    teleport(s.centre + glm::vec2(3.0f, 3.0f), s.name);
+                }
+            });
+            dev.addChoice("TELEPORT", "Landmark", "Shy Town's landmarks.", sights, [&] { return devLandmarkPick; }, [&](int v) { devLandmarkPick = v; });
+            dev.addButton("TELEPORT", "Go to that landmark", "", [&] {
+                const auto& l = world.world->landmarks();
+                if (!l.empty()) {
+                    const sandbox::LandmarkPlacement& p = l[size_t(devLandmarkPick) % l.size()];
+                    teleport({p.min.x - 6.0f, p.centre.y}, p.name);
+                }
+            });
+            dev.addChoice("TELEPORT", "Wild country", "Hunting grounds and places in the Ironback Mountains.",
+                          {"Bass Ackwards store", "Trailhead", "Hunting stand", "Cabin", "Old mine", "Plane crash", "Bigfoot crossing", "Bear den", "Elk meadow"},
+                          [&] { return devPoiPick; }, [&](int v) { devPoiPick = v; });
+            dev.addButton("TELEPORT", "Go to that place", "", [&] {
+                const auto& wc = sandbox::wild::wildCountry(*world.world);
+                if (const sandbox::wild::Poi* p = wc.find(sandbox::wild::PoiKind(devPoiPick))) {
+                    const glm::vec2 front(std::sin(p->yaw), std::cos(p->yaw));
+                    teleport(p->position + front * 15.0f, p->name);
+                }
+            });
+            dev.addButton("TELEPORT", "Back to the start", "Outside the shop downtown where the game starts.", [&] {
+                glm::vec3 pos, target;
+                world.world->findSpawn(pos, target);
+                teleport({pos.x, pos.z}, "the start");
+            });
+            dev.addButton("TELEPORT", "Fly camera here", "Same as V: fly around, V again to land.", [&] {
+                flying = true;
+                camera.position = follow.position();
+                camera.yaw = follow.yaw;
+                camera.pitch = follow.pitch;
+            });
+        }
+        // Spawning.
+        {
+            std::vector<std::string> cars;
+            for (const sandbox::CarDesign& d : sandbox::carCatalogue())
+                cars.push_back(d.make + " " + d.model);
+            dev.addHeader("SPAWN", "VEHICLES");
+            dev.addChoice("SPAWN", "Car", "", cars, [&] { return devCarModel; }, [&](int v) { devCarModel = v; });
+            dev.addButton("SPAWN", "Spawn it in front of me", "", [&, cars] {
+                const glm::vec3 at = playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f);
+                sim.cars().spawn(devCarModel % int(sim.carModels().size()), uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
+                frontEnd.dev().notify("Spawned a " + cars[size_t(devCarModel) % cars.size()]);
+            });
+            dev.addButton("SPAWN", "Put me in it, on the road", "Drops you at the wheel in the nearest lane.", [&] {
+                float yaw = 0.0f;
+                const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+                sim.spawnPlayerInCar(devCarModel % int(sim.carModels().size()), at, yaw);
+                flying = false;
+            });
+            dev.addHeader("SPAWN", "WEAPONS");
+            dev.addButton("SPAWN", "Every weapon, full ammo", "", [&] {
+                for (int w = 0; w < sandbox::combat::kWeaponCount; ++w) {
+                    const auto id = sandbox::combat::WeaponId(w);
+                    sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo * 4);
+                }
+                frontEnd.dev().notify("Every weapon added");
+            });
+            dev.addToggle("SPAWN", "Infinite ammo", "Magazines refill as you fire.", [&] { return infiniteAmmo; }, [&](bool v) { infiniteAmmo = v; });
+            dev.addButton("SPAWN", "Range dummies", "Same as T: people to practise on.", [&] { sim.combat().dummies().spawnRow(sim.player().feet(), sim.player().yaw(), 9.0f, 4); });
+            dev.addButton("SPAWN", "Hunting licence", "", [&] { sim.hunting().giveLicence(); frontEnd.dev().notify("Licence in your pocket"); });
+            std::vector<std::string> species;
+            for (int i = 0; i < sandbox::wildlife::kSpeciesCount; ++i)
+                species.push_back(sandbox::wildlife::species(i).name);
+            dev.addHeader("SPAWN", "ANIMALS");
+            dev.addChoice("SPAWN", "Animal", "", species, [&] { return devSpecies; }, [&](int v) { devSpecies = v; });
+            dev.addButton("SPAWN", "Spawn a group 25 m ahead", "", [&] {
+                const glm::vec3 at = playerAhead(25.0f);
+                sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(devSpecies % sandbox::wildlife::kSpeciesCount), {at.x, at.z}, 4);
+            });
+            dev.addButton("SPAWN", "Every species in a row", "", [&] {
+                const float y = sim.player().yaw();
+                sim.wildlife().spawnShowcase(*world.world, playerAhead(14.0f), std::atan2(-std::sin(y), -std::cos(y)));
+            });
+            dev.addHeader("SPAWN", "PROPS");
+            dev.addButton("SPAWN", "A heap of crates and barrels", "", [&] {
+                for (int i = 0; i < 24; ++i) {
+                    const glm::vec3 at = playerAhead(5.0f) + glm::vec3(float(i % 4) * 0.7f - 1.0f, 1.0f + float(i / 4) * 0.9f, float(i % 3) * 0.5f);
+                    sim.spawnProp(sandbox::PropKind(i % int(sandbox::PropKind::Count)), at, float(i));
+                }
+            });
+        }
+        // World state.
+        {
+            dev.addHeader("WORLD", "TIME AND WEATHER");
+            dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night"}, [&] { return timeOfDay; },
+                          [&](int v) { timeOfDay = v; applyEnvironment(); });
+            dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
+            dev.addHeader("WORLD", "LIFE");
+            dev.addToggle("WORLD", "Traffic", "", [&] { return sim.trafficEnabled; }, [&](bool v) { sim.trafficEnabled = v; });
+            dev.addToggle("WORLD", "Pedestrians", "", [&] { return sim.pedestriansEnabled; }, [&](bool v) {
+                sim.pedestriansEnabled = v;
+                if (v && !crowd.loaded())
+                    crowd.load(sim.pedestrians());
+            });
+            dev.addToggle("WORLD", "Wildlife", "", [&] { return sim.wildlifeEnabled; }, [&](bool v) { sim.wildlifeEnabled = v; });
+            dev.addHeader("WORLD", "SIMULATION");
+            dev.addSlider("WORLD", "Time scale", "Slows everything down or speeds it up (physics too).", 0.1f, 2.0f, 0.1f,
+                          [&] { return devTimeScale; }, [&](float v) { devTimeScale = v; }, [](float v) { char b[16]; std::snprintf(b, sizeof b, "x%.1f", double(v)); return std::string(b); });
+            dev.addToggle("WORLD", "Freeze streaming", "Same as F4: fly up to see what's loaded.", [&] { return streamingFrozen; }, [&](bool v) { streamingFrozen = v; });
+        }
+        // Debug views.
+        {
+            dev.addToggle("DEBUG", "Performance stats", "FPS, frame-time graph, draw calls, triangles, streaming, physics.", [&] { return frontEnd.dev().showStats; },
+                          [&](bool v) { frontEnd.dev().showStats = v; });
+            dev.addToggle("DEBUG", "Wireframe", "Same as F1.", [&] { return renderer.wireframe; }, [&](bool v) { renderer.wireframe = v; });
+            dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
+            dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
+            dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
+            dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
+        }
+        // Stress tests: each one turns the stats on so you can watch the frame time.
+        {
+            auto stress = [&](const std::string& name) {
+                frontEnd.dev().showStats = true;
+                frontEnd.dev().notify(name + ": watch the frame time");
+                frontEnd.dev().setOpen(false);
+                window.setInputSuspended(false);
+                window.setCursorCaptured(true);
+                devSchedule.clear();
+                devClock = 0.0f;
+            };
+            dev.addHeader("STRESS TESTS", "PHYSICS");
+            dev.addButton("STRESS TESTS", "Body pile-up", "32 people dropped from up to 20 m onto one spot: ragdolls landing on ragdolls.", [&, stress] {
+                stress("Body pile-up");
+                const glm::vec3 base = playerAhead(8.0f);
+                for (int i = 0; i < int(sandbox::combat::TargetDummies::kMax); ++i)
+                    devSchedule.push_back({float(i) * 0.12f, [&, base, i] {
+                        auto& d = sim.combat().dummies();
+                        const glm::vec3 at = base + glm::vec3(std::sin(float(i) * 2.4f) * 0.8f, 2.0f + float(i) * 0.6f, std::cos(float(i) * 2.4f) * 0.8f);
+                        d.spawn(at, float(i) * 0.7f);
+                        const size_t which = d.dummies().size() - 1;
+                        d.hit(which, redline::physics::Chest, 500.0f, glm::vec3(std::sin(float(i)) * 30.0f, -20.0f, std::cos(float(i)) * 30.0f), at + glm::vec3(0, 1.3f, 0), true);
+                    }});
+            });
+            dev.addButton("STRESS TESTS", "Explosion chain", "Twelve blasts walking down the street through a heap of crates, cars and people.", [&, stress] {
+                stress("Explosion chain");
+                const float y = sim.player().yaw();
+                const glm::vec3 fwd(std::sin(y), 0.0f, std::cos(y));
+                const glm::vec3 base = sim.player().feet() + fwd * 10.0f;
+                for (int i = 0; i < 30; ++i)
+                    sim.spawnProp(sandbox::PropKind(i % int(sandbox::PropKind::Count)), base + fwd * float(i % 10) * 3.0f + glm::vec3(0.0f, 0.6f + float(i / 10), 0.0f), float(i));
+                for (int i = 0; i < 3; ++i)
+                    sim.cars().spawn(i % int(sim.carModels().size()), uint32_t(i * 7 + 3), base + fwd * (8.0f + float(i) * 9.0f) + glm::vec3(3.5f, 0.4f, 0.0f), y + 1.5708f);
+                for (int i = 0; i < 12; ++i)
+                    devSchedule.push_back({0.6f + float(i) * 0.35f, [&, base, fwd, i] {
+                        const glm::vec3 c = base + fwd * (float(i) * 2.6f) + glm::vec3(std::sin(float(i) * 1.7f) * 2.5f, 0.3f, 0.0f);
+                        sim.blastAt(c, 9.0f, 1.0f);
+                        frontEnd.captions().sound(sandbox::ui::Captions::Sound::Explosion, c);
+                        if (settings.vibration)
+                            window.rumble(0.9f * settings.vibrationStrength, 0.6f * settings.vibrationStrength, 0.3f);
+                    }});
+            });
+            dev.addButton("STRESS TESTS", "Heavy shootout", "A rifle, infinite ammo and 16 people to fight, sweeping fire across them for 8 seconds (impacts, ragdolls, a panicking street). Armed enemies arrive with the police update.", [&, stress] {
+                stress("Heavy shootout");
+                const auto rifle = sandbox::combat::WeaponId(5);
+                sim.combat().give(rifle, 900);
+                sim.combat().select(rifle);
+                infiniteAmmo = true;
+                auto& d = sim.combat().dummies();
+                d.clear();
+                const float y = sim.player().yaw();
+                for (int i = 0; i < 16; ++i) {
+                    const float a = y + (float(i) / 15.0f - 0.5f) * 1.2f;
+                    d.spawn(sim.player().feet() + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * (12.0f + float(i % 3) * 4.0f), a + 3.14159f);
+                }
+                follow.yaw = glm::degrees(-y) + 180.0f - 30.0f;
+                for (int i = 0; i < 480; ++i)
+                    devSchedule.push_back({0.5f + float(i) / 60.0f, [&, i] {
+                        follow.yaw += 60.0f / 480.0f * (i < 240 ? 1.0f : -1.0f) * 2.0f;
+                    }});
+            });
+            dev.addButton("STRESS TESTS", "Car pile-up", "Twelve cars dropped in a heap on the road: crumpling, glass, tyres.", [&, stress] {
+                stress("Car pile-up");
+                float yaw = 0.0f;
+                const glm::vec3 at = roadStartNear(*world.world, playerAhead(15.0f), yaw);
+                for (int i = 0; i < 12; ++i)
+                    devSchedule.push_back({float(i) * 0.25f, [&, at, yaw, i] {
+                        sim.cars().spawn(i % int(sim.carModels().size()), uint32_t(i * 13 + 1),
+                                         at + glm::vec3(std::sin(float(i)) * 1.5f, 3.0f + float(i) * 1.6f, std::cos(float(i)) * 2.0f), yaw + float(i) * 0.5f);
+                    }});
+            });
+            dev.addHeader("STRESS TESTS", "RENDERING");
+            dev.addButton("STRESS TESTS", "Night rain, every light on", "Night, wet streets, traffic and people on: reflections and lights.", [&, stress] {
+                stress("Night rain");
+                timeOfDay = int(TimeOfDay::Night);
+                wet = true;
+                applyEnvironment();
+                sim.trafficEnabled = sim.pedestriansEnabled = true;
+                if (!crowd.loaded())
+                    crowd.load(sim.pedestrians());
+            });
+            dev.addButton("STRESS TESTS", "Fly-through benchmark", "40 seconds through Shy Town on the title screen's camera path, then the average and worst frame times.", [&, stress] {
+                stress("Benchmark");
+                bench = Benchmark{};
+                bench.running = true;
+                benchPath.restart();
+                flying = true;
+            });
+            dev.addButton("STRESS TESTS", "Clear test debris", "Removes the dummies (props and cars are cleaned up as you leave).", [&] {
+                sim.combat().dummies().clear();
+                devSchedule.clear();
+                infiniteAmmo = false;
+                frontEnd.dev().notify("Cleared");
+            });
+        }
+        dev.statsLines = [&] {
+            const redline::RenderStats& rs = renderer.stats();
+            const redline::StreamerStats st = streamer.stats();
+            const sandbox::TrafficStats ts = sim.traffic().stats();
+            char a[160], b[160], c[160];
+            std::snprintf(a, sizeof a, "%s on %s", apiName, renderer.deviceName().c_str());
+            std::snprintf(b, sizeof b, "%zu draws, %.0fk tris, %zu culled", rs.drawCalls, double(rs.triangles) / 1000.0, rs.meshesCulled);
+            std::snprintf(c, sizeof c, "%zu chunks (%.0f MB), %d cars, %zu people, %zu dummies", st.chunksLoaded, double(st.gpuMegabytes),
+                          ts.physics + ts.ghosts, sim.pedestrians().people().size(), sim.combat().dummies().dummies().size());
+            std::vector<std::string> out = {a, b, c};
+            if (rs.gpuBudgetMB > 0.0f) {
+                char v[96];
+                std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+                out.push_back(v);
+            }
+            if (bench.running) {
+                char v[64];
+                std::snprintf(v, sizeof v, "Benchmark: %.0f / 40 s", double(bench.time));
+                out.push_back(v);
+            }
+            return out;
+        };
+    }
+
     // Out in the wild country: by one of its places, or anywhere.
     if (opt.poi >= 0 || opt.hasPlayerAt) {
         glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
@@ -1037,13 +1415,19 @@ int run(int argc, char** argv)
     double fpsTimer = 0.0;
     int fpsFrames = 0;
     long frame = 0;
-    bool streamingFrozen = false;
     size_t nextTown = 1;
     float waveClock = 0.0f; // seconds, for the waves
     float worstFrameMs = 0.0f;
     long slowFrames = 0;
     std::vector<const redline::Mesh*> drawList;
     std::vector<redline::MeshInstance> instances;
+    bool wasTitle = false;
+    size_t shotsHeard = 0;      // gunshots already captioned
+    double lastShotTime = -1.0;
+    if (!opt.menu.empty()) {
+        // Screenshots of the front end.
+        frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
+    }
 
     while (window.isOpen()) {
         const double now = window.time();
@@ -1058,17 +1442,78 @@ int run(int argc, char** argv)
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
         }
 
+        // --- Menus (they take the input while open; Esc opens the pause menu, F12 the dev menu) ---
+        frontEnd.update(rawDt > 0.0f ? std::min(rawDt, 0.1f) : dt);
+        if (frontEnd.quitRequested())
+            window.close();
+        if (frontEnd.takeDisplayChanged()) {
+            window.setWindowMode(redline::WindowMode(settings.windowMode), settings.width, settings.height);
+            appliedDisplay = true;
+        }
+        if (frontEnd.takeSettingsChanged())
+            applySettings();
+        const bool titleShot = frontEnd.showsTitle();
+        if (titleShot) {
+            // The title backdrop: the live city filmed by the title camera.
+            camera.position = frontEnd.titleScene().position();
+            camera.lookAt(frontEnd.titleScene().target());
+            if (frontEnd.titleScene().cut())
+                streamer.preload(camera.position, 450.0f);
+        } else if (wasTitle) {
+            streamer.preload(flying ? camera.position : sim.player().focus(), 400.0f);
+            faceCameraBehindPlayer();
+        }
+        wasTitle = titleShot;
+        // Dev menu tests and the benchmark.
+        if (frame == opt.devTestAt && !opt.devTest.empty() && !frontEnd.dev().press(opt.devTest))
+            redline::log::warn("No dev menu button called '" + opt.devTest + "'");
+        devClock += dt;
+        for (size_t i = 0; i < devSchedule.size();) {
+            if (devSchedule[i].at <= devClock) {
+                auto run = std::move(devSchedule[i].run);
+                devSchedule.erase(devSchedule.begin() + long(i));
+                run();
+            } else {
+                ++i;
+            }
+        }
+        if (bench.running) {
+            bench.time += rawDt;
+            if (bench.time > 1.0f)
+                bench.frames.push_back(rawDt * 1000.0f);
+            benchPath.update(std::min(rawDt, 0.1f), false);
+            camera.position = benchPath.position();
+            camera.lookAt(benchPath.target());
+            if (benchPath.cut())
+                streamer.preload(camera.position, 450.0f);
+            if (bench.time >= 40.0f) {
+                bench.running = false;
+                flying = false;
+                std::vector<float> f = bench.frames;
+                std::sort(f.begin(), f.end());
+                float sum = 0.0f;
+                for (float v : f)
+                    sum += v;
+                const float avg = f.empty() ? 0.0f : sum / float(f.size());
+                const float low = f.empty() ? 0.0f : f[std::min(f.size() - 1, size_t(float(f.size()) * 0.99f))];
+                char msg[160];
+                std::snprintf(msg, sizeof msg, "Benchmark: average %.0f FPS (%.1f ms), 1%% low %.0f FPS (%.1f ms)",
+                              avg > 0.0f ? 1000.0 / avg : 0.0, double(avg), low > 0.0f ? 1000.0 / low : 0.0, double(low));
+                redline::log::info(msg);
+                frontEnd.dev().notify(msg);
+                frontEnd.toast(msg);
+            }
+        }
+
         // --- Input ---
-        if (!window.isCursorCaptured() && window.wasMousePressed(redline::MouseButton::Left))
-            window.setCursorCaptured(true);
-        if (window.isCursorCaptured() && window.wasKeyPressed(redline::Key::Escape))
-            window.setCursorCaptured(false);
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
             renderer.shadowsEnabled = !renderer.shadowsEnabled;
         if (window.wasKeyPressed(redline::Key::F3)) {
             world = makeWorld(++seed);
+            frontEnd.setWorld(*world.world);
+            benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             sim.setWorld(world.world);
@@ -1294,6 +1739,10 @@ int run(int argc, char** argv)
             }
             if (opt.dummies && frame == 1)
                 in.combat.spawnDummies = true;
+            if (infiniteAmmo)
+                in.combat.refillAmmo = true;
+            if (bench.running)
+                in.combat.fire = in.combat.aim = false;
             // E acts on the place prompt (not "next weapon") while one is up.
             if (places->interactKeyTaken() && in.combat.cycle > 0)
                 in.combat.cycle = 0;
@@ -1362,6 +1811,7 @@ int run(int argc, char** argv)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (window.wasKeyPressed(redline::Key::O)) {
                 serviceView.subtitles = !serviceView.subtitles;
+                settings.subtitles = serviceView.subtitles;
                 redline::log::info(serviceView.subtitles ? "Subtitles on" : "Subtitles off");
             }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
@@ -1433,18 +1883,23 @@ int run(int argc, char** argv)
             }
         }
         in.cameraYaw = follow.yawRadians();
-        const bool paused = opt.pauseAt >= 0 && frame >= opt.pauseAt;
+        const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen;
         chase.mouseLook = !wheelOpen;
+        // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
+        float speed = std::clamp(settings.gameSpeed, 0.5f, 1.0f) * devTimeScale;
+        if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
+            speed *= 0.4f;
         if (!paused) {
-            sim.update(in, wheelOpen ? dt * 0.3f : dt);
-            places->update(sim, placeIn, wheelOpen ? dt * 0.3f : dt);
-            bodyShops->update(sim, *places, shopIn, wheelOpen ? dt * 0.3f : dt);
-            bodyView.update(sim, pocketIn, dt);
+            const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
+            sim.update(in, step);
+            places->update(sim, placeIn, step);
+            bodyShops->update(sim, *places, shopIn, step);
+            bodyView.update(sim, pocketIn, dt * speed);
         }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
@@ -1514,14 +1969,14 @@ int run(int argc, char** argv)
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
         const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
-        const bool freeCamera = flying || shotCam;
+        const bool freeCamera = flying || shotCam || titleShot;
         const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
         const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
-            const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right);
+            const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -1823,7 +2278,8 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        combatView.drawHud(renderer, size, sim, flying || warming,
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot;
+        combatView.drawHud(renderer, size, sim, flying || warming || hideHud,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         for (const std::string& m : sim.takeMessages()) {
             serviceView.message(m, float(sim.time()));
@@ -1831,39 +2287,82 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
-        serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming);
+        serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
-            if (!warming) {
+            if (!warming && frontEnd.playing()) {
                 dispatchRadio.say(line);
                 serviceView.radioSubtitle(line.who, line.text, float(sim.time()));
             }
         }
         dispatchRadio.update(float(dt));
-        placesView->drawHud(*places, renderer, size, flying || warming);
-        bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming);
-        renderer.screenEffects = (flying && !shotCam) || warming ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        placesView->drawHud(*places, renderer, size, flying || warming || hideHud);
+        bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud);
+        renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
-                            view.projection * view.view, !flying && !chasing && follow.scope > 0.85f, flying || warming || shotCam);
+                            view.projection * view.view, !flying && !chasing && follow.scope > 0.85f,
+                            flying || warming || shotCam || hideHud);
+        // Sounds you can see: captions and direction marks for gunfire, horns, crashes, blasts; and the gamepad's rumble.
+        std::vector<sandbox::HornEvent> horns = sim.takeHorns();
+        std::vector<sandbox::CrashEvent> crashes = sim.cars().takeCrashes();
+        {
+            sandbox::ui::Captions& cap = frontEnd.captions();
+            cap.update(dt, viewPos, viewFwd);
+            const auto& recent = sim.noise().recent;
+            const glm::vec3 me = sim.player().feet();
+            for (const sandbox::combat::Gunshot& g : recent) {
+                if (g.time <= lastShotTime)
+                    continue;
+                const bool mine = glm::length(g.position - sim.noise().shooterPosition) < 2.5f;
+                if (!mine && glm::length(g.position - me) < g.loudness)
+                    cap.sound(sandbox::ui::Captions::Sound::Gunfire, g.position);
+                if (mine && settings.vibration && g.weapon != sandbox::combat::WeaponClass::Melee)
+                    window.rumble(0.25f * settings.vibrationStrength, 0.55f * settings.vibrationStrength, 0.08f);
+            }
+            if (!recent.empty())
+                lastShotTime = recent.back().time;
+            (void)shotsHeard;
+            for (const sandbox::HornEvent& h : horns)
+                if (glm::length(h.position - me) < 120.0f)
+                    cap.sound(sandbox::ui::Captions::Sound::Horn, h.position);
+            for (const sandbox::CrashEvent& c : crashes) {
+                if (c.speed > 4.0f && glm::length(c.position - me) < 150.0f)
+                    cap.sound(sandbox::ui::Captions::Sound::Crash, c.position, c.glass ? "Glass breaking" : "");
+                if (c.involvesPlayer && settings.vibration)
+                    window.rumble(std::min(1.0f, c.speed / 15.0f) * settings.vibrationStrength, 0.3f * settings.vibrationStrength, 0.25f);
+            }
+            if (in.blast) {
+                cap.sound(sandbox::ui::Captions::Sound::Explosion, sim.player().feet() + viewFwd * 4.0f);
+                if (settings.vibration)
+                    window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
+            }
+        }
+        frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
         environment.time = waveClock;
         {
             // The sky where the camera is (cloud cover, the northern lights): set per frame from the time of day's own.
-            const float baseCover = environment.cloudCover;
-            sandbox::applyRegionalSky(viewPos, environment);
-            if (opt.aurora >= 0.0f) environment.aurora = opt.aurora;
-            if (opt.cloudCover >= 0.0f) environment.cloudCover = opt.cloudCover;
-            renderer.render(drawList, instances, view, environment, size);
-            environment.cloudCover = baseCover;
+            // The title screen is always at dusk, with the city's lights coming on.
+            redline::Environment frameEnv = environment;
+            if (titleShot) {
+                frameEnv = redline::Environment::preset(TimeOfDay::Dusk);
+                frameEnv.fogDensity = environment.fogDensity;
+                frameEnv.fogEnd = environment.fogEnd;
+                frameEnv.time = environment.time;
+            }
+            sandbox::applyRegionalSky(viewPos, frameEnv);
+            if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
+            if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
+            renderer.render(drawList, instances, view, frameEnv, size);
         }
         renderer.shadowsEnabled = shadows;
 
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
-            carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
-            carAudio.events(sim.takeHorns(), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
+            carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
+            carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
@@ -1878,6 +2377,15 @@ int run(int argc, char** argv)
         }
 
         window.endFrame();
+        frontEnd.dev().recordFrame(rawDt * 1000.0f);
+        // Frame rate limit (settings).
+        if (settings.frameCap > 0 && opt.frames < 0) {
+            const double until = now + 1.0 / double(settings.frameCap);
+            while (window.time() < until - 0.0015)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            while (window.time() < until) {
+            }
+        }
 
         // --- Status in the title bar ---
         fpsTimer += dt;
@@ -1923,6 +2431,7 @@ int run(int argc, char** argv)
             if (!wanted.empty())
                 fullTitle += "  |  " + wanted;
             window.setTitle(fullTitle.c_str());
+            frontEnd.setLocation(placeName(*world.world, flying ? camera.position : sim.player().feet()));
             fpsTimer = 0.0;
             fpsFrames = 0;
         }

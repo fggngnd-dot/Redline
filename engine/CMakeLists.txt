@@ -11,6 +11,7 @@ add_library(RedlineEngine STATIC
     include/redline/Overlay.h
     include/redline/Renderer.h
     include/redline/Skinning.h
+    include/redline/Speech.h
     include/redline/Textures.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
@@ -24,6 +25,7 @@ add_library(RedlineEngine STATIC
     src/Model.cpp
     src/Overlay.cpp
     src/Skinning.cpp
+    src/platform/Speech.cpp
     src/Textures.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
@@ -64,6 +66,10 @@ if(WIN32 AND REDLINE_D3D12)
     )
     target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)
+endif()
+
+if(WIN32)
+    target_link_libraries(RedlineEngine PRIVATE ole32) # menu narration (Windows speech, SAPI)
 endif()
 
 target_include_directories(RedlineEngine PUBLIC include)

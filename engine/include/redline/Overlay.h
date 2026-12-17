@@ -36,8 +36,19 @@ class OverlayCanvas {
 public:
     OverlayCanvas();
     // Bakes the printable ASCII letters of a font into the image. Without a
-    // font, text() draws nothing (shapes still work).
+    // font, text() draws nothing (shapes still work). This is font 0.
     bool loadFont(const std::string& path);
+    // Bakes another font into the free space below the first, at the given
+    // pixel sizes (the first font's place in the image never changes, so
+    // canvases that baked only it can share the image). Returns its number
+    // for setFont(), or -1 (missing file, or no room left).
+    int addFont(const std::string& path, const std::vector<float>& sizes);
+    // Bakes a font again in the same place (same sizes): to swap the text face
+    // at run time. False if it doesn't fit there.
+    bool replaceFont(int font, const std::string& path);
+    // Which font text() and friends use from now on.
+    void setFont(int font) { m_font = (font >= 0 && size_t(font) < m_fonts.size()) ? font : 0; }
+    int font() const { return m_font; }
 
     const std::vector<uint8_t>& image() const { return m_image; }
     uint32_t imageWidth() const { return kImageWidth; }
@@ -52,6 +63,12 @@ public:
     void triangle(glm::vec2 a, glm::vec2 b, glm::vec2 c, Rgba color);
     void quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgba color);
     void rect(glm::vec2 topLeft, glm::vec2 size, Rgba color);
+    // A quad with its own colour at each corner (a, b, c, d in order round it): gradients.
+    void quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgba ca, Rgba cb, Rgba cc, Rgba cd);
+    void verticalGradient(glm::vec2 topLeft, glm::vec2 size, Rgba top, Rgba bottom);
+    void horizontalGradient(glm::vec2 topLeft, glm::vec2 size, Rgba left, Rgba right);
+    // A rectangle outline `width` pixels thick, inside the rectangle.
+    void frame(glm::vec2 topLeft, glm::vec2 size, float width, Rgba color);
     // A straight line `width` pixels thick.
     void line(glm::vec2 a, glm::vec2 b, float width, Rgba color);
     // Part of a ring between two radii, from angle a0 to a1 (radians; 0 =
@@ -83,11 +100,18 @@ private:
         float pixelHeight = 0.0f, ascent = 0.0f, descent = 0.0f, cap = 0.0f;
         std::array<Glyph, 96> glyphs{}; // ' ' .. '~'
     };
+    struct BakedFont {
+        std::vector<BakedSize> sizes;
+        int top = 0, bottom = 0; // rows of the image it takes
+        std::string path;
+    };
     const BakedSize& pick(float pixelHeight) const;
+    bool bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit);
 
     std::vector<uint8_t> m_image;
     std::vector<OverlayVertex>* m_out = nullptr;
-    std::vector<BakedSize> m_sizes;
+    std::vector<BakedFont> m_fonts;
+    int m_font = 0;
     glm::vec2 m_whiteUv{0.0f};
 };
 

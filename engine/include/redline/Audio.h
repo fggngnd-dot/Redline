@@ -16,9 +16,15 @@
 
 namespace redline::audio {
 
+// Which volume slider a voice listens to.
+enum class Bus { Effects, Music, Dialogue, Radio, Interface, Count };
+constexpr int kBusCount = int(Bus::Count);
+
 class Voice {
 public:
     virtual ~Voice() = default;
+    // Which volume slider turns this voice up and down (default: sound effects).
+    virtual Bus bus() const { return Bus::Effects; }
     // Adds `frames` stereo frames (left, right, left, right...) into `out`.
     // Runs on the audio thread: no locks, no allocation, no waiting.
     virtual void render(float* out, int frames, float sampleRate) = 0;
@@ -41,6 +47,11 @@ public:
     void add(std::shared_ptr<Voice> voice);
     void remove(const Voice* voice);
     std::atomic<float> masterVolume{0.8f};
+    // Each bus's volume (0..1, on top of the master volume). Changes glide
+    // over one audio block, so moving a slider never clicks.
+    std::atomic<float> busVolume[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    // Both speakers play the same mix (for one ear / one speaker).
+    std::atomic<bool> mono{false};
 
     // Mixes every voice into `out` (stereo frames), with the master volume and
     // a soft limiter. The audio thread calls this; tests call it directly to
@@ -52,6 +63,8 @@ private:
     std::unique_ptr<Backend> m_backend;
     std::mutex m_mutex;
     std::vector<std::shared_ptr<Voice>> m_voices;
+    std::vector<float> m_scratch;
+    float m_busGain[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     float m_sampleRate = 48000.0f;
     bool m_running = false;
     std::string m_deviceName;

@@ -69,6 +69,7 @@ struct FrameConstants {
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, aoEnabled;
+    glm::vec4 displayAdjust; // gamma, film grain, colour-blind filter, its strength
     float cloudCover, cloudDensity, aurora, weatherPad;
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
@@ -332,6 +333,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     if (window.hasOpenGL() || !window.nativeHandle())
         throw std::logic_error("D3D12Renderer needs a window made with WindowSettings::openGL = false");
     m_vsync = window.vsync();
+    m_window = &window;
     shadowRadius = 0.0f;
 
     createDevice();
@@ -1276,7 +1278,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
-    fc.exposure = env.exposure;
+    fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
     fc.groundBounce = env.groundBounce;
@@ -1294,6 +1296,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
     fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
+    fc.displayAdjust = {display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength};
     fc.cloudCover = env.cloudCover;
     fc.cloudDensity = env.cloudDensity;
     fc.aurora = env.aurora;
@@ -1476,6 +1479,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     ID3D12CommandList* lists[] = {cl};
     m_queue->ExecuteCommandLists(1, lists);
 
+    if (m_window)
+        m_vsync = m_window->vsync();
     const bool tear = !m_vsync && m_tearingSupported;
     const HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)

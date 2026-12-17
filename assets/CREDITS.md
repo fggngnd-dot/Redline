@@ -105,6 +105,8 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Abril Fatface by TypeTogether | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
 
 ## Police radio voices

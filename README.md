@@ -1,5 +1,7 @@
 # Redline
 
+![Redline: main menu](docs/screenshots/menu-main.jpg)
+
 Redline is an in-house game engine, written from scratch in C++, for an
 original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
@@ -69,6 +71,32 @@ Lamps now light the world around them instead of only glowing.
 ![Night before](docs/screenshots/lights-before-drive.jpg)
 ![Night after](docs/screenshots/lights-after-drive.jpg)
 
+
+## Title screen, menus, settings, accessibility and a dev menu
+
+![Main menu over Shy Town at dusk](docs/screenshots/menu-main.jpg)
+![The intro: a tachometer needle climbs into the red, then the logo hits](docs/screenshots/menu-intro-tach.jpg)
+![The logo](docs/screenshots/menu-intro-hit.jpg)
+![Title screen](docs/screenshots/menu-title.jpg)
+![Settings: display](docs/screenshots/menu-settings-display.jpg)
+![Settings: controls, every action rebindable on keyboard, mouse and gamepad](docs/screenshots/menu-settings-controls.jpg)
+![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
+![Pause menu](docs/screenshots/menu-pause.jpg)
+![Dev menu (F12) with the stats corner](docs/screenshots/menu-dev.jpg)
+
+- **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
+- **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
+- **Pause menu** (Esc or Start): resume, settings, controls, accessibility, quit to title, quit to desktop.
+- **Settings** (saved to `%APPDATA%\Redline\settings.ini`, `~/.config/redline/settings.ini` elsewhere; applied live):
+  - Display: window mode (windowed, borderless, full screen), resolution, v-sync, frame rate limit, field of view, brightness, gamma.
+  - Graphics: quality preset, texture quality, shadows, ambient occlusion, reflections, bloom, anti-aliasing, film grain.
+  - Audio: master, sound effects, music, dialogue, police radio and interface volumes; mono audio.
+  - Controls: every action rebindable (two keyboard/mouse keys + a gamepad button each), hold or toggle per action, clash warnings, left-handed layout, reset, mouse and stick sensitivity, invert Y, stick dead zone, vibration on/off, strength and a test button.
+  - Gameplay: slow motion while aiming, game speed, camera shake, HUD on/off, units.
+  - Accessibility: subtitles (size, background, speaker names and colours), sound captions with direction, on-screen direction markers for gunfire/horns/crashes/blasts, colour-blind filters (protanopia, deuteranopia, tritanopia, with strength), high-contrast menus, menu and text size, an easy-to-read font (Atkinson Hyperlegible), menu narration read aloud (Windows text-to-speech, adjustable rate), reduced motion, hold-or-toggle for every button, mono audio, slower game speed, left-handed layout.
+- **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
+- **Dev menu** (F12, or Back + Start on a pad): teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
+- Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
 ## Visual pass 4: detailed cars
 
 Every car body up close (under 55 m) is now built with far more detail. The

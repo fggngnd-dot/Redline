@@ -1,0 +1,1299 @@
+#include "ui/FrontEnd.h"
+#include "ui/Controls.h"
+#include "ui/Logo.h"
+#include "ui/Theme.h"
+#include "World.h"
+
+#include <redline/Log.h>
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace sandbox::ui {
+
+using redline::Key;
+using redline::Rgba;
+using redline::TextAlign;
+namespace in = redline::input;
+
+namespace {
+
+constexpr float kIntroLength = 4.6f;
+constexpr float kStingAt = 0.35f; // the sting starts here; its hit lands kStingHit later
+
+const char* kTabNames[] = {"DISPLAY", "GRAPHICS", "AUDIO", "CONTROLS", "GAMEPAD", "GAMEPLAY", "ACCESSIBILITY"};
+constexpr int kTabCount = 7;
+
+float ease(float x)
+{
+    x = std::clamp(x, 0.0f, 1.0f);
+    return 1.0f - std::pow(1.0f - x, 3.0f);
+}
+
+std::string fixed(float v, const char* fmt)
+{
+    char b[32];
+    std::snprintf(b, sizeof b, fmt, double(v));
+    return b;
+}
+
+} // namespace
+
+FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, GameSettings& settings, const World& world,
+                   bool showMenus)
+    : m_window(window), m_audio(audio), m_settings(settings), m_title(std::make_unique<TitleScene>(world)), m_sound(audio)
+{
+    m_mainEntries = {
+        {"STORY MODE", "COMING SOON", false, {}},
+        {"FREE ROAM", "", true, [this] { startGame(); }},
+        {"ONLINE", "COMING SOON", false, {}},
+        {"SETTINGS", "", true, [this] { openSettings(0); }},
+        {"CREDITS", "", true, [this] { go(Screen::Credits); }},
+        {"QUIT GAME", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
+    };
+    m_pauseEntries = {
+        {"RESUME", "", true, [this] { go(Screen::Playing); }},
+        {"SETTINGS", "", true, [this] { openSettings(0); }},
+        {"CONTROLS", "", true, [this] { openSettings(3); }},
+        {"ACCESSIBILITY", "", true, [this] { openSettings(6); }},
+        {"QUIT TO TITLE", "", true, [this] { confirm("QUIT TO THE TITLE SCREEN?", "The world keeps its state until you quit the game.", [this] { quitToTitle(); }); }},
+        {"QUIT TO DESKTOP", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
+    };
+    if (!showMenus) {
+        m_inGame = true;
+        m_screen = Screen::Playing;
+    } else {
+        m_window.setInputSuspended(true);
+    }
+    m_modes = m_window.displayModes();
+    applyAudio();
+}
+
+FrontEnd::~FrontEnd() = default;
+
+void FrontEnd::setWorld(const World& world) { m_title = std::make_unique<TitleScene>(world); }
+
+void FrontEnd::loadFonts(redline::Renderer& renderer)
+{
+    // The HUD's font first, in exactly the same place (the HUDs share this image).
+    if (!m_canvas.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"))) {
+        redline::log::warn("Menu fonts missing (configure again to download them): menus will have no text");
+        return;
+    }
+    const int body = m_canvas.addFont(redline::assetPath("fonts/barlow/Barlow-SemiBold.ttf"), {24.0f, 44.0f});
+    const int readable = m_canvas.addFont(redline::assetPath("fonts/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf"), {24.0f, 44.0f});
+    if (body != theme::kTextFont)
+        redline::log::warn("Menu text font missing: using the title font for everything");
+    m_readableBaked = readable == theme::kReadableFont;
+    m_fontsReady = true;
+    renderer.setOverlayImage(m_canvas.imageWidth(), m_canvas.imageHeight(), m_canvas.image());
+}
+
+int FrontEnd::textFont() const
+{
+    if (m_settings.readableFont && m_readableBaked)
+        return theme::kReadableFont;
+    return theme::kTextFont;
+}
+
+float FrontEnd::scale(glm::ivec2 size) const { return float(std::max(size.y, 240)) / 1080.0f * m_settings.uiScale; }
+
+bool FrontEnd::pausesGame() const
+{
+    if (!m_inGame)
+        return false; // the title backdrop: traffic keeps moving
+    return m_screen != Screen::Playing;
+}
+
+bool FrontEnd::takeSettingsChanged()
+{
+    const bool c = m_settingsChanged;
+    m_settingsChanged = false;
+    return c;
+}
+
+bool FrontEnd::takeDisplayChanged()
+{
+    const bool c = m_displayChanged;
+    m_displayChanged = false;
+    return c;
+}
+
+void FrontEnd::say(const std::string& text, bool force)
+{
+    if (!m_settings.narration || text.empty() || (!force && text == m_lastSpoken))
+        return;
+    m_lastSpoken = text;
+    m_speech.setRate(m_settings.narrationRate * 2);
+    m_speech.setVolume(std::clamp(m_settings.masterVolume * m_settings.interfaceVolume * 1.4f, 0.0f, 1.0f));
+    m_speech.say(text);
+}
+
+void FrontEnd::go(Screen s)
+{
+    const Screen old = m_screen;
+    m_screen = s;
+    m_time = 0.0f;
+    m_selAnim = 0.0f;
+    if (s == Screen::Playing) {
+        m_window.setInputSuspended(m_dev.isOpen());
+        if (!m_dev.isOpen())
+            m_window.setCursorCaptured(true);
+        m_window.swallowPresses();
+        m_speech.stop();
+    } else {
+        m_window.setInputSuspended(true);
+        if (m_window.isCursorCaptured())
+            m_window.setCursorCaptured(false);
+    }
+    if (s == Screen::Pause && old == Screen::Playing)
+        m_pauseSel = 0;
+    switch (s) {
+    case Screen::Title: say("Redline. Press any key.", true); break;
+    case Screen::MainMenu: say("Main menu. " + m_mainEntries[m_mainSel].label, true); break;
+    case Screen::Pause: say("Paused. " + m_pauseEntries[m_pauseSel].label, true); break;
+    case Screen::Credits: say("Credits. Press escape to go back.", true); break;
+    default: break;
+    }
+}
+
+void FrontEnd::fadeTo(std::function<void()> then)
+{
+    m_afterFade = std::move(then);
+    m_fadeDir = 1.0f;
+}
+
+void FrontEnd::startGame()
+{
+    m_sound.play(UiSound::Confirm);
+    fadeTo([this] {
+        m_inGame = true;
+        go(Screen::Playing);
+    });
+}
+
+void FrontEnd::quitToTitle()
+{
+    fadeTo([this] {
+        m_inGame = false;
+        m_title->restart();
+        m_captions.clear();
+        m_dev.setOpen(false);
+        go(Screen::MainMenu);
+    });
+}
+
+void FrontEnd::confirm(const std::string& question, const std::string& detail, std::function<void()> yes)
+{
+    m_confirmQuestion = question;
+    m_confirmDetail = detail;
+    m_confirmReturn = m_screen;
+    m_confirmEntries = {{"YES", "", true, std::move(yes)}, {"NO", "", true, [this] { go(m_confirmReturn); }}};
+    m_confirmSel = 1;
+    go(Screen::Confirm);
+    say(question + " " + detail + " No.", true);
+}
+
+void FrontEnd::applyAudio()
+{
+    using redline::audio::Bus;
+    m_audio.masterVolume = m_settings.masterVolume;
+    const bool ducked = m_inGame && m_screen != Screen::Playing;
+    m_audio.busVolume[int(Bus::Effects)] = m_settings.effectsVolume * (ducked ? 0.25f : 1.0f);
+    m_audio.busVolume[int(Bus::Music)] = m_settings.musicVolume;
+    m_audio.busVolume[int(Bus::Dialogue)] = m_settings.dialogueVolume;
+    m_audio.busVolume[int(Bus::Radio)] = m_settings.radioVolume * (ducked ? 0.4f : 1.0f);
+    m_audio.busVolume[int(Bus::Interface)] = m_settings.interfaceVolume;
+    m_audio.mono = m_settings.monoAudio;
+}
+
+void FrontEnd::updateMenu(const MenuInput& in, std::vector<Entry>& entries, size_t& selected)
+{
+    const size_t before = selected;
+    if (in.up)
+        selected = (selected + entries.size() - 1) % entries.size();
+    if (in.down)
+        selected = (selected + 1) % entries.size();
+    if (selected != before) {
+        m_sound.play(UiSound::Move);
+        m_selAnim = 0.0f;
+        say(entries[selected].label + (entries[selected].enabled ? "" : ", " + entries[selected].tag));
+    }
+    if (in.confirm && selected < entries.size()) {
+        Entry& e = entries[selected];
+        if (e.enabled && e.action) {
+            if (e.label != "FREE ROAM")
+                m_sound.play(UiSound::Confirm);
+            e.action();
+        } else {
+            m_sound.play(UiSound::Error);
+        }
+    }
+}
+
+// --- Settings ------------------------------------------------------------------
+
+void FrontEnd::openSettings(int tab)
+{
+    m_settingsReturn = m_screen;
+    m_tab = tab;
+    m_capturing = -1;
+    m_modes = m_window.displayModes();
+    m_pendingMode = m_settings.windowMode;
+    m_pendingRes = int(m_modes.size()) - 1;
+    for (size_t i = 0; i < m_modes.size(); ++i)
+        if (m_modes[i].width == m_settings.width && m_modes[i].height == m_settings.height)
+            m_pendingRes = int(i);
+    m_displayPending = false;
+    buildSettingsTab();
+    go(Screen::Settings);
+    say(std::string("Settings. ") + kTabNames[m_tab] + ". " + (m_list.current() ? m_list.current()->label : ""), true);
+}
+
+void FrontEnd::closeSettings()
+{
+    m_capturing = -1;
+    saveSettings(m_settings);
+    toast("SETTINGS SAVED");
+    go(m_settingsReturn);
+}
+
+void FrontEnd::buildSettingsTab()
+{
+    GameSettings& s = m_settings;
+    std::vector<MenuItem> items;
+    auto custom = [&s](MenuItem m) {
+        // Changing any one graphics option makes the preset "Custom".
+        auto set = m.setBool;
+        auto setI = m.setInt;
+        if (set)
+            m.setBool = [set, &s](bool v) { set(v); s.preset = 4; };
+        if (setI)
+            m.setInt = [setI, &s](int v) { setI(v); s.preset = 4; };
+        return m;
+    };
+    auto withReset = [](MenuItem m, auto value) {
+        if (m.setFloat)
+            m.reset = [set = m.setFloat, value] { set(float(value)); };
+        else if (m.setBool)
+            m.reset = [set = m.setBool, value] { set(bool(value)); };
+        else if (m.setInt)
+            m.reset = [set = m.setInt, value] { set(int(value)); };
+        return m;
+    };
+    const GameSettings def;
+    switch (m_tab) {
+    case 0: { // Display
+        std::vector<std::string> res;
+        for (const redline::DisplayMode& m : m_modes)
+            res.push_back(std::to_string(m.width) + " x " + std::to_string(m.height) +
+                          (m.refreshRate > 0 ? "  (" + std::to_string(m.refreshRate) + " Hz)" : ""));
+        items.push_back(header("SCREEN"));
+        {
+            MenuItem m = choice("Window mode", "Borderless fills the screen and lets you switch windows instantly. Full screen uses the resolution below. Press Apply to use it.",
+                                &m_pendingMode, {"Windowed", "Borderless", "Full screen"});
+            m.setInt = [this](int v) { m_pendingMode = v; m_displayPending = true; };
+            items.push_back(m);
+        }
+        {
+            MenuItem m = choice("Resolution", "Full screen resolution (windowed: the window's size). Press Apply to use it.", &m_pendingRes, res);
+            m.setInt = [this](int v) { m_pendingRes = v; m_displayPending = true; };
+            items.push_back(m);
+        }
+        {
+            MenuItem m = button("Apply display changes", "Switches to the window mode and resolution above.", [this] {
+                m_settings.windowMode = m_pendingMode;
+                if (m_pendingRes >= 0 && size_t(m_pendingRes) < m_modes.size()) {
+                    m_settings.width = m_modes[size_t(m_pendingRes)].width;
+                    m_settings.height = m_modes[size_t(m_pendingRes)].height;
+                }
+                m_displayChanged = true;
+                m_displayPending = false;
+                toast("DISPLAY CHANGED");
+            });
+            m.enabled = [this] { return m_displayPending; };
+            items.push_back(m);
+        }
+        items.push_back(withReset(toggle("V-sync", "Waits for the monitor between frames: no tearing. Turn it off to see the real frame rate.", &s.vsync), def.vsync));
+        items.push_back(withReset(choice("Frame rate limit", "Caps how fast frames are drawn (saves power and heat).", &s.frameCap, {}), 0));
+        {
+            static const int caps[] = {0, 30, 60, 90, 120, 144, 165, 240};
+            MenuItem& m = items.back();
+            m.choices = {"Off", "30", "60", "90", "120", "144", "165", "240"};
+            m.getInt = [&s] {
+                for (int i = 0; i < 8; ++i)
+                    if (caps[i] == s.frameCap)
+                        return i;
+                return 0;
+            };
+            m.setInt = [&s](int i) { s.frameCap = caps[std::clamp(i, 0, 7)]; };
+            m.reset = [&s] { s.frameCap = 0; };
+        }
+        items.push_back(header("PICTURE"));
+        items.push_back(withReset(slider("Field of view", "How wide the camera sees on foot (vertical degrees). Wider can help with motion sickness.", &s.fov, 50.0f, 90.0f, 1.0f,
+                                         [](float v) { return std::to_string(int(v)); }), def.fov));
+        items.push_back(withReset(slider("Brightness", "How bright the picture is overall.", &s.brightness, 0.5f, 1.5f, 0.05f, percent), def.brightness));
+        items.push_back(withReset(slider("Gamma", "Above 1 lifts dark areas, below 1 deepens them.", &s.gamma, 0.6f, 1.6f, 0.05f,
+                                         [](float v) { return fixed(v, "%.2f"); }), def.gamma));
+        break;
+    }
+    case 1: { // Graphics
+        {
+            MenuItem m = choice("Quality preset", "Sets every option below at once.", &s.preset, {"Low", "Medium", "High", "Ultra", "Custom"});
+            m.setInt = [&s](int v) {
+                if (v < 4)
+                    s.applyPreset(v);
+                else
+                    s.preset = 4;
+            };
+            items.push_back(m);
+        }
+        items.push_back(header("DETAIL"));
+        items.push_back(custom(choice("Texture quality", "Size of surface textures (Low 512, Medium 1024, High 2048 pixels). Changing it rebuilds them: a few seconds.", &s.textureQuality, {"Low", "Medium", "High"})));
+        items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
+        items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
+        items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
+        items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
+        items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA).", &s.antiAliasing)));
+        items.push_back(header("CAMERA"));
+        items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
+        break;
+    }
+    case 2: { // Audio
+        items.push_back(header("VOLUME"));
+        items.push_back(withReset(slider("Master volume", "Everything.", &s.masterVolume, 0.0f, 1.0f, 0.05f, percent), def.masterVolume));
+        items.push_back(withReset(slider("Music", "The menu theme and, later, the radio stations' music.", &s.musicVolume, 0.0f, 1.0f, 0.05f, percent), def.musicVolume));
+        items.push_back(withReset(slider("Sound effects", "Engines, guns, crashes, the city.", &s.effectsVolume, 0.0f, 1.0f, 0.05f, percent), def.effectsVolume));
+        items.push_back(withReset(slider("Dialogue", "People talking.", &s.dialogueVolume, 0.0f, 1.0f, 0.05f, percent), def.dialogueVolume));
+        items.push_back(withReset(slider("Police radio", "Dispatch calls on the police scanner.", &s.radioVolume, 0.0f, 1.0f, 0.05f, percent), def.radioVolume));
+        items.push_back(withReset(slider("Interface", "Menu clicks and HUD sounds.", &s.interfaceVolume, 0.0f, 1.0f, 0.05f, percent), def.interfaceVolume));
+        items.push_back(header("OUTPUT"));
+        items.push_back(withReset(toggle("Mono audio", "Both speakers play the same sound: nothing is lost with one ear or one speaker.", &s.monoAudio), false));
+        break;
+    }
+    case 3: { // Controls
+        items.push_back(header("MOUSE"));
+        items.push_back(withReset(slider("Mouse sensitivity", "How far the camera turns for a move of the mouse.", &s.mouseSensitivity, 0.1f, 3.0f, 0.05f,
+                                         [](float v) { return fixed(v, "x%.2f"); }), 1.0f));
+        items.push_back(withReset(toggle("Invert mouse Y", "Push the mouse forward to look down.", &s.invertMouseY), false));
+        items.push_back(header("HOLD OR TOGGLE"));
+        auto holdToggle = [&](const char* id, const char* label) {
+            MenuItem m;
+            m.kind = MenuItem::Kind::Choice;
+            m.label = label;
+            m.help = "Hold: keep the button down. Toggle: press once to start, again to stop (easier on the hands).";
+            m.choices = {"Hold", "Toggle"};
+            m.getInt = [&s, id] { return s.toggle(id) ? 1 : 0; };
+            m.setInt = [&s, id](int v) { s.setToggle(id, v == 1); };
+            m.reset = [&s, id] { s.setToggle(id, false); };
+            items.push_back(m);
+        };
+        holdToggle("aim", "Aim");
+        holdToggle("sprint", "Sprint");
+        holdToggle("walk", "Walk");
+        holdToggle("sense", "Hunter's eye");
+        holdToggle("fire", "Fire (automatic weapons)");
+        const char* group = "";
+        for (size_t i = 0; i < actions().size(); ++i) {
+            if (std::string(actions()[i].group) != group) {
+                group = actions()[i].group;
+                std::string h = group;
+                for (char& ch : h)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                items.push_back(header(h + "   -   KEY  /  SECOND KEY  /  GAMEPAD"));
+            }
+            MenuItem m;
+            m.kind = MenuItem::Kind::Binding;
+            m.label = actions()[i].label;
+            m.binding = i;
+            m.help = "Enter or click a box, then press the new key or button. Backspace clears it, Esc cancels. Red: used by another action too.";
+            m.reset = [&s, i] {
+                const auto d = defaultBindings();
+                const bool t = s.bindings[i].toggle;
+                s.bindings[i] = d[i];
+                s.bindings[i].toggle = t;
+            };
+            items.push_back(m);
+        }
+        items.push_back(header("LAYOUTS"));
+        items.push_back(button("Reset all controls", "Every key and button back to how the game shipped.", [this] {
+            m_settings.bindings = defaultBindings();
+            m_settingsChanged = true;
+            toast("CONTROLS RESET");
+        }));
+        items.push_back(button("Left-handed layout", "Move with the arrow keys and use the keys round them and the numpad, mouse in the left hand.", [this] {
+            m_settings.bindings = leftHandedBindings();
+            m_settingsChanged = true;
+            toast("LEFT-HANDED LAYOUT");
+        }));
+        break;
+    }
+    case 4: { // Gamepad
+        items.push_back(header(m_window.gamepadConnected() ? "CONNECTED: " + m_window.gamepadName() : "NO GAMEPAD FOUND (PLUG ONE IN ANY TIME)"));
+        items.push_back(withReset(slider("Look sensitivity", "How fast the right stick turns the camera.", &s.padSensitivity, 0.1f, 3.0f, 0.05f,
+                                         [](float v) { return fixed(v, "x%.2f"); }), 1.0f));
+        items.push_back(withReset(toggle("Invert look Y", "Push the stick up to look down.", &s.invertPadY), false));
+        items.push_back(withReset(slider("Stick dead zone", "How far a stick must move before it counts. Raise it if the camera drifts.", &s.padDeadzone, 0.0f, 0.5f, 0.01f, percent), def.padDeadzone));
+        items.push_back(header("VIBRATION"));
+        items.push_back(withReset(toggle("Vibration", "The gamepad shakes with gunshots, crashes and blasts (Xbox-style pads on Windows).", &s.vibration), true));
+        items.push_back(withReset(slider("Vibration strength", "", &s.vibrationStrength, 0.0f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(button("Test vibration", "A short shake, at the strength above.", [this] {
+            if (m_settings.vibration)
+                m_window.rumble(0.8f * m_settings.vibrationStrength, 0.8f * m_settings.vibrationStrength, 0.45f);
+        }));
+        items.push_back(header("BUTTONS"));
+        items.push_back(button("Change gamepad buttons", "Gamepad buttons are set in the Controls tab, in the third column.", [this] {
+            m_tab = 3;
+            buildSettingsTab();
+        }));
+        break;
+    }
+    case 5: { // Gameplay
+        items.push_back(header("SCREEN"));
+        items.push_back(withReset(toggle("HUD", "Crosshair, ammo, hunting compass and the rest of the on-screen display.", &s.hud), true));
+        {
+            int units = s.units == Units::Metric ? 0 : 1;
+            MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});
+            m.getInt = [&s] { return s.units == Units::Metric ? 0 : 1; };
+            m.setInt = [&s](int v) { s.units = v == 0 ? Units::Metric : Units::Imperial; };
+            items.push_back(m);
+        }
+        items.push_back(header("CAMERA"));
+        items.push_back(withReset(slider("Camera shake", "How much the camera kicks when you fire or get hit. Turn down if it makes you feel sick.", &s.cameraShake, 0.0f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(withReset(slider("Field of view", "How wide the camera sees on foot.", &s.fov, 50.0f, 90.0f, 1.0f,
+                                         [](float v) { return std::to_string(int(v)); }), def.fov));
+        items.push_back(header("ASSISTS"));
+        items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
+        items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
+        break;
+    }
+    default: { // Accessibility
+        items.push_back(header("SUBTITLES"));
+        items.push_back(withReset(toggle("Subtitles", "Shows what people say.", &s.subtitles), true));
+        items.push_back(withReset(choice("Subtitle size", "", &s.subtitleSize, {"Small", "Medium", "Large", "Extra large"}), 1));
+        items.push_back(withReset(slider("Subtitle background", "A dark box behind subtitles makes them easier to read.", &s.subtitleBackground, 0.0f, 1.0f, 0.05f, percent), def.subtitleBackground));
+        items.push_back(withReset(toggle("Speaker names", "Who is talking, before each line.", &s.speakerNames), true));
+        items.push_back(withReset(toggle("Speaker colours", "Each speaker and kind of sound in its own colour.", &s.speakerColors), true));
+        items.push_back(header("SOUNDS YOU CAN SEE"));
+        items.push_back(withReset(toggle("Sound captions", "Writes out important sounds and where they come from: [Gunfire, behind you], [Siren, to the left].", &s.soundCaptions), false));
+        items.push_back(withReset(toggle("Sound direction markers", "Marks round the middle of the screen point toward gunfire, sirens, horns, crashes and blasts.", &s.soundIndicators), false));
+        items.push_back(withReset(toggle("Mono audio", "Both speakers play the same sound.", &s.monoAudio), false));
+        items.push_back(header("VISION"));
+        items.push_back(withReset(choice("Colour-blind filter", "Shifts the colours your eyes confuse into ones they can tell apart. Look past this menu to see it on the city.", &s.colorblind,
+                                         {"Off", "Protanopia (red)", "Deuteranopia (green)", "Tritanopia (blue)"}), 0));
+        items.push_back(withReset(slider("Filter strength", "", &s.colorblindStrength, 0.0f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(withReset(slider("Menu and text size", "Scales menus, subtitles and captions.", &s.uiScale, 0.75f, 1.5f, 0.05f, percent), 1.0f));
+        items.push_back(withReset(toggle("High-contrast menus", "Solid dark panels, brighter text and outlines round the selected row.", &s.highContrast), false));
+        items.push_back(withReset(toggle("Easy-to-read font", "Atkinson Hyperlegible, a typeface designed for low vision, for menus and subtitles.", &s.readableFont), false));
+        items.push_back(withReset(toggle("Reduce motion", "No drifting camera on the title screen, no animated menus, no white flashes.", &s.reduceMotion), false));
+        items.push_back(header("MENU NARRATION"));
+        {
+            MenuItem m = withReset(toggle("Read menus aloud", m_speech.available() ? "The Windows voice reads out each menu item as you move to it."
+                                                                                   : "Uses the voice built into Windows (not available on this system).",
+                                          &s.narration), false);
+            m.enabled = [this] { return m_speech.available(); };
+            items.push_back(m);
+        }
+        {
+            MenuItem m = slider("Speech rate", "", nullptr, -5.0f, 5.0f, 1.0f, [](float v) { return v == 0.0f ? std::string("Normal") : fixed(v, "%+.0f"); });
+            m.getFloat = [&s] { return float(s.narrationRate); };
+            m.setFloat = [&s](float v) { s.narrationRate = int(std::lround(v)); };
+            m.reset = [&s] { s.narrationRate = 0; };
+            m.enabled = [this] { return m_speech.available() && m_settings.narration; };
+            items.push_back(m);
+        }
+        items.push_back(header("CONTROLS"));
+        items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim.", &s.aimSlowMotion), false));
+        items.push_back(withReset(slider("Game speed", "Slows the whole game down.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(button("Hold or toggle buttons", "Aim, sprint, walk, hunter's eye and fire can each be held or toggled: Controls tab.", [this] {
+            m_tab = 3;
+            buildSettingsTab();
+        }));
+        items.push_back(button("Remap every key", "Every action can be moved to any key, mouse button or gamepad button, including a left-handed layout: Controls tab.", [this] {
+            m_tab = 3;
+            buildSettingsTab();
+        }));
+        break;
+    }
+    }
+    m_list.setItems(std::move(items));
+}
+
+void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, float introTime)
+{
+    MenuInput down;
+    down.down = true;
+    if (menu == "intro") {
+        m_frozenTime = introTime;
+        m_stingPlayed = true;
+    } else if (menu == "title") {
+        go(Screen::Title);
+        m_time = 2.0f;
+    } else if (menu == "main") {
+        go(Screen::MainMenu);
+        m_mainSel = size_t(std::clamp(1 + row, 0, int(m_mainEntries.size()) - 1));
+    } else if (menu == "settings") {
+        go(Screen::MainMenu);
+        openSettings(std::clamp(settingsTab, 0, kTabCount - 1));
+        for (int i = 0; i < row; ++i)
+            m_list.handle(down);
+    } else if (menu == "credits") {
+        go(Screen::Credits);
+        m_creditsScroll = float(row) * 40.0f;
+    } else if (menu == "pause") {
+        m_inGame = true;
+        go(Screen::Pause);
+        m_pauseSel = size_t(std::clamp(row, 0, int(m_pauseEntries.size()) - 1));
+    } else if (menu == "dev") {
+        m_inGame = true;
+        go(Screen::Playing);
+        m_dev.setOpen(true);
+        m_window.setInputSuspended(true);
+        m_window.setCursorCaptured(false);
+        MenuInput tab;
+        tab.tabNext = true;
+        for (int i = 0; i < settingsTab; ++i)
+            m_dev.handle(tab, 0.0f);
+        for (int i = 0; i < row; ++i)
+            m_dev.handle(down, 0.0f);
+        m_dev.showStats = true;
+    }
+}
+
+// --- Per frame -----------------------------------------------------------------------
+
+void FrontEnd::update(float dt)
+{
+    m_clock += dt;
+    m_time += dt;
+    if (m_frozenTime >= 0.0f && m_screen == Screen::Intro)
+        m_time = m_frozenTime;
+    m_toastTime = std::max(0.0f, m_toastTime - dt);
+    m_in = m_reader.read(m_window, dt);
+    const MenuInput& in = m_in;
+    const bool still = m_settings.reduceMotion;
+
+    // Fades between screens.
+    if (m_fadeDir > 0.0f) {
+        m_fade = std::min(1.0f, m_fade + dt / 0.45f);
+        if (m_fade >= 1.0f) {
+            m_fadeDir = -1.0f;
+            if (m_afterFade) {
+                auto f = std::move(m_afterFade);
+                m_afterFade = nullptr;
+                f();
+            }
+        }
+    } else if (m_fadeDir < 0.0f) {
+        m_fade = std::max(0.0f, m_fade - dt / 0.5f);
+        if (m_fade <= 0.0f)
+            m_fadeDir = 0.0f;
+    }
+    const bool fading = m_fadeDir > 0.0f;
+
+    if (showsTitle())
+        m_title->update(dt, still);
+
+    // Music: the theme plays on the title and main menu, quietly in the pause menu.
+    float music = 0.0f;
+    bool muffled = false;
+    if (!m_inGame && m_screen != Screen::Intro)
+        music = 1.0f;
+    else if (m_screen == Screen::Intro && m_time > kStingAt + MenuAudio::kStingHit + 1.2f)
+        music = 1.0f;
+    else if (m_inGame && m_screen != Screen::Playing) {
+        music = 0.55f;
+        muffled = true;
+    }
+    m_sound.setMusic(music, muffled);
+    applyAudio();
+
+    // The dev menu (in game): F12 or pad Back + Start.
+    if (m_screen == Screen::Playing &&
+        (m_window.rawPressed(in::key(Key::F12)) || (m_window.rawDown(in::pad(in::PadBack)) && m_window.rawPressed(in::pad(in::PadStart))))) {
+        m_dev.setOpen(!m_dev.isOpen());
+        m_window.setInputSuspended(m_dev.isOpen());
+        m_window.setCursorCaptured(!m_dev.isOpen());
+        m_sound.play(m_dev.isOpen() ? UiSound::Confirm : UiSound::Back);
+        say(m_dev.isOpen() ? "Dev menu. " + m_dev.spoken() : "", true);
+        return;
+    }
+    if (m_dev.isOpen() && m_screen == Screen::Playing) {
+        if (in.back) {
+            m_dev.setOpen(false);
+            m_window.setInputSuspended(false);
+            m_window.setCursorCaptured(true);
+            m_sound.play(UiSound::Back);
+            return;
+        }
+        m_dev.handle(in, dt);
+        if (m_dev.selectionMoved()) {
+            m_sound.play(UiSound::Move);
+            say(m_dev.spoken());
+        }
+        return;
+    }
+    if (fading)
+        return;
+
+    switch (m_screen) {
+    case Screen::Intro: {
+        if (!m_stingPlayed && m_time >= kStingAt) {
+            m_sound.playSting();
+            m_stingPlayed = true;
+        }
+        if (m_time >= kIntroLength || (in.any && m_time > 0.3f)) {
+            go(Screen::Title);
+            m_time = m_clock > kIntroLength ? 1.0f : 0.0f;
+        }
+        break;
+    }
+    case Screen::Title:
+        if (in.any && m_time > 0.4f) {
+            m_sound.play(UiSound::Confirm);
+            go(Screen::MainMenu);
+        }
+        break;
+    case Screen::MainMenu:
+        updateMenu(in, m_mainEntries, m_mainSel);
+        if (in.back && m_screen == Screen::MainMenu) {
+            m_sound.play(UiSound::Back);
+            go(Screen::Title);
+        }
+        break;
+    case Screen::Pause:
+        updateMenu(in, m_pauseEntries, m_pauseSel);
+        if ((in.back || m_window.rawPressed(in::pad(in::PadStart))) && m_screen == Screen::Pause) {
+            m_sound.play(UiSound::Back);
+            go(Screen::Playing);
+        }
+        break;
+    case Screen::Confirm:
+        if (in.left || in.right || in.up || in.down) {
+            m_confirmSel = 1 - m_confirmSel;
+            m_sound.play(UiSound::Move);
+            say(m_confirmEntries[m_confirmSel].label);
+        }
+        if (in.confirm) {
+            m_sound.play(UiSound::Confirm);
+            m_confirmEntries[m_confirmSel].action();
+        } else if (in.back) {
+            m_sound.play(UiSound::Back);
+            go(m_confirmReturn);
+        }
+        break;
+    case Screen::Credits:
+        m_creditsScroll += dt * (still ? 0.0f : 34.0f) + in.scroll * -60.0f + (in.down ? 40.0f : 0.0f) - (in.up ? 40.0f : 0.0f);
+        m_creditsScroll = std::max(0.0f, m_creditsScroll);
+        if (in.back || in.confirm || in.click) {
+            m_sound.play(UiSound::Back);
+            m_creditsScroll = 0.0f;
+            go(Screen::MainMenu);
+        }
+        break;
+    case Screen::Settings: {
+        if (m_capturing >= 0) {
+            // Waiting for the new key: anything but Esc (cancel) or Backspace (clear).
+            m_captureTime += dt;
+            const int code = m_window.rawPressedAny();
+            if (code != in::kNone && m_captureTime > 0.15f) {
+                const MenuItem* it = m_list.current();
+                if (it && it->kind == MenuItem::Kind::Binding) {
+                    redline::InputBinding& b = m_settings.bindings[it->binding];
+                    int* slot = m_capturing == 0 ? &b.keys[0] : m_capturing == 1 ? &b.keys[1] : &b.pad;
+                    if (code == in::key(Key::Escape) || code == in::pad(in::PadStart)) {
+                        m_sound.play(UiSound::Back);
+                    } else if (code == in::key(Key::Backspace)) {
+                        *slot = in::kNone;
+                        m_settingsChanged = true;
+                        m_sound.play(UiSound::Confirm);
+                    } else if ((m_capturing == 2) != in::isPad(code)) {
+                        m_sound.play(UiSound::Error);
+                        toast(m_capturing == 2 ? "PRESS A GAMEPAD BUTTON" : "PRESS A KEY OR MOUSE BUTTON");
+                        break;
+                    } else {
+                        *slot = code;
+                        m_settingsChanged = true;
+                        m_sound.play(UiSound::Confirm);
+                        const std::string clash = clashes(m_settings.bindings, it->binding, code);
+                        say(redline::input::codeName(code) + (clash.empty() ? "" : ". Also used by " + clash), true);
+                        if (!clash.empty())
+                            toast("ALSO USED BY: " + clash);
+                    }
+                }
+                m_capturing = -1;
+                m_window.swallowPresses();
+                m_reader = MenuInputReader();
+            }
+            break;
+        }
+        if (in.tabPrev || in.tabNext) {
+            m_tab = (m_tab + (in.tabNext ? 1 : kTabCount - 1)) % kTabCount;
+            buildSettingsTab();
+            m_sound.play(UiSound::Move);
+            say(std::string(kTabNames[m_tab]) + ". " + (m_list.current() ? m_list.current()->label : ""));
+            break;
+        }
+        // Clicking a tab.
+        if (in.click) {
+            const glm::ivec2 sz = m_window.framebufferSize();
+            const float s = scale(sz);
+            float x = 120.0f * s;
+            redline::OverlayCanvas& c = m_canvas;
+            c.setFont(theme::kTitleFont);
+            for (int t = 0; t < kTabCount; ++t) {
+                const float w = c.textWidth(kTabNames[t], 30.0f * s);
+                if (in.pointer.x >= x - 10.0f * s && in.pointer.x <= x + w + 10.0f * s && in.pointer.y >= 150.0f * s && in.pointer.y <= 200.0f * s) {
+                    m_tab = t;
+                    buildSettingsTab();
+                    m_sound.play(UiSound::Move);
+                }
+                x += w + 40.0f * s;
+            }
+        }
+        if (in.back) {
+            m_sound.play(UiSound::Back);
+            closeSettings();
+            break;
+        }
+        // Backspace in a binding row clears the key rather than leaving the menu.
+        m_list.handle(in);
+        if (m_list.captureColumn >= 0) {
+            m_capturing = m_list.captureColumn;
+            m_captureTime = 0.0f;
+            m_sound.play(UiSound::Confirm);
+            say(m_capturing == 2 ? "Press a gamepad button" : "Press a key", true);
+        }
+        if (m_list.changed) {
+            m_settingsChanged = true;
+            m_sound.play(UiSound::Slider);
+            if (const MenuItem* it = m_list.current())
+                say(it->valueText(), true);
+        }
+        if (m_list.rejected > 0)
+            m_sound.play(UiSound::Error);
+        if (m_list.moved) {
+            m_sound.play(UiSound::Move);
+            if (const MenuItem* it = m_list.current()) {
+                std::string v = it->valueText();
+                if (it->kind == MenuItem::Kind::Binding) {
+                    const redline::InputBinding& b = m_settings.bindings[it->binding];
+                    const int code = m_list.column == 0 ? b.keys[0] : m_list.column == 1 ? b.keys[1] : b.pad;
+                    v = (m_list.column == 2 ? "gamepad " : m_list.column == 1 ? "second key " : "key ") + redline::input::codeName(code);
+                }
+                say(it->label + (v.empty() ? "" : ", " + v));
+            }
+        }
+        if (m_list.activated)
+            m_settingsChanged = true;
+        break;
+    }
+    case Screen::Playing:
+        if (m_window.rawPressed(in::key(Key::Escape)) || m_window.rawPressed(in::pad(in::PadStart))) {
+            m_sound.play(UiSound::Confirm);
+            go(Screen::Pause);
+            break;
+        }
+        // Click in the window to grab the mouse again (after alt-tab).
+        if (!m_window.isCursorCaptured() && m_window.rawPressed(in::mouse(redline::MouseButton::Left))) {
+            m_window.setCursorCaptured(true);
+            m_window.swallowPresses();
+        }
+        break;
+    }
+}
+
+// --- Drawing ------------------------------------------------------------------------------
+
+void FrontEnd::drawBackdropShade(redline::OverlayCanvas& c, glm::vec2 size, float s) const
+{
+    (void)s;
+    // Darken the left side (where the menu is) and the bottom, so text reads over any shot.
+    const float hc = m_settings.highContrast ? 1.25f : 1.0f;
+    c.horizontalGradient({0, 0}, {size.x * 0.62f, size.y}, Rgba::black(std::min(1.0f, 0.82f * hc)), Rgba::black(0.0f));
+    c.verticalGradient({0, size.y * 0.62f}, {size.x, size.y * 0.38f}, Rgba::black(0.0f), Rgba::black(0.7f));
+    c.verticalGradient({0, 0}, {size.x, size.y * 0.18f}, Rgba::black(0.45f), Rgba::black(0.0f));
+}
+
+void FrontEnd::drawIntro(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    const float t = m_time;
+    const float hit = kStingAt + MenuAudio::kStingHit;
+    const bool still = m_settings.reduceMotion;
+    // Black, opening onto the live city as the logo settles.
+    const float open = std::clamp((t - 3.4f) / 1.2f, 0.0f, 1.0f);
+    c.rect({0, 0}, size, Rgba::black(1.0f - open));
+    const glm::vec2 centre = size * 0.5f;
+    // The rev counter, needle climbing with the engine.
+    if (t < hit + 0.45f) {
+        const float x = std::clamp((t - kStingAt) / MenuAudio::kStingHit, 0.0f, 1.0f);
+        const float needle = std::pow(x, 1.7f) * 1.03f;
+        const float gone = std::clamp((t - hit) / 0.45f, 0.0f, 1.0f);
+        const float a = std::clamp((t - 0.1f) / 0.3f, 0.0f, 1.0f) * (1.0f - gone);
+        const float r = size.y * 0.17f * (1.0f + gone * 0.25f);
+        drawTachometer(c, centre, r, needle, a, std::clamp((t - 0.1f) / 0.6f, 0.0f, 1.0f));
+        if (x > 0.78f && !still) {
+            // The red line: a shiver as the needle bounces off the limiter.
+            const float shake = std::sin(t * 90.0f) * (x - 0.78f) * 6.0f * s;
+            c.ring(centre + glm::vec2(shake, 0.0f), r * 1.08f, 3.0f * s, theme::red((x - 0.78f) * 3.0f * (1.0f - gone)));
+        }
+    }
+    // The hit: a flash, then the wordmark slams in and the red line runs out under it.
+    if (t >= hit) {
+        const float k = t - hit;
+        if (!still)
+            c.rect({0, 0}, size, Rgba{1.0f, 0.95f, 0.9f, std::max(0.0f, 0.55f - k * 2.2f)});
+        LogoStyle ls;
+        ls.height = size.y * 0.15f;
+        ls.position = {centre.x - logoWidth(ls.height) * 0.5f, centre.y - ls.height * 0.62f};
+        ls.reveal = still ? 1.0f : std::clamp(k / 0.75f, 0.0f, 1.0f);
+        ls.stripe = still ? 1.0f : ease((k - 0.35f) / 0.7f);
+        ls.glow = still ? 0.0f : std::max(0.0f, 1.0f - k * 3.0f);
+        drawLogo(c, ls);
+        m_logoPos = ls.position;
+        m_logoH = ls.height;
+        m_logoPlaced = true;
+    }
+}
+
+void FrontEnd::drawMenu(redline::OverlayCanvas& c, glm::vec2 size, float s, const std::vector<Entry>& entries, size_t selected,
+                        glm::vec2 at, float itemPx)
+{
+    (void)size;
+    const float rowH = itemPx * 1.38f;
+    const float appear = m_settings.reduceMotion ? 1.0f : ease(m_time / 0.45f);
+    m_selAnim = m_settings.reduceMotion ? 1.0f : std::min(1.0f, m_selAnim + 0.12f);
+    c.setFont(theme::kTitleFont);
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const Entry& e = entries[i];
+        const float stagger = m_settings.reduceMotion ? 1.0f : ease((m_time - float(i) * 0.05f) / 0.4f);
+        const float y = at.y + float(i) * rowH;
+        const float x = at.x - (1.0f - stagger) * 60.0f * s;
+        const bool sel = i == selected;
+        if (sel) {
+            const float w = (420.0f * s) * ease(m_selAnim);
+            c.horizontalGradient({x - 28.0f * s, y - itemPx * 0.95f}, {w + 160.0f * s, rowH * 0.92f},
+                                 theme::red(m_settings.highContrast ? 0.7f : 0.45f), theme::red(0.0f));
+            c.rect({x - 28.0f * s, y - itemPx * 0.95f}, {6.0f * s, rowH * 0.92f}, theme::red());
+        }
+        Rgba col = !e.enabled ? theme::muted(0.38f) : sel ? theme::text() : theme::text(m_settings.highContrast ? 0.95f : 0.72f);
+        col.a *= appear * stagger;
+        const float px = sel ? itemPx * 1.06f : itemPx;
+        const float w = c.shadowedText(e.label, {x, y}, px, col);
+        if (!e.tag.empty()) {
+            c.setFont(textFont());
+            c.text(e.tag, {x + w + 16.0f * s, y - itemPx * 0.12f}, itemPx * 0.36f, theme::gold(0.8f * appear * stagger));
+            c.setFont(theme::kTitleFont);
+        }
+    }
+}
+
+void FrontEnd::drawFooter(redline::OverlayCanvas& c, glm::vec2 size, float s, const std::vector<std::pair<std::string, std::string>>& hints)
+{
+    float x = 120.0f * s;
+    const float y = size.y - 52.0f * s;
+    c.setFont(textFont());
+    for (const auto& [key, what] : hints) {
+        x += theme::keyCap(c, key, {x, y}, 20.0f * s, 0.9f) + 10.0f * s;
+        c.setFont(textFont());
+        x += c.text(what, {x, y}, 19.0f * s, theme::text(0.85f)) + 34.0f * s;
+    }
+    c.setFont(theme::kTitleFont);
+}
+
+void FrontEnd::drawLogoAndTitle(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    // Where the logo wants to be on this screen; it glides there.
+    glm::vec2 target;
+    float targetH;
+    if (m_screen == Screen::Title) {
+        targetH = size.y * 0.15f;
+        target = {size.x * 0.5f - logoWidth(targetH) * 0.5f, size.y * 0.5f - targetH * 0.62f};
+    } else {
+        targetH = 74.0f * s;
+        target = {120.0f * s, 120.0f * s};
+    }
+    if (!m_logoPlaced || m_settings.reduceMotion) {
+        m_logoPos = target;
+        m_logoH = targetH;
+        m_logoPlaced = true;
+    } else {
+        const float k = 1.0f - std::exp(-9.0f * (1.0f / 60.0f));
+        m_logoPos += (target - m_logoPos) * k;
+        m_logoH += (targetH - m_logoH) * k;
+    }
+    LogoStyle ls;
+    ls.position = m_logoPos;
+    ls.height = m_logoH;
+    drawLogo(c, ls);
+}
+
+void FrontEnd::drawPreview(redline::OverlayCanvas& c, glm::vec2 at, float width, float s)
+{
+    const MenuItem* it = m_list.current();
+    if (!it)
+        return;
+    c.setFont(theme::kTitleFont);
+    float y = at.y + 44.0f * s;
+    for (const std::string& line : theme::wrap(c, it->label, 44.0f * s, width)) {
+        std::string up = line;
+        for (char& ch : up)
+            ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        c.text(up, {at.x, y}, 44.0f * s, theme::text());
+        y += 46.0f * s;
+    }
+    c.rect({at.x, y - 26.0f * s}, {60.0f * s, 4.0f * s}, theme::red());
+    y += 16.0f * s;
+    c.setFont(textFont());
+    std::string help = it->help;
+    if (it->kind == MenuItem::Kind::Binding) {
+        const redline::InputBinding& b = m_settings.bindings[it->binding];
+        std::string clash;
+        for (int code : {b.keys[0], b.keys[1], b.pad}) {
+            const std::string cl = clashes(m_settings.bindings, it->binding, code);
+            if (!cl.empty())
+                clash += (clash.empty() ? "" : ", ") + cl;
+        }
+        if (!clash.empty())
+            help += "\n\nAlso used by: " + clash + ".";
+    }
+    for (const std::string& line : theme::wrap(c, help, 21.0f * s, width)) {
+        c.text(line, {at.x, y}, 21.0f * s, theme::text(0.82f));
+        y += 30.0f * s;
+    }
+    // Live previews.
+    y += 24.0f * s;
+    const std::string& l = it->label;
+    if (l.rfind("Subtitle", 0) == 0 || l.rfind("Speaker", 0) == 0 || l == "Subtitles" || l == "Easy-to-read font" ||
+        l == "Menu and text size" || l == "Sound captions") {
+        static const float sizes[4] = {24.0f, 30.0f, 38.0f, 48.0f};
+        const float px = sizes[std::clamp(m_settings.subtitleSize, 0, 3)] * s;
+        c.setFont(textFont());
+        const std::string speaker = m_settings.speakerNames ? "Dispatch: " : "";
+        const std::string line = "Shots fired, Wacker-Upper Drive.";
+        const float w = c.textWidth(speaker + line, px);
+        c.rect({at.x, y}, {width, px * 4.2f}, Rgba{0.15f, 0.2f, 0.28f, 0.6f});
+        const float x = at.x + width * 0.5f - w * 0.5f;
+        const float by = y + px * 1.9f;
+        if (m_settings.subtitleBackground > 0.0f)
+            c.rect({x - px * 0.45f, by - px}, {w + px * 0.9f, px * 1.35f}, Rgba::black(m_settings.subtitleBackground));
+        if (m_settings.subtitles) {
+            float sx = x;
+            if (!speaker.empty())
+                sx += c.shadowedText(speaker, {sx, by}, px, m_settings.speakerColors ? Rgba{0.5f, 0.72f, 1.0f, 1.0f} : theme::text());
+            c.shadowedText(line, {sx, by}, px, theme::text());
+        }
+        if (m_settings.soundCaptions)
+            c.shadowedText("[Siren, to the left]", {at.x + width * 0.5f, by + px * 1.5f}, px * 0.85f,
+                           m_settings.speakerColors ? Rgba{0.35f, 0.6f, 1.0f, 1.0f} : theme::text(), TextAlign::Center);
+    } else if (l == "Sound direction markers") {
+        const glm::vec2 centre{at.x + width * 0.5f, y + 110.0f * s};
+        c.disc(centre, 100.0f * s, Rgba{0.15f, 0.2f, 0.28f, 0.6f});
+        c.ring(centre, 4.0f * s, 2.0f * s, theme::text(0.8f));
+        const float r = 60.0f * s;
+        const float angs[3] = {-2.4f, -0.3f, 1.9f};
+        const Rgba cols[3] = {{1.0f, 0.3f, 0.28f, 0.9f}, {0.35f, 0.6f, 1.0f, 0.9f}, {1.0f, 0.86f, 0.3f, 0.9f}};
+        for (int i = 0; i < 3; ++i) {
+            c.arc(centre, r, r + 6.0f * s, angs[i] - 0.28f, angs[i] + 0.28f, cols[i]);
+            const glm::vec2 d{std::cos(angs[i]), std::sin(angs[i])}, n{-d.y, d.x};
+            c.triangle(centre + d * (r + 24.0f * s), centre + d * (r + 10.0f * s) + n * 8.0f * s, centre + d * (r + 10.0f * s) - n * 8.0f * s, cols[i]);
+        }
+    } else if (l == "Colour-blind filter" || l == "Filter strength") {
+        c.text("The filter works on the game picture (behind this menu).", {at.x, y}, 19.0f * s, theme::gold(0.85f));
+    }
+    c.setFont(theme::kTitleFont);
+}
+
+void FrontEnd::drawSettings(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.88f : 0.66f));
+    c.horizontalGradient({0, 0}, {size.x * 0.7f, size.y}, Rgba::black(0.5f), Rgba::black(0.0f));
+    c.setFont(theme::kTitleFont);
+    c.text("SETTINGS", {120.0f * s, 110.0f * s}, 64.0f * s, theme::text());
+    c.rect({120.0f * s, 124.0f * s}, {80.0f * s, 5.0f * s}, theme::red());
+    // Tabs.
+    float x = 120.0f * s;
+    for (int t = 0; t < kTabCount; ++t) {
+        const float w = c.textWidth(kTabNames[t], 30.0f * s);
+        const bool on = t == m_tab;
+        if (on)
+            c.rect({x - 10.0f * s, 196.0f * s}, {w + 20.0f * s, 4.0f * s}, theme::red());
+        c.text(kTabNames[t], {x, 186.0f * s}, 30.0f * s, on ? theme::text() : theme::text(m_settings.highContrast ? 0.85f : 0.5f));
+        x += w + 40.0f * s;
+    }
+    c.setFont(textFont());
+    c.text(m_in.usingPad ? "LB / RB" : "Q / E", {x + 10.0f * s, 184.0f * s}, 18.0f * s, theme::muted(0.7f));
+    c.rect({120.0f * s, 200.0f * s}, {size.x - 240.0f * s, 1.0f}, theme::text(0.15f));
+    // The list on the left, the explanation on the right.
+    const float listW = std::min(size.x * 0.52f, 1000.0f * s);
+    const glm::vec2 listTop{120.0f * s, 228.0f * s};
+    const glm::vec2 listSize{listW, size.y - listTop.y - 110.0f * s};
+    if (m_settings.highContrast)
+        c.rect(listTop - glm::vec2(8.0f * s), listSize + glm::vec2(16.0f * s), theme::panel(0.95f));
+    ListStyle st;
+    st.scale = s;
+    st.highContrast = m_settings.highContrast;
+    st.textFont = textFont();
+    st.valueColumn = m_tab == 3 ? 0.42f : 0.55f;
+    m_list.draw(c, listTop, listSize, st, &m_settings.bindings, m_capturing, m_in.usingPad);
+    const float px0 = listTop.x + listW + 70.0f * s;
+    const float pw = std::min(size.x - px0 - 100.0f * s, 560.0f * s);
+    if (pw > 160.0f * s) {
+        c.rect({px0 - 30.0f * s, listTop.y}, {1.0f, listSize.y}, theme::text(0.12f));
+        drawPreview(c, {px0, listTop.y}, pw, s);
+    }
+    if (m_capturing >= 0) {
+        c.setFont(textFont());
+        c.text(m_capturing == 2 ? "Press a gamepad button...   Esc / Start cancels, Backspace clears"
+                                : "Press a key or mouse button...   Esc cancels, Backspace clears",
+               {size.x * 0.5f, size.y - 100.0f * s}, 22.0f * s, theme::gold(0.6f + 0.4f * std::sin(m_clock * 6.0f)), TextAlign::Center);
+    }
+    if (m_in.usingPad)
+        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}, {"LB RB", "Tab"}, {"Y", "Default"}});
+    else
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Back & save"}, {"Q E", "Tab"}, {"R", "Default"}, {"ARROWS", "Change"}});
+}
+
+void FrontEnd::drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    c.rect({0, 0}, size, Rgba::black(0.72f));
+    struct L {
+        int kind; // 0 heading, 1 line, 2 gap, 3 big
+        const char* text;
+    };
+    static const L lines[] = {
+        {3, "REDLINE"},
+        {1, "An original open-world game set in the State of Kaskaw."},
+        {1, "Every brand, place and person is a parody or made up."},
+        {2, ""},
+        {0, "ENGINE AND GAME"},
+        {1, "The Redline engine: C++20, Direct3D 12 and OpenGL, built from scratch"},
+        {1, "Menu theme and every sound: made in code, no recordings"},
+        {2, ""},
+        {0, "BUILT WITH"},
+        {1, "Jolt Physics by Jorrit Rouwe (MIT)"},
+        {1, "GLFW (zlib)   GLM (MIT)   miniaudio (public domain)"},
+        {1, "stb_image, stb_truetype, stb_dxt by Sean Barrett (public domain)"},
+        {1, "cgltf by Johannes Kuhlmann (MIT)"},
+        {2, ""},
+        {0, "ART"},
+        {1, "Textures and street props: Poly Haven (CC0)"},
+        {1, "People: MakeHuman base mesh, skeleton and targets (CC0)"},
+        {2, ""},
+        {0, "TYPE"},
+        {1, "Bebas Neue by Dharma Type   Barlow by Jeremy Tribby"},
+        {1, "Atkinson Hyperlegible by the Braille Institute"},
+        {1, "Anton, Archivo Black, Lobster, Abril Fatface (SIL Open Font License)"},
+        {2, ""},
+        {0, "SPECIAL THANKS"},
+        {1, "Everyone who ever waited for the El in January"},
+        {2, ""},
+        {3, "SEE YOU IN SHY TOWN"},
+    };
+    float y = size.y * 0.9f - m_creditsScroll * s;
+    for (const L& l : lines) {
+        const float cx = size.x * 0.5f;
+        switch (l.kind) {
+        case 3:
+            c.setFont(theme::kTitleFont);
+            c.shadowedText(l.text, {cx, y + 60.0f * s}, 80.0f * s, theme::text(), TextAlign::Center);
+            y += 110.0f * s;
+            break;
+        case 0:
+            c.setFont(theme::kTitleFont);
+            c.text(l.text, {cx, y + 30.0f * s}, 34.0f * s, theme::red(), TextAlign::Center);
+            y += 48.0f * s;
+            break;
+        case 1:
+            c.setFont(textFont());
+            c.text(l.text, {cx, y + 24.0f * s}, 23.0f * s, theme::text(0.88f), TextAlign::Center);
+            y += 36.0f * s;
+            break;
+        default: y += 36.0f * s; break;
+        }
+    }
+    if (y < 0.0f)
+        m_creditsScroll = 0.0f; // round again
+    drawFooter(c, size, s, {{m_in.usingPad ? "B" : "ESC", "Back"}});
+}
+
+void FrontEnd::drawConfirm(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    c.rect({0, 0}, size, Rgba::black(0.6f));
+    const glm::vec2 box{760.0f * s, 300.0f * s};
+    const glm::vec2 top = size * 0.5f - box * 0.5f;
+    c.rect(top, box, theme::panel(0.95f));
+    c.rect(top, {box.x, 5.0f * s}, theme::red());
+    c.setFont(theme::kTitleFont);
+    c.text(m_confirmQuestion, {size.x * 0.5f, top.y + 90.0f * s}, 52.0f * s, theme::text(), TextAlign::Center);
+    c.setFont(textFont());
+    c.text(m_confirmDetail, {size.x * 0.5f, top.y + 140.0f * s}, 22.0f * s, theme::text(0.75f), TextAlign::Center);
+    c.setFont(theme::kTitleFont);
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec2 b{size.x * 0.5f + (i == 0 ? -200.0f : 40.0f) * s, top.y + 190.0f * s};
+        const glm::vec2 bs{160.0f * s, 62.0f * s};
+        const bool sel = size_t(i) == m_confirmSel;
+        // Mouse.
+        if (m_in.pointer.x >= b.x && m_in.pointer.x <= b.x + bs.x && m_in.pointer.y >= b.y && m_in.pointer.y <= b.y + bs.y) {
+            if (m_in.pointerMoved && size_t(i) != m_confirmSel)
+                m_confirmSel = size_t(i);
+            if (m_in.click) {
+                m_confirmSel = size_t(i);
+                m_confirmEntries[size_t(i)].action();
+                return;
+            }
+        }
+        c.rect(b, bs, sel ? theme::red() : Rgba{1, 1, 1, 0.08f});
+        if (!sel)
+            c.frame(b, bs, 2.0f * s, theme::text(0.4f));
+        c.text(m_confirmEntries[size_t(i)].label, {b.x + bs.x * 0.5f, b.y + bs.y * 0.5f + c.capHeight(36.0f * s) * 0.5f}, 36.0f * s,
+               theme::text(), TextAlign::Center);
+    }
+}
+
+void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.75f : 0.35f));
+    drawBackdropShade(c, size, s);
+    c.setFont(theme::kTitleFont);
+    c.shadowedText("PAUSED", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
+    c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
+    if (!m_location.empty()) {
+        c.setFont(textFont());
+        std::string up = m_location;
+        for (char& ch : up)
+            ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        c.shadowedText(up, {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
+    }
+    drawMenu(c, size, s, m_pauseEntries, m_pauseSel, {150.0f * s, 400.0f * s}, 44.0f * s);
+    // Mouse.
+    const float rowH = 44.0f * s * 1.38f;
+    for (size_t i = 0; i < m_pauseEntries.size(); ++i) {
+        const float y = 400.0f * s + float(i) * rowH;
+        if (m_in.pointer.x > 100.0f * s && m_in.pointer.x < 700.0f * s && m_in.pointer.y > y - 44.0f * s && m_in.pointer.y < y + rowH - 44.0f * s) {
+            if (m_in.pointerMoved && m_pauseSel != i) {
+                m_pauseSel = i;
+                m_selAnim = 0.0f;
+                m_sound.play(UiSound::Move);
+                say(m_pauseEntries[i].label);
+            }
+            if (m_in.click) {
+                m_pauseSel = i;
+                m_sound.play(UiSound::Confirm);
+                m_pauseEntries[i].action();
+                return;
+            }
+        }
+    }
+    if (m_in.usingPad)
+        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Resume"}});
+    else
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"F12", "Dev menu (in game)"}});
+}
+
+void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn)
+{
+    if (!m_fontsReady)
+        return;
+    redline::OverlayCanvas& c = m_canvas;
+    if (hudDrawn)
+        c.append(renderer.overlay);
+    else
+        c.begin(renderer.overlay);
+    const glm::vec2 size(isize);
+    const float s = scale(isize);
+    c.setFont(theme::kTitleFont);
+
+    // In game: subtitles, captions, the stats corner, the dev menu.
+    if (m_inGame) {
+        if (m_screen == Screen::Playing || m_screen == Screen::Pause)
+            m_captions.draw(c, isize, m_settings, s);
+        m_dev.drawStats(c, isize, s, textFont());
+        if (m_screen == Screen::Playing)
+            m_dev.draw(c, isize, s, textFont());
+    }
+    // Title backdrop fade at its cuts.
+    if (showsTitle() && m_screen != Screen::Intro)
+        c.rect({0, 0}, size, Rgba::black(m_title->fade()));
+
+    switch (m_screen) {
+    case Screen::Intro: drawIntro(c, size, s); break;
+    case Screen::Title: {
+        drawBackdropShade(c, size, s);
+        c.verticalGradient({0, size.y * 0.3f}, {size.x, size.y * 0.4f}, Rgba::black(0.0f), Rgba::black(0.0f));
+        drawLogoAndTitle(c, size, s);
+        const float pulse = m_settings.reduceMotion ? 1.0f : 0.55f + 0.45f * std::sin(m_clock * 3.0f);
+        c.setFont(theme::kTitleFont);
+        c.shadowedText(m_in.usingPad ? "PRESS ANY BUTTON" : "PRESS ANY KEY", {size.x * 0.5f, size.y * 0.78f}, 34.0f * s,
+                       theme::text(pulse * std::min(1.0f, m_time / 0.8f)), TextAlign::Center);
+        c.setFont(textFont());
+        c.shadowedText(m_title->shotName(), {size.x - 60.0f * s, size.y - 46.0f * s}, 19.0f * s, theme::text(0.7f), TextAlign::Right);
+        c.shadowedText("EARLY BUILD - NOT FINAL", {60.0f * s, size.y - 46.0f * s}, 17.0f * s, theme::text(0.45f));
+        break;
+    }
+    case Screen::MainMenu: {
+        drawBackdropShade(c, size, s);
+        drawLogoAndTitle(c, size, s);
+        drawMenu(c, size, s, m_mainEntries, m_mainSel, {150.0f * s, 420.0f * s}, 50.0f * s);
+        // Mouse.
+        const float rowH = 50.0f * s * 1.38f;
+        for (size_t i = 0; i < m_mainEntries.size(); ++i) {
+            const float y = 420.0f * s + float(i) * rowH;
+            if (m_in.pointer.x > 100.0f * s && m_in.pointer.x < 700.0f * s && m_in.pointer.y > y - 50.0f * s && m_in.pointer.y < y + rowH - 50.0f * s) {
+                if (m_in.pointerMoved && m_mainSel != i) {
+                    m_mainSel = i;
+                    m_selAnim = 0.0f;
+                    m_sound.play(UiSound::Move);
+                    say(m_mainEntries[i].label);
+                }
+                if (m_in.click && m_fadeDir == 0.0f) {
+                    m_mainSel = i;
+                    if (m_mainEntries[i].enabled) {
+                        if (m_mainEntries[i].label != "FREE ROAM")
+                            m_sound.play(UiSound::Confirm);
+                        m_mainEntries[i].action();
+                    } else {
+                        m_sound.play(UiSound::Error);
+                    }
+                    break;
+                }
+            }
+        }
+        c.setFont(textFont());
+        c.shadowedText(m_title->shotName(), {size.x - 60.0f * s, size.y - 46.0f * s}, 19.0f * s, theme::text(0.7f), TextAlign::Right);
+        if (m_in.usingPad)
+            drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}});
+        else
+            drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Back"}});
+        break;
+    }
+    case Screen::Settings: drawSettings(c, size, s); break;
+    case Screen::Credits: drawCredits(c, size, s); break;
+    case Screen::Confirm:
+        if (!m_inGame) {
+            drawBackdropShade(c, size, s);
+            drawLogoAndTitle(c, size, s);
+        }
+        drawConfirm(c, size, s);
+        break;
+    case Screen::Pause: drawPause(c, size, s); break;
+    case Screen::Playing: break;
+    }
+    // A note in the corner.
+    if (m_toastTime > 0.0f) {
+        c.setFont(theme::kTitleFont);
+        const float a = std::min(1.0f, m_toastTime / 0.4f);
+        const float w = c.textWidth(m_toast, 26.0f * s) + 40.0f * s;
+        const glm::vec2 p{size.x - w - 40.0f * s, 40.0f * s};
+        c.rect(p, {w, 46.0f * s}, theme::panel(0.9f * a));
+        c.rect(p, {5.0f * s, 46.0f * s}, theme::red(a));
+        c.text(m_toast, {p.x + 22.0f * s, p.y + 33.0f * s}, 26.0f * s, theme::text(a));
+    }
+    if (m_fade > 0.0f)
+        c.rect({0, 0}, size, Rgba::black(m_fade));
+    c.setFont(theme::kTitleFont);
+}
+
+} // namespace sandbox::ui
