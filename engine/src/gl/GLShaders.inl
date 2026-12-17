@@ -26,14 +26,6 @@ vec3 skyColor(vec3 dir)
     return sky;
 }
 
-// Filmic tone mapping (ACES fit) then gamma, so bright sun doesn't clip.
-vec3 finalColor(vec3 c)
-{
-    c *= uExposure;
-    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-    return pow(c, vec3(1.0 / 2.2));
-}
-
 float hash12(vec2 p)
 {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -47,6 +39,58 @@ float valueNoise(vec2 p)
     vec2 u = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x),
                mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+}
+
+float fbm(vec2 p)
+{
+    float sum = 0.0, amp = 0.5;
+    for (int i = 0; i < 5; ++i) {
+        sum += amp * valueNoise(p);
+        p = p * 2.03 + vec2(17.1, 9.2);
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+// The sky with a layer of fair-weather clouds drifting over it, lit by the
+// sun (bright on top and toward the sun, grey underneath). For the sky
+// itself and for mirror-like reflections; fog uses the plain skyColor.
+vec3 skyWithClouds(vec3 dir, float time)
+{
+    vec3 sky = skyColor(dir);
+    if (dir.y <= 0.0) return sky;
+    // A flat layer of cloud high overhead, seen in perspective (bigger
+    // straight up, squeezed together toward the horizon).
+    vec2 p = dir.xz / (dir.y + 0.06) * 1.3 + vec2(time * 0.0035, time * 0.0012);
+    float n = fbm(p);
+    float detail = valueNoise(p * 9.0) * 0.08;
+    float cover = smoothstep(0.50, 0.78, n + detail);
+    // Thicker cloud is darker underneath: compare with a step toward the sun.
+    float n2 = fbm(p + normalize(uSunDir.xz + vec2(1e-4)) * 0.12);
+    float lit = clamp(0.62 + (n - n2) * 4.0, 0.3, 1.0);
+    float sunAbove = clamp(uSunDir.y * 3.0, 0.0, 1.0);
+    vec3 cloud = uSunColor * uSunIntensity * (0.16 + 0.30 * lit) * mix(0.4, 1.0, sunAbove)
+               + mix(uSkyHorizon, uSkyZenith, 0.3) * 0.55;
+    // Silver lining: brighter edges where the sun shines through.
+    float s = max(dot(dir, uSunDir), 0.0);
+    cloud += uSunColor * uSunIntensity * pow(s, 12.0) * (1.0 - cover) * 0.6 * cover * 4.0;
+    // Fade into the haze at the horizon.
+    float fade = smoothstep(0.0, 0.22, dir.y);
+    return mix(sky, mix(cloud, sky, 1.0 - fade), cover * fade * 0.92);
+}
+
+// Filmic tone mapping (ACES fit), a little colour grading, then gamma.
+vec3 toneMapAndGrade(vec3 c)
+{
+    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+    // Grading: a touch more saturation and contrast, warm highlights, cool shadows.
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(l), c, 1.12);
+    c = mix(c, c * vec3(0.96, 0.99, 1.05), (1.0 - l) * 0.35);
+    c = mix(c, c * vec3(1.04, 1.01, 0.96), l * 0.3);
+    c = clamp(c, 0.0, 1.0);
+    c = c * c * (3.0 - 2.0 * c) * 0.18 + c * 0.82; // gentle S-curve
+    return pow(c, vec3(1.0 / 2.2));
 }
 )GLSL";
 
@@ -126,13 +170,15 @@ uniform int uOccluderCount;
 uniform vec4 uOccluderA[24]; // xyz: footprint centre at ground height, w: yaw
 uniform vec4 uOccluderB[24]; // xy: half width and length, z: strength
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;   // lit colour (HDR, linear)
+layout(location = 1) out vec4 fragSurface; // xyz: normal, w: distance from the camera (for ambient occlusion)
+layout(location = 2) out vec4 fragAmbient; // the part of fragColor that is sky / bounce light (ambient occlusion darkens it)
 
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -318,6 +364,7 @@ void main()
     float wet = uWetness * (wall ? 0.35 : 1.0);
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
+    bool leaves = vMaterial == MAT_LEAVES;
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
@@ -330,6 +377,10 @@ void main()
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
+        if (leaves) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves
+            texAO = 1.0;
+        }
     }
 
     if (vMaterial == MAT_FACADE && wall) {
@@ -340,7 +391,7 @@ void main()
         bool storefront = P.y < 4.2;
         bool window = storefront
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
-            : (f.x > 0.2 && f.x < 0.8 && f.y > 0.24 && f.y < 0.84);
+            : (f.x > 0.14 && f.x < 0.86 && f.y > 0.24 && f.y < 0.88);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         vec3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(vec2(across, P.y) * 1.7));
         float rnd = hash12(id + vec2(N.x * 7.0, N.z * 13.0));
@@ -351,7 +402,7 @@ void main()
         albedo = mix(wallColor, glassColor, w);
         roughness = mix(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
-        mirror = 0.6 * w;
+        mirror = w * (0.2 + 0.35 * fract(rnd * 7.31)); // some panes catch the sky, some show the room
         float lit = step(mix(0.9, 0.62, uNightLights), rnd) * (window ? 1.0 : 0.0);
         if (storefront) lit = window ? mix(0.15, 1.0, uNightLights) : 0.0;
         vec3 lamp = mix(vec3(1.0, 0.70, 0.40), vec3(0.80, 0.88, 1.0), step(0.8, fract(rnd * 37.0)));
@@ -458,6 +509,10 @@ void main()
         } else {
             albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.3);
         }
+    } else if (leaves) {
+        // Leaves deeper inside the crown get less sky (vertex colour carries it).
+        roughness = 0.55;
+        f0s = 0.03;
     } else if (vMaterial == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -524,6 +579,7 @@ void main()
     vec3 diffuseColor = albedo * (1.0 - metal);
 
     vec3 color;
+    vec3 ambientPart = vec3(0.0);
     vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 : indoorLight(P);
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
@@ -535,8 +591,12 @@ void main()
         float NdotL = clamp(dot(N, Lc), 0.0, 1.0);
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
-        if (vMaterial == MAT_INTERIOR)
-            color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+        ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        if (vMaterial == MAT_INTERIOR) {
+            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            color *= v;
+            ambientPart *= v;
+        }
         mirror = 0.0;
     } else {
         shadow = sunShadow() * contact;
@@ -550,11 +610,19 @@ void main()
             float wrap = clamp((NdotLraw + 0.45) / 1.45, 0.0, 1.0);
             diffuse = diffuseColor / PI * (wrap * vec3(1.0, 0.92, 0.88) + vec3(0.10, 0.02, 0.0) * clamp(1.0 - abs(NdotLraw) * 2.0, 0.0, 1.0));
         }
+        if (leaves) {
+            // Light passes through thin leaves: a soft glow on the shaded
+            // side, strongest looking toward the sun.
+            float wrap = clamp((NdotLraw + 0.6) / 1.6, 0.0, 1.0);
+            float through = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * 0.6 + 0.25;
+            diffuse = diffuseColor / PI * (wrap * 0.8 + through * clamp(-NdotLraw + 0.3, 0.0, 1.0) * vec3(0.9, 1.0, 0.55));
+        }
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
         color = direct + ambient + emissive;
+        ambientPart = ambient;
     }
 
     // Reflections: the sky (OpenGL has no screen-space reflections).
@@ -562,7 +630,7 @@ void main()
         vec2 brdf = envBRDF(NdotV, roughness);
         vec3 envSpec = f0 * brdf.x + brdf.y;
         vec3 R = reflect(-V, N);
-        vec3 refl = skyColor(R);
+        vec3 refl = mirror > 0.05 ? skyWithClouds(R, uTime) : skyColor(R);
         refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
         refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
         if (vMaterial == MAT_CARGLASS)
@@ -570,6 +638,7 @@ void main()
         float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
         float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
         color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;
+        ambientPart *= 1.0 - mirrorWeight;
     }
 
     float dist = length(uCameraPos - P);
@@ -582,20 +651,42 @@ void main()
     if (uFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 
-    fragColor = vec4(finalColor(color), 1.0);
+    fragColor = vec4(color, 1.0);
+    fragSurface = vec4(N, dist);
+    fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
 }
 )GLSL";
 
 constexpr const char* kDepthVertex = R"GLSL(
 layout(location = 0) in vec3 aPosition;
+layout(location = 3) in float aMaterial;
+layout(location = 4) in vec2 aUV;
+layout(location = 5) in float aLayer;
 uniform mat4 uLightViewProj;
 uniform vec3 uMeshOrigin;
 uniform mat3 uMeshRotation;
-void main() { gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0); }
+out vec2 vUV;
+flat out int vCutout; // texture layer whose outline cuts holes (leaves), or -1
+void main()
+{
+    vUV = aUV;
+    vCutout = int(aMaterial + 0.5) == 18 ? int(floor(aLayer + 0.5)) : -1;
+    gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0);
+}
 )GLSL";
 
 constexpr const char* kDepthFragment = R"GLSL(
-void main() {}
+in vec2 vUV;
+flat in int vCutout;
+uniform sampler2DArray uArmMaps;
+uniform vec4 uLayers[128];
+uniform int uTexturesLoaded;
+void main()
+{
+    if (vCutout >= 0 && uTexturesLoaded != 0 &&
+        texture(uArmMaps, vec3(vUV * uLayers[vCutout].x, float(vCutout))).r < 0.5)
+        discard;
+}
 )GLSL";
 
 // Sky: one triangle that covers the screen, drawn behind everything.
@@ -613,15 +704,222 @@ constexpr const char* kSkyFragment = R"GLSL(
 in vec2 vNdc;
 uniform mat4 uInvViewProj;
 uniform vec3 uCameraPos;
-out vec4 fragColor;
+uniform float uTime;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragSurface;
+layout(location = 2) out vec4 fragAmbient;
 void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-    vec3 c = skyColor(dir);
+    vec3 c = skyWithClouds(dir, uTime);
     float s = dot(dir, normalize(uSunDir));
     c += uSunColor * uSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s); // the sun's disc
-    fragColor = vec4(finalColor(c), 1.0);
+    fragColor = vec4(c, 1.0);
+    fragSurface = vec4(0.0); // distance 0: nothing here (no ambient occlusion)
+    fragAmbient = vec4(0.0);
+}
+)GLSL";
+
+// ---------------------------------------------------------------------------
+// Full-screen passes after the scene: ambient occlusion, bloom, tone mapping,
+// anti-aliasing. All share this vertex shader (one big triangle).
+constexpr const char* kPostVertex = R"GLSL(
+out vec2 vUv;
+void main()
+{
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Ambient occlusion: how much of the sky each point can see, judged from the
+// depth around it on screen (corners, the foot of a wall, under a car are
+// darker). Samples a hemisphere over the surface and checks each sample
+// against what the screen shows there.
+constexpr const char* kSsaoFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSurface; // xyz normal, w distance (0 = sky)
+uniform mat4 uViewProj;
+uniform mat4 uInvViewProj;
+uniform vec3 uCameraPos;
+out vec4 fragColor;
+
+vec3 rayDir(vec2 uv)
+{
+    vec4 f = uInvViewProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    return normalize(f.xyz / f.w - uCameraPos);
+}
+
+void main()
+{
+    vec4 sd = texture(uSurface, vUv);
+    float dist = sd.w;
+    if (dist <= 0.0 || dist > 250.0) { fragColor = vec4(1.0); return; }
+    vec3 N = normalize(sd.xyz);
+    vec3 P = uCameraPos + rayDir(vUv) * dist;
+    float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5);
+    vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(N, T);
+    float spin = hash12(gl_FragCoord.xy) * 6.2831853;
+    const int COUNT = 12;
+    float occlusion = 0.0;
+    for (int i = 0; i < COUNT; ++i) {
+        float f = (float(i) + 0.5) / float(COUNT);
+        float a = spin + float(i) * 2.39996;
+        float r = sqrt(f);
+        vec3 h = vec3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - r * r, 0.0)));
+        float scale = mix(0.12, 1.0, f * f);
+        vec3 S = P + (T * h.x + B * h.y + N * h.z) * radius * scale + N * 0.03;
+        vec4 c = uViewProj * vec4(S, 1.0);
+        if (c.w <= 0.05) continue;
+        vec2 uv = c.xy / c.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
+        float sceneDist = texture(uSurface, uv).w;
+        if (sceneDist <= 0.0) continue;
+        float sampleDist = length(S - uCameraPos);
+        float inFront = sampleDist - sceneDist;
+        float range = smoothstep(0.0, 1.0, radius / max(abs(dist - sceneDist), 1e-3));
+        occlusion += step(0.02 + dist * 0.0015, inFront) * range;
+    }
+    float ao = clamp(1.0 - 1.5 * occlusion / float(COUNT), 0.0, 1.0);
+    ao = mix(ao * ao, 1.0, smoothstep(120.0, 250.0, dist));
+    fragColor = vec4(ao, ao, ao, 1.0);
+}
+)GLSL";
+
+// Smooths the ambient occlusion, without blurring across edges.
+constexpr const char* kSsaoBlurFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uAo;
+uniform sampler2D uSurface;
+uniform vec2 uTexel;
+out vec4 fragColor;
+void main()
+{
+    float d0 = texture(uSurface, vUv).w;
+    float sum = 0.0, weight = 0.0;
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x) {
+            vec2 uv = vUv + vec2(x, y) * uTexel;
+            float d = texture(uSurface, uv).w;
+            float w = 1.0 / (1.0 + abs(d - d0) * 8.0 / max(d0, 0.5));
+            sum += texture(uAo, uv).r * w;
+            weight += w;
+        }
+    float ao = sum / max(weight, 1e-4);
+    fragColor = vec4(ao, ao, ao, 1.0);
+}
+)GLSL";
+
+// Takes the ambient light back out where it is occluded.
+constexpr const char* kResolveFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uAmbient;
+uniform sampler2D uAo;
+uniform int uAoEnabled;
+out vec4 fragColor;
+void main()
+{
+    vec3 c = texture(uScene, vUv).rgb;
+    if (uAoEnabled != 0) {
+        float ao = texture(uAo, vUv).r;
+        c = max(c - texture(uAmbient, vUv).rgb * (1.0 - ao), vec3(0.0));
+        if (uAoEnabled == 2) c = vec3(ao * 0.6);
+    }
+    fragColor = vec4(c, 1.0);
+}
+)GLSL";
+
+// Bloom, going down: each level is half the size of the one before.
+constexpr const char* kBloomDownFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;  // one pixel of the source
+uniform int uFirst;
+out vec4 fragColor;
+void main()
+{
+    vec3 c = texture(uSource, vUv + vec2(-1, -1) * uTexel).rgb + texture(uSource, vUv + vec2(1, -1) * uTexel).rgb
+           + texture(uSource, vUv + vec2(-1, 1) * uTexel).rgb + texture(uSource, vUv + vec2(1, 1) * uTexel).rgb;
+    c *= 0.25;
+    if (uFirst != 0)
+        c *= 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)) / 24.0);
+    fragColor = vec4(c, 1.0);
+}
+)GLSL";
+
+// Bloom, going up: blur the smaller level and add it onto the bigger one.
+constexpr const char* kBloomUpFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+out vec4 fragColor;
+void main()
+{
+    vec2 t = uTexel;
+    vec3 c = texture(uSource, vUv).rgb * 4.0;
+    c += (texture(uSource, vUv + vec2(-t.x, 0)).rgb + texture(uSource, vUv + vec2(t.x, 0)).rgb
+        + texture(uSource, vUv + vec2(0, -t.y)).rgb + texture(uSource, vUv + vec2(0, t.y)).rgb) * 2.0;
+    c += texture(uSource, vUv - t).rgb + texture(uSource, vUv + vec2(t.x, -t.y)).rgb
+       + texture(uSource, vUv + vec2(-t.x, t.y)).rgb + texture(uSource, vUv + t).rgb;
+    fragColor = vec4(c / 16.0, 1.0);
+}
+)GLSL";
+
+// HDR scene + bloom -> tone mapped, graded, gamma. Alpha keeps the
+// brightness for the anti-aliasing pass.
+constexpr const char* kTonemapFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomStrength;
+out vec4 fragColor;
+void main()
+{
+    vec3 c = texture(uScene, vUv).rgb;
+    if (uBloomStrength > 0.0)
+        c = mix(c, texture(uBloom, vUv).rgb / 6.0, uBloomStrength);
+    c *= uExposure;
+    vec2 d = vUv - 0.5;
+    c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
+    c = toneMapAndGrade(c);
+    c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
+    fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
+}
+)GLSL";
+
+// FXAA: finds jagged edges by their brightness and blends along them.
+constexpr const char* kFxaaFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uImage;
+uniform vec2 uTexel;
+out vec4 fragColor;
+void main()
+{
+    vec2 t = uTexel;
+    vec2 uv = vUv;
+    float lNW = texture(uImage, uv + vec2(-1, -1) * t).a;
+    float lNE = texture(uImage, uv + vec2(1, -1) * t).a;
+    float lSW = texture(uImage, uv + vec2(-1, 1) * t).a;
+    float lSE = texture(uImage, uv + vec2(1, 1) * t).a;
+    vec4 m = texture(uImage, uv);
+    float lM = m.a;
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.125)) { fragColor = vec4(m.rgb, 1.0); return; }
+    vec2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y = ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * (0.25 * 0.125), 1.0 / 128.0);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, -8.0, 8.0) * t;
+    vec3 a = 0.5 * (texture(uImage, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uImage, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uImage, uv + dir * -0.5).rgb + texture(uImage, uv + dir * 0.5).rgb);
+    float lB = sqrt(dot(clamp(b, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722)));
+    fragColor = vec4((lB < lMin || lB > lMax) ? a : b, 1.0);
 }
 )GLSL";
 

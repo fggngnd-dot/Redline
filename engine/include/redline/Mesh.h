@@ -32,6 +32,9 @@ enum class Material : uint32_t {
     Terrain = 17, // natural ground: blends three texture sets. layer = the base (grass);
                   // uv.x = rock layer + 256 x sand layer; uv.y = how rocky (0..1);
                   // colour.r = how sandy (0..1), colour.g = how lush the grass is (0 dry .. 1 green)
+    Leaves = 18,  // leaf cards on trees and bushes: needs a texture layer whose ARM red channel is the
+                  // leaf's outline (below 0.5 = a hole, cut out, also in the shadows). Lit from both
+                  // sides, and sunlight glows through it from behind
 };
 
 // One corner of a triangle. 52 bytes.

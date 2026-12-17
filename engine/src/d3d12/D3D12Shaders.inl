@@ -38,7 +38,7 @@ cbuffer FrameConstants : register(b0)
     float3 gCameraForward; float gFogEnd;
     float2 gScreenSize;  float2 gInvScreenSize;
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
-    float gNearPlane; float gReflections; float gBloomStrength; float gPad0;
+    float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -66,6 +66,8 @@ float3 meshRotate(float3 v)
 Texture2D tSrc0 : register(t0);
 Texture2D tSrc1 : register(t1);
 Texture2D tSrc2 : register(t2);
+Texture2D tSrc3 : register(t7);  // more inputs for the full-screen passes (slots 3-6 hold
+Texture2D tSrc4 : register(t8);  // the shadow map and surface textures)
 Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
@@ -87,13 +89,6 @@ float3 skyColor(float3 dir)
     return sky;
 }
 
-// What a mirror sees in direction R when the screen doesn't show it.
-float3 skyReflection(float3 R)
-{
-    float3 refl = skyColor(R);
-    return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
-}
-
 float hash12(float2 p)
 {
     float3 p3 = frac(float3(p.xyx) * 0.1031);
@@ -107,6 +102,62 @@ float valueNoise(float2 p)
     float2 u = f * f * (3.0 - 2.0 * f);
     return lerp(lerp(hash12(i), hash12(i + float2(1, 0)), u.x),
                 lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), u.x), u.y);
+}
+
+float fbm(float2 p)
+{
+    float sum = 0.0, amp = 0.5;
+    [unroll] for (int i = 0; i < 5; ++i) {
+        sum += amp * valueNoise(p);
+        p = p * 2.03 + float2(17.1, 9.2);
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+// The sky with a layer of fair-weather clouds drifting over it, lit by the
+// sun (bright on top and toward the sun, grey underneath). For the sky
+// itself and for mirror-like reflections; fog uses the plain skyColor.
+float3 skyWithClouds(float3 dir)
+{
+    float3 sky = skyColor(dir);
+    if (dir.y <= 0.0) return sky;
+    // A flat layer of cloud high overhead, seen in perspective.
+    float2 p = dir.xz / (dir.y + 0.06) * 1.3 + float2(gTime * 0.0035, gTime * 0.0012);
+    float n = fbm(p);
+    float detail = valueNoise(p * 9.0) * 0.08;
+    float cover = smoothstep(0.50, 0.78, n + detail);
+    // Thicker cloud is darker underneath: compare with a step toward the sun.
+    float n2 = fbm(p + normalize(gSunDir.xz + 1e-4) * 0.12);
+    float lit = clamp(0.62 + (n - n2) * 4.0, 0.3, 1.0);
+    float sunAbove = saturate(gSunDir.y * 3.0);
+    float3 cloud = gSunColor * gSunIntensity * (0.16 + 0.30 * lit) * lerp(0.4, 1.0, sunAbove)
+                 + lerp(gSkyHorizon, gSkyZenith, 0.3) * 0.55;
+    float s = max(dot(dir, gSunDir), 0.0);
+    cloud += gSunColor * gSunIntensity * pow(s, 12.0) * (1.0 - cover) * 0.6 * cover * 4.0; // silver lining
+    float fade = smoothstep(0.0, 0.22, dir.y);
+    return lerp(sky, lerp(cloud, sky, 1.0 - fade), cover * fade * 0.92);
+}
+
+// What a mirror sees in direction R when the screen doesn't show it.
+float3 skyReflection(float3 R)
+{
+    float3 refl = skyWithClouds(R);
+    return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+}
+
+// Filmic tone mapping (ACES fit), a little colour grading, then gamma.
+float3 toneMapAndGrade(float3 c)
+{
+    c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
+    // A touch more saturation and contrast, warm highlights, cool shadows.
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    c = lerp(l.xxx, c, 1.12);
+    c = lerp(c, c * float3(0.96, 0.99, 1.05), (1.0 - l) * 0.35);
+    c = lerp(c, c * float3(1.04, 1.01, 0.96), l * 0.3);
+    c = saturate(c);
+    c = c * c * (3.0 - 2.0 * c) * 0.18 + c * 0.82; // gentle S-curve
+    return pow(c, 1.0 / 2.2);
 }
 
 float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
@@ -164,9 +215,28 @@ struct VSIn
     float layer : LAYER;
 };
 
-float4 ShadowVS(VSIn i) : SV_Position
+struct ShadowVSOut
 {
-    return mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+    nointerpolation int cutout : LAYER; // texture layer whose outline cuts holes (leaves), or -1
+};
+
+ShadowVSOut ShadowVS(VSIn i)
+{
+    ShadowVSOut o;
+    o.pos = mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
+    o.uv = i.uv;
+    o.cutout = (uint)(i.mat + 0.5) == 18u ? (int)floor(i.layer + 0.5) : -1;
+    return o;
+}
+
+// Leaves cast shadows with their gaps: cut out where the outline says so.
+void ShadowPS(ShadowVSOut i)
+{
+    if (i.cutout >= 0 && gIndoorInfo.y > 0.5 &&
+        tArm.Sample(sAniso, float3(i.uv * gLayers[i.cutout].uvScale, i.cutout)).r < 0.5)
+        discard;
 }
 
 struct LitVSOut
@@ -199,7 +269,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -363,6 +433,7 @@ struct LitOut
 {
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
+    float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -424,6 +495,7 @@ LitOut LitPS(LitVSOut i)
 
     // --- Surface textures ---
     bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
+    bool leaves = i.mat == MAT_LEAVES;
     float texDetail = 1.0;
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
@@ -439,6 +511,10 @@ LitOut LitPS(LitVSOut i)
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
+        if (leaves) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves
+            texAO = 1.0;
+        }
     }
 
     if (i.mat == MAT_FACADE && wall) {
@@ -449,7 +525,7 @@ LitOut LitPS(LitVSOut i)
         bool storefront = P.y < 4.2;
         bool window = storefront
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
-            : (f.x > 0.2 && f.x < 0.8 && f.y > 0.24 && f.y < 0.84);
+            : (f.x > 0.14 && f.x < 0.86 && f.y > 0.24 && f.y < 0.88);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         float3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
         float rnd = hash12(id + float2(N.x * 7.0, N.z * 13.0));
@@ -460,7 +536,7 @@ LitOut LitPS(LitVSOut i)
         albedo = lerp(wallColor, glassColor, w);
         roughness = lerp(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
-        mirror = 0.6 * w;
+        mirror = w * (0.2 + 0.35 * frac(rnd * 7.31)); // some panes catch the sky, some show the room
         // Lights on inside: a few by day, most at night, warm or cool.
         float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
         if (storefront) lit = window ? lerp(0.15, 1.0, gNightLights) : 0.0;
@@ -569,6 +645,9 @@ LitOut LitPS(LitVSOut i)
         } else {
             albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.3); // grime and staining
         }
+    } else if (leaves) {
+        roughness = 0.55;
+        f0s = 0.03;
     } else if (i.mat == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -639,6 +718,7 @@ LitOut LitPS(LitVSOut i)
     float3 diffuseColor = albedo * (1.0 - metal);
 
     float3 color;
+    float3 ambientPart = 0.0;
     float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 : indoorLight(i.rel);
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
@@ -650,8 +730,12 @@ LitOut LitPS(LitVSOut i)
         float NdotL = saturate(dot(N, Lc));
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * fresnelSchlick3(f0, saturate(dot(V, H)));
         color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
-        if (i.mat == MAT_INTERIOR)
-            color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+        ambientPart = diffuseColor * lightAmount * ao * roomLight * 0.7;
+        if (i.mat == MAT_INTERIOR) {
+            float v = 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+            color *= v;
+            ambientPart *= v;
+        }
         mirror = 0.0;
     } else {
         float viewDepth = dot(i.rel, gCameraForward);
@@ -669,12 +753,21 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * (wrap * float3(1.0, 0.92, 0.88) + float3(0.10, 0.02, 0.0) * saturate(1.0 - abs(NdotLraw) * 2.0));
             NdotL = 1.0;
         }
+        if (leaves) {
+            // Light passes through thin leaves: a soft glow on the shaded
+            // side, strongest looking toward the sun.
+            float wrap = saturate((NdotLraw + 0.6) / 1.6);
+            float through = pow(saturate(dot(-V, L)), 3.0) * 0.6 + 0.25;
+            diffuse = diffuseColor / PI * (wrap * 0.8 + through * saturate(-NdotLraw + 0.3) * float3(0.9, 1.0, 0.55));
+            NdotL = 1.0;
+        }
         float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
         color = direct + ambient + emissive;
+        ambientPart = ambient;
     }
 
     // Reflections of the surroundings. Smooth surfaces leave theirs to the
@@ -693,6 +786,7 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     } else {
         color *= 1.0 - reflectWeight;
+        ambientPart *= 1.0 - reflectWeight;
     }
 
     float fog = fogAmount(i.rel, horizon);
@@ -701,6 +795,7 @@ LitOut LitPS(LitVSOut i)
     LitOut o;
     o.color = float4(color, 1.0);
     o.surface = float4(N, reflectWeight * (1.0 - fog));
+    o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
     return o;
 }
 )HLSL";
@@ -716,13 +811,15 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     if (depth <= 0.0) {
         // Nothing drawn here: sky.
         float3 dir = normalize(relFromDepth(i.uv, 1.0));
-        float3 c = skyColor(dir);
+        float3 c = skyWithClouds(dir);
         float s = dot(dir, normalize(gSunDir));
         c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
         return float4(c, 1.0);
     }
 
     float3 color = tSrc0.Load(px).rgb;
+    if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
+        color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;
     if (weight > 0.002) {
@@ -812,13 +909,74 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         c = lerp(c, bloom, gBloomStrength);
     }
     c *= gExposure;
-    c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
     // A gentle vignette, like a real camera lens.
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;
-    c = pow(c, 1.0 / 2.2);
+    c = toneMapAndGrade(c);
     c += (hash12(i.pos.xy) - 0.5) / 255.0; // dither: no banding in the sky
     return float4(c, sqrt(luminance(saturate(c))));
+}
+
+// Ambient occlusion: how much of the sky each point can see, judged from the
+// depth around it on screen (corners, the foot of a wall, under a car are
+// darker). Samples a hemisphere over the surface and checks each sample
+// against what the screen shows there. t1 = depth, t2 = surface (normal).
+float4 SsaoPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float depth = tSrc1.Load(px).r;
+    if (depth <= 0.0) return 1.0;
+    float3 rel = relFromDepth(i.uv, depth);
+    float viewDist = gNearPlane / depth; // along the view axis
+    if (viewDist > 250.0) return 1.0;
+    float3 N = normalize(tSrc2.Load(px).xyz);
+    float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
+    float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
+    float3 B = cross(N, T);
+    float spin = hash12(i.pos.xy) * 6.2831853;
+    const int COUNT = 12;
+    float occlusion = 0.0;
+    [loop] for (int k = 0; k < COUNT; ++k) {
+        float f = (k + 0.5) / COUNT;
+        float a = spin + k * 2.39996;
+        float r = sqrt(f);
+        float3 h = float3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - r * r, 0.0)));
+        float scale = lerp(0.12, 1.0, f * f);
+        float3 S = rel + (T * h.x + B * h.y + N * h.z) * radius * scale + N * 0.03;
+        float4 c = mul(gViewProj, float4(S, 1.0));
+        if (c.w <= gNearPlane) continue;
+        float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
+        if (any(uv < 0.0) || any(uv > 1.0)) continue;
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        if (d <= 0.0) continue;
+        float sceneDist = gNearPlane / d;
+        float inFront = c.w - sceneDist;
+        float range = smoothstep(0.0, 1.0, radius / max(abs(viewDist - sceneDist), 1e-3));
+        occlusion += step(0.02 + viewDist * 0.0015, inFront) * range;
+    }
+    float ao = saturate(1.0 - 1.5 * occlusion / COUNT);
+    ao = lerp(ao * ao, 1.0, smoothstep(120.0, 250.0, viewDist));
+    return float4(ao, ao, ao, 1.0);
+}
+
+// Smooths the ambient occlusion without blurring across edges. t0 = AO, t1 = depth.
+float4 SsaoBlurPS(FullscreenOut i) : SV_Target
+{
+    int2 px = int2(i.pos.xy);
+    float d0 = tSrc1.Load(int3(px, 0)).r;
+    float dist0 = d0 > 0.0 ? gNearPlane / d0 : 1e6;
+    float sum = 0.0, weight = 0.0;
+    [unroll] for (int y = -2; y <= 2; ++y)
+        [unroll] for (int x = -2; x <= 2; ++x) {
+            int3 q = int3(clamp(px + int2(x, y), int2(0, 0), int2(gScreenSize) - 1), 0);
+            float d = tSrc1.Load(q).r;
+            float dist = d > 0.0 ? gNearPlane / d : 1e6;
+            float w = 1.0 / (1.0 + abs(dist - dist0) * 8.0 / max(dist0, 0.5));
+            sum += tSrc0.Load(q).r * w;
+            weight += w;
+        }
+    float ao = sum / max(weight, 1e-4);
+    return float4(ao, ao, ao, 1.0);
 }
 
 // FXAA: finds jagged edges by their brightness and blends along them.

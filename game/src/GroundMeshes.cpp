@@ -1,4 +1,5 @@
 #include "GroundMeshes.h"
+#include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
 
@@ -592,6 +593,10 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
 
 void conifer(MeshBuilder& mb, const glm::vec3& base, float height, uint64_t seed, bool far)
 {
+    if (!far) { // up close: a real tree with branches and needle sprays (Foliage.cpp)
+        coniferTree(mb, base, height, seed, false);
+        return;
+    }
     Random rng(seed);
     // Each tree its own shade: blue-green spruce to yellow-green pine.
     const float hue = rng.range(0.0f, 1.0f);

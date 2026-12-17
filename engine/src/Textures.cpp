@@ -350,12 +350,23 @@ TextureSetData TextureLibrary::build(uint32_t size) const
                     ok = false;
                 albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
             }
-            if (!loadImage(d.normal, normal)) {
+            const size_t pixelBytes = size_t(std::max(d.pixelsWidth, 0)) * size_t(std::max(d.pixelsHeight, 0)) * 4;
+            auto fromPixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px, Image& img) {
+                if (!px || pixelBytes == 0 || px->size() < pixelBytes)
+                    return false;
+                img.w = d.pixelsWidth;
+                img.h = d.pixelsHeight;
+                img.rgba = *px;
+                return true;
+            };
+            if (fromPixels(d.normalPixels, normal)) {
+            } else if (!loadImage(d.normal, normal)) {
                 if (!d.normal.empty())
                     ok = false;
                 normal = flatImage(8, 128, 128, 255);
             }
-            if (!loadImage(d.arm, arm)) {
+            if (fromPixels(d.armPixels, arm)) {
+            } else if (!loadImage(d.arm, arm)) {
                 if (!d.arm.empty())
                     ok = false;
                 arm = flatImage(8, 255, uint8_t(d.flatRoughness * 255.0f), 0);

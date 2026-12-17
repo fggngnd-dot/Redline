@@ -26,6 +26,9 @@ struct TextureLayerDesc {
     // RGBA, 8 bits each, sRGB. Used instead of the albedo file when set.
     std::shared_ptr<const std::vector<uint8_t>> albedoPixels;
     int pixelsWidth = 0, pixelsHeight = 0;
+    // Same for the normal map (RGB = tangent-space normal) and the ARM map,
+    // same size as albedoPixels. Used instead of the files when set.
+    std::shared_ptr<const std::vector<uint8_t>> normalPixels, armPixels;
     // How many metres one repeat of the texture covers on world surfaces,
     // whose texture coordinates are in metres. 1 for models (their own UVs).
     float tileMetres = 1.0f;

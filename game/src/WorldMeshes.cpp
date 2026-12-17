@@ -1,4 +1,5 @@
 #include "WorldMeshes.h"
+#include "Foliage.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
 #include "Signs.h"
@@ -149,32 +150,10 @@ thread_local bool g_buildingCollision = false;
 
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
-    // A street tree at real size: 6-10 m, a tapering trunk that forks, and a
-    // crown made of several overlapping clumps of leaves.
-    const float h = rng.range(2.4f, 3.2f);       // clear trunk under the crown
-    const float crown = rng.range(2.2f, 3.4f);   // crown radius
-    const glm::vec3 leaf = vary(rng, {0.26f, 0.42f, 0.17f}, 0.18f);
-    const glm::vec3 centre = base + glm::vec3(0, h + crown * 0.85f, 0);
-    if (far) {
-        mb.ellipsoid(centre, glm::vec3(crown, crown * 0.9f, crown), leaf, Material::Foliage, 8, 5);
-        return;
-    }
-    mb.texture = surfaces().wood;
-    std::vector<redline::LoftRing> trunk = {
-        {base, 0.2f, 0.2f, glm::vec3(0.55f, 0.5f, 0.45f)},
-        {base + glm::vec3(0, 0.3f, 0), 0.15f, 0.15f, glm::vec3(0.55f, 0.5f, 0.45f)},
-        {base + glm::vec3(0, h, 0), 0.12f, 0.12f, glm::vec3(0.55f, 0.5f, 0.45f)},
-        {base + glm::vec3(rng.range(-0.3f, 0.3f), h + crown * 0.8f, rng.range(-0.3f, 0.3f)), 0.05f, 0.05f,
-         glm::vec3(0.55f, 0.5f, 0.45f)}};
-    mb.loft(trunk, {1, 0, 0}, {0, 0, -1}, simple ? 5 : 8, Material::Plain, false, true);
-    mb.texture = -1;
-    const int clumps = simple ? 3 : rng.range(5, 8);
-    for (int i = 0; i < clumps; ++i) {
-        const float a = rng.range(0.0f, 6.283f), r = rng.range(0.2f, 0.75f) * crown;
-        const glm::vec3 c = centre + glm::vec3(std::cos(a) * r, rng.range(-0.45f, 0.55f) * crown, std::sin(a) * r);
-        const float size = rng.range(0.45f, 0.7f) * crown;
-        mb.ellipsoid(c, glm::vec3(size, size * 0.8f, size), vary(rng, leaf, 0.12f), Material::Foliage, simple ? 8 : 10, simple ? 5 : 6);
-    }
+    // A street tree at real size (Foliage.cpp): 7-10 m, a bark trunk that
+    // forks into limbs, and a crown of cut-out leaf cards.
+    const uint64_t seed = (uint64_t(rng.next()) << 32) | rng.next();
+    broadleafTree(mb, base, seed, simple ? 0.9f : 1.0f, far, simple);
 }
 
 // One side of a building, in its own coordinates: u runs along the wall
@@ -937,13 +916,252 @@ void house(MeshBuilder& mb, const Lot& lot, float baseY, bool far)
     mb.texture = -1;
 }
 
+// ---- Office towers -------------------------------------------------------------
+//
+// Up close, a tower's skin is built for real, in one of three styles:
+//   curtain wall: floor-to-ceiling glass between aluminium fins, dark glass
+//                 spandrel bands at each floor;
+//   ribbon:       bands of stone or concrete with strips of windows between;
+//   frame:        a deep concrete grid of columns and floor slabs, glass set
+//                 back inside it.
+// Every pane is a window with an office behind it (interior mapping). A
+// tall lobby, set back behind columns, sits at street level, and a parapet
+// and a plant-room screen finish the top. Far away it's the shaded glass box.
+
+// A pane of office glass with a room behind it. uSpan/vSpan: where this pane
+// sits within its room (0..1), so one room can span several panes.
+void officePane(MeshBuilder& mb, const Side& s, float u0, float u1, float v0, float v1, float d, float seed,
+                glm::vec2 roomSize, glm::vec2 uSpan, glm::vec2 vSpan)
+{
+    const size_t first = mb.vertexCount();
+    mb.texture = -1;
+    s.rect(mb, u0, u1, v0, v1, d, {seed, roomSize.x / 4.0f, roomSize.y / 4.0f}, Material::Window);
+    auto& verts = mb.data().vertices;
+    const glm::vec2 uvs[4] = {{uSpan.x, vSpan.y}, {uSpan.y, vSpan.y}, {uSpan.y, vSpan.x}, {uSpan.x, vSpan.x}};
+    for (size_t k = 0; k < 4; ++k)
+        verts[first + k].uv = uvs[k];
+}
+
+enum class TowerStyle { CurtainWall, Ribbon, Frame };
+
+void towerSide(MeshBuilder& mb, const Side& s, float y0, float y1, TowerStyle style, const glm::vec3& metal,
+               const glm::vec3& stone, int stoneTex, uint64_t seed)
+{
+    const Surfaces& sf = surfaces();
+    Random rng(seed);
+    const float len = s.length;
+    if (len < 1.0f || y1 - y0 < 1.0f)
+        return;
+    const int floors = std::max(1, int(std::round((y1 - y0) / kFloorH)));
+    const float fh = (y1 - y0) / float(floors);
+
+    if (style == TowerStyle::CurtainWall) {
+        const int n = std::max(1, int(std::round(len / 1.55f)));
+        const float mod = len / float(n);
+        const float spandrel = 1.0f;
+        for (int fl = 0; fl < floors; ++fl) {
+            const float yf = y0 + float(fl) * fh;
+            // Spandrel: dark glass hiding the floor slab.
+            mb.texture = -1;
+            s.rect(mb, 0.0f, len, yf, yf + spandrel, 0.0f, glm::vec3(0.05f), Material::CarGlass);
+            const float roomSeed = Random(hashOf(seed, fl)).unit();
+            for (int i = 0; i < n; i += 2) {
+                const int span = std::min(2, n - i);
+                for (int k = 0; k < span; ++k) {
+                    const float u0 = float(i + k) * mod, u1 = u0 + mod;
+                    officePane(mb, s, u0, u1, yf + spandrel, yf + fh, -0.04f, std::fmod(roomSeed + float(i) * 0.137f, 1.0f),
+                               {mod * float(span), fh - spandrel}, {float(k) / float(span), float(k + 1) / float(span)}, {0.0f, 1.0f});
+                }
+            }
+            // Transom at the floor line.
+            mb.texture = sf.metal;
+            s.box(mb, 0.0f, len, yf - 0.04f, yf + 0.04f, -0.04f, 0.06f, metal, Material::Plain);
+        }
+        // Vertical fins, every module, deeper every third.
+        mb.texture = sf.metal;
+        for (int i = 0; i <= n; ++i) {
+            const float u = float(i) * mod;
+            const float depth = (i % 3 == 0) ? 0.32f : 0.14f;
+            s.box(mb, u - 0.05f, u + 0.05f, y0, y1, -0.04f, depth, metal, Material::Plain);
+        }
+    } else if (style == TowerStyle::Ribbon) {
+        const int n = std::max(1, int(std::round(len / 3.0f)));
+        const float mod = len / float(n);
+        const float band = 1.25f;
+        for (int fl = 0; fl < floors; ++fl) {
+            const float yf = y0 + float(fl) * fh;
+            mb.texture = stoneTex;
+            s.box(mb, -0.12f, len + 0.12f, yf, yf + band, -0.1f, 0.12f, stone, Material::Plain);
+            const float roomSeed = Random(hashOf(seed, fl, 7)).unit();
+            for (int i = 0; i < n; ++i) {
+                const float u0 = float(i) * mod, u1 = u0 + mod;
+                officePane(mb, s, u0, u1, yf + band, yf + fh, -0.12f, std::fmod(roomSeed + float(i) * 0.31f, 1.0f),
+                           {mod, fh - band}, {0.0f, 1.0f}, {0.0f, 1.0f});
+                mb.texture = sf.metal;
+                s.box(mb, u0 - 0.035f, u0 + 0.035f, yf + band, yf + fh, -0.12f, -0.04f, metal, Material::Plain);
+            }
+        }
+    } else { // Frame
+        const int bays = std::max(1, int(std::round(len / 4.6f)));
+        const float bay = len / float(bays);
+        const float colW = 0.7f, slab = 0.55f;
+        for (int fl = 0; fl < floors; ++fl) {
+            const float yf = y0 + float(fl) * fh;
+            mb.texture = stoneTex;
+            s.box(mb, 0.0f, len, yf, yf + slab, -0.3f, 0.35f, stone, Material::Plain); // slab edge
+            // Underside of the slab edge's overhang is part of the box.
+            const float roomSeed = Random(hashOf(seed, fl, 9)).unit();
+            for (int b = 0; b < bays; ++b) {
+                const float u0 = float(b) * bay + colW * 0.5f, u1 = float(b + 1) * bay - colW * 0.5f;
+                // Two panes per bay, one room.
+                const float um = (u0 + u1) * 0.5f;
+                const float sd = std::fmod(roomSeed + float(b) * 0.21f, 1.0f);
+                officePane(mb, s, u0, um, yf + slab, yf + fh, -0.3f, sd, {u1 - u0, fh - slab}, {0.0f, 0.5f}, {0.0f, 1.0f});
+                officePane(mb, s, um, u1, yf + slab, yf + fh, -0.3f, sd, {u1 - u0, fh - slab}, {0.5f, 1.0f}, {0.0f, 1.0f});
+                mb.texture = sf.metal;
+                s.box(mb, um - 0.04f, um + 0.04f, yf + slab, yf + fh, -0.3f, -0.22f, metal, Material::Plain);
+                // Sill under the glass.
+                mb.texture = stoneTex;
+                s.box(mb, u0, u1, yf + slab, yf + slab + 0.08f, -0.3f, -0.1f, stone * 0.95f, Material::Plain);
+            }
+        }
+        // Columns, full height, standing proud of the slabs.
+        mb.texture = stoneTex;
+        for (int b = 0; b <= bays; ++b) {
+            const float u = float(b) * bay;
+            s.box(mb, std::max(0.0f, u - colW * 0.5f) - (b == 0 ? 0.3f : 0.0f), std::min(len, u + colW * 0.5f) + (b == bays ? 0.3f : 0.0f),
+                  y0, y1, -0.3f, 0.5f, stone, Material::Plain);
+        }
+    }
+    mb.texture = -1;
+}
+
+// The street level of a tower: a tall glass lobby set back behind a row of
+// columns, with a soffit overhead.
+void towerLobby(MeshBuilder& mb, const Side& s, float y0, float y1, const glm::vec3& stone, int stoneTex,
+                const glm::vec3& metal, bool entrance, uint64_t seed)
+{
+    const Surfaces& sf = surfaces();
+    const float len = s.length;
+    const float back = 1.6f;
+    const int bays = std::max(1, int(std::round(len / 6.0f)));
+    const float bay = len / float(bays);
+    Random rng(seed);
+    // Glass wall, set back.
+    const int panes = std::max(1, int(std::round(len / 2.0f)));
+    const float pw = len / float(panes);
+    for (int i = 0; i < panes; ++i) {
+        const float u0 = float(i) * pw;
+        officePane(mb, s, u0, u0 + pw, y0 + 0.15f, y1 - 0.3f, -back, rng.unit(), {pw, y1 - y0}, {0.0f, 1.0f}, {0.0f, 1.0f});
+        mb.texture = sf.metal;
+        s.box(mb, u0 - 0.04f, u0 + 0.04f, y0, y1 - 0.3f, -back, -back + 0.1f, metal, Material::Plain);
+    }
+    mb.texture = sf.metal;
+    s.box(mb, 0.0f, len, y1 - 0.35f, y1 - 0.25f, -back, -back + 0.1f, metal, Material::Plain);
+    // The ends of the recess, the soffit (lit at night by its downlights) and the floor.
+    mb.texture = stoneTex;
+    quadFacing(mb, s.at(0, y0, 0), s.at(0, y1, 0), s.at(0, y1, -back), s.at(0, y0, -back), s.t, stone, Material::Plain);
+    quadFacing(mb, s.at(len, y0, 0), s.at(len, y1, 0), s.at(len, y1, -back), s.at(len, y0, -back), -s.t, stone, Material::Plain);
+    quadFacing(mb, s.at(0, y1, 0), s.at(len, y1, 0), s.at(len, y1, -back), s.at(0, y1, -back), glm::vec3(0, -1, 0),
+               glm::vec3(0.8f), Material::Plain);
+    mb.texture = sf.marble;
+    quadFacing(mb, s.at(0, y0 + 0.02f, 0.3f), s.at(len, y0 + 0.02f, 0.3f), s.at(len, y0 + 0.02f, -back), s.at(0, y0 + 0.02f, -back),
+               glm::vec3(0, 1, 0), glm::vec3(0.9f), Material::Plain);
+    // Columns on the building line.
+    mb.texture = stoneTex;
+    for (int b = 0; b <= bays; ++b) {
+        const float u = float(b) * bay;
+        s.box(mb, std::max(0.0f, u - 0.45f), std::min(len, u + 0.45f), y0, y1, -0.45f, 0.25f, stone, Material::Plain);
+    }
+    // A band of stone over the lobby.
+    s.box(mb, -0.05f, len + 0.05f, y1 - 0.02f, y1 + 0.9f, -0.05f, 0.3f, stone, Material::Plain);
+    // A canopy over the main door.
+    if (entrance) {
+        const float mid = len * 0.5f;
+        mb.texture = sf.metal;
+        s.box(mb, mid - 3.5f, mid + 3.5f, y0 + 3.6f, y0 + 3.9f, 0.0f, 2.8f, metal * 0.7f, Material::Plain);
+        mb.texture = -1;
+        s.rect(mb, mid - 3.3f, mid + 3.3f, y0 + 3.85f, y0 + 3.9f, 2.81f, {1.0f, 0.92f, 0.8f}, Material::Emissive);
+    }
+    mb.texture = -1;
+}
+
+void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const Massing& m, const FacadeLook& f, Random& rng)
+{
+    const Surfaces& sf = surfaces();
+    Random look(hashOf(lot.seed, 131));
+    const float r = look.unit();
+    const TowerStyle style = r < 0.5f ? TowerStyle::CurtainWall : r < 0.75f ? TowerStyle::Ribbon : TowerStyle::Frame;
+    const glm::vec3 metals[] = {{0.62f, 0.64f, 0.68f}, {0.16f, 0.13f, 0.1f}, {0.07f, 0.07f, 0.08f}, {0.85f, 0.85f, 0.83f}};
+    glm::vec3 metal = metals[look.next() % 4];
+    if (style == TowerStyle::CurtainWall && m.color.b > m.color.r + 0.1f && look.chance(0.5f))
+        metal = metals[0]; // blue glass mostly goes with silver
+    const bool concrete = look.chance(0.5f);
+    const int stoneTex = concrete ? sf.concreteWall : sf.limestone;
+    const glm::vec3 stone = concrete ? glm::vec3(look.range(0.95f, 1.1f)) : glm::vec3(1.5f, 1.45f, 1.35f) * look.range(0.9f, 1.05f);
+
+    const float sw = 4.5f;
+    const bool street[4] = {lot.z0 < block.z0 + sw + 0.5f, lot.z1 > block.z1 - sw - 0.5f, lot.x0 < block.x0 + sw + 0.5f,
+                            lot.x1 > block.x1 - sw - 0.5f};
+    int firstStreet = -1;
+    for (int i = 0; i < 4 && firstStreet < 0; ++i)
+        if (street[i]) firstStreet = i;
+    const float lobbyH = m.floors > 24 ? kGroundH + kFloorH : kGroundH + 1.2f;
+
+    for (size_t ti = 0; ti < m.tiers.size(); ++ti) {
+        const Massing::Tier& t = m.tiers[ti];
+        const auto sides = sidesOf(t.min, t.max, 0.0f);
+        const bool base = ti == 0;
+        for (int i = 0; i < 4; ++i) {
+            const Side& sd = sides[size_t(i)];
+            float y0 = t.y0;
+            if (base) {
+                towerLobby(mb, sd, y0, y0 + lobbyH, stone, stoneTex, metal, i == firstStreet, hashOf(lot.seed, 140, i));
+                y0 += lobbyH + 0.9f;
+            }
+            const float top = t.y1 - 1.4f; // parapet above
+            towerSide(mb, sd, y0, top, style, metal, stone, stoneTex, hashOf(lot.seed, 141, ti, i));
+            // Parapet: a band of metal panel (or stone) to the roof line.
+            mb.texture = style == TowerStyle::CurtainWall ? sf.metal : stoneTex;
+            sd.box(mb, -0.05f, sd.length + 0.05f, top, t.y1 + 0.6f, -0.3f, style == TowerStyle::Frame ? 0.5f : 0.2f,
+                   style == TowerStyle::CurtainWall ? metal * 0.9f : stone, Material::Plain);
+        }
+        mb.texture = sf.roofGravel;
+        mb.quadXZ(t.min.x + 0.3f, t.min.y + 0.3f, t.max.x - 0.3f, t.max.y - 0.3f, t.y1 + 0.06f, glm::vec3(1.0f), Material::Plain);
+    }
+    // Plant room behind a louvred screen on the top roof.
+    const glm::vec2 rs = m.roofMax - m.roofMin;
+    if (rs.x > 14.0f && rs.y > 14.0f) {
+        const glm::vec2 c = (m.roofMin + m.roofMax) * 0.5f, h = rs * 0.28f;
+        const float y = m.roofY, hh = look.range(4.0f, 7.0f);
+        mb.texture = sf.shutter;
+        mb.box({c.x - h.x, y, c.y - h.y}, {c.x + h.x, y + hh, c.y + h.y}, metal * 0.8f + glm::vec3(0.15f), Material::Plain);
+        mb.texture = sf.roofGravel;
+        mb.quadXZ(c.x - h.x, c.y - h.y, c.x + h.x, c.y + h.y, y + hh + 0.01f, glm::vec3(0.9f), Material::Plain);
+    }
+    mb.texture = -1;
+    rooftop(mb, m, f, rng);
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     const Massing m = massingFor(lot, baseY, density);
-    const FacadeLook f = lookFor(lot, density);
+    FacadeLook f = lookFor(lot, density);
+    const bool highRise = m.floors >= 10;
+    if (highRise) {
+        // High-rises: bigger windows between strong vertical piers, which
+        // carry the eye up the whole height (the classic big-city tower).
+        f.windowW = f.bay - 0.75f;
+        f.windowH = 2.25f;
+        f.fireEscape = false;
+    }
     Random rng(hashOf(lot.seed, 79));
 
-    if (m.glass) { // glass towers: the shader draws the curtain wall
+    if (m.glass && !far) {
+        glassTower(mb, lot, block, m, f, rng);
+        return;
+    }
+    if (m.glass) { // far away: the shader draws the curtain wall on a box
         for (const Massing::Tier& t : m.tiers)
             mb.box({t.min.x, t.y0, t.min.y}, {t.max.x, t.y1, t.max.y}, m.color, Material::Glass);
         mb.texture = surfaces().roofGravel;
@@ -1023,6 +1241,20 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
             if (v < wallTop - 0.01f) {
                 mb.texture = f.wall;
                 s.rect(mb, 0.0f, s.length, v, wallTop, 0.0f, f.tint, Material::Plain);
+            }
+            if (highRise && detailed) {
+                // Piers between the window columns, standing proud of the wall.
+                const float pierFrom = base ? t.y0 + kGroundH : t.y0;
+                const int bays = std::max(1, int(std::round(s.length / f.bay)));
+                const float bay = s.length / float(bays);
+                mb.texture = f.style == Style::Limestone || f.style == Style::Concrete ? f.wall : f.trim;
+                const glm::vec3 pierTint = mb.texture == f.wall ? f.tint * 1.04f : f.trimTint;
+                for (int b = 0; b <= bays; ++b) {
+                    const float u = float(b) * bay;
+                    const float half = (b == 0 || b == bays) ? 0.45f : 0.24f;
+                    s.box(mb, std::max(-0.05f, u - half), std::min(s.length + 0.05f, u + half), pierFrom, wallTop, 0.0f,
+                          (b == 0 || b == bays) ? 0.3f : 0.22f, pierTint, Material::Plain);
+                }
             }
             // Top of this tier: cornice and parapet (on the roof edge), or a plain ledge.
             if (top || !base) {

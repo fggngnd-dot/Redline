@@ -26,22 +26,30 @@ constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr DXGI_FORMAT kSurfaceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr DXGI_FORMAT kBloomFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+constexpr DXGI_FORMAT kAmbientFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
 constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr size_t kConstantBufferBytes = 64 * 1024;
 constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for the GPU to take them
 
 // Descriptor slots.
-enum RtvSlot : uint32_t { RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, RTV_COUNT = 16 };
+enum RtvSlot : uint32_t {
+    RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, // 6 bloom levels
+    RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_COUNT = 16
+};
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_COUNT = 8 };
 enum Table : uint32_t {
     T_LIT = 0,       // slot 3: shadow cascades
-    T_COMPOSITE = 1, // scene colour, depth, surface
+    T_COMPOSITE = 1, // scene colour, depth, surface; slot 7 ambient light, 8 ambient occlusion
     T_TONEMAP = 2,   // composite, bloom
     T_FXAA = 3,      // tone-mapped image
     T_BLOOM_DOWN = 4,  // + level (6 tables)
     T_BLOOM_UP = 10,   // + level (5 tables)
     T_OVERLAY = 15,    // the HUD's image
-    T_COUNT = 16,
+    T_SHADOW = 16,     // slots 4-6: surface textures (leaves cut their outline into the shadows)
+    T_SSAO = 17,       // depth, surface
+    T_SSAO_BLUR = 18,  // raw ambient occlusion, depth
+    T_COUNT = 19,
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
@@ -60,7 +68,7 @@ struct FrameConstants {
     glm::vec3 cameraForward; float fogEnd;
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
-    float nearPlane, reflections, bloomStrength, pad0;
+    float nearPlane, reflections, bloomStrength, aoEnabled;
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -534,6 +542,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const std::string scene = std::string(d3d12shaders::kCommon) + d3d12shaders::kScene;
     const std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kPost;
     const auto shadowVS = compileShader(scene, "ShadowVS", "vs_5_0");
+    const auto shadowPS = compileShader(scene, "ShadowPS", "ps_5_0");
     const auto litVS = compileShader(scene, "LitVS", "vs_5_0");
     const auto litPS = compileShader(scene, "LitPS", "ps_5_0");
     const auto fullVS = compileShader(post, "FullscreenVS", "vs_5_0");
@@ -542,6 +551,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto bloomUpPS = compileShader(post, "BloomUpPS", "ps_5_0");
     const auto tonemapPS = compileShader(post, "TonemapPS", "ps_5_0");
     const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
+    const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
+    const auto ssaoBlurPS = compileShader(post, "SsaoBlurPS", "ps_5_0");
 
     auto make = [&](const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, ComPtr<ID3D12PipelineState>& pso, const char* name) {
         check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)), name);
@@ -553,6 +564,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
         d.VS = bytecode(shadowVS);
+        d.PS = bytecode(shadowPS); // cuts out the gaps between leaves
         d.InputLayout = {kVertexLayout, UINT(std::size(kVertexLayout))};
         d.RasterizerState.DepthBias = 600;
         d.RasterizerState.SlopeScaledDepthBias = 2.0f;
@@ -575,9 +587,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
         d.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER;
         d.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-        d.NumRenderTargets = 2;
+        d.NumRenderTargets = 3;
         d.RTVFormats[0] = kHdrFormat;
         d.RTVFormats[1] = kSurfaceFormat;
+        d.RTVFormats[2] = kAmbientFormat;
         make(d, m_litPso, "Scene pipeline");
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
@@ -602,6 +615,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(bloomUpPS, kBloomFormat, true, m_bloomUpPso, "Bloom pipeline");
     fullscreen(tonemapPS, kLdrFormat, false, m_tonemapPso, "Tone mapping pipeline");
     fullscreen(fxaaPS, kBackBufferFormat, false, m_fxaaPso, "FXAA pipeline");
+    fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
+    fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
     createOverlayPipeline();
 }
 
@@ -866,6 +881,9 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     };
     colorTarget(m_sceneColor, kHdrFormat, m_width, m_height, RTV_SCENE);
     colorTarget(m_surface, kSurfaceFormat, m_width, m_height, RTV_SURFACE);
+    colorTarget(m_ambient, kAmbientFormat, m_width, m_height, RTV_AMBIENT);
+    colorTarget(m_ao, kAoFormat, m_width, m_height, RTV_AO);
+    colorTarget(m_aoBlur, kAoFormat, m_width, m_height, RTV_AO_BLUR);
     colorTarget(m_composite, kHdrFormat, m_width, m_height, RTV_COMPOSITE);
     colorTarget(m_ldr, kLdrFormat, m_width, m_height, RTV_LDR);
 
@@ -890,6 +908,12 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     writeSrv(T_COMPOSITE, 0, m_sceneColor.resource.Get(), kHdrFormat);
     writeSrv(T_COMPOSITE, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_COMPOSITE, 2, m_surface.resource.Get(), kSurfaceFormat);
+    writeSrv(T_COMPOSITE, 7, m_ambient.resource.Get(), kAmbientFormat);
+    writeSrv(T_COMPOSITE, 8, m_aoBlur.resource.Get(), kAoFormat);
+    writeSrv(T_SSAO, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    writeSrv(T_SSAO, 2, m_surface.resource.Get(), kSurfaceFormat);
+    writeSrv(T_SSAO_BLUR, 0, m_ao.resource.Get(), kAoFormat);
+    writeSrv(T_SSAO_BLUR, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_TONEMAP, 0, m_composite.resource.Get(), kHdrFormat);
     if (m_bloomCount > 0)
         writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
@@ -910,6 +934,9 @@ void D3D12Renderer::releaseSizeDependentTargets()
         b = {};
     m_sceneColor = {};
     m_surface = {};
+    m_ambient = {};
+    m_ao = {};
+    m_aoBlur = {};
     m_composite = {};
     m_ldr = {};
     m_depth = {};
@@ -929,9 +956,12 @@ void D3D12Renderer::writeSurfaceTextureViews()
 {
     const DXGI_FORMAT formats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
     for (uint32_t i = 0; i < 3; ++i)
-        if (m_surfaceTextures[i])
+        if (m_surfaceTextures[i]) {
             writeSrv(T_LIT, 4 + i, m_surfaceTextures[i].Get(), formats[i],
                      uint32_t(m_surfaceTextures[i]->GetDesc().DepthOrArraySize));
+            writeSrv(T_SHADOW, 4 + i, m_surfaceTextures[i].Get(), formats[i],
+                     uint32_t(m_surfaceTextures[i]->GetDesc().DepthOrArraySize));
+        }
 }
 
 void D3D12Renderer::setTextures(const TextureSetData& tex)
@@ -1233,6 +1263,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.nearPlane = nearPlane;
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
+    fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
     {
         const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
         for (size_t v = 0; v < n; ++v) {
@@ -1284,6 +1315,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->RSSetViewports(1, &vp);
         cl->RSSetScissorRects(1, &sc);
         cl->SetPipelineState(m_shadowPso.Get());
+        cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_SHADOW));
         for (uint32_t c = 0; c < kCascades; ++c) {
             const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsvHandle(DSV_SHADOW0 + c);
             cl->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
@@ -1301,14 +1333,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // 2) Scene.
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    transition(cl, m_ambient, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
+        cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
         cl->ClearDepthStencilView(m_depth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
-        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_sceneColor.rtv, m_surface.rtv};
-        cl->OMSetRenderTargets(2, rtvs, FALSE, &m_depth.rtv);
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_sceneColor.rtv, m_surface.rtv, m_ambient.rtv};
+        cl->OMSetRenderTargets(3, rtvs, FALSE, &m_depth.rtv);
         const D3D12_VIEWPORT vp{0.0f, 0.0f, float(m_width), float(m_height), 0.0f, 1.0f};
         const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
         cl->RSSetViewports(1, &vp);
@@ -1329,9 +1363,18 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(cl, m_ambient, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-    // 3) Sky + reflections.
+    // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
+    if (ambientOcclusion) {
+        drawFullscreen(cl, m_ssaoPso.Get(), m_ao, T_SSAO);
+        transition(cl, m_ao, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        drawFullscreen(cl, m_ssaoBlurPso.Get(), m_aoBlur, T_SSAO_BLUR);
+    }
+    transition(cl, m_aoBlur, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+    // 4) Sky + reflections.
     drawFullscreen(cl, m_compositePso.Get(), m_composite, T_COMPOSITE);
     transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
