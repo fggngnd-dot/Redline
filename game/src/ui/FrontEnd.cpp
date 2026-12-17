@@ -793,6 +793,8 @@ void FrontEnd::update(float dt)
         break;
     }
     case Screen::Playing:
+        if (m_gameOverlay)
+            break; // the map has the keys and the mouse
         if (m_window.rawPressed(in::key(Key::Escape)) || m_window.rawPressed(in::pad(in::PadStart))) {
             m_sound.play(UiSound::Confirm);
             go(Screen::Pause);

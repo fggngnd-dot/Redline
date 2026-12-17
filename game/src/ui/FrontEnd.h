@@ -52,6 +52,9 @@ public:
     bool playing() const { return m_screen == Screen::Playing; }
     // The game's clock stands still (pause menu, settings from it).
     bool pausesGame() const;
+    // A full-screen game overlay (the map) is up: Esc and clicks are its own,
+    // not the pause menu's.
+    void setGameOverlay(bool open) { m_gameOverlay = open; }
     // The title backdrop is on screen: film it with titleScene() instead of the game camera.
     bool showsTitle() const { return !m_inGame || m_screen == Screen::Intro; }
     const TitleScene& titleScene() const { return *m_title; }
@@ -112,6 +115,7 @@ private:
     std::unique_ptr<TitleScene> m_title;
     redline::OverlayCanvas m_canvas;
     bool m_fontsReady = false;
+    bool m_gameOverlay = false;
     bool m_readableBaked = false;
     MenuAudio m_sound;
     redline::Speech m_speech;
