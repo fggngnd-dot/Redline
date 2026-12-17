@@ -47,6 +47,21 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 2: people
+
+| Before | After |
+|---|---|
+| ![](docs/screenshots/people-before-face.jpg) | ![](docs/screenshots/people-after-face.jpg) |
+| ![](docs/screenshots/people-before-lineup.jpg) | ![](docs/screenshots/people-after-lineup.jpg) |
+
+![](docs/screenshots/people-after-face-man.jpg)
+
+- **Skin and faces** baked by the game onto the MakeHuman body's own UV layout (`game/src/HumanDetail.cpp`): eyebrows, lips, lash lines, eyelid creases, rosy cheeks, nose and ears, creases darkened from the mesh's curvature, pores in the normal map, a shinier T-zone. Three versions: men, men with stubble, women.
+- **Eyes** with sclera, iris fibres, limbal ring and pupil; **eyelashes** as cut-out cards.
+- **Hair** as hundreds of strand cards combed over the scalp and hung with gravity around the head and shoulders (crops, medium cuts, long hair), with a new `Strands` material: cut-out, sheen running along the strands (both renderers).
+- **Clothes** stand off the body by their thickness (jackets ~1 cm) with hems where one layer ends over another; necklines, cuffs, sleeve and shorts hems and the jacket's front edge follow clean lines instead of the mesh's staircase; soft hairlines.
+- `--lineup 0,2,6 [distance height]` stands people looks in a row for screenshots. `REDLINE_DUMP_SKIN=/path/prefix` writes the baked maps as images.
+
 ## Visual pass 1: trees, towers, light and air
 
 The first of several passes toward a GTA 5-6 look (detailed characters and

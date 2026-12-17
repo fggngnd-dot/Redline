@@ -178,7 +178,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -346,6 +346,13 @@ void main()
 
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCameraPos - vWorldPos);
+    // Which way the texture's v runs across the surface (hair strands run along it).
+    vec3 strandT;
+    {
+        vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
+        vec2 du1 = dFdx(vUV), du2 = dFdy(vUV);
+        strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+    }
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
@@ -365,6 +372,7 @@ void main()
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
     bool leaves = vMaterial == MAT_LEAVES;
+    bool strands = vMaterial == MAT_STRANDS;
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
@@ -377,8 +385,8 @@ void main()
         texAO = mix(1.0, arm.r, 0.8);
         roughness = clamp(arm.g * lp.z, 0.0, 1.0);
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
-        if (leaves) {
-            if (arm.r < 0.5) discard; // the gaps between the leaves
+        if (leaves || strands) {
+            if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
             texAO = 1.0;
         }
     }
@@ -513,6 +521,10 @@ void main()
         // Leaves deeper inside the crown get less sky (vertex colour carries it).
         roughness = 0.55;
         f0s = 0.03;
+    } else if (strands) {
+        // Hair's sheen comes from the strand highlights below, not the sky.
+        roughness = 0.7;
+        f0s = 0.012;
     } else if (vMaterial == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
         if (!textured) roughness = 0.7;
@@ -618,6 +630,21 @@ void main()
             diffuse = diffuseColor / PI * (wrap * 0.8 + through * clamp(-NdotLraw + 0.3, 0.0, 1.0) * vec3(0.9, 1.0, 0.55));
         }
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (strands) {
+            // Hair: a sharp white sheen and a softer tinted one, both running
+            // across the strands (Kajiya-Kay), and light that wraps around.
+            vec3 T = strandT - N * dot(strandT, N);
+            T = dot(T, T) > 1e-12 ? normalize(T) : vec3(0.0, 1.0, 0.0);
+            float wrap = clamp((NdotLraw + 0.5) / 1.5, 0.0, 1.0);
+            float t1 = dot(T, H);
+            vec3 T2 = normalize(T + N * 0.2);
+            float t2 = dot(T2, H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 140.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
+            vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            diffuse = diffuseColor / PI * wrap;
+            spec = (vec3(0.05) * s1 + tint * 0.05 * s2) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0);
+        }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
@@ -670,7 +697,8 @@ flat out int vCutout; // texture layer whose outline cuts holes (leaves), or -1
 void main()
 {
     vUV = aUV;
-    vCutout = int(aMaterial + 0.5) == 18 ? int(floor(aLayer + 0.5)) : -1;
+    int m = int(aMaterial + 0.5);
+    vCutout = (m == 18 || m == 19) ? int(floor(aLayer + 0.5)) : -1;
     gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0);
 }
 )GLSL";
