@@ -10,6 +10,27 @@
 
 namespace sandbox {
 
+std::string plateOf(uint32_t carId)
+{
+    uint32_t h = carId * 2654435761u + 0x9E3779B9u;
+    auto next = [&](uint32_t n) {
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 12;
+        return h % n;
+    };
+    // No I, O or Q (they read as 1 and 0 on a plate).
+    static const char kLetters[] = "ABCDEFGHJKLMNPRSTUVWXYZ";
+    std::string p;
+    p += char('1' + next(9));
+    for (int i = 0; i < 3; ++i)
+        p += kLetters[next(sizeof kLetters - 1)];
+    for (int i = 0; i < 3; ++i)
+        p += char('0' + next(10));
+    return p;
+}
+
+
 using namespace redline::physics;
 
 namespace {

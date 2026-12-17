@@ -10,9 +10,17 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <stdexcept>
 #include <string>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace redline {
 
@@ -28,7 +36,139 @@ void* loadProc(const char* name)
 {
     return reinterpret_cast<void*>(glfwGetProcAddress(name));
 }
+
+#if defined(_WIN32)
+// Gamepad rumble through XInput, loaded by hand so nothing extra is linked
+// (GLFW reads the pads but can't shake them).
+struct XInputVibration {
+    WORD left, right;
+};
+struct XInputGamepadState {
+    DWORD packet;
+    WORD buttons;
+    BYTE lt, rt;
+    SHORT lx, ly, rx, ry;
+};
+using XInputSetStateFn = DWORD(WINAPI*)(DWORD, XInputVibration*);
+using XInputGetStateFn = DWORD(WINAPI*)(DWORD, XInputGamepadState*);
+struct XInputApi {
+    XInputSetStateFn setState = nullptr;
+    XInputGetStateFn getState = nullptr;
+    XInputApi()
+    {
+        for (const char* dll : {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"})
+            if (HMODULE m = LoadLibraryA(dll)) {
+                setState = reinterpret_cast<XInputSetStateFn>(reinterpret_cast<void*>(GetProcAddress(m, "XInputSetState")));
+                getState = reinterpret_cast<XInputGetStateFn>(reinterpret_cast<void*>(GetProcAddress(m, "XInputGetState")));
+                if (setState && getState)
+                    return;
+            }
+        setState = nullptr;
+        getState = nullptr;
+    }
+};
+void setPadMotors(float low, float high)
+{
+    static XInputApi api;
+    if (!api.setState)
+        return;
+    XInputVibration v{WORD(std::clamp(low, 0.0f, 1.0f) * 65535.0f), WORD(std::clamp(high, 0.0f, 1.0f) * 65535.0f)};
+    for (DWORD i = 0; i < 4; ++i) {
+        XInputGamepadState st{};
+        if (api.getState(i, &st) == 0)
+            api.setState(i, &v);
+    }
+}
+#else
+void setPadMotors(float, float) {}
+#endif
 } // namespace
+
+namespace input {
+std::string codeName(int code)
+{
+    if (code < 0)
+        return "-";
+    if (isMouse(code)) {
+        switch (code - kMouseBase) {
+        case 0: return "Left Mouse";
+        case 1: return "Right Mouse";
+        case 2: return "Middle Mouse";
+        default: return "Mouse " + std::to_string(code - kMouseBase + 1);
+        }
+    }
+    if (code >= kPadAxisBase && code < kCodeCount) {
+        const int axis = (code - kPadAxisBase) / 2;
+        const bool pos = ((code - kPadAxisBase) % 2) == 1;
+        switch (axis) {
+        case LeftX: return pos ? "Left Stick Right" : "Left Stick Left";
+        case LeftY: return pos ? "Left Stick Down" : "Left Stick Up";
+        case RightX: return pos ? "Right Stick Right" : "Right Stick Left";
+        case RightY: return pos ? "Right Stick Down" : "Right Stick Up";
+        case LeftTrigger: return "LT";
+        case RightTrigger: return "RT";
+        default: return "Pad Axis";
+        }
+    }
+    if (code >= kPadButtonBase) {
+        static const char* names[] = {"Pad A", "Pad B", "Pad X", "Pad Y", "LB", "RB", "Back", "Start", "Guide",
+                                      "L3", "R3", "D-Pad Up", "D-Pad Right", "D-Pad Down", "D-Pad Left"};
+        const int b = code - kPadButtonBase;
+        return b < PadButtonCount ? names[b] : "Pad " + std::to_string(b);
+    }
+    switch (Key(code)) {
+    case Key::Space: return "Space";
+    case Key::Escape: return "Esc";
+    case Key::Enter: return "Enter";
+    case Key::Tab: return "Tab";
+    case Key::Backspace: return "Backspace";
+    case Key::Insert: return "Insert";
+    case Key::Delete: return "Delete";
+    case Key::Right: return "Right Arrow";
+    case Key::Left: return "Left Arrow";
+    case Key::Down: return "Down Arrow";
+    case Key::Up: return "Up Arrow";
+    case Key::PageUp: return "Page Up";
+    case Key::PageDown: return "Page Down";
+    case Key::Home: return "Home";
+    case Key::End: return "End";
+    case Key::LeftShift: return "Left Shift";
+    case Key::LeftControl: return "Left Ctrl";
+    case Key::LeftAlt: return "Left Alt";
+    case Key::RightShift: return "Right Shift";
+    case Key::RightControl: return "Right Ctrl";
+    case Key::RightAlt: return "Right Alt";
+    default: break;
+    }
+    if (code >= GLFW_KEY_F1 && code <= GLFW_KEY_F25)
+        return "F" + std::to_string(code - GLFW_KEY_F1 + 1);
+    if (code >= GLFW_KEY_KP_0 && code <= GLFW_KEY_KP_9)
+        return "Num " + std::to_string(code - GLFW_KEY_KP_0);
+    switch (code) {
+    case GLFW_KEY_KP_ENTER: return "Num Enter";
+    case GLFW_KEY_KP_ADD: return "Num +";
+    case GLFW_KEY_KP_SUBTRACT: return "Num -";
+    case GLFW_KEY_KP_MULTIPLY: return "Num *";
+    case GLFW_KEY_KP_DIVIDE: return "Num /";
+    case GLFW_KEY_KP_DECIMAL: return "Num .";
+    case GLFW_KEY_CAPS_LOCK: return "Caps Lock";
+    case GLFW_KEY_MENU: return "Menu";
+    default: break;
+    }
+    if (code >= 33 && code < 127) {
+        // Letters, digits and punctuation: what the key prints on this keyboard layout.
+        if (const char* n = glfwGetKeyName(code, 0)) {
+            std::string s = n;
+            for (char& c : s)
+                if (c >= 'a' && c <= 'z')
+                    c = char(c - 'a' + 'A');
+            return s;
+        }
+        return std::string(1, char(code));
+    }
+    return "Key " + std::to_string(code);
+}
+} // namespace input
 
 Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_openGL(settings.openGL)
 {
@@ -52,6 +192,7 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
     }
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
 
+    m_windowedSize = {settings.width, settings.height};
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
     if (!m_window) {
         if (g_windowCount == 0)
@@ -82,6 +223,8 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
 
 Window::~Window()
 {
+    if (m_rumbling)
+        setPadMotors(0.0f, 0.0f);
     if (m_window)
         glfwDestroyWindow(m_window);
     if (--g_windowCount == 0)
@@ -125,27 +268,240 @@ void Window::onScroll(GLFWwindow* w, double, double dy)
 
 void Window::pollInput()
 {
-    std::copy(std::begin(m_keys), std::end(m_keys), std::begin(m_prevKeys));
-    std::copy(std::begin(m_mouse), std::end(m_mouse), std::begin(m_prevMouse));
-    for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST && k < 512; ++k)
-        m_keys[k] = glfwGetKey(m_window, k) == GLFW_PRESS;
+    std::copy(std::begin(m_raw), std::end(m_raw), std::begin(m_prevRaw));
+    std::copy(std::begin(m_logical), std::end(m_logical), std::begin(m_prevLogical));
+    const double now = glfwGetTime();
+    const float dt = m_lastPoll > 0.0 ? float(std::clamp(now - m_lastPoll, 0.0, 0.1)) : 0.0f;
+    m_lastPoll = now;
+
+    // Keyboard and mouse.
+    for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST && k < input::kMouseBase; ++k)
+        m_raw[k] = glfwGetKey(m_window, k) == GLFW_PRESS;
     for (int b = 0; b < 8; ++b)
-        m_mouse[b] = glfwGetMouseButton(m_window, b) == GLFW_PRESS;
+        m_raw[input::kMouseBase + b] = glfwGetMouseButton(m_window, b) == GLFW_PRESS;
+
+    // Gamepad: the first joystick GLFW recognises as one.
+    GLFWgamepadstate pad{};
+    m_padConnected = false;
+    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST && !m_padConnected; ++j)
+        if (glfwJoystickIsGamepad(j) && glfwGetGamepadState(j, &pad)) {
+            m_padConnected = true;
+            const char* name = glfwGetGamepadName(j);
+            m_padName = name ? name : "Gamepad";
+        }
+    auto deadzone = [&](glm::vec2 v) {
+        const float len = std::sqrt(v.x * v.x + v.y * v.y);
+        const float dz = std::clamp(m_look.padDeadzone, 0.0f, 0.6f);
+        if (len <= dz)
+            return glm::vec2(0.0f);
+        return v / len * std::min(1.0f, (len - dz) / (1.0f - dz));
+    };
+    if (m_padConnected) {
+        m_padLeft = deadzone({pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]});
+        m_padRight = deadzone({pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X], pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]});
+        for (int b = 0; b < input::PadButtonCount; ++b)
+            m_raw[input::kPadButtonBase + b] = b <= GLFW_GAMEPAD_BUTTON_LAST && pad.buttons[b] == GLFW_PRESS;
+        const float stick[4] = {m_padLeft.x, m_padLeft.y, m_padRight.x, m_padRight.y};
+        for (int a = 0; a < 4; ++a) {
+            m_raw[input::padAxis(input::PadAxis(a), false)] = stick[a] < -0.5f;
+            m_raw[input::padAxis(input::PadAxis(a), true)] = stick[a] > 0.5f;
+        }
+        // Triggers rest at -1 and go to +1.
+        for (int a = 4; a < 6; ++a) {
+            m_raw[input::padAxis(input::PadAxis(a), false)] = false;
+            m_raw[input::padAxis(input::PadAxis(a), true)] = pad.axes[a] > -0.4f;
+        }
+    } else {
+        m_padLeft = m_padRight = glm::vec2(0.0f);
+        for (int c = input::kPadButtonBase; c < input::kCodeCount; ++c)
+            m_raw[c] = false;
+    }
 
     glm::dvec2 cursor;
     glfwGetCursorPos(m_window, &cursor.x, &cursor.y);
     m_mouseDelta = m_hasLastCursor ? glm::vec2(cursor - m_lastCursor) : glm::vec2(0.0f);
     m_lastCursor = cursor;
     m_hasLastCursor = true;
+    {
+        // Window coordinates to framebuffer pixels (they differ on high-DPI screens).
+        int ww = 0, wh = 0, fw = 0, fh = 0;
+        glfwGetWindowSize(m_window, &ww, &wh);
+        glfwGetFramebufferSize(m_window, &fw, &fh);
+        const glm::vec2 scale(ww > 0 ? float(fw) / float(ww) : 1.0f, wh > 0 ? float(fh) / float(wh) : 1.0f);
+        const glm::vec2 c = glm::vec2(cursor) * scale;
+        m_cursorMoved = glm::vec2(c - m_cursor) != glm::vec2(0.0f);
+        m_cursor = c;
+    }
+    m_mouseDelta *= m_look.mouseSensitivity;
+    if (m_look.invertMouseY)
+        m_mouseDelta.y = -m_mouseDelta.y;
+    // The right stick turns the camera like the mouse does (a curve keeps small pushes precise).
+    if (m_padConnected && m_cursorCaptured) {
+        glm::vec2 r = m_padRight;
+        r *= std::sqrt(r.x * r.x + r.y * r.y);
+        if (m_look.invertPadY)
+            r.y = -r.y;
+        m_mouseDelta += r * (1000.0f * m_look.padLookSpeed * dt) * glm::vec2(1.0f, 0.7f);
+    }
 
     m_scrollDelta = m_scrollAccum;
     m_scrollAccum = 0.0f;
+
+    updateBindings();
+
+    if (m_rumbling && now >= m_rumbleUntil) {
+        setPadMotors(0.0f, 0.0f);
+        m_rumbling = false;
+    }
 }
 
-bool Window::isKeyDown(Key key) const { return m_keys[int(key)]; }
-bool Window::wasKeyPressed(Key key) const { return m_keys[int(key)] && !m_prevKeys[int(key)]; }
-bool Window::isMouseDown(MouseButton b) const { return m_mouse[int(b)]; }
-bool Window::wasMousePressed(MouseButton b) const { return m_mouse[int(b)] && !m_prevMouse[int(b)]; }
+void Window::updateBindings()
+{
+    // Everything answers from its own button first...
+    std::copy(std::begin(m_raw), std::end(m_raw), std::begin(m_logical));
+    // ...then bound actions answer from their bindings instead.
+    for (const InputBinding& b : m_bindings) {
+        if (b.action < 0 || b.action >= input::kCodeCount)
+            continue;
+        bool down = false, pressed = false;
+        auto take = [&](int code) {
+            if (code >= 0 && code < input::kCodeCount) {
+                down = down || m_raw[code];
+                pressed = pressed || (m_raw[code] && !m_prevRaw[code]);
+            }
+        };
+        take(b.keys[0]);
+        take(b.keys[1]);
+        take(b.pad);
+        if (b.toggle) {
+            if (pressed)
+                m_toggled[b.action] = !m_toggled[b.action];
+            down = m_toggled[b.action];
+        }
+        m_logical[b.action] = down;
+    }
+}
+
+void Window::setBindings(const std::vector<InputBinding>& bindings)
+{
+    m_bindings = bindings;
+    std::fill(std::begin(m_toggled), std::end(m_toggled), false);
+    updateBindings();
+    std::copy(std::begin(m_logical), std::end(m_logical), std::begin(m_prevLogical));
+}
+
+void Window::setInputSuspended(bool suspended)
+{
+    if (suspended == m_suspended)
+        return;
+    m_suspended = suspended;
+    swallowPresses();
+}
+
+void Window::swallowPresses()
+{
+    std::fill(std::begin(m_toggled), std::end(m_toggled), false);
+    updateBindings();
+    std::copy(std::begin(m_logical), std::end(m_logical), std::begin(m_prevLogical));
+    m_mouseDelta = glm::vec2(0.0f);
+    m_scrollDelta = 0.0f;
+}
+
+int Window::rawPressedAny() const
+{
+    for (int c = 0; c < input::kCodeCount; ++c)
+        if (m_raw[c] && !m_prevRaw[c])
+            return c;
+    return input::kNone;
+}
+
+bool Window::isKeyDown(Key key) const { return !m_suspended && m_logical[int(key)]; }
+bool Window::wasKeyPressed(Key key) const { return !m_suspended && m_logical[int(key)] && !m_prevLogical[int(key)]; }
+bool Window::isMouseDown(MouseButton b) const { return !m_suspended && m_logical[input::mouse(b)]; }
+bool Window::wasMousePressed(MouseButton b) const
+{
+    return !m_suspended && m_logical[input::mouse(b)] && !m_prevLogical[input::mouse(b)];
+}
+
+void Window::rumble(float low, float high, float seconds)
+{
+    if (seconds <= 0.0f || (low <= 0.0f && high <= 0.0f))
+        return;
+    setPadMotors(low, high);
+    m_rumbling = true;
+    m_rumbleUntil = std::max(m_rumbleUntil, glfwGetTime() + double(seconds));
+}
+
+void Window::setVsync(bool on)
+{
+    m_vsync = on;
+    if (m_openGL) {
+        glfwMakeContextCurrent(m_window);
+        glfwSwapInterval(on ? 1 : 0);
+    }
+}
+
+DisplayMode Window::desktopMode() const
+{
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* m = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (!m)
+        return {1920, 1080, 60};
+    return {m->width, m->height, m->refreshRate};
+}
+
+std::vector<DisplayMode> Window::displayModes() const
+{
+    std::vector<DisplayMode> out;
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    int count = 0;
+    const GLFWvidmode* modes = monitor ? glfwGetVideoModes(monitor, &count) : nullptr;
+    for (int i = 0; i < count; ++i) {
+        if (modes[i].width < 1024 || modes[i].height < 600)
+            continue;
+        auto same = std::find_if(out.begin(), out.end(), [&](const DisplayMode& d) {
+            return d.width == modes[i].width && d.height == modes[i].height;
+        });
+        if (same == out.end())
+            out.push_back({modes[i].width, modes[i].height, modes[i].refreshRate});
+        else
+            same->refreshRate = std::max(same->refreshRate, modes[i].refreshRate);
+    }
+    if (out.empty())
+        out.push_back(desktopMode());
+    std::sort(out.begin(), out.end(), [](const DisplayMode& a, const DisplayMode& b) {
+        return a.width * a.height < b.width * b.height || (a.width * a.height == b.width * b.height && a.width < b.width);
+    });
+    return out;
+}
+
+void Window::setWindowMode(WindowMode mode, int width, int height)
+{
+    GLFWmonitor* current = glfwGetWindowMonitor(m_window);
+    if (!current) {
+        // Remember where the window was, to go back there.
+        glfwGetWindowPos(m_window, &m_windowedPos.x, &m_windowedPos.y);
+        glfwGetWindowSize(m_window, &m_windowedSize.x, &m_windowedSize.y);
+    }
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* desktop = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (mode != WindowMode::Windowed && monitor && desktop) {
+        if (mode == WindowMode::Borderless)
+            // GLFW's "windowed full screen": the desktop's own mode, no mode switch.
+            glfwSetWindowMonitor(m_window, monitor, 0, 0, desktop->width, desktop->height, desktop->refreshRate);
+        else
+            glfwSetWindowMonitor(m_window, monitor, 0, 0, width > 0 ? width : desktop->width,
+                                 height > 0 ? height : desktop->height, GLFW_DONT_CARE);
+    } else {
+        mode = WindowMode::Windowed;
+        const int w = width > 0 ? width : m_windowedSize.x, h = height > 0 ? height : m_windowedSize.y;
+        glfwSetWindowMonitor(m_window, nullptr, m_windowedPos.x, m_windowedPos.y, w, h, 0);
+    }
+    m_mode = mode;
+    if (m_openGL)
+        glfwSwapInterval(m_vsync ? 1 : 0);
+    m_hasLastCursor = false;
+}
 
 void Window::setCursorCaptured(bool captured)
 {

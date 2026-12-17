@@ -74,7 +74,7 @@ public:
     bool hit(size_t which, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee);
 
     const std::vector<std::unique_ptr<Dummy>>& dummies() const { return m_dummies; }
-    static constexpr size_t kMax = 10;
+    static constexpr size_t kMax = 32; // (the dev menu's body pile-up stacks this many)
 
 private:
     void knockDown(Dummy& d, int bone, const glm::vec3& impulse);

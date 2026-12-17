@@ -39,13 +39,17 @@ cbuffer FrameConstants : register(b0)
     float2 gScreenSize;  float2 gInvScreenSize;
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
+    float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
     float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
-    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders
+    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders, w: local lights
     float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
     float4 gOccluderB[24];   // xy half width and length, z strength
+    float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
+    float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
+    float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
     TextureLayerParams gLayers[128];
 };
 
@@ -145,6 +149,37 @@ float3 skyReflection(float3 R)
 {
     float3 refl = skyWithClouds(R);
     return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+}
+
+// The player's screen settings, after tone mapping: gamma, film grain, and a
+// colour-blindness filter (daltonize: works out what a protan, deutan or
+// tritan eye would lose and moves that difference into colours it can tell apart).
+float3 displayAdjust(float3 c, float4 settings, float2 pixel, float seed)
+{
+    int mode = int(settings.z + 0.5);
+    if (mode > 0) {
+        float3 lin = pow(saturate(c), 2.2);
+        float L = 17.8824 * lin.r + 43.5161 * lin.g + 4.11935 * lin.b;
+        float M = 3.45565 * lin.r + 27.1554 * lin.g + 3.86714 * lin.b;
+        float S = 0.0299566 * lin.r + 0.184309 * lin.g + 1.46709 * lin.b;
+        if (mode == 1) L = 2.02344 * M - 2.52581 * S;
+        else if (mode == 2) M = 0.494207 * L + 1.24827 * S;
+        else S = -0.395913 * L + 0.801109 * M;
+        float3 sim = float3(0.0809444479 * L - 0.130504409 * M + 0.116721066 * S,
+                        -0.0102485335 * L + 0.0540193266 * M - 0.113614708 * S,
+                        -0.000365296938 * L - 0.00412161469 * M + 0.693511405 * S);
+        float3 e = lin - sim;
+        float3 shift = mode == 3 ? float3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0) : float3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+        lin = clamp(lin + shift * settings.w, 0.0, 1.0);
+        c = pow(lin, 1.0 / 2.2);
+    }
+    c = pow(saturate(c), 1.0 / max(settings.x, 0.2));
+    if (settings.y > 0.0) {
+        float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+        float n = hash12(pixel + float2(frac(seed * 0.618) * 913.0, frac(seed * 0.381) * 577.0)) - 0.5;
+        c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+    }
+    return c;
 }
 
 // ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
@@ -583,6 +618,36 @@ float groundOcclusion(float3 rel, float3 N)
     return occ;
 }
 
+// Street lamps and headlights near the camera.
+float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+{
+    float3 sum = 0.0;
+    uint n = (uint)gIndoorInfo.w;
+    for (uint k = 0; k < n; ++k) {
+        float3 Lv = gLocalPos[k].xyz - rel;
+        float r = gLocalPos[k].w;
+        float d2 = dot(Lv, Lv);
+        if (d2 >= r * r)
+            continue;
+        float3 L = Lv * rsqrt(max(d2, 1e-6));
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        float fall = 1.0 - d2 / (r * r);
+        float atten = fall * fall / (d2 + 0.5);
+        float4 C = gLocalColor[k];
+        if (C.w > -1.5)
+            atten *= smoothstep(C.w, gLocalDir[k].w, dot(-L, gLocalDir[k].xyz));
+        if (atten <= 0.0)
+            continue;
+        float3 H = normalize(L + V);
+        float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
+        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+    }
+    return sum;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -923,7 +988,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive;
+        color = direct + ambient + emissive + localLights(i.rel, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 
@@ -1131,6 +1196,7 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         c *= 1.0 - fxB.w;
         c = saturate(c);
     }
+    c = displayAdjust(c, gDisplay, i.pos.xy, gTime);
     c += (hash12(i.pos.xy) - 0.5) / 255.0; // dither: no banding in the sky
     return float4(c, sqrt(luminance(saturate(c))));
 }

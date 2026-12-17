@@ -23,16 +23,19 @@ OverlayCanvas::OverlayCanvas() : m_image(size_t(kImageWidth) * kImageHeight * 4,
     m_whiteUv = {2.0f / float(kImageWidth), 2.0f / float(kImageHeight)};
 }
 
-bool OverlayCanvas::loadFont(const std::string& path)
+bool OverlayCanvas::bake(BakedFont& out, const std::string& path, const std::vector<float>& sizes, int top, int limit)
 {
     Font font;
     if (!font.load(path))
         return false;
-    m_sizes.clear();
-    // Two baked sizes: small print stays crisp, big titles stay smooth.
-    const float sizes[] = {28.0f, 72.0f};
+    // Clear the rows first (when a font is baked again in the same place).
+    for (int y = top; y < limit; ++y)
+        std::fill(m_image.begin() + (size_t(y) * kImageWidth) * 4, m_image.begin() + (size_t(y + 1) * kImageWidth) * 4, uint8_t(0));
+    out.sizes.clear();
+    out.top = top;
+    out.path = path;
     const uint8_t white[3] = {255, 255, 255};
-    int penY = 8; // below the white corner
+    int penY = top;
     for (float px : sizes) {
         BakedSize b;
         b.pixelHeight = px;
@@ -49,8 +52,8 @@ bool OverlayCanvas::loadFont(const std::string& path)
                 penX = 0;
                 penY += cellH + 2;
             }
-            if (penY + cellH > int(kImageHeight))
-                break; // out of room (never at these sizes)
+            if (penY + cellH > limit)
+                return false; // out of room
             if (c > 32 && c < 127)
                 font.draw(m_image, int(kImageWidth), int(kImageHeight), s, float(penX + 3), float(penY + 2) + b.ascent, px, white);
             Glyph& g = b.glyphs[size_t(c - 32)];
@@ -60,21 +63,68 @@ bool OverlayCanvas::loadFont(const std::string& path)
             penX += cellW + 2;
         }
         penY += cellH + 4;
-        m_sizes.push_back(b);
+        out.sizes.push_back(b);
     }
+    out.bottom = penY;
     // Font::draw writes coverage into the colour and makes alpha solid; the
     // overlay only reads red, but keep alpha matching for anyone looking at the image.
-    for (size_t i = 0; i < m_image.size(); i += 4)
+    for (size_t i = size_t(top) * kImageWidth * 4; i < size_t(penY) * kImageWidth * 4; i += 4)
         m_image[i + 3] = m_image[i];
+    return true;
+}
+
+bool OverlayCanvas::loadFont(const std::string& path)
+{
+    // Two baked sizes: small print stays crisp, big titles stay smooth.
+    BakedFont f;
+    if (!bake(f, path, {28.0f, 72.0f}, 8, int(kImageHeight))) // below the white corner
+        return false;
+    m_fonts.clear();
+    m_fonts.push_back(std::move(f));
+    m_font = 0;
+    return true;
+}
+
+int OverlayCanvas::addFont(const std::string& path, const std::vector<float>& sizes)
+{
+    if (m_fonts.empty() || sizes.empty())
+        return -1;
+    BakedFont f;
+    const int top = m_fonts.back().bottom + 4;
+    if (!bake(f, path, sizes, top, int(kImageHeight)))
+        return -1;
+    m_fonts.push_back(std::move(f));
+    return int(m_fonts.size()) - 1;
+}
+
+bool OverlayCanvas::replaceFont(int font, const std::string& path)
+{
+    if (font <= 0 || size_t(font) >= m_fonts.size())
+        return false;
+    BakedFont& old = m_fonts[size_t(font)];
+    const int limit = size_t(font) + 1 < m_fonts.size() ? m_fonts[size_t(font) + 1].top - 4 : int(kImageHeight);
+    std::vector<float> sizes;
+    for (const BakedSize& b : old.sizes)
+        sizes.push_back(b.pixelHeight);
+    BakedFont f;
+    if (!bake(f, path, sizes, old.top, limit)) {
+        // Didn't fit: bake the old one back (its file was fine before).
+        BakedFont again;
+        if (bake(again, old.path, sizes, old.top, limit))
+            old = std::move(again);
+        return false;
+    }
+    old = std::move(f);
     return true;
 }
 
 const OverlayCanvas::BakedSize& OverlayCanvas::pick(float pixelHeight) const
 {
-    for (const BakedSize& b : m_sizes)
+    const std::vector<BakedSize>& sizes = m_fonts[size_t(m_font)].sizes;
+    for (const BakedSize& b : sizes)
         if (b.pixelHeight >= pixelHeight * 0.92f)
             return b;
-    return m_sizes.back();
+    return sizes.back();
 }
 
 void OverlayCanvas::begin(std::vector<OverlayVertex>& out)
@@ -102,6 +152,37 @@ void OverlayCanvas::quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgb
 void OverlayCanvas::rect(glm::vec2 p, glm::vec2 size, Rgba color)
 {
     quad(p, {p.x + size.x, p.y}, p + size, {p.x, p.y + size.y}, color);
+}
+
+void OverlayCanvas::quad(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, Rgba ca, Rgba cb, Rgba cc, Rgba cd)
+{
+    if (!m_out || (ca.a <= 0.0f && cb.a <= 0.0f && cc.a <= 0.0f && cd.a <= 0.0f))
+        return;
+    const uint32_t pa = ca.packed(), pb = cb.packed(), pc = cc.packed(), pd = cd.packed();
+    m_out->push_back({a, m_whiteUv, pa});
+    m_out->push_back({b, m_whiteUv, pb});
+    m_out->push_back({c, m_whiteUv, pc});
+    m_out->push_back({a, m_whiteUv, pa});
+    m_out->push_back({c, m_whiteUv, pc});
+    m_out->push_back({d, m_whiteUv, pd});
+}
+
+void OverlayCanvas::verticalGradient(glm::vec2 p, glm::vec2 size, Rgba top, Rgba bottom)
+{
+    quad(p, {p.x + size.x, p.y}, p + size, {p.x, p.y + size.y}, top, top, bottom, bottom);
+}
+
+void OverlayCanvas::horizontalGradient(glm::vec2 p, glm::vec2 size, Rgba left, Rgba right)
+{
+    quad(p, {p.x + size.x, p.y}, p + size, {p.x, p.y + size.y}, left, right, right, left);
+}
+
+void OverlayCanvas::frame(glm::vec2 p, glm::vec2 size, float w, Rgba color)
+{
+    rect(p, {size.x, w}, color);
+    rect({p.x, p.y + size.y - w}, {size.x, w}, color);
+    rect({p.x, p.y + w}, {w, size.y - 2.0f * w}, color);
+    rect({p.x + size.x - w, p.y + w}, {w, size.y - 2.0f * w}, color);
 }
 
 void OverlayCanvas::line(glm::vec2 a, glm::vec2 b, float width, Rgba color)
@@ -132,7 +213,7 @@ void OverlayCanvas::arc(glm::vec2 centre, float r0, float r1, float a0, float a1
 
 float OverlayCanvas::textWidth(const std::string& s, float pixelHeight) const
 {
-    if (m_sizes.empty())
+    if (m_fonts.empty())
         return 0.0f;
     const BakedSize& b = pick(pixelHeight);
     const float scale = pixelHeight / b.pixelHeight;
@@ -147,7 +228,7 @@ float OverlayCanvas::textWidth(const std::string& s, float pixelHeight) const
 
 float OverlayCanvas::capHeight(float pixelHeight) const
 {
-    if (m_sizes.empty())
+    if (m_fonts.empty())
         return pixelHeight * 0.7f;
     const BakedSize& b = pick(pixelHeight);
     return b.cap * pixelHeight / b.pixelHeight;
@@ -155,7 +236,7 @@ float OverlayCanvas::capHeight(float pixelHeight) const
 
 float OverlayCanvas::text(const std::string& s, glm::vec2 pos, float pixelHeight, Rgba color, TextAlign align)
 {
-    if (m_sizes.empty() || !m_out || color.a <= 0.0f)
+    if (m_fonts.empty() || !m_out || color.a <= 0.0f)
         return 0.0f;
     const float width = textWidth(s, pixelHeight);
     if (align == TextAlign::Center)

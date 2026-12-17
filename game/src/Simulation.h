@@ -5,6 +5,7 @@
 // player's machine.
 
 #include "Cars.h"
+#include "CharacterMeshes.h"
 #include "Pedestrians.h"
 #include "Player.h"
 #include "Props.h"
@@ -65,6 +66,8 @@ public:
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
+    // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
+    void blastAt(const glm::vec3& centre, float radius, float strength);
 
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
@@ -129,11 +132,16 @@ public:
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
     // Lines for the police radio's voice since the last call.
-    std::vector<std::string> takeRadio();
+    std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
     std::vector<glm::vec3> takeServiceShots();
     // What a witness would say the player looks like right now.
     SuspectDescription describePlayer() const;
+    // What the player looks like (clothes, hair), and what they have in their hands.
+    const CharacterLook& playerLook() const { return m_playerLook; }
+    // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
+    void setCarrying(const std::string& item) { m_carrying = item; }
+    const std::string& carrying() const { return m_carrying; }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
@@ -146,6 +154,8 @@ public:
     // Heals (or hurts, negative) the player's health bar.
     void changeHealth(float amount);
     bool bodyEnabled = true;
+    // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
+    bool godMode = false;
 
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
     power::PowerGrid& grid() { return *m_grid; }
@@ -167,7 +177,6 @@ public:
 
 private:
     void step(const SimInput& input);
-    void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
@@ -201,9 +210,11 @@ private:
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
+    CharacterLook m_playerLook{};
+    std::string m_carrying;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
-    std::vector<std::string> m_radio;
+    std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
     float m_health = 100.0f;

@@ -1,0 +1,160 @@
+#pragma once
+// Redline's front end: the logo sting, the title screen over a live view of
+// Shy Town, the main menu, the pause menu, every settings screen, the
+// subtitles and sound captions, and the dev menu. It reads its own input
+// (keyboard, mouse or gamepad) and keeps the game's input switched off
+// while a menu is open.
+//
+// Each frame (see main.cpp):
+//   frontEnd.update(dt);                  // before the game reads input
+//   if (frontEnd.pausesGame()) ...         // don't step the simulation
+//   if (frontEnd.showsTitle()) ...         // film the title backdrop instead of the player
+//   frontEnd.draw(renderer, size, hudDrawn); // after the HUD
+
+#include "ui/Captions.h"
+#include "ui/DevMenu.h"
+#include "ui/MenuAudio.h"
+#include "ui/Settings.h"
+#include "ui/TitleScene.h"
+#include "ui/Widgets.h"
+
+#include <redline/Audio.h>
+#include <redline/Overlay.h>
+#include <redline/Renderer.h>
+#include <redline/Speech.h>
+#include <redline/Window.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sandbox::ui {
+
+class FrontEnd {
+public:
+    enum class Screen { Intro, Title, MainMenu, Settings, Credits, Confirm, Playing, Pause };
+
+    // showMenus = false: straight into the game (test runs, --skip-menu).
+    FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, GameSettings& settings, const World& world,
+             bool showMenus);
+    ~FrontEnd();
+
+    // Bakes the menu fonts into the overlay image and hands it to the
+    // renderer. Call after the HUDs have loaded theirs (it shares their image).
+    void loadFonts(redline::Renderer& renderer);
+    void setWorld(const World& world);
+
+    void update(float dt);
+    void draw(redline::Renderer& renderer, glm::ivec2 size, bool hudDrawn);
+
+    Screen screen() const { return m_screen; }
+    bool playing() const { return m_screen == Screen::Playing; }
+    // The game's clock stands still (pause menu, settings from it).
+    bool pausesGame() const;
+    // The title backdrop is on screen: film it with titleScene() instead of the game camera.
+    bool showsTitle() const { return !m_inGame || m_screen == Screen::Intro; }
+    const TitleScene& titleScene() const { return *m_title; }
+
+    // Settings were changed: apply them (all at once; cheap ones every time).
+    bool takeSettingsChanged();
+    // The display settings (window mode, resolution) should be applied now.
+    bool takeDisplayChanged();
+    bool quitRequested() const { return m_quit; }
+
+    Captions& captions() { return m_captions; }
+    DevMenu& dev() { return m_dev; }
+    // Where the player is (for the pause screen), set by the game.
+    void setLocation(const std::string& place) { m_location = place; }
+    // A short message in the corner (e.g. "Settings saved").
+    void toast(const std::string& text) { m_toast = text; m_toastTime = 2.5f; }
+    // Screenshots and tests: show one screen and hold it (`menu`: intro, title, main, settings, pause, credits, dev).
+    void debugShow(const std::string& menu, int settingsTab, int row, float introTime);
+
+    // UI scale for the current window size (1 at 1080p, times the UI scale setting).
+    float scale(glm::ivec2 size) const;
+    int textFont() const;
+
+private:
+    struct Entry {
+        std::string label, tag;
+        bool enabled = true;
+        std::function<void()> action;
+    };
+    void go(Screen s);
+    void fadeTo(std::function<void()> then);
+    void openSettings(int tab);
+    void buildSettingsTab();
+    void closeSettings();
+    void confirm(const std::string& question, const std::string& detail, std::function<void()> yes);
+    void startGame();
+    void quitToTitle();
+    void say(const std::string& text, bool force = false);
+    void sayEntry();
+    void updateMenu(const MenuInput& in, std::vector<Entry>& entries, size_t& selected);
+    void applyAudio();
+
+    void drawBackdropShade(redline::OverlayCanvas& c, glm::vec2 size, float s) const;
+    void drawIntro(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawLogoAndTitle(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawMenu(redline::OverlayCanvas& c, glm::vec2 size, float s, const std::vector<Entry>& entries, size_t selected,
+                  glm::vec2 at, float itemPx);
+    void drawSettings(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawPreview(redline::OverlayCanvas& c, glm::vec2 at, float width, float s);
+    void drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawConfirm(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawFooter(redline::OverlayCanvas& c, glm::vec2 size, float s, const std::vector<std::pair<std::string, std::string>>& hints);
+
+    redline::Window& m_window;
+    redline::audio::AudioDevice& m_audio;
+    GameSettings& m_settings;
+    std::unique_ptr<TitleScene> m_title;
+    redline::OverlayCanvas m_canvas;
+    bool m_fontsReady = false;
+    bool m_readableBaked = false;
+    MenuAudio m_sound;
+    redline::Speech m_speech;
+    MenuInputReader m_reader;
+    MenuInput m_in;
+    Captions m_captions;
+    DevMenu m_dev;
+
+    Screen m_screen = Screen::Intro;
+    Screen m_settingsReturn = Screen::MainMenu, m_confirmReturn = Screen::MainMenu;
+    bool m_inGame = false;
+    float m_time = 0.0f;       // seconds on this screen
+    float m_clock = 0.0f;      // seconds since the start
+    float m_fade = 0.0f;       // black over everything
+    float m_fadeDir = 0.0f;
+    std::function<void()> m_afterFade;
+    bool m_stingPlayed = false;
+    glm::vec2 m_logoPos{0.0f};
+    float m_logoH = 0.0f;
+    bool m_logoPlaced = false;
+
+    std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries;
+    size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1;
+    float m_selAnim = 0.0f; // the highlight bar sliding to the selection
+    std::string m_confirmQuestion, m_confirmDetail;
+
+    // Settings.
+    int m_tab = 0;
+    ListView m_list;
+    int m_capturing = -1;      // binding column waiting for a key
+    float m_captureTime = 0.0f;
+    std::vector<redline::DisplayMode> m_modes;
+    int m_pendingMode = 0, m_pendingRes = 0;
+    bool m_displayPending = false;
+    float m_creditsScroll = 0.0f;
+
+    bool m_settingsChanged = true, m_displayChanged = false;
+    bool m_quit = false;
+    std::string m_location;
+    std::string m_toast;
+    float m_toastTime = 0.0f;
+    std::string m_lastSpoken;
+    float m_frozenTime = -1.0f; // debugShow("intro"): hold the intro at this moment
+};
+
+} // namespace sandbox::ui

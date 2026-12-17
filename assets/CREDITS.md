@@ -105,4 +105,18 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Abril Fatface by TypeTogether | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Bebas Neue by Dharma Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Barlow by Jeremy Tribby | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
+| Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
+
+## Police radio voices
+
+Downloaded by `cmake/Voices.cmake` into `bin/assets/voices` (about 330 MB), pinned and checked against SHA-256 sums.
+The game runs Piper as a separate program; nothing of it is linked into the game.
+
+| What | Source | Licence |
+|---|---|---|
+| Piper 2023.11.14-2 (text-to-speech program) | [rhasspy/piper](https://github.com/rhasspy/piper) | MIT (it ships espeak-ng, GPL-3.0, as its own program files) |
+| Voice en_US-ljspeech-high (dispatcher) | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | Public domain dataset |
+| Voices en_US-john-medium, en_US-kristin-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LibriVox](https://librivox.org) recordings | Public domain dataset |
+| Voice en_US-bryce-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Public domain dataset |

@@ -22,6 +22,7 @@
 // (Traffic.h), the crews are pedestrians with roles (Pedestrians.h).
 
 #include "Stations.h"
+#include "RadioScript.h"
 #include "Wanted.h"
 
 #include "../Cars.h"
@@ -106,6 +107,7 @@ struct ServiceUnit {
     bool stretcherOut = false;
     bool loaded = false;         // the patient is in the back
     float stoppedFor = 0.0f;     // seconds the vehicle has stood still (stuck behind something?)
+    float radioAt = -1e9f;       // when this unit last called something in
     float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
 };
 
@@ -127,7 +129,7 @@ struct ServiceEvents {
     float playerDamage = 0.0f;           // hit points lost this step
     bool busted = false;                 // cuffed
     std::vector<std::string> messages;   // radio chatter for the screen
-    std::vector<std::string> radio;      // what the dispatcher and units say out loud
+    std::vector<RadioLine> radio;        // what the dispatcher and units say out loud
     std::vector<glm::vec3> explosions;   // burning cars going up
     std::vector<Disturbance> disturbances;
 };
@@ -167,7 +169,9 @@ public:
     // A line for the title bar: wanted stars, what the police know, who's coming.
     std::string status(float time) const;
     // Something said over the police radio next step (from outside, e.g. "officer down").
-    void radioLine(const std::string& text, float delay = 0.0f) { m_pendingRadio.push_back({m_time + delay, text}); }
+    void radioLine(const RadioLine& line, float delay = 0.0f) { m_pendingRadio.push_back({m_time + delay, line}); }
+    // An officer on the radio from wherever the nearest police unit is (for "officer down").
+    void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
     static std::string callsign(const ServiceUnit& u);
     int policeModel() const { return m_policeModel; }
@@ -213,7 +217,14 @@ private:
     glm::vec2 stagingPoint(const World& world, glm::vec2 scene, glm::vec2 from) const;
     Incident* incident(uint32_t id);
     void say(ServiceEvents& out, const std::string& text);
-    void radio(float when, const std::string& text) { m_pendingRadio.push_back({when, text}); }
+    // The dispatcher, and a unit, on the radio (`when`: game time it's said).
+    void dispatchSays(float when, const std::string& text, bool urgent = false, bool overlap = false);
+    void unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent = false, bool overlap = false);
+    // Background traffic from other units now and then, so the radio's never dead air.
+    void chatter(const World& world, const PlayerStatus& player, float time);
+    // A unit arriving tells dispatch what it's looking at (who's down, how bad, what it needs).
+    void sceneReport(const World& world, const PedestrianSystem& people, const ServiceUnit& u, const Incident* inc,
+                     const PlayerStatus& player, bool manhunt, float time);
 
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
@@ -231,9 +242,18 @@ private:
     float m_complyTimer = 0.0f;
     float m_arrestTimer = 0.0f;
     std::vector<std::pair<float, std::string>> m_pendingMessages;
-    std::vector<std::pair<float, std::string>> m_pendingRadio;
+    std::vector<std::pair<float, RadioLine>> m_pendingRadio;
     std::string m_vehicleOnAir;   // the suspect vehicle the radio last gave out
     int m_starsOnAir = 0;
+    int m_detailsOnAir = 0;       // how many details of the description dispatch has read out
+    float m_lastDescriptionOnAir = -1e9f;
+    float m_lastEyesOn = -1e9f;
+    float m_lastShotsOnAir = -1e9f;
+    float m_lastFootPursuit = -1e9f;
+    bool m_complyOnAir = false;
+    float m_nextChatter = 25.0f;
+    uint32_t m_radioSeed = 1;
+    const World* m_world = nullptr;
     float m_time = 0.0f;
 };
 

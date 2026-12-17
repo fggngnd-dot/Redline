@@ -69,6 +69,7 @@ struct FrameConstants {
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, aoEnabled;
+    glm::vec4 displayAdjust; // gamma, film grain, colour-blind filter, its strength
     float cloudCover, cloudDensity, aurora, weatherPad;
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
@@ -76,6 +77,9 @@ struct FrameConstants {
     glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0), z: ground occluders
     glm::vec4 occluderA[Renderer::kMaxGroundOccluders]; // xyz: footprint centre (camera-relative), w: yaw
     glm::vec4 occluderB[Renderer::kMaxGroundOccluders]; // xy: half size, z: strength
+    glm::vec4 localPos[Renderer::kMaxLocalLights];      // xyz: position (camera-relative), w: reach
+    glm::vec4 localColor[Renderer::kMaxLocalLights];    // rgb: colour x brightness, w: cos of the cone's edge
+    glm::vec4 localDir[Renderer::kMaxLocalLights];      // xyz: cone direction, w: cos where it's at full brightness
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -329,6 +333,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     if (window.hasOpenGL() || !window.nativeHandle())
         throw std::logic_error("D3D12Renderer needs a window made with WindowSettings::openGL = false");
     m_vsync = window.vsync();
+    m_window = &window;
     shadowRadius = 0.0f;
 
     createDevice();
@@ -1273,7 +1278,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
-    fc.exposure = env.exposure;
+    fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
     fc.groundBounce = env.groundBounce;
@@ -1291,6 +1296,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
     fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
+    fc.displayAdjust = {display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength};
     fc.cloudCover = env.cloudCover;
     fc.cloudDensity = env.cloudDensity;
     fc.aurora = env.aurora;
@@ -1307,7 +1313,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.occluderA[o] = glm::vec4(groundOccluders[o].center - camPos, groundOccluders[o].yaw);
             fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
-        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), 0.0f};
+        const size_t nl = packLocalLights(camPos, camPos, fc.localPos, fc.localColor, fc.localDir);
+        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(nl)};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
     }
@@ -1472,6 +1479,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     ID3D12CommandList* lists[] = {cl};
     m_queue->ExecuteCommandLists(1, lists);
 
+    if (m_window)
+        m_vsync = m_window->vsync();
     const bool tear = !m_vsync && m_tearingSupported;
     const HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)

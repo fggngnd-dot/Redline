@@ -1,5 +1,7 @@
 # Redline
 
+![Redline: main menu](docs/screenshots/menu-main.jpg)
+
 Redline is an in-house game engine, written from scratch in C++, for an
 original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
@@ -8,6 +10,8 @@ and look at.
 ![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
 ![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
 ![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
+![A unit arrives code three while the radio reads out the full description (subtitles on)](docs/screenshots/m9-radio-units-arrive.jpg)
+![With subtitles on, the panel lists everything police know: hair, each clothing item, the duffel bag](docs/screenshots/m9-radio-description.jpg)
 ![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
 ![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
 ![After](docs/screenshots/visual-after-street.jpg)
@@ -50,6 +54,50 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 5: city lights at night
+
+Lamps now light the world around them instead of only glowing.
+
+- **Local lights** in both renderers (`Renderer::localLights`, `LocalLight`):
+  point and spot lights, the nearest 32 each frame
+  (engine/src/LocalLights.cpp), shaded with the same physically based
+  lighting as the sun.
+- **Street lamps** cast warm pools of light on the pavement, the road, parked
+  cars and the bottom of buildings.
+- **Headlights** throw a beam down the road ahead of every car that has its
+  lights on.
+- **Lit shops** spill their light out of the windows onto the pavement.
+
+![Night before](docs/screenshots/lights-before-drive.jpg)
+![Night after](docs/screenshots/lights-after-drive.jpg)
+
+
+## Title screen, menus, settings, accessibility and a dev menu
+
+![Main menu over Shy Town at dusk](docs/screenshots/menu-main.jpg)
+![The intro: a tachometer needle climbs into the red, then the logo hits](docs/screenshots/menu-intro-tach.jpg)
+![The logo](docs/screenshots/menu-intro-hit.jpg)
+![Title screen](docs/screenshots/menu-title.jpg)
+![Settings: display](docs/screenshots/menu-settings-display.jpg)
+![Settings: controls, every action rebindable on keyboard, mouse and gamepad](docs/screenshots/menu-settings-controls.jpg)
+![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
+![Pause menu](docs/screenshots/menu-pause.jpg)
+![Dev menu (F12) with the stats corner](docs/screenshots/menu-dev.jpg)
+![Dev menu: god mode and body cheats](docs/screenshots/menu-dev-player.jpg)
+
+- **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
+- **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
+- **Pause menu** (Esc or Start): resume, settings, controls, accessibility, quit to title, quit to desktop.
+- **Settings** (saved to `%APPDATA%\Redline\settings.ini`, `~/.config/redline/settings.ini` elsewhere; applied live):
+  - Display: window mode (windowed, borderless, full screen), resolution, v-sync, frame rate limit, field of view, brightness, gamma.
+  - Graphics: quality preset, texture quality, shadows, ambient occlusion, reflections, bloom, anti-aliasing, film grain.
+  - Audio: master, sound effects, music, dialogue, police radio and interface volumes; mono audio.
+  - Controls: every action rebindable (two keyboard/mouse keys + a gamepad button each), hold or toggle per action, clash warnings, left-handed layout, reset, mouse and stick sensitivity, invert Y, stick dead zone, vibration on/off, strength and a test button.
+  - Gameplay: slow motion while aiming, game speed, camera shake, HUD on/off, units.
+  - Accessibility: subtitles (size, background, speaker names and colours), sound captions with direction, on-screen direction markers for gunfire/horns/crashes/blasts, colour-blind filters (protanopia, deuteranopia, tritanopia, with strength), high-contrast menus, menu and text size, an easy-to-read font (Atkinson Hyperlegible), menu narration read aloud (Windows text-to-speech, adjustable rate), reduced motion, hold-or-toggle for every button, mono audio, slower game speed, left-handed layout.
+- **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
+- **Dev menu** (F12, or Back + Start on a pad): player cheats (god mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal), teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
+- Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
 ## Visual pass 4: detailed cars
 
 Every car body up close (under 55 m) is now built with far more detail. The
@@ -188,13 +236,36 @@ comes is the nearest, from a real station, through real traffic.
   Officers check people against it, so change your clothes or your car and
   they may walk right past you. The HUD shows what the police know
   ("Suspect: ...", "Vehicle: ...") and how fresh it is.
-- **A police radio.** A dispatcher reads out each call over the radio
-  (crime, nearest corner and district, the suspect's description and car),
-  units call in responding, in pursuit and heading which way, the wanted
-  level ramping up, "officer down", "code four" when it's over, and the
-  ambulance and fire crews' traffic. The voice is the speech engine built
-  into Windows (no download, no licence), put through a radio filter with
-  static, squelch and a chirp. Turn it off with `--noradio`.
+- **A police radio you hear, not read.** A dispatcher reads out each call
+  in full: the crime, the nearest corner and district, then everything the
+  witnesses gave ("a male in his twenties, medium build, about five foot
+  ten, short dark brown hair and stubble, wearing a black bomber jacket over
+  a white T-shirt, blue jeans and possibly white sneakers, carrying a black
+  duffel bag, armed with a handgun"), the car with its partial plate in the
+  phonetic alphabet, and which way you went on which street. Officers call
+  in what they're doing and what they find: responding, on scene, victims
+  down and how bad, eyes on the suspect, foot pursuits, car chases with
+  streets and speeds, shots fired, holding you at gunpoint, suspect lost,
+  in custody. Paramedics and fire crews talk too, and other units' routine
+  traffic (traffic stops, plate checks) murmurs underneath and sometimes
+  talks over it. The wording changes from call to call.
+- **Natural voices.** The radio uses Piper, an offline neural
+  text-to-speech program (MIT licence), with voices trained on
+  public-domain recordings: one for the dispatcher, three for the units.
+  CMake downloads them (about 330 MB, pinned and hash-checked) into
+  `bin/assets/voices` the first time you configure; turn that off with
+  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
+  built into Windows. The radio effect is light on purpose (band-limited,
+  gentle compression, faint static, squelch and a chirp) so every word is
+  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+  sample.
+- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
+  show the radio's words at the bottom of the screen, the call log and what
+  the police know about you. Off by default: you hear it instead.
+- **A bag of cash.** Taking big money from a bank (a teller's drawer, the
+  safe, the vault) puts it in a black duffel bag in your hand, and
+  witnesses describe it. You lose it if you're busted or wasted (`--carry`
+  starts you with one).
 - **Ambulances and fire engines stay back** a block or two while the scene
   isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
   injured, load them on a stretcher and drive them to a hospital (lights
@@ -588,6 +659,7 @@ On foot:
 | N / M, E | At a shop counter: choose from the menu, buy |
 | I | Body panel: habits, pocket, build, looks |
 | U | Use the chosen pocket item (smoke, pill, bandage, patch...) |
+| O | Subtitles on/off (the police radio's words, the call log, what the police know) |
 
 Driving (press F next to a car to get in, F again to get out):
 
