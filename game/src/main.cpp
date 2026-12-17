@@ -51,6 +51,8 @@
 #include "ThirdPersonCamera.h"
 #include "World.h"
 #include "WorldMeshes.h"
+#include "GroundMeshes.h"
+#include "Signs.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -212,7 +214,8 @@ Options parseOptions(int argc, char** argv)
 // Everything that changes when you press F3 for a new world.
 struct LoadedWorld {
     std::shared_ptr<const sandbox::World> world;
-    std::unique_ptr<redline::Mesh> outerGround;
+    std::unique_ptr<redline::Mesh> horizon; // the whole island, coarse, out to the horizon
+    std::unique_ptr<redline::Mesh> water;   // the sea, Lake Kaskaw and the rivers
 };
 
 LoadedWorld makeWorld(uint64_t seed)
@@ -221,7 +224,15 @@ LoadedWorld makeWorld(uint64_t seed)
     settings.seed = seed;
     LoadedWorld w;
     w.world = std::make_shared<const sandbox::World>(settings);
-    w.outerGround = std::make_unique<redline::Mesh>(sandbox::buildOuterGround(*w.world));
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        w.horizon = std::make_unique<redline::Mesh>(sandbox::buildHorizonTerrain(*w.world));
+        w.water = std::make_unique<redline::Mesh>(sandbox::buildWaterPlane(*w.world));
+        char msg[120];
+        std::snprintf(msg, sizeof msg, "Island and horizon built in %.1f s",
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
 
     const auto& wd = *w.world;
     std::string summary = "World seed " + std::to_string(seed) + ": " + std::to_string(int(wd.sizeMetres())) +
@@ -239,6 +250,9 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
     return [world](redline::ChunkCoord c, int layer) { return sandbox::buildChunk(*world, c.x, c.z, layer); };
 }
 
+// How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
+constexpr float kFarDetailRange = 2000.0f;
+
 redline::StreamerSettings streamerSettings(const sandbox::World& w)
 {
     redline::StreamerSettings s;
@@ -246,7 +260,7 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     s.origin = w.origin();
     s.minChunk = {0, 0};
     s.maxChunk = {w.settings().chunksPerSide - 1, w.settings().chunksPerSide - 1};
-    s.lodRanges = {450.0f, 1900.0f}; // full detail up close; simple shapes out to the horizon
+    s.lodRanges = {450.0f, kFarDetailRange}; // full detail up close, simple shapes further out; the horizon mesh beyond
     s.extraLayerRanges = {150.0f};   // shop interiors
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
@@ -276,10 +290,15 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
 {
     const glm::vec2 xz{p.x, p.z};
     std::string name = w.counties()[size_t(w.countyAt(xz))].name;
-    if (const sandbox::Settlement* s = w.settlementAt(xz))
+    if (const sandbox::Settlement* s = w.settlementAt(xz)) {
         name += " - " + s->name;
-    else
+        if (const sandbox::District* d = w.districtAt(xz))
+            name += std::string(" - ") + d->name;
+    } else if (w.groundHeight(xz) < sandbox::kWaterLevel) {
+        name += w.island().inLake(xz) ? " - Lake Kaskaw" : " - open water";
+    } else {
         name += " - countryside";
+    }
     return name;
 }
 
@@ -305,8 +324,8 @@ int run(int argc, char** argv)
     redline::Environment environment;
     auto applyEnvironment = [&] {
         environment = redline::Environment::preset(TimeOfDay(timeOfDay));
-        environment.fogDensity = 0.0007f;
-        environment.fogEnd = 1850.0f; // just inside the far detail range below
+        environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
+        environment.fogEnd = 0.0f;        // no fade-out at the edge of the streamed chunks: the horizon mesh carries on beyond
         environment.wetness = wet ? 1.0f : 0.0f;
     };
     applyEnvironment();
@@ -317,6 +336,7 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -426,7 +446,7 @@ int run(int argc, char** argv)
 
     bool flying = opt.fly || opt.hasCamera;
     redline::FlyCamera camera;
-    camera.farPlane = 2400.0f;
+    camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
@@ -503,6 +523,7 @@ int run(int argc, char** argv)
     long frame = 0;
     bool streamingFrozen = false;
     size_t nextTown = 1;
+    float waveClock = 0.0f; // seconds, for the waves
     float worstFrameMs = 0.0f;
     long slowFrames = 0;
     std::vector<const redline::Mesh*> drawList;
@@ -565,12 +586,18 @@ int run(int argc, char** argv)
             redline::log::info(renderer.antiAliasing ? "Anti-aliasing on" : "Anti-aliasing off");
         }
         if (window.wasKeyPressed(redline::Key::F5)) {
+            // Towns first, then Shy Town's landmarks.
             const auto& towns = world.world->settlements();
-            const sandbox::Settlement& t = towns[nextTown++ % towns.size()];
+            const auto& sights = world.world->landmarks();
+            const size_t pick = size_t(nextTown++) % (towns.size() + sights.size());
+            const sandbox::Settlement t = pick < towns.size()
+                ? towns[pick]
+                : sandbox::Settlement{sights[pick - towns.size()].name, sights[pick - towns.size()].centre, 0.0f, 0.0f, false, 0};
             redline::log::info("Jumping to " + t.name);
             if (flying) {
-                camera.position = {t.centre.x, 60.0f, t.centre.y + 160.0f};
-                camera.lookAt({t.centre.x, 0.0f, t.centre.y});
+                const float g = std::max(0.0f, world.world->groundHeight(t.centre));
+                camera.position = {t.centre.x, g + 60.0f, t.centre.y + 160.0f};
+                camera.lookAt({t.centre.x, g, t.centre.y});
                 streamer.preload(camera.position, 400.0f);
             } else {
                 sim.dropPlayerAt(t.centre.x + 3.0f, t.centre.y + 3.0f, sim.player().yaw());
@@ -704,9 +731,11 @@ int run(int argc, char** argv)
         renderer.shadowCenter.y = 20.0f;
 
         drawList.clear();
-        drawList.push_back(world.outerGround.get());
-        streamer.collectMeshes(viewPos, drawList);
+        // The island beyond the streamed chunks (cut away where they are loaded), and the water.
         instances.clear();
+        instances.push_back({world.horizon.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kFarDetailRange - 150.0f, 0.0f, 0.0f, 16.0f)});
+        instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+        streamer.collectMeshes(viewPos, drawList);
         renderer.groundOccluders.clear();
         const auto& bones = sim.playerBones();
         if (sim.playerCar()) {
@@ -887,6 +916,8 @@ int run(int argc, char** argv)
                   });
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
+        waveClock += dt;
+        environment.time = waveClock;
         renderer.render(drawList, instances, view, environment, size);
         renderer.shadowsEnabled = shadows;
 

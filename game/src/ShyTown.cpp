@@ -1,0 +1,137 @@
+#include "ShyTown.h"
+
+namespace sandbox::shytown {
+
+namespace {
+using V = std::vector<glm::vec2>;
+using K = DistrictKind;
+} // namespace
+
+const std::vector<District>& districts()
+{
+    // Outlines straight from the map draft. Density is how tall and packed
+    // the blocks are; the kind picks the building types.
+    static const std::vector<District> list = {
+        {"kowal", "Kowal Park", K::Bungalow, 0.26f, V{{150, 0}, {430, 0}, {430, 240}, {150, 240}}},
+        {"edgemere", "Edgemere", K::Midrise, 0.5f, V{{430, 0}, {1000, 0}, {1000, 170}, {430, 170}}},
+        {"ivy", "Ivy Heights", K::Neighbour, 0.42f, V{{430, 170}, {1000, 170}, {1000, 330}, {430, 330}}},
+        {"logan", "Logan Fields", K::Neighbour, 0.34f, V{{250, 240}, {430, 240}, {430, 400}, {250, 400}}},
+        {"cragmore", "Cragmore", K::Bungalow, 0.27f, V{{100, 240}, {250, 240}, {250, 520}, {100, 520}}},
+        {"wicker", "Wicker Row", K::Neighbour, 0.45f, V{{430, 330}, {540, 330}, {560, 440}, {560, 560}, {430, 560}}},
+        {"kesler", "Kesler Park", K::Neighbour, 0.33f, V{{250, 400}, {430, 400}, {430, 560}, {250, 560}}},
+        {"linden", "Linden Park", K::Midrise, 0.52f,
+         V{{540, 330}, {1000, 330}, {1000, 400}, {730, 400}, {730, 440}, {560, 440}}},
+        {"rivermark", "Rivermark", K::Midrise, 0.78f, V{{560, 440}, {650, 440}, {650, 560}, {560, 560}}},
+        {"mile", "The Mile", K::Downtown, 0.95f, V{{650, 440}, {730, 440}, {730, 560}, {650, 560}}},
+        {"gold", "Gold Shore", K::Midrise, 0.72f, V{{730, 400}, {1000, 400}, {1000, 560}, {730, 560}}},
+        {"oakview", "Oakview", K::Bungalow, 0.28f,
+         V{{60, 520}, {250, 520}, {250, 560}, {200, 560}, {200, 720}, {60, 720}}},
+        {"garfield", "Garfield Flats", K::Neighbour, 0.34f, V{{200, 560}, {430, 560}, {430, 690}, {200, 690}}},
+        {"westgate", "West Gate", K::Midrise, 0.62f, V{{430, 560}, {565, 560}, {565, 690}, {430, 690}}},
+        {"ring", "The Ring", K::Downtown, 1.0f, V{{565, 560}, {1000, 560}, {1000, 690}, {565, 690}}},
+        {"southring", "South Ring", K::Midrise, 0.74f, V{{565, 690}, {1000, 690}, {1000, 810}, {565, 810}}},
+        {"lantern", "Lantern Quarter", K::Neighbour, 0.46f, V{{480, 690}, {565, 690}, {565, 840}, {480, 840}}},
+        {"bohemia", "Little Bohemia", K::Neighbour, 0.38f, V{{300, 690}, {480, 690}, {480, 840}, {300, 840}}},
+        {"cisney", "Cisney", K::Neighbour, 0.32f,
+         V{{60, 720}, {200, 720}, {200, 690}, {300, 690}, {300, 880}, {60, 880}}},
+        {"bridgehill", "Bridgehill", K::Neighbour, 0.35f, V{{400, 840}, {565, 840}, {565, 960}, {400, 960}}},
+        {"stockyards", "Stockyards", K::Industrial, 0.32f,
+         V{{250, 880}, {300, 880}, {300, 840}, {400, 840}, {400, 1030}, {250, 1030}}},
+        {"bronze", "Bronze Hill", K::Neighbour, 0.38f, V{{565, 810}, {1000, 810}, {1000, 980}, {565, 980}}},
+        {"ashgrove", "Ashgrove", K::Bungalow, 0.29f,
+         V{{400, 960}, {565, 960}, {565, 980}, {640, 980}, {640, 1110}, {360, 1110}, {360, 1030}, {400, 1030}}},
+        {"midway", "Midway Park", K::Neighbour, 0.4f, V{{640, 980}, {1000, 980}, {1000, 1110}, {640, 1110}}},
+        {"jackson", "Jackson Shore", K::Neighbour, 0.33f, V{{640, 1110}, {1000, 1110}, {1000, 1220}, {640, 1220}}},
+        {"southfield", "Southfield", K::Bungalow, 0.27f, V{{180, 1030}, {360, 1030}, {360, 1170}, {180, 1170}}},
+        {"archway", "Archway", K::Bungalow, 0.26f,
+         V{{180, 1170}, {360, 1170}, {360, 1110}, {500, 1110}, {500, 1400}, {180, 1400}}},
+        {"pullbrook", "Pullbrook", K::Neighbour, 0.3f, V{{500, 1110}, {640, 1110}, {640, 1220}, {500, 1220}}},
+        {"steel", "Steel Harbor", K::Industrial, 0.3f, V{{500, 1220}, {1000, 1220}, {1000, 1400}, {500, 1400}}},
+    };
+    return list;
+}
+
+const std::vector<LandmarkSite>& landmarks()
+{
+    // Centres from the map draft where it places them; sizes are true to the
+    // real buildings they parody where a block allows.
+    static const std::vector<LandmarkSite> list = {
+        {LandmarkId::WheeliesTower, "Wheelie's Tower", {585, 633}, {60, 60}},
+        {LandmarkId::HandcuffTower, "John Handcuff Tower", {713, 490}, {60, 60}},
+        {LandmarkId::WrigglyBuilding, "Wriggly Building", {745, 553}, {60, 60}},
+        {LandmarkId::TribulationTower, "Tribulation Tower", {761, 553}, {60, 60}},
+        {LandmarkId::WashingtomeLibrary, "Harold Washingtome Library", {649, 649}, {60, 60}},
+        {LandmarkId::TheLegume, "The Legume", {777, 601}, {60, 60}},
+        {LandmarkId::CourtlandFountain, "Courtland Fountain", {793, 649}, {60, 60}},
+        {LandmarkId::NavelPier, "Navel Pier", {857, 585}, {470, 60}},
+        {LandmarkId::FieldMuseum, "Field Museum of Natural Hysteria", {777, 729}, {60, 60}},
+        {LandmarkId::SheddingAquarium, "Shedding Aquarium", {825, 713}, {60, 60}},
+        {LandmarkId::AddledPlanetarium, "Addled Planetarium", {841, 729}, {60, 60}},
+        {LandmarkId::WrigglyField, "Wriggly Field", {601, 257}, {130, 130}},
+        {LandmarkId::ShoulderField, "Shoulder Field", {785, 769}, {130, 130}},
+    };
+    return list;
+}
+
+const std::vector<ElLine>& elLines()
+{
+    static const std::vector<ElLine> list = {
+        {"The Ring loop", {}, V{{608, 592}, {752, 592}, {752, 672}, {608, 672}, {608, 592}}},
+        {"Crimson Line north", {}, V{{704, 592}, {704, 450}, {688, 330}, {656, 170}, {624, -20}}},
+        {"Crimson Line south", {}, V{{688, 672}, {688, 704}, {608, 768}, {608, 1180}}},
+        {"Blue Line northwest", {}, V{{608, 624}, {520, 544}, {352, 392}, {200, 230}, {96, 110}}},
+        {"Blue Line west", {}, V{{608, 640}, {64, 640}}},
+        {"Green Line west", {}, V{{608, 608}, {64, 608}}},
+        {"Green Line south", {}, V{{736, 672}, {720, 960}, {512, 1056}}},
+        {"Green Line east branch", {}, V{{720, 960}, {816, 1040}}},
+        {"Brown Line", {}, V{{640, 592}, {608, 480}, {480, 336}, {368, 160}, {304, 64}}},
+        {"Orange Line", {}, V{{752, 672}, {624, 768}, {480, 864}, {272, 1072}}},
+        {"Pink Line", {}, V{{608, 656}, {480, 704}, {304, 768}, {128, 800}}},
+    };
+    return list;
+}
+
+const std::vector<Park>& parks()
+{
+    static const std::vector<Park> list = {
+        {{330, 470}, {42, 30}}, {{300, 625}, {30, 22}}, {{855, 1060}, {30, 45}}, {{320, 1310}, {42, 30}},
+        {{260, 115}, {30, 20}}, {{470, 920}, {16, 12}}, {{30, 420}, {40, 130}}, {{560, 95}, {30, 18}},
+    };
+    return list;
+}
+
+const std::vector<glm::vec2>& lakeShore()
+{
+    static const V shore = {{720, 0},   {735, 120}, {760, 260}, {790, 400},  {808, 500},  {805, 560},
+                            {810, 700}, {830, 820}, {860, 950}, {890, 1080}, {930, 1180}, {1000, 1240}};
+    return shore;
+}
+
+const std::vector<std::vector<glm::vec2>>& rivers()
+{
+    // The Kessick River runs straight along the street grid downtown (its
+    // banks are the riverside drives), then winds off as in the draft.
+    // 569.4 is the middle of a block row/column (a block's centre sits
+    // 9.44 map units past a street line).
+    constexpr float c = 569.44f;
+    static const std::vector<V> list = {
+        V{{830, c}, {c, c}},                                                                        // main stem
+        V{{c, c}, {c, 500}, {548, 455}, {512, 360}, {455, 250}, {425, 120}, {405, -50}},           // north branch
+        V{{c, c}, {c, 745}, {545, 800}, {500, 850}, {420, 880}, {300, 950}, {180, 1000}, {-50, 1045}}, // south branch
+        V{{975, 1228}, {850, 1290}, {720, 1330}, {600, 1420}},                                     // Calder River
+    };
+    return list;
+}
+
+bool pointInPolygon(const std::vector<glm::vec2>& poly, glm::vec2 p)
+{
+    bool inside = false;
+    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const glm::vec2 a = poly[i], b = poly[j];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+            inside = !inside;
+    }
+    return inside;
+}
+
+} // namespace sandbox::shytown

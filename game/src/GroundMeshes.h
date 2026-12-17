@@ -1,0 +1,64 @@
+#pragma once
+// Geometry for the land itself and what's built across it: natural ground
+// draped over the hills, country roads, bridges, the river walls, the El,
+// and the far-off island seen from anywhere (the "horizon" mesh).
+
+#include "Signs.h"
+#include "World.h"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <redline/Mesh.h>
+#include <redline/MeshBuilder.h>
+
+namespace sandbox {
+
+// Ground height used by every mesh: the island's heights, with the walled
+// city river cut cleanly (straight down at its walls).
+float groundAt(const World& world, glm::vec2 p);
+
+struct TerrainOptions {
+    int baseLayer = -1;      // texture of the ground (default: grass)
+    float maxHeight = 1e9f;  // keep the ground below this (under bridge decks)
+    bool skipDeepWater = true;
+    bool paved = false;      // riverwalks: paving, no sand
+    bool sand = true;        // sand by the water (off for lawns that run down to it)
+};
+
+// Natural ground over a rectangle, nx by nz cells.
+void terrainPatch(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, int nx, int nz,
+                  const TerrainOptions& options = {});
+
+// Concrete walls (and railings) along the walled river, inside a rectangle.
+void riverWalls(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, float top, bool railing);
+
+// A box from a to b (on the ground plane), halfWidth to each side, between heights y0 and y1.
+void orientedBox(redline::MeshBuilder& mb, glm::vec2 a, glm::vec2 b, float halfWidth, float y0, float y1,
+                 const glm::vec3& color, redline::Material material);
+
+// A sign panel: corners counter-clockwise from the bottom left, seen from the front.
+void signQuad(redline::MeshBuilder& mb, const glm::vec3& bl, const glm::vec3& br, const glm::vec3& tr,
+              const glm::vec3& tl, const SignRef& sign);
+// A sign on a wall: centred at `centre`, facing `normal` (horizontal), `height` tall.
+void wallSign(redline::MeshBuilder& mb, const glm::vec3& centre, const glm::vec3& normal, float height,
+              const SignRef& sign, float maxWidth = 1e9f);
+
+// Natural ground over a rectangle at the usual detail: paved, fine and
+// walled beside the city river, otherwise grass, sand and rock.
+void naturalGround(redline::MeshBuilder& mb, const World& world, glm::vec2 lo, glm::vec2 hi, bool far);
+
+// A conifer (for the hills and mountains), base on the ground.
+void conifer(redline::MeshBuilder& mb, const glm::vec3& base, float height, uint64_t seed, bool far);
+
+// The ground strip pieces of one grid cell: the intersection at its low
+// corner and the road strips along its low-X and low-Z sides. Roads,
+// bridges, natural ground, and the El above them.
+void cellGround(redline::MeshBuilder& mb, const World& world, int bx, int bz, bool far);
+
+// The whole island, coarse, for the distance (drawn as a horizon instance:
+// see MeshInstance::params). Built once.
+redline::MeshData buildHorizonTerrain(const World& world);
+// The sea, the lake and the rivers: one big sheet of water at sea level.
+redline::MeshData buildWaterPlane(const World& world);
+
+} // namespace sandbox

@@ -20,6 +20,16 @@ add_executable(RedlineSandbox
     src/Props.cpp
     src/Props.h
     src/Random.h
+    src/GroundMeshes.cpp
+    src/GroundMeshes.h
+    src/Island.cpp
+    src/Island.h
+    src/Landmarks.cpp
+    src/Landmarks.h
+    src/ShyTown.cpp
+    src/ShyTown.h
+    src/Signs.cpp
+    src/Signs.h
     src/Simulation.cpp
     src/Simulation.h
     src/StreetProps.cpp

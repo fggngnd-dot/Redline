@@ -120,7 +120,7 @@ float3 relFromDepth(float2 uv, float depth)
 }
 
 // Height fog, integrated along the view ray (thick near the ground, thin up high).
-float fogAmount(float3 rel)
+float fogAmount(float3 rel, bool horizon = false)
 {
     float dist = length(rel);
     float3 P = rel + gCameraPos;
@@ -130,7 +130,7 @@ float fogAmount(float3 rel)
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
     float fog = 1.0 - exp(-amount);
-    if (gFogEnd > 0.0) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
+    if (gFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
     return fog;
 }
 
@@ -198,7 +198,27 @@ LitVSOut LitVS(VSIn i)
 static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
-                  MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14;
+                  MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
+                  MAT_TERRAIN = 17;
+
+// Slope of a smooth noise field (for water waves).
+float2 waveGrad(float2 p)
+{
+    const float e = 0.35;
+    return float2(valueNoise(p + float2(e, 0.0)) - valueNoise(p - float2(e, 0.0)),
+                  valueNoise(p + float2(0.0, e)) - valueNoise(p - float2(0.0, e))) / (2.0 * e);
+}
+
+// One texture set sampled at world-space coordinates (metres).
+void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, out float3 arm)
+{
+    TextureLayerParams lp = gLayers[layer];
+    float3 tc = float3(uvMetres * lp.uvScale, layer);
+    albedo = tAlbedo.Sample(sAniso, tc).rgb;
+    nxy = (tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = tArm.Sample(sAniso, tc).rgb;
+    arm.g *= lp.roughness;
+}
 
 float sunShadow(float3 rel, float3 N, float viewDepth)
 {
@@ -386,6 +406,9 @@ LitOut LitPS(LitVSOut i)
     float3 V = -i.rel / max(dist, 1e-4);
     float3 L = normalize(gSunDir);
     float3 P = i.rel + gCameraPos;
+    // Horizon meshes (distant land) step aside where the detailed world is loaded.
+    bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
+    if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
@@ -400,7 +423,7 @@ LitOut LitPS(LitVSOut i)
     float wet = gWetness * (wall ? 0.35 : 1.0);
 
     // --- Surface textures ---
-    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5;
+    bool textured = i.layer >= 0 && gIndoorInfo.y > 0.5 && i.mat != MAT_TERRAIN;
     float texDetail = 1.0;
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
@@ -466,6 +489,63 @@ LitOut LitPS(LitVSOut i)
         float rnd = hash12(floor(float2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
         float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
         emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
+    } else if (i.mat == MAT_SIGN) {
+        // Shop signs: printed, and lit from inside after dark.
+        emissive = albedo * lerp(0.3, 2.4, gNightLights);
+        roughness = 0.3;
+    } else if (i.mat == MAT_WATER) {
+        // Three sets of moving ripples, calmer in the distance (where they would shimmer).
+        float fade = 1.0 / (1.0 + dist * 0.006);
+        float2 q = P.xz;
+        float2 g = waveGrad(q * 0.045 + float2(gTime * 0.021, gTime * 0.013)) * 0.9
+                 + waveGrad(q * 0.16 + float2(-gTime * 0.05, gTime * 0.034)) * 0.45
+                 + waveGrad(q * 0.55 + float2(gTime * 0.09, -gTime * 0.07)) * 0.25 * fade;
+        N = normalize(float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade)));
+        albedo = float3(0.010, 0.030, 0.040);
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 1.0;
+        wet = 0.0;
+        textured = false;
+    } else if (i.mat == MAT_TERRAIN) {
+        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        float rockW = saturate(i.uv.y);
+        float sandW = saturate(i.rawColor.r);
+        float lush = saturate(i.rawColor.g);
+        int layerPair = (int)(i.uv.x + 0.5);
+        int rockL = layerPair % 256, sandL = layerPair / 256;
+        float2 guv = P.xz;
+        float2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
+        float3 gA = float3(0.16, 0.24, 0.08), rA = float3(0.30, 0.29, 0.27), sA = float3(0.62, 0.55, 0.42);
+        float2 gN = 0.0, rN = 0.0, sN = 0.0;
+        float3 gM = float3(1.0, 0.9, 0.0), rM = float3(1.0, 0.85, 0.0), sM = float3(1.0, 0.9, 0.0);
+        if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
+            sampleSet(i.layer, guv, gA, gN, gM);
+            sampleSet(rockL, ruv, rA, rN, rM);
+            sampleSet(sandL, guv, sA, sN, sM);
+            // A second, much larger repeat of the grass hides the tiling.
+            float3 big = tAlbedo.Sample(sAniso, float3(guv * gLayers[i.layer].uvScale * 0.11, i.layer)).rgb;
+            gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
+        }
+        // The grass photo is a leafy, autumn brown: keep its detail, but
+        // colour it summer green (yellower where it's dry).
+        gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
+        rockW = saturate(rockW + edge * step(0.02, rockW));
+        float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        albedo = gA * wG + rA * wR + sA * wS;
+        float2 nxy = gN * wG + rN * wR + sN * wS;
+        float3 arm = gM * wG + rM * wR + sM * wS;
+        texAO = lerp(1.0, arm.r, 0.8);
+        roughness = clamp(arm.g, 0.3, 1.0);
+        float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
+        N = perturbNormal(N, P, guv, tn);
+        float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
+        albedo = lerp(albedo, float3(0.86, 0.88, 0.92), snow);
+        roughness = lerp(roughness, 0.5, snow);
+        textured = false;
     } else if (i.mat == MAT_ASPHALT) {
         float n = valueNoise(P.xz * 0.35);
         if (!textured) {
@@ -615,7 +695,7 @@ LitOut LitPS(LitVSOut i)
         color *= 1.0 - reflectWeight;
     }
 
-    float fog = fogAmount(i.rel);
+    float fog = fogAmount(i.rel, horizon);
     color = lerp(color, skyColor(-V) * 0.95, fog);
 
     LitOut o;

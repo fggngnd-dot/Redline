@@ -22,7 +22,7 @@ public:
     float distance = 6.5f;
     float baseFov = 60.0f;
     float nearPlane = 0.15f;
-    float farPlane = 2400.0f;
+    float farPlane = 16000.0f; // the whole island
     float mouseSensitivity = 0.12f;
 
     // carSize: length, height. velocity: the car's (m/s, world).

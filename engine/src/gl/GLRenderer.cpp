@@ -320,6 +320,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_litShader->set("uShadowMap", 0);
     m_litShader->set("uWetness", env.wetness);
     m_litShader->set("uNightLights", env.nightLights);
+    m_litShader->set("uTime", env.time);
     const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};
     for (int i = 0; i < 3; ++i) {
         glActiveTexture(GL_TEXTURE0 + 1 + GLenum(i));

@@ -9,27 +9,6 @@ namespace sandbox {
 
 namespace {
 
-// Original place names. Shuffled per seed.
-const char* const kCountyNames[] = {"Carver County", "Saltmarsh County", "Hollow Pines County", "Ironwood County",
-                                    "Lark County", "Briar County", "Cobalt County"};
-const char* const kCityNames[] = {"Shy Town", "Port Halcyon", "Vesper City"};
-// The big city in the middle is always Shy Town, in Crook County (vvslov's
-// names; the other county and town names are shuffled per seed).
-const char* const kBigCityName = "Shy Town";
-const char* const kBigCityCounty = "Crook County";
-const char* const kTownNames[] = {"Cedar Falls", "Redwater", "Brookhaven", "Dunmore", "Ashby", "Kestrel",
-                                  "Fairhope", "Millbrook", "Garnet", "Pike's Landing", "Sable Creek", "Halden",
-                                  "Wrenfield", "Tallow", "Juniper Flats", "Coldwell"};
-
-template <typename T, size_t N>
-std::vector<T> shuffled(const T (&items)[N], Random& rng)
-{
-    std::vector<T> v(items, items + N);
-    for (size_t i = N - 1; i > 0; --i)
-        std::swap(v[i], v[rng.next() % (i + 1)]);
-    return v;
-}
-
 // Smooth random hills of values in [0, 1], about one bump per `scale` units.
 float valueNoise(glm::vec2 p, uint64_t seed)
 {
@@ -56,73 +35,113 @@ std::vector<float> splitRange(float lo, float hi, float minSize, int maxPieces, 
 
 constexpr float kUrbanThreshold = 0.12f;
 
+bool cityLike(BlockKind k) { return k == BlockKind::Urban || k == BlockKind::Park; }
+
+// The State of Kaskaw's counties and their towns (original names; Shy Town
+// and Crook County are vvslov's). Positions in world metres.
+struct TownDef {
+    const char* name;
+    int county;
+    glm::vec2 centre;
+    float radius, peak;
+};
+const char* const kCountyNames[] = {"Crook County", "Lark County", "Carver County", "Ironwood County", "Briar County",
+                                    "Saltmarsh County"};
+const TownDef kTowns[] = {
+    {"Wrenfield", 1, {-1500, -5450}, 560, 0.6f},     {"Millbrook", 1, {-3600, -4600}, 340, 0.45f},
+    {"Cedar Falls", 2, {-300, 5450}, 620, 0.62f},    {"Pike's Landing", 2, {2800, 4500}, 380, 0.45f},
+    {"Fairhaven", 3, {-3950, -600}, 680, 0.66f},     {"Garnet", 3, {-4550, 2650}, 300, 0.42f},
+    {"Redwater", 4, {-3200, 4550}, 480, 0.55f},      {"Port Halcyon", 5, {5950, 300}, 430, 0.6f},
+    {"Sable Creek", 5, {5650, -1800}, 300, 0.42f},
+};
+// Seats: the first town of each county (Shy Town for Crook).
+const int kSeatTown[] = {-1, 0, 2, 4, 6, 7};
+
 } // namespace
 
 World::World(const WorldSettings& s) : m_s(s)
 {
     const float size = sizeMetres();
     m_origin = glm::vec2(-size * 0.5f);
-    const float half = size * 0.5f;
 
-    Random rng(hashOf(s.seed, 0xC0FFEE));
-    const auto countyNames = shuffled(kCountyNames, rng);
-    (void)shuffled(kCityNames, rng); // still drawn, so every seed's map stays the same as before
-    const auto townNames = shuffled(kTownNames, rng);
-    size_t nextTown = 0;
+    // Shy Town: its heart is The Ring (the Loop), at map (690, 630).
+    Settlement shy;
+    shy.name = "Shy Town";
+    shy.centre = shytown::toWorld({690, 630}, m_origin);
+    shy.radius = 3600.0f;
+    shy.peak = 1.0f;
+    shy.isCity = true;
+    shy.county = 0;
+    m_settlements.push_back(shy);
+    for (const TownDef& t : kTowns)
+        m_settlements.push_back({t.name, t.centre, t.radius, t.peak, false, t.county});
+    for (int k = 0; k < 6; ++k)
+        m_counties.push_back({kCountyNames[k], k == 0 ? shy.centre : kTowns[kSeatTown[k]].centre});
 
-    // Five counties: one in the middle around the big city, four around it.
-    constexpr int kCounties = 5;
-    for (int k = 0; k < kCounties; ++k) {
-        glm::vec2 seat;
-        if (k == 0) {
-            seat = {rng.range(-0.08f, 0.08f) * size, rng.range(-0.08f, 0.08f) * size};
-        } else {
-            const float angle = glm::radians(45.0f + 90.0f * float(k - 1) + rng.range(-20.0f, 20.0f));
-            const float dist = rng.range(0.28f, 0.36f) * size;
-            seat = {std::cos(angle) * dist, std::sin(angle) * dist};
-        }
-        m_counties.push_back({k == 0 ? kBigCityCounty : countyNames[size_t(k)], seat});
+    // Flat ground for the city and every town; hills and mountains elsewhere.
+    std::vector<Island::FlatArea> flat;
+    flat.push_back({shytown::toWorld({-20, -20}, m_origin), shytown::toWorld({1020, 1420}, m_origin), 700.0f});
+    for (const TownDef& t : kTowns)
+        flat.push_back({t.centre - glm::vec2(t.radius * 1.05f), t.centre + glm::vec2(t.radius * 1.05f), 500.0f});
+    m_island = std::make_unique<Island>(s.seed, m_origin, size, std::move(flat));
 
-        Settlement st;
-        st.centre = seat;
-        st.county = k;
-        if (k == 0) {
-            st.name = kBigCityName;
-            st.isCity = true;
-            st.radius = 0.17f * size; // ~1.5 km
-            st.peak = 1.0f;
-        } else {
-            st.name = townNames[nextTown++];
-            st.radius = rng.range(480.0f, 680.0f);
-            st.peak = rng.range(0.55f, 0.7f);
-        }
-        m_settlements.push_back(st);
+    // Landmarks claim the blocks under them.
+    for (const LandmarkSite& site : shytown::landmarks()) {
+        LandmarkPlacement p;
+        p.id = site.id;
+        p.name = site.name;
+        p.centre = shytown::toWorld(site.map, m_origin);
+        const glm::vec2 half = site.size * 0.5f + glm::vec2(8.0f);
+        // Blocks whose centres fall inside the footprint.
+        auto centreX = [&](int bx) { return m_origin.x + float(bx) * pitch() + roadWidth() + m_s.blockSize * 0.5f; };
+        auto centreZ = [&](int bz) { return m_origin.y + float(bz) * pitch() + roadWidth() + m_s.blockSize * 0.5f; };
+        const int cbx = blockX(p.centre.x), cbz = blockZ(p.centre.y);
+        p.bx0 = p.bx1 = cbx;
+        p.bz0 = p.bz1 = cbz;
+        for (int bx = cbx - 6; bx <= cbx + 6; ++bx)
+            if (std::abs(centreX(bx) - p.centre.x) < half.x) {
+                p.bx0 = std::min(p.bx0, bx);
+                p.bx1 = std::max(p.bx1, bx);
+            }
+        for (int bz = cbz - 6; bz <= cbz + 6; ++bz)
+            if (std::abs(centreZ(bz) - p.centre.y) < half.y) {
+                p.bz0 = std::min(p.bz0, bz);
+                p.bz1 = std::max(p.bz1, bz);
+            }
+        p.min = blockMin(p.bx0, p.bz0);
+        p.max = blockMin(p.bx1, p.bz1) + glm::vec2(m_s.blockSize);
+        p.anchorX = std::clamp(cbx, p.bx0, p.bx1);
+        p.anchorZ = std::clamp(cbz, p.bz0, p.bz1);
+        m_landmarks.push_back(p);
     }
 
-    // A couple of small towns in each outer county.
-    for (int k = 1; k < kCounties; ++k) {
-        int placed = 0, wanted = rng.range(1, 2);
-        for (int attempt = 0; attempt < 60 && placed < wanted; ++attempt) {
-            const glm::vec2 p{rng.range(-0.9f, 0.9f) * half, rng.range(-0.9f, 0.9f) * half};
-            const float r = rng.range(220.0f, 380.0f);
-            if (countyAt(p) != k)
-                continue;
-            bool clear = true;
-            for (const Settlement& o : m_settlements)
-                if (glm::distance(p, o.centre) < o.radius + r + 900.0f)
-                    clear = false;
-            if (!clear)
-                continue;
-            m_settlements.push_back({townNames[nextTown++ % townNames.size()], p, r, rng.range(0.35f, 0.5f), false, k});
-            ++placed;
-        }
-    }
+    classifyBlocks();
+    layRoads();
+    layEl();
 }
 
-float World::density(glm::vec2 p) const
+glm::vec2 World::blockMin(int bx, int bz) const
+{
+    return m_origin + glm::vec2(float(bx), float(bz)) * pitch() + glm::vec2(roadWidth());
+}
+
+const District* World::districtAt(glm::vec2 p) const
+{
+    const glm::vec2 m = shytown::toMap(p, m_origin);
+    if (m.x < 0.0f || m.y < 0.0f || m.x > shytown::kMapWidth || m.y > shytown::kMapHeight)
+        return nullptr;
+    for (const District& d : shytown::districts())
+        if (shytown::pointInPolygon(d.poly, m))
+            return &d;
+    return nullptr;
+}
+
+float World::townDensity(glm::vec2 p) const
 {
     float d = 0.0f;
     for (const Settlement& s : m_settlements) {
+        if (s.isCity)
+            continue;
         const float t = glm::distance(p, s.centre) / s.radius;
         if (t < 1.0f)
             d = std::max(d, s.peak * std::pow(1.0f - t, 1.6f));
@@ -132,34 +151,312 @@ float World::density(glm::vec2 p) const
     return std::clamp(d, 0.0f, 1.0f);
 }
 
-bool World::isUrban(int bx, int bz) const
+void World::classifyBlocks()
 {
     const int n = blocksPerSide();
+    m_blocks.assign(size_t(n) * size_t(n), BlockInfo{});
+    const auto& dists = shytown::districts();
+    const glm::vec2 ring = m_settlements.front().centre;
+    for (size_t li = 0; li < m_landmarks.size(); ++li) {
+        const LandmarkPlacement& l = m_landmarks[li];
+        for (int bz = l.bz0; bz <= l.bz1; ++bz)
+            for (int bx = l.bx0; bx <= l.bx1; ++bx)
+                if (bx >= 0 && bz >= 0 && bx < n && bz < n) {
+                    BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
+                    b.kind = BlockKind::Landmark;
+                    b.landmark = int8_t(li);
+                    b.density = 0.9f;
+                }
+    }
+
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
+            const glm::vec2 lo = blockMin(bx, bz), hi = lo + glm::vec2(m_s.blockSize);
+            const glm::vec2 c = (lo + hi) * 0.5f;
+            if (const District* d = districtAt(c))
+                b.district = int8_t(d - dists.data());
+            if (b.kind == BlockKind::Landmark)
+                continue;
+
+            const float shore = m_island->shoreDistance(c);
+            if (shore < 0.0f) {
+                b.kind = BlockKind::Water;
+                continue;
+            }
+            // Anywhere the river reaches into the block (or its sidewalks).
+            const RiverInfo rc = m_island->river(c);
+            if (rc.distance - rc.halfWidth < 52.0f) {
+                bool river = false;
+                for (int j = 0; j <= 4 && !river; ++j)
+                    for (int i = 0; i <= 4 && !river; ++i) {
+                        const RiverInfo r = m_island->river(glm::mix(lo, hi, glm::vec2(float(i), float(j)) * 0.25f));
+                        river = r.distance < r.halfWidth + 3.0f;
+                    }
+                if (river) {
+                    b.kind = BlockKind::River;
+                    continue;
+                }
+            }
+            if (b.district >= 0) {
+                const District& d = dists[size_t(b.district)];
+                if (shore < 150.0f) {
+                    b.kind = BlockKind::Shore;
+                    continue;
+                }
+                const glm::vec2 m = shytown::toMap(c, m_origin);
+                bool park = false;
+                for (const shytown::Park& pk : shytown::parks()) {
+                    const glm::vec2 q = (m - pk.centre) / pk.radii;
+                    park = park || glm::dot(q, q) < 1.0f;
+                }
+                float density = d.density * (0.88f + 0.24f * valueNoise(c / 420.0f, m_s.seed + 13));
+                if (d.kind == DistrictKind::Downtown || d.kind == DistrictKind::Midrise)
+                    density = std::max(density, 1.1f - glm::distance(c, ring) / 2300.0f);
+                b.density = std::clamp(density, 0.15f, 1.0f);
+                Random rng(hashOf(m_s.seed, 17, bx, bz));
+                if (!park && d.kind != DistrictKind::Downtown && d.kind != DistrictKind::Industrial)
+                    park = rng.chance(0.045f);
+                b.kind = park ? BlockKind::Park : BlockKind::Urban;
+                continue;
+            }
+            // Towns.
+            b.density = townDensity(c);
+            if (b.density >= kUrbanThreshold && std::abs(m_island->heightAt(c)) < 0.3f) {
+                Random rng(hashOf(m_s.seed, 1, bx, bz));
+                b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
+            } else {
+                b.kind = BlockKind::Rural;
+            }
+        }
+}
+
+void World::layRoads()
+{
+    const int n = blocksPerSide();
+    m_stripsX.assign(size_t(n + 1) * size_t(n), Strip{});
+    m_stripsZ.assign(size_t(n + 1) * size_t(n), Strip{});
+    const float rw = roadWidth(), p = pitch();
+
+    enum State { Good, Wet, Gap, Blocked };
+    struct Seg { State state; RoadKind kind; float hLo, hHi, h0, h1; };
+    std::vector<Seg> segs(static_cast<size_t>(n));
+
+    for (int axis = 0; axis < 2; ++axis)
+        for (int line = 1; line < n; ++line) {
+            for (int i = 0; i < n; ++i) {
+                // Blocks on either side of the strip, and points along its middle.
+                const BlockInfo* a = axis == 0 ? info(i, line - 1) : info(line - 1, i);
+                const BlockInfo* b = axis == 0 ? info(i, line) : info(line, i);
+                const float across = m_origin[1 - axis] + float(line) * p + rw * 0.5f;
+                const float start = m_origin[axis] + float(i) * p + rw, end = start + m_s.blockSize;
+                float lo = 1e9f, hi = -1e9f, h0 = 0, h1 = 0, maxStep = 0, prev = 0;
+                for (int k = 0; k <= 8; ++k) {
+                    const float t = glm::mix(start, end, float(k) / 8.0f);
+                    const glm::vec2 q = axis == 0 ? glm::vec2(t, across) : glm::vec2(across, t);
+                    float h = m_island->heightAt(q);
+                    // Hug the strip's kerbs too: a river along its edge still makes it wet.
+                    for (float off : {-rw * 0.5f, rw * 0.5f}) {
+                        const glm::vec2 e = axis == 0 ? glm::vec2(t, across + off) : glm::vec2(across + off, t);
+                        h = std::min(h, m_island->heightAt(e));
+                    }
+                    lo = std::min(lo, h);
+                    hi = std::max(hi, h);
+                    if (k == 0) h0 = h;
+                    if (k == 8) h1 = h;
+                    if (k > 0) maxStep = std::max(maxStep, std::abs(h - prev));
+                    prev = h;
+                }
+                Seg s{Blocked, RoadKind::None, lo, hi, h0, h1};
+                const bool wet = lo < -0.25f;
+                const bool sameLandmark = a->kind == BlockKind::Landmark && b->kind == BlockKind::Landmark && a->landmark == b->landmark;
+                auto onLand = [&](const BlockInfo* x) {
+                    if (x->kind != BlockKind::Landmark)
+                        return cityLike(x->kind);
+                    const glm::vec2 c = (m_landmarks[size_t(x->landmark)].min + m_landmarks[size_t(x->landmark)].max) * 0.5f;
+                    return m_island->heightAt(c) > -0.3f;
+                };
+                if (sameLandmark) {
+                    s.state = Blocked;
+                } else if (onLand(a) || onLand(b)) {
+                    s.state = wet ? Wet : Good;
+                    s.kind = RoadKind::Street;
+                } else if (line % m_s.arterialEvery == m_s.arterialEvery / 2 && !(a->district >= 0 && b->district >= 0)) {
+                    const bool gentle = maxStep < 0.12f * m_s.blockSize / 8.0f && hi < 160.0f;
+                    s.state = wet ? Wet : gentle ? Good : Blocked;
+                    s.kind = RoadKind::Country;
+                } else {
+                    s.state = wet ? Wet : Gap;
+                }
+                segs[size_t(i)] = s;
+            }
+            // Bridges: short runs of wet (or in-between) strips with good road at both ends.
+            for (int i = 0; i < n;) {
+                if (segs[size_t(i)].state != Wet && segs[size_t(i)].state != Gap) {
+                    ++i;
+                    continue;
+                }
+                int j = i;
+                bool anyWet = false;
+                while (j < n && (segs[size_t(j)].state == Wet || segs[size_t(j)].state == Gap)) {
+                    anyWet = anyWet || segs[size_t(j)].state == Wet;
+                    ++j;
+                }
+                const bool ends = i > 0 && j < n && segs[size_t(i - 1)].state == Good && segs[size_t(j)].state == Good;
+                const bool bridge = anyWet && ends && j - i <= 5;
+                float deck = 0.0f;
+                if (bridge) {
+                    const Seg& before = segs[size_t(i - 1)];
+                    const Seg& after = segs[size_t(j)];
+                    if (before.kind == RoadKind::Country || after.kind == RoadKind::Country)
+                        deck = std::max({before.h1, after.h0, 0.0f});
+                }
+                for (int k = i; k < j; ++k) {
+                    segs[size_t(k)].kind = bridge ? RoadKind::Bridge : RoadKind::None;
+                    segs[size_t(k)].state = bridge ? Good : Blocked;
+                    Strip& st = axis == 0 ? m_stripsX[size_t(line) * size_t(n) + size_t(k)]
+                                          : m_stripsZ[size_t(line) * size_t(n) + size_t(k)];
+                    st.deck = deck;
+                }
+                i = j;
+            }
+            for (int i = 0; i < n; ++i) {
+                Strip& st = axis == 0 ? m_stripsX[size_t(line) * size_t(n) + size_t(i)]
+                                      : m_stripsZ[size_t(line) * size_t(n) + size_t(i)];
+                st.kind = segs[size_t(i)].state == Good ? segs[size_t(i)].kind : RoadKind::None;
+            }
+        }
+}
+
+void World::layEl()
+{
+    const int n = blocksPerSide();
+    auto markX = [&](int lineZ, int a, int b) { // between intersections a and b on line lineZ
+        const int bx = std::min(a, b);
+        if (lineZ > 0 && lineZ < n && bx >= 0 && bx < n)
+            m_stripsX[size_t(lineZ) * size_t(n) + size_t(bx)].el = true;
+    };
+    auto markZ = [&](int lineX, int a, int b) {
+        const int bz = std::min(a, b);
+        if (lineX > 0 && lineX < n && bz >= 0 && bz < n)
+            m_stripsZ[size_t(lineX) * size_t(n) + size_t(bz)].el = true;
+    };
+    for (const ElLine& line : shytown::elLines()) {
+        std::vector<glm::ivec2> pts;
+        for (const glm::vec2& m : line.path)
+            pts.push_back({int(std::lround(m.x / 16.0f)) + shytown::kGridLineX, int(std::lround(m.y / 16.0f)) + shytown::kGridLineZ});
+        for (size_t k = 0; k + 1 < pts.size(); ++k) {
+            glm::ivec2 c = pts[k];
+            const glm::ivec2 e = pts[k + 1];
+            const int dx = std::abs(e.x - c.x), dz = std::abs(e.y - c.y);
+            const int sx = e.x > c.x ? 1 : -1, sz = e.y > c.y ? 1 : -1;
+            // Walk the grid toward the end, in runs as long as the line's slope allows.
+            int err = 0;
+            while (c != e) {
+                const bool stepX = c.y == e.y || (c.x != e.x && err + dz <= dx / 2 + dz / 2 && dx >= dz) ||
+                                   (c.x != e.x && dx > 0 && float(std::abs(e.x - c.x)) / float(dx) > float(std::abs(e.y - c.y)) / float(std::max(dz, 1)));
+                if (stepX) {
+                    markX(c.y, c.x, c.x + sx);
+                    c.x += sx;
+                    err += dz;
+                } else {
+                    markZ(c.x, c.y, c.y + sz);
+                    c.y += sz;
+                    err -= dx;
+                }
+            }
+        }
+    }
+}
+
+const World::BlockInfo* World::info(int bx, int bz) const
+{
+    static const BlockInfo kOutside{BlockKind::Water, -1, -1, 0.0f};
+    const int n = blocksPerSide();
     if (bx < 0 || bz < 0 || bx >= n || bz >= n)
-        return false;
-    const float half = m_s.blockSize * 0.5f;
-    const glm::vec2 c = m_origin + glm::vec2(float(bx), float(bz)) * pitch() + glm::vec2(roadWidth() + half);
-    return density(c) >= kUrbanThreshold;
+        return &kOutside;
+    return &m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
 }
 
-bool World::roadAlongX(int bx, int lineZ) const
+const World::Strip* World::stripX(int bx, int lineZ) const
 {
-    if (lineZ <= 0 || lineZ >= blocksPerSide() || bx < 0 || bx >= blocksPerSide())
-        return false; // no roads along the very edge of the map
-    return lineZ % m_s.arterialEvery == m_s.arterialEvery / 2 || isUrban(bx, lineZ - 1) || isUrban(bx, lineZ);
+    const int n = blocksPerSide();
+    if (bx < 0 || bx >= n || lineZ <= 0 || lineZ >= n)
+        return nullptr;
+    return &m_stripsX[size_t(lineZ) * size_t(n) + size_t(bx)];
 }
 
-bool World::roadAlongZ(int lineX, int bz) const
+const World::Strip* World::stripZ(int lineX, int bz) const
 {
-    if (lineX <= 0 || lineX >= blocksPerSide() || bz < 0 || bz >= blocksPerSide())
-        return false;
-    return lineX % m_s.arterialEvery == m_s.arterialEvery / 2 || isUrban(lineX - 1, bz) || isUrban(lineX, bz);
+    const int n = blocksPerSide();
+    if (bz < 0 || bz >= n || lineX <= 0 || lineX >= n)
+        return nullptr;
+    return &m_stripsZ[size_t(lineX) * size_t(n) + size_t(bz)];
 }
 
-bool World::intersection(int lineX, int lineZ) const
+RoadKind World::roadX(int bx, int lineZ) const
 {
-    return roadAlongX(lineX - 1, lineZ) || roadAlongX(lineX, lineZ) || roadAlongZ(lineX, lineZ - 1) ||
-           roadAlongZ(lineX, lineZ);
+    const Strip* s = stripX(bx, lineZ);
+    return s ? s->kind : RoadKind::None;
+}
+
+RoadKind World::roadZ(int lineX, int bz) const
+{
+    const Strip* s = stripZ(lineX, bz);
+    return s ? s->kind : RoadKind::None;
+}
+
+float World::bridgeDeckX(int bx, int lineZ) const
+{
+    const Strip* s = stripX(bx, lineZ);
+    return s ? s->deck : 0.0f;
+}
+
+float World::bridgeDeckZ(int lineX, int bz) const
+{
+    const Strip* s = stripZ(lineX, bz);
+    return s ? s->deck : 0.0f;
+}
+
+RoadKind World::intersectionKind(int lineX, int lineZ) const
+{
+    const RoadKind k[4] = {roadX(lineX - 1, lineZ), roadX(lineX, lineZ), roadZ(lineX, lineZ - 1), roadZ(lineX, lineZ)};
+    for (RoadKind want : {RoadKind::Street, RoadKind::Bridge, RoadKind::Country})
+        for (RoadKind r : k)
+            if (r == want)
+                return want;
+    return RoadKind::None;
+}
+
+bool World::elX(int bx, int lineZ) const
+{
+    const Strip* s = stripX(bx, lineZ);
+    return s && s->el;
+}
+
+bool World::elZ(int lineX, int bz) const
+{
+    const Strip* s = stripZ(lineX, bz);
+    return s && s->el;
+}
+
+bool World::elAt(int lineX, int lineZ) const
+{
+    return elX(lineX - 1, lineZ) || elX(lineX, lineZ) || elZ(lineX, lineZ - 1) || elZ(lineX, lineZ);
+}
+
+float World::density(glm::vec2 p) const
+{
+    const BlockInfo* b = info(blockX(p.x), blockZ(p.y));
+    return b->density;
+}
+
+BlockKind World::blockKind(int bx, int bz) const { return info(bx, bz)->kind; }
+
+bool World::isUrban(int bx, int bz) const
+{
+    const BlockKind k = info(bx, bz)->kind;
+    return cityLike(k);
 }
 
 BlockPlan World::planBlock(int bx, int bz) const
@@ -167,39 +464,52 @@ BlockPlan World::planBlock(int bx, int bz) const
     BlockPlan b;
     b.bx = bx;
     b.bz = bz;
-    b.x0 = m_origin.x + float(bx) * pitch() + roadWidth();
-    b.z0 = m_origin.y + float(bz) * pitch() + roadWidth();
+    const glm::vec2 lo = blockMin(bx, bz);
+    b.x0 = lo.x;
+    b.z0 = lo.y;
     b.x1 = b.x0 + m_s.blockSize;
     b.z1 = b.z0 + m_s.blockSize;
     b.seed = hashOf(m_s.seed, 1, bx, bz);
-    b.density = density({(b.x0 + b.x1) * 0.5f, (b.z0 + b.z1) * 0.5f});
-    if (b.density < kUrbanThreshold) {
-        b.kind = BlockKind::Rural;
+    const BlockInfo* in = info(bx, bz);
+    b.kind = in->kind;
+    b.density = in->density;
+    b.district = in->district;
+    if (in->landmark >= 0)
+        b.landmark = m_landmarks[size_t(in->landmark)].id;
+    if (b.district >= 0)
+        b.style = shytown::districts()[size_t(b.district)].kind;
+    else
+        b.style = b.density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
+    if (b.kind != BlockKind::Urban)
         return b;
-    }
 
     Random rng(b.seed);
-    const bool suburb = b.density < 0.3f;
-    if (b.density < 0.85f && rng.chance(suburb ? 0.06f : 0.1f)) {
-        b.kind = BlockKind::Park;
-        return b;
-    }
-    b.kind = BlockKind::Urban;
-
+    const bool houses = b.style == DistrictKind::Bungalow || (b.district < 0 && b.density < 0.3f);
+    const bool industrial = b.style == DistrictKind::Industrial;
     const float sw = m_s.sidewalkWidth;
-    const auto xs = splitRange(b.x0 + sw, b.x1 - sw, suburb ? 12.0f : 14.0f, suburb ? 4 : 3, rng);
-    const auto zs = splitRange(b.z0 + sw, b.z1 - sw, suburb ? 12.0f : 14.0f, suburb ? 4 : 3, rng);
-    const float gap = suburb ? 2.5f : 0.25f;
+    const float minLot = houses ? 12.0f : industrial ? 26.0f : 14.0f;
+    const int maxPieces = houses ? 4 : industrial ? 2 : 3;
+    const auto xs = splitRange(b.x0 + sw, b.x1 - sw, minLot, maxPieces, rng);
+    const auto zs = splitRange(b.z0 + sw, b.z1 - sw, minLot, maxPieces, rng);
+    const float gap = houses ? 2.5f : 0.25f;
     for (size_t i = 0; i + 1 < xs.size(); ++i)
         for (size_t j = 0; j + 1 < zs.size(); ++j) {
             Lot lot{xs[i] + gap, zs[j] + gap, xs[i + 1] - gap, zs[j + 1] - gap, hashOf(b.seed, 7, i, j)};
-            lot.house = suburb;
+            lot.house = houses;
             // Shops sit on the edge of the block, with the door to the street.
             const bool edge = i == 0 || j == 0 || i + 2 == xs.size() || j + 2 == zs.size();
             Random shopRng(hashOf(lot.seed, 5));
-            if (!suburb && edge && lot.x1 - lot.x0 >= 11.0f && lot.z1 - lot.z0 >= 11.0f && shopRng.chance(0.3f)) {
+            const float shopChance = industrial ? 0.08f : b.style == DistrictKind::Downtown ? 0.4f : 0.3f;
+            if (!houses && edge && lot.x1 - lot.x0 >= 11.0f && lot.z1 - lot.z0 >= 11.0f && shopRng.chance(shopChance)) {
                 lot.shop = ShopKind(1 + shopRng.next() % 3);
                 lot.facing = j == 0 ? 0 : j + 2 == zs.size() ? 1 : i == 0 ? 2 : 3;
+                // The door must open onto a street, not a riverbank or a park.
+                const bool streetThere = lot.facing == 0 ? roadX(bx, bz) == RoadKind::Street
+                                       : lot.facing == 1 ? roadX(bx, bz + 1) == RoadKind::Street
+                                       : lot.facing == 2 ? roadZ(bx, bz) == RoadKind::Street
+                                                         : roadZ(bx + 1, bz) == RoadKind::Street;
+                if (!streetThere)
+                    lot.shop = ShopKind::None;
             }
             b.lots.push_back(lot);
         }
@@ -208,12 +518,15 @@ BlockPlan World::planBlock(int bx, int bz) const
 
 int World::countyAt(glm::vec2 p) const
 {
+    const glm::vec2 m = shytown::toMap(p, m_origin);
+    if (m.x > -60.0f && m.y > -60.0f && m.x < 1060.0f && m.y < 1460.0f)
+        return 0; // Shy Town is all Crook County
     // Wobble the borders so counties aren't straight-edged.
     const glm::vec2 q = p + glm::vec2(valueNoise(p / 1500.0f, m_s.seed + 21) - 0.5f,
                                       valueNoise(p / 1500.0f, m_s.seed + 22) - 0.5f) * 900.0f;
     int best = 0;
     float bestD = 1e30f;
-    for (size_t k = 0; k < m_counties.size(); ++k) {
+    for (size_t k = 1; k < m_counties.size(); ++k) {
         const float d = glm::distance(q, m_counties[k].seat);
         if (d < bestD) {
             bestD = d;
@@ -225,9 +538,13 @@ int World::countyAt(glm::vec2 p) const
 
 const Settlement* World::settlementAt(glm::vec2 p) const
 {
+    if (districtAt(p))
+        return &m_settlements.front();
     const Settlement* best = nullptr;
     float bestScore = 0.0f;
     for (const Settlement& s : m_settlements) {
+        if (s.isCity)
+            continue;
         const float t = glm::distance(p, s.centre) / s.radius;
         const float score = s.peak * (1.0f - t);
         if (t < 0.85f && score > bestScore) {
@@ -241,7 +558,7 @@ const Settlement* World::settlementAt(glm::vec2 p) const
 void World::findSpawn(glm::vec3& position, glm::vec3& lookAt) const
 {
     const glm::vec2 c = m_settlements.front().centre;
-    const int cbx = int((c.x - m_origin.x) / pitch()), cbz = int((c.y - m_origin.y) / pitch());
+    const int cbx = blockX(c.x), cbz = blockZ(c.y);
     for (int r = 0; r < 12; ++r)
         for (int bz = cbz - r; bz <= cbz + r; ++bz)
             for (int bx = cbx - r; bx <= cbx + r; ++bx) {
@@ -269,6 +586,24 @@ void World::findSpawn(glm::vec3& position, glm::vec3& lookAt) const
             }
     position = {c.x, 40.0f, c.y + 200.0f};
     lookAt = {c.x, 30.0f, c.y};
+}
+
+glm::vec3 World::nearestDryLand(glm::vec2 p) const
+{
+    for (float r = 4.0f; r < 3000.0f; r *= 1.25f) {
+        const int steps = std::max(8, int(r * 6.283f / 6.0f));
+        for (int i = 0; i < steps; ++i) {
+            const float a = 6.2831853f * float(i) / float(steps);
+            const glm::vec2 q = p + glm::vec2(std::cos(a), std::sin(a)) * r;
+            const float h = m_island->heightAt(q);
+            if (h > 0.05f || (h > -0.05f && m_island->shoreDistance(q) > 30.0f)) {
+                const RiverInfo ri = m_island->river(q);
+                if (ri.distance > ri.halfWidth + 3.0f)
+                    return {q.x, h, q.y};
+            }
+        }
+    }
+    return {p.x, 0.0f, p.y};
 }
 
 } // namespace sandbox

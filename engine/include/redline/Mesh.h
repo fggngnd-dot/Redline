@@ -27,6 +27,11 @@ enum class Material : uint32_t {
     CarGlass = 13,// tinted vehicle glass: dark, mirror-like
     Lamp = 14,    // a car light behind its lens. uv.x = kind: 0 headlight, 1 tail/brake, 2 reversing, 3 indicator.
                   // Lit by the instance's light switches (MeshInstance::params.w)
+    Sign = 15,    // a printed or lit shop sign: its texture, glowing at night
+    Water = 16,   // the lake, rivers and sea: moving waves that mirror the sky (and, in Direct3D 12, the city)
+    Terrain = 17, // natural ground: blends three texture sets. layer = the base (grass);
+                  // uv.x = rock layer + 256 x sand layer; uv.y = how rocky (0..1);
+                  // colour.r = how sandy (0..1), colour.g = how lush the grass is (0 dry .. 1 green)
 };
 
 // One corner of a triangle. 52 bytes.

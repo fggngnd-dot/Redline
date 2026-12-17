@@ -20,7 +20,7 @@ public:
     float shoulder = 0.42f; // metres to the right, over the shoulder
     float fovY = 62.0f;
     float nearPlane = 0.12f;
-    float farPlane = 2400.0f;
+    float farPlane = 16000.0f; // the whole island
     float mouseSensitivity = 0.12f;
 
     // Turns with the mouse, follows `focus`, and stays out of walls.

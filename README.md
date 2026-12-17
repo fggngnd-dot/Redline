@@ -5,6 +5,15 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![Shy Town from Lake Kaskaw: the Loop, Wheelie's Tower, the Handcuff, Navel Pier](docs/screenshots/m7-downtown-from-the-lake.jpg)
+![The island of Kaskaw: the Ironback Mountains, the rivers, Lake Kaskaw](docs/screenshots/m7-island-of-kaskaw.jpg)
+![The Ironback Mountains above a country town](docs/screenshots/m7-ironback-mountains.jpg)
+![The Kessick River downtown: riverwalk, bridges, the El overhead](docs/screenshots/m7-kessick-river.jpg)
+![Navel Pier and The Navel Gazer](docs/screenshots/m7-navel-pier.jpg)
+![Wriggly Field in its neighbourhood](docs/screenshots/m7-wriggly-field.jpg)
+![The museum campus: Field Museum of Natural Hysteria, Shedding Aquarium, Addled Planetarium](docs/screenshots/m7-museum-campus.jpg)
+![The Legume at dusk](docs/screenshots/m7-the-legume-dusk.jpg)
+![Every shop has its parody brand on the sign](docs/screenshots/m7-shop-sign.jpg)
 ![Every car model lined up along a Shy Town kerb](docs/screenshots/m6-showroom.jpg)
 ![A Toyoyo Calmly parked at the kerb: grille, mirrors, alloy wheels](docs/screenshots/m6-closeup.jpg)
 ![Driving a Dodgy Chargeback, chase camera](docs/screenshots/m6-chase-cam.jpg)
@@ -25,6 +34,48 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 7: Shy Town and the island of Kaskaw
+
+The generic grid of counties is gone. The world is now the **island state of
+Kaskaw**, about 13 km across in a 15 km square of sea, with **Shy Town**
+(Crook County) on the shore of **Lake Kaskaw**, laid out from the city map
+draft at real scale (a city block is 64 m, like Chicago's).
+
+- **The island**: a coastline all the way round, beaches, Lake Kaskaw opening
+  to the sea through the Kaskaw Narrows, rivers running down to the coast,
+  rolling hills and the **Ironback Mountains** in the west (peaks around
+  770 m, snow on the tops). Six counties (Crook, Lark, Carver, Ironwood,
+  Briar, Saltmarsh) with nine towns on flat ground among the hills.
+- **Shy Town's layout** comes from the map draft: the street grid lines up
+  with the draft's streets, the **Kessick River** (main stem and both
+  branches) runs between concrete walls with a railed riverwalk and a
+  bridge at every street, the lakefront is beaches and parkland, and the
+  museum campus sits on its own peninsula. 29 districts set what gets built
+  (The Ring's towers, mid-rises, three-flats, bungalows, industry).
+- **The El** (run by the **Constantly Tardy Authority**): steel trestles
+  over the streets along the draft's lines, the Ring around the Loop, with
+  stations (platforms, canopies, stairs, CTA signs).
+- **Landmarks, first pass** (simplified shapes at real size): Wheelie's
+  Tower, John Handcuff Tower, the Wriggly Building, Tribulation Tower, the
+  Harold Washingtome Library (with its copper owls), The Legume (a mirror
+  steel blob), Courtland Fountain, Navel Pier with **The Navel Gazer**
+  Ferris wheel, the Field Museum of Natural Hysteria, Shedding Aquarium,
+  Addled Planetarium, Wriggly Field and Shoulder Field.
+- **Parody signs on every shop**: the brand names (Traitor Joe's,
+  Wallgreed, Drunkin' Donuts, Chased Bank, Portly's Italian Beef...) are
+  lettered at startup with free fonts (SIL Open Font License, downloaded
+  with the other assets) and shown on shop signs, storefront bands, El
+  stations and landmarks.
+- **Water and terrain shaders**: moving waves with sky reflections, and
+  ground that blends grass, sand and rock by height and slope.
+- **Seeing far**: the whole island is drawn out to the horizon (16 km view
+  distance) behind the streamed chunks; country roads drape over the hills
+  and cross rivers on bridges.
+
+F5 now cycles through the towns and then Shy Town's landmarks. The title bar
+shows the district you're in. Walking into deep water puts you back on the
+nearest shore (no swimming yet).
 
 ## Milestone 6: cars you can drive
 
@@ -311,7 +362,7 @@ Any time:
 | F2 | Shadows on/off |
 | F3 | Generate a brand-new random world |
 | F4 | Freeze streaming. Then fly up high to see exactly what's loaded around you. Press again to unfreeze. |
-| F5 | Jump to the next town (cycles through every city and town; on foot, you're dropped there) |
+| F5 | Jump to the next town or landmark (cycles through every town, then Shy Town's landmarks; on foot, you're dropped there) |
 | F6 | Wet streets on/off (Direct3D 12) |
 | F7 | Next time of day: noon, golden hour, dusk, night |
 | F8 | Reflections on/off (Direct3D 12) |
@@ -373,6 +424,7 @@ engine/              The Redline engine: a reusable library. Future games link t
     Mesh.h           Geometry on the GPU; materials (facade, window, glass, skin, ...)
     MeshBuilder.h    Build geometry out of boxes, quads, lofts; texture coordinates in metres
     Textures.h       Texture sets (colour, normal, roughness): load, mipmap, compress
+    Font.h           TrueType fonts (stb_truetype): measure and draw text into images
     Model.h          Load glTF 2.0 models with their materials
     Skinning.h       Skinned meshes (a body that bends at its joints)
     WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
@@ -394,6 +446,12 @@ game/                Redline Sandbox, the test game built on the engine
   src/HumanBody.cpp      The player's body: MakeHuman mesh, weights, clothes, bound to the skeleton
   src/CharacterMeshes.cpp  Simple stand-in body (used if the body files are missing)
   src/Surfaces.cpp       Which photo-scanned texture paints which surface, and its real size
+  src/ShyTown.cpp        Shy Town from the map draft: districts, landmarks, El lines, rivers, lakeshore
+  src/Island.cpp         The island's heights: coast, Lake Kaskaw, rivers, hills, the Ironback Mountains
+  src/World.cpp          What stands where: blocks, streets, bridges, the El, counties and towns
+  src/GroundMeshes.cpp   Terrain, country roads, bridges, river walls, El tracks, the far-off island
+  src/Landmarks.cpp      Shy Town's landmarks (first pass)
+  src/Signs.cpp          Parody brand names lettered onto sign textures
   src/StreetProps.cpp    Lamps, hydrants, benches...: where they stand, their models
   src/Props.cpp          Crates, drums, cones...: physics shape + looks
   src/CarModels.cpp      The car catalogue: each model's body shape, details and handling
@@ -401,7 +459,6 @@ game/                Redline Sandbox, the test game built on the engine
   src/ChaseCamera.cpp    The camera behind the car you drive
   src/CarAudio.cpp       Engine, tyre, horn and crash sounds
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
-  src/World.cpp          The map's layout: counties, cities, towns, what's on each block
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
                          cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
@@ -410,7 +467,7 @@ cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physi
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md
 tools/make_asset_list.py Regenerates assets/assets.txt and CREDITS.md
-engine/third_party/      stb_image, stb_dxt (public domain), cgltf (MIT)
+engine/third_party/      stb_image, stb_dxt, stb_truetype (public domain), cgltf (MIT)
 ```
 
 The engine has no game-specific code in it, so the same library can power

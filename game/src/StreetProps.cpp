@@ -144,17 +144,17 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
 
     // Manhole covers in the roads on this block's low sides, in a lane.
     Random road(hashOf(s.seed, 61, bx, bz));
-    if (world.roadAlongX(bx, bz) && road.chance(0.7f))
+    if (world.roadX(bx, bz) == RoadKind::Street && road.chance(0.7f))
         out.push_back({StreetPropKind::Manhole,
                        {cx + rw + road.range(8.0f, pitch - rw - 8.0f), 0.0f, cz + rw * 0.5f + s.laneWidth * road.range(-1.5f, 1.5f)},
                        road.range(0.0f, 6.28f)});
-    if (world.roadAlongZ(bx, bz) && road.chance(0.7f))
+    if (world.roadZ(bx, bz) == RoadKind::Street && road.chance(0.7f))
         out.push_back({StreetPropKind::Manhole,
                        {cx + rw * 0.5f + s.laneWidth * road.range(-1.5f, 1.5f), 0.0f, cz + rw + road.range(8.0f, pitch - rw - 8.0f)},
                        road.range(0.0f, 6.28f)});
 
-    if (b.kind == BlockKind::Rural)
-        return;
+    if (b.kind != BlockKind::Urban && b.kind != BlockKind::Park)
+        return; // sidewalk furniture only round city blocks
     const float k = s.kerbHeight;
     // Each sidewalk edge: start corner, direction along it, direction out to the road.
     struct Edge { glm::vec3 start, dir, out; float length; };

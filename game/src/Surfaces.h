@@ -8,6 +8,9 @@
 
 namespace sandbox {
 
+// The grass photo is leafy and autumn-brown: multiply by this for a green lawn.
+inline constexpr float kLawnTint[3] = {0.55f, 0.95f, 0.42f};
+
 struct Surfaces {
     int asphalt = -1, sidewalk = -1, concrete = -1;
     int brickRed = -1, brickDark = -1, brickFactory = -1, brickYellow = -1;
@@ -16,6 +19,7 @@ struct Surfaces {
     int floorTiles = -1, linoleum = -1, ceiling = -1, wood = -1, marble = -1;
     int shutter = -1, metal = -1;
     int denim = -1, cotton = -1, leather = -1;
+    int sand = -1, rock = -1;
 };
 
 // Adds every surface texture set to the library (call once, at startup).

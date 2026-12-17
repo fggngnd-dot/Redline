@@ -29,6 +29,8 @@ PINS = {
     "polyhaven-textures-stone-2": "58b6d0dc907e4e5f137801a59c2a12709a56b99d",
     "polyhaven-textures-wood": "f05c7edfe1f7c7a88ede052ad82093f87498b760",
     "polyhaven-textures-textiles-and-leather": "2dd8f809852102bc16d85956adedb52b5bf7c4b7",
+    "polyhaven-textures-ground-and-terrain": "66e5a39d73bd7d1885ed74c5f93bc62cc9e568c0",
+    "polyhaven-textures-ground-and-terrain-2": "55bd14aa239c929c780783d4d0209498db53572c",
     "polyhaven-textures-ground-and-terrain-3": "146ba9af3cfc0a3be8846abffc77104e1081dea6",
     "polyhaven-textures-plastic-and-rubber": "aebff7d7f4c7fd6b754b71e83f279bf8a0d64576",
     "polyhaven-models-industrial-and-infrastructure": "776f9d5712af8b4dd8244cf9b6006f5d42157de8",
@@ -47,6 +49,18 @@ TEXTURES = [
     ("tarred_gravel", "1k"), ("leafy_grass", "1k"), ("floor_tiles_06", "1k"), ("linoleum_brown", "1k"),
     ("ceiling_interior", "1k"), ("dark_wood", "1k"), ("marble_tiles", "1k"), ("painted_metal_shutter", "1k"),
     ("metal_plate", "1k"), ("denim_fabric", "1k"), ("cotton_jersey", "1k"), ("brown_leather", "1k"),
+    # Milestone 7: the island's natural ground.
+    ("coast_sand_01", "1k"), ("aerial_rocks_02", "1k"),
+]
+# Fonts for shop signs (SIL Open Font License: free to use and bundle with a
+# game; the licence file travels with each font). From google/fonts, pinned.
+GOOGLE_FONTS_PIN = "ff5f6bca9517e1875f133deba6cc680c1212a936"
+FONTS = [
+    ("anton", "Anton-Regular.ttf", "Anton", "Vernon Adams"),
+    ("archivoblack", "ArchivoBlack-Regular.ttf", "Archivo Black", "Omnibus-Type"),
+    ("lobster", "Lobster-Regular.ttf", "Lobster", "Pablo Impallari"),
+    ("abrilfatface", "AbrilFatface-Regular.ttf", "Abril Fatface", "TypeTogether"),
+    ("bebasneue", "BebasNeue-Regular.ttf", "Bebas Neue", "Dharma Type"),
 ]
 MODELS = [
     "fire_hydrant", "street_lamp_01", "street_lamp_02", "metal_trash_can", "utility_box_01",
@@ -124,6 +138,13 @@ for src, dest in MAKEHUMAN_FILES:
     data = fetch(url)
     lines.append(f"{dest} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
     total += len(data)
+for folder, file, family, author in FONTS:
+    for name in (file, "OFL.txt"):
+        url = f"https://raw.githubusercontent.com/google/fonts/{GOOGLE_FONTS_PIN}/ofl/{folder}/{name}"
+        data = fetch(url)
+        lines.append(f"fonts/{folder}/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
+        total += len(data)
+    credits.append(f"| Font | {family} by {author} | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |")
 credits.append("| Character body | MakeHuman base mesh hm08, default skeleton and weights, male targets | "
                "[MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |")
 
@@ -135,7 +156,9 @@ with open(os.path.join(ROOT, "assets", "assets.txt"), "w", newline="\n") as f:
 with open(os.path.join(ROOT, "assets", "CREDITS.md"), "w", newline="\n") as f:
     f.write("# Asset credits\n\n")
     f.write("Every texture, model and body below is **CC0** (public domain): free to use in a commercial game,\n"
-            "change and redistribute, with no credit required. We credit the makers anyway, with thanks.\n\n"
+            "change and redistribute, with no credit required. We credit the makers anyway, with thanks.\n"
+            "The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;\n"
+            "each font's licence (OFL.txt) is downloaded next to it.\n\n"
             "They are not stored in this repository: CMake downloads them (about %d MB) into\n"
             "`out/build/<preset>/bin/assets` the first time you configure, from copies pinned to exact commits and\n"
             "checked against SHA-256 sums. Poly Haven files come from the\n"

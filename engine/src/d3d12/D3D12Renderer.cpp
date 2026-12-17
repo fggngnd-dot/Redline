@@ -1078,6 +1078,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.fogFalloff = env.fogHeightFalloff;
     fc.cameraForward = forward;
     fc.fogEnd = env.fogEnd;
+    fc.time = env.time;
     fc.screenSize = {float(m_width), float(m_height)};
     fc.invScreenSize = {1.0f / float(m_width), 1.0f / float(m_height)};
     fc.shadowsEnabled = shadowsEnabled ? 1.0f : 0.0f;

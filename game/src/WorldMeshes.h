@@ -19,7 +19,4 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
 // can't bump into: tree canopies above head height and light glows.
 redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ);
 
-// Flat land all around the edge of the map, out to the horizon.
-redline::MeshData buildOuterGround(const World& world);
-
 } // namespace sandbox

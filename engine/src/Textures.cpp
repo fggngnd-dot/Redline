@@ -340,7 +340,12 @@ TextureSetData TextureLibrary::build(uint32_t size) const
 
             Image albedo, normal, arm;
             bool ok = true;
-            if (!loadImage(d.albedo, albedo)) {
+            if (d.albedoPixels && d.pixelsWidth > 0 && d.pixelsHeight > 0 &&
+                d.albedoPixels->size() >= size_t(d.pixelsWidth) * size_t(d.pixelsHeight) * 4) {
+                albedo.w = d.pixelsWidth;
+                albedo.h = d.pixelsHeight;
+                albedo.rgba = *d.albedoPixels;
+            } else if (!loadImage(d.albedo, albedo)) {
                 if (!d.albedo.empty())
                     ok = false;
                 albedo = flatImage(8, toSrgb(d.flatColor.r), toSrgb(d.flatColor.g), toSrgb(d.flatColor.b));
