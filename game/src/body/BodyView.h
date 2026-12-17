@@ -35,6 +35,7 @@ struct PocketInput {
 
 class BodyView {
 public:
+    float ringsX = 64.0f; // where the first ring is (pixels at 1080p): moved right of the minimap
     BodyView();
     ~BodyView();
 

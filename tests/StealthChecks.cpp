@@ -99,6 +99,9 @@ int main()
         power::PowerGrid grid(w);
         float time = 0.0f;
         const glm::vec3 far{1e6f, 0.0f, 1e6f}; // the player is nowhere near: crews work on the clock
+        for (const power::Substation& s : grid.substations())
+            std::printf("    %s feeds %s: x %.0f..%.0f, z %.0f..%.0f\n", s.def->name, s.def->district, double(s.areaMin.x),
+                        double(s.areaMax.x), double(s.areaMin.y), double(s.areaMax.y));
         const power::Substation& s0 = grid.substations()[0];
         const glm::vec2 mid = (s0.areaMin + s0.areaMax) * 0.5f;
         check(grid.power(mid) > 0.99f, "the district has power to start with", grid.power(mid));

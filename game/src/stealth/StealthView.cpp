@@ -252,7 +252,7 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
     // --- How visible you are: the eye (bottom left, above the cores).
     const float vis = st.hidden() ? 0.0f : std::clamp(st.visibility(), 0.0f, 1.3f);
     m_shownVisibility += (vis - m_shownVisibility) * 0.15f;
-    const glm::vec2 eye{64.0f * u, H - 236.0f * u};
+    const glm::vec2 eye{(ringsX + 2.0f * 84.0f + 84.0f) * u, H - 150.0f * u}; // after the three rings
     const float ew = 26.0f * u, eh = 13.0f * u;
     const Rgba eyeCol = st.highestAlert() == Alert::Alerted ? Rgba{0.95f, 0.2f, 0.15f, 1.0f}
                       : st.highestMeter() > 0.2f ? Rgba{1.0f, 0.7f, 0.2f, 1.0f} : Rgba{0.9f, 0.92f, 0.95f, 1.0f};

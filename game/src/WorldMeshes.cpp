@@ -1145,6 +1145,56 @@ void glassTower(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, const M
     rooftop(mb, m, f, rng);
 }
 
+// The far version of a roof: a few cheap shapes that make the skyline's
+// roofs read as real ones (plant, stair housings, water tanks, masts) and a
+// cornice round the top of each tier, so the silhouettes aren't bare boxes.
+void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint, bool glass, uint64_t seed)
+{
+    Random rng(hashOf(seed, 211));
+    const Surfaces& s = surfaces();
+    const glm::vec3 trim = glass ? glm::vec3(0.32f, 0.33f, 0.35f) : tint * 0.82f + glm::vec3(0.08f);
+    mb.texture = glass ? s.metal : -1;
+    for (const Massing::Tier& t : m.tiers) {
+        const float o = glass ? 0.12f : 0.3f, h = glass ? 0.9f : 0.7f;
+        mb.box({t.min.x - o, t.y1 - h, t.min.y - o}, {t.max.x + o, t.y1 + 0.15f, t.max.y + o}, trim,
+               glass ? Material::Metal : Material::Concrete, false);
+    }
+    const glm::vec2 rmin = m.roofMin, rmax = m.roofMax, rs = rmax - rmin;
+    const float y = m.roofY;
+    mb.texture = s.metal;
+    if (rs.x > 7.0f && rs.y > 7.0f) {
+        const int units = rng.range(2, 5);
+        for (int i = 0; i < units; ++i) {
+            const float ux = rng.range(rmin.x + 1.5f, rmax.x - 4.0f), uz = rng.range(rmin.y + 1.5f, rmax.y - 4.0f);
+            const float w = rng.range(1.5f, 3.5f), d = rng.range(1.5f, 3.5f), h = rng.range(1.0f, 2.4f);
+            mb.box({ux, y, uz}, {ux + w, y + h, uz + d}, glm::vec3(0.62f, 0.63f, 0.64f), Material::Plain);
+        }
+        if (rng.chance(0.6f)) {
+            const float ux = rng.range(rmin.x + 1.0f, rmax.x - 6.0f), uz = rng.range(rmin.y + 1.0f, rmax.y - 6.0f);
+            mb.texture = -1;
+            mb.box({ux, y, uz}, {ux + 5.0f, y + 3.4f, uz + 4.0f}, tint * 0.9f, Material::Concrete);
+            mb.texture = s.metal;
+        }
+        if (m.floors >= 5 && m.floors <= 18 && rng.chance(0.4f)) {
+            const glm::vec3 c{rng.range(rmin.x + 3.0f, rmax.x - 3.0f), y, rng.range(rmin.y + 3.0f, rmax.y - 3.0f)};
+            mb.box(c + glm::vec3(-1.4f, 0.0f, -1.4f), c + glm::vec3(1.4f, 3.0f, 1.4f), glm::vec3(0.25f), Material::Plain);
+            mb.texture = s.wood;
+            mb.cylinder(c + glm::vec3(0, 3.0f, 0), 1.9f, 3.6f, glm::vec3(0.72f, 0.64f, 0.56f), Material::Plain, 8);
+            std::vector<redline::LoftRing> cone = {{c + glm::vec3(0, 6.6f, 0), 2.0f, 2.0f, glm::vec3(0.25f)},
+                                                   {c + glm::vec3(0, 7.6f, 0), 0.05f, 0.05f, glm::vec3(0.25f)}};
+            mb.loft(cone, {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, true, false);
+            mb.texture = s.metal;
+        }
+    }
+    if (m.floors >= 22 && rng.chance(0.55f)) {
+        const glm::vec2 c = (rmin + rmax) * 0.5f;
+        const float h = rng.range(10.0f, 30.0f);
+        mb.box({c.x - 0.35f, y, c.y - 0.35f}, {c.x + 0.35f, y + h, c.y + 0.35f}, glm::vec3(0.55f), Material::Metal);
+        mb.box({c.x - 1.2f, y, c.y - 1.2f}, {c.x + 1.2f, y + 2.0f, c.y + 1.2f}, glm::vec3(0.4f), Material::Plain);
+    }
+    mb.texture = -1;
+}
+
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
     const Massing m = massingFor(lot, baseY, density);
@@ -1172,6 +1222,8 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         mb.texture = -1;
         if (!far)
             rooftop(mb, m, f, rng);
+        else
+            farRoofAndCornices(mb, m, m.color, true, lot.seed);
         return;
     }
 
@@ -1184,6 +1236,7 @@ void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float bas
         mb.quadXZ(m.roofMin.x + 0.3f, m.roofMin.y + 0.3f, m.roofMax.x - 0.3f, m.roofMax.y - 0.3f, m.roofY + 0.06f,
                   glm::vec3(1.0f), Material::Plain);
         mb.texture = -1;
+        farRoofAndCornices(mb, m, f.tint, false, lot.seed);
         return;
     }
 

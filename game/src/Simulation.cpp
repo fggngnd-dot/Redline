@@ -3,6 +3,8 @@
 #include "WorldMeshes.h"
 #include "services/Places.h"
 #include "Streets.h"
+#include "damage/Scene.h"
+#include "gore/GoreSettings.h"
 
 #include <redline/Log.h>
 
@@ -50,10 +52,29 @@ BoneTransform Moving::at(float t) const
 namespace {
 
 // Lets bullets and blows land on the pedestrians; witnesses hear about it.
+// What a weapon does to a body, in the wound model's terms (damage/Wounds.h).
+void woundingOf(combat::WeaponId id, damage::Cause& cause, float& energy)
+{
+    using W = combat::WeaponId;
+    switch (id) {
+    case W::Fists: cause = damage::Cause::Blunt; energy = 0.3f; break;
+    case W::Knife: cause = damage::Cause::Blade; energy = 1.0f; break;
+    case W::Bat: cause = damage::Cause::Blunt; energy = 1.1f; break;
+    case W::Pistol: cause = damage::Cause::Bullet; energy = 1.0f; break;
+    case W::Smg: cause = damage::Cause::Bullet; energy = 0.9f; break;
+    case W::Rifle: cause = damage::Cause::Bullet; energy = 2.4f; break;
+    case W::Shotgun: cause = damage::Cause::Pellet; energy = 0.45f; break;
+    case W::HuntingRifle: cause = damage::Cause::Bullet; energy = 3.2f; break;
+    case W::Bow: cause = damage::Cause::Arrow; energy = 1.4f; break;
+    default: cause = damage::Cause::Bullet; energy = 1.0f; break;
+    }
+}
+
 class PedestrianTargets final : public combat::ShotTargets {
 public:
-    PedestrianTargets(PedestrianSystem& peds, std::vector<Disturbance>& disturbances, const uint32_t& incident, int& officersHit)
-        : m_peds(peds), m_disturbances(disturbances), m_incident(incident), m_officersHit(officersHit)
+    PedestrianTargets(PedestrianSystem& peds, std::vector<Disturbance>& disturbances, const uint32_t& incident, int& officersHit,
+                      const combat::Combat& combat)
+        : m_peds(peds), m_disturbances(disturbances), m_incident(incident), m_officersHit(officersHit), m_combat(combat)
     {
     }
     bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who,
@@ -94,7 +115,14 @@ public:
         Pedestrian* p = m_peds.find(who);
         if (!p)
             return false;
-        const bool down = m_peds.hurt(*p, bone, damage, impulse, point, melee);
+        damage::Cause cause;
+        float energy;
+        woundingOf(m_combat.current(), cause, energy);
+        if (melee != (cause == damage::Cause::Blade || cause == damage::Cause::Blunt)) {
+            cause = melee ? damage::Cause::Blunt : damage::Cause::Bullet; // (a gun swung as a club...)
+            energy = melee ? damage / 32.0f : damage / 34.0f;
+        }
+        const bool down = m_peds.wound(*p, bone, cause, energy, impulse, point);
         if (p->role == Pedestrian::Role::Officer)
             m_officersHit += down ? 2 : 1; // attacking the police
         Disturbance d;
@@ -113,12 +141,16 @@ private:
     std::vector<Disturbance>& m_disturbances;
     const uint32_t& m_incident;
     int& m_officersHit;
+    const combat::Combat& m_combat;
 };
 
 // Lets bullets, arrows and blows land on the animals (and the birds).
 class AnimalTargets final : public combat::ShotTargets {
 public:
-    AnimalTargets(wildlife::WildlifeSystem& w, const combat::Combat& combat) : m_w(w), m_combat(combat) {}
+    AnimalTargets(wildlife::WildlifeSystem& w, const combat::Combat& combat, PedestrianSystem& blood)
+        : m_w(w), m_combat(combat), m_blood(blood)
+    {
+    }
     bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who, combat::HitResult& hit) const override
     {
         int bone = -1;
@@ -141,12 +173,29 @@ public:
         if (!a)
             return false;
         const combat::WeaponClass weapon = combat::weaponInfo(m_combat.current()).cls;
+        if (gore::bloodShown() && (!melee || m_combat.current() == combat::WeaponId::Knife)) {
+            // Blood for the gore drawing (it lives with the people's: one queue).
+            damage::BloodEvent e;
+            e.kind = melee ? damage::BloodEvent::Kind::Cut : damage::BloodEvent::Kind::Entry;
+            e.point = point;
+            e.direction = glm::length(impulse) > 1e-4f ? -glm::normalize(impulse) : glm::vec3(0, 1, 0);
+            e.amount = std::clamp(damage / 60.0f, 0.25f, 1.0f);
+            e.animal = true;
+            m_blood.addBloodEvent(e);
+            if (!melee && damage > 30.0f) {
+                e.kind = damage::BloodEvent::Kind::Exit;
+                e.point = point - e.direction * 0.35f;
+                e.direction = -e.direction;
+                m_blood.addBloodEvent(e);
+            }
+        }
         return m_w.hurt(*a, bone, damage, impulse, point, weapon, melee);
     }
 
 private:
     wildlife::WildlifeSystem& m_w;
     const combat::Combat& m_combat;
+    PedestrianSystem& m_blood;
 };
 
 // Animal ids are kept apart from people's with a high bit.
@@ -204,11 +253,11 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
-    m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit);
+    m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit, *m_combat);
     m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
                                                      carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
     m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
-    m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat);
+    m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat, *m_peds);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
     m_combat->setTargets(m_allTargets.get());
     m_hunting = std::make_unique<hunting::Hunting>();
@@ -500,6 +549,7 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         bi.AddImpulse(car->vehicle->body(), toJolt(glm::normalize(d + glm::vec3(0.0f, 1.2f, 0.0f)) * strength * 0.6f * falloff * mass),
                       toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
     }
+    m_peds->blast(centre, radius * 1.1f, strength);
     if (m_playerCar)
         return; // safe inside (for now)
     const glm::vec3 d = m_player->bones()[Pelvis].position - centre;
@@ -1379,6 +1429,17 @@ void Simulation::stepPower(const SimInput& input)
             break;
         }
     }
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+std::vector<damage::BloodEvent> Simulation::takeBloodEvents() { return m_peds->takeBloodEvents(); }
+
+damage::SceneSeverity Simulation::sceneSeverity(const glm::vec3& centre, float radius) const
+{
+    return damage::assessScene(*m_peds, centre, radius);
 }
 
 } // namespace sandbox

@@ -28,6 +28,9 @@ public:
     void drawHud(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj,
                  const glm::vec3& viewPos, bool hidden);
 
+    // Where the body's rings start at the bottom left (pixels at 1080p): the eye goes just right of them.
+    float ringsX = 64.0f;
+
 private:
     std::unique_ptr<redline::Mesh> m_dumpster, m_dumpsterOpen, m_camera, m_cameraLed;
     std::vector<std::unique_ptr<redline::Mesh>> m_dumpsterPaints; // a few colours

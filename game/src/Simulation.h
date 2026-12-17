@@ -13,6 +13,7 @@
 #include "body/Body.h"
 #include "World.h"
 #include "combat/Combat.h"
+#include "damage/Scene.h"
 #include "hunting/Hunting.h"
 #include "power/PowerGrid.h"
 #include "stealth/Stealth.h"
@@ -125,6 +126,12 @@ public:
     EmergencyServices& services() { return *m_services; }
     const EmergencyServices& services() const { return *m_services; }
     bool servicesEnabled = true;
+    // Blood that just flew (shots, cuts, severed limbs...) for the gore drawing (gore/GoreView.h).
+    std::vector<damage::BloodEvent> takeBloodEvents();
+    // How bad things look around a spot: victims, dead, blood, dismemberment
+    // (damage/Scene.h). For the police dispatcher's scene callouts and EMS.
+    damage::SceneSeverity sceneSeverity(const glm::vec3& centre, float radius = 25.0f) const;
+
     // The player's health (0..100), and what happens when it runs out or the police catch you.
     float health() const { return m_health; }
     bool wasted() const { return m_wastedTimer > 0.0f; }
