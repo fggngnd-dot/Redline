@@ -8,6 +8,8 @@ and look at.
 ![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
 ![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
 ![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
+![A unit arrives code three while the radio reads out the full description (subtitles on)](docs/screenshots/m9-radio-units-arrive.jpg)
+![With subtitles on, the panel lists everything police know: hair, each clothing item, the duffel bag](docs/screenshots/m9-radio-description.jpg)
 ![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
 ![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
 ![After](docs/screenshots/visual-after-street.jpg)
