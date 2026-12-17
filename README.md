@@ -71,6 +71,22 @@ and look at.
 - Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
 - Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
 - Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+## Visual pass 6: distant buildings
+
+Buildings far from the camera (the far layer and the skyline tiles) are less boxy:
+
+- **Cornices** round the top of every tier (metal caps on glass towers).
+- **Roofs**: plant boxes, stair housings, wooden water tanks on mid-rises, and masts on towers
+  (`farRoofAndCornices` in game/src/WorldMeshes.cpp).
+- **Windows** painted by the facade shader now have their own rhythm per
+  building: storey height, bay width, and punched, tall or ribbon windows,
+  picked from the building's colour. Close enough to make out, each window
+  sits 22 cm back in the wall with its reveal lit by the sun, a stone sill,
+  a mullion, and blinds drawn in some.
+
+![Far city before](docs/screenshots/far-before-detail.jpg)
+![Far city after](docs/screenshots/far-after-detail.jpg)
+
 ## Visual pass 5: city lights at night
 
 Lamps now light the world around them instead of only glowing.
