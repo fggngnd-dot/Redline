@@ -627,6 +627,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
     for (const Disturbance& d : all)
         for (auto& p : m_people) {
+            if (d.onlyFor != 0 && p->id != d.onlyFor)
+                continue;
             const float dist = glm::length(p->position - d.position);
             if (dist < d.radius && !(d.kind == K::Panic && glm::length(p->position - d.position) < 0.1f))
                 react(*p, d, dist);
@@ -788,7 +790,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             faceYaw = yawToward(t - pos);
             faceSet = true;
             bool go = streets::walkSignal(w, p.crossLx, p.crossLz, p.crossRoadAlongX, time);
-            if (go && !streets::hasSignals(w, p.crossLx, p.crossLz)) {
+            if (go && !streets::signalsWorking(w, p.crossLx, p.crossLz)) {
                 // No lights: wait for a gap in the traffic.
                 const glm::vec2 mid = (pos + t) * 0.5f;
                 for (const TrafficObstacle& car : cars)
@@ -916,6 +918,24 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             }
             break;
         }
+        case S::Investigating: {
+            // Stealth (stealth/Stealth.cpp) sets where to look and whether to walk over.
+            const Pedestrian::Orders& o = p.orders;
+            if (o.hasGoal) {
+                const glm::vec2 d = o.goal - pos;
+                const float len = glm::length(d);
+                if (len > o.arriveWithin)
+                    want = d / len * std::min(o.speed, 0.5f + (len - o.arriveWithin) * 1.4f);
+            }
+            if (o.hasFace && glm::length(want) < 0.6f) {
+                const glm::vec2 f{o.face.x - pos.x, o.face.z - pos.y};
+                if (glm::length(f) > 0.05f) {
+                    faceYaw = yawToward(f);
+                    faceSet = true;
+                }
+            }
+            break;
+        }
         case S::Carried:
             break;
         case S::Ragdoll:
@@ -957,7 +977,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
 
         // Keep a little room from the people around them.
         if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
-            (p.state == S::Responding && glm::length(want) > 0.3f)) {
+            ((p.state == S::Responding || p.state == S::Investigating) && glm::length(want) > 0.3f)) {
             for (const auto& o : m_people) {
                 if (o.get() == &p || !onFoot(o->state) || o->hidden)
                     continue;

@@ -36,7 +36,7 @@ void frontages(const World& w, int bx, int bz, std::vector<Frontage>& out)
     const glm::vec2 hi = lo + glm::vec2(w.settings().blockSize);
     const float near = w.settings().sidewalkWidth + 1.5f;
     for (const Lot& lot : b.lots) {
-        if (lot.shop != ShopKind::None || lot.house || lot.place != PlaceId::None)
+        if (lot.shop != ShopKind::None || lot.house || lot.place != PlaceId::None || lot.utility)
             continue;
         const float cx = (lot.x0 + lot.x1) * 0.5f, cz = (lot.z0 + lot.z1) * 0.5f;
         const float wx = lot.x1 - lot.x0, wz = lot.z1 - lot.z0;

@@ -19,6 +19,7 @@
 #include <glm/vec3.hpp>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sandbox {
@@ -76,6 +77,7 @@ struct Lot {
     int facing = 0;        // which side the shop door is on: 0 -Z, 1 +Z, 2 -X, 3 +X
     bool house = false;    // small suburban home with a pitched roof
     PlaceId place = PlaceId::None; // a hand-built place (places/): its own building and interior
+    bool utility = false;  // a power substation's yard (power/): no building, the game draws it
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along
@@ -87,6 +89,18 @@ struct PlaceSite {
     int facing = 0;              // which side faces the street: 0 -Z, 1 +Z, 2 -X, 3 +X
     float x0 = 0, z0 = 0, x1 = 0, z1 = 0; // footprint (world metres)
     bool valid() const { return id != PlaceId::None; }
+};
+
+// Where a power substation's fenced yard stands (power/Substations.h, in the
+// same order). In Shy Town it takes a plot in a block; in the counties it's
+// on open ground.
+struct UtilitySite {
+    std::string name;
+    glm::vec2 want{0.0f};   // where the map draft puts it
+    glm::vec2 centre{0.0f}; // the yard's middle
+    float yaw = 0.0f;       // its gate faces this way (0 = +Z, the same as people's yaw)
+    bool urban = false;
+    PlaceSite plot;         // urban: the block's lots it took
 };
 
 struct BlockPlan {
@@ -163,6 +177,8 @@ public:
     // Where each hand-built place stands (indexed by PlaceId; invalid if no plot fitted).
     const PlaceSite& placeSite(PlaceId id) const { return m_sites[size_t(int(id))]; }
     const std::vector<PlaceSite>& placeSites() const { return m_sites; }
+    // The power substations' yards (power/Substations.h order).
+    const std::vector<UtilitySite>& utilitySites() const { return m_utility; }
 
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
@@ -196,6 +212,8 @@ private:
     // How a building block is cut into lots: the cut lines along X and Z.
     bool lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const;
     void findPlaceSites();
+    PlaceSite bestPlot(glm::vec2 want, float minWidth, float maxWidth, float minDepth, float maxDepth,
+                       const std::vector<std::pair<int, int>>& used, bool allowIndustrial) const;
 
     WorldSettings m_s;
     glm::vec2 m_origin{0.0f};
@@ -207,6 +225,7 @@ private:
     std::vector<Strip> m_stripsX;     // (n + 1) lines x n segments
     std::vector<Strip> m_stripsZ;
     std::vector<PlaceSite> m_sites;   // one per PlaceId
+    std::vector<UtilitySite> m_utility;
 };
 
 } // namespace sandbox
