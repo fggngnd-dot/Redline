@@ -77,6 +77,32 @@ and look at.
 - **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
 - **Dev menu** (F12, or Back + Start on a pad): teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
 - Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
+## The body: food, sleep, habits, injuries
+
+Your character now has a body to look after (`game/src/body/`).
+
+- **Cores.** Three rings, bottom left: health, stamina and focus. The ring is the bar, the disc inside is its core. Cores drain over game time (a game day is 48 real minutes) and are filled by eating and sleeping; a fuller core refills its bar faster. Health regenerates faster on a full stomach; stamina drains while sprinting (run it dry and you're winded); focus drains while aiming and steadies your aim.
+- **Food and drink.** Portly's counter (beef, combo, Polish, cheese fries), the 7-Elevated till (snacks, coffee, energy drinks, beer, smokes, patches, cold medicine, bandages), and the **Shady Dog** cart by the start, whose cheap food can give you **food poisoning** (you double over and throw up).
+- **Habits.** Nicotine, alcohol, Rush (an upper), Haze (a downer) and Oxynil painkillers. Each has a level in your blood that wears off and a dependence that builds with use. Once hooked, going without brings **withdrawal**: shaky, blurry aim, stress, cravings. Patches, support meetings and three-day **rehab** at the Second Wind clinic help; the habit fades after enough clean days. Too much at once is an overdose (alcohol poisoning, a Rush heart attack, pills with booze).
+- **Drunk** you weave as you walk, see double and blurry, and wake up with a **hangover**. **Rush** makes you faster with colours popping, then crashes. **Haze** calms you right down, gives you the munchies and makes the colours swim.
+- **Weight and fitness.** Calories in and out (running and workouts burn them). Workouts at the **Iron Lung Gym** and running build fitness: higher top speed and more stamina. Overeating puts on weight, which slows you down.
+- **Sickness.** Colds (more likely when exhausted or stressed), food poisoning, hangovers, infected wounds. They pass with time and sleep; medicine and the hospital help.
+- **Stress** rises with crime (shooting, wanted stars), lost sleep, withdrawal and injuries; music (the jukebox at **The Dry Heave Tavern**), therapy, the cats at **Purr-gatory Cat Cafe**, sleep, and for a while smoking and drinking bring it down. High stress shakes your aim; panic throbs at the edges of the screen.
+- **Injuries.** Gunshots, hard falls, car crashes, fights and animal attacks cause bleeding, bruising, broken arms, legs and ribs, and concussions. A broken leg means a limp and no sprinting; a broken arm wrecks your aim; bleeding drains health until you bandage it (U) or it clots. Everything heals slowly by itself, faster asleep; the **hospital** sets bones in casts and stitches you up (the nurse may call the police if you're wanted); the **back-alley doc** ("No questions asked") is cheaper and quieter, but wounds sometimes get infected.
+- **Vial No. 9**, only from the back-alley doc: an experimental drug. A third of the time it heals everything instantly, a third it fortifies you for a day (every core maxed, endless stamina, steady aim), a third it's a bad batch.
+- **Grooming.** Hair and beard grow; **Ink & Clippers** cuts, trims and shaves, and tattoos (nine designs). Scars from bullets, crashes, claws and surgery stay. (They're tracked now; showing them on the character mesh comes with the character work.) Age is only a character-creator setting.
+- **Sleep** in your bed: 8 hours pass, then the game saves. The body is saved in the same `redline_save.txt`.
+- **Screen effects** in both renderers: blur, double vision, wobble, desaturation, hue shift, tint, a heartbeat pulse and fade to black (`Renderer::screenEffects`).
+
+Keys: walk up to a counter and the menu opens (**N / M** choose, **E** buy). **I** opens the body panel (habits, pocket, build, looks), **U** uses the chosen pocket item (N / M choose while the panel is open).
+New flags: `--body "drunk 6;break leg;..."` runs body dev commands (see `Body::devCommandList()`, ready for the dev menu), `--vendor N` stands you at a vendor's counter, `--body-panel`, `--nobody`. Checks: `RedlineBodyChecks`.
+
+![The Shady Dog cart](docs/screenshots/body-cart.jpg)
+![Drunk at The Dry Heave Tavern: blur and double vision](docs/screenshots/body-bar-drunk.jpg)
+![Ink & Clippers, with the body panel open](docs/screenshots/body-panel.jpg)
+![A bad batch of Vial No. 9 at the back-alley doc](docs/screenshots/body-alley-vial.jpg)
+
+Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mapping shader compiles in a validator and the Windows build compiles with MinGW, but nobody has seen it run), and how the body feels to play at real speed.
 
 ## Visual pass 3: volumetric clouds and the northern lights
 
@@ -555,6 +581,9 @@ On foot:
 | F | Get into a car (a traffic car's driver is pulled out) |
 | J | Set the nearest car on fire (the fire department comes) |
 | K | The nearest person collapses (an ambulance comes) |
+| N / M, E | At a shop counter: choose from the menu, buy |
+| I | Body panel: habits, pocket, build, looks |
+| U | Use the chosen pocket item (smoke, pill, bandage, patch...) |
 
 Driving (press F next to a car to get in, F again to get out):
 

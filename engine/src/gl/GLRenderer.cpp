@@ -662,6 +662,13 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_tonemapShader->set("uExposure", env.exposure * display.brightness);
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));
     m_tonemapShader->set("uGrainSeed", env.time);
+    {
+        const ScreenEffects& fx = screenEffects;
+        m_tonemapShader->set("uFxA", glm::vec4(fx.blur, fx.doubleVision, fx.wobble, fx.vignette));
+        m_tonemapShader->set("uFxB", glm::vec4(fx.desaturate, fx.hueShift, fx.pulse, fx.blackout));
+        m_tonemapShader->set("uFxC", glm::vec4(fx.tint, fx.tintAmount));
+        m_tonemapShader->set("uFxD", glm::vec4(fx.time, 0.0f, 0.0f, 0.0f));
+    }
     drawFullscreen();
     if (antiAliasing) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -131,8 +131,9 @@ private:
     void flushUploads();
 
     void transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_RESOURCE_STATES to);
+    // rows: 12 more floats (the draw constants' rotation rows), for passes that need them.
     void drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target, uint32_t table,
-                        uint32_t drawIndex = 0, const float* params = nullptr);
+                        uint32_t drawIndex = 0, const float* params = nullptr, const float* rows = nullptr);
 
     std::string m_deviceName;
     bool m_vsync = true;

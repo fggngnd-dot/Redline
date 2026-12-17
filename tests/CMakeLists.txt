@@ -21,3 +21,8 @@ target_link_libraries(RedlineServicesChecks PRIVATE RedlineGame)
 # legendary bear turns up by its den.
 add_executable(RedlineWildlifeChecks WildlifeChecks.cpp)
 target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
+
+# The player's body: cores, habits and withdrawal, injuries healing, sickness,
+# fitness and weight, the experimental vial, saving.
+add_executable(RedlineBodyChecks BodyChecks.cpp)
+target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
