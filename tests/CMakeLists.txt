@@ -21,3 +21,8 @@ target_link_libraries(RedlineServicesChecks PRIVATE RedlineGame)
 # legendary bear turns up by its den.
 add_executable(RedlineWildlifeChecks WildlifeChecks.cpp)
 target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
+
+# The minimap and the full map: every place on it, land shapes that match the
+# island, GPS routes that stay on the roads, and drawing that stays light.
+add_executable(RedlineMapChecks MapChecks.cpp)
+target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)

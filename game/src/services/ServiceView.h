@@ -25,6 +25,7 @@ class Simulation;
 
 class ServiceView {
 public:
+    bool healthBar = true; // off: the minimap shows health instead
     ServiceView();
     ~ServiceView();
 

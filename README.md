@@ -50,6 +50,24 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## The map: minimap and full-screen map
+
+![The full map over Shy Town: robbery targets with their tier, activities, the GPS route](docs/screenshots/map-city.jpg)
+![Zoomed out to the whole island of Kaskaw](docs/screenshots/map-island.jpg)
+![Street level: hover a place for what it is, its rob tier and how far it is](docs/screenshots/map-street.jpg)
+![The minimap: turns with the camera, GPS route to the waypoint, the police search area while you're wanted](docs/screenshots/map-minimap.jpg)
+
+- **Minimap** (bottom left): turns with the camera and pulls back as you drive faster. Roads, water, parks and blocks, icons for the places around you, the **GPS route** to your waypoint (with the distance), police cars and their **search area** while you're wanted (the frame flashes red and blue while they can see you), your **health**, and the street and district you're in.
+- **Full map** (press **M**, pauses the game): from the whole island of Kaskaw (coast, Lake Kaskaw, woods, hills and the snowy Ironbacks, every county and town) down to Shy Town's streets (blocks, parks, the river, the El lines in their colours, district names).
+  - **895 places**: all 829 from the Shy Town map draft (robbery targets with their **tier** as pips, stores, food and nightlife, gas, garages, homes, sports and activities, landmarks, car storage, impounds, parking, dives and water sports), plus the game's own enterable places, every police station, hospital and firehouse, and the wild country's spots (Bass Ackwards, trailheads, hunting stands, cabins, legendary animals...).
+  - **Hover** an icon for its card: name, type, district, what it is, rob tier, cars kept, price or "owned", distance. Click to keep the card up.
+  - **Map key** on the left: click a category to show or hide it, and pick which **rob tiers** to show (all, 2+, 3+, heists only).
+  - Zoomed out, only the places that matter most are shown (heists and big scores, your homes, stadiums...); icons never pile on top of each other or on the names.
+- **Waypoint and GPS**: right-click (or Enter) on the map sets a waypoint on a place or anywhere; the route follows the roads (A* over the street grid, faster roads preferred) and updates as you go. Backspace clears it; it clears itself when you arrive.
+- Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
+- Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
+- Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+
 ## Visual pass 3: volumetric clouds and the northern lights
 
 ![Volumetric clouds at golden hour](docs/screenshots/sky-volumetric-golden.jpg)
@@ -508,6 +526,7 @@ press F5 again in Visual Studio.
 | Left click in the window | Grab the mouse so moving it looks around |
 | Esc | Let go of the mouse |
 | V | Switch between on foot and the fly camera |
+| M | The map (pauses the game). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace to clear it, M or Esc to close |
 
 On foot:
 
@@ -657,10 +676,12 @@ game/                Redline Sandbox, the test game built on the engine
   src/ChaseCamera.cpp    The camera behind the car you drive
   src/CarAudio.cpp       Engine, tyre, horn and crash sounds
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
+  src/map/               The minimap and the full map, the GPS, every place's icon
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
                          cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
 tests/DrivingChecks.cpp  Headless driving checks for every car (RedlineDrivingChecks)
+tests/MapChecks.cpp      Headless map checks: places, land shapes, GPS routes (RedlineMapChecks)
 cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physics and miniaudio
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md

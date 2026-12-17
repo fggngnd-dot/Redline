@@ -142,6 +142,16 @@ void Window::pollInput()
     m_scrollAccum = 0.0f;
 }
 
+glm::vec2 Window::cursorPosition() const
+{
+    // The cursor is in window coordinates; the framebuffer can be bigger (high-DPI screens).
+    int ww = 0, wh = 0, fw = 0, fh = 0;
+    glfwGetWindowSize(m_window, &ww, &wh);
+    glfwGetFramebufferSize(m_window, &fw, &fh);
+    const glm::vec2 ratio = (ww > 0 && wh > 0) ? glm::vec2(float(fw) / float(ww), float(fh) / float(wh)) : glm::vec2(1.0f);
+    return glm::vec2(m_lastCursor) * ratio;
+}
+
 bool Window::isKeyDown(Key key) const { return m_keys[int(key)]; }
 bool Window::wasKeyPressed(Key key) const { return m_keys[int(key)] && !m_prevKeys[int(key)]; }
 bool Window::isMouseDown(MouseButton b) const { return m_mouse[int(b)]; }

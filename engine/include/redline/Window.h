@@ -56,6 +56,9 @@ public:
     bool wasMousePressed(MouseButton button) const;
     glm::vec2 mouseDelta() const { return m_mouseDelta; }
     float scrollDelta() const { return m_scrollDelta; }
+    // Where the mouse pointer is, in framebuffer pixels from the top-left
+    // corner (for menus and the map, while the cursor isn't captured).
+    glm::vec2 cursorPosition() const;
 
     // Hides the cursor and locks it to the window, for mouse-look.
     void setCursorCaptured(bool captured);

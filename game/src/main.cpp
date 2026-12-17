@@ -96,6 +96,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include "map/MapUi.h"
 
 #include <algorithm>
 #include <atomic>
@@ -250,6 +251,13 @@ struct Options {
     long blastAt = -1;
     bool props = true;
     long pauseAt = -1;
+    long mapAt = -1;           // --map-at: open the full map at this frame
+    bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
+    float mapView[3] = {};
+    bool hasMapCursor = false; // --map-cursor X Y (screen pixels, for screenshots)
+    float mapCursor[2] = {};
+    bool hasWaypoint = false;  // --waypoint X Z (world metres)
+    float waypoint[2] = {};
     float fall = 0.0f;
     int textureSize = 2048;
     int drive = -1;
@@ -408,6 +416,20 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
+            o.mapAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--map-view") && i + 3 < argc) {
+            o.hasMapView = true;
+            for (float& v : o.mapView)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--map-cursor") && i + 2 < argc) {
+            o.hasMapCursor = true;
+            for (float& v : o.mapCursor)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
+            o.hasWaypoint = true;
+            for (float& v : o.waypoint)
+                v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) {
             o.place = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--fresh")) {
@@ -798,6 +820,8 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // The minimap and the full map (M): built from the world's layout.
+    std::unique_ptr<sandbox::map::MapUi> mapUi;
     auto makePlaces = [&] {
         if (places)
             places->shutdown(sim);
@@ -811,6 +835,10 @@ int run(int argc, char** argv)
         }
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
+        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
+        mapUi->loadFont();
+        if (opt.hasWaypoint)
+            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
     };
     makePlaces();
     sandbox::ServiceView serviceView;
@@ -979,10 +1007,30 @@ int run(int argc, char** argv)
         }
 
         // --- Input ---
-        if (!window.isCursorCaptured() && window.wasMousePressed(redline::MouseButton::Left))
+        if (!mapUi->isOpen() && !window.isCursorCaptured() && window.wasMousePressed(redline::MouseButton::Left))
             window.setCursorCaptured(true);
         if (window.isCursorCaptured() && window.wasKeyPressed(redline::Key::Escape))
             window.setCursorCaptured(false);
+        // The map: M opens it (pausing the game) and M or Esc closes it. (M also
+        // browses furniture while decorating a home.)
+        {
+            const bool mapKey = window.wasKeyPressed(redline::Key::M) && !places->decorating();
+            if (mapUi->isOpen()) {
+                if (mapKey || window.wasKeyPressed(redline::Key::Escape)) {
+                    mapUi->close();
+                    window.setCursorCaptured(true);
+                }
+            } else if (mapKey || frame == opt.mapAt) {
+                const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                sandbox::map::MapLive here;
+                here.player = {at.x, at.z};
+                mapUi->open(here);
+                if (opt.hasMapView && frame == opt.mapAt)
+                    mapUi->setView({opt.mapView[0], opt.mapView[1]}, opt.mapView[2]);
+                window.setCursorCaptured(false);
+            }
+        }
+        const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
@@ -1314,9 +1362,9 @@ int run(int argc, char** argv)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
-        follow.mouseLook = !wheelOpen;
-        chase.mouseLook = !wheelOpen;
-        if (!paused) {
+        follow.mouseLook = !wheelOpen && !mapOpen;
+        chase.mouseLook = !wheelOpen && !mapOpen;
+        if (!paused && !mapOpen) {
             sim.update(in, wheelOpen ? dt * 0.3f : dt);
             places->update(sim, placeIn, wheelOpen ? dt * 0.3f : dt);
         }
@@ -1334,7 +1382,8 @@ int run(int argc, char** argv)
         // --- Cameras ---
         const float blend = sim.blend();
         if (flying) {
-            camera.update(window, dt);
+            if (!mapOpen)
+                camera.update(window, dt);
             if (opt.autopilot > 0.0f) {
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
@@ -1664,6 +1713,7 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
+        serviceView.healthBar = !mapUi->showsHealth();
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming);
         for (const std::string& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line);
@@ -1674,6 +1724,54 @@ int run(int argc, char** argv)
         placesView->drawHud(*places, renderer, size, flying || warming);
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f, flying || warming || shotCam);
+        // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
+        {
+            sandbox::map::MapLive live;
+            const sandbox::Car* car = sim.playerCar();
+            const glm::vec3 at = flying && !shotCam ? camera.position : car ? car->current.position : sim.player().feet();
+            live.player = {at.x, at.z};
+            if (car) {
+                const glm::vec3 f = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                live.heading = {f.x, f.z};
+                live.speed = glm::length(car->vehicle->state().velocity);
+                live.driving = true;
+            } else if (flying) {
+                live.heading = {viewFwd.x, viewFwd.z};
+            } else {
+                live.heading = {std::sin(sim.player().yaw()), std::cos(sim.player().yaw())};
+            }
+            live.cameraForward = {viewFwd.x, viewFwd.z};
+            live.health = sim.health();
+            live.time = sim.time();
+            const sandbox::WantedLevel& wl = sim.services().wanted();
+            live.stars = wl.stars();
+            if (live.stars > 0) {
+                live.hot = wl.hot(sim.time());
+                live.searchCentre = {wl.lastKnown().x, wl.lastKnown().z};
+                live.searchRadius = wl.searchRadius(sim.time());
+                for (const auto& u : sim.services().units()) {
+                    if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
+                        continue;
+                    for (const auto& a : sim.traffic().agents())
+                        if (a->id == u->agent)
+                            live.police.push_back({a->position.x, a->position.z});
+                }
+            }
+            sandbox::map::MapInput mapIn;
+            if (mapOpen) {
+                mapIn.cursor = opt.hasMapCursor ? glm::vec2(opt.mapCursor[0], opt.mapCursor[1]) : window.cursorPosition();
+                mapIn.leftDown = window.isMouseDown(redline::MouseButton::Left);
+                mapIn.rightPressed = window.wasMousePressed(redline::MouseButton::Right);
+                mapIn.scroll = window.scrollDelta();
+                mapIn.pan = {float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A)),
+                             float(window.isKeyDown(redline::Key::S)) - float(window.isKeyDown(redline::Key::W))};
+                mapIn.zoom = float(window.isKeyDown(redline::Key::E)) - float(window.isKeyDown(redline::Key::Q));
+                mapIn.waypointKey = window.wasKeyPressed(redline::Key::Enter);
+                mapIn.clearKey = window.wasKeyPressed(redline::Key::Backspace);
+            }
+            mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
+            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming);
+        }
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;

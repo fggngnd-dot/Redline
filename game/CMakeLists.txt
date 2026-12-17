@@ -114,6 +114,18 @@ add_library(RedlineGame STATIC
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
+    # The minimap and the full-screen map
+    src/map/MapGeometry.cpp
+    src/map/MapGeometry.h
+    src/map/MapPainter.cpp
+    src/map/MapPainter.h
+    src/map/MapPlaceData.cpp
+    src/map/MapPlaces.cpp
+    src/map/MapPlaces.h
+    src/map/MapRoute.cpp
+    src/map/MapRoute.h
+    src/map/MapUi.cpp
+    src/map/MapUi.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 if(WIN32)
