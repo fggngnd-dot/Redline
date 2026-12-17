@@ -327,6 +327,8 @@ uniform vec4 uIndoorLight[16];
 uniform int uOccluderCount;
 uniform vec4 uOccluderA[24]; // xyz: footprint centre at ground height, w: yaw
 uniform vec4 uOccluderB[24]; // xy: half width and length, z: strength
+uniform vec4 uBlackout[8];      // districts without power: xy min corner, zw max corner (world X/Z)
+uniform vec4 uBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
 
 layout(location = 0) out vec4 fragColor;   // lit colour (HDR, linear)
 layout(location = 1) out vec4 fragSurface; // xyz: normal, w: distance from the camera (for ambient occlusion)
@@ -497,6 +499,20 @@ float groundOcclusion(vec3 P, vec3 N)
         occ *= 1.0 - B.z * under * (1.0 - smoothstep(0.05, 0.6, h));
     }
     return occ;
+}
+
+// How much power the grid gives this spot (0 blacked out .. 1 normal).
+float gridPower(vec2 p)
+{
+    float power = 1.0;
+    for (int k = 0; k < 8; ++k) {
+        float l = uBlackoutLevel[k / 4][k % 4];
+        if (l <= 0.0) continue;
+        vec2 d = max(uBlackout[k].xy - p, p - uBlackout[k].zw);
+        float inside = 1.0 - smoothstep(-4.0, 4.0, max(d.x, d.y));
+        power = min(power, 1.0 - l * inside);
+    }
+    return power;
 }
 
 vec3 indoorLight(vec3 P)
@@ -785,9 +801,17 @@ void main()
     vec3 f0 = mix(vec3(f0s), albedo, metal);
     vec3 diffuseColor = albedo * (1.0 - metal);
 
+    // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
+    float grid = 1.0;
+    if ((int(max(uDrawParams.w, 0.0) + 0.5) & 64) != 0) {
+        grid = gridPower(P.xz);
+        if (vMaterial == MAT_FACADE || vMaterial == MAT_WINDOW || vMaterial == MAT_GLASS || vMaterial == MAT_SIGN ||
+            vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR)
+            emissive *= grid;
+    }
     vec3 color;
     vec3 ambientPart = vec3(0.0);
-    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 : indoorLight(P);
+    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 * mix(0.05, 1.0, grid) : indoorLight(P);
     bool indoors = any(greaterThan(roomLight, vec3(0.0)));
     float shadow = 1.0;
     if (indoors) {

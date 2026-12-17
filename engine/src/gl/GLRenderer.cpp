@@ -533,6 +533,12 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 glUniform4fv(m_litShader->location("uLocalDir"), GLsizei(nl), &ld[0].x);
             }
         }
+        {
+            glm::vec4 bz[kMaxBlackouts], bl[kMaxBlackouts / 4];
+            packBlackouts(bz, &bl[0].x);
+            glUniform4fv(m_litShader->location("uBlackout"), GLsizei(kMaxBlackouts), &bz[0].x);
+            glUniform4fv(m_litShader->location("uBlackoutLevel"), GLsizei(kMaxBlackouts / 4), &bl[0].x);
+        }
         m_litShader->set("uOccluderCount", int(no));
         if (no > 0) {
             glUniform4fv(m_litShader->location("uOccluderA"), GLsizei(no), &oa[0].x);

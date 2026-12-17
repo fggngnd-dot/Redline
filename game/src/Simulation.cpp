@@ -1332,9 +1332,13 @@ void Simulation::stepPower(const SimInput& input)
                 m_messages.push_back(e.text);
             }
             if (e.value == 0 && servicesEnabled)
-                m_services->radioLine(std::string("All units be advised, ComEdy reports a power failure in ") + st.def->district +
-                                          ". Traffic signals are out in the area, use caution.",
-                                      3.0f);
+            {
+                RadioLine line;
+                line.who = "Dispatch";
+                line.text = std::string("All units be advised, ComEdy reports a power failure in ") + st.def->district +
+                            ". Traffic signals are out in the area, use caution.";
+                m_services->radioLine(line, 3.0f);
+            }
             break;
         case K::Restored:
             redline::log::info(e.text);

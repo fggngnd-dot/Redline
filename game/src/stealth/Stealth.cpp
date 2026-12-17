@@ -136,7 +136,7 @@ float Stealth::lightAt(const World& world, const power::PowerGrid* grid, const g
     const float power = grid ? grid->power(q) : 1.0f;
     // Street lights, shop windows and the glow of the city: brighter downtown.
     const float density = world.density(q);
-    const float artificial = density > 0.05f ? 0.38f + 0.5f * std::min(1.0f, density * 1.2f) : 0.04f;
+    const float artificial = density > 0.05f ? 0.2f + 0.32f * std::min(1.0f, density * 1.2f) : 0.04f;
     const float moon = 0.07f;
     return std::clamp(std::max(daylight, moon + (1.0f - daylight) * artificial * power), 0.0f, 1.0f);
 }

@@ -50,6 +50,8 @@ cbuffer FrameConstants : register(b0)
     float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
     float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
     float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
+    float4 gBlackout[8];     // districts without power: xy min corner, zw max corner (world X/Z)
+    float4 gBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
     TextureLayerParams gLayers[128];
 };
 
@@ -648,6 +650,20 @@ float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f
     return sum;
 }
 
+// How much power the grid gives this spot (0 blacked out .. 1 normal).
+float gridPower(float2 p)
+{
+    float power = 1.0;
+    [loop] for (uint k = 0; k < 8; ++k) {
+        float l = gBlackoutLevel[k >> 2][k & 3];
+        if (l <= 0.0) continue;
+        float2 d = max(gBlackout[k].xy - p, p - gBlackout[k].zw);
+        float inside = 1.0 - smoothstep(-4.0, 4.0, max(d.x, d.y));
+        power = min(power, 1.0 - l * inside);
+    }
+    return power;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -923,9 +939,17 @@ LitOut LitPS(LitVSOut i)
     float3 f0 = lerp(f0s.xxx, albedo, metal);
     float3 diffuseColor = albedo * (1.0 - metal);
 
+    // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
+    float grid = 1.0;
+    if ((((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
+        grid = gridPower(P.xz);
+        if (i.mat == MAT_FACADE || i.mat == MAT_WINDOW || i.mat == MAT_GLASS || i.mat == MAT_SIGN ||
+            i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR)
+            emissive *= grid;
+    }
     float3 color;
     float3 ambientPart = 0.0;
-    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 : indoorLight(i.rel);
+    float3 roomLight = i.mat == MAT_INTERIOR ? float3(1.0, 0.9, 0.76) * 1.05 * lerp(0.05, 1.0, grid) : indoorLight(i.rel);
     bool indoors = any(roomLight > 0.0);
     if (indoors) {
         // Indoors: lit by the room's ceiling lights instead of the sun and sky.
