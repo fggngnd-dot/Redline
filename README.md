@@ -1,5 +1,7 @@
 # Redline
 
+![Redline: main menu](docs/screenshots/menu-main.jpg)
+
 Redline is an in-house game engine, written from scratch in C++, for an
 original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
@@ -8,6 +10,8 @@ and look at.
 ![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
 ![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
 ![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
+![A unit arrives code three while the radio reads out the full description (subtitles on)](docs/screenshots/m9-radio-units-arrive.jpg)
+![With subtitles on, the panel lists everything police know: hair, each clothing item, the duffel bag](docs/screenshots/m9-radio-description.jpg)
 ![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
 ![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
 ![After](docs/screenshots/visual-after-street.jpg)
@@ -67,6 +71,107 @@ and look at.
 - Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
 - Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
 - Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+## Visual pass 5: city lights at night
+
+Lamps now light the world around them instead of only glowing.
+
+- **Local lights** in both renderers (`Renderer::localLights`, `LocalLight`):
+  point and spot lights, the nearest 32 each frame
+  (engine/src/LocalLights.cpp), shaded with the same physically based
+  lighting as the sun.
+- **Street lamps** cast warm pools of light on the pavement, the road, parked
+  cars and the bottom of buildings.
+- **Headlights** throw a beam down the road ahead of every car that has its
+  lights on.
+- **Lit shops** spill their light out of the windows onto the pavement.
+
+![Night before](docs/screenshots/lights-before-drive.jpg)
+![Night after](docs/screenshots/lights-after-drive.jpg)
+
+
+## Title screen, menus, settings, accessibility and a dev menu
+
+![Main menu over Shy Town at dusk](docs/screenshots/menu-main.jpg)
+![The intro: a tachometer needle climbs into the red, then the logo hits](docs/screenshots/menu-intro-tach.jpg)
+![The logo](docs/screenshots/menu-intro-hit.jpg)
+![Title screen](docs/screenshots/menu-title.jpg)
+![Settings: display](docs/screenshots/menu-settings-display.jpg)
+![Settings: controls, every action rebindable on keyboard, mouse and gamepad](docs/screenshots/menu-settings-controls.jpg)
+![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
+![Pause menu](docs/screenshots/menu-pause.jpg)
+![Dev menu (F12) with the stats corner](docs/screenshots/menu-dev.jpg)
+![Dev menu: god mode and body cheats](docs/screenshots/menu-dev-player.jpg)
+
+- **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
+- **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
+- **Pause menu** (Esc or Start): resume, settings, controls, accessibility, quit to title, quit to desktop.
+- **Settings** (saved to `%APPDATA%\Redline\settings.ini`, `~/.config/redline/settings.ini` elsewhere; applied live):
+  - Display: window mode (windowed, borderless, full screen), resolution, v-sync, frame rate limit, field of view, brightness, gamma.
+  - Graphics: quality preset, texture quality, shadows, ambient occlusion, reflections, bloom, anti-aliasing, film grain.
+  - Audio: master, sound effects, music, dialogue, police radio and interface volumes; mono audio.
+  - Controls: every action rebindable (two keyboard/mouse keys + a gamepad button each), hold or toggle per action, clash warnings, left-handed layout, reset, mouse and stick sensitivity, invert Y, stick dead zone, vibration on/off, strength and a test button.
+  - Gameplay: slow motion while aiming, game speed, camera shake, HUD on/off, units.
+  - Accessibility: subtitles (size, background, speaker names and colours), sound captions with direction, on-screen direction markers for gunfire/horns/crashes/blasts, colour-blind filters (protanopia, deuteranopia, tritanopia, with strength), high-contrast menus, menu and text size, an easy-to-read font (Atkinson Hyperlegible), menu narration read aloud (Windows text-to-speech, adjustable rate), reduced motion, hold-or-toggle for every button, mono audio, slower game speed, left-handed layout.
+- **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
+- **Dev menu** (F12, or Back + Start on a pad): player cheats (god mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal), teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
+- Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
+## Visual pass 4: detailed cars
+
+Every car body up close (under 55 m) is now built with far more detail. The
+far version is unchanged.
+
+- **Shut lines**: the doors and trunk lid have real 6 mm panel gaps on
+  stations of their own, with softly shaded edges either side, instead of
+  wide painted stripes.
+- **Light clusters**: headlights have a gloss-black housing, two chrome
+  projector bowls, an LED light guide along the lower edge (it glows with the
+  headlights) and an amber indicator. Tail lights are red lenses with a
+  glowing outline and bar, plus reverse and indicator lamps. Their outlines
+  are smooth curves laid onto the body's surface (game/src/CarModels.cpp:
+  `SurfaceProbe`, `Outline`, `layOnto`).
+- **Grille and intake**: a framed honeycomb mesh (chrome slats on chrome-trim
+  cars and trucks) with a badge, and a honeycomb intake across the bumper.
+- **Number plates** front and back, with a frame, a blue band and characters.
+- **Door handles**: a darker recess with a rounded pull.
+- **See-through tinted glass** with a **cabin** behind it: lining, front
+  seats and a rear bench with headrests, dashboard, instrument hood, centre
+  screen, vents, console, shifter and a steering wheel. Trim colour varies by
+  model (black, grey, tan, red). The windows are a separate mesh
+  (`CarModelData::glass`) drawn in the see-through glass pass.
+- **Paint** has a deeper clear coat; **tyres** have tread blocks and a lighter
+  sidewall.
+
+![Cars before](docs/screenshots/cars-before-row.jpg)
+![Cars after](docs/screenshots/cars-after-row.jpg)
+![Front three-quarter](docs/screenshots/cars-after-front.jpg)
+![Headlights at night](docs/screenshots/cars-after-night.jpg)
+
+## The body: food, sleep, habits, injuries
+
+Your character now has a body to look after (`game/src/body/`).
+
+- **Cores.** Three rings, bottom left: health, stamina and focus. The ring is the bar, the disc inside is its core. Cores drain over game time (a game day is 48 real minutes) and are filled by eating and sleeping; a fuller core refills its bar faster. Health regenerates faster on a full stomach; stamina drains while sprinting (run it dry and you're winded); focus drains while aiming and steadies your aim.
+- **Food and drink.** Portly's counter (beef, combo, Polish, cheese fries), the 7-Elevated till (snacks, coffee, energy drinks, beer, smokes, patches, cold medicine, bandages), and the **Shady Dog** cart by the start, whose cheap food can give you **food poisoning** (you double over and throw up).
+- **Habits.** Nicotine, alcohol, Rush (an upper), Haze (a downer) and Oxynil painkillers. Each has a level in your blood that wears off and a dependence that builds with use. Once hooked, going without brings **withdrawal**: shaky, blurry aim, stress, cravings. Patches, support meetings and three-day **rehab** at the Second Wind clinic help; the habit fades after enough clean days. Too much at once is an overdose (alcohol poisoning, a Rush heart attack, pills with booze).
+- **Drunk** you weave as you walk, see double and blurry, and wake up with a **hangover**. **Rush** makes you faster with colours popping, then crashes. **Haze** calms you right down, gives you the munchies and makes the colours swim.
+- **Weight and fitness.** Calories in and out (running and workouts burn them). Workouts at the **Iron Lung Gym** and running build fitness: higher top speed and more stamina. Overeating puts on weight, which slows you down.
+- **Sickness.** Colds (more likely when exhausted or stressed), food poisoning, hangovers, infected wounds. They pass with time and sleep; medicine and the hospital help.
+- **Stress** rises with crime (shooting, wanted stars), lost sleep, withdrawal and injuries; music (the jukebox at **The Dry Heave Tavern**), therapy, the cats at **Purr-gatory Cat Cafe**, sleep, and for a while smoking and drinking bring it down. High stress shakes your aim; panic throbs at the edges of the screen.
+- **Injuries.** Gunshots, hard falls, car crashes, fights and animal attacks cause bleeding, bruising, broken arms, legs and ribs, and concussions. A broken leg means a limp and no sprinting; a broken arm wrecks your aim; bleeding drains health until you bandage it (U) or it clots. Everything heals slowly by itself, faster asleep; the **hospital** sets bones in casts and stitches you up (the nurse may call the police if you're wanted); the **back-alley doc** ("No questions asked") is cheaper and quieter, but wounds sometimes get infected.
+- **Vial No. 9**, only from the back-alley doc: an experimental drug. A third of the time it heals everything instantly, a third it fortifies you for a day (every core maxed, endless stamina, steady aim), a third it's a bad batch.
+- **Grooming.** Hair and beard grow; **Ink & Clippers** cuts, trims and shaves, and tattoos (nine designs). Scars from bullets, crashes, claws and surgery stay. (They're tracked now; showing them on the character mesh comes with the character work.) Age is only a character-creator setting.
+- **Sleep** in your bed: 8 hours pass, then the game saves. The body is saved in the same `redline_save.txt`.
+- **Screen effects** in both renderers: blur, double vision, wobble, desaturation, hue shift, tint, a heartbeat pulse and fade to black (`Renderer::screenEffects`).
+
+Keys: walk up to a counter and the menu opens (**N / M** choose, **E** buy). **I** opens the body panel (habits, pocket, build, looks), **U** uses the chosen pocket item (N / M choose while the panel is open).
+New flags: `--body "drunk 6;break leg;..."` runs body dev commands (see `Body::devCommandList()`, ready for the dev menu), `--vendor N` stands you at a vendor's counter, `--body-panel`, `--nobody`. Checks: `RedlineBodyChecks`.
+
+![The Shady Dog cart](docs/screenshots/body-cart.jpg)
+![Drunk at The Dry Heave Tavern: blur and double vision](docs/screenshots/body-bar-drunk.jpg)
+![Ink & Clippers, with the body panel open](docs/screenshots/body-panel.jpg)
+![A bad batch of Vial No. 9 at the back-alley doc](docs/screenshots/body-alley-vial.jpg)
+
+Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mapping shader compiles in a validator and the Windows build compiles with MinGW, but nobody has seen it run), and how the body feels to play at real speed.
 
 ## Visual pass 3: volumetric clouds and the northern lights
 
@@ -148,13 +253,36 @@ comes is the nearest, from a real station, through real traffic.
   Officers check people against it, so change your clothes or your car and
   they may walk right past you. The HUD shows what the police know
   ("Suspect: ...", "Vehicle: ...") and how fresh it is.
-- **A police radio.** A dispatcher reads out each call over the radio
-  (crime, nearest corner and district, the suspect's description and car),
-  units call in responding, in pursuit and heading which way, the wanted
-  level ramping up, "officer down", "code four" when it's over, and the
-  ambulance and fire crews' traffic. The voice is the speech engine built
-  into Windows (no download, no licence), put through a radio filter with
-  static, squelch and a chirp. Turn it off with `--noradio`.
+- **A police radio you hear, not read.** A dispatcher reads out each call
+  in full: the crime, the nearest corner and district, then everything the
+  witnesses gave ("a male in his twenties, medium build, about five foot
+  ten, short dark brown hair and stubble, wearing a black bomber jacket over
+  a white T-shirt, blue jeans and possibly white sneakers, carrying a black
+  duffel bag, armed with a handgun"), the car with its partial plate in the
+  phonetic alphabet, and which way you went on which street. Officers call
+  in what they're doing and what they find: responding, on scene, victims
+  down and how bad, eyes on the suspect, foot pursuits, car chases with
+  streets and speeds, shots fired, holding you at gunpoint, suspect lost,
+  in custody. Paramedics and fire crews talk too, and other units' routine
+  traffic (traffic stops, plate checks) murmurs underneath and sometimes
+  talks over it. The wording changes from call to call.
+- **Natural voices.** The radio uses Piper, an offline neural
+  text-to-speech program (MIT licence), with voices trained on
+  public-domain recordings: one for the dispatcher, three for the units.
+  CMake downloads them (about 330 MB, pinned and hash-checked) into
+  `bin/assets/voices` the first time you configure; turn that off with
+  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
+  built into Windows. The radio effect is light on purpose (band-limited,
+  gentle compression, faint static, squelch and a chirp) so every word is
+  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+  sample.
+- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
+  show the radio's words at the bottom of the screen, the call log and what
+  the police know about you. Off by default: you hear it instead.
+- **A bag of cash.** Taking big money from a bank (a teller's drawer, the
+  safe, the vault) puts it in a black duffel bag in your hand, and
+  witnesses describe it. You lose it if you're busted or wasted (`--carry`
+  starts you with one).
 - **Ambulances and fire engines stay back** a block or two while the scene
   isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
   injured, load them on a stretcher and drive them to a hospital (lights
@@ -546,6 +674,10 @@ On foot:
 | F | Get into a car (a traffic car's driver is pulled out) |
 | J | Set the nearest car on fire (the fire department comes) |
 | K | The nearest person collapses (an ambulance comes) |
+| N / M, E | At a shop counter: choose from the menu, buy |
+| I | Body panel: habits, pocket, build, looks |
+| U | Use the chosen pocket item (smoke, pill, bandage, patch...) |
+| O | Subtitles on/off (the police radio's words, the call log, what the police know) |
 
 Driving (press F next to a car to get in, F again to get out):
 

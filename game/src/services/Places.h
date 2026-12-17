@@ -19,6 +19,13 @@ std::string streetAlongX(int lineZ);
 std::string streetAlongZ(int lineX);
 // For the radio: the nearest corner (or "<street> near <cross street>"), then the district or town.
 std::string radioPlace(const World& world, glm::vec3 where);
+// The street someone is moving along and the next cross street ahead of them
+// ("Michigain Avenue", "Madcap Street"). Both empty out of town; `toward`
+// empty when standing still.
+struct StreetTravel {
+    std::string street, toward;
+};
+StreetTravel streetTravel(const World& world, glm::vec3 where, glm::vec3 velocity);
 
 } // namespace services
 } // namespace sandbox

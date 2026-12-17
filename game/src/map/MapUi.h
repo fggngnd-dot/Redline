@@ -55,6 +55,7 @@ struct MapLive {
     float speed = 0.0f;           // m/s
     bool driving = false;
     float health = 100.0f;
+    bool showHealth = true;       // a bar under the minimap (off when the body's rings show it)
     float time = 0.0f;            // game seconds
     // Wanted: stars, whether they can see you, and where they're searching.
     int stars = 0;
@@ -92,6 +93,9 @@ public:
 
     // Health is shown under the minimap (the services HUD leaves it out then).
     bool showsHealth() const { return m_fontReady; }
+    bool minimapShown() const { return m_fontReady; }
+    // The minimap's right edge (pixels at 1080p): other HUD at the bottom left goes beside it.
+    static constexpr float kMinimapRight = 366.0f;
 
     // Where a point is, as the map's footer says it ("Michigain Ave & Madcap St, The Ring").
     static std::string describe(const World& world, glm::vec2 p);

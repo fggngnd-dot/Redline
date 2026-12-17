@@ -69,6 +69,18 @@ ServiceView::ServiceView()
         m_stretcher = upload(mb.data());
     }
     {
+        // A black duffel bag, hanging by its handles from a hand at the origin: the bag along X, below.
+        MeshBuilder mb;
+        const glm::vec3 nylon{0.035f, 0.035f, 0.04f}, strap{0.02f, 0.02f, 0.02f}, zip{0.4f, 0.4f, 0.42f};
+        mb.ellipsoid({0.0f, -0.3f, 0.0f}, {0.3f, 0.15f, 0.15f}, nylon, Material::Plain, 14, 10);
+        mb.box({-0.27f, -0.36f, -0.135f}, {0.27f, -0.2f, 0.135f}, nylon, Material::Plain);
+        mb.box({-0.24f, -0.155f, -0.012f}, {0.24f, -0.145f, 0.012f}, zip, Material::Metal);        // the zip
+        mb.box({-0.13f, -0.16f, -0.02f}, {-0.1f, 0.0f, 0.02f}, strap, Material::Plain);            // handles
+        mb.box({0.1f, -0.16f, -0.02f}, {0.13f, 0.0f, 0.02f}, strap, Material::Plain);
+        mb.box({-0.13f, -0.02f, -0.02f}, {0.13f, 0.01f, 0.02f}, strap, Material::Plain);
+        m_duffel = upload(mb.data());
+    }
+    {
         const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
         m_pistol = upload(pistol.mesh);
         m_pistolMuzzle = pistol.muzzle;
@@ -220,6 +232,13 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
     for (const auto& u : sim.services().units())
         if (u->stretcherOut)
             out.push_back({m_stretcher.get(), yawMat(u->stretcherYaw), u->stretcher});
+    // What the player's carrying (a bag of loot), in the left hand.
+    if (!sim.carrying().empty() && !sim.playerCar() && sim.player().state() == Player::State::OnFoot) {
+        const BoneTransform fore = sim.playerBones()[ForeArmL].at(blend);
+        const glm::vec3 hand = fore.position + fore.rotation * glm::vec3(0.0f, -0.36f * sim.rig().scale(), 0.0f);
+        // Hangs straight down, swinging with the body's facing.
+        out.push_back({m_duffel.get(), yawMat(sim.player().yaw() + 1.5708f), hand});
+    }
 }
 
 std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
@@ -248,6 +267,15 @@ void ServiceView::message(const std::string& text, float time)
     m_lines.push_back({text, time});
     while (m_lines.size() > 5)
         m_lines.pop_front();
+}
+
+void ServiceView::radioSubtitle(const std::string& who, const std::string& text, float time)
+{
+    // Shown about as long as it takes to say (a dispatcher reads ~15 characters a second).
+    const float start = m_subs.empty() ? time : std::max(time, m_subs.back().time + m_subs.back().duration);
+    m_subs.push_back({who, text, start, std::clamp(float(text.size()) / 15.0f + 1.0f, 2.5f, 30.0f)});
+    while (m_subs.size() > 12)
+        m_subs.pop_front();
 }
 
 void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, float time, bool flying)
@@ -286,6 +314,8 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
             std::string line = wanted.hot(simTime) ? "POLICE HAVE EYES ON YOU" : "SEARCHING THE AREA";
             hud.shadowedText(line, {float(size.x) - 40.0f * s, 112.0f * s}, 26.0f * s,
                              wanted.hot(simTime) ? Rgba{1.0f, 0.35f, 0.3f, 1.0f} : Rgba::white(0.9f), TextAlign::Right);
+        }
+        if (wanted.active() && subtitles) {
             // What they're going on: who, what car, and how fresh it is.
             float y = 142.0f * s;
             const SuspectDescription& d = wanted.description();
@@ -304,17 +334,54 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
                           wanted.crimes() == 1 ? "" : "s", double(wanted.heat()));
             hud.shadowedText(line2, {float(size.x) - 40.0f * s, y}, 19.0f * s, Rgba::white(0.6f), TextAlign::Right);
         }
-        // Health, bottom left (only once hurt).
-        if (healthBar && sim.health() < 99.5f) {
+        // Health, bottom left (only once hurt), unless the body's rings show it.
+        if (healthBar && sim.health() < 99.5f && !sim.bodyEnabled) {
             const glm::vec2 at(40.0f * s, float(size.y) - 56.0f * s), barSize(260.0f * s, 12.0f * s);
             hud.rect(at - glm::vec2(3.0f * s), barSize + glm::vec2(6.0f * s), Rgba::black(0.5f));
             hud.rect(at, {barSize.x * sim.health() / 100.0f, barSize.y}, Rgba{0.86f, 0.13f, 0.16f, 0.95f});
         }
     }
 
+    // Subtitles, bottom centre: the line being said, wrapped.
+    if (subtitles) {
+        const Subtitle* now = nullptr;
+        for (const Subtitle& sub : m_subs)
+            if (time >= sub.time && time < sub.time + sub.duration)
+                now = &sub;
+        if (now) {
+            const float px = 25.0f * s, maxWidth = float(size.x) * 0.62f;
+            std::vector<std::string> rows;
+            std::string row, word;
+            const std::string all = now->who + ": " + now->text + " ";
+            for (char c : all) {
+                if (c != ' ') {
+                    word += c;
+                    continue;
+                }
+                const std::string tryRow = row.empty() ? word : row + " " + word;
+                if (!row.empty() && hud.textWidth(tryRow, px) > maxWidth) {
+                    rows.push_back(row);
+                    row = word;
+                } else {
+                    row = tryRow;
+                }
+                word.clear();
+            }
+            if (!row.empty())
+                rows.push_back(row);
+            float y = float(size.y) - 120.0f * s - float(rows.size()) * 32.0f * s;
+            for (const std::string& r : rows) {
+                hud.shadowedText(r, {float(size.x) * 0.5f, y}, px, Rgba{0.85f, 0.95f, 1.0f, 1.0f}, TextAlign::Center);
+                y += 32.0f * s;
+            }
+        }
+    }
+
     // Radio chatter, top left: each line fades after a while.
     float y = 54.0f * s;
     for (const Line& l : m_lines) {
+        if (!subtitles)
+            break;
         const float age = time - l.time;
         if (age > 9.0f)
             continue;

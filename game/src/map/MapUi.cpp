@@ -874,7 +874,7 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
     }
 
     // Health under the map.
-    {
+    if (live.showHealth) {
         const glm::vec2 at(frameMin.x - 3.0f * u, frameMax.y + 6.0f * u);
         const glm::vec2 bar(size.x + 6.0f * u, 7.0f * u);
         m_canvas.rect(at, bar, {0.02f, 0.02f, 0.03f, 0.75f});
@@ -883,14 +883,14 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
         m_canvas.rect(at + glm::vec2(1.5f * u), {(bar.x - 3.0f * u) * h, bar.y - 3.0f * u}, col);
     }
 
-    // The street, and the district or town, beside the map.
+    // The street, and the district or town, just above the map.
     {
-        const float x = frameMax.x + 20.0f * u;
+        float x = frameMin.x - 2.0f * u;
+        const float y = frameMin.y - 12.0f * u;
         if (!m_here.empty())
-            m_canvas.shadowedText(upper(m_here), {x, frameMax.y - 24.0f * u}, 30.0f * u, Rgba::white(0.95f));
+            x += m_canvas.shadowedText(upper(m_here), {x, y}, 28.0f * u, Rgba::white(0.95f)) + 12.0f * u;
         if (!m_hereArea.empty())
-            m_canvas.shadowedText(upper(m_hereArea), {x, frameMax.y + 1.0f * u}, 20.0f * u,
-                                  Rgba::white(0.62f));
+            m_canvas.shadowedText(upper(m_hereArea), {x, y}, 20.0f * u, Rgba::white(0.62f));
     }
 }
 

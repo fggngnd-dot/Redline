@@ -36,6 +36,11 @@ public:
     std::vector<SirenSource> sirens(const Simulation& sim) const;
     // Radio chatter to show (from Simulation::takeMessages).
     void message(const std::string& text, float time);
+    // What was said on the police radio, for subtitles.
+    void radioSubtitle(const std::string& who, const std::string& text, float time);
+    // On-screen text is optional: the radio is heard. With subtitles on, the
+    // radio's words, the call log and what the police know show on screen too.
+    bool subtitles = false;
     // Adds the HUD to a canvas that's already drawing (after the combat HUD).
     void drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, float time, bool flying);
 
@@ -46,13 +51,19 @@ private:
     const LightBar& lightBar(const Simulation& sim, int model);
 
     std::map<int, LightBar> m_bars;
-    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash;
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel;
     glm::vec3 m_pistolMuzzle{0.0f};
     struct Line {
         std::string text;
         float time;
     };
     std::deque<Line> m_lines;
+    struct Subtitle {
+        std::string who, text;
+        float time;
+        float duration;
+    };
+    std::deque<Subtitle> m_subs;
     std::string m_banner; // BUSTED / WASTED
     float m_bannerTime = -100.0f;
 };

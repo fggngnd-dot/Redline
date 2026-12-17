@@ -87,4 +87,31 @@ std::string radioPlace(const World& w, glm::vec3 where)
     return place;
 }
 
+StreetTravel streetTravel(const World& w, glm::vec3 where, glm::vec3 v)
+{
+    StreetTravel out;
+    const glm::vec2 p{where.x, where.z};
+    if (!w.settlementAt(p))
+        return out;
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = p - w.origin();
+    const float fx = (rel.x - rw * 0.5f) / pitch, fz = (rel.y - rw * 0.5f) / pitch;
+    const int lineX = int(std::floor(fx + 0.5f)), lineZ = int(std::floor(fz + 0.5f));
+    const float dx = std::abs(rel.x - (float(lineX) * pitch + rw * 0.5f));
+    const float dz = std::abs(rel.y - (float(lineZ) * pitch + rw * 0.5f));
+    const bool moving = glm::length(glm::vec2(v.x, v.z)) > 1.0f;
+    // Along X (east-west) if moving that way, or nearer an east-west street when still.
+    const bool alongX = moving ? std::abs(v.x) > std::abs(v.z) : dz < dx;
+    if (alongX) {
+        out.street = streetAlongX(lineZ);
+        if (moving)
+            out.toward = streetAlongZ(v.x > 0.0f ? int(std::floor(fx)) + 1 : int(std::ceil(fx)) - 1);
+    } else {
+        out.street = streetAlongZ(lineX);
+        if (moving)
+            out.toward = streetAlongX(v.z > 0.0f ? int(std::floor(fz)) + 1 : int(std::ceil(fz)) - 1);
+    }
+    return out;
+}
+
 } // namespace sandbox::services

@@ -60,6 +60,8 @@ add_library(RedlineGame STATIC
     src/services/DispatchRadio.h
     src/services/Places.cpp
     src/services/Places.h
+    src/services/RadioScript.cpp
+    src/services/RadioScript.h
     src/services/Services.cpp
     src/services/Services.h
     src/services/Stations.cpp
@@ -126,6 +128,36 @@ add_library(RedlineGame STATIC
     src/map/MapRoute.h
     src/map/MapUi.cpp
     src/map/MapUi.h
+    # Front end: title screen, menus, settings, accessibility, dev menu
+    src/ui/Captions.cpp
+    src/ui/Captions.h
+    src/ui/Controls.cpp
+    src/ui/Controls.h
+    src/ui/DevMenu.cpp
+    src/ui/DevMenu.h
+    src/ui/FrontEnd.cpp
+    src/ui/FrontEnd.h
+    src/ui/Logo.cpp
+    src/ui/Logo.h
+    src/ui/MenuAudio.cpp
+    src/ui/MenuAudio.h
+    src/ui/Settings.cpp
+    src/ui/Settings.h
+    src/ui/Theme.cpp
+    src/ui/Theme.h
+    src/ui/TitleScene.cpp
+    src/ui/TitleScene.h
+    src/ui/Widgets.cpp
+    src/ui/Widgets.h
+    # The player's body: cores, food, sleep, habits, sickness, injuries, grooming
+    src/body/Body.cpp
+    src/body/Body.h
+    src/body/BodyShops.cpp
+    src/body/BodyShops.h
+    src/body/BodyView.cpp
+    src/body/BodyView.h
+    src/body/Consumables.cpp
+    src/body/Consumables.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 if(WIN32)

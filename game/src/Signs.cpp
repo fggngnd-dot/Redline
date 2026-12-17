@@ -91,6 +91,14 @@ const Brand kBrands[] = {
     {"SASQUATCH CROSSING", SignKind::Landmark, 0xF5C400, 0x111111, Face::Bold},
     {"IRONBACK CONSOLIDATED - KEEP OUT", SignKind::Landmark, 0x8A1C12, 0xF4F1E8, Face::Tall},
     {"NO POACHING - KASKAW DEPT OF NATURAL RESOURCES", SignKind::Landmark, 0xF4F1E8, 0x0E5C2E, Face::Tall},
+    // The body's places (body/BodyShops.cpp): food, drink, fitness, grooming, care.
+    {"SHADY DOG", SignKind::Landmark, 0xF6C21A, 0xB3121B, Face::Bold},
+    {"The Dry Heave Tavern", SignKind::Landmark, 0x14281C, 0xF3D98B, Face::Script, 0x8C1C13},
+    {"IRON LUNG GYM", SignKind::Landmark, 0x111111, 0xE8E8E8, Face::Wide, 0xD62828},
+    {"INK & CLIPPERS", SignKind::Landmark, 0x1A1A1A, 0xE9C46A, Face::Serif, 0xC1121F},
+    {"SECOND WIND COMMUNITY CLINIC", SignKind::Landmark, 0xF4F7F5, 0x1D6FA3, Face::Wide, 0x2A9D8F},
+    {"Purr-gatory Cat Cafe", SignKind::Landmark, 0xFBE3E8, 0x5B2A86, Face::Script},
+    {"NO QUESTIONS ASKED", SignKind::Landmark, 0x2B2B2B, 0xC9C2B0, Face::Tall},
 };
 constexpr int kBrandCount = int(sizeof(kBrands) / sizeof(kBrands[0]));
 

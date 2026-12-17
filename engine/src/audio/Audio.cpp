@@ -72,17 +72,45 @@ void AudioDevice::remove(const Voice* voice)
 
 void AudioDevice::mix(float* out, int frames)
 {
+    // Each voice is rendered on its own, then added in at its bus's volume.
+    constexpr int kChunk = 4096;
+    if (m_scratch.size() < size_t(kChunk * 2))
+        m_scratch.resize(size_t(kChunk * 2)); // first call only
+    float target[kBusCount];
+    for (int b = 0; b < kBusCount; ++b)
+        target[b] = std::clamp(busVolume[b].load(), 0.0f, 1.0f);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        for (const auto& v : m_voices)
-            v->render(out, frames, m_sampleRate);
+        for (int start = 0; start < frames; start += kChunk) {
+            const int n = std::min(kChunk, frames - start);
+            for (const auto& v : m_voices) {
+                std::fill(m_scratch.begin(), m_scratch.begin() + n * 2, 0.0f);
+                v->render(m_scratch.data(), n, m_sampleRate);
+                const int bus = std::clamp(int(v->bus()), 0, kBusCount - 1);
+                const float g0 = m_busGain[bus], g1 = target[bus];
+                float* o = out + start * 2;
+                for (int i = 0; i < n; ++i) {
+                    const float g = g0 + (g1 - g0) * (float(i) / float(n));
+                    o[i * 2] += m_scratch[size_t(i * 2)] * g;
+                    o[i * 2 + 1] += m_scratch[size_t(i * 2 + 1)] * g;
+                }
+            }
+            for (int b = 0; b < kBusCount; ++b)
+                m_busGain[b] = target[b];
+        }
         m_voices.erase(std::remove_if(m_voices.begin(), m_voices.end(), [](const auto& v) { return v->finished(); }),
                        m_voices.end());
     }
     // Soft limiter: loud crashes squash instead of clipping.
     const float gain = masterVolume.load();
-    for (int i = 0; i < frames * 2; ++i)
-        out[i] = std::tanh(out[i] * gain);
+    const bool oneChannel = mono.load();
+    for (int i = 0; i < frames; ++i) {
+        float l = out[i * 2], r = out[i * 2 + 1];
+        if (oneChannel)
+            l = r = (l + r) * 0.5f;
+        out[i * 2] = std::tanh(l * gain);
+        out[i * 2 + 1] = std::tanh(r * gain);
+    }
 }
 
 bool writeWav(const std::string& path, const std::vector<float>& stereo, int sampleRate)

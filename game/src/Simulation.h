@@ -5,10 +5,12 @@
 // player's machine.
 
 #include "Cars.h"
+#include "CharacterMeshes.h"
 #include "Pedestrians.h"
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "body/Body.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "hunting/Hunting.h"
@@ -61,6 +63,8 @@ public:
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
+    // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
+    void blastAt(const glm::vec3& centre, float radius, float strength);
 
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
@@ -125,16 +129,30 @@ public:
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
     // Lines for the police radio's voice since the last call.
-    std::vector<std::string> takeRadio();
+    std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
     std::vector<glm::vec3> takeServiceShots();
     // What a witness would say the player looks like right now.
     SuspectDescription describePlayer() const;
+    // What the player looks like (clothes, hair), and what they have in their hands.
+    const CharacterLook& playerLook() const { return m_playerLook; }
+    // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
+    void setCarrying(const std::string& item) { m_carrying = item; }
+    const std::string& carrying() const { return m_carrying; }
     // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
     bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
     bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
     // Test helper: somebody calls the police on the player (`stars`: how bad).
     void reportPlayer(int stars);
+
+    // The player's body: cores, food, sleep, habits, sickness, injuries (body/Body.h).
+    body::Body& body() { return *m_body; }
+    const body::Body& body() const { return *m_body; }
+    // Heals (or hurts, negative) the player's health bar.
+    void changeHealth(float amount);
+    bool bodyEnabled = true;
+    // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
+    bool godMode = false;
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
@@ -143,12 +161,13 @@ public:
 
 private:
     void step(const SimInput& input);
-    void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
     void serviceStep(const std::vector<Disturbance>& seen);
     void respawnAt(StationKind kind, const char* what);
+    void goDown(const std::string& why); // health ran out: WASTED
+    void stepBody(const SimInput& input);
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -165,9 +184,11 @@ private:
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
+    CharacterLook m_playerLook{};
+    std::string m_carrying;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;
-    std::vector<std::string> m_radio;
+    std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
     float m_health = 100.0f;
@@ -186,6 +207,8 @@ private:
     std::unique_ptr<combat::ShotTargets> m_allTargets;    // both: what m_combat shoots at
     std::unique_ptr<wildlife::WildlifeSystem> m_wildlife;
     std::unique_ptr<hunting::Hunting> m_hunting;
+    std::unique_ptr<body::Body> m_body;
+    double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};

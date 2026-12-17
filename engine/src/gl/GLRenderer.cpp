@@ -523,6 +523,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             oa[o] = glm::vec4(groundOccluders[o].center, groundOccluders[o].yaw);
             ob[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
+        {
+            glm::vec4 lp[kMaxLocalLights], lc[kMaxLocalLights], ld[kMaxLocalLights];
+            const size_t nl = packLocalLights(camera.position, glm::vec3(0.0f), lp, lc, ld);
+            m_litShader->set("uLocalCount", int(nl));
+            if (nl > 0) {
+                glUniform4fv(m_litShader->location("uLocalPos"), GLsizei(nl), &lp[0].x);
+                glUniform4fv(m_litShader->location("uLocalColor"), GLsizei(nl), &lc[0].x);
+                glUniform4fv(m_litShader->location("uLocalDir"), GLsizei(nl), &ld[0].x);
+            }
+        }
         m_litShader->set("uOccluderCount", int(no));
         if (no > 0) {
             glUniform4fv(m_litShader->location("uOccluderA"), GLsizei(no), &oa[0].x);
@@ -659,6 +669,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_tonemapShader->set("uScene", 0);
     m_tonemapShader->set("uBloom", 1);
     m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
+    m_tonemapShader->set("uExposure", env.exposure * display.brightness);
+    m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));
+    m_tonemapShader->set("uGrainSeed", env.time);
+    {
+        const ScreenEffects& fx = screenEffects;
+        m_tonemapShader->set("uFxA", glm::vec4(fx.blur, fx.doubleVision, fx.wobble, fx.vignette));
+        m_tonemapShader->set("uFxB", glm::vec4(fx.desaturate, fx.hueShift, fx.pulse, fx.blackout));
+        m_tonemapShader->set("uFxC", glm::vec4(fx.tint, fx.tintAmount));
+        m_tonemapShader->set("uFxD", glm::vec4(fx.time, 0.0f, 0.0f, 0.0f));
+    }
     drawFullscreen();
     if (antiAliasing) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

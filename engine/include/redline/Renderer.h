@@ -91,12 +91,33 @@ struct GroundOccluder {
     float strength = 0.8f;    // 0 none .. 1 black right underneath
 };
 
+// A lamp that lights what's around it: a street lamp's pool of light on the
+// pavement, a car's headlight beam. All round (a point light) unless it has a
+// cone (a spot light). The renderer uses the nearest kMaxLocalLights each frame.
+struct LocalLight {
+    glm::vec3 position{0.0f};
+    float radius = 15.0f;          // reaches no further than this (metres)
+    glm::vec3 color{1.0f};         // linear colour x brightness
+    glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
+    float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
+    float cosInner = -2.0f;        // ... where it reaches full brightness
+};
+
 // One corner of a 2D triangle drawn over the finished frame (the HUD:
 // crosshair, ammo, weapon wheel...). Not lit, not fogged, not tone mapped.
 struct OverlayVertex {
     glm::vec2 position{0.0f}; // pixels, from the top-left corner of the window
     glm::vec2 uv{0.0f};       // into the overlay image (0..1)
     uint32_t color = 0;       // sRGB with alpha, premultiplied: r | g << 8 | b << 16 | a << 24
+};
+
+// Screen settings the player picks (applied after tone mapping, both renderers).
+struct DisplayAdjust {
+    float brightness = 1.0f;         // multiplies the exposure (0.5 .. 1.5)
+    float gamma = 1.0f;              // above 1 lifts the shadows, below 1 deepens them
+    float filmGrain = 0.0f;          // 0 .. 1
+    int colorblind = 0;              // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia (daltonize filter)
+    float colorblindStrength = 1.0f; // 0 .. 1
 };
 
 struct RenderStats {
@@ -106,6 +127,27 @@ struct RenderStats {
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+};
+
+// Full-screen effects for how the person you play feels: drunk, high, hurt,
+// sick, in withdrawal. Applied at tone mapping. All zero = a clear head.
+struct ScreenEffects {
+    float blur = 0.0f;         // 0..1: soft focus (up to a few pixels)
+    float doubleVision = 0.0f; // 0..1: a drifting ghost of the picture
+    float wobble = 0.0f;       // 0..1: the picture sways and warps
+    float vignette = 0.0f;     // 0..1: dark edges closing in
+    float desaturate = 0.0f;   // -1..1: grey (positive) or extra colour (negative)
+    float hueShift = 0.0f;     // 0..1: colours slide around the wheel (time-varying)
+    float pulse = 0.0f;        // 0..1: a red heartbeat throb at the edges
+    float blackout = 0.0f;     // 0..1: fade to black
+    glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
+    float tintAmount = 0.0f;
+    float time = 0.0f;         // seconds, for anything that moves
+    bool any() const
+    {
+        return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+    }
 };
 
 // Draws a list of meshes with sun lighting, shadows, a sky and fog.
@@ -123,6 +165,8 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    DisplayAdjust display;          // brightness, gamma, film grain, colour-blind filter
+    ScreenEffects screenEffects;    // drunk / hurt / high (set every frame; all zero = none)
 
     // Where the sun's shadows are sharpest. In a big world, shadows can only
     // cover the area around the camera: set shadowRadius (metres) and move
@@ -143,6 +187,16 @@ public:
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
+    // Street lamps, headlights: the nearest kMaxLocalLights are used.
+    static constexpr size_t kMaxLocalLights = 32;
+    std::vector<LocalLight> localLights;
+
+    // The lights the shaders get: the nearest kMaxLocalLights (counting from
+    // the edge of each one's reach), packed as three vec4s each:
+    // (position, radius), (colour, cosOuter), (direction, cosInner).
+    // `origin` is subtracted from positions (camera-relative renderers).
+    size_t packLocalLights(const glm::vec3& camera, const glm::vec3& origin, glm::vec4* pos, glm::vec4* color,
+                           glm::vec4* dir) const;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.

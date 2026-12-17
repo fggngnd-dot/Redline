@@ -13,6 +13,8 @@
 #include <Jolt/Physics/Body/BodyID.h>
 
 #include <glm/vec3.hpp>
+#include <functional>
+#include <iosfwd>
 #include <string>
 #include <vector>
 
@@ -78,6 +80,15 @@ public:
 
     const std::vector<PlaceState>& places() const { return m_places; }
     int cash() const { return m_cash; }
+    // Pays out of the wallet: false (and nothing paid) if there isn't enough.
+    bool spend(int dollars)
+    {
+        if (dollars > m_cash)
+            return false;
+        m_cash -= dollars;
+        return true;
+    }
+    void addCash(int dollars) { m_cash += dollars; }
     const std::string& prompt() const { return m_prompt; }
     float progress() const { return m_progress; } // a hold action, 0..1 (negative: none)
     const std::string& message() const { return m_message; }
@@ -103,6 +114,10 @@ public:
     // Every home bought and furnished with its starter pieces (for screenshots).
     void ownAllHomes();
     std::string savePath = "redline_save.txt";
+    // Other systems' lines in the same save file (the body): written after the
+    // places' own, and every line of the file is offered on load.
+    std::function<void(std::ostream&)> saveExtra;
+    std::function<void(const std::string&)> loadExtra;
 
 private:
     void updateDoors(Simulation& sim, PlaceState& p, int index, const glm::vec3& player, bool inCar, float dt);

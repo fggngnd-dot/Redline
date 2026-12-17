@@ -26,3 +26,7 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 # island, GPS routes that stay on the roads, and drawing that stays light.
 add_executable(RedlineMapChecks MapChecks.cpp)
 target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
+# The player's body: cores, habits and withdrawal, injuries healing, sickness,
+# fitness and weight, the experimental vial, saving.
+add_executable(RedlineBodyChecks BodyChecks.cpp)
+target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)

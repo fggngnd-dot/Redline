@@ -69,6 +69,7 @@ struct FrameConstants {
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, aoEnabled;
+    glm::vec4 displayAdjust; // gamma, film grain, colour-blind filter, its strength
     float cloudCover, cloudDensity, aurora, weatherPad;
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
@@ -76,6 +77,9 @@ struct FrameConstants {
     glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0), z: ground occluders
     glm::vec4 occluderA[Renderer::kMaxGroundOccluders]; // xyz: footprint centre (camera-relative), w: yaw
     glm::vec4 occluderB[Renderer::kMaxGroundOccluders]; // xy: half size, z: strength
+    glm::vec4 localPos[Renderer::kMaxLocalLights];      // xyz: position (camera-relative), w: reach
+    glm::vec4 localColor[Renderer::kMaxLocalLights];    // rgb: colour x brightness, w: cos of the cone's edge
+    glm::vec4 localDir[Renderer::kMaxLocalLights];      // xyz: cone direction, w: cos where it's at full brightness
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -329,6 +333,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     if (window.hasOpenGL() || !window.nativeHandle())
         throw std::logic_error("D3D12Renderer needs a window made with WindowSettings::openGL = false");
     m_vsync = window.vsync();
+    m_window = &window;
     shadowRadius = 0.0f;
 
     createDevice();
@@ -1159,7 +1164,7 @@ void D3D12Renderer::transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_
 }
 
 void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target,
-                                   uint32_t table, uint32_t drawIndex, const float* params)
+                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows)
 {
     transition(cl, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
@@ -1173,7 +1178,13 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
     dc.index = drawIndex;
     if (params)
         dc.params = {params[0], params[1], params[2], params[3]};
-    cl->SetGraphicsRoot32BitConstants(1, 8, &dc, 0);
+    if (rows) {
+        for (int r = 0; r < 3; ++r)
+            dc.rotationRows[r] = {rows[r * 4], rows[r * 4 + 1], rows[r * 4 + 2], rows[r * 4 + 3]};
+        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+    } else {
+        cl->SetGraphicsRoot32BitConstants(1, 8, &dc, 0);
+    }
     cl->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -1267,7 +1278,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.sunColor = env.sunColor;
     fc.ambientIntensity = env.ambientIntensity;
     fc.skyZenith = env.skyZenith;
-    fc.exposure = env.exposure;
+    fc.exposure = env.exposure * display.brightness;
     fc.skyHorizon = env.skyHorizon;
     fc.fogDensity = env.fogDensity;
     fc.groundBounce = env.groundBounce;
@@ -1285,6 +1296,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
     fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
+    fc.displayAdjust = {display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength};
     fc.cloudCover = env.cloudCover;
     fc.cloudDensity = env.cloudDensity;
     fc.aurora = env.aurora;
@@ -1301,7 +1313,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.occluderA[o] = glm::vec4(groundOccluders[o].center - camPos, groundOccluders[o].yaw);
             fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
-        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), 0.0f};
+        const size_t nl = packLocalLights(camPos, camPos, fc.localPos, fc.localColor, fc.localDir);
+        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(nl)};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
     }
@@ -1439,12 +1452,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
+    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
+    const ScreenEffects& fx = screenEffects;
+    const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
+    const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
+                              fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
     if (antiAliasing) {
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);
     } else {
-        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP); // same format as the LDR target
+        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
     drawOverlay(cl, back);
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
@@ -1461,6 +1479,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     ID3D12CommandList* lists[] = {cl};
     m_queue->ExecuteCommandLists(1, lists);
 
+    if (m_window)
+        m_vsync = m_window->vsync();
     const bool tear = !m_vsync && m_tearingSupported;
     const HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)

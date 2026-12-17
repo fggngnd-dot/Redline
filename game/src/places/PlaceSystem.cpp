@@ -359,6 +359,9 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         m_cash += amount;
         p.spotUsed[size_t(best)] = 1;
         say(std::string("You took ") + dollars(amount) + " from the " + what + ".");
+        // Big money goes in a bag, and a bag of cash is something witnesses remember.
+        if (amount >= 1000 && sim.carrying().empty())
+            sim.setCarrying("black duffel bag");
     };
 
     switch (spot.kind) {
@@ -369,6 +372,9 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
             m_prompt = std::string("The ") + what + " is empty";
             prompted = true;
         } else if (!guardComplies(sim, p, spot.index)) {
+            // The 7-Elevated's till also sells things (body/BodyShops): its menu shows instead.
+            if (p.design.id == PlaceId::SevenElevated && spot.kind == SpotKind::Register && spot.index == 0)
+                break;
             m_prompt = spot.kind == SpotKind::Register ? "Point a gun at the cashier to rob the register"
                                                        : "Point a gun at the teller to empty the drawer";
             prompted = true;
@@ -416,15 +422,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         }
         break;
     case SpotKind::FoodCounter:
-        if (press("order an Italian beef, dipped, with hot giardiniera ($9)")) {
-            if (m_cash >= 9) {
-                m_cash -= 9;
-                say("\"One beef, dipped, hot!\" Messy, perfect, gone in four bites.");
-            } else {
-                say("You can't cover nine bucks.");
-            }
-        }
-        break;
+        break; // the menu is body/BodyShops' (what you eat feeds the body)
     case SpotKind::BuyHome:
         if (p.owned)
             break;
@@ -444,11 +442,12 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
     case SpotKind::SaveBed:
         if (!p.owned)
             break;
-        if (press("sleep (save the game)")) {
+        if (press("sleep 8 hours (saves the game)")) {
+            const std::string slept = sim.body().sleep(8.0f);
             if (save(savePath))
-                say("You sleep like a log. Game saved.");
+                say(slept + " Game saved.");
             else
-                say("Couldn't write the save file.");
+                say(slept + " (Couldn't write the save file.)");
         }
         break;
     case SpotKind::Decorate:
@@ -699,6 +698,8 @@ bool PlaceSystem::save(const std::string& path) const
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
               << c.position.y << " " << c.position.z << " " << c.yaw << "\n";
     }
+    if (saveExtra)
+        saveExtra(f);
     return bool(f);
 }
 
@@ -726,6 +727,8 @@ bool PlaceSystem::load(const std::string& path)
         p.furnitureDirty = true;
     }
     while (std::getline(f, line)) {
+        if (loadExtra)
+            loadExtra(line);
         std::istringstream s(line);
         std::string what;
         s >> what;
