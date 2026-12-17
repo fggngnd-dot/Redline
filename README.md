@@ -52,6 +52,64 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 4: detailed cars
+
+Every car body up close (under 55 m) is now built with far more detail. The
+far version is unchanged.
+
+- **Shut lines**: the doors and trunk lid have real 6 mm panel gaps on
+  stations of their own, with softly shaded edges either side, instead of
+  wide painted stripes.
+- **Light clusters**: headlights have a gloss-black housing, two chrome
+  projector bowls, an LED light guide along the lower edge (it glows with the
+  headlights) and an amber indicator. Tail lights are red lenses with a
+  glowing outline and bar, plus reverse and indicator lamps. Their outlines
+  are smooth curves laid onto the body's surface (game/src/CarModels.cpp:
+  `SurfaceProbe`, `Outline`, `layOnto`).
+- **Grille and intake**: a framed honeycomb mesh (chrome slats on chrome-trim
+  cars and trucks) with a badge, and a honeycomb intake across the bumper.
+- **Number plates** front and back, with a frame, a blue band and characters.
+- **Door handles**: a darker recess with a rounded pull.
+- **See-through tinted glass** with a **cabin** behind it: lining, front
+  seats and a rear bench with headrests, dashboard, instrument hood, centre
+  screen, vents, console, shifter and a steering wheel. Trim colour varies by
+  model (black, grey, tan, red). The windows are a separate mesh
+  (`CarModelData::glass`) drawn in the see-through glass pass.
+- **Paint** has a deeper clear coat; **tyres** have tread blocks and a lighter
+  sidewall.
+
+![Cars before](docs/screenshots/cars-before-row.jpg)
+![Cars after](docs/screenshots/cars-after-row.jpg)
+![Front three-quarter](docs/screenshots/cars-after-front.jpg)
+![Headlights at night](docs/screenshots/cars-after-night.jpg)
+
+## The body: food, sleep, habits, injuries
+
+Your character now has a body to look after (`game/src/body/`).
+
+- **Cores.** Three rings, bottom left: health, stamina and focus. The ring is the bar, the disc inside is its core. Cores drain over game time (a game day is 48 real minutes) and are filled by eating and sleeping; a fuller core refills its bar faster. Health regenerates faster on a full stomach; stamina drains while sprinting (run it dry and you're winded); focus drains while aiming and steadies your aim.
+- **Food and drink.** Portly's counter (beef, combo, Polish, cheese fries), the 7-Elevated till (snacks, coffee, energy drinks, beer, smokes, patches, cold medicine, bandages), and the **Shady Dog** cart by the start, whose cheap food can give you **food poisoning** (you double over and throw up).
+- **Habits.** Nicotine, alcohol, Rush (an upper), Haze (a downer) and Oxynil painkillers. Each has a level in your blood that wears off and a dependence that builds with use. Once hooked, going without brings **withdrawal**: shaky, blurry aim, stress, cravings. Patches, support meetings and three-day **rehab** at the Second Wind clinic help; the habit fades after enough clean days. Too much at once is an overdose (alcohol poisoning, a Rush heart attack, pills with booze).
+- **Drunk** you weave as you walk, see double and blurry, and wake up with a **hangover**. **Rush** makes you faster with colours popping, then crashes. **Haze** calms you right down, gives you the munchies and makes the colours swim.
+- **Weight and fitness.** Calories in and out (running and workouts burn them). Workouts at the **Iron Lung Gym** and running build fitness: higher top speed and more stamina. Overeating puts on weight, which slows you down.
+- **Sickness.** Colds (more likely when exhausted or stressed), food poisoning, hangovers, infected wounds. They pass with time and sleep; medicine and the hospital help.
+- **Stress** rises with crime (shooting, wanted stars), lost sleep, withdrawal and injuries; music (the jukebox at **The Dry Heave Tavern**), therapy, the cats at **Purr-gatory Cat Cafe**, sleep, and for a while smoking and drinking bring it down. High stress shakes your aim; panic throbs at the edges of the screen.
+- **Injuries.** Gunshots, hard falls, car crashes, fights and animal attacks cause bleeding, bruising, broken arms, legs and ribs, and concussions. A broken leg means a limp and no sprinting; a broken arm wrecks your aim; bleeding drains health until you bandage it (U) or it clots. Everything heals slowly by itself, faster asleep; the **hospital** sets bones in casts and stitches you up (the nurse may call the police if you're wanted); the **back-alley doc** ("No questions asked") is cheaper and quieter, but wounds sometimes get infected.
+- **Vial No. 9**, only from the back-alley doc: an experimental drug. A third of the time it heals everything instantly, a third it fortifies you for a day (every core maxed, endless stamina, steady aim), a third it's a bad batch.
+- **Grooming.** Hair and beard grow; **Ink & Clippers** cuts, trims and shaves, and tattoos (nine designs). Scars from bullets, crashes, claws and surgery stay. (They're tracked now; showing them on the character mesh comes with the character work.) Age is only a character-creator setting.
+- **Sleep** in your bed: 8 hours pass, then the game saves. The body is saved in the same `redline_save.txt`.
+- **Screen effects** in both renderers: blur, double vision, wobble, desaturation, hue shift, tint, a heartbeat pulse and fade to black (`Renderer::screenEffects`).
+
+Keys: walk up to a counter and the menu opens (**N / M** choose, **E** buy). **I** opens the body panel (habits, pocket, build, looks), **U** uses the chosen pocket item (N / M choose while the panel is open).
+New flags: `--body "drunk 6;break leg;..."` runs body dev commands (see `Body::devCommandList()`, ready for the dev menu), `--vendor N` stands you at a vendor's counter, `--body-panel`, `--nobody`. Checks: `RedlineBodyChecks`.
+
+![The Shady Dog cart](docs/screenshots/body-cart.jpg)
+![Drunk at The Dry Heave Tavern: blur and double vision](docs/screenshots/body-bar-drunk.jpg)
+![Ink & Clippers, with the body panel open](docs/screenshots/body-panel.jpg)
+![A bad batch of Vial No. 9 at the back-alley doc](docs/screenshots/body-alley-vial.jpg)
+
+Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mapping shader compiles in a validator and the Windows build compiles with MinGW, but nobody has seen it run), and how the body feels to play at real speed.
+
 ## Visual pass 3: volumetric clouds and the northern lights
 
 ![Volumetric clouds at golden hour](docs/screenshots/sky-volumetric-golden.jpg)
@@ -155,7 +213,7 @@ comes is the nearest, from a real station, through real traffic.
   gentle compression, faint static, squelch and a chirp) so every word is
   clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
   sample.
-- **Subtitles are optional.** Press **U** (or start with `--subtitles`) to
+- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
   show the radio's words at the bottom of the screen, the call log and what
   the police know about you. Off by default: you hear it instead.
 - **A bag of cash.** Taking big money from a bank (a teller's drawer, the
@@ -552,7 +610,10 @@ On foot:
 | F | Get into a car (a traffic car's driver is pulled out) |
 | J | Set the nearest car on fire (the fire department comes) |
 | K | The nearest person collapses (an ambulance comes) |
-| U | Subtitles on/off (the police radio's words, the call log, what the police know) |
+| N / M, E | At a shop counter: choose from the menu, buy |
+| I | Body panel: habits, pocket, build, looks |
+| U | Use the chosen pocket item (smoke, pill, bandage, patch...) |
+| O | Subtitles on/off (the police radio's words, the call log, what the police know) |
 
 Driving (press F next to a car to get in, F again to get out):
 

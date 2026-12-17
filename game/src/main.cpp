@@ -82,6 +82,8 @@
 #include "places/PlaceArt.h"
 #include "places/PlaceDesign.h"
 #include "places/PlaceSystem.h"
+#include "body/BodyShops.h"
+#include "body/BodyView.h"
 #include "places/PlacesView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
@@ -319,6 +321,11 @@ struct Options {
     int place = -1;         // --place N: start at a place's front door
     bool freshGame = false; // --fresh: don't load the saved game
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
+    std::string bodyCommands; // --body "drunk 6;break leg": body dev commands at frame 2
+    int vendor = -1;          // --vendor N: stand at a body vendor's counter (frame 3)
+    int vendorPick = -1;      // --vendor-pick N: highlight row N of its menu
+    bool bodyPanel = false;   // --body-panel: the body / pocket panel open
+    bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
@@ -456,6 +463,16 @@ Options parseOptions(int argc, char** argv)
             o.freshGame = true;
         } else if (!std::strcmp(argv[i], "--own-homes")) {
             o.ownHomes = true;
+        } else if (!std::strcmp(argv[i], "--body") && i + 1 < argc) {
+            o.bodyCommands = argv[++i];
+        } else if (!std::strcmp(argv[i], "--vendor") && i + 1 < argc) {
+            o.vendor = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--vendor-pick") && i + 1 < argc) {
+            o.vendorPick = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--body-panel")) {
+            o.bodyPanel = true;
+        } else if (!std::strcmp(argv[i], "--nobody")) {
+            o.nobody = true;
         } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
             for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
             o.hasOrbit = true;
@@ -801,7 +818,7 @@ int run(int argc, char** argv)
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
-        std::unique_ptr<redline::Mesh> body, bodyFar, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
     };
     std::vector<CarMeshes> carMeshes;
     {
@@ -814,6 +831,8 @@ int run(int argc, char** argv)
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            if (!m.glass.indices.empty())
+                cm.glass = std::make_unique<redline::Mesh>(m.glass);
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
             carMeshes.push_back(std::move(cm));
         }
@@ -844,11 +863,23 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // The body: what you eat, smoke and drink, sleep, injuries... and where to get it all.
+    std::unique_ptr<sandbox::body::BodyShops> bodyShops;
+    sandbox::body::BodyView bodyView;
+    bodyView.loadHud();
+    sim.bodyEnabled = !opt.nobody;
     auto makePlaces = [&] {
         if (places)
             places->shutdown(sim);
+        if (bodyShops)
+            bodyShops->shutdown(sim);
         placesView.reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
+        bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
+        // The body is saved in the same file as the places.
+        places->saveExtra = [&sim](std::ostream& f) { sim.body().save(f); };
+        places->loadExtra = [&sim](const std::string& line) { sim.body().loadLine(line); };
+        sim.body() = sandbox::body::Body();
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -1266,6 +1297,8 @@ int run(int argc, char** argv)
             // E acts on the place prompt (not "next weapon") while one is up.
             if (places->interactKeyTaken() && in.combat.cycle > 0)
                 in.combat.cycle = 0;
+            if (bodyShops->keysTaken() && in.combat.cycle > 0)
+                in.combat.cycle = 0; // E buys from the open shop menu
         }
         sandbox::PlaceInput placeIn;
         if (!flying) {
@@ -1284,12 +1317,50 @@ int run(int argc, char** argv)
             places->teleport(sim, opt.place);
             faceCameraBehindPlayer();
         }
+        // The body's shops and pocket.
+        sandbox::body::ShopInput shopIn;
+        sandbox::body::PocketInput pocketIn;
+        {
+            const bool onFootNow = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
+            if (!flying && bodyShops->keysTaken()) {
+                shopIn.interact = placeIn.interact;
+                shopIn.browse = placeIn.browse;
+                placeIn.interact = false; // the menu has them
+                placeIn.browse = 0;
+                placeIn.interactHeld = false;
+            }
+            pocketIn = bodyView.readInput(window, onFootNow, bodyShops->keysTaken());
+            if (bodyView.panelOpen() && !bodyShops->keysTaken())
+                placeIn.browse = 0;
+            if (frame == 2) {
+                if (opt.bodyPanel)
+                    bodyView.setPanelOpen(true);
+                // --body "drunk 6;break leg": dev commands, one after another.
+                std::string cmds = opt.bodyCommands;
+                size_t start = 0;
+                while (start <= cmds.size() && !cmds.empty()) {
+                    const size_t end = cmds.find(';', start);
+                    const std::string c = cmds.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                    if (!c.empty())
+                        redline::log::info(std::string("Body: ") + c + (sim.body().devCommand(c) ? "" : " (unknown)"));
+                    if (end == std::string::npos)
+                        break;
+                    start = end + 1;
+                }
+            }
+            if (opt.vendor >= 0 && frame == 3) {
+                bodyShops->teleport(sim, opt.vendor);
+                faceCameraBehindPlayer();
+            }
+            if (opt.vendorPick > 0 && frame == 6)
+                shopIn.browse = opt.vendorPick;
+        }
         // Emergency services test keys: J sets the nearest car on fire, K makes someone collapse.
         {
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
-            if (window.wasKeyPressed(redline::Key::U)) {
+            if (window.wasKeyPressed(redline::Key::O)) {
                 serviceView.subtitles = !serviceView.subtitles;
                 redline::log::info(serviceView.subtitles ? "Subtitles on" : "Subtitles off");
             }
@@ -1372,6 +1443,8 @@ int run(int argc, char** argv)
         if (!paused) {
             sim.update(in, wheelOpen ? dt * 0.3f : dt);
             places->update(sim, placeIn, wheelOpen ? dt * 0.3f : dt);
+            bodyShops->update(sim, *places, shopIn, wheelOpen ? dt * 0.3f : dt);
+            bodyView.update(sim, pocketIn, dt);
         }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
@@ -1431,6 +1504,12 @@ int run(int argc, char** argv)
                     follow.yaw = glm::degrees(std::atan2(d.x, -d.z));
                     follow.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
                 }
+            }
+            // The body's aim sway: drink, nerves, withdrawal shakes, a tired mind.
+            if (!paused) {
+                const glm::vec2 sway = bodyView.aimSway(sim, sim.combat().aiming(), dt);
+                follow.pitch += sway.x;
+                follow.yaw += sway.y;
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
@@ -1517,6 +1596,8 @@ int run(int argc, char** argv)
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+            if (near && cm.glass)
+                instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
@@ -1616,6 +1697,8 @@ int run(int argc, char** argv)
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        // Street-food cart, storefronts, the back-alley door.
+        bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
         // Animals, birds, and their tracks.
@@ -1727,6 +1810,8 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming);
+        bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming);
+        renderer.screenEffects = (flying && !shotCam) || warming ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f, flying || warming || shotCam);
         const bool shadows = renderer.shadowsEnabled;

@@ -64,6 +64,10 @@ void Shader::set(const char* name, const glm::vec3& v) const
 {
     glUniform3fv(glGetUniformLocation(m_program, name), 1, glm::value_ptr(v));
 }
+void Shader::set(const char* name, const glm::vec4& v) const
+{
+    glUniform4fv(glGetUniformLocation(m_program, name), 1, glm::value_ptr(v));
+}
 void Shader::set(const char* name, const glm::mat4& v) const
 {
     glUniformMatrix4fv(glGetUniformLocation(m_program, name), 1, GL_FALSE, glm::value_ptr(v));

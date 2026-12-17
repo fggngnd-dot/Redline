@@ -334,8 +334,8 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
                           wanted.crimes() == 1 ? "" : "s", double(wanted.heat()));
             hud.shadowedText(line2, {float(size.x) - 40.0f * s, y}, 19.0f * s, Rgba::white(0.6f), TextAlign::Right);
         }
-        // Health, bottom left (only once hurt).
-        if (sim.health() < 99.5f) {
+        // Health, bottom left (only once hurt), unless the body's rings show it.
+        if (sim.health() < 99.5f && !sim.bodyEnabled) {
             const glm::vec2 at(40.0f * s, float(size.y) - 56.0f * s), barSize(260.0f * s, 12.0f * s);
             hud.rect(at - glm::vec2(3.0f * s), barSize + glm::vec2(6.0f * s), Rgba::black(0.5f));
             hud.rect(at, {barSize.x * sim.health() / 100.0f, barSize.y}, Rgba{0.86f, 0.13f, 0.16f, 0.95f});

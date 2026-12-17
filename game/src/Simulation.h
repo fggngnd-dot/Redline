@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "body/Body.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "hunting/Hunting.h"
@@ -142,6 +143,13 @@ public:
     // Test helper: somebody calls the police on the player (`stars`: how bad).
     void reportPlayer(int stars);
 
+    // The player's body: cores, food, sleep, habits, sickness, injuries (body/Body.h).
+    body::Body& body() { return *m_body; }
+    const body::Body& body() const { return *m_body; }
+    // Heals (or hurts, negative) the player's health bar.
+    void changeHealth(float amount);
+    bool bodyEnabled = true;
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -155,6 +163,8 @@ private:
     uint32_t newIncident() { return ++m_incident; }
     void serviceStep(const std::vector<Disturbance>& seen);
     void respawnAt(StationKind kind, const char* what);
+    void goDown(const std::string& why); // health ran out: WASTED
+    void stepBody(const SimInput& input);
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -194,6 +204,8 @@ private:
     std::unique_ptr<combat::ShotTargets> m_allTargets;    // both: what m_combat shoots at
     std::unique_ptr<wildlife::WildlifeSystem> m_wildlife;
     std::unique_ptr<hunting::Hunting> m_hunting;
+    std::unique_ptr<body::Body> m_body;
+    double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};

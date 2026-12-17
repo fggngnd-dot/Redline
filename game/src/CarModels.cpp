@@ -3,6 +3,7 @@
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -518,10 +519,31 @@ public:
         return d.deckHeight + (d.tailHeight - d.deckHeight) * u * u;
     }
 
-    BodyGrid build(int stations, const int (&perSeg)[SegCount]) const
+    // `extra`: stations (t) to add on top of the even spacing, so that thin
+    // features (panel gaps) get edges exactly where they belong.
+    BodyGrid build(int stations, const int (&perSeg)[SegCount], const std::vector<float>& extra = {}) const
     {
         const CarDesign& d = m_d;
         BodyGrid g;
+        std::vector<float> ts;
+        for (int i = 0; i < stations; ++i)
+            ts.push_back(float(i) / float(stations - 1));
+        for (float t : extra)
+            if (t > 0.002f && t < 0.998f)
+                ts.push_back(t);
+        std::sort(ts.begin(), ts.end());
+        {
+            std::vector<float> kept;
+            for (float t : ts)
+                if (kept.empty() || t - kept.back() > 2e-4f)
+                    kept.push_back(t);
+                else if (std::find(extra.begin(), extra.end(), t) != extra.end())
+                    kept.back() = t; // an exact feature edge wins over an even station
+            if (kept.back() < 1.0f)
+                kept.back() = 1.0f;
+            ts = kept;
+        }
+        stations = int(ts.size());
         g.stations = stations;
         int half = 1;
         for (int k = 0; k < SegCount; ++k)
@@ -556,7 +578,7 @@ public:
         g.segOf.resize(size_t(g.ring));
         g.segParam.resize(size_t(g.ring));
         for (int i = 0; i < stations; ++i) {
-            const float t = float(i) / float(stations - 1);
+            const float t = ts[size_t(i)];
             Station s = station(t);
             s.top = topAt(t);
             s.belt = d.beltRear + (d.beltFront - d.beltRear) * t;
@@ -678,6 +700,7 @@ const Look kCladding{Material::Plain, {0.045f, 0.045f, 0.048f}, 0.0f};
 const Look kChrome{Material::Metal, {0.85f, 0.86f, 0.88f}, 0.06f};
 const Look kGrille{Material::Metal, {0.05f, 0.05f, 0.055f}, 0.35f};
 const Look kSeam{Material::Paint, {0.22f, 0.22f, 0.22f}, 0.0f};
+const Look kGap{Material::Plain, {0.012f, 0.012f, 0.013f}, 0.0f}; // a real shut line: dark, a few mm wide
 const Look kPlate{Material::Plain, {0.86f, 0.86f, 0.82f}, 0.0f};
 const Look kPlateBand{Material::Plain, {0.10f, 0.20f, 0.45f}, 0.0f};
 
@@ -700,6 +723,8 @@ public:
         if (d.style == BodyStyle::Pickup)
             m_seamRear = m_tBB + 0.012f;
         m_pillarB = d.twoDoors ? m_seamMiddle + 0.01f : m_seamMiddle + 0.004f;
+        m_gapHalf = 0.003f / d.length; // a 6 mm shut line
+        m_flank = 0.011f / d.length;
     }
 
     Look look(const BodyGrid& g, int i, int j, const glm::vec3& c, const glm::vec3& n) const
@@ -711,8 +736,19 @@ public:
         const float u = g.segParam[size_t(j)];
         const float W = d.width * 0.5f;
         const float ax = std::abs(c.x) / W;
-        const float stationStep = 1.0f / float(g.stations - 1);
-        auto near = [&](float tt, float width) { return std::abs(t - tt) < width * 0.5f + stationStep * 0.5f; };
+        // The quad runs from this station to the next: test against its middle.
+        const float tNext = g.st[size_t(std::min(i + 1, g.stations - 1))].t;
+        const float localStep = std::max(tNext - t, 1e-5f);
+        const float tc = 0.5f * (t + tNext);
+        auto near = [&](float tt, float width) { return std::abs(tc - tt) < width * 0.5f + localStep * 0.5f; };
+        // A panel gap: in the detailed body it has stations of its own, a few millimetres apart.
+        auto gap = [&](float tt, float width) {
+            return m_fine ? std::abs(tc - tt) < m_gapHalf * 1.01f && localStep < m_gapHalf * 2.5f : near(tt, width);
+        };
+        // Either side of a gap the panel edges roll away from the light: a soft, darker shoulder.
+        auto shoulder = [&](float tt) { return m_fine && std::abs(tc - tt) < m_flank && std::abs(tc - tt) > m_gapHalf; };
+        const Look seam = m_fine ? kGap : kSeam;
+        const Look rolled{Material::Paint, {0.62f, 0.62f, 0.62f}, 0.0f};
 
         if (seg == SegUnder)
             return kUnderbody;
@@ -748,6 +784,7 @@ public:
 
         // --- Lights ---
         const float beltHere = s.belt;
+        if (!m_fine) {
         if (n.z > 0.3f && c.y > beltHere - 0.15f && c.y < beltHere - 0.015f && ax > 0.40f && ax < 0.94f && t > 0.9f)
             return lamp(0.0f);
         if (n.z > 0.3f && c.y > beltHere - 0.19f && c.y <= beltHere - 0.15f && ax > 0.55f && ax < 0.9f && t > 0.9f)
@@ -775,6 +812,7 @@ public:
         if (n.z > 0.55f && std::abs(c.x) < 0.26f && std::abs(c.y - (s.bottom + 0.16f)) < 0.065f && t > 0.9f)
             return c.y > s.bottom + 0.16f + 0.04f ? kPlateBand : kPlate;
         // Rear diffuser / lower bumper.
+        } // !m_fine: the detailed body gets its lights, grille and plates laid on top (addFrontAndRear)
         if (n.z < -0.4f && c.y < s.bottom + 0.09f && t < 0.1f)
             return kBlackTrim;
 
@@ -786,36 +824,73 @@ public:
         const bool side = seg == SegLowerSide || seg == SegUpperSide || (seg == SegGreenhouse && s.cabin <= 0.5f);
         if (side) {
             const bool onDoor = c.y > s.bottom + 0.02f && c.y < s.belt + 0.03f;
-            if (onDoor && (near(m_seamFront, 0.005f) || near(m_seamMiddle, 0.005f) ||
-                           (!d.twoDoors && near(m_seamRear, 0.005f))))
-                return kSeam;
+            if (onDoor && (gap(m_seamFront, 0.005f) || gap(m_seamMiddle, 0.005f) ||
+                           (!d.twoDoors && gap(m_seamRear, 0.005f))))
+                return seam;
+            if (onDoor && (shoulder(m_seamFront) || shoulder(m_seamMiddle) || (!d.twoDoors && shoulder(m_seamRear))))
+                return rolled;
             // Door handles, just in front of each door's rear edge.
             const float handleY = s.belt - 0.09f;
             const bool handleT = near(m_seamMiddle + 0.035f, 0.035f) || (!d.twoDoors && near(m_seamRear + 0.035f, 0.035f));
-            if (handleT && std::abs(c.y - handleY) < 0.022f)
+            if (!m_fine && handleT && std::abs(c.y - handleY) < 0.022f)
                 return d.chromeTrim ? kChrome : Look{Material::Paint, {0.7f, 0.7f, 0.7f}, 0.0f};
         }
         if (seg == SegTop && s.cabin < 0.5f) {
             if (near(m_tWB + 0.03f, 0.004f) && t > m_tWB)
                 return kBlackTrim; // cowl / wiper gap
-            if (!d.bed && near(m_tBB - 0.025f, 0.004f) && t < m_tBB && d.style != BodyStyle::Hatchback && d.style != BodyStyle::SUV)
-                return kSeam; // trunk lid
+            if (trunkLid() && gap(m_tBB - 0.025f, 0.004f) && t < m_tBB)
+                return seam; // trunk lid
+            if (trunkLid() && shoulder(m_tBB - 0.025f) && t < m_tBB)
+                return rolled;
         }
         return kPaint;
     }
 
     float tWB() const { return m_tWB; }
     float tRF() const { return m_tRF; }
+    float tRB() const { return m_tRB; }
+    float tBB() const { return m_tBB; }
+    float seamMiddle() const { return m_seamMiddle; }
+    float seamRear() const { return m_seamRear; }
+    bool trunkLid() const
+    {
+        return !m_d.bed && m_d.style != BodyStyle::Hatchback && m_d.style != BodyStyle::SUV;
+    }
+
+    // Detailed mode: panel gaps a few millimetres wide (on their own
+    // stations, see gapStations) and no lights or grille painted onto the
+    // body's own quads, since they're laid on top as separate parts.
+    void setFine(bool fine) { m_fine = fine; }
+    std::vector<float> gapStations() const
+    {
+        std::vector<float> seams = {m_seamFront, m_seamMiddle};
+        if (!m_d.twoDoors)
+            seams.push_back(m_seamRear);
+        if (trunkLid())
+            seams.push_back(m_tBB - 0.025f);
+        std::vector<float> out;
+        for (float tt : seams) {
+            for (float h : {m_gapHalf, m_flank}) {
+                out.push_back(tt - h);
+                out.push_back(tt + h);
+            }
+        }
+        return out;
+    }
 
 private:
     const CarDesign& m_d;
     const BodyBuilder& m_b;
+    bool m_fine = false;
+    float m_gapHalf = 0.0f, m_flank = 0.0f;
     float m_tWB, m_tRF, m_tRB, m_tBB;
     float m_tFrontArch, m_tRearArch;
     float m_seamFront, m_seamRear, m_seamMiddle, m_pillarB;
 };
 
-void emitGrid(redline::MeshBuilder& mb, const BodyGrid& g, const BodyDresser& dress)
+// glassOut: if given, the glass goes there instead (both faces), to be drawn see-through.
+void emitGrid(redline::MeshBuilder& mb, const BodyGrid& g, const BodyDresser& dress,
+              redline::MeshBuilder* glassOut = nullptr)
 {
     for (int i = 0; i + 1 < g.stations; ++i)
         for (int j = 0; j < g.ring; ++j) {
@@ -826,6 +901,15 @@ void emitGrid(redline::MeshBuilder& mb, const BodyGrid& g, const BodyDresser& dr
             const glm::vec3 n = glm::normalize(g.nrm[a] + g.nrm[b] + g.nrm[c] + g.nrm[e] + glm::vec3(1e-6f));
             const Look lk = dress.look(g, i, j, centre, n);
             const float mat = float(lk.material);
+            if (glassOut && lk.material == Material::CarGlass) {
+                for (float side : {1.0f, -1.0f}) {
+                    const auto gb = uint32_t(glassOut->vertexCount());
+                    for (size_t k : {a, b, c, e})
+                        glassOut->vertex(Vertex{g.pos[k], g.nrm[k] * side, lk.color, mat, {0.0f, 0.0f}, -1.0f});
+                    glassOut->data().indices.insert(glassOut->data().indices.end(), {gb, gb + 1, gb + 2, gb, gb + 2, gb + 3});
+                }
+                continue;
+            }
             const auto base = uint32_t(mb.vertexCount());
             for (size_t k : {a, b, c, e})
                 mb.vertex(Vertex{g.pos[k], g.nrm[k], lk.color, mat, {lk.uvx, 0.0f}, -1.0f});
@@ -1007,8 +1091,26 @@ MeshData buildWheel(const CarDesign& d, bool far)
     tyre.push_back({hw - 0.012f, R - 0.008f});
     sidewall(1.0f, false);
     const size_t firstTyreIndex = mb.data().indices.size();
-    revolve(mb, tyre, far ? 18 : 72, rubber, Material::Plain, 0.0f);
+    const size_t firstTyreVertex = mb.vertexCount();
+    const int tyreSegments = far ? 18 : 96;
+    revolve(mb, tyre, tyreSegments, rubber, Material::Plain, 0.0f);
     fixWinding(mb.data(), firstTyreIndex);
+    if (!far) {
+        // Tread blocks: every other step around the tread is a dark sipe; the
+        // sidewall is a shade lighter, worn rubber, with a raised ring of "lettering".
+        const size_t n = tyre.size();
+        for (size_t v = firstTyreVertex; v < mb.vertexCount(); ++v) {
+            Vertex& vx = mb.data().vertices[v];
+            const size_t s = (v - firstTyreVertex) / n;
+            const float r = glm::length(glm::vec2(vx.position.y, vx.position.z));
+            if (r > R - 0.012f)
+                vx.color = (s % 2 == 0) ? rubber * 0.45f : rubber;
+            else if (r > rr + 0.05f && r < rr + 0.075f && std::abs(vx.position.x) > hw - 0.02f)
+                vx.color = (s % 6 < 4) ? glm::vec3(0.11f, 0.11f, 0.115f) : rubber * 1.3f;
+            else
+                vx.color = rubber * 1.3f;
+        }
+    }
 
     // --- Rim ---
     const glm::vec3 rim = d.rimColor;
@@ -1117,6 +1219,571 @@ MeshData buildCaliper(const CarDesign& d)
         if (glm::dot(v.normal, v.position - mid) < 0.0f)
             v.normal = -v.normal;
     return std::move(mb.data());
+}
+
+// ---------------------------------------------------------------------------
+// Close-up detail. Lights, grilles, plates and door handles are laid onto the
+// detailed body as thin layers that follow its surface (so their outlines are
+// crisp curves, not the body's grid), and the cabin behind the see-through
+// glass gets a lining, seats, a dashboard and a steering wheel.
+
+// Where the body's surface is, seen along one axis (from the front, the back
+// or a side), so that parts can be laid onto it.
+class SurfaceProbe {
+public:
+    // axis 2 = look along Z (plane coordinates x, y); axis 0 = along X (plane z, y).
+    // positive: take the surface furthest toward +axis (the nose, the left side), else -axis.
+    SurfaceProbe(const BodyGrid& g, int axis, bool positive, float tMin, float tMax)
+        : m_g(g), m_axis(axis), m_sign(positive ? 1.0f : -1.0f)
+    {
+        for (int i = 0; i + 1 < g.stations; ++i) {
+            if (g.st[size_t(i + 1)].t < tMin || g.st[size_t(i)].t > tMax)
+                continue;
+            for (int j = 0; j < g.ring; ++j) {
+                const int j1 = (j + 1) % g.ring;
+                const auto a = uint32_t(i * g.ring + j), b = uint32_t((i + 1) * g.ring + j);
+                const auto c = uint32_t((i + 1) * g.ring + j1), e = uint32_t(i * g.ring + j1);
+                m_tris.push_back({a, b, c});
+                m_tris.push_back({a, c, e});
+            }
+        }
+        m_lo = glm::vec2(1e9f);
+        glm::vec2 hi(-1e9f);
+        for (const auto& t : m_tris)
+            for (uint32_t v : t) {
+                m_lo = glm::min(m_lo, plane(g.pos[v]));
+                hi = glm::max(hi, plane(g.pos[v]));
+            }
+        m_nx = std::max(1, int((hi.x - m_lo.x) / kCell) + 1);
+        m_ny = std::max(1, int((hi.y - m_lo.y) / kCell) + 1);
+        m_bins.resize(size_t(m_nx * m_ny));
+        for (size_t k = 0; k < m_tris.size(); ++k) {
+            glm::vec2 a(1e9f), b(-1e9f);
+            for (uint32_t v : m_tris[k]) {
+                a = glm::min(a, plane(g.pos[v]));
+                b = glm::max(b, plane(g.pos[v]));
+            }
+            const glm::ivec2 c0 = cellOf(a), c1 = cellOf(b);
+            for (int y = c0.y; y <= c1.y; ++y)
+                for (int x = c0.x; x <= c1.x; ++x)
+                    m_bins[size_t(y * m_nx + x)].push_back(uint32_t(k));
+        }
+    }
+
+    glm::vec2 plane(const glm::vec3& p) const { return m_axis == 2 ? glm::vec2(p.x, p.y) : glm::vec2(p.z, p.y); }
+
+    // The outermost surface point at plane position q, with its normal.
+    bool hit(const glm::vec2& q, glm::vec3& pos, glm::vec3& nrm) const
+    {
+        if (q.x < m_lo.x || q.y < m_lo.y)
+            return false;
+        const glm::ivec2 c = cellOf(q);
+        if (c.x >= m_nx - 0 || c.y >= m_ny - 0)
+            return false;
+        float best = -1e9f;
+        bool found = false;
+        for (uint32_t k : m_bins[size_t(c.y * m_nx + c.x)]) {
+            const auto& t = m_tris[k];
+            const glm::vec2 a = plane(m_g.pos[t[0]]), b = plane(m_g.pos[t[1]]), e = plane(m_g.pos[t[2]]);
+            const glm::vec2 v0 = b - a, v1 = e - a, v2 = q - a;
+            const float den = v0.x * v1.y - v1.x * v0.y;
+            if (std::abs(den) < 1e-12f)
+                continue;
+            const float w1 = (v2.x * v1.y - v1.x * v2.y) / den;
+            const float w2 = (v0.x * v2.y - v2.x * v0.y) / den;
+            const float w0 = 1.0f - w1 - w2;
+            if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f)
+                continue;
+            const glm::vec3 p = m_g.pos[t[0]] * w0 + m_g.pos[t[1]] * w1 + m_g.pos[t[2]] * w2;
+            const float along = m_sign * p[m_axis];
+            if (along > best) {
+                best = along;
+                pos = p;
+                nrm = m_g.nrm[t[0]] * w0 + m_g.nrm[t[1]] * w1 + m_g.nrm[t[2]] * w2;
+                found = true;
+            }
+        }
+        if (found)
+            nrm = glm::normalize(nrm + glm::vec3(1e-7f));
+        return found;
+    }
+
+private:
+    static constexpr float kCell = 0.02f;
+    glm::ivec2 cellOf(const glm::vec2& p) const
+    {
+        return {std::clamp(int((p.x - m_lo.x) / kCell), 0, m_nx - 1), std::clamp(int((p.y - m_lo.y) / kCell), 0, m_ny - 1)};
+    }
+    const BodyGrid& m_g;
+    int m_axis;
+    float m_sign;
+    std::vector<std::array<uint32_t, 3>> m_tris;
+    std::vector<std::vector<uint32_t>> m_bins;
+    glm::vec2 m_lo{0.0f};
+    int m_nx = 1, m_ny = 1;
+};
+
+// A rounded convex outline (a lamp, a grille, a plate) as a signed distance:
+// negative inside, in metres.
+class Outline {
+public:
+    Outline(std::vector<glm::vec2> corners, float rounding) : m_r(rounding)
+    {
+        float area = 0.0f;
+        for (size_t i = 0; i < corners.size(); ++i) {
+            const glm::vec2 a = corners[i], b = corners[(i + 1) % corners.size()];
+            area += a.x * b.y - b.x * a.y;
+        }
+        if (area < 0.0f)
+            std::reverse(corners.begin(), corners.end());
+        // Pull every edge in by the rounding radius; the distance to that
+        // smaller outline, less the radius, has round corners.
+        const size_t n = corners.size();
+        std::vector<glm::vec2> p0(n), dir(n);
+        for (size_t i = 0; i < n; ++i) {
+            const glm::vec2 a = corners[i], b = corners[(i + 1) % n];
+            dir[i] = glm::normalize(b - a);
+            p0[i] = a + glm::vec2(-dir[i].y, dir[i].x) * rounding;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const size_t k = (i + n - 1) % n; // edges k and i meet at corner i
+            const float den = dir[k].x * dir[i].y - dir[k].y * dir[i].x;
+            if (std::abs(den) < 1e-6f) {
+                m_poly.push_back(p0[i]);
+                continue;
+            }
+            const glm::vec2 w = p0[i] - p0[k];
+            const float s = (w.x * dir[i].y - w.y * dir[i].x) / den;
+            m_poly.push_back(p0[k] + dir[k] * s);
+        }
+    }
+
+    float distance(const glm::vec2& p) const
+    {
+        const auto& v = m_poly;
+        float d = glm::dot(p - v[0], p - v[0]);
+        float s = 1.0f;
+        for (size_t i = 0, j = v.size() - 1; i < v.size(); j = i, ++i) {
+            const glm::vec2 e = v[j] - v[i], w = p - v[i];
+            const glm::vec2 b = w - e * std::clamp(glm::dot(w, e) / glm::dot(e, e), 0.0f, 1.0f);
+            d = std::min(d, glm::dot(b, b));
+            const bool c1 = p.y >= v[i].y, c2 = p.y < v[j].y, c3 = e.x * w.y > e.y * w.x;
+            if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
+                s = -s;
+        }
+        return s * std::sqrt(d) - m_r;
+    }
+
+private:
+    std::vector<glm::vec2> m_poly;
+    float m_r;
+};
+
+// Distance to the nearest wall of a honeycomb mesh (cells `size` across).
+float honeycombEdge(glm::vec2 p, float size)
+{
+    p /= size;
+    const glm::vec2 r{1.0f, 1.7320508f}, h = r * 0.5f;
+    auto wrap = [&](glm::vec2 q) { return q - r * glm::floor(q / r) - h; };
+    const glm::vec2 a = wrap(p), b = wrap(p - h);
+    const glm::vec2 gv = glm::dot(a, a) < glm::dot(b, b) ? a : b;
+    const glm::vec2 ag = glm::abs(gv);
+    const float hex = std::max(glm::dot(ag, glm::normalize(glm::vec2(1.0f, 1.7320508f))), ag.x);
+    return (0.5f - hex) * size;
+}
+
+bool sameLook(const Look& a, const Look& b)
+{
+    return a.material == b.material && a.color == b.color && a.uvx == b.uvx;
+}
+
+// Lays a pattern onto the surface: a grid of small cells over [lo, hi] in
+// the probe's plane, each cell coloured by `pattern` (false = leave the body
+// showing), lifted `lift` metres off the paint. `facing`: the surface must
+// face this way (dot > minFacing), so a front lamp never spills onto the hood.
+template <typename Pattern>
+void layOnto(redline::MeshBuilder& mb, const SurfaceProbe& probe, glm::vec2 lo, glm::vec2 hi, float cell, float lift,
+             const glm::vec3& facing, float minFacing, const Pattern& pattern)
+{
+    const int nx = std::max(1, int(std::ceil((hi.x - lo.x) / cell)));
+    const int ny = std::max(1, int(std::ceil((hi.y - lo.y) / cell)));
+    std::vector<glm::vec3> P(size_t((nx + 1) * (ny + 1))), N(P.size());
+    std::vector<char> ok(P.size(), 0);
+    for (int y = 0; y <= ny; ++y)
+        for (int x = 0; x <= nx; ++x) {
+            const size_t k = size_t(y * (nx + 1) + x);
+            ok[k] = probe.hit(lo + glm::vec2(float(x), float(y)) * cell, P[k], N[k]) && glm::dot(N[k], facing) > minFacing;
+        }
+    auto corner = [&](int x, int y) { return size_t(y * (nx + 1) + x); };
+    for (int y = 0; y < ny; ++y) {
+        int x = 0;
+        while (x < nx) {
+            Look lk;
+            const glm::vec2 c = lo + (glm::vec2(float(x), float(y)) + 0.5f) * cell;
+            if (!ok[corner(x, y)] || !ok[corner(x + 1, y)] || !ok[corner(x, y + 1)] || !ok[corner(x + 1, y + 1)] ||
+                !pattern(c, lk)) {
+                ++x;
+                continue;
+            }
+            // Run along the row while the look stays the same (fewer, longer quads).
+            int x1 = x + 1;
+            while (x1 < nx && x1 - x < 4 && ok[corner(x1 + 1, y)] && ok[corner(x1 + 1, y + 1)]) {
+                Look next;
+                const glm::vec2 cn = lo + (glm::vec2(float(x1), float(y)) + 0.5f) * cell;
+                if (!pattern(cn, next) || !sameLook(next, lk))
+                    break;
+                ++x1;
+            }
+            const auto base = uint32_t(mb.vertexCount());
+            for (size_t k : {corner(x, y), corner(x1, y), corner(x1, y + 1), corner(x, y + 1)})
+                mb.vertex(Vertex{P[k] + N[k] * lift, N[k], lk.color, float(lk.material), {lk.uvx, 0.0f}, -1.0f});
+            mb.data().indices.insert(mb.data().indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            x = x1;
+        }
+    }
+}
+
+uint32_t hashBits(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+const Look kHousing{Material::Metal, {0.10f, 0.10f, 0.11f}, 0.2f};   // dark lamp housing behind the lens
+const Look kGlossBlack{Material::Metal, {0.03f, 0.03f, 0.032f}, 0.12f}; // piano-black trim
+const Look kBowl{Material::Metal, {0.86f, 0.87f, 0.9f}, 0.05f};       // chrome reflector
+const Look kRedLens{Material::Metal, {0.30f, 0.012f, 0.01f}, 0.08f};  // tail lens, unlit
+const Look kAmberLens{Material::Metal, {0.55f, 0.24f, 0.015f}, 0.08f}; // indicator lens, unlit
+const Look kHole{Material::Plain, {0.008f, 0.008f, 0.009f}, 0.0f};    // looking into the grille
+
+// A number plate: white, a blue band, dark "characters" (a different plate for every car model).
+void addPlate(redline::MeshBuilder& mb, const SurfaceProbe& probe, glm::vec2 centre, const glm::vec3& facing, uint32_t seed)
+{
+    const float w = 0.31f, h = 0.155f;
+    const Outline plate({{centre.x - w * 0.5f, centre.y - h * 0.5f}, {centre.x + w * 0.5f, centre.y - h * 0.5f},
+                         {centre.x + w * 0.5f, centre.y + h * 0.5f}, {centre.x - w * 0.5f, centre.y + h * 0.5f}},
+                        0.012f);
+    const float sideSign = facing.z > 0.0f ? 1.0f : -1.0f; // seen from the back, x runs the other way
+    layOnto(mb, probe, centre - glm::vec2(w, h) * 0.5f - 0.004f, centre + glm::vec2(w, h) * 0.5f + 0.004f, 0.003f, 0.006f,
+            facing, 0.3f, [&](glm::vec2 q, Look& out) {
+                const float d = plate.distance(q);
+                if (d > 0.0f)
+                    return false;
+                const float u = (q.x - centre.x) * sideSign / w + 0.5f, v = (q.y - centre.y) / h + 0.5f;
+                out = kPlate;
+                if (d > -0.004f)
+                    out = Look{Material::Metal, {0.6f, 0.6f, 0.62f}, 0.25f}; // the frame
+                else if (v > 0.8f)
+                    out = kPlateBand;
+                else if (v > 0.22f && v < 0.7f && u > 0.1f && u < 0.9f) {
+                    // Seven characters, five by seven dots each.
+                    const float cu = (u - 0.1f) / 0.8f * 7.0f;
+                    const int ch = int(cu);
+                    const float fu = cu - float(ch);
+                    if (fu > 0.12f && fu < 0.88f) {
+                        const int px = int((fu - 0.12f) / 0.76f * 5.0f), py = int((v - 0.22f) / 0.48f * 7.0f);
+                        const uint32_t bits = hashBits(seed * 131u + uint32_t(ch) * 7919u + uint32_t(py));
+                        const bool on = px == 0 || px == 4 ? (bits & 1u) : ((bits >> px) & 1u) || py == 0 || py == 6;
+                        if (on)
+                            out = Look{Material::Plain, {0.05f, 0.07f, 0.22f}, 0.0f};
+                    }
+                }
+                return true;
+            });
+}
+
+// Headlights, grille, intake and plate on the nose; tail lights and plate on the tail.
+void addFrontAndRear(redline::MeshBuilder& mb, const CarDesign& d, const BodyGrid& g, uint32_t seed)
+{
+    const float W = d.width * 0.5f;
+    // Only the nose and the tail: a lamp must never land on the hood or the trunk lid.
+    const SurfaceProbe front(g, 2, true, 0.9f, 1.0f), rear(g, 2, false, 0.0f, 0.1f);
+    const float belt = d.beltFront, beltR = d.beltRear;
+    const float bottomF = d.bumperFront, bottomR = d.bumperRear;
+    const glm::vec3 fwd{0, 0, 1}, back{0, 0, -1};
+
+    // --- Headlights: a swept housing with two projector bowls and an LED strip along its lower edge ---
+    {
+        // Along the top of the nose (which sits below the belt line on most cars).
+        const float yt = std::min(belt - 0.015f, d.noseHeight - 0.01f), yb = yt - 0.13f;
+        const float x0 = 0.40f * W, x1 = 0.94f * W;
+        const Outline shape({{x0, yb + 0.035f}, {x1 - 0.015f, yb}, {x1, yt - 0.005f}, {x0 + 0.02f, yt - 0.05f}}, 0.024f);
+        const float midY = 0.5f * (yb + yt) - 0.012f;
+        const glm::vec2 bowls[2] = {{x0 + 0.36f * (x1 - x0), midY + 0.004f}, {x0 + 0.66f * (x1 - x0), midY + 0.012f}};
+        const float bowlR = std::min(0.036f, (yt - yb) * 0.3f);
+        for (float side : {1.0f, -1.0f})
+            layOnto(mb, front, {side > 0 ? x0 - 0.01f : -x1 - 0.01f, yb - 0.01f}, {side > 0 ? x1 + 0.01f : -x0 + 0.01f, yt + 0.01f},
+                    0.005f, 0.003f, fwd, 0.25f, [&](glm::vec2 q, Look& out) {
+                        const glm::vec2 p{std::abs(q.x), q.y};
+                        const float dd = shape.distance(p);
+                        if (dd > 0.0f)
+                            return false;
+                        out = kHousing;
+                        if (dd > -0.006f)
+                            out = kGlossBlack;
+                        else if (dd > -0.016f && (p.y < midY || p.x > x1 - 0.06f))
+                            out = lamp(0.0f); // the LED light guide
+                        else if (p.x > x1 - 0.075f && p.y > midY)
+                            out = kAmberLens; // amber indicator
+                        else
+                            for (const glm::vec2& c : bowls) {
+                                const float r = glm::length(p - c);
+                                if (r < bowlR * 0.62f) {
+                                    out = lamp(0.0f);
+                                    break;
+                                }
+                                if (r < bowlR) {
+                                    out = kBowl;
+                                    break;
+                                }
+                                if (r < bowlR + 0.005f) {
+                                    out = kGlossBlack;
+                                    break;
+                                }
+                            }
+                        return true;
+                    });
+    }
+
+    // --- Grille: a framed opening with slats (chrome cars, trucks) or a honeycomb mesh, and a badge ---
+    const float gyb = bottomF + 0.13f, gyt = std::max(gyb + 0.12f, std::min(belt - 0.05f, d.noseHeight - 0.04f));
+    if (d.grille) {
+        const float gw = 0.36f * W;
+        const Outline shape({{-gw, gyb}, {gw, gyb}, {gw + 0.04f * W, gyt}, {-gw - 0.04f * W, gyt}}, 0.03f);
+        const bool slats = d.chromeTrim || d.style == BodyStyle::Pickup;
+        const Look frame = slats ? kChrome : kGlossBlack;
+        const glm::vec2 badge{0.0f, 0.5f * (gyb + gyt) + 0.01f};
+        layOnto(mb, front, {-gw - 0.05f * W, gyb - 0.01f}, {gw + 0.05f * W, gyt + 0.01f}, 0.005f, 0.003f, fwd, 0.25f,
+                [&](glm::vec2 q, Look& out) {
+                    const float dd = shape.distance(q);
+                    if (dd > 0.0f)
+                        return false;
+                    const glm::vec2 e = (q - badge) / glm::vec2(0.06f, 0.035f);
+                    const float be = glm::length(e);
+                    if (be < 1.0f) {
+                        out = be > 0.78f ? kChrome : Look{Material::Metal, {0.12f, 0.16f, 0.34f}, 0.1f};
+                        return true;
+                    }
+                    if (dd > -0.012f)
+                        out = frame;
+                    else if (slats)
+                        out = std::fmod(q.y - gyb + 10.0f, 0.036f) < 0.013f ? kChrome : kHole;
+                    else
+                        out = honeycombEdge(q, 0.024f) < 0.0022f ? kGlossBlack : kHole;
+                    return true;
+                });
+    }
+    // --- Lower intake across the bumper ---
+    {
+        const float iw = 0.62f * W, yb = bottomF + 0.025f, yt = bottomF + 0.105f;
+        const Outline shape({{-iw, yb}, {iw, yb}, {iw + 0.08f * W, yt}, {-iw - 0.08f * W, yt}}, 0.025f);
+        layOnto(mb, front, {-iw - 0.1f * W, yb - 0.01f}, {iw + 0.1f * W, yt + 0.01f}, 0.005f, 0.003f, fwd, 0.3f,
+                [&](glm::vec2 q, Look& out) {
+                    const float dd = shape.distance(q);
+                    if (dd > 0.0f)
+                        return false;
+                    out = dd > -0.008f ? kGlossBlack : (honeycombEdge(q, 0.02f) < 0.002f ? kBlackTrim : kHole);
+                    return true;
+                });
+    }
+    addPlate(mb, front, {0.0f, d.bumperFront + 0.165f}, fwd, seed);
+
+    // --- Tail lights: a red lens with a glowing outline and bar, the reverse light and indicator inboard ---
+    {
+        const float x0 = 0.50f * W, x1 = 0.985f * W, yb = beltR - 0.17f, yt = beltR - 0.02f;
+        const Outline shape({{x0, yb + 0.02f}, {x1 - 0.01f, yb}, {x1, yt}, {x0, yt - 0.02f}}, 0.02f);
+        const float midY = 0.5f * (yb + yt);
+        for (float side : {1.0f, -1.0f})
+            layOnto(mb, rear, {side > 0 ? x0 - 0.01f : -x1 - 0.01f, yb - 0.01f}, {side > 0 ? x1 + 0.01f : -x0 + 0.01f, yt + 0.01f},
+                    0.005f, 0.003f, back, 0.2f, [&](glm::vec2 q, Look& out) {
+                        const glm::vec2 p{std::abs(q.x), q.y};
+                        const float dd = shape.distance(p);
+                        if (dd > 0.0f)
+                            return false;
+                        out = kRedLens;
+                        if (dd > -0.005f)
+                            out = kGlossBlack;
+                        else if (p.x < x0 + 0.085f)
+                            out = p.y > midY + 0.004f ? kAmberLens : (p.y < midY - 0.004f ? lamp(2.0f) : kGlossBlack);
+                        else if (dd > -0.017f || std::abs(p.y - midY) < 0.007f)
+                            out = lamp(1.0f);
+                        return true;
+                    });
+    }
+    const float plateY = d.style == BodyStyle::Pickup ? bottomR + 0.15f : beltR - 0.30f;
+    addPlate(mb, rear, {0.0f, plateY}, back, seed + 1u);
+}
+
+// Door handles: a darker recess in the door with a rounded pull in front of it.
+void addDoorHandles(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, const BodyDresser& dress,
+                    const BodyGrid& g)
+{
+    std::vector<float> ts = {dress.seamMiddle() + 0.035f};
+    if (!d.twoDoors)
+        ts.push_back(dress.seamRear() + 0.035f);
+    for (float side : {1.0f, -1.0f}) {
+        const SurfaceProbe probe(g, 0, side > 0.0f, 0.05f, 0.95f);
+        for (float t : ts) {
+            const float z = b.zOf(t);
+            const float belt = d.beltRear + (d.beltFront - d.beltRear) * t;
+            const float y = belt - 0.09f;
+            const glm::vec3 facing{side, 0.0f, 0.0f};
+            layOnto(mb, probe, {z - 0.11f, y - 0.03f}, {z + 0.11f, y + 0.03f}, 0.004f, 0.0015f, facing, 0.4f,
+                    [&](glm::vec2 q, Look& out) {
+                        const glm::vec2 e = (q - glm::vec2(z, y)) / glm::vec2(0.1f, 0.024f);
+                        if (glm::dot(e, e) > 1.0f)
+                            return false;
+                        out = Look{Material::Paint, {0.3f, 0.3f, 0.3f}, 0.0f};
+                        return true;
+                    });
+            std::vector<redline::LoftRing> rings;
+            for (float u : {-1.0f, -0.92f, -0.6f, 0.0f, 0.6f, 0.92f, 1.0f}) {
+                glm::vec3 p, n;
+                if (!probe.hit({z + u * 0.085f, y}, p, n))
+                    continue;
+                const float k = std::sqrt(std::max(0.0f, 1.0f - u * u * 0.85f));
+                rings.push_back({p + glm::vec3(side * (0.004f + 0.006f * k), 0.0f, 0.0f), 0.009f * k + 0.002f, 0.013f * k + 0.003f, {}});
+            }
+            if (rings.size() >= 3)
+                addLoftZ(mb, rings, d.chromeTrim ? Material::Metal : Material::Paint, 12,
+                         d.chromeTrim ? kChrome.color : glm::vec3(1.0f), d.chromeTrim ? kChrome.uvx : 0.0f);
+        }
+    }
+}
+
+// The cabin seen through the glass: a lining inside the shell, seats, a
+// dashboard with its instrument hood, a steering wheel and a centre console.
+void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder& b, const BodyDresser& dress,
+                 uint32_t seed)
+{
+    static const glm::vec3 kTrims[] = {{0.040f, 0.040f, 0.044f}, {0.14f, 0.14f, 0.15f}, {0.36f, 0.27f, 0.18f}, {0.30f, 0.05f, 0.04f}};
+    int pick = int(seed % 3u);
+    if ((d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe) && (seed / 3u) % 3u == 0u)
+        pick = 3;
+    if (d.livery != Livery::None)
+        pick = 0;
+    const glm::vec3 trim = kTrims[pick];
+    const glm::vec3 dark{0.03f, 0.03f, 0.033f}, headliner{0.42f, 0.41f, 0.38f}, carpet{0.025f, 0.025f, 0.027f};
+
+    // Lining: a coarser copy of the body, 2.5 cm inside it, facing in, with holes where the glass is.
+    const int seg[SegCount] = {3, 1, 3, 3, 5, 5};
+    const BodyGrid g = b.build(std::max(60, int(d.length / 0.05f)), seg);
+    const float tLo = (d.style == BodyStyle::SUV || d.style == BodyStyle::Hatchback) ? 0.0f : dress.tBB() - 0.04f;
+    const float tHi = dress.tWB() + 0.10f;
+    for (int i = 0; i + 1 < g.stations; ++i) {
+        if (g.st[size_t(i + 1)].t < tLo || g.st[size_t(i)].t > tHi)
+            continue;
+        for (int j = 0; j < g.ring; ++j) {
+            const int j1 = (j + 1) % g.ring;
+            const size_t a = size_t(i * g.ring + j), bb = size_t((i + 1) * g.ring + j);
+            const size_t c = size_t((i + 1) * g.ring + j1), e = size_t(i * g.ring + j1);
+            const glm::vec3 centre = (g.pos[a] + g.pos[bb] + g.pos[c] + g.pos[e]) * 0.25f;
+            const glm::vec3 n = glm::normalize(g.nrm[a] + g.nrm[bb] + g.nrm[c] + g.nrm[e] + glm::vec3(1e-6f));
+            const Look lk = dress.look(g, i, j, centre, n);
+            if (lk.material == Material::CarGlass)
+                continue;
+            const int sgi = g.segOf[size_t(j)];
+            const glm::vec3 col = sgi == SegUnder ? carpet : (sgi == SegTop ? headliner : trim);
+            const auto base = uint32_t(mb.vertexCount());
+            for (size_t k : {a, bb, c, e})
+                mb.vertex(Vertex{g.pos[k] - g.nrm[k] * 0.025f, -g.nrm[k], col, float(Material::Plain), {0.0f, 0.0f}, -1.0f});
+            mb.data().indices.insert(mb.data().indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        }
+    }
+
+    const float W = d.width * 0.5f;
+    const float zWB = b.zOf(dress.tWB());
+    const float seatZ = zWB - 0.75f;
+    const float hipY = d.clearance + 0.38f;
+    const float floorY = d.clearance + 0.08f;
+
+    // Seats: a cushion, a reclined back with side bolsters, a headrest.
+    auto seat = [&](float x, float z, float halfW, bool headrest) {
+        std::vector<redline::LoftRing> cushion;
+        for (float u : {0.0f, 0.06f, 0.3f, 0.7f, 0.94f, 1.0f}) {
+            const float k = u < 0.06f || u > 0.94f ? 0.75f : 1.0f;
+            cushion.push_back({{x, hipY - 0.07f + 0.02f * u, z - 0.1f + 0.5f * u}, halfW * k, 0.065f * k, trim});
+        }
+        mb.loft(cushion, {1, 0, 0}, {0, 1, 0}, 16, Material::Plain);
+        // The base under it.
+        mb.box({x - halfW * 0.8f, floorY, z - 0.05f}, {x + halfW * 0.8f, hipY - 0.1f, z + 0.35f}, dark, Material::Plain);
+        const glm::vec3 up = glm::normalize(glm::vec3(0.0f, 1.0f, -0.28f));
+        const glm::vec3 backNormal = glm::normalize(glm::cross(glm::vec3(1, 0, 0), up));
+        std::vector<redline::LoftRing> back;
+        const glm::vec3 base{x, hipY - 0.02f, z - 0.16f};
+        for (float u : {0.0f, 0.05f, 0.3f, 0.65f, 0.95f, 1.0f}) {
+            const float k = u < 0.05f || u > 0.95f ? 0.7f : 1.0f;
+            back.push_back({base + up * (0.62f * u), halfW * k * (1.0f - 0.12f * u), 0.07f * k, trim});
+        }
+        mb.loft(back, {1, 0, 0}, backNormal, 16, Material::Plain);
+        if (headrest)
+            mb.ellipsoid(base + up * 0.72f - backNormal * 0.01f, {halfW * 0.55f, 0.085f, 0.055f}, trim, Material::Plain, 14, 10);
+    };
+    seat(0.37f, seatZ, 0.25f, true);
+    seat(-0.37f, seatZ, 0.25f, true);
+    const float rearZ = seatZ - 0.88f;
+    const bool rearRow = rearZ - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors);
+    if (rearRow) {
+        seat(0.38f, rearZ, 0.24f, d.style != BodyStyle::Coupe);
+        seat(-0.38f, rearZ, 0.24f, d.style != BodyStyle::Coupe);
+        seat(0.0f, rearZ + 0.02f, 0.15f, false);
+    }
+    // Parcel shelf under a sedan's back window.
+    if (dress.trunkLid()) {
+        const float zb = b.zOf(dress.tBB());
+        mb.box({-W + 0.12f, d.deckHeight - 0.06f, zb - 0.02f}, {W - 0.12f, d.deckHeight - 0.035f, zb + 0.35f}, dark, Material::Plain);
+    }
+
+    // Dashboard: a rounded slab across the car under the windscreen, an instrument hood, vents.
+    {
+        std::vector<redline::LoftRing> dash;
+        const float y = d.cowlHeight - 0.13f;
+        for (float u : {-1.0f, -0.97f, -0.6f, 0.0f, 0.6f, 0.97f, 1.0f}) {
+            const float k = std::abs(u) > 0.96f ? 0.85f : 1.0f;
+            dash.push_back({{u * (W - 0.1f), y, zWB - 0.08f}, 0.24f * k, 0.13f * k, dark});
+        }
+        mb.loft(dash, {0, 0, 1}, {0, 1, 0}, 18, Material::Plain);
+        // Instrument hood in front of the driver, and the screen in the middle.
+        mb.ellipsoid({0.37f, y + 0.12f, zWB - 0.26f}, {0.17f, 0.05f, 0.09f}, dark, Material::Plain, 16, 8);
+        mb.box({-0.12f, y + 0.02f, zWB - 0.33f}, {0.12f, y + 0.15f, zWB - 0.31f}, {0.01f, 0.012f, 0.016f}, Material::CarGlass);
+        // Vents: chrome-edged slots.
+        for (float x : {-W + 0.22f, -0.2f, 0.2f, W - 0.22f})
+            mb.box({x - 0.06f, y - 0.03f, zWB - 0.33f}, {x + 0.06f, y + 0.01f, zWB - 0.315f}, {0.5f, 0.5f, 0.52f}, Material::Metal);
+    }
+    // Centre console between the front seats, with the shifter.
+    mb.box({-0.11f, floorY, seatZ - 0.15f}, {0.11f, hipY + 0.02f, zWB - 0.3f}, dark, Material::Plain);
+    mb.box({-0.15f, floorY, zWB - 0.45f}, {0.15f, d.cowlHeight - 0.25f, zWB - 0.25f}, dark, Material::Plain);
+    mb.ellipsoid({0.0f, hipY + 0.1f, seatZ + 0.38f}, {0.022f, 0.03f, 0.022f}, {0.06f, 0.06f, 0.06f}, Material::Plain, 10, 6);
+    mb.cylinder({0.0f, hipY + 0.02f, seatZ + 0.38f}, 0.008f, 0.07f, {0.4f, 0.4f, 0.42f}, Material::Metal, 8);
+
+    // Steering wheel: a rim, three spokes, a hub, on a column, tilted toward the driver.
+    {
+        const glm::vec3 centre{0.37f, hipY + 0.36f, seatZ + 0.44f};
+        const glm::vec3 axis = glm::normalize(glm::vec3(0.0f, 0.42f, -1.0f)); // toward the driver
+        const glm::vec3 right{1, 0, 0}, upW = glm::normalize(glm::cross(right, axis));
+        redline::MeshBuilder wb;
+        std::vector<glm::vec2> torus;
+        for (int k = 0; k <= 12; ++k) {
+            const float a = 2.0f * kPi * float(k) / 12.0f;
+            torus.push_back({0.016f * std::cos(a), 0.185f + 0.016f * std::sin(a)});
+        }
+        revolve(wb, torus, 40, {0.03f, 0.03f, 0.032f}, Material::Plain, 0.0f);
+        fixWinding(wb.data(), 0);
+        // Spokes along the wheel's own plane (x = 0 in wheel space: the plane is y-z there).
+        wb.box({-0.012f, -0.012f, -0.18f}, {0.012f, 0.012f, 0.18f}, {0.05f, 0.05f, 0.055f}, Material::Plain, false);
+        wb.box({-0.012f, -0.18f, -0.02f}, {0.012f, 0.0f, 0.02f}, {0.05f, 0.05f, 0.055f}, Material::Plain, false);
+        std::vector<glm::vec2> hub = {{-0.03f, 0.055f}, {0.02f, 0.06f}, {0.035f, 0.04f}, {0.04f, 0.0f}};
+        revolve(wb, hub, 20, {0.045f, 0.045f, 0.05f}, Material::Plain, 0.0f);
+        // Wheel space: X = the axis (toward the driver), Y = up the wheel, Z = across.
+        const glm::mat3 rot{axis, upW, glm::cross(axis, upW)};
+        mb.append(wb.data(), rot, centre);
+        mb.loft({{centre - axis * 0.02f, 0.03f, 0.03f, dark}, {centre - axis * 0.32f, 0.045f, 0.045f, dark}}, right, upW, 10,
+                Material::Plain);
+    }
 }
 
 // Fixes the winding of loose triangles (mirror glass, etc.) against their own normals.
@@ -1298,17 +1965,47 @@ CarModelData buildCarModel(const CarDesign& d)
     // Near: ~2 cm between stations, so seams and light edges are crisp.
     const int nearSeg[SegCount] = {6, 3, 6, 6, 10, 10};
     const int farSeg[SegCount] = {1, 1, 2, 2, 3, 3};
+    uint32_t seed = 2166136261u;
+    for (char ch : d.make + d.model)
+        seed = (seed ^ uint32_t(uint8_t(ch))) * 16777619u;
     {
-        const BodyGrid g = b.build(std::max(120, int(d.length / 0.02f)), nearSeg);
-        redline::MeshBuilder mb;
-        emitGrid(mb, g, dress);
+        BodyDresser fine(d, b);
+        fine.setFine(true);
+        const BodyGrid g = b.build(std::max(120, int(d.length / 0.02f)), nearSeg, fine.gapStations());
+        redline::MeshBuilder mb, glass;
+        emitGrid(mb, g, fine, &glass);
         addMirrors(mb, d, b, dress, false);
         addExhausts(mb, d, b);
         addWipers(mb, d, b, dress);
+        addFrontAndRear(mb, d, g, seed);
+        addDoorHandles(mb, d, b, fine, g);
+        if (d.livery == Livery::Ambulance) {
+            // The patient box's "windows" are painted panels: back into the body with them.
+            MeshData& gm = glass.data();
+            std::vector<uint32_t> keep;
+            const float boxFrom = d.length * 0.5f - 2.75f;
+            for (size_t i = 0; i + 2 < gm.indices.size(); i += 3) {
+                const Vertex* v[3] = {&gm.vertices[gm.indices[i]], &gm.vertices[gm.indices[i + 1]], &gm.vertices[gm.indices[i + 2]]};
+                if (v[0]->position.z < boxFrom && v[1]->position.z < boxFrom && v[2]->position.z < boxFrom) {
+                    if (glm::dot(v[0]->normal, v[0]->position - glm::vec3(0.0f, d.roofHeight * 0.5f, v[0]->position.z)) > 0.0f) {
+                        const auto base = uint32_t(mb.vertexCount());
+                        for (const Vertex* vv : v)
+                            mb.vertex(*vv);
+                        mb.addTriangle(base, base + 1, base + 2);
+                    }
+                } else {
+                    keep.insert(keep.end(), {gm.indices[i], gm.indices[i + 1], gm.indices[i + 2]});
+                }
+            }
+            gm.indices = keep;
+        }
         paintLivery(mb.data(), d);
+        addInterior(mb, d, b, fine, seed);
         addEmergencyKit(mb, d, out, false);
         out.body = std::move(mb.data());
         orientAll(out.body);
+        out.glass = std::move(glass.data());
+        orientAll(out.glass);
     }
     {
         const BodyGrid g = b.build(48, farSeg);

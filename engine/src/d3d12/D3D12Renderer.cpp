@@ -1159,7 +1159,7 @@ void D3D12Renderer::transition(ID3D12GraphicsCommandList* cl, Texture& t, D3D12_
 }
 
 void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12PipelineState* pso, Texture& target,
-                                   uint32_t table, uint32_t drawIndex, const float* params)
+                                   uint32_t table, uint32_t drawIndex, const float* params, const float* rows)
 {
     transition(cl, target, D3D12_RESOURCE_STATE_RENDER_TARGET);
     cl->OMSetRenderTargets(1, &target.rtv, FALSE, nullptr);
@@ -1173,7 +1173,13 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
     dc.index = drawIndex;
     if (params)
         dc.params = {params[0], params[1], params[2], params[3]};
-    cl->SetGraphicsRoot32BitConstants(1, 8, &dc, 0);
+    if (rows) {
+        for (int r = 0; r < 3; ++r)
+            dc.rotationRows[r] = {rows[r * 4], rows[r * 4 + 1], rows[r * 4 + 2], rows[r * 4 + 3]};
+        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+    } else {
+        cl->SetGraphicsRoot32BitConstants(1, 8, &dc, 0);
+    }
     cl->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -1439,12 +1445,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
+    // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
+    const ScreenEffects& fx = screenEffects;
+    const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
+    const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
+                              fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
     if (antiAliasing) {
-        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP);
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);
     } else {
-        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP); // same format as the LDR target
+        drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
     drawOverlay(cl, back);
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);

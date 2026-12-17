@@ -677,7 +677,7 @@ void main()
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
-        mirror = 0.32;
+        mirror = 0.45; // a deep clear coat
         textured = false;
     } else if (vMaterial == MAT_METAL) {
         metal = 1.0;
@@ -803,6 +803,11 @@ void main()
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
         color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+        if (vMaterial == MAT_CARGLASS) {
+            // Tinted car glass: the cabin shows through, darkened.
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp(Fp * 1.4 + 0.15, 0.0, 1.0)) + color * 0.2;
+            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+        }
     }
 
     float dist = length(uCameraPos - P);
@@ -1041,16 +1046,72 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+// How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
+// B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time.
+uniform vec4 uFxA;
+uniform vec4 uFxB;
+uniform vec4 uFxC;
+uniform vec4 uFxD;
 out vec4 fragColor;
+vec3 sceneAt(vec2 uv)
+{
+    vec3 c = texture(uScene, uv).rgb;
+    if (uBloomStrength > 0.0)
+        c = mix(c, texture(uBloom, uv).rgb / 6.0, uBloomStrength);
+    return c;
+}
 void main()
 {
-    vec3 c = texture(uScene, vUv).rgb;
-    if (uBloomStrength > 0.0)
-        c = mix(c, texture(uBloom, vUv).rgb / 6.0, uBloomStrength);
+    vec2 uv = vUv;
+    vec3 c;
+    if (uFxA != vec4(0.0) || uFxB != vec4(0.0) || uFxC.w > 0.0) {
+        float t = uFxD.x;
+        // Wobble: the picture sways and swims.
+        uv += uFxA.z * 0.012 * vec2(sin(t * 0.9 + uv.y * 6.0), cos(t * 0.7 + uv.x * 5.0));
+        vec2 px = 1.0 / vec2(textureSize(uScene, 0));
+        // Blur: a soft ring of taps (a few pixels wide).
+        c = sceneAt(uv);
+        if (uFxA.x > 0.0) {
+            float r = uFxA.x * 6.0;
+            vec3 sum = c;
+            for (int k = 0; k < 8; ++k) {
+                float a = float(k) * 0.7853982 + 0.4;
+                sum += sceneAt(uv + vec2(cos(a), sin(a)) * px * r);
+            }
+            c = sum / 9.0;
+        }
+        // Double vision: a ghost of the picture drifts off to one side.
+        if (uFxA.y > 0.0) {
+            vec2 off = uFxA.y * 0.025 * vec2(sin(t * 0.6), 0.35 * cos(t * 0.45));
+            c = mix(c, sceneAt(uv + off), 0.45 * min(uFxA.y * 2.0, 1.0));
+        }
+    } else {
+        c = sceneAt(uv);
+    }
     c *= uExposure;
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
+    if (uFxA.w > 0.0 || uFxB != vec4(0.0) || uFxC.w > 0.0) {
+        float t = uFxD.x;
+        float edge = smoothstep(0.12, 0.55, length(d * vec2(1.3, 1.0)));
+        // Tint, then grey or extra colour.
+        c = mix(c, c * uFxC.rgb, uFxC.w);
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = clamp(mix(c, vec3(l), uFxB.x), 0.0, 1.0);
+        // Hue shift: rotate the colours around the grey axis.
+        if (uFxB.y > 0.0) {
+            float a = uFxB.y * 3.0 * sin(t * 0.5 + d.x * 2.0);
+            vec3 k = vec3(0.57735);
+            c = c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
+        }
+        // Dark edges, a red heartbeat, and the fade to black.
+        c *= 1.0 - uFxA.w * edge * 0.85;
+        float beat = pow(max(sin(t * 7.5), 0.0), 8.0) + 0.6 * pow(max(sin(t * 7.5 - 0.9), 0.0), 8.0);
+        c = mix(c, vec3(0.45, 0.0, 0.02), uFxB.z * edge * (0.35 + 0.45 * beat));
+        c *= 1.0 - uFxB.w;
+        c = clamp(c, 0.0, 1.0);
+    }
     c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
     fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
 }
