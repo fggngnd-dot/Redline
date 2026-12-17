@@ -66,8 +66,10 @@ const std::vector<Letter>& letters()
         w.push_back({kT, {box(0, 0, kT, 1)}});
         // N
         {
-            const float wd = 0.84f;
-            w.push_back({wd, {box(0, 0, t, 1), {{{t, 0}, {t + 0.3f, 0}, {wd - t, 1}, {wd - t - 0.3f, 1}}}, box(wd - t, 0, wd, 1)}});
+            // Wide, with the diagonal running the full height from the top of the
+            // left stem to the foot of the right one, so it never reads as bars.
+            const float wd = 1.06f, d = 0.2f;
+            w.push_back({wd, {box(0, 0, t, 1), {{{0, 0}, {t + d, 0}, {wd, 1}, {wd - t - d, 1}}}, box(wd - t, 0, wd, 1)}});
         }
         // E
         {

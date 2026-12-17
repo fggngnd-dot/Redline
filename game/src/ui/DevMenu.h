@@ -28,6 +28,8 @@ public:
     // A line at the top of the panel saying what just happened ("Teleported to Navel Pier").
     void notify(const std::string& message) { m_message = message; m_messageTime = 3.0f; }
 
+    // Presses the button with this label (any tab); false if there is none. For --dev-test.
+    bool press(const std::string& label);
     bool isOpen() const { return m_open; }
     void setOpen(bool open);
     // Returns true while it wants to stay open.

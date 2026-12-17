@@ -175,6 +175,10 @@ float3 displayAdjust(float3 c, float4 settings, float2 pixel, float seed)
         float l = dot(c, float3(0.2126, 0.7152, 0.0722));
         float n = hash12(pixel + float2(frac(seed * 0.618) * 913.0, frac(seed * 0.381) * 577.0)) - 0.5;
         c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+    }
+    return c;
+}
+
 // ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
 // A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
 // samples the cloud's density (a drifting "weather map" of where clouds

@@ -22,6 +22,17 @@ void DevMenu::addButton(const std::string& cat, const std::string& label, const 
     category(cat).items.push_back(button(label, help, std::move(action)));
 }
 
+bool DevMenu::press(const std::string& label)
+{
+    for (Category& c : m_categories)
+        for (MenuItem& m : c.items)
+            if (m.kind == MenuItem::Kind::Button && m.label == label && m.action) {
+                m.action();
+                return true;
+            }
+    return false;
+}
+
 void DevMenu::addToggle(const std::string& cat, const std::string& label, const std::string& help, std::function<bool()> get,
                         std::function<void(bool)> set)
 {

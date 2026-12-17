@@ -328,6 +328,8 @@ struct Options {
     float menuTime = 0.0f;
     std::string menuAudioDemo;
     std::string settingsFile;
+    std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
+    long devTestAt = -1;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -507,6 +509,9 @@ Options parseOptions(int argc, char** argv)
             o.menuTime = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--menu-audio-demo") && i + 1 < argc) {
             o.menuAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
+            o.devTest = argv[++i];
+            o.devTestAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
         }
@@ -971,19 +976,20 @@ int run(int argc, char** argv)
     } bench;
     sandbox::ui::TitleScene benchPath(*world.world);
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
+    // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
+    auto playerAhead = [&](float d) {
+        const float y = sim.player().yaw();
+        return sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * d;
+    };
+    auto teleport = [&](glm::vec2 at, const std::string& name) {
+        flying = false;
+        sim.dropPlayerAt(at.x, at.y, sim.player().yaw());
+        faceCameraBehindPlayer();
+        streamer.preload(sim.player().focus(), 400.0f);
+        frontEnd.dev().notify("Teleported to " + name);
+    };
     {
         sandbox::ui::DevMenu& dev = frontEnd.dev();
-        auto playerAhead = [&](float d) {
-            const float y = sim.player().yaw();
-            return sim.player().feet() + glm::vec3(std::sin(y), 0.0f, std::cos(y)) * d;
-        };
-        auto teleport = [&](glm::vec2 at, const std::string& name) {
-            flying = false;
-            sim.dropPlayerAt(at.x, at.y, sim.player().yaw());
-            faceCameraBehindPlayer();
-            streamer.preload(sim.player().focus(), 400.0f);
-            frontEnd.dev().notify("Teleported to " + name);
-        };
         // World: places.
         {
             std::vector<std::string> towns, sights;
@@ -1037,7 +1043,7 @@ int run(int argc, char** argv)
                 cars.push_back(d.make + " " + d.model);
             dev.addHeader("SPAWN", "VEHICLES");
             dev.addChoice("SPAWN", "Car", "", cars, [&] { return devCarModel; }, [&](int v) { devCarModel = v; });
-            dev.addButton("SPAWN", "Spawn it in front of me", "", [&] {
+            dev.addButton("SPAWN", "Spawn it in front of me", "", [&, cars] {
                 const glm::vec3 at = playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f);
                 sim.cars().spawn(devCarModel % int(sim.carModels().size()), uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + cars[size_t(devCarModel) % cars.size()]);
@@ -1378,6 +1384,8 @@ int run(int argc, char** argv)
         }
         wasTitle = titleShot;
         // Dev menu tests and the benchmark.
+        if (frame == opt.devTestAt && !opt.devTest.empty() && !frontEnd.dev().press(opt.devTest))
+            redline::log::warn("No dev menu button called '" + opt.devTest + "'");
         devClock += dt;
         for (size_t i = 0; i < devSchedule.size();) {
             if (devSchedule[i].at <= devClock) {
@@ -2109,14 +2117,14 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
-        serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming);
+        serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const std::string& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line);
-            if (!warming)
+            if (!warming && frontEnd.playing())
                 dispatchRadio.say(line);
         }
         dispatchRadio.update(float(dt));
-        placesView->drawHud(*places, renderer, size, flying || warming);
+        placesView->drawHud(*places, renderer, size, flying || warming || hideHud);
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f,
                             flying || warming || shotCam || hideHud);
