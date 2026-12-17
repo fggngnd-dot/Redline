@@ -64,6 +64,7 @@ struct CarFire {
     bool out = false;        // put out (still smoking for a while)
     bool reported = false;
     bool exploded = false;
+    float hosedAt = -1e9f;   // game time water was last on it (cools the tank: it won't go up)
     float sinceStart = 0.0f;
 };
 
@@ -71,7 +72,7 @@ enum class UnitKind { Police, Ambulance, FireEngine };
 
 struct ServiceUnit {
     enum class Phase {
-        Dispatched,  // on the way from further out (appears on the road nearer the scene)
+        Dispatched,  // at the station, crew getting to the vehicle
         Driving,     // driving to the scene (or the search area)
         Staging,     // waiting back from an unsafe scene
         OnScene,     // stopped, crew out working
@@ -87,7 +88,8 @@ struct ServiceUnit {
     uint32_t agent = 0;          // its vehicle (a traffic agent)
     std::vector<uint32_t> crew;  // pedestrian ids
     bool crewOut = false;
-    float spawnIn = 0.0f;        // Dispatched: seconds until it shows up on the road
+    float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
+    int station = -1;            // where it's based (index into services::stations)
     glm::vec2 spawnAt{0.0f};
     glm::vec2 home{0.0f};
     std::string homeName;
@@ -183,6 +185,11 @@ public:
     int engineModel() const { return m_engineModel; }
 
     int maxPolice = 7, maxAmbulances = 3, maxEngines = 2;
+    // How many vehicles each station has (a finite pool: units tied up at one
+    // call can't answer the next, so help comes from further away).
+    static int roster(const Station& s, UnitKind kind);
+    // Vehicles of a kind not out on a call, island-wide and at one station.
+    int freeUnits(const World& world, UnitKind kind) const;
 
     // What each crew member is doing (by person id).
     struct CrewState {
@@ -265,6 +272,8 @@ private:
     float m_nextChatter = 25.0f;
     uint32_t m_radioSeed = 1;
     const World* m_world = nullptr;
+    TrafficSystem* m_traffic = nullptr;
+    float m_lastNoUnitsOnAir = -1e9f;
     float m_time = 0.0f;
 };
 

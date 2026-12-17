@@ -98,8 +98,9 @@ struct Noise {
 };
 
 // Plain words only, for the speech engines that read raw text.
-std::string clean(const std::string& text)
+std::string clean(const std::string& said)
 {
+    const std::string text = radio::sayable(said);
     std::string out;
     for (char ch : text) {
         const unsigned char c = static_cast<unsigned char>(ch);
@@ -181,10 +182,11 @@ fs::path utf8Path(const std::string& s) { return fs::path(reinterpret_cast<const
 
 class PiperProcess {
 public:
-    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale)
+    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale, float noiseScale, float noiseW)
     {
         std::vector<std::string> args = {exe.string(), "-q", "-m", model.string(), "--json-input",
-                                         "--length_scale", std::to_string(lengthScale), "--sentence_silence", "0.18"};
+                                         "--length_scale", std::to_string(lengthScale), "--noise_scale", std::to_string(noiseScale),
+                                         "--noise_w", std::to_string(noiseW), "--sentence_silence", "0.22"};
 #ifdef _WIN32
         SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE inRead = nullptr, outWrite = nullptr;
@@ -197,7 +199,8 @@ public:
         SetHandleInformation(m_in, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(m_out, HANDLE_FLAG_INHERIT, 0);
         std::wstring cmd = L"\"" + exe.wstring() + L"\" -q -m \"" + model.wstring() +
-                           L"\" --json-input --length_scale " + std::to_wstring(lengthScale) + L" --sentence_silence 0.18";
+                           L"\" --json-input --length_scale " + std::to_wstring(lengthScale) + L" --noise_scale " +
+                           std::to_wstring(noiseScale) + L" --noise_w " + std::to_wstring(noiseW) + L" --sentence_silence 0.22";
         STARTUPINFOW si{};
         si.cb = sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -351,10 +354,14 @@ private:
 struct VoiceModel {
     const char* file;
     float lengthScale; // < 1: a little quicker than the recording
+    float noiseScale;  // how much the voice's tone varies
+    float noiseW;      // how much the rhythm varies (ljspeech ships at 0.333: flat, like reading aloud)
 };
-constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.95f}, {"en_US-kristin-medium", 0.94f}};
+// More variation than the voices ship with, so they sound like people talking
+// rather than reading (checked with a speech recogniser: still word-perfect).
+constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.92f, 0.9f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
 constexpr VoiceModel kUnits[] = {
-    {"en_US-john-medium", 0.92f}, {"en_US-bryce-medium", 0.92f}, {"en_US-kristin-medium", 0.92f}};
+    {"en_US-john-medium", 0.92f, 0.8f, 1.0f}, {"en_US-bryce-medium", 0.92f, 0.8f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
 
 #ifdef _WIN32
 
@@ -512,7 +519,7 @@ struct SpeechEngine::Impl {
             if (processModels[i] == v.file)
                 return processes[i]->ok() ? processes[i].get() : nullptr;
         processModels.push_back(v.file);
-        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale));
+        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale, v.noiseScale, v.noiseW));
         return processes.back()->ok() ? processes.back().get() : nullptr;
     }
 };

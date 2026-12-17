@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -19,8 +20,6 @@ using Task = EmergencyServices::CrewState::Task;
 namespace {
 
 constexpr float kPi = 3.14159265f;
-constexpr float kNearSpawn = 360.0f;   // units further than this from the scene appear on the road this far out
-constexpr float kResponseSpeed = 17.0f; // m/s, average across town on lights and siren
 
 glm::vec2 xz(const glm::vec3& v) { return {v.x, v.z}; }
 float flatDistance(const glm::vec3& a, const glm::vec3& b) { return glm::length(xz(a) - xz(b)); }
@@ -323,44 +322,122 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
     }
 }
 
+int EmergencyServices::roster(const Station& s, UnitKind kind)
+{
+    const bool sheriff = s.name.find("Sheriff") != std::string::npos;
+    switch (s.kind) {
+    case StationKind::Police: return kind == UnitKind::Police ? (sheriff ? 2 : 3) : 0;
+    case StationKind::Fire: return kind == UnitKind::FireEngine || kind == UnitKind::Ambulance ? 1 : 0;
+    case StationKind::Hospital: return kind == UnitKind::Ambulance ? 2 : 0;
+    }
+    return 0;
+}
+
+int EmergencyServices::freeUnits(const World& w, UnitKind kind) const
+{
+    const auto& all = services::stations(w);
+    int free = 0;
+    for (size_t i = 0; i < all.size(); ++i) {
+        int out = 0;
+        for (const auto& u : m_units)
+            if (u->station == int(i) && u->kind == kind)
+                ++out;
+        free += std::max(0, roster(all[i], kind) - out);
+    }
+    return free;
+}
+
 ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time)
 {
-    const StationKind sk = kind == UnitKind::Police ? StationKind::Police
-                         : kind == UnitKind::FireEngine ? StationKind::Fire : StationKind::Hospital;
-    const Station* home = services::nearest(w, sk, scene);
-    if (kind == UnitKind::Ambulance) {
-        // Ambulances run out of firehouses too: whichever is nearer.
-        const Station* fire = services::nearest(w, StationKind::Fire, scene);
-        if (fire && (!home || glm::length(fire->bay - scene) < glm::length(home->bay - scene)))
-            home = fire;
+    // Every unit drives there for real: out of a station with a vehicle free, or
+    // a crew already on the road heading home from another call. Nothing appears
+    // near the scene. Picked by drive time over the streets.
+    auto driveTime = [&](glm::vec2 from) {
+        if (m_traffic) {
+            const float t = m_traffic->driveTime(w, from, scene);
+            if (t < 1e29f)
+                return t;
+        }
+        return glm::length(from - scene) * 1.35f / 12.5f; // city blocks, at city speed
+    };
+    const float prepare = kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the vehicle
+    const auto& all = services::stations(w);
+    int bestStation = -1;
+    float best = 1e30f;
+    for (size_t i = 0; i < all.size(); ++i) {
+        const int cap = roster(all[i], kind);
+        if (cap == 0)
+            continue;
+        // Cheap first: much further in a straight line than the best so far can't win.
+        const float straight = glm::length(all[i].bay - scene) / 21.0f;
+        if (straight + prepare >= best)
+            continue;
+        int out = 0;
+        for (const auto& u : m_units)
+            if (u->station == int(i) && u->kind == kind)
+                ++out;
+        if (out >= cap)
+            continue;
+        const float t = driveTime(all[i].bay) + prepare;
+        if (t < best) {
+            best = t;
+            bestStation = int(i);
+        }
     }
-    auto u = std::make_unique<ServiceUnit>();
-    u->id = m_nextUnit++;
-    u->kind = kind;
+    // A crew on its way home from another call, if that's quicker.
+    ServiceUnit* reuse = nullptr;
+    if (m_traffic)
+        for (auto& up : m_units) {
+            ServiceUnit& o = *up;
+            if (o.kind != kind || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
+                continue;
+            const TrafficAgent* a = m_traffic->findAgent(o.agent);
+            if (!a || a->mode != TrafficAgent::Mode::Driving)
+                continue;
+            const float t = driveTime({a->position.x, a->position.z});
+            if (t < best) {
+                best = t;
+                reuse = &o;
+            }
+        }
+    if (!reuse && bestStation < 0)
+        return nullptr; // everyone is out on a call
+
+    ServiceUnit* u = reuse;
+    if (!u) {
+        auto fresh = std::make_unique<ServiceUnit>();
+        fresh->id = m_nextUnit++;
+        fresh->kind = kind;
+        fresh->station = bestStation;
+        const Station& home = all[size_t(bestStation)];
+        fresh->home = home.bay;
+        fresh->homeName = home.name;
+        fresh->spawnAt = home.bay; // straight out of the station
+        fresh->spawnIn = prepare;
+        fresh->phase = ServiceUnit::Phase::Dispatched;
+        m_units.push_back(std::move(fresh));
+        u = m_units.back().get();
+    }
     u->incident = incidentId;
     u->scene = scene;
     u->siren = siren;
     u->lights = true;
-    const glm::vec2 from = home ? home->bay : scene + glm::vec2(kNearSpawn, 0.0f);
-    u->home = from;
-    u->homeName = home ? home->name : "the station";
-    const float dist = glm::length(from - scene);
-    if (dist <= kNearSpawn) {
-        u->spawnAt = from; // straight out of the station
-        u->spawnIn = kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the car
-    } else {
-        // Driving in from further out: it shows up on the road nearer the scene
-        // once it has covered the distance. A long way from any station, a
-        // patrol car (or a crew coming back from another call) is nearer.
-        u->spawnAt = scene + (from - scene) / dist * kNearSpawn;
-        const float cap = kind == UnitKind::Police ? 40.0f : 70.0f;
-        u->spawnIn = std::min((dist - kNearSpawn) / kResponseSpeed, cap) + (kind == UnitKind::Police ? 2.0f : 5.0f);
+    u->staged = false;
+    u->staging = {0.0f, 0.0f};
+    u->eta = best * 0.9f; // lights and siren: a bit over the limit, through red lights
+    u->phaseTime = 0.0f;
+    if (reuse) {
+        // Turned round on the road.
+        u->phase = ServiceUnit::Phase::Driving;
+        if (TrafficAgent* a = m_traffic->findAgent(u->agent)) {
+            a->hold = false;
+            if (kind != UnitKind::Police && !sceneSafe(scene, time))
+                u->staging = stagingPoint(w, scene, {a->position.x, a->position.z});
+            m_traffic->setDestination(w, *a, u->staging.x != 0.0f || u->staging.y != 0.0f ? u->staging : scene);
+            a->orders.siren = siren;
+        }
     }
-    u->eta = u->spawnIn + std::min(dist, kNearSpawn) / (kResponseSpeed * 0.8f);
-    u->phase = ServiceUnit::Phase::Dispatched;
-    (void)time;
-    m_units.push_back(std::move(u));
-    return m_units.back().get();
+    return u;
 }
 
 void EmergencyServices::spawnVehicle(const World& w, TrafficSystem& traffic, ServiceUnit& u)
@@ -642,6 +719,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
 {
     m_time = time;
     m_world = &w;
+    m_traffic = &traffic;
     for (const Disturbance& d : disturbances)
         if (d.kind == Disturbance::Kind::Gunshot) {
             m_lastGunfire = time;
@@ -750,15 +828,26 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         const int want = std::min(maxPolice, kUnits[std::clamp(m_wanted.stars(), 0, 5)]);
         if (hunting < want) {
             ServiceUnit* u = dispatch(w, UnitKind::Police, xz(m_wanted.lastKnown()), 0, true, time);
-            if (hunting == 0)
-                say(out, "Dispatch: units responding from " + u->homeName + ", ETA " + seconds(u->eta));
-            {
+            if (!u) {
+                // Every car on the island is out on a call.
+                m_nextPoliceAt = time + 10.0f;
+                if (time - m_lastNoUnitsOnAir > 60.0f) {
+                    m_lastNoUnitsOnAir = time;
+                    dispatchSays(time + 0.5f, "All units are committed. Next available unit, respond to the manhunt.", true);
+                }
+            } else {
+                if (hunting == 0)
+                    say(out, "Dispatch: units responding from " + u->homeName + ", ETA " + seconds(u->eta));
                 const uint32_t seed = m_radioSeed++;
-                unitSays(time + 2.0f, *u, callsign(*u) + ", " + radio::pick(seed, {"show me responding from ", "en route from ", "responding, code three, from "}) +
-                                          u->homeName + ".");
+                const bool onRoad = u->phase != ServiceUnit::Phase::Dispatched;
+                unitSays(time + 2.0f, *u, callsign(*u) + ", " +
+                                          (onRoad ? std::string(radio::pick(seed, {"I'm clear, show me responding to the manhunt.",
+                                                                                   "turning around, en route to assist."}))
+                                                  : radio::pick(seed, {"show me responding from ", "en route from ", "responding, code three, from "}) +
+                                                        u->homeName + "."));
                 dispatchSays(time + 2.2f, std::string(radio::pick(seed + 1, {"Copy, ", "Ten-four, "})) + callsign(*u) + ".", false, true);
+                m_nextPoliceAt = time + 4.0f;
             }
-            m_nextPoliceAt = time + 4.0f;
         }
     }
 
@@ -787,8 +876,19 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             u.agent = 0;
             continue;
         }
-        if (const TrafficAgent* a = traffic.findAgent(u.agent))
+        if (TrafficAgent* a = traffic.findAgent(u.agent)) {
             u.stoppedFor = a->speed < 0.8f ? u.stoppedFor + dt : 0.0f;
+            // On the move but standing still for ages (wedged in somewhere): work out the
+            // route again and ease through whatever is in the way.
+            const bool travelling = u.phase == ServiceUnit::Phase::Driving || u.phase == ServiceUnit::Phase::Transport ||
+                                    (u.phase == ServiceUnit::Phase::Returning && !u.crewOut);
+            if (travelling && !a->hold && !a->arrived && u.stoppedFor > 40.0f) {
+                traffic.setDestination(w, *a, a->orders.destination);
+                a->squeeze = 4.0f;
+                a->blockedTime = 0.0f;
+                u.stoppedFor = 0.0f;
+            }
+        }
         switch (u.kind) {
         case UnitKind::Police: police(w, traffic, people, physics, player, u, time, dt, out); break;
         case UnitKind::Ambulance: ambulance(w, traffic, people, player, u, time, dt, out); break;
@@ -806,9 +906,12 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         ServiceUnit& u = *m_units[i];
         bool remove = false;
         if (u.phase == ServiceUnit::Phase::Returning && !u.crewOut) {
+            // Back at the station (it pulls into the garage), its vehicle gone, or hopelessly
+            // stuck somewhere nobody can see.
             TrafficAgent* a = traffic.findAgent(u.agent);
             const float far = a ? flatDistance(a->position, player.feet) : 1e9f;
-            if (!a || (far > 260.0f && !a->car) || (a->arrived && far > 120.0f) || u.phaseTime > 240.0f)
+            const float fromHome = a ? glm::length(xz(a->position) - u.home) : 0.0f;
+            if (!a || fromHome < 25.0f || (a->arrived && fromHome < 60.0f) || (u.phaseTime > 900.0f && !a->car && far > 260.0f))
                 remove = true;
         }
         if (remove) {
@@ -1397,6 +1500,10 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
                 ++active;
         if (active >= maxAmbulances)
             break;
+        // The nearest free ambulance (none anywhere: the call waits).
+        ServiceUnit* u = dispatch(w, UnitKind::Ambulance, xz(p.bones[Pelvis].position), m_nextIncident, true, time);
+        if (!u)
+            break;
         Incident inc;
         inc.id = m_nextIncident++;
         inc.type = Incident::Type::Medical;
@@ -1410,7 +1517,6 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         m_incidents.push_back(inc);
         m_patients.push_back(p.id);
         pp->keep = true;
-        ServiceUnit* u = dispatch(w, UnitKind::Ambulance, xz(inc.position), inc.id, true, time);
         u->patient = p.id;
         m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
         if (p.wounds.hurt()) {
@@ -1705,7 +1811,9 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
             f.burning += dt;
             f.intensity = std::min(1.0f, f.intensity + dt * 0.06f);
             // Left to burn, it goes up.
-            if (!f.exploded && f.burning > 75.0f) {
+            // (Firefighters on it with hoses keep the tank cool. Help drives in from the
+            // firehouse now, so give them a fair chance to get there.)
+            if (!f.exploded && f.burning > 110.0f && time - f.hosedAt > 5.0f) {
                 f.exploded = true;
                 out.explosions.push_back(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f));
                 say(out, "A burning car exploded");
@@ -1728,7 +1836,9 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                 for (const auto& u : m_units)
                     if (u->kind == UnitKind::FireEngine && u->phase != ServiceUnit::Phase::Returning)
                         ++engines;
-                if (witness && engines < maxEngines) {
+                ServiceUnit* u = witness && engines < maxEngines
+                                     ? dispatch(w, UnitKind::FireEngine, xz(f.position), m_nextIncident, true, time) : nullptr;
+                if (u) {
                     f.reported = true;
                     Incident inc;
                     inc.id = m_nextIncident++;
@@ -1738,7 +1848,6 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                     inc.time = time;
                     inc.fireCar = f.carId;
                     m_incidents.push_back(inc);
-                    ServiceUnit* u = dispatch(w, UnitKind::FireEngine, xz(f.position), inc.id, true, time);
                     m_pendingMessages.push_back({time, "911: a car on fire. Engine from " + u->homeName + ", ETA " + seconds(u->eta)});
                     dispatchSays(time + 1.0f, callsign(*u) + ", respond to a vehicle fire, " + services::radioPlace(w, f.position) +
                                                   ". Callers report heavy smoke.");
@@ -1848,8 +1957,10 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
             const bool there = m->atGoal();
             o.action = there ? A::Hose : A::None;
             m_crew[m->id].task = there ? Task::Hose : Task::ToScene;
-            if (there && fire->smoulder <= 0.0f)
+            if (there && fire->smoulder <= 0.0f) {
                 fire->intensity -= dt * 0.055f;
+                fire->hosedAt = time;
+            }
         }
         if (fire->intensity <= 0.0f && fire->smoulder <= 0.0f && fire->burning > 0.0f) {
             fire->intensity = 0.0f;
@@ -1891,9 +2002,9 @@ std::string EmergencyServices::status(float time) const
             continue;
         if (u->kind == UnitKind::Police) {
             ++police;
-            if (u->phase == ServiceUnit::Phase::Dispatched) {
+            if (u->phase == ServiceUnit::Phase::Dispatched || (u->phase == ServiceUnit::Phase::Driving && u->phaseTime < u->eta)) {
                 ++onWay;
-                eta = std::min(eta, u->spawnIn);
+                eta = std::min(eta, u->eta - u->phaseTime);
             }
         } else if (u->kind == UnitKind::Ambulance) {
             ++ambulances;
