@@ -54,6 +54,24 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 5: city lights at night
+
+Lamps now light the world around them instead of only glowing.
+
+- **Local lights** in both renderers (`Renderer::localLights`, `LocalLight`):
+  point and spot lights, the nearest 32 each frame
+  (engine/src/LocalLights.cpp), shaded with the same physically based
+  lighting as the sun.
+- **Street lamps** cast warm pools of light on the pavement, the road, parked
+  cars and the bottom of buildings.
+- **Headlights** throw a beam down the road ahead of every car that has its
+  lights on.
+- **Lit shops** spill their light out of the windows onto the pavement.
+
+![Night before](docs/screenshots/lights-before-drive.jpg)
+![Night after](docs/screenshots/lights-after-drive.jpg)
+
+
 ## Title screen, menus, settings, accessibility and a dev menu
 
 ![Main menu over Shy Town at dusk](docs/screenshots/menu-main.jpg)
