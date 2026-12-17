@@ -430,6 +430,61 @@ void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float
     p.ragdoll->activate(p.bones, velocity);
 }
 
+Pedestrian* PedestrianSystem::find(uint32_t id)
+{
+    for (auto& p : m_people)
+        if (p->id == id)
+            return p.get();
+    return nullptr;
+}
+
+const HumanoidRig& PedestrianSystem::rigOf(const Pedestrian& p) const
+{
+    return *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+}
+
+bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point,
+                            bool melee)
+{
+    using S = Pedestrian::State;
+    const float scale = bone == Head ? 3.2f : (bone == Chest || bone == Spine) ? 1.1f : 0.75f;
+    p.injury = std::min(1.0f, p.injury + damage * scale / 100.0f);
+    const bool downForGood = p.injury >= 0.999f;
+    const float mass = 72.0f;
+    if (p.state == S::Ragdoll && p.ragdoll && p.ragdoll->active()) {
+        // Already falling: the hit shoves that part of them.
+        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
+        if (!body.IsInvalid())
+            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z) * 1.5f,
+                                          JPH::RVec3(point.x, point.y, point.z));
+        p.stateTime = 0.0f;
+        return downForGood;
+    }
+    if (!onFoot(p.state) && p.state != S::GettingUp)
+        return downForGood; // lying hurt already
+    if (melee && damage < 40.0f && p.injury < 0.35f) {
+        // A punch: they stagger off and run.
+        Disturbance d;
+        d.kind = Disturbance::Kind::Panic;
+        d.position = point - impulse * 0.1f;
+        d.radius = 5.0f;
+        p.reactIn = -1.0f;
+        react(p, d, 0.5f);
+        p.reactIn = 0.05f;
+        return false;
+    }
+    if (!melee || p.injury > 0.6f)
+        p.injury = std::max(p.injury, 0.6f); // shot: stays down until the paramedics (a later milestone)
+    knockDown(p, impulse / mass * 4.0f + glm::vec3(0.0f, melee ? 0.6f : 0.0f, 0.0f), p.injury);
+    if (p.ragdoll && p.ragdoll->active()) {
+        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
+        if (!body.IsInvalid())
+            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z),
+                                          JPH::RVec3(point.x, point.y, point.z));
+    }
+    return downForGood;
+}
+
 void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
 {
     for (auto& p : m_people) {

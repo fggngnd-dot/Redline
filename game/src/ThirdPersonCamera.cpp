@@ -20,12 +20,16 @@ float ThirdPersonCamera::yawRadians() const { return glm::radians(yaw); }
 void ThirdPersonCamera::update(const redline::Window& window, float dt, const glm::vec3& focus,
                                const redline::physics::PhysicsWorld& physics)
 {
-    if (window.isCursorCaptured()) {
+    if (window.isCursorCaptured() && mouseLook) {
         const glm::vec2 md = window.mouseDelta();
-        yaw += md.x * mouseSensitivity;
-        pitch = std::clamp(pitch - md.y * mouseSensitivity, -75.0f, 60.0f);
+        const float slow = 1.0f - 0.4f * aimZoom; // finer control when aiming
+        yaw += md.x * mouseSensitivity * slow;
+        pitch = std::clamp(pitch - md.y * mouseSensitivity * slow, -75.0f, 60.0f);
     }
     distance = std::clamp(distance - window.scrollDelta() * 0.4f, 1.2f, 12.0f);
+    pitch = std::clamp(pitch, -75.0f, 60.0f);
+    const float zoom = std::clamp(aimZoom, 0.0f, 1.0f);
+    m_fov = fovY + (47.0f - fovY) * zoom;
     yaw = std::fmod(yaw, 360.0f);
 
     // Follow: quick sideways, gentler up and down (so steps and bobbing don't shake the view).
@@ -40,18 +44,19 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
 
     const glm::vec3 f = forward();
     const glm::vec3 right = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
-    const glm::vec3 pivot = m_target + right * shoulder;
+    const float shoulderNow = shoulder + (0.62f - shoulder) * zoom;
+    const glm::vec3 pivot = m_target + right * shoulderNow;
     // Pull in if a wall is in the way; ease back out when it's clear.
-    const float wanted = distance;
+    const float wanted = distance + (std::min(distance, 1.55f) - distance) * zoom;
     const float fraction = physics.sphereCast(m_target, pivot - f * wanted, 0.22f);
-    const float allowed = std::max(fraction * (wanted + shoulder) - 0.05f, 0.3f);
+    const float allowed = std::max(fraction * (wanted + shoulderNow) - 0.05f, 0.3f);
     const float target = std::min(wanted, allowed);
     if (target < m_currentDistance)
         m_currentDistance = target; // snap in at once
     else
         m_currentDistance += (target - m_currentDistance) * (1.0f - std::exp(-4.0f * dt));
     const float pull = std::clamp(m_currentDistance / std::max(wanted, 0.01f), 0.0f, 1.0f);
-    m_position = m_target + right * shoulder * pull - f * m_currentDistance;
+    m_position = m_target + right * shoulderNow * pull - f * m_currentDistance;
 }
 
 glm::mat4 ThirdPersonCamera::view() const
@@ -61,7 +66,7 @@ glm::mat4 ThirdPersonCamera::view() const
 
 glm::mat4 ThirdPersonCamera::projection(float aspect) const
 {
-    return glm::perspective(glm::radians(fovY), aspect, nearPlane, farPlane);
+    return glm::perspective(glm::radians(m_fov), aspect, nearPlane, farPlane);
 }
 
 } // namespace sandbox

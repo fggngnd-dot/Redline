@@ -30,10 +30,9 @@ redline::physics::HumanoidPose bracePose(float time);
 redline::physics::HumanoidPose cowerPose(float time);
 // Hands up: a gun is pointed at them.
 redline::physics::HumanoidPose handsUpPose(float time);
-// Arm overrides on top of another pose: on the phone; looking at a phone; aiming a pistol (pitch: radians, + = up).
+// Arm overrides on top of another pose: on the phone; looking at a phone.
 void phoneToEar(redline::physics::HumanoidPose& p);
 void phoneInHands(redline::physics::HumanoidPose& p);
-void aimRightArm(redline::physics::HumanoidPose& p, float pitch);
 
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,

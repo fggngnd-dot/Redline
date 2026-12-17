@@ -2,6 +2,8 @@
 #include "redline/Mesh.h"
 #include "redline/Textures.h"
 
+#include <cstdint>
+
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -85,6 +87,14 @@ struct GroundOccluder {
     float strength = 0.8f;    // 0 none .. 1 black right underneath
 };
 
+// One corner of a 2D triangle drawn over the finished frame (the HUD:
+// crosshair, ammo, weapon wheel...). Not lit, not fogged, not tone mapped.
+struct OverlayVertex {
+    glm::vec2 position{0.0f}; // pixels, from the top-left corner of the window
+    glm::vec2 uv{0.0f};       // into the overlay image (0..1)
+    uint32_t color = 0;       // sRGB with alpha, premultiplied: r | g << 8 | b << 16 | a << 24
+};
+
 struct RenderStats {
     size_t drawCalls = 0;
     size_t triangles = 0;     // drawn in the main (camera) pass
@@ -132,6 +142,15 @@ public:
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
     virtual void setTextures(const TextureSetData& textures) = 0;
+
+    // 2D on top of everything: triangles (three vertices each), drawn in
+    // order with alpha blending after the frame is finished. The caller
+    // fills it every frame (it is not cleared for you).
+    std::vector<OverlayVertex> overlay;
+    // The overlay's one image (RGBA, 8 bits per channel): its red channel is
+    // how much of each vertex colour shows (font letters, a solid white
+    // corner for plain shapes). Replaces any earlier image.
+    virtual void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) = 0;
     // Bytes of video memory the textures take.
     size_t textureBytes() const { return m_textureBytes; }
 

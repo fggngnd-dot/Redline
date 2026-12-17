@@ -186,12 +186,4 @@ void phoneInHands(HumanoidPose& p)
     p.local[Head] = rotX(0.42f);
 }
 
-void aimRightArm(HumanoidPose& p, float pitch)
-{
-    // Right arm straight out at the target, a little across the body.
-    p.local[UpperArmR] = rotY(0.0f) * rotZ(0.16f) * rotX(-1.52f - pitch);
-    p.local[ForeArmR] = rotX(-0.06f);
-    p.local[Chest] = p.local[Chest] * rotY(-0.12f);
-}
-
 } // namespace sandbox

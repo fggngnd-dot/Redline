@@ -26,6 +26,8 @@ constexpr float kGroundBrake = 18.0f;  // m/s² slowing down
 constexpr float kAirControl = 2.5f;    // m/s² of steering in the air
 constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
 constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
+constexpr float kAimTurnRate = 22.0f;  // snappier while aiming
+constexpr float kAimMoveSpeed = 2.4f;  // m/s with a weapon raised
 
 // Ragdoll triggers.
 constexpr float kHardLanding = 10.0f;  // m/s downward on landing: a ~5 m drop knocks you down
@@ -115,6 +117,8 @@ void Player::knockDown(const glm::vec3& push)
 
 void Player::step(const PlayerInput& input, float dt)
 {
+    if (m_state != State::OnFoot)
+        weaponHold.posed = false; // limp, getting up or sitting: the hands aren't holding a pose
     m_time += dt;
     m_stateTime += dt;
     switch (m_state) {
@@ -189,7 +193,10 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     const float amount = std::min(glm::length(wish), 1.0f);
     if (amount > 1e-3f)
         wish = glm::normalize(wish) * amount;
-    const float maxSpeed = input.walk ? kWalkSpeed : input.sprint ? kSprintSpeed : kJogSpeed;
+    const bool aiming = weaponHold.aiming;
+    float maxSpeed = input.walk ? kWalkSpeed : input.sprint ? kSprintSpeed : kJogSpeed;
+    if (aiming)
+        maxSpeed = std::min(maxSpeed, kAimMoveSpeed); // careful steps with a weapon up
     const glm::vec3 target = wish * maxSpeed;
 
     const bool grounded = m_controller.onGround();
@@ -198,12 +205,12 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
-    if (input.aiming && grounded) {
-        // Aiming: face where the camera looks, whichever way you walk.
-        const float desired = std::atan2(camForward.x, camForward.z);
-        const float diff = wrapAngle(desired - m_yaw);
-        turn = diff * std::min(1.0f, kTurnRate * 1.5f * dt);
+    if (aiming) {
+        // Face the aim and strafe.
+        const float diff = wrapAngle(aimYaw - m_yaw);
+        turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
+        turn *= 0.2f; // no leaning into a strafe
     } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
         const float diff = wrapAngle(desired - m_yaw);
@@ -275,11 +282,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     m_loco.time = m_time;
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
-    HumanoidPose pose = locomotionPose(m_loco);
-    if (input.aiming)
-        aimRightArm(pose, 0.0f);
-    else if (input.weaponOut)
-        aimRightArm(pose, -1.05f); // low ready
+    redline::physics::HumanoidPose pose = locomotionPose(m_loco);
+    combat::applyWeaponHold(pose, weaponHold, m_rig);
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
 }
 

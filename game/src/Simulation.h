@@ -10,6 +10,7 @@
 #include "Props.h"
 #include "Traffic.h"
 #include "World.h"
+#include "combat/Combat.h"
 
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
@@ -24,9 +25,8 @@ struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
-    bool toggleWeapon = false; // draw / put away the pistol
-    bool fire = false;      // fire it (into the air, for now: no one gets hurt)
     redline::physics::DriverInput drive; // pedals and steering, while in a car
+    combat::CombatInput combat;          // weapons: aim, fire, reload, switch
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -78,6 +78,11 @@ public:
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
 
+    // Weapons and fighting. noise() is what pedestrian AI can read
+    // (weapon drawn, aiming, shots fired and where).
+    combat::Combat& combat() { return *m_combat; }
+    const combat::Combat& combat() const { return *m_combat; }
+    const combat::CombatNoise& noise() const { return m_combat->noise(); }
     // Traffic and people.
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
@@ -87,10 +92,7 @@ public:
     bool pedestriansEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
-    bool weaponOut() const { return m_weaponOut; }
-    // Since the last call: shots fired (for the sound and the muzzle flash),
-    // horns, and calls to the police.
-    std::vector<glm::vec3> takeShots();
+    // Since the last call: horns, and calls to the police.
     std::vector<HornEvent> takeHorns() { return m_traffic->takeHorns(); }
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
@@ -119,14 +121,16 @@ private:
     std::unique_ptr<PedestrianSystem> m_peds;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
-    std::vector<glm::vec3> m_shots;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     float m_time = 0.0f;
-    bool m_weaponOut = false;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;
     float m_lastShot = -100.0f;
+    double m_heardUpTo = -1.0; // gunshots already passed on to the pedestrians
+    bool m_weaponShown = false;
     Car* m_playerCar = nullptr;
+    std::unique_ptr<combat::Combat> m_combat;
+    std::unique_ptr<combat::ShotTargets> m_pedTargets; // the pedestrians, for m_combat
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;

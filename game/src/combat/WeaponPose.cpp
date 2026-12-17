@@ -1,0 +1,265 @@
+#include "WeaponPose.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/mat3x3.hpp>
+
+namespace sandbox::combat {
+
+using namespace redline::physics;
+
+namespace {
+
+// Every bone's place in model space for a pose (as HumanoidRig::poseToWorld, without the world).
+struct ModelPose {
+    std::array<glm::vec3, BoneCount> pos{};
+    std::array<glm::quat, BoneCount> rot{};
+};
+
+void forwardKinematics(const HumanoidPose& pose, const HumanoidRig& rig, ModelPose& out)
+{
+    for (int b = 0; b < BoneCount; ++b) {
+        const int parent = humanoidBone(b).parent;
+        if (parent < 0) {
+            out.pos[size_t(b)] = rig.restJoint(b) + pose.pelvisOffset;
+            out.rot[size_t(b)] = pose.local[size_t(b)];
+        } else {
+            out.pos[size_t(b)] = out.pos[size_t(parent)] + out.rot[size_t(parent)] * rig.restOffset(b);
+            out.rot[size_t(b)] = out.rot[size_t(parent)] * pose.local[size_t(b)];
+        }
+    }
+}
+
+glm::vec3 safeNormalize(const glm::vec3& v, const glm::vec3& fallback)
+{
+    const float l = glm::length(v);
+    return l > 1e-5f ? v / l : fallback;
+}
+
+// Two-bone arm IK: puts the palm at `target`, the elbow bending toward `pole`.
+// The upper arm's local Z is turned toward the side the forearm bends to,
+// so the elbow works as the hinge it is (bending about the bones' X axis).
+void solveArm(HumanoidPose& pose, const ModelPose& mp, const HumanoidRig& rig, int upper, int fore,
+              const glm::vec3& target, const glm::vec3& pole)
+{
+    const glm::vec3 shoulder = mp.pos[size_t(upper)];
+    const float l1 = rig.boneLength(upper);
+    const float l2 = kPalmAlongForearm * rig.scale();
+    glm::vec3 v = target - shoulder;
+    float dist = glm::length(v);
+    const glm::vec3 dir = safeNormalize(v, glm::vec3(0, -1, 0));
+    dist = std::clamp(dist, 0.08f, (l1 + l2) * 0.999f);
+    const float cosA = std::clamp((l1 * l1 + dist * dist - l2 * l2) / (2.0f * l1 * dist), -1.0f, 1.0f);
+    const float sinA = std::sqrt(std::max(0.0f, 1.0f - cosA * cosA));
+    const glm::vec3 polePerp = safeNormalize(pole - dir * glm::dot(pole, dir), glm::vec3(0, -1, 0));
+    const glm::vec3 elbow = shoulder + (dir * cosA + polePerp * sinA) * l1;
+    const glm::vec3 hand = shoulder + dir * dist;
+    const glm::vec3 u = safeNormalize(elbow - shoulder, dir);
+    const glm::vec3 f = safeNormalize(hand - elbow, dir);
+
+    // The way the forearm swings out of the upper arm's line (the hinge's "forward").
+    glm::vec3 bend = f - u * glm::dot(f, u);
+    if (glm::length(bend) < 1e-3f)
+        bend = -polePerp; // straight arm: bend away from the elbow's side
+    bend = glm::normalize(bend);
+    const glm::vec3 yU = -u;                       // bones extend along their local -Y
+    const glm::vec3 zU = glm::normalize(bend - yU * glm::dot(bend, yU));
+    const glm::vec3 xU = glm::cross(yU, zU);
+    const glm::quat rUpper = glm::quat_cast(glm::mat3(xU, yU, zU));
+    const glm::vec3 yF = -f;
+    const glm::vec3 xF = glm::normalize(xU - yF * glm::dot(xU, yF));
+    const glm::vec3 zF = glm::cross(xF, yF);
+    const glm::quat rFore = glm::quat_cast(glm::mat3(xF, yF, zF));
+
+    const int parent = humanoidBone(upper).parent;
+    pose.local[size_t(upper)] = glm::normalize(glm::inverse(mp.rot[size_t(parent)]) * rUpper);
+    pose.local[size_t(fore)] = glm::normalize(glm::inverse(rUpper) * rFore);
+}
+
+float smooth(float x)
+{
+    x = std::clamp(x, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
+
+struct Key {
+    float t;
+    glm::vec3 grip;  // relative to the right shoulder
+    glm::vec3 axis;  // which way the weapon points
+};
+
+// Interpolates a short list of keyframes at time s (0..1).
+template <size_t N>
+void sampleKeys(const std::array<Key, N>& keys, float s, glm::vec3& grip, glm::vec3& axis)
+{
+    size_t i = 0;
+    while (i + 2 < N && s > keys[i + 1].t)
+        ++i;
+    const Key& a = keys[i];
+    const Key& b = keys[i + 1];
+    const float t = smooth((s - a.t) / std::max(b.t - a.t, 1e-4f));
+    grip = glm::mix(a.grip, b.grip, t);
+    axis = safeNormalize(glm::mix(a.axis, b.axis, t), b.axis);
+}
+
+} // namespace
+
+void applyWeaponHold(HumanoidPose& pose, WeaponHold& hold, const HumanoidRig& rig)
+{
+    hold.posed = false;
+    const bool swinging = hold.swing >= 0.0f;
+    const bool reloading = hold.reload >= 0.0f;
+    if (hold.style == HoldStyle::Empty && !swinging && !hold.aiming)
+        return; // empty hands: arms swing with the walk
+
+    const float s = rig.scale();
+    const float pitch = std::clamp(hold.aimPitch, -1.2f, 1.2f);
+    const bool raised = hold.aiming && !reloading;
+    const bool longGun = hold.style == HoldStyle::LongGun;
+
+    // Lean into the aim: the spine and chest share the pitch, and a long
+    // gun turns the shoulders to the side (the bladed stance).
+    if (raised && hold.style != HoldStyle::Empty) {
+        const glm::quat lean = glm::angleAxis(-pitch * 0.28f, glm::vec3(1, 0, 0));
+        pose.local[Spine] = glm::normalize(pose.local[Spine] * lean);
+        pose.local[Chest] = glm::normalize(pose.local[Chest] * lean);
+        if (longGun)
+            pose.local[Chest] = glm::normalize(pose.local[Chest] * glm::angleAxis(-0.32f, glm::vec3(0, 1, 0)));
+        // Keep the head level with the sights.
+        pose.local[Head] = glm::normalize(glm::angleAxis(pitch * 0.25f, glm::vec3(1, 0, 0)) * glm::angleAxis(longGun ? 0.3f : 0.0f, glm::vec3(0, 1, 0)));
+    }
+    ModelPose mp;
+    forwardKinematics(pose, rig, mp);
+
+    const glm::vec3 shoulderR = mp.pos[UpperArmR], shoulderL = mp.pos[UpperArmL];
+    const glm::vec3 mid = (shoulderR + shoulderL) * 0.5f;
+    const glm::vec3 aim(0.0f, std::sin(pitch), std::cos(pitch));
+    const glm::vec3 aimUp(0.0f, std::cos(pitch), -std::sin(pitch));
+    const glm::vec3 left(1.0f, 0.0f, 0.0f);
+    const glm::vec3 poleR = glm::normalize(glm::vec3(-0.55f, -1.0f, -0.35f));
+    const glm::vec3 poleL = glm::normalize(glm::vec3(0.55f, -1.0f, -0.35f));
+
+    glm::vec3 grip(0.0f), axis(0, 0, 1), up(0, 1, 0);
+    glm::vec3 leftHand(0.0f);
+    bool useLeft = false, useRight = true;
+
+    switch (hold.style) {
+    case HoldStyle::Pistol: {
+        if (raised) {
+            // Both arms out, gun at eye level a little right of centre.
+            grip = mid + glm::vec3(-0.06f * s, 0.05f * s, 0.0f) + aim * (0.47f * s) - aimUp * (0.04f * s);
+            grip += -aim * (0.06f * hold.kick * s) + aimUp * (0.035f * hold.kick * s);
+            axis = safeNormalize(aim + aimUp * (0.22f * hold.kick), aim);
+            up = safeNormalize(aimUp - aim * (0.22f * hold.kick), aimUp);
+            leftHand = grip + left * (0.045f * s) - aim * (0.03f * s) - aimUp * (0.03f * s);
+            useLeft = true;
+        } else {
+            // Held low in the right hand, pointing at the ground ahead.
+            grip = shoulderR + glm::vec3(0.02f, -0.46f, 0.14f) * s;
+            axis = glm::normalize(glm::vec3(0.05f, -0.75f, 1.0f));
+            up = glm::normalize(glm::cross(axis, left));
+        }
+        break;
+    }
+    case HoldStyle::LongGun: {
+        if (raised) {
+            // Butt in the shoulder pocket, cheek on the stock.
+            const glm::vec3 pocket = shoulderR + glm::vec3(-0.03f, 0.05f, 0.04f) * s;
+            grip = pocket + aim * (0.38f * s) - aimUp * (0.07f * s); // butt plate just in front of the joint
+            grip += -aim * (0.07f * hold.kick * s) + aimUp * (0.02f * hold.kick * s);
+            axis = safeNormalize(aim + aimUp * (0.12f * hold.kick), aim);
+            up = safeNormalize(aimUp - aim * (0.12f * hold.kick), aimUp);
+            const float forend = std::min(0.27f, hold.muzzle * 0.42f);
+            leftHand = grip + axis * (forend * s) + up * (0.01f * s) + left * (0.01f * s);
+        } else {
+            // Low ready: across the body, muzzle down and forward.
+            grip = shoulderR + glm::vec3(0.06f, -0.36f, 0.2f) * s;
+            axis = glm::normalize(glm::vec3(0.35f, -0.55f, 1.0f));
+            up = glm::normalize(glm::cross(axis, glm::vec3(-1.0f, 0.0f, 0.0f)) * -1.0f);
+            if (up.y < 0.0f)
+                up = -up;
+            leftHand = grip + axis * (0.28f * s);
+        }
+        useLeft = true;
+        break;
+    }
+    case HoldStyle::Bat: {
+        static const std::array<Key, 5> kSwing = {{
+            {0.00f, {0.10f, -0.14f, 0.16f}, {-0.25f, 0.75f, -0.55f}}, // resting on the shoulder
+            {0.30f, {-0.02f, -0.02f, -0.06f}, {-0.35f, 0.55f, -0.75f}}, // cocked back
+            {0.52f, {0.24f, -0.12f, 0.46f}, {0.25f, 0.1f, 1.0f}},       // through the ball
+            {0.78f, {0.48f, -0.08f, 0.22f}, {1.0f, 0.35f, -0.35f}},     // follow-through
+            {1.00f, {0.10f, -0.14f, 0.16f}, {-0.25f, 0.75f, -0.55f}},
+        }};
+        glm::vec3 rel;
+        sampleKeys(kSwing, swinging ? hold.swing : 0.0f, rel, axis);
+        grip = shoulderR + rel * s;
+        up = safeNormalize(glm::cross(axis, left), glm::vec3(0, 1, 0));
+        leftHand = grip - axis * (0.09f * s);
+        useLeft = true;
+        break;
+    }
+    case HoldStyle::Knife: {
+        static const std::array<Key, 4> kStab = {{
+            {0.00f, {0.03f, -0.36f, 0.26f}, {0.0f, 0.25f, 1.0f}},
+            {0.32f, {0.0f, -0.24f, 0.08f}, {0.05f, 0.35f, 1.0f}},
+            {0.55f, {0.14f, -0.1f, 0.56f}, {0.1f, 0.05f, 1.0f}},
+            {1.00f, {0.03f, -0.36f, 0.26f}, {0.0f, 0.25f, 1.0f}},
+        }};
+        glm::vec3 rel;
+        sampleKeys(kStab, swinging ? hold.swing : 0.0f, rel, axis);
+        grip = shoulderR + rel * s;
+        up = safeNormalize(glm::cross(axis, left), glm::vec3(0, 1, 0));
+        break;
+    }
+    case HoldStyle::Empty: {
+        // Fists: guard up while "aiming", a straight right when punching.
+        const glm::vec3 guardR = shoulderR + glm::vec3(0.1f, 0.02f, 0.24f) * s;
+        const glm::vec3 guardL = shoulderL + glm::vec3(-0.1f, 0.06f, 0.28f) * s;
+        grip = guardR;
+        if (swinging) {
+            const float out = hold.swing < 0.3f ? smooth(hold.swing / 0.3f) : 1.0f - smooth((hold.swing - 0.45f) / 0.55f);
+            grip = glm::mix(guardR, shoulderR + glm::vec3(0.14f, 0.03f, 0.6f) * s, std::clamp(out, 0.0f, 1.0f));
+        }
+        axis = glm::vec3(0, 0, 1);
+        leftHand = guardL;
+        useLeft = true;
+        break;
+    }
+    }
+
+    // Reloading: the gun comes down in front of the chest and the left hand
+    // fetches a fresh magazine from the belt.
+    if (reloading && hold.style != HoldStyle::Empty) {
+        const float r = hold.reload;
+        const float tiltIn = smooth(r / 0.15f) * (1.0f - smooth((r - 0.85f) / 0.15f));
+        const glm::vec3 lowGrip = mid + glm::vec3(-0.04f, -0.12f, 0.3f) * s;
+        const glm::vec3 lowAxis = glm::normalize(glm::vec3(0.35f, 0.35f, 1.0f));
+        grip = glm::mix(grip, lowGrip, tiltIn);
+        axis = safeNormalize(glm::mix(axis, lowAxis, tiltIn), axis);
+        up = safeNormalize(up - axis * glm::dot(up, axis), glm::vec3(0, 1, 0));
+        const glm::vec3 well = grip + axis * ((longGun ? 0.13f : 0.0f) * s) - up * (0.11f * s);
+        const glm::vec3 belt = shoulderL + glm::vec3(-0.06f, -0.5f, 0.08f) * s;
+        float toBelt = 0.0f;
+        if (r < 0.25f) toBelt = smooth(r / 0.25f);
+        else if (r < 0.45f) toBelt = 1.0f;
+        else toBelt = 1.0f - smooth((r - 0.45f) / 0.25f);
+        leftHand = glm::mix(well, belt, toBelt);
+        useLeft = true;
+    }
+
+    if (useRight)
+        solveArm(pose, mp, rig, UpperArmR, ForeArmR, grip, poleR);
+    if (useLeft)
+        solveArm(pose, mp, rig, UpperArmL, ForeArmL, leftHand, poleL);
+
+    hold.gripModel = grip;
+    hold.forwardModel = axis;
+    hold.upModel = safeNormalize(up - axis * glm::dot(up, axis), glm::vec3(0, 1, 0));
+    hold.posed = true;
+}
+
+} // namespace sandbox::combat

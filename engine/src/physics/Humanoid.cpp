@@ -408,4 +408,21 @@ glm::vec3 HumanoidRagdoll::pelvisPosition() const
 
 bool HumanoidRagdoll::asleep() const { return !m_ragdoll || !m_ragdoll->IsActive(); }
 
+JPH::BodyID HumanoidRagdoll::body(int bone) const
+{
+    if (!m_active || !m_ragdoll || bone < 0 || bone >= int(m_ragdoll->GetBodyCount()))
+        return JPH::BodyID();
+    return m_ragdoll->GetBodyID(bone);
+}
+
+int HumanoidRagdoll::boneOf(const JPH::BodyID& id) const
+{
+    if (!m_active || !m_ragdoll)
+        return -1;
+    for (int b = 0; b < int(m_ragdoll->GetBodyCount()); ++b)
+        if (m_ragdoll->GetBodyID(b) == id)
+            return b;
+    return -1;
+}
+
 } // namespace redline::physics
