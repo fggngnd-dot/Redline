@@ -10,12 +10,14 @@
 #include "Props.h"
 #include "Traffic.h"
 #include "World.h"
+#include "services/Services.h"
 
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -96,6 +98,22 @@ public:
     // Every police call so far (the latest last).
     const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
 
+    // The emergency services: police, ambulances, fire engines (services/Services.h).
+    EmergencyServices& services() { return *m_services; }
+    const EmergencyServices& services() const { return *m_services; }
+    bool servicesEnabled = true;
+    // The player's health (0..100), and what happens when it runs out or the police catch you.
+    float health() const { return m_health; }
+    bool wasted() const { return m_wastedTimer > 0.0f; }
+    bool busted() const { return m_bustedTimer > 0.0f; }
+    // Radio chatter and news since the last call ("911: shots fired", "Busted!").
+    std::vector<std::string> takeMessages();
+    // What a witness would say the player looks like right now.
+    SuspectDescription describePlayer() const;
+    // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
+    bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
+    bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
@@ -106,6 +124,8 @@ private:
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
+    void serviceStep(const SimInput& input, const std::vector<Disturbance>& seen);
+    void respawnAt(StationKind kind, const char* what);
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -121,6 +141,13 @@ private:
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<glm::vec3> m_shots;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
+    std::unique_ptr<EmergencyServices> m_services;
+    std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
+    std::vector<Disturbance> m_serviceDisturbances;
+    std::vector<std::string> m_messages;
+    float m_health = 100.0f;
+    float m_lastHurt = -100.0f;
+    float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
     float m_time = 0.0f;
     bool m_weaponOut = false;
     uint32_t m_incident = 0;

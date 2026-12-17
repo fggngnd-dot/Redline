@@ -299,6 +299,106 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 0;
         list.push_back(d);
     }
+
+    // ---- The emergency services (after the everyday cars: traffic never picks these) ----
+    { // Shy Town P.D.'s patrol car: the muscle sedan with a police package.
+        CarDesign d = list[2];
+        d.model = "Chargeback Pursuit";
+        d.livery = Livery::Police;
+        d.paints = {{1.0f, 1.0f, 1.0f}};
+        d.metallicShare = 0.0f;
+        d.rimColor = {0.08f, 0.08f, 0.09f};
+        d.spokes = 7;
+        d.redCalipers = false;
+        d.physics.engineTorque = 700.0f;
+        d.physics.mass = 2050.0f;
+        d.physics.frontGrip = 1.05f;
+        d.physics.rearGrip = 1.02f;
+        list.push_back(d);
+    }
+    { // The ambulance: a box-bodied van (the box is the van's tall greenhouse, painted over behind the cab).
+        CarDesign d;
+        d.make = "Fraud";
+        d.model = "Econo-Lie Ambulance";
+        d.style = BodyStyle::SUV;
+        d.livery = Livery::Ambulance;
+        d.length = 6.70f; d.width = 2.24f; d.frontOverhang = 0.98f; d.wheelbase = 4.05f;
+        d.wheelRadius = 0.40f; d.rimRadius = 0.24f; d.tyreWidth = 0.245f; d.frontTrack = 1.80f; d.rearTrack = 1.84f;
+        d.clearance = 0.22f; d.bumperFront = 0.42f; d.bumperRear = 0.55f;
+        d.beltFront = 1.30f; d.beltRear = 1.32f; d.noseHeight = 1.15f; d.cowlHeight = 1.42f;
+        d.deckHeight = 1.34f; d.tailHeight = 1.32f; d.roofHeight = 2.78f;
+        d.windshieldBase = 1.30f; d.roofFront = 2.05f; d.roofBack = 6.55f; d.backlightBase = 6.66f;
+        d.tumblehome = 0.97f; d.planRoundness = 12.0f; d.noseRake = 0.14f; d.tailRake = 0.0f;
+        d.blackCladding = true;
+        d.spokes = 8;
+        d.rimColor = {0.75f, 0.76f, 0.78f};
+        d.paints = {{1.0f, 1.0f, 1.0f}};
+        d.metallicShare = 0.0f;
+        d.physics.mass = 4600.0f;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = 950.0f;
+        d.physics.redlineRpm = 5200.0f;
+        d.physics.shiftUpRpm = 4600.0f;
+        d.physics.gearRatios = {3.97f, 2.32f, 1.52f, 1.15f, 0.86f, 0.67f};
+        d.physics.finalDrive = 4.1f;
+        d.physics.centerOfMassHeight = 0.95f;
+        d.physics.centerOfMassForward = 0.3f;
+        d.physics.frontalArea = 5.4f;
+        d.physics.dragCoefficient = 0.48f;
+        d.physics.suspensionTravel = 0.24f;
+        d.physics.antiRollStiffness = 6500.0f;
+        d.physics.frontSpringHz = 1.45f;
+        d.physics.rearSpringHz = 1.65f;
+        d.physics.brakeTorque = 6500.0f;
+        d.physics.handbrakeTorque = 8000.0f;
+        d.sound = EngineSound::V8;
+        d.cylinders = 8;
+        list.push_back(d);
+    }
+    { // The fire engine: a cab-forward pumper with an equipment body and a ladder on top.
+        CarDesign d;
+        d.make = "Pierced";
+        d.model = "Arrogant XT Pumper";
+        d.style = BodyStyle::Pickup;
+        d.livery = Livery::FireEngine;
+        d.length = 9.60f; d.width = 2.50f; d.frontOverhang = 1.30f; d.wheelbase = 5.00f;
+        d.wheelRadius = 0.54f; d.rimRadius = 0.31f; d.tyreWidth = 0.32f; d.frontTrack = 2.06f; d.rearTrack = 1.86f;
+        d.clearance = 0.34f; d.bumperFront = 0.55f; d.bumperRear = 0.80f;
+        d.beltFront = 1.95f; d.beltRear = 1.95f; d.noseHeight = 1.80f; d.cowlHeight = 1.95f;
+        d.deckHeight = 1.90f; d.tailHeight = 1.90f; d.roofHeight = 3.00f;
+        d.windshieldBase = 0.32f; d.roofFront = 0.80f; d.roofBack = 2.70f; d.backlightBase = 2.78f;
+        d.tumblehome = 0.95f; d.planRoundness = 14.0f; d.noseRake = 0.04f; d.tailRake = 0.0f;
+        d.chromeTrim = true;
+        d.bed = true;
+        d.spokes = 10;
+        d.rimColor = {0.85f, 0.86f, 0.88f};
+        d.rimRoughness = 0.12f;
+        d.paints = {{1.0f, 1.0f, 1.0f}};
+        d.metallicShare = 0.0f;
+        d.physics.mass = 9500.0f;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = 2300.0f;
+        d.physics.redlineRpm = 2800.0f;
+        d.physics.idleRpm = 650.0f;
+        d.physics.shiftUpRpm = 2400.0f;
+        d.physics.shiftDownRpm = 1200.0f;
+        d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
+        d.physics.finalDrive = 5.3f;
+        d.physics.centerOfMassHeight = 1.15f;
+        d.physics.centerOfMassForward = 0.4f;
+        d.physics.frontalArea = 7.5f;
+        d.physics.dragCoefficient = 0.7f;
+        d.physics.suspensionTravel = 0.22f;
+        d.physics.antiRollStiffness = 16000.0f;
+        d.physics.frontSpringHz = 1.5f;
+        d.physics.rearSpringHz = 1.7f;
+        d.physics.maxSteerDegrees = 40.0f;
+        d.physics.brakeTorque = 16000.0f;
+        d.physics.handbrakeTorque = 18000.0f;
+        d.sound = EngineSound::V8;
+        d.cylinders = 6;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1038,6 +1138,154 @@ CarPaint carPaint(const CarDesign& d, uint32_t pick)
     return p;
 }
 
+// ---- Emergency liveries ---------------------------------------------------------
+
+namespace {
+
+glm::vec3 liveryBase(Livery l)
+{
+    return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
+}
+
+// Paints the scheme into the body's own vertices (paint is the vertex colour
+// times the instance's paint, which is white for these).
+void paintLivery(MeshData& m, const CarDesign& d)
+{
+    if (d.livery == Livery::None)
+        return;
+    const float half = d.length * 0.5f;
+    const float belt = 0.5f * (d.beltFront + d.beltRear);
+    const glm::vec3 base = liveryBase(d.livery);
+    const glm::vec3 navy{0.05f, 0.09f, 0.32f}, white{0.96f, 0.96f, 0.95f}, red{0.78f, 0.06f, 0.05f};
+    for (Vertex& v : m.vertices) {
+        const glm::vec3 p = v.position;
+        Material mat = Material(uint32_t(v.material + 0.5f));
+        if (d.livery == Livery::Ambulance && mat == Material::CarGlass && p.z < half - 2.75f) {
+            // The patient box behind the cab: painted panels, not glass.
+            v.material = float(uint32_t(Material::Paint));
+            v.color = glm::vec3(1.0f);
+            v.uv = {0.0f, 0.0f};
+            mat = Material::Paint;
+        }
+        if (mat != Material::Paint || v.color.r < 0.9f)
+            continue; // seams, trim and grilles keep their colour
+        glm::vec3 c = base;
+        const bool side = std::abs(v.normal.x) > 0.55f;
+        switch (d.livery) {
+        case Livery::Police:
+            // The checkered band along the doors.
+            if (side && p.y > belt - 0.44f && p.y < belt - 0.14f && p.z < half - 0.9f && p.z > -half + 0.7f) {
+                const int cx = int(std::floor(p.z / 0.17f)), cy = int(std::floor((p.y - (belt - 0.44f)) / 0.15f));
+                c = ((cx + cy) & 1) ? navy : white;
+            }
+            // A black hood and roof edge would be too much: just blue pillars of the band at the ends.
+            break;
+        case Livery::Ambulance:
+            if (side && p.y > belt - 0.36f && p.y < belt - 0.12f)
+                c = red;
+            else if (side && p.y > belt + 0.95f && p.y < belt + 1.05f && p.z < half - 2.75f)
+                c = red;
+            else if (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f && p.y > belt - 0.36f && p.y < belt - 0.12f)
+                c = red; // round the back
+            break;
+        case Livery::FireEngine:
+            if (side && p.y > belt - 0.3f && p.y < belt - 0.12f)
+                c = white;
+            break;
+        default:
+            break;
+        }
+        v.color = c;
+    }
+}
+
+// The kit bolted on: light bar housing, push bar, the fire engine's equipment body and ladder.
+void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData& out, bool far)
+{
+    if (d.livery == Livery::None)
+        return;
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const glm::vec3 black{0.03f, 0.03f, 0.035f}, alloy{0.7f, 0.71f, 0.73f};
+    // Light bar on the roof (its lenses are drawn by the game, flashing).
+    glm::vec3 bar{0.0f, d.roofHeight + 0.015f, 0.0f};
+    float barHalf = hw * 0.62f;
+    if (d.livery == Livery::Police)
+        bar.z = half - 0.5f * (d.roofFront + d.roofBack) * 1.0f + 0.25f;
+    else if (d.livery == Livery::Ambulance)
+        bar.z = half - d.roofFront - 0.45f;
+    else
+        bar.z = half - 0.5f * (d.roofFront + d.roofBack);
+    if (d.livery == Livery::FireEngine)
+        barHalf = hw * 0.78f;
+    mb.box({-barHalf - 0.03f, bar.y - 0.02f, bar.z - 0.17f}, {barHalf + 0.03f, bar.y + 0.05f, bar.z + 0.17f}, black, Material::Plain);
+    out.hasLightBar = true;
+    out.lightBar = bar + glm::vec3(0.0f, 0.05f, 0.0f);
+    out.lightBarHalfWidth = barHalf;
+    if (d.livery == Livery::Police) {
+        // Push bar on the nose.
+        const float z0 = half - 0.02f, z1 = half + 0.13f;
+        mb.box({-0.48f, 0.22f, z0}, {-0.40f, 0.86f, z1}, black, Material::Plain);
+        mb.box({0.40f, 0.22f, z0}, {0.48f, 0.86f, z1}, black, Material::Plain);
+        mb.box({-0.48f, 0.74f, z1 - 0.06f}, {0.48f, 0.82f, z1 + 0.01f}, black, Material::Plain);
+        mb.box({-0.48f, 0.34f, z1 - 0.06f}, {0.48f, 0.42f, z1 + 0.01f}, black, Material::Plain);
+        // Spotlight by the driver's mirror.
+        mb.box({hw - 0.05f, d.beltFront + 0.38f, half - d.windshieldBase - 0.35f},
+               {hw + 0.06f, d.beltFront + 0.5f, half - d.windshieldBase - 0.15f}, alloy, Material::Metal);
+    }
+    if (d.livery == Livery::FireEngine) {
+        const glm::vec3 red = liveryBase(Livery::FireEngine), white{0.96f, 0.96f, 0.95f};
+        const float zFront = half - d.roofBack - 0.12f, zBack = -half + 0.05f;
+        const float yLo = 1.12f, yHi = 2.78f;
+        // The equipment body: compartments down both sides behind the cab.
+        mb.box({-hw + 0.01f, yLo, zBack}, {hw - 0.01f, yHi, zFront}, red, Material::Paint);
+        mb.box({-hw - 0.005f, 1.83f, zBack + 0.02f}, {hw + 0.005f, 1.98f, zFront - 0.02f}, white, Material::Paint);
+        if (!far) {
+            // Roll-up compartment doors: bright alloy edges.
+            const int doors = 4;
+            for (int i = 0; i <= doors; ++i) {
+                const float z = zBack + (zFront - zBack) * float(i) / float(doors);
+                for (float sx : {-1.0f, 1.0f}) {
+                    const float x0 = sx * (hw + 0.012f), x1 = sx * (hw - 0.02f);
+                    mb.box({std::min(x0, x1), yLo + 0.05f, z - 0.025f}, {std::max(x0, x1), yHi - 0.05f, z + 0.025f}, alloy,
+                           Material::Metal);
+                }
+            }
+            // Running boards and the rear step.
+            mb.box({-hw, yLo - 0.08f, zBack - 0.35f}, {hw, yLo, zBack}, alloy, Material::Metal);
+        }
+        // The ladder on top: two rails and rungs.
+        const float lz0 = zBack + 0.1f, lz1 = half - 0.6f, ly = d.roofHeight + 0.14f;
+        mb.box({-0.55f, ly, lz0}, {-0.47f, ly + 0.1f, lz1}, alloy, Material::Metal);
+        mb.box({0.47f, ly, lz0}, {0.55f, ly + 0.1f, lz1}, alloy, Material::Metal);
+        if (!far)
+            for (float z = lz0 + 0.2f; z < lz1; z += 0.35f)
+                mb.box({-0.47f, ly + 0.03f, z - 0.02f}, {0.47f, ly + 0.07f, z + 0.02f}, alloy, Material::Metal);
+        // Ladder rack posts.
+        for (float z : {lz0 + 0.3f, zFront - 0.3f})
+            for (float x : {-0.51f, 0.51f})
+                mb.box({x - 0.03f, yHi, z - 0.03f}, {x + 0.03f, ly, z + 0.03f}, black, Material::Plain);
+        // Hose bed on top of the body.
+        mb.box({-hw + 0.1f, yHi, zBack + 0.05f}, {-0.62f, yHi + 0.12f, zFront - 0.3f}, black, Material::Plain);
+        mb.box({0.62f, yHi, zBack + 0.05f}, {hw - 0.1f, yHi + 0.12f, zFront - 0.3f}, black, Material::Plain);
+        // The hull covers the box too.
+        for (float x : {-hw, hw})
+            for (float y : {yLo, yHi})
+                for (float z : {zBack, zFront})
+                    out.physics.hullPoints.push_back({x, y, z});
+    }
+}
+
+} // namespace
+
+int carModelWithLivery(Livery livery)
+{
+    const auto& list = carCatalogue();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].livery == livery)
+            return int(i);
+    return -1;
+}
+
 CarModelData buildCarModel(const CarDesign& d)
 {
     CarModelData out;
@@ -1054,6 +1302,8 @@ CarModelData buildCarModel(const CarDesign& d)
         addMirrors(mb, d, b, dress, false);
         addExhausts(mb, d, b);
         addWipers(mb, d, b, dress);
+        paintLivery(mb.data(), d);
+        addEmergencyKit(mb, d, out, false);
         out.body = std::move(mb.data());
         orientAll(out.body);
     }
@@ -1062,6 +1312,8 @@ CarModelData buildCarModel(const CarDesign& d)
         redline::MeshBuilder mb;
         emitGrid(mb, g, dress);
         addMirrors(mb, d, b, dress, true);
+        paintLivery(mb.data(), d);
+        addEmergencyKit(mb, d, out, true);
         out.bodyFar = std::move(mb.data());
         orientAll(out.bodyFar);
         // The physics hull wraps the simple body (wheel arches and all).

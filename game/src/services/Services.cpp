@@ -1,0 +1,1324 @@
+#include "Services.h"
+#include "../Random.h"
+#include "../Streets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using namespace redline::physics;
+using Task = EmergencyServices::CrewState::Task;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kNearSpawn = 360.0f;   // units further than this from the scene appear on the road this far out
+constexpr float kResponseSpeed = 17.0f; // m/s, average across town on lights and siren
+
+glm::vec2 xz(const glm::vec3& v) { return {v.x, v.z}; }
+float flatDistance(const glm::vec3& a, const glm::vec3& b) { return glm::length(xz(a) - xz(b)); }
+
+int starsFor(const PoliceCall& c)
+{
+    using K = Disturbance::Kind;
+    switch (c.kind) {
+    case K::Gunshot: return 3;
+    case K::PersonHit: return 2; // a hit-and-run
+    case K::Carjacking: return 2;
+    default: return 1;
+    }
+}
+
+std::string seconds(float s)
+{
+    char b[32];
+    std::snprintf(b, sizeof b, "%d s", int(std::round(s)));
+    return b;
+}
+
+bool canSee(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& target)
+{
+    const RayHit hit = physics.castRay(eye, target);
+    if (!hit.hit)
+        return true;
+    return hit.fraction * glm::length(target - eye) > glm::length(target - eye) - 1.2f;
+}
+
+} // namespace
+
+EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, int policeModel, int ambulanceModel, int engineModel)
+    : m_models(models), m_policeModel(policeModel), m_ambulanceModel(ambulanceModel), m_engineModel(engineModel)
+{
+}
+
+void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
+{
+    for (const auto& u : m_units) {
+        traffic.removeAgent(u->agent);
+        for (uint32_t id : u->crew)
+            people.remove(id);
+        if (u->patient)
+            people.remove(u->patient);
+    }
+    m_units.clear();
+    m_fires.clear();
+    m_incidents.clear();
+    m_crew.clear();
+    m_downSince.clear();
+    m_patients.clear();
+    m_wanted.clear();
+    m_pendingMessages.clear();
+}
+
+void EmergencyServices::standDown()
+{
+    m_wanted.clear();
+    m_complyTimer = m_arrestTimer = 0.0f;
+    for (Incident& i : m_incidents)
+        if (i.type == Incident::Type::Crime)
+            i.closed = true;
+}
+
+Incident* EmergencyServices::incident(uint32_t id)
+{
+    for (Incident& i : m_incidents)
+        if (i.id == id)
+            return &i;
+    return nullptr;
+}
+
+ServiceUnit* EmergencyServices::unitForAgent(uint32_t agentId)
+{
+    for (auto& u : m_units)
+        if (u->agent == agentId && agentId != 0)
+            return u.get();
+    return nullptr;
+}
+
+const ServiceUnit* EmergencyServices::unitForAgent(uint32_t agentId) const
+{
+    for (const auto& u : m_units)
+        if (u->agent == agentId && agentId != 0)
+            return u.get();
+    return nullptr;
+}
+
+void EmergencyServices::say(ServiceEvents& out, const std::string& text) { out.messages.push_back(text); }
+
+bool EmergencyServices::sceneSafe(glm::vec2 where, float time) const
+{
+    // Gunfire nearby, not long ago.
+    if (time - m_lastGunfire < 35.0f && glm::length(xz(m_gunfireAt) - where) < 120.0f)
+        return false;
+    // The suspect is still about (and the police haven't lost them).
+    if (m_wanted.active() && glm::length(xz(m_wanted.lastKnown()) - where) < 110.0f &&
+        (m_wanted.hot(time) || m_wanted.stars() >= 3))
+        return false;
+    return true;
+}
+
+// ---- Calls and dispatch ----------------------------------------------------------
+
+void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectDescription& described, float time)
+{
+    // One incident per thing that happened (more callers just confirm it).
+    for (Incident& i : m_incidents)
+        if (!i.closed && glm::length(i.position - c.position) < 25.0f && time - i.time < 60.0f &&
+            (i.type == Incident::Type::Crime) == c.crime) {
+            if (c.crime)
+                m_wanted.crime(starsFor(c), c.position, time, described, false);
+            return;
+        }
+    Incident inc;
+    inc.id = m_nextIncident++;
+    inc.type = c.crime ? Incident::Type::Crime : Incident::Type::Accident;
+    inc.position = c.position;
+    inc.what = c.what;
+    inc.time = time;
+    m_incidents.push_back(inc);
+    if (c.crime) {
+        m_wanted.crime(starsFor(c), c.position, time, described, false);
+        m_nextPoliceAt = std::min(m_nextPoliceAt, time); // send someone now
+    } else {
+        // An accident: one car to take the report (no siren), and the
+        // casualty scan sends an ambulance for anyone hurt.
+        dispatch(w, UnitKind::Police, xz(c.position), inc.id, false, time);
+    }
+    char line[256];
+    std::snprintf(line, sizeof line, "911: %s%s", c.what.c_str(), c.crime ? "" : " (accident)");
+    m_pendingMessages.push_back({time + 0.5f, line});
+}
+
+ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time)
+{
+    const StationKind sk = kind == UnitKind::Police ? StationKind::Police
+                         : kind == UnitKind::FireEngine ? StationKind::Fire : StationKind::Hospital;
+    const Station* home = services::nearest(w, sk, scene);
+    if (kind == UnitKind::Ambulance) {
+        // Ambulances run out of firehouses too: whichever is nearer.
+        const Station* fire = services::nearest(w, StationKind::Fire, scene);
+        if (fire && (!home || glm::length(fire->bay - scene) < glm::length(home->bay - scene)))
+            home = fire;
+    }
+    auto u = std::make_unique<ServiceUnit>();
+    u->id = m_nextUnit++;
+    u->kind = kind;
+    u->incident = incidentId;
+    u->scene = scene;
+    u->siren = siren;
+    u->lights = true;
+    const glm::vec2 from = home ? home->bay : scene + glm::vec2(kNearSpawn, 0.0f);
+    u->home = from;
+    u->homeName = home ? home->name : "the station";
+    const float dist = glm::length(from - scene);
+    if (dist <= kNearSpawn) {
+        u->spawnAt = from; // straight out of the station
+        u->spawnIn = kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the car
+    } else {
+        // Driving in from further out: it shows up on the road nearer the scene
+        // once it has covered the distance. A long way from any station, a
+        // patrol car (or a crew coming back from another call) is nearer.
+        u->spawnAt = scene + (from - scene) / dist * kNearSpawn;
+        const float cap = kind == UnitKind::Police ? 40.0f : 70.0f;
+        u->spawnIn = std::min((dist - kNearSpawn) / kResponseSpeed, cap) + (kind == UnitKind::Police ? 2.0f : 5.0f);
+    }
+    u->eta = u->spawnIn + std::min(dist, kNearSpawn) / (kResponseSpeed * 0.8f);
+    u->phase = ServiceUnit::Phase::Dispatched;
+    (void)time;
+    m_units.push_back(std::move(u));
+    return m_units.back().get();
+}
+
+void EmergencyServices::spawnVehicle(const World& w, TrafficSystem& traffic, ServiceUnit& u)
+{
+    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const glm::vec2 dest = u.staged || !u.staging.x ? u.scene : u.staging;
+    TrafficAgent* a = traffic.spawnService(w, model, u.id * 31u, u.spawnAt, dest, u.id);
+    if (!a)
+        return;
+    u.agent = a->id;
+    a->orders.siren = u.siren;
+    a->orders.stopShort = u.kind == UnitKind::FireEngine ? 13.0f : u.kind == UnitKind::Ambulance ? 7.0f : 4.0f;
+    a->lightsOn = u.lights;
+    traffic.setDestination(w, *a, dest);
+    u.phase = ServiceUnit::Phase::Driving;
+    u.phaseTime = 0.0f;
+}
+
+bool EmergencyServices::vehiclePose(TrafficSystem& traffic, const ServiceUnit& u, glm::vec3& pos, glm::quat& rot) const
+{
+    TrafficAgent* a = traffic.findAgent(u.agent);
+    if (!a)
+        return false;
+    if (a->car) {
+        pos = a->car->current.position;
+        rot = a->car->current.rotation;
+    } else {
+        pos = a->position;
+        rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+    }
+    return true;
+}
+
+glm::vec2 EmergencyServices::stagingPoint(const World& w, glm::vec2 scene, glm::vec2 from) const
+{
+    // About 130 m back toward where the unit comes from, on a junction (so it's on a road).
+    glm::vec2 d = from - scene;
+    if (glm::length(d) < 1.0f)
+        d = {1.0f, 0.0f};
+    const glm::vec2 p = scene + glm::normalize(d) * 130.0f;
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = p - w.origin() - glm::vec2(rw * 0.5f);
+    const int lx = int(std::round(rel.x / pitch)), lz = int(std::round(rel.y / pitch));
+    return streets::junctionCentre(w, lx, lz) + glm::vec2(pitch * 0.5f, 0.0f);
+}
+
+void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u)
+{
+    glm::vec3 pos;
+    glm::quat rot;
+    if (!vehiclePose(traffic, u, pos, rot))
+        return;
+    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const CarModelData& md = m_models[size_t(model)];
+    const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+    const float yaw = std::atan2(fwd.x, fwd.z);
+    const int count = u.kind == UnitKind::FireEngine ? 3 : 2;
+    if (u.crew.empty()) {
+        for (int i = 0; i < count; ++i) {
+            Pedestrian::Role role = Pedestrian::Role::Officer;
+            int look = responderLook(ResponderLook::OfficerMale);
+            if (u.kind == UnitKind::Police) {
+                const ResponderLook l[3] = {ResponderLook::OfficerMale, ResponderLook::OfficerFemale, ResponderLook::OfficerMale2};
+                look = responderLook(l[(u.id + uint32_t(i)) % 3]);
+            } else if (u.kind == UnitKind::Ambulance) {
+                role = Pedestrian::Role::Paramedic;
+                look = responderLook(i == 0 ? ResponderLook::ParamedicMale : ResponderLook::ParamedicFemale);
+            } else {
+                role = Pedestrian::Role::Firefighter;
+                look = responderLook(i % 2 == 0 ? ResponderLook::Firefighter : ResponderLook::Firefighter2);
+            }
+            Pedestrian* p = people.spawnResponder(w, role, look, pos, yaw, u.id);
+            p->hidden = true;
+            u.crew.push_back(p->id);
+        }
+    }
+    for (size_t i = 0; i < u.crew.size(); ++i) {
+        Pedestrian* p = people.find(u.crew[i]);
+        if (!p)
+            continue;
+        // Out of the front doors (and, for a third, round the back).
+        glm::vec3 local = md.driverDoor;
+        if (i == 1)
+            local.x = -local.x;
+        if (i >= 2)
+            local = {0.0f, 0.0f, -md.halfExtents.z - 0.8f};
+        const glm::vec3 feet = pos + rot * local;
+        p->position = {feet.x, people.groundHeight(w, xz(feet)), feet.z};
+        p->yaw = yaw;
+        p->hidden = false;
+        p->state = Pedestrian::State::Responding;
+        p->stateTime = 0.0f;
+        p->orders = {};
+        p->velocity = {0.0f, 0.0f};
+        p->previousBones = p->bones;
+        CrewState& cs = m_crew[p->id];
+        cs = {};
+        cs.slot = int(i);
+    }
+    u.crewOut = true;
+}
+
+bool EmergencyServices::crewAboard(TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u, bool run)
+{
+    glm::vec3 pos;
+    glm::quat rot;
+    if (!vehiclePose(traffic, u, pos, rot))
+        return true;
+    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const CarModelData& md = m_models[size_t(model)];
+    bool all = true;
+    for (size_t i = 0; i < u.crew.size(); ++i) {
+        Pedestrian* p = people.find(u.crew[i]);
+        if (!p || p->hidden)
+            continue;
+        if (p->state != Pedestrian::State::Responding) {
+            all = false; // knocked over: wait for them
+            continue;
+        }
+        glm::vec3 local = md.driverDoor;
+        if (i == 1)
+            local.x = -local.x;
+        if (i >= 2)
+            local = {0.0f, 0.0f, -md.halfExtents.z - 0.8f};
+        const glm::vec3 door = pos + rot * local;
+        p->orders.hasGoal = true;
+        p->orders.goal = xz(door);
+        p->orders.speed = run ? 5.0f : 1.6f;
+        p->orders.arriveWithin = 0.6f;
+        p->orders.action = Pedestrian::Action::None;
+        p->orders.hasFace = false;
+        m_crew[p->id].task = Task::ToVehicle;
+        if (flatDistance(p->position, door) < 1.0f) {
+            p->hidden = true;
+            m_crew[p->id].task = Task::Aboard;
+        } else {
+            all = false;
+        }
+    }
+    if (all)
+        u.crewOut = false;
+    return all;
+}
+
+// ---- Seeing the suspect ----------------------------------------------------------
+
+void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffic, PedestrianSystem& people,
+                              const PlayerStatus& player, const std::vector<Disturbance>& disturbances, float time, float dt)
+{
+    // Eyes: officers on foot, and the crews of police cars driving about.
+    struct Eye {
+        glm::vec3 at;
+        glm::vec2 facing;
+        uint32_t id;    // crew id (or 0x80000000 | unit id for a car)
+        bool onFoot;
+    };
+    std::vector<Eye> eyes;
+    for (const auto& u : m_units) {
+        if (u->kind != UnitKind::Police || u->phase == ServiceUnit::Phase::Dispatched)
+            continue;
+        bool anyOut = false;
+        for (uint32_t id : u->crew)
+            if (Pedestrian* p = people.find(id); p && !p->hidden && p->state == Pedestrian::State::Responding) {
+                eyes.push_back({p->position + glm::vec3(0.0f, 1.65f, 0.0f), {std::sin(p->yaw), std::cos(p->yaw)}, id, true});
+                anyOut = true;
+            }
+        if (!anyOut) {
+            glm::vec3 pos;
+            glm::quat rot;
+            if (vehiclePose(traffic, *u, pos, rot)) {
+                const glm::vec3 f = rot * glm::vec3(0, 0, 1);
+                eyes.push_back({pos + glm::vec3(0.0f, 1.3f, 0.0f), {f.x, f.z}, 0x80000000u | u->id, false});
+            }
+        }
+    }
+    if (eyes.empty())
+        return;
+
+    // Crimes committed in front of an officer: no call needed.
+    for (const Disturbance& d : disturbances) {
+        if (!d.crime)
+            continue;
+        for (const Eye& e : eyes) {
+            const float dist = glm::length(d.position - e.at);
+            const float reach = d.kind == Disturbance::Kind::Gunshot ? 90.0f : 40.0f;
+            if (dist > reach)
+                continue;
+            const glm::vec2 to = glm::normalize(xz(d.position - e.at) + glm::vec2(1e-4f));
+            const bool heard = d.kind == Disturbance::Kind::Gunshot && dist < 60.0f;
+            if (!heard && (glm::dot(to, e.facing) < -0.2f || !canSee(physics, e.at, d.position + glm::vec3(0, 0.5f, 0))))
+                continue;
+            const int stars = d.kind == Disturbance::Kind::Gunshot ? 3 : d.kind == Disturbance::Kind::WeaponShown ? 2 : 2;
+            m_wanted.crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
+            break;
+        }
+    }
+    if (!m_wanted.active())
+        return;
+
+    // Spotting the suspect: they have to see you, and you have to match what they're looking for.
+    const float match = m_wanted.match(player.description, time);
+    bool seen = false;
+    for (const Eye& e : eyes) {
+        CrewState& cs = m_crew[e.id];
+        const float dist = glm::length(player.chest - e.at);
+        const float range = player.car ? 75.0f : 50.0f;
+        if (dist > range) {
+            cs.spotted = std::max(0.0f, cs.spotted - dt);
+            continue;
+        }
+        const glm::vec2 to = glm::normalize(xz(player.chest - e.at) + glm::vec2(1e-4f));
+        const bool inView = dist < 4.0f || glm::dot(to, e.facing) > (e.onFoot ? -0.1f : -0.6f);
+        if (!inView || !canSee(physics, e.at, player.chest)) {
+            cs.spotted = std::max(0.0f, cs.spotted - dt);
+            continue;
+        }
+        // Already on to you: they keep you in sight. Otherwise it takes a moment to be sure.
+        const bool following = time - cs.lastSaw < 2.0f || m_wanted.hot(time);
+        cs.spotted += dt * (following ? 4.0f : match * (1.6f - dist / range));
+        if (cs.spotted > 0.8f) {
+            cs.spotted = 1.0f;
+            cs.lastSaw = time;
+            seen = true;
+        }
+    }
+    if (seen)
+        m_wanted.sighting(player.feet, time, player.description);
+}
+
+// ---- The step ------------------------------------------------------------------------
+
+void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
+                             const PhysicsWorld& physics, const PlayerStatus& player,
+                             const std::vector<Disturbance>& disturbances, float time, float dt, ServiceEvents& out)
+{
+    m_time = time;
+    for (const Disturbance& d : disturbances)
+        if (d.kind == Disturbance::Kind::Gunshot) {
+            m_lastGunfire = time;
+            m_gunfireAt = d.position;
+        }
+    const bool wasActive = m_wanted.active();
+    const int starsBefore = m_wanted.stars();
+    watch(physics, traffic, people, player, disturbances, time, dt);
+    m_wanted.update(time, dt);
+    if (m_wanted.stars() > starsBefore && wasActive)
+        say(out, "Wanted level up: " + std::to_string(m_wanted.stars()) + (m_wanted.stars() == 1 ? " star" : " stars"));
+    if (!m_wanted.active() && wasActive)
+        say(out, "Police lost you: the search is called off");
+
+    for (size_t i = 0; i < m_pendingMessages.size();) {
+        if (m_pendingMessages[i].first <= time) {
+            say(out, m_pendingMessages[i].second);
+            m_pendingMessages.erase(m_pendingMessages.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+
+    updateFires(w, cars, people, player, time, dt, out);
+    findCasualties(w, people, player, time);
+
+    // Enough police for the wanted level, sent to where the suspect was last placed.
+    if (m_wanted.active() && time >= m_nextPoliceAt) {
+        int hunting = 0;
+        for (const auto& u : m_units)
+            if (u->kind == UnitKind::Police && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
+                ++hunting;
+        const int want = std::min(maxPolice, m_wanted.stars() + (m_wanted.stars() >= 3 ? 1 : 0));
+        if (hunting < want) {
+            ServiceUnit* u = dispatch(w, UnitKind::Police, xz(m_wanted.lastKnown()), 0, true, time);
+            if (hunting == 0)
+                say(out, "Dispatch: units responding from " + u->homeName + ", ETA " + seconds(u->eta));
+            m_nextPoliceAt = time + 4.0f;
+        }
+    }
+
+    // Each unit.
+    for (auto& up : m_units) {
+        ServiceUnit& u = *up;
+        u.phaseTime += dt;
+        if (u.phase == ServiceUnit::Phase::Dispatched) {
+            u.spawnIn -= dt;
+            if (u.kind == UnitKind::Police && u.incident == 0)
+                u.scene = xz(m_wanted.lastKnown());
+            if (u.spawnIn <= 0.0f) {
+                if ((u.kind != UnitKind::Police) && !sceneSafe(u.scene, time)) {
+                    u.staging = stagingPoint(w, u.scene, u.spawnAt);
+                    u.staged = false;
+                }
+                spawnVehicle(w, traffic, u);
+                if (u.phase == ServiceUnit::Phase::Dispatched)
+                    u.spawnIn = 2.0f; // no road there: try again shortly
+            }
+            continue;
+        }
+        if (!traffic.findAgent(u.agent)) {
+            // Its vehicle is gone (a ghost that drove off the island's edge, a reset): start over.
+            u.phase = ServiceUnit::Phase::Returning;
+            u.agent = 0;
+            continue;
+        }
+        switch (u.kind) {
+        case UnitKind::Police: police(w, traffic, people, physics, player, u, time, dt, out); break;
+        case UnitKind::Ambulance: ambulance(w, traffic, people, player, u, time, dt, out); break;
+        case UnitKind::FireEngine: fireEngine(w, traffic, people, cars, u, time, dt, out); break;
+        }
+        if (TrafficAgent* a = traffic.findAgent(u.agent)) {
+            a->orders.siren = u.siren && u.phase != ServiceUnit::Phase::OnScene && u.phase != ServiceUnit::Phase::Staging &&
+                              u.phase != ServiceUnit::Phase::Returning;
+            a->lightsOn = u.lights;
+        }
+    }
+
+    // Units that are done and out of the way go back into the city (removed).
+    for (size_t i = 0; i < m_units.size();) {
+        ServiceUnit& u = *m_units[i];
+        bool remove = false;
+        if (u.phase == ServiceUnit::Phase::Returning && !u.crewOut) {
+            TrafficAgent* a = traffic.findAgent(u.agent);
+            const float far = a ? flatDistance(a->position, player.feet) : 1e9f;
+            if (!a || (far > 260.0f && !a->car) || (a->arrived && far > 120.0f) || u.phaseTime > 240.0f)
+                remove = true;
+        }
+        if (remove) {
+            traffic.removeAgent(u.agent);
+            for (uint32_t id : u.crew) {
+                people.remove(id);
+                m_crew.erase(id);
+            }
+            if (u.patient)
+                people.remove(u.patient);
+            m_units.erase(m_units.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+    // Old incidents.
+    for (size_t i = 0; i < m_incidents.size();) {
+        if (m_incidents[i].closed && time - m_incidents[i].time > 300.0f) {
+            m_incidents.erase(m_incidents.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
+// ---- Police --------------------------------------------------------------------------
+
+void EmergencyServices::police(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PhysicsWorld& physics,
+                               const PlayerStatus& player, ServiceUnit& u, float time, float dt, ServiceEvents& out)
+{
+    using P = ServiceUnit::Phase;
+    using A = Pedestrian::Action;
+    TrafficAgent* a = traffic.findAgent(u.agent);
+    const bool manhunt = u.incident == 0;
+    Incident* inc = manhunt ? nullptr : incident(u.incident);
+    const bool hot = m_wanted.hot(time);
+    const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+    const float toPlayer = flatDistance(carPos, player.feet);
+
+    // The manhunt is over (or this was a report that's done): back to the car and away.
+    const bool finished = manhunt ? !m_wanted.active() : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene));
+    if (finished && u.phase != P::Returning) {
+        if (!u.crewOut || crewAboard(traffic, people, u, false)) {
+            if (inc)
+                inc->closed = true;
+            u.phase = P::Returning;
+            u.phaseTime = 0.0f;
+            u.siren = false;
+            u.lights = false;
+            a->hold = false;
+            a->orders.chase = false;
+            traffic.setDestination(w, *a, u.home);
+        }
+        return;
+    }
+    if (u.phase == P::Returning) {
+        a->hold = false;
+        return;
+    }
+    // A report doesn't need sirens; a manhunt uses them until on scene.
+    if (manhunt)
+        u.siren = true;
+
+    switch (u.phase) {
+    case P::Driving: {
+        // Where to: the suspect if they're in sight, otherwise where they were last placed.
+        const glm::vec2 goal = manhunt ? (hot ? xz(player.feet) : xz(m_wanted.lastKnown())) : xz(inc->position);
+        if (glm::length(goal - a->orders.destination) > 25.0f || time - a->lastReplan > 3.0f) {
+            traffic.setDestination(w, *a, goal);
+            a->lastReplan = time;
+        }
+        if (manhunt && hot && player.car && toPlayer < 90.0f) {
+            u.phase = P::Pursuit;
+            u.phaseTime = 0.0f;
+            say(out, "Police: in pursuit of a " + player.description.text.substr(player.description.text.find(' ') + 1));
+            break;
+        }
+        const bool closeEnough = manhunt && hot && !player.car && toPlayer < 30.0f;
+        if (a->arrived || closeEnough || (u.phaseTime > 8.0f && glm::length(goal - xz(carPos)) < 14.0f && a->speed < 1.0f)) {
+            a->hold = true;
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            crewOut(w, traffic, people, u);
+        }
+        break;
+    }
+    case P::Pursuit: {
+        a->hold = false;
+        a->orders.chase = true;
+        a->orders.destination = xz(player.feet);
+        a->orders.targetVelocity = xz(player.velocity);
+        if (!hot) {
+            // Lost them: search where they were last seen.
+            a->orders.chase = false;
+            traffic.setDestination(w, *a, xz(m_wanted.lastKnown()));
+            u.phase = P::Driving;
+            u.phaseTime = 0.0f;
+        } else if (!player.car && toPlayer < 35.0f) {
+            // Out of the car and running: after them on foot.
+            a->orders.chase = false;
+            a->hold = true;
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            crewOut(w, traffic, people, u);
+        }
+        break;
+    }
+    case P::OnScene: {
+        // The suspect drove off while we were out: back in and after them.
+        if (manhunt && hot && player.car && toPlayer > 25.0f) {
+            if (crewAboard(traffic, people, u, true)) {
+                a->hold = false;
+                u.phase = P::Pursuit;
+                u.phaseTime = 0.0f;
+            }
+            return;
+        }
+        if (!u.crewOut)
+            crewOut(w, traffic, people, u);
+        break;
+    }
+    default:
+        break;
+    }
+    if (u.phase != P::OnScene || !u.crewOut)
+        return;
+
+    // The officers.
+    const glm::vec3 scene = manhunt ? m_wanted.lastKnown() : inc->position;
+    for (size_t i = 0; i < u.crew.size(); ++i) {
+        Pedestrian* p = people.find(u.crew[i]);
+        if (!p || p->hidden || p->state != Pedestrian::State::Responding)
+            continue;
+        CrewState& cs = m_crew[p->id];
+        Pedestrian::Orders& o = p->orders;
+        cs.timer -= dt;
+        const glm::vec3 eye = p->position + glm::vec3(0.0f, 1.6f, 0.0f);
+        const float dist = flatDistance(p->position, player.feet);
+        const bool seesSuspect = manhunt && time - cs.lastSaw < 2.5f;
+        const bool dangerous = m_wanted.stars() >= 3;
+        o.hasFace = false;
+
+        if (manhunt && seesSuspect && !player.car) {
+            // On to the suspect, on foot.
+            o.hasFace = true;
+            o.face = player.chest;
+            const bool armed = player.weaponOut;
+            const glm::vec3 toOfficer = p->position - player.feet;
+            const bool aimedAt = player.aiming && glm::length(toOfficer) > 0.1f &&
+                                 glm::dot(glm::normalize(glm::vec2(toOfficer.x, toOfficer.z)),
+                                          glm::normalize(glm::vec2(player.aimDirection.x, player.aimDirection.z) + glm::vec2(1e-4f))) > 0.9f;
+            if (aimedAt && m_wanted.stars() < 3) {
+                m_wanted.crime(3, player.feet, time, player.description, true);
+                say(out, "Officer: \"Drop the weapon!\" (you aimed at police: 3 stars)");
+            }
+            if (dangerous || aimedAt) {
+                // Armed and dangerous: take cover behind distance and shoot.
+                cs.task = Task::Shoot;
+                o.action = A::AimPistol;
+                o.hasGoal = dist > 22.0f;
+                o.goal = xz(player.feet);
+                o.speed = 3.2f;
+                o.arriveWithin = 18.0f;
+                cs.shootIn -= dt;
+                if (cs.shootIn <= 0.0f && dist < 45.0f && canSee(physics, eye, player.chest)) {
+                    Random rng(hashOf(p->id, uint64_t(time * 100.0f)));
+                    cs.shootIn = rng.range(0.55f, 1.3f);
+                    const glm::vec3 muzzle = p->bones[ForeArmR].position +
+                                             p->bones[ForeArmR].rotation * glm::vec3(0.0f, -0.42f, 0.0f);
+                    out.shots.push_back(muzzle);
+                    o.lastShot = time;
+                    Disturbance g;
+                    g.kind = Disturbance::Kind::Gunshot;
+                    g.position = muzzle;
+                    g.radius = 80.0f;
+                    out.disturbances.push_back(g);
+                    const float speed = glm::length(xz(player.velocity));
+                    float hit = 0.62f - dist * 0.011f - speed * 0.045f;
+                    if (player.car)
+                        hit *= 0.35f;
+                    if (player.down)
+                        hit *= 0.6f;
+                    if (rng.chance(std::clamp(hit, 0.06f, 0.7f)))
+                        out.playerDamage += rng.range(9.0f, 17.0f);
+                }
+            } else if (armed) {
+                // Gun out but not pointed at anyone: hold them at gunpoint and tell them to drop it.
+                cs.task = Task::Comply;
+                o.action = A::AimPistol;
+                o.hasGoal = dist > 9.0f;
+                o.goal = xz(player.feet);
+                o.speed = 3.0f;
+                o.arriveWithin = 7.0f;
+                if (i == 0) {
+                    m_complyTimer += dt;
+                    if (m_complyTimer > 7.0f) {
+                        m_complyTimer = 0.0f;
+                        m_wanted.crime(3, player.feet, time, player.description, true);
+                        say(out, "Officer: \"Shots, shots!\" (you didn't drop it: 3 stars)");
+                    } else if (m_complyTimer < dt * 1.5f) {
+                        say(out, "Officer: \"Police! Drop the gun!\"");
+                    }
+                }
+            } else {
+                // Unarmed: run them down and cuff them.
+                m_complyTimer = 0.0f;
+                o.hasGoal = true;
+                o.goal = xz(player.feet) + xz(player.velocity) * 0.25f;
+                o.speed = 5.9f + float(p->id % 3) * 0.2f;
+                o.arriveWithin = 0.9f;
+                o.action = dist < 6.0f ? A::Cuff : A::None;
+                cs.task = dist < 1.8f ? Task::Arrest : Task::Chase;
+                if (cs.task == Task::Arrest && (glm::length(xz(player.velocity)) < 2.2f || player.down)) {
+                    m_arrestTimer += dt;
+                    if (m_arrestTimer > 2.2f) {
+                        m_arrestTimer = 0.0f;
+                        out.busted = true;
+                        say(out, "Busted! Taken to " + u.homeName);
+                    }
+                } else if (i == 0) {
+                    m_arrestTimer = std::max(0.0f, m_arrestTimer - dt);
+                }
+            }
+            continue;
+        }
+
+        // No suspect in sight.
+        if (manhunt) {
+            // Search around where the suspect was last placed.
+            if (cs.task != Task::Search || cs.timer <= 0.0f || p->atGoal()) {
+                if (cs.task == Task::Search && p->atGoal() && cs.timer > 0.0f) {
+                    // Arrived: look around for a moment.
+                    o.hasGoal = false;
+                    o.action = (p->id + uint32_t(time)) % 4 == 0 ? A::Radio : A::None;
+                    if (cs.timer > 3.0f)
+                        cs.timer = 3.0f;
+                    continue;
+                }
+                Random rng(hashOf(p->id, uint64_t(time * 3.0f), 77));
+                const float r = std::min(m_wanted.searchRadius(time), 140.0f);
+                const float ang = rng.range(0.0f, 2.0f * kPi);
+                cs.point = xz(scene) + glm::vec2(std::cos(ang), std::sin(ang)) * rng.range(r * 0.2f, r);
+                cs.task = Task::Search;
+                cs.timer = 14.0f;
+                o.hasGoal = true;
+                o.goal = cs.point;
+                o.speed = m_wanted.stars() >= 2 ? 3.4f : 2.2f;
+                o.arriveWithin = 1.5f;
+                o.action = m_wanted.stars() >= 3 ? A::PistolLow : A::None;
+            }
+            continue;
+        }
+
+        // An accident report: walk over, take notes, talk to whoever's about.
+        switch (cs.task) {
+        case Task::Idle:
+            cs.task = Task::Investigate;
+            o.hasGoal = true;
+            o.goal = xz(scene) + glm::vec2(i == 0 ? 2.5f : -2.5f, 1.5f);
+            o.speed = 1.5f;
+            o.arriveWithin = 1.0f;
+            o.action = A::None;
+            cs.timer = 30.0f;
+            break;
+        case Task::Investigate:
+            if (p->atGoal()) {
+                o.action = i == 0 ? A::Notepad : A::Radio;
+                o.hasFace = true;
+                o.face = scene;
+                if (cs.timer < 18.0f && i == 1) {
+                    // Find a witness to talk to.
+                    float best = 25.0f;
+                    for (const auto& q : people.people())
+                        if (q->role == Pedestrian::Role::Civilian && q->state != Pedestrian::State::Down &&
+                            q->state != Pedestrian::State::Ragdoll && flatDistance(q->position, p->position) < best) {
+                            best = flatDistance(q->position, p->position);
+                            cs.other = q->id;
+                        }
+                    if (cs.other)
+                        cs.task = Task::Interview;
+                }
+            }
+            break;
+        case Task::Interview:
+            if (Pedestrian* q = people.find(cs.other)) {
+                o.hasGoal = true;
+                o.goal = xz(q->position) + glm::normalize(xz(p->position - q->position) + glm::vec2(1e-3f)) * 1.3f;
+                o.speed = 1.5f;
+                o.arriveWithin = 0.4f;
+                o.hasFace = true;
+                o.face = q->position + glm::vec3(0, 1.5f, 0);
+                o.action = A::Talk;
+                if (flatDistance(q->position, p->position) < 2.0f && (q->state == Pedestrian::State::Walking || q->state == Pedestrian::State::Idle)) {
+                    // They stop to answer.
+                    q->state = Pedestrian::State::Idle;
+                    q->stateTime = std::min(q->stateTime, 0.0f);
+                }
+            } else {
+                cs.task = Task::Investigate;
+                cs.other = 0;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// ---- Ambulances ----------------------------------------------------------------------
+
+void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people, const PlayerStatus& player, float time)
+{
+    for (const auto& pp : people.people()) {
+        const Pedestrian& p = *pp;
+        if (p.state != Pedestrian::State::Down || p.hidden)
+            continue;
+        if (std::find(m_patients.begin(), m_patients.end(), p.id) != m_patients.end())
+            continue;
+        auto it = m_downSince.find(p.id);
+        if (it == m_downSince.end()) {
+            m_downSince[p.id] = time;
+            continue;
+        }
+        if (time - it->second < 8.0f)
+            continue;
+        // Somebody calls an ambulance (if anyone's around to see).
+        bool witness = flatDistance(player.feet, p.position) < 60.0f;
+        for (const auto& q : people.people())
+            if (!witness && q->id != p.id && q->state != Pedestrian::State::Down && flatDistance(q->position, p.position) < 60.0f)
+                witness = true;
+        if (!witness)
+            continue;
+        int active = 0;
+        for (const auto& u : m_units)
+            if (u->kind == UnitKind::Ambulance && u->phase != ServiceUnit::Phase::Returning)
+                ++active;
+        if (active >= maxAmbulances)
+            break;
+        Incident inc;
+        inc.id = m_nextIncident++;
+        inc.type = Incident::Type::Medical;
+        inc.position = p.bones[Pelvis].position;
+        inc.what = "someone hurt and lying in the street";
+        inc.time = time;
+        inc.patient = p.id;
+        m_incidents.push_back(inc);
+        m_patients.push_back(p.id);
+        pp->keep = true;
+        ServiceUnit* u = dispatch(w, UnitKind::Ambulance, xz(inc.position), inc.id, true, time);
+        u->patient = p.id;
+        m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
+    }
+}
+
+void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player,
+                                  ServiceUnit& u, float time, float dt, ServiceEvents& out)
+{
+    (void)player;
+    using P = ServiceUnit::Phase;
+    using A = Pedestrian::Action;
+    TrafficAgent* a = traffic.findAgent(u.agent);
+    Pedestrian* patient = people.find(u.patient);
+    const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+    glm::vec3 vpos;
+    glm::quat vrot;
+    vehiclePose(traffic, u, vpos, vrot);
+    const glm::vec3 rear = vpos + vrot * glm::vec3(0.0f, 0.0f, -m_models[size_t(m_ambulanceModel)].halfExtents.z - 1.2f);
+
+    if (!patient && u.phase != P::Transport && u.phase != P::Returning) {
+        // The patient is gone (got up and left, tidied away): nothing to do here.
+        if (!u.crewOut || crewAboard(traffic, people, u, false)) {
+            u.phase = P::Returning;
+            u.phaseTime = 0.0f;
+            a->hold = false;
+            traffic.setDestination(w, *a, u.home);
+        }
+        return;
+    }
+
+    switch (u.phase) {
+    case P::Driving: {
+        const bool safe = sceneSafe(u.scene, time);
+        const float toScene = glm::length(xz(carPos) - u.scene);
+        if (!safe && !u.staged && toScene < 170.0f) {
+            // Not going in yet: wait a block or two back.
+            if (glm::length(u.staging) < 1.0f)
+                u.staging = stagingPoint(w, u.scene, xz(carPos));
+            u.staged = true;
+            traffic.setDestination(w, *a, u.staging);
+            say(out, "Ambulance staging back: the scene isn't safe yet");
+        }
+        if (u.staged && a->arrived) {
+            a->hold = true;
+            u.phase = P::Staging;
+            u.phaseTime = 0.0f;
+            u.safeFor = 0.0f;
+        } else if (!u.staged && (a->arrived || (toScene < 16.0f && a->speed < 0.8f && u.phaseTime > 5.0f))) {
+            a->hold = true;
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            crewOut(w, traffic, people, u);
+            for (size_t i = 0; i < u.crew.size(); ++i)
+                m_crew[u.crew[i]].task = Task::ToPatient;
+        }
+        break;
+    }
+    case P::Staging:
+        u.safeFor = sceneSafe(u.scene, time) ? u.safeFor + dt : 0.0f;
+        if (u.safeFor > 4.0f) {
+            say(out, "Ambulance: scene's safe, going in");
+            a->hold = false;
+            u.staged = false;
+            u.staging = {0.0f, 0.0f};
+            traffic.setDestination(w, *a, xz(patient->bones[Pelvis].position));
+            u.phase = P::Driving;
+            u.phaseTime = 0.0f;
+        }
+        break;
+    case P::OnScene: {
+        // Pull back out if it turns ugly before the patient's aboard.
+        if (!sceneSafe(u.scene, time) && !u.stretcherOut) {
+            for (uint32_t id : u.crew)
+                if (Pedestrian* m = people.find(id))
+                    m->orders.action = A::None;
+        }
+        const glm::vec3 pelvis = patient->bones[Pelvis].position;
+        const glm::vec3 head = patient->bones[Head].position;
+        glm::vec2 axis = xz(head - pelvis);
+        axis = glm::length(axis) > 0.05f ? glm::normalize(axis) : glm::vec2(0, 1);
+        const glm::vec2 side{-axis.y, axis.x};
+        bool allTreating = true, allCarrying = true;
+        for (size_t i = 0; i < u.crew.size(); ++i) {
+            Pedestrian* m = people.find(u.crew[i]);
+            if (!m || m->hidden || m->state != Pedestrian::State::Responding)
+                continue;
+            CrewState& cs = m_crew[m->id];
+            Pedestrian::Orders& o = m->orders;
+            const float s = i == 0 ? 1.0f : -1.0f;
+            switch (cs.task) {
+            case Task::ToPatient:
+            case Task::Treat: {
+                // Kneel either side of them, working on their chest.
+                o.hasGoal = true;
+                o.goal = xz(pelvis) + side * (0.75f * s) + axis * 0.25f;
+                o.speed = 2.6f;
+                o.arriveWithin = 0.3f;
+                o.hasFace = true;
+                o.face = pelvis + glm::vec3(axis.x, 0.0f, axis.y) * 0.3f;
+                if (m->atGoal() && sceneSafe(u.scene, time)) {
+                    if (cs.task == Task::ToPatient) {
+                        cs.task = Task::Treat;
+                        cs.timer = 0.0f;
+                    }
+                    o.action = A::Kneel;
+                    cs.timer += dt;
+                } else {
+                    o.action = A::None;
+                }
+                if (cs.task != Task::Treat || cs.timer < 12.0f)
+                    allTreating = false;
+                allCarrying = false;
+                break;
+            }
+            case Task::Carry:
+                break;
+            default:
+                cs.task = Task::ToPatient;
+                allTreating = allCarrying = false;
+                break;
+            }
+        }
+        if (allTreating && !u.stretcherOut) {
+            // Treated: onto the stretcher (it comes off the back of the rig) and lifted.
+            u.stretcherOut = true;
+            u.stretcher = pelvis + glm::vec3(0.0f, 0.85f, 0.0f);
+            u.stretcherYaw = std::atan2(axis.x, axis.y);
+            patient->state = Pedestrian::State::Carried;
+            patient->stateTime = 0.0f;
+            for (uint32_t id : u.crew)
+                m_crew[id].task = Task::Carry;
+            say(out, "Paramedics: patient stable, loading up");
+        }
+        if (u.stretcherOut) {
+            (void)allCarrying;
+            // Walk the stretcher to the back doors: one medic at the head, one at the feet.
+            const glm::vec2 to = xz(rear) - xz(u.stretcher);
+            const float len = glm::length(to);
+            bool bothClose = true;
+            const glm::vec2 dir{std::sin(u.stretcherYaw), std::cos(u.stretcherYaw)};
+            for (size_t i = 0; i < u.crew.size(); ++i) {
+                Pedestrian* m = people.find(u.crew[i]);
+                if (!m || m->hidden)
+                    continue;
+                const glm::vec2 end = xz(u.stretcher) + dir * (i == 0 ? 1.25f : -1.25f);
+                if (glm::length(xz(m->position) - end) > 0.6f)
+                    bothClose = false;
+                m->orders.hasGoal = true;
+                m->orders.goal = end;
+                m->orders.speed = 2.5f;
+                m->orders.arriveWithin = 0.15f;
+                m->orders.action = A::Carry;
+                m->orders.hasFace = true;
+                m->orders.face = u.stretcher;
+            }
+            if (bothClose && len > 0.3f) {
+                const glm::vec2 step = to / len * std::min(len, 1.0f * dt);
+                u.stretcher += glm::vec3(step.x, 0.0f, step.y);
+                // Turn the stretcher to line up with the rig as it goes.
+                const float want = std::atan2(to.x, to.y);
+                float d = want - u.stretcherYaw;
+                while (d > kPi) d -= 2.0f * kPi;
+                while (d < -kPi) d += 2.0f * kPi;
+                u.stretcherYaw += std::clamp(d, -dt * 0.8f, dt * 0.8f);
+            }
+            u.stretcher.y = people.groundHeight(w, xz(u.stretcher)) + 0.85f;
+            people.poseLying(*patient, u.stretcher + glm::vec3(0.0f, 0.12f, 0.0f), u.stretcherYaw);
+            if (len < 0.8f) {
+                // In the back, doors shut: off to the hospital.
+                patient->hidden = true;
+                u.stretcherOut = false;
+                if (crewAboard(traffic, people, u, false)) {
+                    const Station* h = services::nearest(w, StationKind::Hospital, xz(carPos));
+                    u.hospital = h ? h->name : "the hospital";
+                    u.hospitalBay = h ? h->bay : u.home;
+                    a->hold = false;
+                    u.siren = patient->injury > 0.75f;
+                    a->orders.stopShort = 0.0f;
+                    traffic.setDestination(w, *a, u.hospitalBay);
+                    u.phase = P::Transport;
+                    u.phaseTime = 0.0f;
+                    for (Incident& i : m_incidents)
+                        if (i.id == u.incident)
+                            i.closed = true;
+                    say(out, "Ambulance: transporting to " + u.hospital + (u.siren ? " (lights and siren)" : ""));
+                } else {
+                    u.stretcherOut = true; // wait for the crew
+                    patient->hidden = false;
+                    u.stretcher = glm::vec3(rear.x, u.stretcher.y, rear.z);
+                }
+            }
+        }
+        break;
+    }
+    case P::Transport:
+        if (a->arrived || (glm::length(xz(carPos) - u.hospitalBay) < 12.0f && a->speed < 1.0f)) {
+            say(out, "Patient delivered to " + u.hospital);
+            if (patient)
+                people.remove(patient->id);
+            u.patient = 0;
+            u.siren = false;
+            u.lights = false;
+            u.phase = P::Returning;
+            u.phaseTime = 0.0f;
+            a->hold = false;
+            traffic.setDestination(w, *a, u.home);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// ---- Fires ---------------------------------------------------------------------------
+
+void EmergencyServices::igniteCar(Car& car, float smoulder)
+{
+    for (CarFire& f : m_fires)
+        if (f.carId == car.id && !f.out)
+            return;
+    CarFire f;
+    f.carId = car.id;
+    f.position = car.current.position;
+    f.smoulder = smoulder;
+    m_fires.push_back(f);
+    car.traffic = true; // nobody tidies a burning car away
+}
+
+void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player,
+                                    float time, float dt, ServiceEvents& out)
+{
+    for (size_t i = 0; i < m_fires.size();) {
+        CarFire& f = m_fires[i];
+        const Car* car = nullptr;
+        for (const auto& c : cars.cars())
+            if (c->id == f.carId)
+                car = c.get();
+        f.sinceStart += dt;
+        if (!car || (f.out && f.smoulder <= 0.0f)) {
+            if (car)
+                const_cast<Car*>(car)->traffic = false;
+            m_fires.erase(m_fires.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        const CarModelData& md = m_models[size_t(car->model)];
+        // Fire comes out of the engine bay (the front of the car).
+        f.position = car->current.position + car->current.rotation * glm::vec3(0.0f, md.halfExtents.y * 1.2f, md.halfExtents.z * 0.55f);
+        if (f.out) {
+            f.smoulder -= dt;
+        } else if (f.smoulder > 0.0f) {
+            f.smoulder -= dt;
+        } else {
+            f.burning += dt;
+            f.intensity = std::min(1.0f, f.intensity + dt * 0.06f);
+            // Left to burn, it goes up.
+            if (!f.exploded && f.burning > 75.0f) {
+                f.exploded = true;
+                out.explosions.push_back(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f));
+                say(out, "A burning car exploded");
+            }
+            // People keep their distance from it.
+            if (std::fmod(f.burning, 1.0f) < dt) {
+                Disturbance d;
+                d.kind = Disturbance::Kind::Crash;
+                d.position = f.position;
+                d.radius = 8.0f + 8.0f * f.intensity;
+                out.disturbances.push_back(d);
+            }
+            // Someone calls it in.
+            if (!f.reported && f.burning > 6.0f) {
+                bool witness = flatDistance(player.feet, f.position) < 120.0f;
+                for (const auto& q : people.people())
+                    if (!witness && q->role == Pedestrian::Role::Civilian && flatDistance(q->position, f.position) < 80.0f)
+                        witness = true;
+                int engines = 0;
+                for (const auto& u : m_units)
+                    if (u->kind == UnitKind::FireEngine && u->phase != ServiceUnit::Phase::Returning)
+                        ++engines;
+                if (witness && engines < maxEngines) {
+                    f.reported = true;
+                    Incident inc;
+                    inc.id = m_nextIncident++;
+                    inc.type = Incident::Type::Fire;
+                    inc.position = f.position;
+                    inc.what = "a car on fire";
+                    inc.time = time;
+                    inc.fireCar = f.carId;
+                    m_incidents.push_back(inc);
+                    ServiceUnit* u = dispatch(w, UnitKind::FireEngine, xz(f.position), inc.id, true, time);
+                    m_pendingMessages.push_back({time, "911: a car on fire. Engine from " + u->homeName + ", ETA " + seconds(u->eta)});
+                }
+            }
+        }
+        ++i;
+    }
+}
+
+void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
+                                   ServiceUnit& u, float time, float dt, ServiceEvents& out)
+{
+    (void)cars;
+    using P = ServiceUnit::Phase;
+    using A = Pedestrian::Action;
+    TrafficAgent* a = traffic.findAgent(u.agent);
+    Incident* inc = incident(u.incident);
+    CarFire* fire = nullptr;
+    for (CarFire& f : m_fires)
+        if (inc && f.carId == inc->fireCar)
+            fire = &f;
+    const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+
+    const bool done = !fire || fire->out;
+    if (done && u.phase != P::Returning && (u.phase != P::OnScene || u.phaseTime > 6.0f)) {
+        if (!u.crewOut || crewAboard(traffic, people, u, false)) {
+            if (inc)
+                inc->closed = true;
+            u.phase = P::Returning;
+            u.phaseTime = 0.0f;
+            u.siren = false;
+            u.lights = false;
+            a->hold = false;
+            traffic.setDestination(w, *a, u.home);
+        }
+        return;
+    }
+    if (u.phase == P::Returning)
+        return;
+    if (fire && !fire->out)
+        u.scene = xz(fire->position);
+
+    switch (u.phase) {
+    case P::Driving: {
+        const bool safe = sceneSafe(u.scene, time);
+        const float toScene = glm::length(xz(carPos) - u.scene);
+        if (!safe && !u.staged && toScene < 170.0f) {
+            if (glm::length(u.staging) < 1.0f)
+                u.staging = stagingPoint(w, u.scene, xz(carPos));
+            u.staged = true;
+            traffic.setDestination(w, *a, u.staging);
+            say(out, "Fire engine staging back: the scene isn't safe yet");
+        }
+        if (u.staged && a->arrived) {
+            a->hold = true;
+            u.phase = P::Staging;
+            u.phaseTime = 0.0f;
+        } else if (!u.staged && (a->arrived || (toScene < 22.0f && a->speed < 0.8f && u.phaseTime > 5.0f))) {
+            a->hold = true;
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            crewOut(w, traffic, people, u);
+            say(out, "Fire engine on scene");
+        }
+        break;
+    }
+    case P::Staging:
+        u.safeFor = sceneSafe(u.scene, time) ? u.safeFor + dt : 0.0f;
+        if (u.safeFor > 4.0f) {
+            a->hold = false;
+            u.staged = false;
+            u.staging = {0.0f, 0.0f};
+            traffic.setDestination(w, *a, u.scene);
+            u.phase = P::Driving;
+            u.phaseTime = 0.0f;
+        }
+        break;
+    case P::OnScene: {
+        if (!fire || fire->out) {
+            for (uint32_t id : u.crew)
+                if (Pedestrian* m = people.find(id)) {
+                    m->orders.action = A::Radio;
+                    m->orders.hasGoal = false;
+                }
+            break;
+        }
+        // Spread round the burning car on the engine's side, hoses on it.
+        const glm::vec2 from = glm::normalize(xz(carPos) - u.scene + glm::vec2(1e-3f));
+        for (size_t i = 0; i < u.crew.size(); ++i) {
+            Pedestrian* m = people.find(u.crew[i]);
+            if (!m || m->hidden || m->state != Pedestrian::State::Responding)
+                continue;
+            const float ang = (float(i) - 1.0f) * 0.6f;
+            const glm::vec2 dir{from.x * std::cos(ang) - from.y * std::sin(ang), from.x * std::sin(ang) + from.y * std::cos(ang)};
+            Pedestrian::Orders& o = m->orders;
+            o.hasGoal = true;
+            o.goal = u.scene + dir * (4.8f + 0.4f * float(i));
+            o.speed = 3.0f;
+            o.arriveWithin = 0.4f;
+            o.hasFace = true;
+            o.face = fire->position - glm::vec3(0.0f, 0.4f, 0.0f);
+            const bool there = m->atGoal();
+            o.action = there ? A::Hose : A::None;
+            m_crew[m->id].task = there ? Task::Hose : Task::ToScene;
+            if (there && fire->smoulder <= 0.0f)
+                fire->intensity -= dt * 0.055f;
+        }
+        if (fire->intensity <= 0.0f && fire->smoulder <= 0.0f && fire->burning > 0.0f) {
+            fire->intensity = 0.0f;
+            fire->out = true;
+            fire->smoulder = 40.0f; // smoke for a while yet
+            u.phaseTime = 0.0f;
+            say(out, "Firefighters: fire's out");
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// ---- What the screen says --------------------------------------------------------------
+
+std::string EmergencyServices::status(float time) const
+{
+    std::string s;
+    if (m_wanted.active()) {
+        s = "WANTED ";
+        for (int i = 0; i < 5; ++i)
+            s += i < m_wanted.stars() ? "*" : ".";
+        if (m_wanted.hot(time))
+            s += " (they see you)";
+        else
+            s += " (searching, " + seconds(m_wanted.searchLeft(time)) + " left)";
+        if (!m_wanted.description().text.empty()) {
+            const int sure = int(std::round(m_wanted.confidence(time) * 100.0f));
+            s += ", looking for: " + m_wanted.description().text + " (" + std::to_string(sure) + "% sure)";
+        }
+    }
+    int police = 0, onWay = 0, ambulances = 0, staged = 0, engines = 0;
+    float eta = 1e9f;
+    for (const auto& u : m_units) {
+        if (u->phase == ServiceUnit::Phase::Returning)
+            continue;
+        if (u->kind == UnitKind::Police) {
+            ++police;
+            if (u->phase == ServiceUnit::Phase::Dispatched) {
+                ++onWay;
+                eta = std::min(eta, u->spawnIn);
+            }
+        } else if (u->kind == UnitKind::Ambulance) {
+            ++ambulances;
+            staged += u->phase == ServiceUnit::Phase::Staging ? 1 : 0;
+        } else {
+            ++engines;
+            staged += u->phase == ServiceUnit::Phase::Staging ? 1 : 0;
+        }
+    }
+    auto add = [&](const std::string& t) { s += (s.empty() ? "" : "  |  ") + t; };
+    if (police)
+        add(std::to_string(police) + " police unit" + (police > 1 ? "s" : "") +
+            (onWay ? ", first car in " + seconds(eta) : ""));
+    if (ambulances)
+        add(std::to_string(ambulances) + " ambulance" + (ambulances > 1 ? "s" : ""));
+    if (engines)
+        add(std::to_string(engines) + " fire engine" + (engines > 1 ? "s" : ""));
+    if (staged)
+        add(std::to_string(staged) + " staging back");
+    return s;
+}
+
+} // namespace sandbox

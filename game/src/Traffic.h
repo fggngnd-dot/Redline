@@ -33,6 +33,8 @@ struct TrafficObstacle {
     bool person = false;
     bool player = false;   // the player, or the player's car
     uint32_t carId = 0;    // a car's id (so a car doesn't see itself)
+    bool siren = false;          // an emergency vehicle on lights and siren: pull over
+    bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
 };
 
 struct HornEvent {
@@ -80,6 +82,27 @@ struct TrafficAgent {
     float lastDamage = 0.0f;
 
     float halfLength = 2.3f, halfWidth = 0.95f;
+
+    // The emergency services (services/Services.h): a vehicle sent somewhere
+    // instead of wandering. It picks the turn at each junction that takes it
+    // closest, and on lights and siren drives faster, goes through red lights
+    // (carefully) and gets everyone else to pull over.
+    struct Orders {
+        bool active = false;          // drive to `destination` (otherwise wander like everyone else)
+        glm::vec2 destination{0.0f};
+        bool siren = false;
+        bool chase = false;           // after a moving target: straight at it once close
+        glm::vec2 targetVelocity{0.0f};
+        float pullOver = 1.4f;        // how far right of the lane to stop (toward the kerb)
+        float stopShort = 0.0f;       // stop this far before the destination (not on top of a patient)
+    };
+    Orders orders;
+    uint32_t unit = 0;      // 0: everyday traffic
+    bool arrived = false;   // stopped at the destination
+    bool hold = false;      // parked where it is (engine running, handbrake on)
+    bool lightsOn = false;  // emergency lights flashing (drawn by the game)
+    float overtake = 0.0f;  // seconds left going round something in the lane (on the wrong side)
+    float lastReplan = 0.0f;
 };
 
 struct TrafficStats {
@@ -108,6 +131,14 @@ public:
     void release(const Car* car);
     TrafficAgent* agentFor(const Car* car);
     std::vector<HornEvent> takeHorns();
+
+    // Emergency vehicles. spawnService puts one on the road nearest `near`,
+    // heading off toward `toward`; it stays (wherever the player is) until removed.
+    TrafficAgent* spawnService(const World& world, int model, uint32_t paint, glm::vec2 near, glm::vec2 toward, uint32_t unit);
+    TrafficAgent* findAgent(uint32_t id);
+    void removeAgent(uint32_t id);
+    // New orders take effect at once (the turn at the next junction is picked again).
+    void setDestination(const World& world, TrafficAgent& a, glm::vec2 destination);
     TrafficStats stats() const { return m_stats; }
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
@@ -120,6 +151,8 @@ private:
     bool startRoute(const World& world, TrafficAgent& a, int lx, int lz, Heading h, uint32_t seed);
     void buildPath(const World& world, TrafficAgent& a);
     bool advanceRoute(const World& world, TrafficAgent& a, uint32_t seed);
+    Heading bestTurn(const World& world, const TrafficAgent& a, int nx, int nz, bool& deadEnd) const;
+    void rejoin(const World& world, TrafficAgent& a); // back onto the nearest road after leaving it
     glm::vec2 pointAt(const TrafficAgent& a, float s, glm::vec2* tangent = nullptr) const;
     float project(const TrafficAgent& a, glm::vec2 p, float s0, float s1, float& lateral) const;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);

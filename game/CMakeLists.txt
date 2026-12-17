@@ -52,6 +52,13 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # The emergency services: police, ambulances, the fire department.
+    src/services/Services.cpp
+    src/services/Services.h
+    src/services/Stations.cpp
+    src/services/Stations.h
+    src/services/Wanted.cpp
+    src/services/Wanted.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

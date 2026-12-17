@@ -63,6 +63,8 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
     std::vector<Item> items;
     items.reserve(people.people().size());
     for (const auto& p : people.people()) {
+        if (p->hidden)
+            continue; // inside a vehicle
         const float d = glm::length(p->bones[Pelvis].position - viewPos);
         if (d > drawDistance)
             continue;

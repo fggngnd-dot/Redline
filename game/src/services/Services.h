@@ -1,0 +1,218 @@
+#pragma once
+// The emergency services of Kaskaw: police, ambulances and the fire
+// department, dispatched from their stations (Stations.h) when somebody
+// calls it in.
+//
+//   * Police come only after a call (or when an officer sees a crime for
+//     themselves). They drive in from the nearest station, on lights and
+//     siren for anything serious, so the response time depends on how far
+//     away it is. At the scene officers get out, investigate, talk to
+//     witnesses and search around where the suspect was last seen, working
+//     from the caller's description (WantedLevel): they have to see you, and
+//     recognise you, to come after you. Then they chase (on foot or in the
+//     car), arrest you if you give up, and shoot back if you're armed and
+//     dangerous.
+//   * Ambulances and fire engines don't charge into a gunfight: while the
+//     scene isn't safe they stage a block or two back and wait. Then the
+//     paramedics treat the injured, put them on a stretcher, load them up
+//     and drive them to the nearest hospital; firefighters put out burning
+//     cars.
+//
+// Pure simulation (no drawing): the vehicles are traffic agents with orders
+// (Traffic.h), the crews are pedestrians with roles (Pedestrians.h).
+
+#include "Stations.h"
+#include "Wanted.h"
+
+#include "../Cars.h"
+#include "../Pedestrians.h"
+#include "../Traffic.h"
+
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace sandbox {
+
+// What the services need to know about the player this step.
+struct PlayerStatus {
+    glm::vec3 feet{0.0f};
+    glm::vec3 chest{0.0f};
+    glm::vec3 velocity{0.0f};
+    bool onFoot = true;      // standing, walking or running (not in a car, not lying down)
+    bool down = false;       // ragdoll or getting up
+    const Car* car = nullptr;
+    bool weaponOut = false;
+    bool aiming = false;
+    glm::vec3 aimDirection{0.0f, 0.0f, 1.0f};
+    bool fired = false;      // a shot this step
+    SuspectDescription description; // what they look like right now
+};
+
+struct CarFire {
+    uint32_t carId = 0;
+    glm::vec3 position{0.0f};
+    float intensity = 0.0f;  // 0 just smoking .. 1 fully ablaze
+    float smoulder = 0.0f;   // seconds of smoke before it catches (and after it's out)
+    float burning = 0.0f;    // seconds alight
+    bool out = false;        // put out (still smoking for a while)
+    bool reported = false;
+    bool exploded = false;
+    float sinceStart = 0.0f;
+};
+
+enum class UnitKind { Police, Ambulance, FireEngine };
+
+struct ServiceUnit {
+    enum class Phase {
+        Dispatched,  // on the way from further out (appears on the road nearer the scene)
+        Driving,     // driving to the scene (or the search area)
+        Staging,     // waiting back from an unsafe scene
+        OnScene,     // stopped, crew out working
+        Pursuit,     // chasing the suspect's car
+        Transport,   // a patient aboard, driving to the hospital
+        Returning,   // done: heading home (removed once out of the way)
+    };
+    uint32_t id = 0;
+    UnitKind kind = UnitKind::Police;
+    Phase phase = Phase::Dispatched;
+    float phaseTime = 0.0f;
+    uint32_t incident = 0;       // 0: the manhunt (police)
+    uint32_t agent = 0;          // its vehicle (a traffic agent)
+    std::vector<uint32_t> crew;  // pedestrian ids
+    bool crewOut = false;
+    float spawnIn = 0.0f;        // Dispatched: seconds until it shows up on the road
+    glm::vec2 spawnAt{0.0f};
+    glm::vec2 home{0.0f};
+    std::string homeName;
+    glm::vec2 scene{0.0f};       // where it's going
+    glm::vec2 staging{0.0f};
+    bool staged = false;
+    float safeFor = 0.0f;
+    uint32_t patient = 0;
+    std::string hospital;
+    glm::vec2 hospitalBay{0.0f};
+    float eta = 0.0f;            // seconds, when dispatched
+    bool siren = false;
+    bool lights = false;
+    // The stretcher (ambulances): where it is while carried.
+    glm::vec3 stretcher{0.0f};
+    float stretcherYaw = 0.0f;
+    bool stretcherOut = false;
+};
+
+struct Incident {
+    enum class Type { Crime, Accident, Medical, Fire };
+    uint32_t id = 0;
+    Type type = Type::Crime;
+    glm::vec3 position{0.0f};
+    std::string what;
+    float time = 0.0f;
+    bool closed = false;
+    uint32_t patient = 0;
+    uint32_t fireCar = 0;
+};
+
+// What came out of a step, for the simulation to act on.
+struct ServiceEvents {
+    std::vector<glm::vec3> shots;        // officers firing (sound, panic)
+    float playerDamage = 0.0f;           // hit points lost this step
+    bool busted = false;                 // cuffed
+    std::vector<std::string> messages;   // radio chatter for the screen
+    std::vector<glm::vec3> explosions;   // burning cars going up
+    std::vector<Disturbance> disturbances;
+};
+
+class EmergencyServices {
+public:
+    EmergencyServices(const std::vector<CarModelData>& models, int policeModel, int ambulanceModel, int engineModel);
+
+    // Drops every unit, fire and incident (and their people and vehicles).
+    void clear(TrafficSystem& traffic, PedestrianSystem& people);
+    // Somebody called 911. `described`: what the suspect looked like then.
+    void call(const World& world, const PoliceCall& call, const SuspectDescription& described, float time);
+    void step(const World& world, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
+              const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
+              const std::vector<Disturbance>& disturbances, float time, float dt, ServiceEvents& out);
+
+    // A car catches fire (after `smoulder` seconds of smoke).
+    void igniteCar(Car& car, float smoulder = 0.0f);
+    // The player was arrested or died: the manhunt is over, everyone goes back to work.
+    void standDown();
+
+    WantedLevel& wanted() { return m_wanted; }
+    const WantedLevel& wanted() const { return m_wanted; }
+    const std::vector<std::unique_ptr<ServiceUnit>>& units() const { return m_units; }
+    const std::vector<CarFire>& fires() const { return m_fires; }
+    const std::vector<Incident>& incidents() const { return m_incidents; }
+    ServiceUnit* unitForAgent(uint32_t agentId);
+    const ServiceUnit* unitForAgent(uint32_t agentId) const;
+    // Is it safe for paramedics and firefighters to go in here?
+    bool sceneSafe(glm::vec2 where, float time) const;
+    // A line for the title bar: wanted stars, what the police know, who's coming.
+    std::string status(float time) const;
+    int policeModel() const { return m_policeModel; }
+    int ambulanceModel() const { return m_ambulanceModel; }
+    int engineModel() const { return m_engineModel; }
+
+    int maxPolice = 6, maxAmbulances = 3, maxEngines = 2;
+
+    // What each crew member is doing (by person id).
+    struct CrewState {
+        enum class Task {
+            Idle, ToScene, Investigate, Interview, Search, Chase, Arrest, Shoot, Comply, ToVehicle, Aboard,
+            ToPatient, Treat, Carry, Hose, Standby,
+        };
+        Task task = Task::Idle;
+        float timer = 0.0f;
+        glm::vec2 point{0.0f};
+        uint32_t other = 0;       // a witness, a patient
+        float shootIn = 1.0f;
+        float spotted = 0.0f;     // building up to recognising the suspect
+        float lastSaw = -100.0f;  // game time this officer last saw the suspect
+        int slot = 0;             // which side of the patient / which door
+    };
+
+private:
+
+    ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time);
+    void spawnVehicle(const World& world, TrafficSystem& traffic, ServiceUnit& u);
+    void crewOut(const World& world, TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u);
+    bool crewAboard(TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u, bool run);
+    void police(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,
+                const PlayerStatus& player, ServiceUnit& u, float time, float dt, ServiceEvents& out);
+    void ambulance(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player,
+                   ServiceUnit& u, float time, float dt, ServiceEvents& out);
+    void fireEngine(const World& world, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars, ServiceUnit& u,
+                    float time, float dt, ServiceEvents& out);
+    void updateFires(const World& world, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player, float time,
+                     float dt, ServiceEvents& out);
+    void findCasualties(const World& world, PedestrianSystem& people, const PlayerStatus& player, float time);
+    void watch(const redline::physics::PhysicsWorld& physics, TrafficSystem& traffic, PedestrianSystem& people,
+               const PlayerStatus& player, const std::vector<Disturbance>& disturbances, float time, float dt);
+    bool vehiclePose(TrafficSystem& traffic, const ServiceUnit& u, glm::vec3& pos, glm::quat& rot) const;
+    glm::vec2 stagingPoint(const World& world, glm::vec2 scene, glm::vec2 from) const;
+    Incident* incident(uint32_t id);
+    void say(ServiceEvents& out, const std::string& text);
+
+    const std::vector<CarModelData>& m_models;
+    int m_policeModel, m_ambulanceModel, m_engineModel;
+    WantedLevel m_wanted;
+    std::vector<std::unique_ptr<ServiceUnit>> m_units;
+    std::vector<CarFire> m_fires;
+    std::vector<Incident> m_incidents;
+    std::unordered_map<uint32_t, CrewState> m_crew;
+    std::unordered_map<uint32_t, float> m_downSince; // casualties: when they went down
+    std::vector<uint32_t> m_patients;                // already someone's patient
+    uint32_t m_nextUnit = 1, m_nextIncident = 1;
+    float m_nextPoliceAt = 0.0f;
+    float m_lastGunfire = -1e9f;
+    glm::vec3 m_gunfireAt{0.0f};
+    float m_complyTimer = 0.0f;
+    float m_arrestTimer = 0.0f;
+    std::vector<std::pair<float, std::string>> m_pendingMessages;
+    float m_time = 0.0f;
+};
+
+} // namespace sandbox

@@ -52,6 +52,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
+    m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
+                                                     carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
     m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
@@ -72,6 +74,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 Simulation::~Simulation()
 {
     m_playerCar = nullptr;
+    m_services.reset();
     m_peds.reset();
     m_traffic.reset();
     m_cars.reset();
@@ -90,6 +93,9 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
         m_physics->removeAndDestroy(p.body);
     m_props.clear();
     m_playerCar = nullptr;
+    m_services->clear(*m_traffic, *m_peds);
+    m_health = 100.0f;
+    m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
     m_traffic->clear();
     m_cars->clear();
@@ -190,6 +196,13 @@ void Simulation::getInOrOut()
         d.incident = incident;
         d.what = "a carjacking";
         m_disturbances.push_back(d);
+        SuspectDescription seen;
+        seen.inCar = true;
+        seen.carId = car->id;
+        seen.carModel = car->model;
+        seen.text = std::string("driving off in a stolen ") + colourName(car->paint.linear) + " " +
+                    carCatalogue()[size_t(car->model)].make + " " + carCatalogue()[size_t(car->model)].model;
+        m_incidentDescriptions[incident] = seen;
         redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
                            carCatalogue()[size_t(car->model)].model);
     }
@@ -291,6 +304,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     for (const auto& car : m_cars->cars()) {
         const glm::vec3 d = car->current.position - centre;
         const float dist = glm::length(d);
+        if (dist < radius * 0.55f && car.get() != m_playerCar)
+            m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
             continue;
         const float falloff = 1.0f - dist / (radius * 1.5f);
@@ -330,8 +345,10 @@ void Simulation::lookAround(const SimInput& input)
     // The pistol.
     if (input.toggleWeapon && onFoot) {
         m_weaponOut = !m_weaponOut;
-        if (m_weaponOut)
+        if (m_weaponOut) {
             m_weaponIncident = newIncident();
+            m_incidentDescriptions[m_weaponIncident] = describePlayer();
+        }
         redline::log::info(m_weaponOut ? "Pistol out" : "Pistol away");
     }
     if (m_weaponOut && onFoot) {
@@ -344,8 +361,10 @@ void Simulation::lookAround(const SimInput& input)
         d.what = "someone waving a gun around";
         m_disturbances.push_back(d);
         if (input.fire) {
-            if (m_time - m_lastShot > 15.0f)
+            if (m_time - m_lastShot > 15.0f) {
                 m_shotIncident = newIncident();
+                m_incidentDescriptions[m_shotIncident] = describePlayer();
+            }
             m_lastShot = m_time;
             const auto& hand = m_player->bones()[ForeArmR];
             const glm::vec3 muzzle = hand.position + hand.rotation * glm::vec3(0.0f, -m_rig.boneLength(ForeArmR) - 0.2f, 0.0f);
@@ -403,12 +422,22 @@ void Simulation::lookAround(const SimInput& input)
     } else {
         m_peds->clear();
     }
+    serviceStep(input, m_disturbances);
     m_disturbances.clear();
+    // What the services did this step (officers' shots, a burning car) is seen next step.
+    m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
+    m_serviceDisturbances.clear();
     m_time += kStep;
 }
 
-void Simulation::step(const SimInput& input)
+void Simulation::step(const SimInput& rawInput)
 {
+    // Busted or wasted: no say in what happens for a few seconds.
+    SimInput input = rawInput;
+    if (m_bustedTimer > 0.0f || m_wastedTimer > 0.0f) {
+        input = SimInput{};
+        input.cameraYaw = rawInput.cameraYaw;
+    }
     for (Moving& m : m_playerBones)
         m.previous = m.current;
     for (Prop& p : m_props)
@@ -480,7 +509,11 @@ void Simulation::step(const SimInput& input)
     m_cars->updateParked(*m_world, m_player->feet());
 
     // What people will react to next step: crashes, people knocked down.
-    for (const CrashEvent& e : m_cars->stepCrashes())
+    for (const CrashEvent& e : m_cars->stepCrashes()) {
+        if (e.speed > 19.0f)
+            for (const auto& car : m_cars->cars())
+                if (car->damage > 0.6f && glm::length(car->current.position - e.position) < 4.0f && car.get() != m_playerCar)
+                    m_services->igniteCar(*car, 10.0f); // a hard smash: smoke, then flames
         if (e.speed > 5.0f) {
             Disturbance d;
             d.kind = Disturbance::Kind::Crash;
@@ -488,8 +521,11 @@ void Simulation::step(const SimInput& input)
             d.radius = 18.0f + e.speed * 1.5f;
             m_disturbances.push_back(d);
         }
+    }
     for (Disturbance d : m_peds->takeNewDisturbances()) {
         d.incident = newIncident();
+        if (d.crime)
+            m_incidentDescriptions[d.incident] = describePlayer();
         m_disturbances.push_back(d);
     }
     for (const PoliceCall& c : m_peds->takeCalls()) {
@@ -503,6 +539,10 @@ void Simulation::step(const SimInput& input)
         if (!known) {
             m_policeLog.push_back(c);
             m_newCalls.push_back(c);
+        }
+        if (servicesEnabled) {
+            auto it = m_incidentDescriptions.find(c.incident);
+            m_services->call(*m_world, c, it != m_incidentDescriptions.end() ? it->second : describePlayer(), m_time);
         }
     }
 
@@ -525,6 +565,160 @@ void Simulation::step(const SimInput& input)
         ++i;
     }
     ++m_propCounter;
+}
+
+// ---- The emergency services ----------------------------------------------------------
+
+SuspectDescription Simulation::describePlayer() const
+{
+    SuspectDescription d;
+    if (m_playerCar) {
+        const CarDesign& cd = carCatalogue()[size_t(m_playerCar->model)];
+        d.inCar = true;
+        d.carId = m_playerCar->id;
+        d.carModel = m_playerCar->model;
+        d.text = std::string("driving a ") + colourName(m_playerCar->paint.linear) + " " + cd.make + " " + cd.model;
+    } else {
+        d.text = "on foot: dark bomber jacket over a white tee, jeans, white trainers";
+    }
+    return d;
+}
+
+std::vector<std::string> Simulation::takeMessages()
+{
+    std::vector<std::string> out;
+    out.swap(m_messages);
+    return out;
+}
+
+bool Simulation::igniteNearestCar(const glm::vec3& near, float reach)
+{
+    Car* best = nullptr;
+    float bestD = reach;
+    for (const auto& c : m_cars->cars()) {
+        const float d = glm::length(c->current.position - near);
+        if (c.get() != m_playerCar && d < bestD) {
+            bestD = d;
+            best = c.get();
+        }
+    }
+    if (!best)
+        return false;
+    best->damage = std::max(best->damage, 0.7f);
+    m_services->igniteCar(*best, 1.0f);
+    redline::log::info("A car caught fire " + std::to_string(int(bestD)) + " m away");
+    return true;
+}
+
+bool Simulation::injureNearestPerson(const glm::vec3& near, float reach)
+{
+    Pedestrian* best = nullptr;
+    float bestD = reach;
+    for (auto& p : m_peds->people()) {
+        const float d = glm::length(p->position - near);
+        if (p->role == Pedestrian::Role::Civilian && p->state != Pedestrian::State::Down &&
+            p->state != Pedestrian::State::Ragdoll && !p->hidden && d < bestD && d > 2.0f) {
+            bestD = d;
+            best = p.get();
+        }
+    }
+    if (!best)
+        return false;
+    m_peds->injure(*best, glm::vec3(0.0f, 1.5f, 0.0f) + glm::vec3(std::sin(best->yaw), 0.0f, std::cos(best->yaw)) * -2.0f, 0.9f);
+    redline::log::info("Someone collapsed " + std::to_string(int(bestD)) + " m away");
+    return true;
+}
+
+void Simulation::respawnAt(StationKind kind, const char* what)
+{
+    const glm::vec3 f = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const Station* s = services::nearest(*m_world, kind, {f.x, f.z});
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
+    m_weaponOut = false;
+    m_services->standDown();
+    m_health = 100.0f;
+    if (s) {
+        dropPlayerAt(s->door.x + std::sin(s->yaw) * 1.5f, s->door.y + std::cos(s->yaw) * 1.5f, s->yaw);
+        m_messages.push_back(std::string(what) + " " + s->name);
+        redline::log::info(std::string(what) + " " + s->name);
+    }
+}
+
+void Simulation::serviceStep(const SimInput& input, const std::vector<Disturbance>& seen)
+{
+    if (!servicesEnabled || !trafficEnabled || !pedestriansEnabled) {
+        if (!m_services->units().empty() || m_services->wanted().active())
+            m_services->clear(*m_traffic, *m_peds);
+        return;
+    }
+    const bool inCar = m_playerCar != nullptr;
+    PlayerStatus ps;
+    ps.feet = inCar ? m_playerCar->current.position : m_player->feet();
+    ps.chest = inCar ? ps.feet + glm::vec3(0.0f, 1.1f, 0.0f) : m_player->bones()[Chest].position;
+    ps.velocity = inCar ? m_playerCar->vehicle->state().velocity : m_player->velocity();
+    ps.car = m_playerCar;
+    ps.onFoot = !inCar && m_player->state() == Player::State::OnFoot;
+    ps.down = !inCar && (m_player->state() == Player::State::Ragdoll || m_player->state() == Player::State::GettingUp);
+    ps.weaponOut = m_weaponOut && !inCar;
+    ps.aiming = ps.weaponOut && input.aiming;
+    ps.aimDirection = {std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw())};
+    ps.fired = ps.weaponOut && input.fire;
+    ps.description = describePlayer();
+
+    ServiceEvents ev;
+    m_services->step(*m_world, *m_traffic, *m_peds, *m_cars, *m_physics, ps, seen, m_time, kStep, ev);
+    for (const glm::vec3& shot : ev.shots)
+        m_shots.push_back(shot);
+    m_serviceDisturbances = std::move(ev.disturbances);
+    for (const glm::vec3& at : ev.explosions) {
+        blastAt(at, 9.0f, 16.0f);
+        Disturbance d;
+        d.kind = Disturbance::Kind::Gunshot;
+        d.position = at;
+        d.radius = 120.0f;
+        m_serviceDisturbances.push_back(d);
+        m_shots.push_back(at); // a bang
+    }
+    for (std::string& m : ev.messages) {
+        redline::log::info(m);
+        m_messages.push_back(std::move(m));
+    }
+
+    // Hurt by gunfire: health comes back slowly once out of it.
+    if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f) {
+        m_health -= ev.playerDamage;
+        m_lastHurt = m_time;
+        if (m_health <= 0.0f) {
+            m_health = 0.0f;
+            m_wastedTimer = 6.0f;
+            if (m_playerCar)
+                getInOrOut();
+            m_player->knockDown(glm::vec3(0.0f, 0.5f, 0.0f) - m_player->velocity() * 0.2f);
+            m_weaponOut = false;
+            m_messages.push_back("WASTED");
+            redline::log::info("Wasted");
+        }
+    } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
+        m_health = std::min(100.0f, m_health + kStep * 4.0f);
+    }
+    if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
+        m_bustedTimer = 3.0f;
+        m_weaponOut = false;
+        m_messages.push_back("BUSTED");
+    }
+    if (m_wastedTimer > 0.0f) {
+        m_wastedTimer -= kStep;
+        if (m_wastedTimer <= 0.0f)
+            respawnAt(StationKind::Hospital, "Wasted: taken to");
+    }
+    if (m_bustedTimer > 0.0f) {
+        m_bustedTimer -= kStep;
+        if (m_bustedTimer <= 0.0f)
+            respawnAt(StationKind::Police, "Busted: released from");
+    }
 }
 
 } // namespace sandbox
