@@ -25,16 +25,50 @@ float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 
 
 } // namespace
 
-float strideAdvance(float metres, float speed)
+float strideAdvance(float metres, float speed, motion::Gait gait, uint32_t seed)
 {
     // A full cycle (two steps) is ~1.3 m at a walk and ~2.6 m at a sprint.
-    const float cycle = 1.25f + 0.22f * std::max(speed, 0.0f);
-    return metres / cycle * 2.0f * kPi;
+    const float cycle = motion::strideLength(gait, std::max(speed, 0.0f), seed);
+    return metres / std::max(cycle, 0.3f) * 2.0f * kPi;
 }
+
+namespace {
+
+HumanoidPose airPose(const LocomotionState& s)
+{
+    const float rising = std::clamp(s.verticalSpeed / 4.0f, -1.0f, 1.0f);
+    const float falling = std::clamp(-s.verticalSpeed / 10.0f, 0.0f, 1.0f);
+    HumanoidPose air;
+    air.local[ThighL] = rotX(-0.55f - 0.2f * rising);
+    air.local[ShinL] = rotX(0.95f);
+    air.local[FootL] = rotX(-0.2f);
+    air.local[ThighR] = rotX(-0.15f + 0.25f * rising);
+    air.local[ShinR] = rotX(0.55f);
+    air.local[FootR] = rotX(0.1f);
+    air.local[Spine] = rotX(0.08f);
+    air.local[Chest] = rotX(0.05f);
+    air.local[UpperArmL] = rotZ(0.55f + 0.6f * falling) * rotX(-0.35f);
+    air.local[UpperArmR] = rotZ(-0.55f - 0.6f * falling) * rotX(-0.15f);
+    air.local[ForeArmL] = rotX(-0.6f);
+    air.local[ForeArmR] = rotX(-0.45f);
+    air.local[Pelvis] = rotX(0.0f);
+    return air;
+}
+
+} // namespace
 
 HumanoidPose locomotionPose(const LocomotionState& s)
 {
     HumanoidPose p;
+    // Motion capture first.
+    if (motion::locomotion(s.gait, s.speed, s.phase / (2.0f * kPi), s.time, s.seed, p)) {
+        // Lean into turns, more the faster they go.
+        const float lean = s.lean * 0.10f * std::min(1.0f, 0.3f + s.speed / 4.0f);
+        p.local[Pelvis] = rotZ(lean) * p.local[Pelvis];
+        if (!s.grounded)
+            p = blendPoses(p, airPose(s), 0.85f);
+        return p;
+    }
     const float walk = smooth01(s.speed / 1.2f);           // 0 standing .. 1 walking
     const float run = smooth01((s.speed - 2.0f) / 4.5f);    // 0 walking .. 1 sprinting
     const float ph = s.phase;
@@ -76,25 +110,8 @@ HumanoidPose locomotionPose(const LocomotionState& s)
     p.local[ForeArmR] = rotX(elbow - run * 0.25f * std::max(sinP, 0.0f));
 
     // --- In the air: tuck the legs, arms out for balance ---
-    if (!s.grounded) {
-        const float rising = std::clamp(s.verticalSpeed / 4.0f, -1.0f, 1.0f);
-        const float falling = std::clamp(-s.verticalSpeed / 10.0f, 0.0f, 1.0f);
-        HumanoidPose air;
-        air.local[ThighL] = rotX(-0.55f - 0.2f * rising);
-        air.local[ShinL] = rotX(0.95f);
-        air.local[FootL] = rotX(-0.2f);
-        air.local[ThighR] = rotX(-0.15f + 0.25f * rising);
-        air.local[ShinR] = rotX(0.55f);
-        air.local[FootR] = rotX(0.1f);
-        air.local[Spine] = rotX(0.08f);
-        air.local[Chest] = rotX(0.05f);
-        air.local[UpperArmL] = rotZ(0.55f + 0.6f * falling) * rotX(-0.35f);
-        air.local[UpperArmR] = rotZ(-0.55f - 0.6f * falling) * rotX(-0.15f);
-        air.local[ForeArmL] = rotX(-0.6f);
-        air.local[ForeArmR] = rotX(-0.45f);
-        air.local[Pelvis] = rotX(0.0f);
-        p = blendPoses(p, air, 0.85f);
-    }
+    if (!s.grounded)
+        p = blendPoses(p, airPose(s), 0.85f);
     return p;
 }
 

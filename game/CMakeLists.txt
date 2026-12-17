@@ -5,6 +5,13 @@ add_library(RedlineGame STATIC
     src/HumanBody.h
     src/Animation.cpp
     src/Animation.h
+    # Motion capture and active ragdolls
+    src/motion/ActiveRagdoll.cpp
+    src/motion/ActiveRagdoll.h
+    src/motion/GetUp.cpp
+    src/motion/GetUp.h
+    src/motion/Motion.cpp
+    src/motion/Motion.h
     src/CarAudio.cpp
     src/CarAudio.h
     src/CarModels.cpp

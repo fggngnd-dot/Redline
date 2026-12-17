@@ -288,14 +288,18 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // --- Animate ---
     const float speed = glm::length(glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z));
     m_loco.speed = nowGrounded ? speed : m_loco.speed;
-    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed), 2.0f * kPi);
+    // How the walk looks: a limp, drunk weaving, or the everyday walk.
+    m_loco.gait = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
+                : body.stagger > 0.4f ? motion::Gait::Drunk
+                : crouching ? motion::Gait::Crouch : motion::Gait::Normal;
+    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed, m_loco), 2.0f * kPi);
     m_loco.grounded = nowGrounded;
     m_loco.verticalSpeed = actual.y;
     m_loco.time = m_time;
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
     redline::physics::HumanoidPose pose = locomotionPose(m_loco);
-    if (body.limp > 0.01f && speed > 0.2f) {
+    if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
         using namespace redline::physics;
         const int shin = body.limpLeft ? ShinL : ShinR;

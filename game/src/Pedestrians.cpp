@@ -88,6 +88,29 @@ void addResponderLooks(std::vector<PedLook>& out)
     }
 }
 
+
+// How someone walks: their age and build, being hurt, scared or on duty.
+motion::Gait pedGait(const Pedestrian& p)
+{
+    using G = motion::Gait;
+    const PedLook& look = pedLooks()[size_t(p.look)];
+    const uint64_t r = p.seed >> 7;
+    if (p.injury > 0.2f)
+        return r % 3 == 0 ? G::HurtBelly : (r & 1) ? G::HurtLeg : G::HurtLegLeft;
+    if (p.role != Pedestrian::Role::Civilian)
+        return r % 3 == 0 ? G::Brisk : G::Normal;
+    if (p.state == Pedestrian::State::Fleeing && p.fear > 0.6f && glm::length(p.velocity) < 2.0f)
+        return G::Scared;
+    if (look.older)
+        return G::Old;
+    if (look.female && r % 3 == 0)
+        return G::Lady;
+    if (r % 9 == 0)
+        return G::Heavy;
+    if (r % 7 == 0)
+        return G::Brisk;
+    return G::Normal;
+}
 } // namespace
 
 const std::vector<PedLook>& pedLooks()
@@ -750,8 +773,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const glm::vec2 t = target(w, p);
             glm::vec2 d = t - pos;
             const float len = glm::length(d);
-            const float speed = fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
+            float speed = fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
                               : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed;
+            if (p.injury > 0.2f)
+                speed = std::min(speed, fleeing ? 1.6f : 0.9f); // hobbling
             if (len < (fleeing ? 1.2f : 0.45f)) {
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
@@ -981,7 +1006,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             faceYaw = yawToward(p.velocity);
         p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : 4.5f));
         p.loco.speed = speed;
-        p.loco.phase += strideAdvance(speed * dt, speed);
+        p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
+        p.loco.gait = pedGait(p);
+        p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
         pose(p, dt);

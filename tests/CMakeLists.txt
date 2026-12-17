@@ -26,3 +26,8 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 # fitness and weight, the experimental vial, saving.
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
+
+# Motion capture and active ragdolls: the clips load and loop, locomotion
+# blends, and a body shoved, shot or killed staggers, steps, falls and lies right.
+add_executable(RedlineMotionChecks MotionChecks.cpp)
+target_link_libraries(RedlineMotionChecks PRIVATE RedlineGame)

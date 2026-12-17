@@ -68,6 +68,8 @@ public:
     // combat system before each step). While aiming, the body faces
     // weaponHold.aimYaw and strafes instead of turning to run.
     combat::WeaponHold weaponHold;
+    // Crouched (sneaking): the crouched walk from the motion capture.
+    bool crouching = false;
     float aimYaw = 0.0f; // radians, same convention as yaw()
 
     // How the body is doing (set before each step from body/Body.h's effects).

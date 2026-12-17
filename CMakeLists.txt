@@ -17,6 +17,8 @@ include(cmake/Dependencies.cmake)
 # Free (CC0) textures and models, downloaded once into bin/assets.
 include(cmake/Assets.cmake)
 include(cmake/Voices.cmake)
+# Motion capture clips (kept in the repository), copied next to the game.
+include(cmake/Motion.cmake)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it

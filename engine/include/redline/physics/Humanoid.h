@@ -64,6 +64,8 @@ public:
     glm::vec3 restJoint(int bone) const { return m_restJoints[size_t(bone)]; }
     glm::vec3 restOffset(int bone) const { return humanoidBone(bone).offset * m_scale; }
     float boneLength(int bone) const { return humanoidBone(bone).length * m_scale; }
+    // This person's mass of one body part (kg).
+    float boneMass(int bone) const;
 
     // Places every bone in the world for a pose, standing at `feet` and turned by `facing`.
     void poseToWorld(const HumanoidPose& pose, const glm::vec3& feet, const glm::quat& facing,
@@ -99,7 +101,25 @@ public:
     // Muscles: drive the joints toward a pose with the given strength
     // (0 = completely limp, 1 = a strong person bracing). Call every step.
     void driveToward(const HumanoidPose& pose, float strength);
+    // Finer muscles (active ragdolls): per joint, the most torque the muscle
+    // can make (N·m; the joint between a bone and its parent) and how stiff
+    // it is (spring frequency, Hz: ~4 soft .. ~20 rigid).
+    void drive(const HumanoidPose& pose, const std::array<float, BoneCount>& torque,
+               const std::array<float, BoneCount>& frequency);
     void goLimp();
+
+    // Pushes on one part: a force for this step (N), a torque (N·m), an
+    // impulse at a point (kg·m/s).
+    void addForce(int bone, const glm::vec3& force);
+    void addTorque(int bone, const glm::vec3& torque);
+    void addImpulseAt(int bone, const glm::vec3& impulse, const glm::vec3& point);
+    glm::vec3 angularVelocity(int bone) const;
+    // One part's placement in the world (its joint and rotation).
+    BoneTransform boneTransform(int bone) const;
+    // The whole body's centre of mass and how fast it moves.
+    glm::vec3 centerOfMass() const;
+    glm::vec3 centerOfMassVelocity() const;
+    const HumanoidRig& rig() const { return m_rig; }
 
     void addImpulse(int bone, const glm::vec3& impulse);
     glm::vec3 velocity(int bone) const;
