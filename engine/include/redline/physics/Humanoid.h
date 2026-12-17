@@ -1,0 +1,118 @@
+#pragma once
+// A human body for physics: a skeleton of 14 bones at real-world size, the
+// joint limits of a real body, and the ragdoll built from them.
+//
+// Conventions (model space): metres, Y up, the character faces +Z, its
+// left is +X, and its feet stand on Y = 0. In the rest pose ("standing to
+// attention", arms at the sides) every bone's rotation is the identity, so
+// a pose is just a rotation per bone relative to its parent.
+
+#include "redline/physics/PhysicsWorld.h"
+
+#include <Jolt/Physics/Ragdoll/Ragdoll.h>
+#include <Jolt/Skeleton/Skeleton.h>
+
+#include <array>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
+
+namespace redline::physics {
+
+enum Bone : int {
+    Pelvis, Spine, Chest, Head,
+    UpperArmL, ForeArmL, UpperArmR, ForeArmR,
+    ThighL, ShinL, FootL, ThighR, ShinR, FootR,
+    BoneCount
+};
+
+// A bone's placement in the world (or in model space).
+struct BoneTransform {
+    glm::vec3 position{0.0f}; // the joint at the top of the bone
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
+// A pose: each bone's rotation relative to its parent's, plus how far the
+// pelvis is moved from where it stands at rest (crouching, bobbing...).
+struct HumanoidPose {
+    std::array<glm::quat, BoneCount> local;
+    glm::vec3 pelvisOffset{0.0f};
+    HumanoidPose() { local.fill(glm::quat(1.0f, 0.0f, 0.0f, 0.0f)); }
+};
+
+struct HumanoidBoneInfo {
+    const char* name;
+    int parent;              // -1 for the pelvis
+    glm::vec3 offset;        // rest position relative to the parent's joint (for a 1.78 m person)
+    glm::vec3 boneDirection; // which way the bone extends from its joint at rest
+    float length;            // joint to the end of the bone (metres)
+    float radius;            // thickness for collision
+    float mass;              // kg, for a 75 kg person
+};
+
+const HumanoidBoneInfo& humanoidBone(int bone);
+
+// The size of one person and their ragdoll. Make one per body type; many
+// characters can share it.
+class HumanoidRig {
+public:
+    explicit HumanoidRig(float heightMetres = 1.78f, float massKg = 75.0f);
+
+    float height() const { return m_height; }
+    float scale() const { return m_scale; } // relative to the 1.78 m reference
+    float mass() const { return m_mass; }
+    // Rest-pose joint position in model space (feet on the ground at the origin).
+    glm::vec3 restJoint(int bone) const { return m_restJoints[size_t(bone)]; }
+    glm::vec3 restOffset(int bone) const { return humanoidBone(bone).offset * m_scale; }
+    float boneLength(int bone) const { return humanoidBone(bone).length * m_scale; }
+
+    // Places every bone in the world for a pose, standing at `feet` and turned by `facing`.
+    void poseToWorld(const HumanoidPose& pose, const glm::vec3& feet, const glm::quat& facing,
+                     std::array<BoneTransform, BoneCount>& out) const;
+    // The reverse: local rotations from world bone transforms (e.g. a ragdoll's).
+    void worldToPose(const std::array<BoneTransform, BoneCount>& world, HumanoidPose& out) const;
+
+    const JPH::Skeleton* skeleton() const { return m_skeleton.GetPtr(); }
+    const JPH::RagdollSettings* ragdollSettings() const { return m_ragdoll.GetPtr(); }
+
+private:
+    float m_height, m_scale, m_mass;
+    std::array<glm::vec3, BoneCount> m_restJoints{};
+    JPH::Ref<JPH::Skeleton> m_skeleton;
+    JPH::Ref<JPH::RagdollSettings> m_ragdoll;
+};
+
+// One person's ragdoll in a physics world.
+class HumanoidRagdoll {
+public:
+    HumanoidRagdoll(PhysicsWorld& world, const HumanoidRig& rig);
+    ~HumanoidRagdoll();
+    HumanoidRagdoll(const HumanoidRagdoll&) = delete;
+    HumanoidRagdoll& operator=(const HumanoidRagdoll&) = delete;
+
+    // Puts the ragdoll into the world in this pose, moving at this velocity.
+    void activate(const std::array<BoneTransform, BoneCount>& world, const glm::vec3& velocity);
+    // Takes it out of the world again.
+    void deactivate();
+    bool active() const { return m_active; }
+
+    void read(std::array<BoneTransform, BoneCount>& out) const;
+    // Muscles: drive the joints toward a pose with the given strength
+    // (0 = completely limp, 1 = a strong person bracing). Call every step.
+    void driveToward(const HumanoidPose& pose, float strength);
+    void goLimp();
+
+    void addImpulse(int bone, const glm::vec3& impulse);
+    glm::vec3 velocity(int bone) const;
+    float speed() const; // fastest-moving part, m/s
+    glm::vec3 pelvisPosition() const;
+    bool asleep() const;
+
+private:
+    PhysicsWorld& m_world;
+    const HumanoidRig& m_rig;
+    JPH::Ref<JPH::Ragdoll> m_ragdoll;
+    bool m_active = false;
+    bool m_motorsOn = false;
+};
+
+} // namespace redline::physics

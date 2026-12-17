@@ -1,0 +1,106 @@
+#pragma once
+// Redline's physics: a thin layer over Jolt Physics (https://github.com/jrouwe/JoltPhysics).
+//
+// Jolt does the heavy lifting (rigid bodies, collision, constraints, the
+// character controller, ragdolls, and later vehicles). This file sets it up
+// the way the engine wants it and adds a few helpers. Game code is free to
+// use Jolt directly through system() and bodies().
+//
+// Nothing here knows about rendering, so a future online server can run the
+// exact same simulation without a window or a graphics card.
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+#include <memory>
+
+namespace redline::physics {
+
+// What kind of thing a body is. Decides what collides with what.
+namespace Layers {
+constexpr JPH::ObjectLayer Static = 0;    // the world: ground, buildings, interiors (never moves)
+constexpr JPH::ObjectLayer Moving = 1;    // props and anything else that moves
+constexpr JPH::ObjectLayer Ragdoll = 2;   // body parts of a ragdoll
+constexpr JPH::ObjectLayer Character = 3; // the solid stand-in for a walking character (pushes props)
+constexpr JPH::ObjectLayer Count = 4;
+} // namespace Layers
+
+// glm <-> Jolt conversions.
+inline JPH::Vec3 toJolt(const glm::vec3& v) { return JPH::Vec3(v.x, v.y, v.z); }
+inline JPH::Quat toJolt(const glm::quat& q) { return JPH::Quat(q.x, q.y, q.z, q.w); }
+inline glm::vec3 toGlm(JPH::Vec3Arg v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+inline glm::quat toGlm(JPH::QuatArg q) { return glm::quat(q.GetW(), q.GetX(), q.GetY(), q.GetZ()); }
+
+// Sets Jolt up (memory, type registry). Safe to call any number of times;
+// PhysicsWorld and HumanoidRig call it for you.
+void initializePhysics();
+
+struct PhysicsSettings {
+    unsigned maxBodies = 32768;
+    unsigned maxBodyPairs = 32768;
+    unsigned maxContactConstraints = 16384;
+    int workerThreads = 0; // 0 = pick from the CPU core count
+    glm::vec3 gravity{0.0f, -9.81f, 0.0f};
+};
+
+struct RayHit {
+    bool hit = false;
+    float fraction = 1.0f; // 0 at `from`, 1 at `to`
+    glm::vec3 point{0.0f};
+    glm::vec3 normal{0.0f, 1.0f, 0.0f};
+    JPH::BodyID body;
+};
+
+// One physics simulation: all bodies, constraints and the threads that step them.
+class PhysicsWorld {
+public:
+    explicit PhysicsWorld(const PhysicsSettings& settings = {});
+    ~PhysicsWorld();
+    PhysicsWorld(const PhysicsWorld&) = delete;
+    PhysicsWorld& operator=(const PhysicsWorld&) = delete;
+
+    // Advances the simulation. Use a fixed dt (e.g. 1/60 s) for stable results.
+    void step(float dt);
+
+    JPH::PhysicsSystem& system() { return *m_system; }
+    const JPH::PhysicsSystem& system() const { return *m_system; }
+    JPH::BodyInterface& bodies() { return m_system->GetBodyInterface(); }
+    JPH::TempAllocator& tempAllocator() { return *m_tempAllocator; }
+    glm::vec3 gravity() const { return toGlm(m_system->GetGravity()); }
+
+    // Helpers for the common cases. Bodies made here are added to the world.
+    JPH::BodyID addStatic(const JPH::Shape* shape, const glm::vec3& position,
+                          const glm::quat& rotation = glm::quat(1, 0, 0, 0));
+    // mass <= 0 uses the shape's volume with a density of 1000 kg/m³.
+    JPH::BodyID addDynamic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation, float mass,
+                           float friction = 0.6f, float restitution = 0.1f, JPH::ObjectLayer layer = Layers::Moving);
+    void removeAndDestroy(JPH::BodyID id);
+
+    // Casts a ray from `from` to `to` against the world only (Layers::Static)
+    // or against everything solid (props too).
+    RayHit castRay(const glm::vec3& from, const glm::vec3& to, bool staticOnly = true) const;
+    // Sweeps a sphere from `from` to `to` against the static world. Returns
+    // how far it got (0..1) before touching something. Used to keep the
+    // camera out of walls.
+    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const;
+
+    // Call after adding a lot of static bodies at once (e.g. at load time).
+    void optimizeBroadPhase() { m_system->OptimizeBroadPhase(); }
+
+private:
+    struct Filters;
+    std::unique_ptr<Filters> m_filters;
+    std::unique_ptr<JPH::TempAllocatorImpl> m_tempAllocator;
+    std::unique_ptr<JPH::JobSystemThreadPool> m_jobs;
+    std::unique_ptr<JPH::PhysicsSystem> m_system;
+};
+
+} // namespace redline::physics

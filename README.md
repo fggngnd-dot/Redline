@@ -5,13 +5,59 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![On foot outside a shop, Direct3D 12](docs/screenshots/m4-on-foot.jpg)
+![Ragdoll: knocked down, arms out to break the fall](docs/screenshots/m4-ragdoll.jpg)
+![A blast throws the player and the crates](docs/screenshots/m4-blast.jpg)
+![Walking into a shop and up to the counter](docs/screenshots/m4-inside-shop.jpg)
 ![Wet streets at dusk, Direct3D 12](docs/screenshots/d3d12-wet-dusk.jpg)
 ![Night, Direct3D 12](docs/screenshots/d3d12-night.jpg)
-![The city of Marlow Bay from above](docs/screenshots/city-aerial.jpg)
+![The city of Shy Town from above](docs/screenshots/city-aerial.jpg)
 ![Down an avenue](docs/screenshots/street.jpg)
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 4: on foot, with physics and ragdolls
+
+You now start the sandbox **on foot**, as a person standing outside a shop
+in Shy Town, with a third-person camera over your shoulder. Press **V** any
+time to switch to the old fly camera (and V again to drop the player on the
+ground below it).
+
+- **Physics engine: [Jolt Physics](https://github.com/jrouwe/JoltPhysics)**
+  (written for Horizon Forbidden West; MIT licensed).
+  It's downloaded automatically like the other libraries. It also has the
+  vehicle tools the car milestone will need.
+- **Solid world.** Every street, kerb, wall, parked car and shop interior is
+  solid. Collision streams in around you on background threads (about 170 m
+  out), the same way the graphics do, so the whole 76 km² map is walkable.
+- **A person at real scale**: 1.78 m tall, 75 kg, with proportions taken from
+  human body measurements. They walk, jog, sprint and jump, step up kerbs
+  and stairs, turn to face where they're going, and push things out of the way.
+  Placeholder look for now (jeans, jacket, white trainers), made of smooth
+  shapes rather than boxes; real character models come with the art milestone.
+- **Ragdolls.** The body is a 14-part ragdoll with a real person's joint
+  limits: knees and elbows only bend one way, hips swing further forward
+  than back, the neck and spine only twist so far. When you go down:
+  - for the first moments the body **reacts**: muscles pull the arms out to
+    break the fall and curl the legs, then it goes limp once it lands;
+  - after it has come to rest, the person **gets back up**, facing the way
+    their head was.
+  - You go down when you press **R**, fall more than about 5 m, get hit by
+    something heavy and fast, or are caught in a blast (**B**). A long fall
+    ragdolls you in the air.
+- **Props to knock around**: crates, oil drums, traffic cones, a basketball, a
+  trash can and cardboard boxes are set out next to you at the start; **G**
+  drops more.
+- **Online-ready layout.** The simulation (physics, the player, props) is
+  stepped at a fixed 60 times a second and never touches the renderer, so a
+  future server can run the same code with no window. Drawing smoothly
+  blends between steps, so it still looks smooth at 144 Hz.
+- **Headless checks**: `RedlinePhysicsChecks.exe` runs without a window and
+  checks the ragdoll's joints, that it comes to rest without exploding, that
+  its muscles can't hold it upright, and that the character can walk up a kerb.
+
+The big city is now called **Shy Town**, in **Crook County**.
 
 ## Milestone 3: a Direct3D 12 renderer
 
@@ -41,7 +87,7 @@ against the old renderer.
 
 The world is now about **76 km²** (8.7 km across, roughly the size people
 quote for Red Dead Redemption 2's map). It's split into **five counties**.
-The middle one holds the big city, **Marlow Bay**, with a downtown of
+The middle one holds the big city, **Shy Town** (in Crook County), with a downtown of
 towers; the others each have a county town and a couple of small towns, with
 suburbs, farmland, woods and long country roads between them. Every seed
 makes a different world (names included).
@@ -107,7 +153,7 @@ That makes a `Redline` folder in your current folder (usually
    - set the green ▶ button's dropdown (*Select Startup Item*) to
      **RedlineSandbox.exe**.
 4. Press **F5** (or click the green ▶). It compiles, then a window opens with
-   the city.
+   you standing in the city.
 
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
 press F5 again in Visual Studio.
@@ -118,28 +164,55 @@ press F5 again in Visual Studio.
 | --- | --- |
 | Left click in the window | Grab the mouse so moving it looks around |
 | Esc | Let go of the mouse |
+| V | Switch between on foot and the fly camera |
+
+On foot:
+
+| Input | Action |
+| --- | --- |
+| W A S D | Move (forward is where the camera looks) |
+| Shift (hold) | Sprint |
+| Ctrl or Alt (hold) | Walk |
+| Space | Jump |
+| Mouse wheel | Camera closer / further |
+| R | Go limp (ragdoll). Press again to get up (or wait) |
+| G | Drop a prop in front of you |
+| B | A blast a few metres ahead: knocks props, and you, flying |
+
+Fly camera:
+
+| Input | Action |
+| --- | --- |
 | W A S D | Fly forward / left / back / right |
 | E or Space | Fly up |
 | Q or Ctrl | Fly down |
 | Shift (hold) | Fly 5× faster |
 | Mouse wheel | Change flying speed |
+| V | Land: puts the player on the ground (or roof) under the camera |
+
+Any time:
+
+| Input | Action |
+| --- | --- |
 | F1 | Wireframe on/off (see the triangles) |
 | F2 | Shadows on/off |
 | F3 | Generate a brand-new random world |
 | F4 | Freeze streaming. Then fly up high to see exactly what's loaded around you. Press again to unfreeze. |
-| F5 | Jump to the next town (cycles through every city and town) |
+| F5 | Jump to the next town (cycles through every city and town; on foot, you're dropped there) |
 | F6 | Wet streets on/off (Direct3D 12) |
 | F7 | Next time of day: noon, golden hour, dusk, night |
 | F8 | Reflections on/off (Direct3D 12) |
 | F9 | Anti-aliasing on/off (Direct3D 12) |
 
 The title bar shows frames per second, which **county and town** you're in,
-how many chunks are loaded (and how much graphics memory they use), how many
-are still loading, and how many triangles are drawn.
+whether you're on foot, in the air or ragdolling (and how fast you're
+going), how many chunks are loaded (and how much graphics memory they use),
+how many are still loading, how many triangles are drawn and how many props
+are around.
 
-Tips: hold **Shift** and scroll the **mouse wheel** up to cross the map fast
-and watch it stream in. The shop doorway is right in front of you when the
-sandbox starts: press W to walk in.
+Tips: the shop doorway is right in front of you when the sandbox starts: hold
+W to walk in. Sprint (Shift) into the crate pile. To cross the map fast, press
+V, hold **Shift** and scroll the **mouse wheel** up, then press V again to land.
 
 ### If something goes wrong
 
@@ -153,7 +226,7 @@ sandbox starts: press W to walk in.
   driver (NVIDIA, AMD or Intel website). Any graphics card from the last ten
   years supports OpenGL 3.3.
 - **CMake fails while downloading**: the first build needs an internet
-  connection. Check you're online, then in Visual Studio use
+  connection (it downloads GLFW, GLM and Jolt Physics, about 30 MB). Check you're online, then in Visual Studio use
   **Project → Delete Cache and Reconfigure**.
 - **RedlineSandbox.exe isn't in the startup dropdown**: wait until CMake
   generation has finished, or use **Project → Configure Cache**.
@@ -184,14 +257,24 @@ engine/              The Redline engine: a reusable library. Future games link t
     WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
     Frustum.h        Skips drawing things that are off screen
     FlyCamera.h      Free-fly camera
+    physics/         Physics on Jolt: PhysicsWorld (bodies, ray casts), CollisionStreamer
+                     (solid world around you), CharacterController (walking), Humanoid
+                     (skeleton, joint limits, ragdoll with muscles)
   src/               Engine implementation
     d3d12/           Direct3D 12 renderer (D3D12Shaders.inl holds its HLSL shaders)
     gl/              OpenGL 3.3 renderer, the fallback (GLShaders.inl holds its GLSL)
 game/                Redline Sandbox, the test game built on the engine
   src/main.cpp           Main loop and controls
+  src/Simulation.cpp     The fixed-rate simulation: physics, the player, props (no rendering)
+  src/Player.cpp         Walking, jumping, knock-downs, ragdoll and getting up
+  src/Animation.cpp      Hand-made walk / run / jump / brace poses
+  src/CharacterMeshes.cpp  The player's look, one smooth mesh per body part
+  src/Props.cpp          Crates, drums, cones...: physics shape + looks
+  src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
   src/World.cpp          The map's layout: counties, cities, towns, what's on each block
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry (incl. shop interiors)
-cmake/Dependencies.cmake Downloads GLFW (windows/input) and GLM (maths)
+tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
+cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths) and Jolt Physics
 ```
 
 The engine has no game-specific code in it, so the same library can power
@@ -203,10 +286,12 @@ the heist spin-off and the time-travel game later.
 2. ✅ **A 76 km² world of counties, cities and towns that streams in around you, with
    shops you can walk into**
 3. ✅ **A Direct3D 12 renderer: physically based lighting, HDR, cascaded shadows,
-   reflections, bloom, wet streets and times of day** (this milestone)
+   reflections, bloom, wet streets and times of day**
    Next for graphics: real textures, ambient occlusion, street lights and a
    moving sun, car paint, temporal anti-aliasing
-4. Physics: a walkable character with ragdolls, then cars with real weight and handling
-5. Traffic, pedestrians, sound and missions
+4. ✅ **Physics: a walkable person at real scale, ragdolls that react, props** (this milestone)
+5. Cars with real weight, handling, sound and reflections
+6. Mile City / Shy Town built into the world; realistic, detailed art
+7. Traffic, pedestrians, missions, online
 
 To change the map size, edit `chunksPerSide` in `game/src/World.h`.

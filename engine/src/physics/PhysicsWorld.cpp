@@ -1,0 +1,246 @@
+#include "redline/physics/PhysicsWorld.h"
+#include "redline/Log.h"
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace redline::physics {
+
+namespace {
+
+// Jolt has a little global setup (memory allocator, type registry) that must
+// happen once before any PhysicsWorld exists.
+void joltTrace(const char* fmt, ...)
+{
+    char buf[1024];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    log::info(std::string("[Jolt] ") + buf);
+}
+
+namespace BroadLayers {
+constexpr JPH::BroadPhaseLayer Static(0);
+constexpr JPH::BroadPhaseLayer Moving(1);
+constexpr unsigned Count = 2;
+} // namespace BroadLayers
+
+// Two broad-phase trees: one for the (huge, never moving) world, one for
+// everything that moves. Keeps queries quick in a big streamed map.
+class BroadPhaseLayers final : public JPH::BroadPhaseLayerInterface {
+public:
+    unsigned GetNumBroadPhaseLayers() const override { return BroadLayers::Count; }
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override
+    {
+        return layer == Layers::Static ? BroadLayers::Static : BroadLayers::Moving;
+    }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+    const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override
+    {
+        return layer == BroadLayers::Static ? "Static" : "Moving";
+    }
+#endif
+};
+
+// Who collides with whom.
+//              Static  Moving  Ragdoll  Character
+//   Static       -       x       x        x
+//   Moving       x       x       x        x
+//   Ragdoll      x       x       x        -     (a character's own ragdoll replaces it)
+//   Character    x       x       -        -
+bool layersCollide(JPH::ObjectLayer a, JPH::ObjectLayer b)
+{
+    if (a > b)
+        std::swap(a, b);
+    if (a == Layers::Static)
+        return b != Layers::Static;
+    if (a == Layers::Moving)
+        return true;
+    if (a == Layers::Ragdoll)
+        return b == Layers::Ragdoll;
+    return false; // Character vs Character: characters handle each other themselves
+}
+
+class ObjectPairFilter final : public JPH::ObjectLayerPairFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override { return layersCollide(a, b); }
+};
+
+class ObjectVsBroadFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
+public:
+    bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer broad) const override
+    {
+        if (broad == BroadLayers::Static)
+            return layer != Layers::Static;
+        return true;
+    }
+};
+
+// Query filters: "only the static world" or "anything solid".
+class QueryLayerFilter final : public JPH::ObjectLayerFilter {
+public:
+    explicit QueryLayerFilter(bool staticOnly) : m_staticOnly(staticOnly) {}
+    bool ShouldCollide(JPH::ObjectLayer layer) const override
+    {
+        return m_staticOnly ? layer == Layers::Static : (layer == Layers::Static || layer == Layers::Moving);
+    }
+
+private:
+    bool m_staticOnly;
+};
+
+class QueryBroadFilter final : public JPH::BroadPhaseLayerFilter {
+public:
+    explicit QueryBroadFilter(bool staticOnly) : m_staticOnly(staticOnly) {}
+    bool ShouldCollide(JPH::BroadPhaseLayer layer) const override
+    {
+        return !m_staticOnly || layer == BroadLayers::Static;
+    }
+
+private:
+    bool m_staticOnly;
+};
+
+} // namespace
+
+void initializePhysics()
+{
+    // Done once and kept for the life of the program: shapes can outlive any
+    // one PhysicsWorld (e.g. shared prop shapes), and they need the allocator.
+    static std::once_flag once;
+    std::call_once(once, [] {
+        JPH::RegisterDefaultAllocator();
+        JPH::Trace = joltTrace;
+        JPH::Factory::sInstance = new JPH::Factory();
+        JPH::RegisterTypes();
+    });
+}
+
+struct PhysicsWorld::Filters {
+    BroadPhaseLayers broadPhaseLayers;
+    ObjectVsBroadFilter objectVsBroad;
+    ObjectPairFilter objectPairs;
+};
+
+PhysicsWorld::PhysicsWorld(const PhysicsSettings& settings)
+{
+    initializePhysics();
+    m_filters = std::make_unique<Filters>();
+    m_tempAllocator = std::make_unique<JPH::TempAllocatorImpl>(32 * 1024 * 1024);
+    int threads = settings.workerThreads;
+    if (threads <= 0)
+        threads = std::clamp(int(std::thread::hardware_concurrency()) - 2, 1, 6);
+    m_jobs = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, threads);
+    m_system = std::make_unique<JPH::PhysicsSystem>();
+    m_system->Init(settings.maxBodies, 0, settings.maxBodyPairs, settings.maxContactConstraints,
+                   m_filters->broadPhaseLayers, m_filters->objectVsBroad, m_filters->objectPairs);
+    m_system->SetGravity(toJolt(settings.gravity));
+}
+
+PhysicsWorld::~PhysicsWorld()
+{
+    // Anything still in the world goes with it.
+    if (m_system) {
+        JPH::BodyIDVector ids;
+        m_system->GetBodies(ids);
+        JPH::BodyInterface& bi = m_system->GetBodyInterface();
+        for (const JPH::BodyID& id : ids) {
+            if (bi.IsAdded(id))
+                bi.RemoveBody(id);
+            bi.DestroyBody(id);
+        }
+    }
+    m_system.reset();
+    m_jobs.reset();
+    m_tempAllocator.reset();
+    m_filters.reset();
+}
+
+void PhysicsWorld::step(float dt)
+{
+    // One collision step per 1/60 s keeps fast things from tunnelling.
+    const int collisionSteps = std::max(1, int(dt * 60.0f + 0.5f));
+    m_system->Update(dt, collisionSteps, m_tempAllocator.get(), m_jobs.get());
+}
+
+JPH::BodyID PhysicsWorld::addStatic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
+{
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Static, Layers::Static);
+    s.mFriction = 0.8f;
+    return bodies().CreateAndAddBody(s, JPH::EActivation::DontActivate);
+}
+
+JPH::BodyID PhysicsWorld::addDynamic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation,
+                                     float mass, float friction, float restitution, JPH::ObjectLayer layer)
+{
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Dynamic, layer);
+    s.mFriction = friction;
+    s.mRestitution = restitution;
+    if (mass > 0.0f) {
+        s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        s.mMassPropertiesOverride.mMass = mass;
+    }
+    s.mUserData = uint64_t(std::max(mass, 0.0f) * 1000.0f); // grams: lets characters feel how heavy a hit was
+    return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::removeAndDestroy(JPH::BodyID id)
+{
+    if (id.IsInvalid())
+        return;
+    JPH::BodyInterface& bi = bodies();
+    if (bi.IsAdded(id))
+        bi.RemoveBody(id);
+    bi.DestroyBody(id);
+}
+
+RayHit PhysicsWorld::castRay(const glm::vec3& from, const glm::vec3& to, bool staticOnly) const
+{
+    RayHit out;
+    const JPH::RRayCast ray{toJolt(from), toJolt(to - from)};
+    JPH::RayCastResult result;
+    const QueryBroadFilter broad(staticOnly);
+    const QueryLayerFilter layers(staticOnly);
+    if (!m_system->GetNarrowPhaseQuery().CastRay(ray, result, broad, layers))
+        return out;
+    out.hit = true;
+    out.fraction = result.mFraction;
+    out.point = from + (to - from) * result.mFraction;
+    out.body = result.mBodyID;
+    JPH::BodyLockRead lock(m_system->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded())
+        out.normal = toGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, ray.GetPointOnRay(result.mFraction)));
+    return out;
+}
+
+float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const
+{
+    JPH::SphereShape sphere(radius);
+    sphere.SetEmbedded();
+    const JPH::RShapeCast cast(&sphere, JPH::Vec3::sReplicate(1.0f), JPH::RMat44::sTranslation(toJolt(from)),
+                               toJolt(to - from));
+    JPH::ShapeCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+    const QueryBroadFilter broad(true);
+    const QueryLayerFilter layers(true);
+    m_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, broad, layers);
+    return collector.HadHit() ? std::clamp(collector.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
+}
+
+} // namespace redline::physics

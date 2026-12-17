@@ -1,0 +1,111 @@
+#include "redline/physics/CharacterController.h"
+
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+
+#include <algorithm>
+#include <glm/geometric.hpp>
+
+namespace redline::physics {
+
+CharacterController::CharacterController(PhysicsWorld& world, const CharacterSettings& settings, const glm::vec3& feet)
+    : m_world(world), m_settings(settings)
+{
+    // A capsule standing on the feet: the position is the bottom of the capsule.
+    const float halfHeight = std::max(0.5f * settings.height - settings.radius, 0.05f);
+    JPH::RefConst<JPH::Shape> shape =
+        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + settings.radius, 0), JPH::Quat::sIdentity(),
+                                            new JPH::CapsuleShape(halfHeight, settings.radius))
+            .Create()
+            .Get();
+    // A slightly thinner copy that props and ragdolls bump into.
+    JPH::RefConst<JPH::Shape> inner =
+        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, halfHeight + settings.radius, 0), JPH::Quat::sIdentity(),
+                                            new JPH::CapsuleShape(halfHeight, settings.radius * 0.9f))
+            .Create()
+            .Get();
+
+    JPH::Ref<JPH::CharacterVirtualSettings> s = new JPH::CharacterVirtualSettings;
+    s->mShape = shape;
+    s->mInnerBodyShape = inner;
+    s->mInnerBodyLayer = Layers::Character;
+    s->mMass = settings.mass;
+    s->mMaxStrength = settings.pushStrength;
+    s->mMaxSlopeAngle = settings.maxSlopeDegrees * 3.14159265f / 180.0f;
+    s->mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -settings.radius); // only the bottom sphere counts as "feet"
+    s->mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+    s->mCharacterPadding = 0.02f;
+    s->mPenetrationRecoverySpeed = 1.0f;
+    s->mPredictiveContactDistance = 0.1f;
+    m_character = new JPH::CharacterVirtual(s, toJolt(feet), JPH::Quat::sIdentity(), 0, &m_world.system());
+    m_character->SetListener(this);
+}
+
+CharacterController::~CharacterController()
+{
+    if (m_character)
+        m_character->SetListener(nullptr);
+}
+
+void CharacterController::OnContactAdded(const JPH::CharacterVirtual*, const JPH::CharacterContact& contact,
+                                         JPH::CharacterContactSettings& io)
+{
+    io.mCanPushCharacter = true;
+    io.mCanReceiveImpulses = true;
+    if (contact.mMotionTypeB != JPH::EMotionType::Dynamic)
+        return;
+    // How hard is this thing coming at us? (Its speed toward us, times its mass.)
+    const glm::vec3 v = toGlm(contact.mLinearVelocity) - velocity();
+    const glm::vec3 n = toGlm(contact.mContactNormal); // points toward the character
+    const float closing = glm::dot(v, n);
+    const float mass = float(contact.mUserData) / 1000.0f;
+    const float momentum = std::max(closing, 0.0f) * mass;
+    if (momentum > m_hitMomentum) {
+        m_hitMomentum = momentum;
+        m_hitDirection = glm::length(v) > 1e-4f ? glm::normalize(v) : n;
+    }
+}
+
+void CharacterController::update(float dt, const glm::vec3& velocity)
+{
+    m_hitMomentum = 0.0f;
+    m_character->SetLinearVelocity(toJolt(velocity));
+    JPH::CharacterVirtual::ExtendedUpdateSettings ext;
+    ext.mStickToFloorStepDown = JPH::Vec3(0, -0.5f, 0);
+    ext.mWalkStairsStepUp = JPH::Vec3(0, m_settings.stepHeight, 0);
+    const JPH::PhysicsSystem& sys = m_world.system();
+    m_character->ExtendedUpdate(dt, sys.GetGravity(), ext,
+                                sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
+                                sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
+}
+
+glm::vec3 CharacterController::position() const { return toGlm(m_character->GetPosition()); }
+glm::vec3 CharacterController::velocity() const { return toGlm(m_character->GetLinearVelocity()); }
+glm::vec3 CharacterController::groundVelocity() const { return toGlm(m_character->GetGroundVelocity()); }
+
+bool CharacterController::onGround() const
+{
+    return m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+}
+
+bool CharacterController::onSteepGround() const
+{
+    return m_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnSteepGround;
+}
+
+void CharacterController::teleport(const glm::vec3& feet)
+{
+    m_character->SetPosition(toJolt(feet));
+    m_character->SetLinearVelocity(JPH::Vec3::sZero());
+    const JPH::PhysicsSystem& sys = m_world.system();
+    m_character->RefreshContacts(sys.GetDefaultBroadPhaseLayerFilter(Layers::Character),
+                                 sys.GetDefaultLayerFilter(Layers::Character), {}, {}, m_world.tempAllocator());
+}
+
+void CharacterController::park(const glm::vec3& near)
+{
+    m_character->SetPosition(toJolt(near - glm::vec3(0.0f, 60.0f, 0.0f)));
+    m_character->SetLinearVelocity(JPH::Vec3::sZero());
+}
+
+} // namespace redline::physics

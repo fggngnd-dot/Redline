@@ -1,6 +1,7 @@
 #pragma once
 #include "redline/Mesh.h"
 
+#include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -45,6 +46,19 @@ struct CameraView {
     glm::vec3 position{0.0f};
 };
 
+// A mesh drawn somewhere other than where it was built: moved and turned
+// (no scaling). Used for things that move, such as characters, ragdoll
+// limbs and physics props. The mesh's vertices are taken as "local" and
+// placed with: world = rotation * (vertex + mesh origin) + position.
+struct MeshInstance {
+    const Mesh* mesh = nullptr;
+    glm::mat3 rotation{1.0f};
+    glm::vec3 position{0.0f};
+
+    // Where the instance's mesh ends up in the world (for culling).
+    Bounds worldBounds() const;
+};
+
 struct RenderStats {
     size_t drawCalls = 0;
     size_t triangles = 0;     // drawn in the main (camera) pass
@@ -82,10 +96,16 @@ public:
     // cover (empty = fit every mesh drawn). Fine for small scenes.
     Bounds shadowArea;
 
-    // Draws one frame. Direct3D 12 also shows it on screen; with OpenGL,
+    // Draws one frame: static meshes where they were built, plus moving
+    // instances. Direct3D 12 also shows it on screen; with OpenGL,
     // Window::endFrame() does that.
-    virtual void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
-                        glm::ivec2 viewportSize) = 0;
+    virtual void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
+                        const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) = 0;
+    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+                glm::ivec2 viewportSize)
+    {
+        render(meshes, {}, camera, env, viewportSize);
+    }
 
     virtual GraphicsApi api() const = 0;
     // The graphics card's name, e.g. "NVIDIA GeForce RTX 5060".
@@ -94,7 +114,18 @@ public:
     const RenderStats& stats() const { return m_stats; }
 
 protected:
+    // One thing to draw this frame, static or moving, in a common form.
+    struct DrawEntry {
+        const Mesh* mesh = nullptr;
+        glm::mat3 rotation{1.0f};
+        glm::vec3 origin{0.0f}; // world position of the mesh's local (0,0,0)
+        Bounds bounds;          // world space
+    };
+    // Fills m_draws from both lists (skipping meshes not on the GPU yet).
+    void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
+
     RenderStats m_stats;
+    std::vector<DrawEntry> m_draws;
 };
 
 } // namespace redline

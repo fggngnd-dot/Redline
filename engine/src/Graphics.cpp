@@ -21,6 +21,31 @@ const char* graphicsApiName(GraphicsApi api)
     }
 }
 
+Bounds MeshInstance::worldBounds() const
+{
+    Bounds out;
+    if (!mesh || !mesh->bounds().valid())
+        return out;
+    const Bounds& b = mesh->bounds();
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 corner((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z);
+        out.include(rotation * corner + position);
+    }
+    return out;
+}
+
+void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances)
+{
+    m_draws.clear();
+    m_draws.reserve(meshes.size() + instances.size());
+    for (const Mesh* m : meshes)
+        if (m && m->gpu())
+            m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds()});
+    for (const MeshInstance& i : instances)
+        if (i.mesh && i.mesh->gpu())
+            m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds()});
+}
+
 Environment Environment::preset(TimeOfDay time)
 {
     Environment e; // Noon is the default

@@ -12,7 +12,11 @@ namespace {
 // Original place names. Shuffled per seed.
 const char* const kCountyNames[] = {"Carver County", "Saltmarsh County", "Hollow Pines County", "Ironwood County",
                                     "Lark County", "Briar County", "Cobalt County"};
-const char* const kCityNames[] = {"Marlow Bay", "Port Halcyon", "Vesper City"};
+const char* const kCityNames[] = {"Shy Town", "Port Halcyon", "Vesper City"};
+// The big city in the middle is always Shy Town, in Crook County (vvslov's
+// names; the other county and town names are shuffled per seed).
+const char* const kBigCityName = "Shy Town";
+const char* const kBigCityCounty = "Crook County";
 const char* const kTownNames[] = {"Cedar Falls", "Redwater", "Brookhaven", "Dunmore", "Ashby", "Kestrel",
                                   "Fairhope", "Millbrook", "Garnet", "Pike's Landing", "Sable Creek", "Halden",
                                   "Wrenfield", "Tallow", "Juniper Flats", "Coldwell"};
@@ -62,7 +66,7 @@ World::World(const WorldSettings& s) : m_s(s)
 
     Random rng(hashOf(s.seed, 0xC0FFEE));
     const auto countyNames = shuffled(kCountyNames, rng);
-    const auto cityNames = shuffled(kCityNames, rng);
+    (void)shuffled(kCityNames, rng); // still drawn, so every seed's map stays the same as before
     const auto townNames = shuffled(kTownNames, rng);
     size_t nextTown = 0;
 
@@ -77,13 +81,13 @@ World::World(const WorldSettings& s) : m_s(s)
             const float dist = rng.range(0.28f, 0.36f) * size;
             seat = {std::cos(angle) * dist, std::sin(angle) * dist};
         }
-        m_counties.push_back({countyNames[size_t(k)], seat});
+        m_counties.push_back({k == 0 ? kBigCityCounty : countyNames[size_t(k)], seat});
 
         Settlement st;
         st.centre = seat;
         st.county = k;
         if (k == 0) {
-            st.name = cityNames[0];
+            st.name = kBigCityName;
             st.isCity = true;
             st.radius = 0.17f * size; // ~1.5 km
             st.peak = 1.0f;

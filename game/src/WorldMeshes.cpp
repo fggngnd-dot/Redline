@@ -662,6 +662,33 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
     return std::move(mb.data());
 }
 
+redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ)
+{
+    redline::MeshData out;
+    out.origin = {world.origin().x + float(chunkX) * world.chunkSize(), 0.0f,
+                  world.origin().y + float(chunkZ) * world.chunkSize()};
+    for (int layer : {int(LayerDetailed), int(LayerInteriors)}) {
+        redline::MeshData d = buildChunk(world, chunkX, chunkZ, layer);
+        for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
+            const redline::Vertex* v[3] = {&d.vertices[d.indices[i]], &d.vertices[d.indices[i + 1]], &d.vertices[d.indices[i + 2]]};
+            const auto mat = redline::Material(int(v[0]->material + 0.5f));
+            if (mat == redline::Material::Emissive)
+                continue;
+            if (mat == redline::Material::Foliage && std::min({v[0]->position.y, v[1]->position.y, v[2]->position.y}) > 1.0f)
+                continue; // leaves overhead
+            const auto base = uint32_t(out.vertices.size());
+            for (const redline::Vertex* p : v) {
+                redline::Vertex c = *p;
+                c.position = p->position + d.origin - out.origin;
+                out.vertices.push_back(c);
+                out.bounds.include(p->position + d.origin);
+            }
+            out.indices.insert(out.indices.end(), {base, base + 1, base + 2});
+        }
+    }
+    return out;
+}
+
 redline::MeshData buildOuterGround(const World& world)
 {
     MeshBuilder mb;

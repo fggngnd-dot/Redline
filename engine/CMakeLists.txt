@@ -16,6 +16,15 @@ add_library(RedlineEngine STATIC
     src/MeshBuilder.cpp
     src/Window.cpp
     src/WorldStreamer.cpp
+    # Physics (Jolt): bodies, collision streaming, characters, ragdolls
+    include/redline/physics/CharacterController.h
+    include/redline/physics/CollisionStreamer.h
+    include/redline/physics/Humanoid.h
+    include/redline/physics/PhysicsWorld.h
+    src/physics/CharacterController.cpp
+    src/physics/CollisionStreamer.cpp
+    src/physics/Humanoid.cpp
+    src/physics/PhysicsWorld.cpp
     # OpenGL renderer (all platforms; the fallback on Windows)
     src/gl/GL.cpp
     src/gl/GL.h
@@ -42,7 +51,7 @@ endif()
 
 target_include_directories(RedlineEngine PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(RedlineEngine PUBLIC glfw glm::glm Threads::Threads)
+target_link_libraries(RedlineEngine PUBLIC glfw glm::glm Jolt Threads::Threads)
 target_compile_definitions(RedlineEngine PUBLIC GLM_FORCE_SILENT_WARNINGS)
 
 if(MSVC)

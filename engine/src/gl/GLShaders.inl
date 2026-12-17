@@ -58,7 +58,8 @@ layout(location = 3) in float aMaterial;
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
-uniform vec3 uMeshOrigin; // where the mesh's local (0,0,0) sits in the world
+uniform vec3 uMeshOrigin;   // where the mesh's local (0,0,0) sits in the world
+uniform mat3 uMeshRotation; // how it is turned (identity for the static world)
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -68,13 +69,14 @@ flat out int vMaterial;
 
 void main()
 {
-    vec3 worldPos = aPosition + uMeshOrigin;
+    vec3 worldPos = uMeshRotation * aPosition + uMeshOrigin;
+    vec3 normal = uMeshRotation * aNormal;
     vWorldPos = worldPos;
-    vNormal = aNormal;
+    vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vMaterial = int(aMaterial + 0.5);
     // Push the lookup point slightly off the surface to avoid "shadow acne".
-    vLightSpacePos = uLightViewProj * vec4(worldPos + aNormal * 0.06, 1.0);
+    vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
 }
 )GLSL";
@@ -236,7 +238,8 @@ constexpr const char* kDepthVertex = R"GLSL(
 layout(location = 0) in vec3 aPosition;
 uniform mat4 uLightViewProj;
 uniform vec3 uMeshOrigin;
-void main() { gl_Position = uLightViewProj * vec4(aPosition + uMeshOrigin, 1.0); }
+uniform mat3 uMeshRotation;
+void main() { gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0); }
 )GLSL";
 
 constexpr const char* kDepthFragment = R"GLSL(

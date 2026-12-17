@@ -1,9 +1,21 @@
 #pragma once
 #include "redline/Mesh.h"
 
+#include <glm/mat3x3.hpp>
+#include <vector>
+
 namespace redline {
 
-// Helps build geometry out of simple shapes (boxes and flat quads).
+// One cross-section of a loft (see MeshBuilder::loft).
+struct LoftRing {
+    glm::vec3 center{0.0f};
+    float ra = 0.0f;           // radius along the loft's first side axis
+    float rb = 0.0f;           // radius along its second side axis
+    glm::vec3 color{1.0f};
+};
+
+// Helps build geometry: boxes and flat quads for buildings, and smooth
+// rounded shapes (lofts, ellipsoids, cylinders) for people and props.
 class MeshBuilder {
 public:
     // Axis-aligned box from min corner to max corner.
@@ -21,6 +33,26 @@ public:
     // A single triangle, counter-clockwise when seen from the front.
     void triangle(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& color,
                   Material material);
+
+    // A smooth tube through a series of elliptical cross-sections, like a
+    // limb, a torso or a bottle. Each ring's points are
+    //   center + cos(t) * ra * sideA + sin(t) * rb * sideB.
+    // Normals are smoothed, so it shades as one rounded surface. The ends
+    // are closed unless capStart / capEnd is false.
+    void loft(const std::vector<LoftRing>& rings, const glm::vec3& sideA, const glm::vec3& sideB, int segments,
+              Material material, bool capStart = true, bool capEnd = true);
+
+    // A smooth ellipsoid (a sphere when all radii match).
+    void ellipsoid(const glm::vec3& center, const glm::vec3& radii, const glm::vec3& color, Material material,
+                   int segments = 20, int rings = 14);
+
+    // An upright cylinder standing on `base`.
+    void cylinder(const glm::vec3& base, float radius, float height, const glm::vec3& color, Material material,
+                  int segments = 24, bool capBottom = true, bool capTop = true);
+
+    // Moves every vertex added after `firstVertex` by a rotation and offset.
+    void transformFrom(size_t firstVertex, const glm::mat3& rotation, const glm::vec3& offset);
+    size_t vertexCount() const { return m_data.vertices.size(); }
 
     const MeshData& data() const { return m_data; }
     MeshData& data() { return m_data; }

@@ -127,7 +127,7 @@ void GLRenderer::createShadowMap()
 }
 
 // Fits an orthographic "sun camera" around the area that gets shadows.
-glm::mat4 GLRenderer::computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const
+glm::mat4 GLRenderer::computeLightViewProj(const Environment& env) const
 {
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
     const glm::vec3 up = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
@@ -149,10 +149,10 @@ glm::mat4 GLRenderer::computeLightViewProj(const std::vector<const Mesh*>& meshe
 
     Bounds all = shadowArea;
     if (!all.valid())
-        for (const Mesh* m : meshes)
-            if (m->bounds().valid()) {
-                all.include(m->bounds().min);
-                all.include(m->bounds().max);
+        for (const DrawEntry& d : m_draws)
+            if (d.bounds.valid()) {
+                all.include(d.bounds.min);
+                all.include(d.bounds.max);
             }
     if (!all.valid())
         return glm::mat4(1.0f);
@@ -171,17 +171,18 @@ glm::mat4 GLRenderer::computeLightViewProj(const std::vector<const Mesh*>& meshe
     return lightProj * lightView;
 }
 
-void GLRenderer::render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
-                      glm::ivec2 viewportSize)
+void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
+                        const CameraView& camera, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
     if (viewportSize.x <= 0 || viewportSize.y <= 0)
         return; // minimised
+    gatherDraws(meshes, instances);
 
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
 
-    const glm::mat4 lightViewProj = computeLightViewProj(meshes, env);
+    const glm::mat4 lightViewProj = computeLightViewProj(env);
     const Frustum lightFrustum(lightViewProj);
 
     // 1) Shadow pass: render depth as seen from the sun.
@@ -199,11 +200,13 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const CameraView
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
         const GLint originLoc = m_depthShader->location("uMeshOrigin");
-        for (const Mesh* m : meshes) {
-            if (!m->gpu() || !lightFrustum.intersects(m->bounds(), true))
+        const GLint rotationLoc = m_depthShader->location("uMeshRotation");
+        for (const DrawEntry& d : m_draws) {
+            if (!lightFrustum.intersects(d.bounds, true))
                 continue;
-            Shader::set(originLoc, m->origin());
-            static_cast<const GLMesh*>(m->gpu())->draw();
+            Shader::set(originLoc, d.origin);
+            Shader::set(rotationLoc, d.rotation);
+            static_cast<const GLMesh*>(d.mesh->gpu())->draw();
             ++m_stats.drawCalls;
         }
         glDisable(GL_DEPTH_CLAMP);
@@ -254,18 +257,18 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const CameraView
 
     const Frustum cameraFrustum(viewProj);
     const GLint originLoc = m_litShader->location("uMeshOrigin");
-    for (const Mesh* m : meshes) {
-        if (!m->gpu())
-            continue;
-        if (!cameraFrustum.intersects(m->bounds())) {
+    const GLint rotationLoc = m_litShader->location("uMeshRotation");
+    for (const DrawEntry& d : m_draws) {
+        if (!cameraFrustum.intersects(d.bounds)) {
             ++m_stats.meshesCulled;
             continue;
         }
-        Shader::set(originLoc, m->origin());
-        static_cast<const GLMesh*>(m->gpu())->draw();
+        Shader::set(originLoc, d.origin);
+        Shader::set(rotationLoc, d.rotation);
+        static_cast<const GLMesh*>(d.mesh->gpu())->draw();
         ++m_stats.drawCalls;
         ++m_stats.meshesDrawn;
-        m_stats.triangles += m->triangleCount();
+        m_stats.triangles += d.mesh->triangleCount();
     }
 
     if (wireframe)
