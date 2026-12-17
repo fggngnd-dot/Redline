@@ -54,6 +54,22 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 6: distant buildings
+
+Buildings far from the camera (the far layer and the skyline tiles) are less boxy:
+
+- **Cornices** round the top of every tier (metal caps on glass towers).
+- **Roofs**: plant boxes, stair housings, wooden water tanks on mid-rises, and masts on towers
+  (`farRoofAndCornices` in game/src/WorldMeshes.cpp).
+- **Windows** painted by the facade shader now have their own rhythm per
+  building: storey height, bay width, and punched, tall or ribbon windows,
+  picked from the building's colour. Close enough to make out, each window
+  sits 22 cm back in the wall with its reveal lit by the sun, a stone sill,
+  a mullion, and blinds drawn in some.
+
+![Far city before](docs/screenshots/far-before-detail.jpg)
+![Far city after](docs/screenshots/far-after-detail.jpg)
+
 ## Visual pass 5: city lights at night
 
 Lamps now light the world around them instead of only glowing.
