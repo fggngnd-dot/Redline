@@ -850,6 +850,7 @@ public:
     float tRF() const { return m_tRF; }
     float tRB() const { return m_tRB; }
     float tBB() const { return m_tBB; }
+    float seamFront() const { return m_seamFront; }
     float seamMiddle() const { return m_seamMiddle; }
     float seamRear() const { return m_seamRear; }
     bool trunkLid() const
@@ -1956,6 +1957,25 @@ int carModelWithLivery(Livery livery)
     return -1;
 }
 
+CarSection CarShape::at(float z) const
+{
+    if (sections.empty())
+        return {};
+    if (z <= sections.front().z)
+        return sections.front();
+    if (z >= sections.back().z)
+        return sections.back();
+    size_t i = 1;
+    while (i + 1 < sections.size() && sections[i].z < z)
+        ++i;
+    const CarSection& a = sections[i - 1];
+    const CarSection& b = sections[i];
+    const float f = (z - a.z) / std::max(b.z - a.z, 1e-5f);
+    auto mix = [f](float x, float y) { return x + (y - x) * f; };
+    return {z, mix(a.halfWidth, b.halfWidth), mix(a.bottom, b.bottom), mix(a.belt, b.belt), mix(a.top, b.top),
+            mix(a.cabin, b.cabin), mix(a.roofHalf, b.roofHalf)};
+}
+
 CarModelData buildCarModel(const CarDesign& d)
 {
     CarModelData out;
@@ -2020,6 +2040,30 @@ CarModelData buildCarModel(const CarDesign& d)
         for (int i = 0; i < g.stations; i += 2)
             for (int j = 0; j < g.ring; ++j)
                 out.physics.hullPoints.push_back(g.pos[size_t(i * g.ring + j)]);
+    }
+    {
+        // The shape in numbers, for the crash structure.
+        CarShape& sh = out.shape;
+        const BodyGrid g = b.build(40, farSeg);
+        for (const Station& st : g.st)
+            sh.sections.push_back({st.z, st.halfWidth, st.bottom, st.belt, st.top, st.cabin, st.roofHalf});
+        sh.frontAxleZ = b.frontAxleZ();
+        sh.rearAxleZ = b.rearAxleZ();
+        sh.hoodRearZ = b.zOf(dress.tWB() + 0.03f);
+        sh.trunkLid = dress.trunkLid();
+        sh.tailgate = !sh.trunkLid;
+        sh.bed = d.bed;
+        sh.trunkFrontZ = sh.trunkLid ? b.zOf(dress.tBB() - 0.025f) : b.zOf(dress.tRB());
+        if (d.bed)
+            sh.trunkFrontZ = b.zOf(dress.tBB());
+        sh.twoDoors = d.twoDoors;
+        sh.doorFrontZ = b.zOf(dress.seamFront());
+        sh.doorMiddleZ = b.zOf(dress.seamMiddle());
+        sh.doorRearZ = d.twoDoors ? sh.doorMiddleZ : b.zOf(dress.seamRear());
+        sh.windshieldZ = b.zOf(dress.tWB());
+        sh.roofFrontZ = b.zOf(dress.tRF());
+        sh.roofBackZ = b.zOf(dress.tRB());
+        sh.backlightZ = b.zOf(dress.tBB());
     }
     out.wheel = buildWheel(d, false);
     out.wheelFar = buildWheel(d, true);

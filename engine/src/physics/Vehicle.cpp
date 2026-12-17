@@ -99,6 +99,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mMaxHandBrakeTorque = front ? 0.0f : s.handbrakeTorque;
         w->mInertia = 0.5f * 20.0f * s.wheelRadius * s.wheelRadius; // a ~20 kg wheel and tyre
         m_wheelSettings[size_t(i)] = w.GetPtr();
+        m_wheelRest[size_t(i)] = toGlm(w->mPosition);
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
         w->mLongitudinalFriction.Clear();
@@ -184,11 +185,14 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             longFriction = std::max(longFriction, kPeakLongitudinalFriction);
         if (m_flat[wheel])
             grip *= 0.42f; // a flat tyre: rim on rubber
+        if (m_detached[wheel])
+            grip = 0.0f;   // nothing there: the hub drags on the road
         outLong = longFriction * suspension * grip;
         outLat = latFriction * suspension * grip * lateral;
     });
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
+    m_baseTorque = s.engineTorque;
     m_constraint->SetCombineFriction([](JPH::uint, float&, float&, const JPH::Body&, const JPH::SubShapeID&) {});
     m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
     m_constraint->SetVehicleCollisionTester(m_tester);
@@ -217,6 +221,50 @@ void Vehicle::puncture(int wheel)
     w.mRadius = std::max(w.mRadius - std::min(0.09f, w.mRadius * 0.3f), 0.12f);
     JPH::BodyInterface& bi = m_world.bodies();
     bi.ActivateBody(m_body);
+}
+
+void Vehicle::setHull(const std::vector<glm::vec3>& points)
+{
+    if (points.size() < 4)
+        return;
+    VehicleSettings s = m_settings;
+    s.hullPoints = points;
+    JPH::RefConst<JPH::Shape> shape = makeBodyShape(s);
+    if (!shape)
+        return;
+    m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
+}
+
+void Vehicle::setEnginePower(float fraction)
+{
+    m_enginePower = std::clamp(fraction, 0.0f, 1.0f);
+    m_controller->GetEngine().mMaxTorque = m_baseTorque * m_enginePower;
+}
+
+void Vehicle::setWheelAlignment(int wheel, const glm::vec3& offset, const glm::quat& tilt)
+{
+    if (wheel < 0 || wheel >= 4 || !m_wheelSettings[size_t(wheel)])
+        return;
+    JPH::WheelSettingsWV& w = *m_wheelSettings[size_t(wheel)];
+    w.mPosition = toJolt(m_wheelRest[size_t(wheel)] + offset);
+    w.mWheelForward = toJolt(glm::normalize(tilt * glm::vec3(0, 0, 1)));
+    w.mWheelUp = toJolt(glm::normalize(tilt * glm::vec3(0, 1, 0)));
+    w.mSteeringAxis = w.mWheelUp;
+    m_wheelTilt[size_t(wheel)] = tilt;
+    m_world.bodies().ActivateBody(m_body);
+}
+
+void Vehicle::detachWheel(int wheel)
+{
+    if (wheel < 0 || wheel >= 4 || m_detached[size_t(wheel)] || !m_wheelSettings[size_t(wheel)])
+        return;
+    m_detached[size_t(wheel)] = true;
+    // The hub's stub (a few cm of brake disc) is all that's left to stand on.
+    JPH::WheelSettingsWV& w = *m_wheelSettings[size_t(wheel)];
+    w.mRadius = std::max(0.1f, w.mRadius * 0.45f);
+    w.mMaxBrakeTorque = 0.0f;
+    w.mMaxHandBrakeTorque = 0.0f;
+    m_world.bodies().ActivateBody(m_body);
 }
 
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)
@@ -311,7 +359,8 @@ void Vehicle::afterPhysics()
         const JPH::RMat44 t = m_constraint->GetWheelWorldTransform(JPH::uint(i), JPH::Vec3::sAxisX(), JPH::Vec3::sAxisY());
         ws.position = toGlm(JPH::Vec3(t.GetTranslation()));
         ws.steerAngle = w->GetSteerAngle();
-        ws.steering = body * glm::angleAxis(ws.steerAngle, glm::vec3(0, 1, 0));
+        ws.steering = body * m_wheelTilt[size_t(i)] * glm::angleAxis(ws.steerAngle, glm::vec3(0, 1, 0));
+        ws.detached = m_detached[size_t(i)];
         ws.spinAngle = w->GetRotationAngle();
         const JPH::WheelSettings* st = w->GetSettings();
         ws.suspension = (w->GetSuspensionLength() - st->mSuspensionMinLength) /

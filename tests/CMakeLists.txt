@@ -26,3 +26,8 @@ target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 # fitness and weight, the experimental vial, saving.
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
+
+# Soft-body crash damage: every model into a wall, a lamp post, another car and
+# onto its roof; engines, wheels, loose panels, explosions, fuel leaks, cost.
+add_executable(RedlineCrashChecks CrashChecks.cpp)
+target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)

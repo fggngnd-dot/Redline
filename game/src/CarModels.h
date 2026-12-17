@@ -70,8 +70,34 @@ struct CarDesign {
 // Every model on the road, in a fixed order (an index is a model id).
 const std::vector<CarDesign>& carCatalogue();
 
+// The body's shape in numbers, for the crash structure (vehicles/softbody):
+// cross-sections from tail to nose and where the panels part.
+struct CarSection {
+    float z = 0.0f;         // car frame (+Z forward)
+    float halfWidth = 0.0f;
+    float bottom = 0.0f;    // underside (lifted over the wheels)
+    float belt = 0.0f;      // where the side windows start
+    float top = 0.0f;       // hood / roof / trunk line
+    float cabin = 0.0f;     // 0 = hood or trunk here, 1 = windows here
+    float roofHalf = 0.0f;
+};
+struct CarShape {
+    std::vector<CarSection> sections; // tail (low z) to nose
+    float frontAxleZ = 0.0f, rearAxleZ = 0.0f;
+    float hoodRearZ = 0.0f;     // the hood's back edge (at the cowl)
+    float trunkFrontZ = 0.0f;   // the trunk lid's front edge (if it has one)
+    bool trunkLid = false;      // sedans and coupes; hatchbacks and SUVs have a tailgate (also hinged at the top)
+    bool tailgate = false;      // hatchback / SUV / pickup: hinged lid or gate at the back
+    bool bed = false;
+    float doorFrontZ = 0.0f, doorMiddleZ = 0.0f, doorRearZ = 0.0f; // shut lines (two-door cars: rear = middle)
+    bool twoDoors = false;
+    float windshieldZ = 0.0f, roofFrontZ = 0.0f, roofBackZ = 0.0f, backlightZ = 0.0f;
+    CarSection at(float z) const; // interpolated
+};
+
 // A design turned into geometry, ready to upload.
 struct CarModelData {
+    CarShape shape;
     redline::MeshData body, bodyFar;     // near (detailed, with the cabin inside) and far (simple, opaque glass) versions
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0

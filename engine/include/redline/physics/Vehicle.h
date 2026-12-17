@@ -79,6 +79,7 @@ struct WheelState {
     float longitudinalSlip = 0.0f; // 0 = rolling; bigger = spinning up or locked and skidding
     float lateralSlip = 0.0f;      // radians: sliding sideways
     glm::vec3 contactPoint{0.0f};
+    bool detached = false;     // torn off in a crash: don't draw it on the car
 };
 
 struct VehicleState {
@@ -124,6 +125,20 @@ public:
     void puncture(int wheel);
     bool flat(int wheel) const { return wheel >= 0 && wheel < 4 && m_flat[size_t(wheel)]; }
 
+    // Crash damage (game/src/vehicles/softbody). A new collision hull for a
+    // crumpled body (car frame, same as VehicleSettings::hullPoints; the mass
+    // and centre of mass stay as they were).
+    void setHull(const std::vector<glm::vec3>& points);
+    // How much of the engine's torque is left (0 = dead .. 1 = as new).
+    void setEnginePower(float fraction);
+    float enginePower() const { return m_enginePower; }
+    // A wheel knocked out of line: where its mount moved to (car frame) and
+    // how the wheel is now tilted (toe and camber, as a rotation of the car frame).
+    void setWheelAlignment(int wheel, const glm::vec3& offset, const glm::quat& tilt);
+    // Torn off: the corner drops onto its hub, no grip, no drive, no brake.
+    void detachWheel(int wheel);
+    bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < 4 && m_detached[size_t(wheel)]; }
+
     const VehicleState& state() const { return m_state; }
     const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
     const VehicleSettings& settings() const { return m_settings; }
@@ -141,6 +156,11 @@ private:
     std::array<WheelState, 4> m_wheels{};
     std::array<JPH::WheelSettingsWV*, 4> m_wheelSettings{}; // owned by the constraint; changed when a tyre goes flat
     std::array<bool, 4> m_flat{};
+    std::array<bool, 4> m_detached{};
+    std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
+    std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+    float m_baseTorque = 0.0f;
+    float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up
     bool m_parked = true;
