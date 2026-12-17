@@ -41,6 +41,7 @@ add_library(RedlineGame STATIC
     src/StreetProps.cpp
     src/StreetProps.h
     src/Surfaces.cpp
+    src/Foliage.cpp
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h

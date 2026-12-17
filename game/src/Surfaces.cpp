@@ -1,4 +1,5 @@
 #include "Surfaces.h"
+#include "Foliage.h"
 
 namespace sandbox {
 
@@ -51,6 +52,9 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.leather = add(lib, "brown_leather", 0.6f, {0.25f, 0.17f, 0.12f}, 0.5f);
     s.sand = add(lib, "coast_sand_01", 3.0f, {0.62f, 0.55f, 0.42f});
     s.rock = add(lib, "aerial_rocks_02", 9.0f, {0.3f, 0.29f, 0.27f});
+    s.bark = add(lib, "bark_brown_02", 1.6f, {0.3f, 0.25f, 0.2f}, 0.9f, 1.4f);
+    s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);
+    s.leaves = lib.add(leafAtlas());
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

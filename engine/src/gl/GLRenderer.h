@@ -44,12 +44,28 @@ public:
 
 private:
     void createShadowMap();
+    void createTargets(glm::ivec2 size);
+    void releaseTargets();
+    void drawFullscreen();
     glm::mat4 computeLightViewProj(const Environment& env) const;
     void drawOverlay(glm::ivec2 viewportSize);
 
     std::unique_ptr<Shader> m_litShader;
     std::unique_ptr<Shader> m_depthShader;
     std::unique_ptr<Shader> m_skyShader;
+    // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
+    std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
+        m_tonemapShader, m_fxaaShader;
+    struct Target {
+        GLuint fbo = 0, texture = 0;
+        int width = 0, height = 0;
+    };
+    GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0;
+    Target m_ao, m_aoBlur, m_hdr, m_ldr;
+    static constexpr int kBloomLevels = 6;
+    Target m_bloom[kBloomLevels];
+    int m_bloomCount = 0;
+    glm::ivec2 m_targetSize{0, 0};
     GLuint m_emptyVao = 0;
     GLuint m_shadowFbo = 0;
     GLuint m_shadowTexture = 0;
