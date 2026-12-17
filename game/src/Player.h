@@ -69,6 +69,20 @@ public:
     // weaponHold.aimYaw and strafes instead of turning to run.
     combat::WeaponHold weaponHold;
     float aimYaw = 0.0f; // radians, same convention as yaw()
+
+    // How the body is doing (set before each step from body/Body.h's effects).
+    struct BodyMods {
+        float speed = 1.0f;     // times normal
+        bool canSprint = true;  // winded or a broken leg: no
+        bool canJump = true;
+        float limp = 0.0f;      // 0..1: a stiff, dipping leg
+        bool limpLeft = false;
+        float stagger = 0.0f;   // 0..1: drunk weaving
+        bool frozen = false;    // doubled over (retching): can't move for a moment
+    };
+    BodyMods body;
+    // The hardest landing since the last call (m/s downward; 0: none worth noting).
+    float takeLanding() { const float l = m_landing; m_landing = 0.0f; return l; }
     // The ragdoll's bodies while it is active (so the player's own bullets skip them).
     const redline::physics::HumanoidRagdoll& ragdoll() const { return m_ragdoll; }
 
@@ -93,6 +107,7 @@ private:
     float m_stateTime = 0.0f;
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground
     float m_stillTime = 0.0f;         // ragdoll: how long it has lain still
+    float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
     bool m_wantsUp = false;
 
     // Getting up: blend from where the ragdoll ended to standing.

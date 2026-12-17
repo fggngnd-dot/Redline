@@ -113,6 +113,15 @@ add_library(RedlineGame STATIC
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
+    # The player's body: cores, food, sleep, habits, sickness, injuries, grooming
+    src/body/Body.cpp
+    src/body/Body.h
+    src/body/BodyShops.cpp
+    src/body/BodyShops.h
+    src/body/BodyView.cpp
+    src/body/BodyView.h
+    src/body/Consumables.cpp
+    src/body/Consumables.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 if(WIN32)

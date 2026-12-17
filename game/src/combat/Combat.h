@@ -115,6 +115,9 @@ public:
     float reloadProgress() const;
     bool switching() const { return m_switch > 0.0f; }
     float spreadDegrees() const;                       // the crosshair's size
+    // Added to every firearm's spread (degrees): set each step from the body
+    // (a broken arm, drink, withdrawal shakes).
+    float bodySpread = 0.0f;
     float sinceHit() const { return m_sinceHit; }      // seconds since a bullet hit a person (hit marker)
     bool lastHitKilled() const { return m_lastHitKilled; }
     const WeaponHold& hold() const { return m_hold; }

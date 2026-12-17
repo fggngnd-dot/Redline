@@ -941,18 +941,66 @@ float4 BloomUpPS(FullscreenOut i) : SV_Target
 
 // t0 = HDR scene, t1 = bloom. Filmic tone mapping (ACES fit), then gamma.
 // Alpha keeps the brightness for the anti-aliasing pass.
+// How the player feels (ScreenEffects), in the draw constants: gDrawParams =
+// blur, double vision, wobble, vignette; gMeshRot0 = desaturate, hue shift,
+// pulse, blackout; gMeshRot1 = tint rgb, amount; gMeshRot2.x = time.
+float3 sceneAt(float2 uv)
+{
+    float3 c = tSrc0.SampleLevel(sLinear, uv, 0).rgb;
+    if (gBloomStrength > 0.0)
+        c = lerp(c, tSrc1.SampleLevel(sLinear, uv, 0).rgb / 6.0, gBloomStrength);
+    return c;
+}
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
-    float3 c = tSrc0.Load(int3(i.pos.xy, 0)).rgb;
-    if (gBloomStrength > 0.0) {
-        float3 bloom = tSrc1.SampleLevel(sLinear, i.uv, 0).rgb / 6.0;
-        c = lerp(c, bloom, gBloomStrength);
+    float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
+    float t = gMeshRot2.x;
+    float3 c;
+    if (any(fxA != 0.0) || any(fxB != 0.0) || fxC.w > 0.0) {
+        float2 uv = i.uv + fxA.z * 0.012 * float2(sin(t * 0.9 + i.uv.y * 6.0), cos(t * 0.7 + i.uv.x * 5.0));
+        float2 px = gInvScreenSize;
+        c = sceneAt(uv);
+        if (fxA.x > 0.0) {
+            float r = fxA.x * 6.0;
+            float3 sum = c;
+            [unroll] for (int k = 0; k < 8; ++k) {
+                float a = k * 0.7853982 + 0.4;
+                sum += sceneAt(uv + float2(cos(a), sin(a)) * px * r);
+            }
+            c = sum / 9.0;
+        }
+        if (fxA.y > 0.0) {
+            float2 off = fxA.y * 0.025 * float2(sin(t * 0.6), 0.35 * cos(t * 0.45));
+            c = lerp(c, sceneAt(uv + off), 0.45 * min(fxA.y * 2.0, 1.0));
+        }
+    } else {
+        c = tSrc0.Load(int3(i.pos.xy, 0)).rgb;
+        if (gBloomStrength > 0.0) {
+            float3 bloom = tSrc1.SampleLevel(sLinear, i.uv, 0).rgb / 6.0;
+            c = lerp(c, bloom, gBloomStrength);
+        }
     }
     c *= gExposure;
     // A gentle vignette, like a real camera lens.
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;
     c = toneMapAndGrade(c);
+    if (fxA.w > 0.0 || any(fxB != 0.0) || fxC.w > 0.0) {
+        float edge = smoothstep(0.12, 0.55, length(d * float2(1.3, 1.0)));
+        c = lerp(c, c * fxC.rgb, fxC.w);
+        float l = luminance(c);
+        c = saturate(lerp(c, l.xxx, fxB.x));
+        if (fxB.y > 0.0) {
+            float a = fxB.y * 3.0 * sin(t * 0.5 + d.x * 2.0);
+            float3 k = 0.57735;
+            c = c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
+        }
+        c *= 1.0 - fxA.w * edge * 0.85;
+        float beat = pow(max(sin(t * 7.5), 0.0), 8.0) + 0.6 * pow(max(sin(t * 7.5 - 0.9), 0.0), 8.0);
+        c = lerp(c, float3(0.45, 0.0, 0.02), fxB.z * edge * (0.35 + 0.45 * beat));
+        c *= 1.0 - fxB.w;
+        c = saturate(c);
+    }
     c += (hash12(i.pos.xy) - 0.5) / 255.0; // dither: no banding in the sky
     return float4(c, sqrt(luminance(saturate(c))));
 }
