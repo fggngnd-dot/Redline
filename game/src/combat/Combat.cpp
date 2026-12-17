@@ -104,7 +104,7 @@ float Combat::spreadDegrees() const
     const WeaponInfo& w = weaponInfo(m_current);
     if (!isFirearm(m_current))
         return 0.0f;
-    float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom;
+    float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom + bodySpread;
     s += std::min(m_moving * 0.45f, 2.5f);
     if (m_inCar)
         s += 1.2f;

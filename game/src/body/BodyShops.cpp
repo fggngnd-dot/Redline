@@ -1,0 +1,527 @@
+#include "body/BodyShops.h"
+
+#include "Simulation.h"
+#include "World.h"
+#include "body/Body.h"
+#include "places/PlaceSystem.h"
+#include "services/Stations.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/geometric.hpp>
+#include <redline/Log.h>
+
+namespace sandbox::body {
+
+namespace {
+
+constexpr float kCounterRadius = 1.6f;
+
+struct Frontage {
+    glm::vec2 mid{0.0f}; // middle of the lot's street side, at the lot's edge
+    glm::vec2 out{0.0f}; // toward the street
+    float width = 0.0f;
+};
+
+// Plain buildings (not shops, houses or hand-built places) along a street.
+void frontages(const World& w, int bx, int bz, std::vector<Frontage>& out)
+{
+    if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide())
+        return;
+    const BlockPlan b = w.planBlock(bx, bz);
+    if (b.kind != BlockKind::Urban)
+        return;
+    const glm::vec2 lo = w.blockMin(bx, bz);
+    const glm::vec2 hi = lo + glm::vec2(w.settings().blockSize);
+    const float near = w.settings().sidewalkWidth + 1.5f;
+    for (const Lot& lot : b.lots) {
+        if (lot.shop != ShopKind::None || lot.house || lot.place != PlaceId::None)
+            continue;
+        const float cx = (lot.x0 + lot.x1) * 0.5f, cz = (lot.z0 + lot.z1) * 0.5f;
+        const float wx = lot.x1 - lot.x0, wz = lot.z1 - lot.z0;
+        Frontage f;
+        if (lot.z0 - lo.y < near && w.roadAlongX(bx, bz))
+            f = {{cx, lot.z0}, {0.0f, -1.0f}, wx};
+        else if (hi.y - lot.z1 < near && w.roadAlongX(bx, bz + 1))
+            f = {{cx, lot.z1}, {0.0f, 1.0f}, wx};
+        else if (lot.x0 - lo.x < near && w.roadAlongZ(bx, bz))
+            f = {{lot.x0, cz}, {-1.0f, 0.0f}, wz};
+        else if (hi.x - lot.x1 < near && w.roadAlongZ(bx + 1, bz))
+            f = {{lot.x1, cz}, {1.0f, 0.0f}, wz};
+        else
+            continue;
+        if (f.width >= 9.0f)
+            out.push_back(f);
+    }
+}
+
+glm::vec3 flat(glm::vec2 p, float y = 0.0f) { return {p.x, y, p.y}; }
+float yawFacing(glm::vec3 dir) { return std::atan2(dir.x, dir.z); }
+
+struct VendorDef {
+    VendorId id;
+    VendorLook look;
+    const char* name;
+    const char* sign;
+    int staffLook;
+};
+const VendorDef kDefs[] = {
+    {VendorId::Portlys, VendorLook::Counter, "Portly's Italian Beef", "", 0},
+    {VendorId::SevenElevated, VendorLook::Counter, "7-Elevated", "", 0},
+    {VendorId::ShadyDog, VendorLook::Cart, "Shady Dog cart", "SHADY DOG", 5},
+    {VendorId::DryHeave, VendorLook::Storefront, "The Dry Heave Tavern", "The Dry Heave Tavern", 11},
+    {VendorId::IronLung, VendorLook::Storefront, "Iron Lung Gym", "IRON LUNG GYM", 2},
+    {VendorId::InkClippers, VendorLook::Storefront, "Ink & Clippers (barber and tattoo)", "INK & CLIPPERS", 17},
+    {VendorId::SecondWind, VendorLook::Storefront, "Second Wind Community Clinic", "SECOND WIND COMMUNITY CLINIC", 8},
+    {VendorId::CatCafe, VendorLook::Storefront, "Purr-gatory Cat Cafe", "Purr-gatory Cat Cafe", 14},
+    {VendorId::AlleyDoc, VendorLook::Doorway, "The back-alley doc", "NO QUESTIONS ASKED", 20},
+    {VendorId::Dealer, VendorLook::Person, "A guy on the corner", "", 22},
+};
+
+} // namespace
+
+BodyShops::BodyShops(const World& w)
+{
+    // The hand-built places' counters.
+    for (const VendorDef& d : kDefs) {
+        if (d.look != VendorLook::Counter)
+            continue;
+        Vendor v;
+        v.id = d.id;
+        v.look = d.look;
+        v.name = d.name;
+        v.place = int(d.id == VendorId::Portlys ? PlaceId::PortlysBeef : PlaceId::SevenElevated);
+        m_vendors.push_back(v);
+    }
+
+    // The rest: on the streets around where the game starts.
+    glm::vec3 spawn, door;
+    w.findSpawn(spawn, door);
+    const glm::vec2 s2(spawn.x, spawn.z), d2(door.x, door.z);
+    std::vector<glm::vec2> taken{s2};
+    for (const PlaceSite& ps : w.placeSites())
+        if (ps.valid())
+            taken.push_back({(ps.x0 + ps.x1) * 0.5f, (ps.z0 + ps.z1) * 0.5f});
+
+    // The cart: on the pavement by the start, off to the other side of the shop door.
+    {
+        // (findSpawn stands 3.6 m out from the door and 4.5 m to the side: the smaller offset is "out".)
+        const glm::vec2 d = s2 - d2;
+        const glm::vec2 out = std::abs(d.x) > std::abs(d.y) ? glm::vec2(0.0f, d.y > 0.0f ? 1.0f : -1.0f)
+                                                            : glm::vec2(d.x > 0.0f ? 1.0f : -1.0f, 0.0f);
+        const glm::vec2 side(-out.y, out.x);
+        const float along = glm::dot(d, side) > 0.0f ? -1.0f : 1.0f;
+        Vendor v;
+        v.id = VendorId::ShadyDog;
+        v.look = VendorLook::Cart;
+        v.name = "Shady Dog cart";
+        v.sign = "SHADY DOG";
+        v.front = flat(d2 + out * 2.5f + side * along * 7.0f);
+        v.out = flat(out);
+        v.width = 2.2f;
+        v.staffLook = 5;
+        m_vendors.push_back(v);
+    }
+
+    // Storefronts, the doc's door and the dealer's corner: plain buildings near the start.
+    std::vector<Frontage> fronts;
+    const int cbx = w.blockX(s2.x), cbz = w.blockZ(s2.y);
+    for (int r = 0; r <= 4; ++r)
+        for (int bz = cbz - r; bz <= cbz + r; ++bz)
+            for (int bx = cbx - r; bx <= cbx + r; ++bx)
+                if (std::max(std::abs(bx - cbx), std::abs(bz - cbz)) == r)
+                    frontages(w, bx, bz, fronts);
+    std::stable_sort(fronts.begin(), fronts.end(), [&](const Frontage& a, const Frontage& b) {
+        return glm::length(a.mid - s2) < glm::length(b.mid - s2);
+    });
+    size_t next = 0;
+    for (const VendorDef& d : kDefs) {
+        if (d.look == VendorLook::Counter || d.look == VendorLook::Cart)
+            continue;
+        for (; next < fronts.size(); ++next) {
+            const Frontage& f = fronts[next];
+            bool clear = true;
+            for (const glm::vec2& t : taken)
+                clear &= glm::length(f.mid - t) > 30.0f;
+            if (!clear)
+                continue;
+            Vendor v;
+            v.id = d.id;
+            v.look = d.look;
+            v.name = d.name;
+            v.sign = d.sign;
+            v.staffLook = d.staffLook;
+            v.out = flat(f.out);
+            const glm::vec2 side(-f.out.y, f.out.x);
+            if (d.look == VendorLook::Storefront) {
+                v.front = flat(f.mid);
+                v.width = std::min(f.width - 2.0f, 7.0f);
+            } else if (d.look == VendorLook::Doorway) {
+                v.front = flat(f.mid + side * (f.width * 0.5f - 2.0f)); // by the corner, out of the way
+                v.width = 2.2f;
+            } else { // Person: leaning on the wall near the other corner
+                v.front = flat(f.mid - side * (f.width * 0.5f - 1.5f));
+                v.width = 1.0f;
+            }
+            taken.push_back(f.mid);
+            m_vendors.push_back(v);
+            ++next;
+            break;
+        }
+    }
+
+    // Every hospital's emergency room.
+    const auto& stations = services::stations(w);
+    for (size_t i = 0; i < stations.size(); ++i) {
+        const Station& s = stations[i];
+        if (s.kind != StationKind::Hospital)
+            continue;
+        Vendor v;
+        v.id = VendorId::Hospital;
+        v.look = VendorLook::Hospital;
+        v.name = s.name + " - Emergency Room";
+        v.out = {std::sin(s.yaw), 0.0f, std::cos(s.yaw)};
+        v.front = flat(s.door);
+        v.station = int(i);
+        m_vendors.push_back(v);
+    }
+
+    std::string list;
+    for (const Vendor& v : m_vendors)
+        if (v.look != VendorLook::Hospital && v.look != VendorLook::Counter) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "%s%s at %.0f %.0f", list.empty() ? "" : ", ", v.name.c_str(),
+                          double(v.front.x), double(v.front.z));
+            list += buf;
+        }
+    redline::log::info("Body vendors: " + list);
+}
+
+int BodyShops::find(VendorId id) const
+{
+    for (size_t i = 0; i < m_vendors.size(); ++i)
+        if (m_vendors[i].id == id)
+            return int(i);
+    return -1;
+}
+
+void BodyShops::shutdown(Simulation& sim)
+{
+    for (Vendor& v : m_vendors)
+        if (v.staffHere) {
+            sim.pedestrians().removeStaff(v.staffId);
+            v.staffHere = false;
+        }
+}
+
+// Finds the ground (and, for shopfronts, the wall) once collision has loaded there.
+void BodyShops::place(Simulation& sim, Vendor& v)
+{
+    auto& physics = sim.physics();
+    if (v.place >= 0) {
+        // Inside a hand-built place: the counter spot.
+        // (PlaceSystem's designs are known as soon as it exists: see update().)
+        return;
+    }
+    const glm::vec3 out = v.out, side(-out.z, 0.0f, out.x);
+    auto groundAt = [&](glm::vec3 p, float& y) {
+        const float g = sim.world().groundHeight({p.x, p.z});
+        // From just above the pavement (not 6 m up: that finds canopies and podium roofs).
+        const redline::physics::RayHit hit = physics.castRay(p + glm::vec3(0.0f, g + 2.0f - p.y, 0.0f), p + glm::vec3(0.0f, g - 3.0f - p.y, 0.0f));
+        if (!hit.hit)
+            return false;
+        y = hit.point.y;
+        return true;
+    };
+    if (v.look == VendorLook::Storefront || v.look == VendorLook::Doorway || v.look == VendorLook::Person) {
+        // The wall: look back at the building from the pavement.
+        float y = 0.0f;
+        const glm::vec3 probe = v.front + out * 3.0f;
+        if (!groundAt(probe, y))
+            return;
+        // Something in the way (a lamp post, a column) is not the wall: try a few spots along the front.
+        float best = 1e9f;
+        for (float along : {0.0f, -1.2f, 1.2f, -2.4f, 2.4f}) {
+            const glm::vec3 from = glm::vec3(probe.x, y + 1.4f, probe.z) + side * along;
+            const redline::physics::RayHit wall = physics.castRay(from, from - out * 7.0f);
+            if (!wall.hit)
+                continue;
+            const float behind = glm::dot(glm::vec3(wall.point.x, 0.0f, wall.point.z) - glm::vec3(v.front.x, 0.0f, v.front.z), out);
+            if (behind > -4.0f && behind < 0.6f && std::abs(behind) < std::abs(best))
+                best = behind;
+        }
+        if (best < 1e8f) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "%s: wall %.1f m from the lot's edge", v.name.c_str(), double(best));
+            redline::log::info(buf);
+            v.front += out * best;
+        }
+        v.front.y = y;
+    } else if (v.look == VendorLook::Cart) {
+        float y = 0.0f;
+        if (!groundAt(v.front, y))
+            return;
+        v.front.y = y;
+    } else if (v.look == VendorLook::Hospital) {
+        float y = 0.0f;
+        if (!groundAt(v.front + out * 1.2f, y))
+            return;
+        v.front.y = y;
+        v.counter = v.front + out * 1.2f;
+        v.placed = true;
+        return;
+    }
+    switch (v.look) {
+    case VendorLook::Cart:
+        v.staffFeet = v.front - out * 0.85f;
+        v.staffYaw = yawFacing(out);
+        v.counter = v.front + out * 1.0f;
+        break;
+    case VendorLook::Storefront:
+        v.staffFeet = v.front + out * 0.45f + side * (v.width * 0.25f);
+        v.staffYaw = yawFacing(out);
+        v.counter = v.front + out * 1.5f + side * (v.width * 0.25f);
+        break;
+    case VendorLook::Doorway:
+        v.staffFeet = v.front + out * 0.5f - side * 1.1f;
+        v.staffYaw = yawFacing(out + side * 0.6f);
+        v.counter = v.front + out * 1.3f - side * 0.3f;
+        break;
+    case VendorLook::Person:
+        v.staffFeet = v.front + out * 0.45f;
+        v.staffYaw = yawFacing(out - side * 0.5f);
+        v.counter = v.front + out * 1.5f;
+        break;
+    default: break;
+    }
+    v.placed = true;
+}
+
+void BodyShops::say(const std::string& s)
+{
+    m_message = s;
+    m_messageAge = 0.0f;
+}
+
+void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
+{
+    m_menu.clear();
+    auto add = [&](ItemId id, int option = 0, std::string label = {}, int price = -1) {
+        const ItemInfo& info = itemInfo(id);
+        m_menu.push_back({id, option, label.empty() ? info.name : label, price < 0 ? info.price : price});
+    };
+    switch (v.id) {
+    case VendorId::Portlys:
+        for (ItemId id : {ItemId::ItalianBeef, ItemId::BeefCombo, ItemId::PolishSausage, ItemId::CheeseFries})
+            add(id);
+        break;
+    case VendorId::SevenElevated:
+        for (ItemId id : {ItemId::Hoagie, ItemId::Donut, ItemId::CandyBar, ItemId::ChipsBag, ItemId::Banana,
+                          ItemId::Coffee, ItemId::EnergyDrink, ItemId::Beer, ItemId::Cigarettes, ItemId::NicotinePatch,
+                          ItemId::ColdMedicine, ItemId::Bandage})
+            add(id);
+        break;
+    case VendorId::ShadyDog:
+        for (ItemId id : {ItemId::ShadyDog, ItemId::ChiliCheeseFries, ItemId::MysteryGyro, ItemId::Coffee})
+            add(id);
+        break;
+    case VendorId::DryHeave:
+        for (ItemId id : {ItemId::Beer, ItemId::Whiskey, ItemId::Malice, ItemId::CheeseFries, ItemId::Cigarettes,
+                          ItemId::Jukebox})
+            add(id);
+        break;
+    case VendorId::IronLung:
+        for (ItemId id : {ItemId::Workout, ItemId::ProteinShake, ItemId::Salad, ItemId::Banana})
+            add(id);
+        break;
+    case VendorId::InkClippers: {
+        const auto& hair = hairStyles();
+        for (size_t i = 0; i < hair.size(); ++i)
+            add(ItemId::Haircut, int(i), std::string("Haircut: ") + hair[i]);
+        const auto& beard = beardStyles();
+        for (size_t i = 1; i < beard.size(); ++i)
+            add(ItemId::BeardTrim, int(i), std::string("Beard: ") + beard[i]);
+        add(ItemId::Shave);
+        const auto& tats = tattooDesigns();
+        for (size_t i = 0; i < tats.size(); ++i)
+            add(ItemId::Tattoo, int(i), std::string("Tattoo: ") + tats[i], 120 + int(i % 4) * 60);
+        break;
+    }
+    case VendorId::SecondWind:
+        for (ItemId id : {ItemId::Meeting, ItemId::Therapy, ItemId::NicotinePatch, ItemId::Rehab})
+            add(id);
+        break;
+    case VendorId::CatCafe:
+        for (ItemId id : {ItemId::CatCafe, ItemId::Coffee, ItemId::Donut})
+            add(id);
+        break;
+    case VendorId::AlleyDoc:
+        add(ItemId::AlleyPatchUp, 0, {}, sim.body().treatmentCost(false));
+        add(ItemId::Painkillers, 0, "Oxynil, no prescription (10)", 40);
+        add(ItemId::Vial9);
+        break;
+    case VendorId::Dealer:
+        add(ItemId::Rush);
+        add(ItemId::Haze);
+        add(ItemId::Painkillers, 0, "Oxynil, off the books (10)", 55);
+        break;
+    case VendorId::Hospital:
+        add(ItemId::HospitalCare, 0, {}, sim.body().treatmentCost(true));
+        add(ItemId::Painkillers, 0, "Oxynil prescription (10)", 25);
+        add(ItemId::ColdMedicine);
+        break;
+    default: break;
+    }
+}
+
+void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const MenuEntry& e)
+{
+    Body& body = sim.body();
+    const bool care = e.item == ItemId::HospitalCare || e.item == ItemId::AlleyPatchUp;
+    if (care && body.injuries().empty() && body.sickness(SicknessKind::Cold) < 0.05f &&
+        body.sickness(SicknessKind::FoodPoisoning) < 0.05f && body.sickness(SicknessKind::Infection) < 0.05f) {
+        say(v.id == VendorId::Hospital ? "\"There's nothing wrong with you. Next!\"" : "\"You look fine to me. Beat it.\"");
+        return;
+    }
+    if (e.item == ItemId::Workout && (body.core(Core::Stamina) < 15.0f || body.has(InjuryKind::BrokenLeg) || body.has(InjuryKind::BrokenArm))) {
+        say(body.core(Core::Stamina) < 15.0f ? "You're too drained to work out. Eat something first."
+                                             : "\"Not with that cast, champ.\" Heal up first.");
+        return;
+    }
+    if (e.price > 0 && !places.spend(e.price)) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "Not enough cash: that's $%d.", e.price);
+        say(buf);
+        return;
+    }
+    const ItemInfo& info = itemInfo(e.item);
+    std::string line;
+    if (info.kind == ItemKind::Pocket && e.price != info.price) {
+        body.stock(e.item, info.pocketCount); // the same pills at another price
+        line = std::string("Bought ") + e.label + ". (I: your pocket, U: use)";
+    } else {
+        line = body.use(e.item, e.option);
+    }
+    if (line.rfind("Not enough", 0) == 0 || line.rfind("Your hair's too short", 0) == 0 || line.rfind("You're out of skin", 0) == 0) {
+        places.addCash(e.price); // it didn't happen: money back
+    }
+    if (v.id == VendorId::Hospital && e.item == ItemId::HospitalCare && sim.services().wanted().stars() > 0) {
+        sim.reportPlayer(std::max(1, sim.services().wanted().stars()));
+        line += " The nurse recognised you from the news. The police are on their way.";
+    }
+    say(line);
+    places.save(places.savePath);
+}
+
+void BodyShops::teleport(Simulation& sim, int index)
+{
+    if (index < 0 || index >= int(m_vendors.size()))
+        return;
+    Vendor& v = m_vendors[size_t(index)];
+    const glm::vec3 look = -v.out;
+    if (!v.placed) {
+        if (v.place >= 0)
+            return; // not set up yet
+        // Stand on the pavement first (that loads the collision there), then find the counter.
+        const glm::vec3 at = v.front + v.out * 2.5f;
+        sim.dropPlayerAt(at.x, at.z, std::atan2(look.x, look.z), sim.world().groundHeight({at.x, at.z}) + 2.5f);
+        place(sim, v);
+        if (!v.placed)
+            return;
+    }
+    const glm::vec3 at = v.counter;
+    const float castFrom = v.place >= 0 ? at.y + 1.5f : at.y + 2.0f;
+    sim.dropPlayerAt(at.x, at.z, std::atan2(look.x, look.z), castFrom);
+    redline::log::info("At " + v.name);
+}
+
+void BodyShops::update(Simulation& sim, PlaceSystem& places, const ShopInput& in, float dt)
+{
+    m_messageAge += dt;
+    const glm::vec3 player = sim.player().feet();
+
+    // The places' counters come from their designs.
+    for (Vendor& v : m_vendors) {
+        if (v.place < 0 || v.placed)
+            continue;
+        const auto& all = places.places();
+        if (v.place >= int(all.size()) || all[size_t(v.place)].design.id == PlaceId::None)
+            continue;
+        const PlaceDesign& d = all[size_t(v.place)].design;
+        for (const Spot& s : d.spots)
+            if ((v.id == VendorId::Portlys && s.kind == SpotKind::FoodCounter) ||
+                (v.id == VendorId::SevenElevated && s.kind == SpotKind::Register && s.index == 0)) {
+                v.counter = v.front = s.position;
+                v.out = {std::sin(s.yaw), 0.0f, std::cos(s.yaw)};
+                v.placed = true;
+            }
+    }
+
+    // Find the ground, and bring the staff out while the player is near.
+    for (Vendor& v : m_vendors) {
+        const float d = glm::length(glm::vec2(v.front.x - player.x, v.front.z - player.z));
+        if (!v.placed && d < 160.0f)
+            place(sim, v);
+        if (!v.placed || v.look == VendorLook::Counter || v.look == VendorLook::Hospital)
+            continue;
+        if (!v.staffHere && d < 90.0f && sim.pedestriansEnabled) {
+            v.staffId = sim.pedestrians().spawnStaff(v.staffFeet, v.staffYaw, v.staffLook);
+            v.staffHere = true;
+        } else if (v.staffHere && (d > 140.0f || !sim.pedestriansEnabled)) {
+            sim.pedestrians().removeStaff(v.staffId);
+            v.staffHere = false;
+        }
+    }
+
+    // At a counter?
+    int open = -1;
+    m_note.clear();
+    const bool onFoot = !sim.playerCar() && sim.player().state() == Player::State::OnFoot;
+    if (onFoot && !sim.wasted() && !sim.busted()) {
+        float best = kCounterRadius;
+        for (size_t i = 0; i < m_vendors.size(); ++i) {
+            const Vendor& v = m_vendors[i];
+            if (!v.placed)
+                continue;
+            const glm::vec3 d = v.counter - player;
+            const float flatD = glm::length(glm::vec2(d.x, d.z));
+            if (flatD < best && std::abs(d.y) < 1.6f) {
+                best = flatD;
+                open = int(i);
+            }
+        }
+    }
+    if (open >= 0) {
+        const Vendor& v = m_vendors[size_t(open)];
+        // A gun pointed at the cashier is a hold-up, not shopping (PlaceSystem handles it).
+        if (sim.combat().aiming() && v.look != VendorLook::Hospital)
+            open = -1;
+        else if (v.place >= 0) {
+            const PlaceState& p = places.places()[size_t(v.place)];
+            if (p.robbedAt >= 0.0f && sim.time() - p.robbedAt < 600.0f)
+                m_note = "Closed. Still shaking after the robbery.";
+            else if (!p.staffHere)
+                m_note = "Nobody's behind the counter.";
+        } else if (v.look != VendorLook::Hospital && !v.staffHere && sim.pedestriansEnabled) {
+            m_note = "Nobody's here right now.";
+        }
+    }
+    if (open != m_open) {
+        m_open = open;
+        m_selected = 0;
+    }
+    if (m_open < 0) {
+        m_menu.clear();
+        return;
+    }
+    const Vendor& v = m_vendors[size_t(m_open)];
+    buildMenu(sim, v);
+    if (m_menu.empty())
+        return;
+    m_selected = (m_selected + in.browse + int(m_menu.size())) % int(m_menu.size());
+    if (in.interact && m_note.empty())
+        buy(sim, places, v, m_menu[size_t(m_selected)]);
+}
+
+} // namespace sandbox::body
