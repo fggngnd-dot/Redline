@@ -1,0 +1,177 @@
+#include "Streets.h"
+#include "GroundMeshes.h"
+#include "Random.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox {
+
+Heading turnRight(Heading h)
+{
+    // Right of +X is +Z (see rightOf).
+    switch (h) {
+    case Heading::PosX: return Heading::PosZ;
+    case Heading::PosZ: return Heading::NegX;
+    case Heading::NegX: return Heading::NegZ;
+    default: return Heading::PosX;
+    }
+}
+
+Heading turnLeft(Heading h) { return opposite(turnRight(h)); }
+
+namespace streets {
+
+namespace {
+
+// One light cycle: traffic along X gets green, then yellow, then everyone
+// red for a moment, then the same for traffic along Z.
+constexpr float kGreen = 17.0f, kYellow = 3.5f, kAllRed = 1.5f;
+constexpr float kCycle = 2.0f * (kGreen + kYellow + kAllRed);
+
+float cyclePhase(const World& w, int lx, int lz, float time)
+{
+    // Each junction starts its cycle at its own time (staggered along the
+    // avenues a little, like a "green wave").
+    const float offset = float(hashOf(w.settings().seed, 515, lx, lz) % 1000) / 1000.0f * kCycle;
+    const float t = std::fmod(time + offset, kCycle);
+    return t < 0.0f ? t + kCycle : t;
+}
+
+} // namespace
+
+glm::vec2 junctionCentre(const World& w, int lx, int lz)
+{
+    return w.origin() + glm::vec2(float(lx), float(lz)) * w.pitch() + glm::vec2(w.roadWidth() * 0.5f);
+}
+
+RoadKind roadFrom(const World& w, int lx, int lz, Heading h)
+{
+    if (w.intersectionKind(lx, lz) == RoadKind::None)
+        return RoadKind::None;
+    switch (h) {
+    case Heading::PosX: return w.roadX(lx, lz);
+    case Heading::NegX: return w.roadX(lx - 1, lz);
+    case Heading::PosZ: return w.roadZ(lx, lz);
+    default: return w.roadZ(lx, lz - 1);
+    }
+}
+
+int armCount(const World& w, int lx, int lz)
+{
+    int n = 0;
+    for (Heading h : {Heading::PosX, Heading::NegX, Heading::PosZ, Heading::NegZ})
+        n += roadFrom(w, lx, lz, h) != RoadKind::None;
+    return n;
+}
+
+float laneOffset(const World& w) { return w.settings().laneWidth * 0.5f; }
+
+float speedLimit(RoadKind kind)
+{
+    switch (kind) {
+    case RoadKind::Country: return 21.0f; // ~75 km/h
+    case RoadKind::Bridge: return 13.5f;
+    default: return 12.5f;                // ~45 km/h, a city street
+    }
+}
+
+bool hasSignals(const World& w, int lx, int lz)
+{
+    if (w.intersectionKind(lx, lz) != RoadKind::Street || armCount(w, lx, lz) < 3)
+        return false;
+    // City junctions (a built-up block on a corner, busy enough) get lights;
+    // quiet suburban corners are all-way stops.
+    const glm::vec2 c = junctionCentre(w, lx, lz);
+    if (w.density(c) < 0.32f && w.density(c - glm::vec2(w.pitch() * 0.5f)) < 0.32f)
+        return false;
+    return w.isUrban(lx, lz) || w.isUrban(lx - 1, lz) || w.isUrban(lx, lz - 1) || w.isUrban(lx - 1, lz - 1);
+}
+
+Signal signalFor(const World& w, int lx, int lz, bool travellingAlongX, float time)
+{
+    if (!hasSignals(w, lx, lz))
+        return Signal::None;
+    float t = cyclePhase(w, lx, lz, time);
+    if (!travellingAlongX)
+        t = std::fmod(t + kCycle * 0.5f, kCycle);
+    if (t < kGreen) return Signal::Green;
+    if (t < kGreen + kYellow) return Signal::Yellow;
+    return Signal::Red;
+}
+
+float signalTimeLeft(const World& w, int lx, int lz, bool travellingAlongX, float time)
+{
+    float t = cyclePhase(w, lx, lz, time);
+    if (!travellingAlongX)
+        t = std::fmod(t + kCycle * 0.5f, kCycle);
+    if (t < kGreen) return kGreen - t;
+    if (t < kGreen + kYellow) return kGreen + kYellow - t;
+    return kCycle - t;
+}
+
+bool walkSignal(const World& w, int lx, int lz, bool crossingRoadAlongX, float time)
+{
+    // People get the "walk" while the traffic they'd cross has a red light,
+    // but not in the last seconds before it turns green again.
+    if (!hasSignals(w, lx, lz))
+        return true; // all-way stop: look both ways (the walker checks for cars)
+    if (signalFor(w, lx, lz, crossingRoadAlongX, time) != Signal::Red)
+        return false;
+    return signalTimeLeft(w, lx, lz, crossingRoadAlongX, time) > 7.0f;
+}
+
+float roadHeight(const World& w, glm::vec2 p)
+{
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = p - w.origin();
+    const int bx = int(std::floor(rel.x / pitch)), bz = int(std::floor(rel.y / pitch));
+    const float fx = rel.x - float(bx) * pitch, fz = rel.y - float(bz) * pitch;
+    RoadKind kind = RoadKind::None;
+    float deck = 0.0f;
+    if (fx < rw && fz < rw) {
+        kind = w.intersectionKind(bx, bz);
+        if (kind == RoadKind::Bridge)
+            deck = std::max({w.bridgeDeckX(bx - 1, bz), w.bridgeDeckX(bx, bz), w.bridgeDeckZ(bx, bz - 1), w.bridgeDeckZ(bx, bz)});
+    } else if (fz < rw) {
+        kind = w.roadX(bx, bz);
+        deck = w.bridgeDeckX(bx, bz);
+    } else if (fx < rw) {
+        kind = w.roadZ(bx, bz);
+        deck = w.bridgeDeckZ(bx, bz);
+    }
+    switch (kind) {
+    case RoadKind::Bridge: return deck;
+    case RoadKind::Country: return groundAt(w, p);
+    case RoadKind::Street: return 0.0f;
+    default: return std::max(groundAt(w, p), 0.0f);
+    }
+}
+
+float trafficDensity(const World& w, glm::vec2 p)
+{
+    const float d = w.density(p);
+    return w.settlementAt(p) ? std::clamp(0.25f + d, 0.0f, 1.0f) : 0.08f;
+}
+
+bool hasSidewalk(const World& w, int bx, int bz)
+{
+    const BlockKind k = w.blockKind(bx, bz);
+    return k == BlockKind::Urban || k == BlockKind::Park;
+}
+
+glm::vec2 sidewalkCorner(const World& w, int bx, int bz, int corner, float inset)
+{
+    const glm::vec2 lo = w.blockMin(bx, bz);
+    const float s = w.settings().blockSize;
+    const glm::vec2 hi = lo + glm::vec2(s);
+    switch (corner) {
+    case 0: return {lo.x + inset, lo.y + inset};
+    case 1: return {hi.x - inset, lo.y + inset};
+    case 2: return {hi.x - inset, hi.y - inset};
+    default: return {lo.x + inset, hi.y - inset};
+    }
+}
+
+} // namespace streets
+} // namespace sandbox

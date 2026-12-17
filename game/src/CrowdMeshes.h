@@ -1,0 +1,55 @@
+#pragma once
+// Drawing the people on the streets: every look in pedLooks() gets the
+// realistic MakeHuman body (HumanBody.h) with its own shape and clothes,
+// plus a lighter copy for people further away. Each person on screen gets
+// their own copy skinned to their skeleton every frame (on the CPU, like
+// the player's body): the detailed body for the few nearest, the light one
+// for everyone else.
+
+#include "Pedestrians.h"
+
+#include <redline/Frustum.h>
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+#include <redline/Skinning.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace sandbox {
+
+class CrowdMeshes {
+public:
+    // Builds every look's bodies (a second or two). False if the body files are missing.
+    bool load(const PedestrianSystem& people);
+    bool loaded() const { return !m_looks.empty(); }
+
+    // Adds an instance for everyone in view. `blend`: how far between the
+    // last two simulation steps this frame is.
+    void draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
+              std::vector<redline::MeshInstance>& out);
+
+    int nearBodies = 8;            // the detailed body for at most this many
+    float nearDistance = 16.0f;    // metres
+    float drawDistance = 140.0f;
+
+    size_t triangles(bool detailed) const;
+
+private:
+    struct Look {
+        redline::SkinnedMeshData full, light;
+    };
+    struct Slot {
+        bool detailed = false;
+        std::unique_ptr<redline::Mesh> mesh;
+        bool seen = false;
+        bool still = false; // lying still: skinned once, kept
+    };
+    std::vector<Look> m_looks;
+    std::unordered_map<uint32_t, Slot> m_slots;
+    std::vector<redline::Vertex> m_vertices;
+    std::vector<glm::mat4> m_bones;
+};
+
+} // namespace sandbox

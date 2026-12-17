@@ -1,6 +1,6 @@
-# Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
-add_executable(RedlineSandbox
-    src/main.cpp
+# The game's code (the world, people, cars, traffic...) as a library, so the
+# headless checks in tests/ can run the same simulation without a window.
+add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/HumanBody.h
     src/Animation.cpp
@@ -13,10 +13,14 @@ add_executable(RedlineSandbox
     src/Cars.h
     src/ChaseCamera.cpp
     src/ChaseCamera.h
+    src/CrowdMeshes.cpp
+    src/CrowdMeshes.h
     src/CharacterMeshes.cpp
     src/CharacterMeshes.h
     src/Player.cpp
     src/Player.h
+    src/Pedestrians.cpp
+    src/Pedestrians.h
     src/Props.cpp
     src/Props.h
     src/Random.h
@@ -32,10 +36,16 @@ add_executable(RedlineSandbox
     src/Signs.h
     src/Simulation.cpp
     src/Simulation.h
+    src/Streets.cpp
+    src/Streets.h
     src/StreetProps.cpp
     src/StreetProps.h
     src/Surfaces.cpp
     src/Surfaces.h
+    src/TrafficLights.cpp
+    src/TrafficLights.h
+    src/Traffic.cpp
+    src/Traffic.h
     src/ThirdPersonCamera.cpp
     src/ThirdPersonCamera.h
     src/World.cpp
@@ -43,10 +53,17 @@ add_executable(RedlineSandbox
     src/WorldMeshes.cpp
     src/WorldMeshes.h
 )
-target_link_libraries(RedlineSandbox PRIVATE Redline::Engine)
+target_link_libraries(RedlineGame PUBLIC Redline::Engine)
+target_include_directories(RedlineGame PUBLIC src)
 
-if(MSVC)
-    target_compile_options(RedlineSandbox PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(RedlineSandbox PRIVATE -Wall -Wextra)
-endif()
+# Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.
+add_executable(RedlineSandbox src/main.cpp)
+target_link_libraries(RedlineSandbox PRIVATE RedlineGame)
+
+foreach(_target RedlineGame RedlineSandbox)
+    if(MSVC)
+        target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(${_target} PRIVATE -Wall -Wextra)
+    endif()
+endforeach()

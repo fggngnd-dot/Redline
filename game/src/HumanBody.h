@@ -19,4 +19,9 @@ namespace sandbox {
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error);
 
+// A lighter copy of a body for people further away: nearby vertices of the
+// same cloth and bone (within `cellMetres`) are merged into one ("vertex
+// clustering"). About a fifth of the triangles at 4 cm.
+redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, float heightMetres, float cellMetres);
+
 } // namespace sandbox

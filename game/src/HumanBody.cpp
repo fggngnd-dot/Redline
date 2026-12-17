@@ -26,12 +26,20 @@ namespace {
 
 bool readFile(const std::string& path, std::string& out)
 {
+    // Every person is built from the same few files: read each once.
+    static std::map<std::string, std::string> cache;
+    auto it = cache.find(path);
+    if (it != cache.end()) {
+        out = it->second;
+        return true;
+    }
     std::ifstream f(redline::assetPath(path), std::ios::binary);
     if (!f)
         return false;
     std::stringstream ss;
     ss << f.rdbuf();
     out = ss.str();
+    cache[path] = out;
     return true;
 }
 
@@ -130,10 +138,17 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         if (error) *error = why;
         return false;
     };
-    std::string objText, targetText, skelText, weightText;
-    if (!readFile("human/base.obj", objText) || !readFile("human/caucasian-male-young.target", targetText) ||
-        !readFile("human/default.mhskel", skelText) || !readFile("human/default_weights.mhw", weightText))
+    std::string objText, skelText, weightText;
+    if (!readFile("human/base.obj", objText) || !readFile("human/default.mhskel", skelText) ||
+        !readFile("human/default_weights.mhw", weightText))
         return fail("assets/human/ files missing (re-run CMake configure to download them)");
+    std::vector<std::pair<std::string, float>> targets;
+    for (const auto& [name, weight] : look.body) {
+        std::string text;
+        if (!readFile("human/" + name + ".target", text))
+            return fail("assets/human/" + name + ".target missing (re-run CMake configure to download it)");
+        targets.emplace_back(std::move(text), weight);
+    }
 
     // --- The mesh ---
     std::vector<glm::vec3> pos;
@@ -175,8 +190,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     if (faces.empty())
         return fail("human/base.obj has no body");
 
-    // The young adult male shape (a "target": per-vertex offsets).
-    {
+    // The body's shape: "targets" (per-vertex offsets), blended by weight.
+    for (const auto& [targetText, weight] : targets) {
         std::istringstream in(targetText);
         std::string line;
         while (std::getline(in, line)) {
@@ -185,7 +200,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             int i;
             glm::vec3 d;
             if (std::sscanf(line.c_str(), "%d %f %f %f", &i, &d.x, &d.y, &d.z) == 4 && i >= 0 && size_t(i) < pos.size())
-                pos[size_t(i)] += d;
+                pos[size_t(i)] += d * weight;
         }
     }
 
@@ -297,8 +312,13 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const float depth = (m.z - headBackZ) / std::max(0.05f, headFrontZ - headBackZ); // 0 back .. 1 front
         if (m.y > crown - 0.06f && depth < 0.9f) return true;  // top, down to the hairline
         if (m.y > crown - 0.12f && depth < 0.55f) return true; // sides, above the ears
-        return m.y > crown - 0.2f && depth < 0.33f;            // back of the head
+        if (m.y > crown - 0.2f && depth < 0.33f) return true; // back of the head
+        // Longer hair: down the back of the head to the neck, and over the sides.
+        return look.hairLength > 0.0f && m.y > crown - 0.2f - 0.12f * look.hairLength && depth < 0.3f + 0.25f * look.hairLength;
     };
+    // Bare arms below this height on the upper arm (short sleeves), bare legs below this (shorts).
+    const float sleeveEnd = rig.restJoint(UpperArmL).y - 0.11f * rig.scale();
+    const float shortsEnd = rig.restJoint(ThighL).y - 0.24f * rig.scale();
 
     auto clothOf = [&](const Face& f) {
         if (f.group == Hair) return Cloth::Hair;
@@ -319,14 +339,21 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             return Cloth::Hair;
         if (b == FootL || b == FootR || m.y < 0.085f)
             return m.y < 0.025f ? Cloth::Soles : Cloth::Shoes;
-        if (b == ThighL || b == ThighR || b == ShinL || b == ShinR || b == Pelvis)
+        if (b == ThighL || b == ThighR || b == ShinL || b == ShinR || b == Pelvis) {
+            if (look.shorts && b != Pelvis && m.y < shortsEnd)
+                return Cloth::Skin;
             return Cloth::Jeans;
+        }
         const bool torso = b == Spine || b == Chest;
         const bool arm = b == UpperArmL || b == UpperArmR || b == ForeArmL || b == ForeArmR;
-        if (arm)
-            return Cloth::Jacket; // sleeves; bare hands are sorted out below
+        if (arm) {
+            if (!look.wearsJacket && look.shortSleeves && (b == ForeArmL || b == ForeArmR || m.y < sleeveEnd))
+                return Cloth::Skin;
+            return look.wearsJacket ? Cloth::Jacket : Cloth::Tee; // sleeves; bare hands are sorted out below
+        }
         if (torso) {
             if (m.y > restHead.y - 0.035f) return Cloth::Skin; // neck
+            if (!look.wearsJacket) return Cloth::Tee;
             // An open jacket shows the tee down the middle of the chest.
             if (std::abs(m.x) < 0.07f && m.z > 0.0f) return Cloth::Tee;
             return Cloth::Jacket;
@@ -350,7 +377,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         {look.skin, -1, redline::Material::Skin, 1.0f},
         {look.shirt * 1.8f, sf.cotton, redline::Material::Plain, 1.6f}, // the jersey photo is mid-grey
         {look.jacket * 2.2f, sf.leather, redline::Material::Plain, 1.6f},
-        {glm::vec3(1.0f), sf.denim, redline::Material::Plain, 1.6f},
+        look.denim ? ClothLook{look.denimTint, sf.denim, redline::Material::Plain, 1.6f}
+                   : ClothLook{look.pants * 1.8f, sf.cotton, redline::Material::Plain, 1.6f},
         {look.shoes, sf.leather, redline::Material::Plain, 1.0f},
         {look.soles, -1, redline::Material::Plain, 1.0f},
         {look.hair, -1, redline::Material::Hair, 1.0f},
@@ -397,7 +425,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     };
     for (const Face& f : faces) {
         Cloth cloth = clothOf(f);
-        if (cloth == Cloth::Jacket) {
+        if (cloth == Cloth::Jacket || cloth == Cloth::Tee) {
             // Bare hands: anything on a forearm past the wrist.
             const int b = mainBone(f.c[0].v);
             if (b == ForeArmL || b == ForeArmR) {
@@ -420,6 +448,81 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             out.bindPose.indices.insert(out.bindPose.indices.end(), {ids[0], ids[k], ids[k + 1]});
     }
     return true;
+}
+
+redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, float heightMetres, float cellMetres)
+{
+    const redline::MeshData& src = body.bindPose;
+    redline::SkinnedMeshData out;
+    out.inverseBind = body.inverseBind;
+    if (src.vertices.empty())
+        return out;
+    // The bind pose is in the model's own units: work the cell size out from its height.
+    const float unitsPerMetre = (src.bounds.max.y - src.bounds.min.y) / std::max(heightMetres, 0.1f);
+    const float cell = cellMetres * unitsPerMetre;
+    struct Cluster {
+        glm::vec3 position{0.0f}, normal{0.0f};
+        glm::vec2 uv{0.0f};
+        int count = 0;
+        uint32_t first = 0;
+    };
+    std::unordered_map<uint64_t, uint32_t> clusterOf;
+    std::vector<Cluster> clusters;
+    std::vector<uint32_t> remap(src.vertices.size());
+    for (size_t i = 0; i < src.vertices.size(); ++i) {
+        const redline::Vertex& v = src.vertices[i];
+        const redline::SkinWeights& w = body.weights[i];
+        const auto q = glm::ivec3(glm::floor((v.position - src.bounds.min) / cell));
+        // Same cell, same cloth, same main bone (so the legs never fuse together).
+        uint64_t key = uint64_t(q.x & 0x3FF) | (uint64_t(q.y & 0x3FF) << 10) | (uint64_t(q.z & 0x3FF) << 20);
+        key |= uint64_t(int(v.material + 0.5f) & 0x1F) << 30;
+        key |= uint64_t(int(v.layer + 1.5f) & 0xFF) << 35;
+        key |= uint64_t(w.bone[0] & 0x1F) << 43;
+        key |= (uint64_t(v.color.r * 255.0f) & 0xFF) << 48;
+        key |= (uint64_t(v.color.b * 255.0f) & 0xFF) << 56;
+        auto it = clusterOf.find(key);
+        uint32_t c;
+        if (it == clusterOf.end()) {
+            c = uint32_t(clusters.size());
+            clusterOf.emplace(key, c);
+            Cluster cl;
+            cl.first = uint32_t(i);
+            clusters.push_back(cl);
+        } else {
+            c = it->second;
+        }
+        Cluster& cl = clusters[c];
+        cl.position += v.position;
+        cl.normal += v.normal;
+        cl.uv += v.uv;
+        ++cl.count;
+        remap[i] = c;
+    }
+    out.bindPose.vertices.reserve(clusters.size());
+    for (const Cluster& cl : clusters) {
+        redline::Vertex v = src.vertices[cl.first];
+        v.position = cl.position / float(cl.count);
+        const float len = glm::length(cl.normal);
+        v.normal = len > 1e-6f ? cl.normal / len : v.normal;
+        v.uv = cl.uv / float(cl.count);
+        out.bindPose.vertices.push_back(v);
+        out.bindPose.bounds.include(v.position);
+        out.weights.push_back(body.weights[cl.first]);
+    }
+    std::unordered_map<uint64_t, bool> seen;
+    for (size_t t = 0; t + 2 < src.indices.size(); t += 3) {
+        uint32_t a = remap[src.indices[t]], b = remap[src.indices[t + 1]], c = remap[src.indices[t + 2]];
+        if (a == b || b == c || a == c)
+            continue;
+        // Skip a triangle already there (two collapsed onto the same three corners).
+        uint32_t k[3] = {a, b, c};
+        std::sort(k, k + 3);
+        const uint64_t key = (uint64_t(k[0]) << 42) ^ (uint64_t(k[1]) << 21) ^ uint64_t(k[2]);
+        if (!seen.emplace(key, true).second)
+            continue;
+        out.bindPose.indices.insert(out.bindPose.indices.end(), {a, b, c});
+    }
+    return out;
 }
 
 } // namespace sandbox

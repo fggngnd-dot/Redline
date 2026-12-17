@@ -8,6 +8,9 @@
 
 #include <array>
 #include <glm/vec3.hpp>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace sandbox {
 
@@ -19,6 +22,16 @@ struct CharacterLook {
     glm::vec3 pants{0.17f, 0.23f, 0.36f};  // jeans
     glm::vec3 shoes{0.92f, 0.92f, 0.90f};  // white trainers
     glm::vec3 soles{0.20f, 0.20f, 0.21f};
+
+    // The realistic body (HumanBody.h): its shape, as MakeHuman "targets"
+    // (files in assets/human/) and how much of each, and what they wear.
+    std::vector<std::pair<std::string, float>> body{{"caucasian-male-young", 1.0f}};
+    bool wearsJacket = true;   // an open jacket over the tee (false: just the top)
+    bool shortSleeves = false; // without a jacket: a T-shirt (true) or long sleeves
+    bool shorts = false;
+    bool denim = true;         // jeans (true) or cotton trousers in the pants colour
+    glm::vec3 denimTint{1.0f}; // the jeans' wash (white = the denim photo as it is)
+    float hairLength = 0.0f;   // 0 short .. 1 down to the neck
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,

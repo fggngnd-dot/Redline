@@ -12,7 +12,10 @@
 //   R                 go limp (ragdoll); press again to get up
 //   G                 drop a prop in front of you
 //   B                 a blast a few metres ahead (knocks props and you flying)
-//   F                 get into the nearest car (any parked car will do)
+//   F                 get into the nearest car (any parked car will do; one in
+//                     traffic: you pull the driver out, and they run for help)
+//   X                 draw / put away the pistol
+//   Right mouse       aim it          Left mouse  fire (into the air: it scares people)
 //
 // Driving
 //   W / S             accelerate / brake (hold S when stopped to reverse)
@@ -37,12 +40,15 @@
 //   F7                next time of day (noon, golden hour, dusk, night)
 //   F8                reflections on/off (Direct3D 12)
 //   F9                anti-aliasing on/off (Direct3D 12)
+//   F10               traffic and people on/off
 
 #include "CarAudio.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
 #include "CharacterMeshes.h"
+#include "CrowdMeshes.h"
+#include "TrafficLights.h"
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
@@ -56,6 +62,8 @@
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
+#include <redline/Frustum.h>
+#include <redline/MeshBuilder.h>
 #include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
@@ -64,6 +72,8 @@
 #include <redline/WorldStreamer.h>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -109,6 +119,10 @@ namespace {
 //   --showroom                 line every car model up along the street by the start
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
+//   --notraffic / --nopeople   empty streets
+//   --pistol                   start with the pistol out (--aim: aiming it)
+//   --fire-at N                fire the pistol at frame N
+//   --clock S                  start the traffic lights' clock at S seconds
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -140,6 +154,14 @@ struct Options {
     bool showroom = false;
     bool mute = false;
     std::string audioDemo;
+    bool traffic = true;
+    bool people = true;
+    bool pistol = false;
+    bool aim = false;
+    long fireAt = -1;
+    float clock = 0.0f;
+    long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -206,6 +228,23 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--notraffic")) {
+            o.traffic = false;
+        } else if (!std::strcmp(argv[i], "--nopeople")) {
+            o.people = false;
+        } else if (!std::strcmp(argv[i], "--pistol")) {
+            o.pistol = true;
+        } else if (!std::strcmp(argv[i], "--aim")) {
+            o.aim = true;
+        } else if (!std::strcmp(argv[i], "--fire-at") && i + 1 < argc) {
+            o.fireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
+            o.pedCam = std::strtol(argv[++i], nullptr, 10);
+            o.pedCamDistance = std::strtof(argv[++i], nullptr);
+            o.pedCamAngle = std::strtof(argv[++i], nullptr);
+            o.pedCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
+            o.clock = std::strtof(argv[++i], nullptr);
         }
     }
     return o;
@@ -216,7 +255,11 @@ struct LoadedWorld {
     std::shared_ptr<const sandbox::World> world;
     std::unique_ptr<redline::Mesh> horizon; // the whole island, coarse, out to the horizon
     std::unique_ptr<redline::Mesh> water;   // the sea, Lake Kaskaw and the rivers
+    std::vector<std::unique_ptr<redline::Mesh>> skyline; // every town's buildings, simple, in tiles
 };
+
+// Blocks per side of one skyline tile (16 x 78 m = 1.25 km).
+constexpr int kSkylineTileBlocks = 16;
 
 LoadedWorld makeWorld(uint64_t seed)
 {
@@ -230,6 +273,39 @@ LoadedWorld makeWorld(uint64_t seed)
         w.water = std::make_unique<redline::Mesh>(sandbox::buildWaterPlane(*w.world));
         char msg[120];
         std::snprintf(msg, sizeof msg, "Island and horizon built in %.1f s",
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        redline::log::info(msg);
+    }
+    {
+        // The skyline: built on every core at once, then put on the GPU.
+        const auto t0 = std::chrono::steady_clock::now();
+        const int tiles = (w.world->blocksPerSide() + kSkylineTileBlocks - 1) / kSkylineTileBlocks;
+        std::vector<redline::MeshData> data(size_t(tiles * tiles));
+        std::atomic<int> next{0};
+        auto work = [&] {
+            for (int t = next++; t < tiles * tiles; t = next++) {
+                const int tx = t % tiles, tz = t / tiles;
+                data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
+                                                            (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
+            }
+        };
+        std::vector<std::thread> threads;
+        const unsigned n = std::max(1u, std::thread::hardware_concurrency());
+        for (unsigned i = 1; i < n; ++i)
+            threads.emplace_back(work);
+        work();
+        for (std::thread& t : threads)
+            t.join();
+        size_t triangles = 0, bytes = 0;
+        for (const redline::MeshData& d : data)
+            if (!d.empty()) {
+                triangles += d.indices.size() / 3;
+                bytes += d.vertices.size() * sizeof(redline::Vertex) + d.indices.size() * 4;
+                w.skyline.push_back(std::make_unique<redline::Mesh>(d));
+            }
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Skyline: %zu tiles, %.0fk triangles, %.0f MB, built in %.1f s", w.skyline.size(),
+                      double(triangles) / 1000.0, double(bytes) / (1024.0 * 1024.0),
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         redline::log::info(msg);
     }
@@ -252,6 +328,9 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 
 // How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
 constexpr float kFarDetailRange = 2000.0f;
+// The skyline takes over from the streamed buildings here: any point nearer
+// than kFarDetailRange is always inside a loaded chunk.
+constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
 
 redline::StreamerSettings streamerSettings(const sandbox::World& w)
 {
@@ -375,6 +454,47 @@ int run(int argc, char** argv)
         sim.spawnPlayground();
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
+    sim.trafficEnabled = opt.traffic;
+    sim.pedestriansEnabled = opt.people;
+    sim.setTime(opt.clock);
+
+    // People on the streets: every look's body, detailed and light.
+    sandbox::CrowdMeshes crowd;
+    if (opt.people)
+        crowd.load(sim.pedestrians());
+    // Traffic lights: the pole, and its lamps lit red, amber or green.
+    auto trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(*world.world));
+    std::unique_ptr<redline::Mesh> trafficLightLamps[3];
+    for (int i = 0; i < 3; ++i)
+        trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
+            *world.world, i == 0 ? sandbox::Signal::Red : i == 1 ? sandbox::Signal::Yellow : sandbox::Signal::Green));
+    std::vector<sandbox::TrafficLightPlacement> trafficLights;
+    // The pistol (in the right hand: along the forearm's own frame, barrel
+    // down the arm, grip toward the palm) and its muzzle flash.
+    std::unique_ptr<redline::Mesh> pistolMesh, muzzleFlashMesh;
+    {
+        redline::MeshBuilder mb;
+        const glm::vec3 black{0.05f, 0.05f, 0.055f};
+        // Slide and frame (barrel along -Y, from the hand onwards), grip along -Z.
+        mb.box({-0.014f, -0.20f, -0.005f}, {0.014f, -0.02f, 0.03f}, black, redline::Material::Metal);
+        mb.box({-0.013f, -0.19f, -0.02f}, {0.013f, -0.05f, -0.005f}, black * 1.4f, redline::Material::Plain);
+        mb.box({-0.015f, -0.07f, -0.11f}, {0.015f, -0.02f, -0.005f}, black * 1.2f, redline::Material::Plain);
+        mb.box({-0.004f, -0.105f, -0.045f}, {0.004f, -0.06f, -0.04f}, black, redline::Material::Metal); // trigger guard
+        pistolMesh = std::make_unique<redline::Mesh>(mb.data());
+        redline::MeshBuilder fb;
+        fb.ellipsoid({0.0f, 0.0f, 0.0f}, glm::vec3(0.06f, 0.16f, 0.06f), {1.0f, 0.78f, 0.36f}, redline::Material::Emissive, 10, 6);
+        muzzleFlashMesh = std::make_unique<redline::Mesh>(fb.data());
+    }
+    float muzzleFlash = 0.0f;
+    std::string policeMessage;
+    float policeMessageTime = 0.0f;
+    bool aiming = false;
+    bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
+    if (opt.pistol) {
+        sandbox::SimInput draw;
+        draw.toggleWeapon = true;
+        sim.update(draw, 0.0f);
+    }
 
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
@@ -585,6 +705,12 @@ int run(int argc, char** argv)
             renderer.antiAliasing = !renderer.antiAliasing;
             redline::log::info(renderer.antiAliasing ? "Anti-aliasing on" : "Anti-aliasing off");
         }
+        if (window.wasKeyPressed(redline::Key::F10)) {
+            sim.trafficEnabled = sim.pedestriansEnabled = !(sim.trafficEnabled || sim.pedestriansEnabled);
+            if (sim.pedestriansEnabled && !crowd.loaded())
+                crowd.load(sim.pedestrians());
+            redline::log::info(sim.trafficEnabled ? "Traffic and people on" : "Traffic and people off");
+        }
         if (window.wasKeyPressed(redline::Key::F5)) {
             // Towns first, then Shy Town's landmarks.
             const auto& towns = world.world->settlements();
@@ -603,6 +729,61 @@ int run(int argc, char** argv)
                 sim.dropPlayerAt(t.centre.x + 3.0f, t.centre.y + 3.0f, sim.player().yaw());
                 faceCameraBehindPlayer();
                 streamer.preload(sim.player().focus(), 400.0f);
+            }
+        }
+        if (opt.pedCam >= 0 && frame >= opt.pedCam) {
+            // Screenshot helper: frame someone near the player (someone waiting at a crossing, if anyone is), or,
+            // with a negative distance, the player from behind, looking at the people running away.
+            static uint32_t pedCamId = 0;
+            using S = sandbox::Pedestrian::State;
+            const sandbox::Pedestrian* who = nullptr;
+            for (const auto& p : sim.pedestrians().people())
+                if (p->id == pedCamId)
+                    who = p.get();
+            if (!who) {
+                float best = 1e30f;
+                for (const auto& p : sim.pedestrians().people()) {
+                    float d = glm::length(p->position - sim.player().feet());
+                    if (p->state == S::WaitingToCross)
+                        d *= 0.5f;
+                    if (p->state != S::Ragdoll && p->state != S::Down && d < best) {
+                        best = d;
+                        who = p.get();
+                    }
+                }
+            }
+            glm::vec3 subject{0.0f}, look{0.0f};
+            float facing = 0.0f;
+            bool have = false;
+            if (opt.pedCamDistance < 0.0f) {
+                subject = sim.player().feet();
+                glm::vec3 sum{0.0f};
+                int n = 0;
+                for (const auto& p : sim.pedestrians().people())
+                    if (glm::length(p->position - subject) < 45.0f &&
+                        (p->state == S::Fleeing || p->state == S::Cowering || p->state == S::HandsUp || p->state == S::Startled)) {
+                        sum += p->position;
+                        ++n;
+                    }
+                const glm::vec3 target = n > 0 ? sum / float(n) : subject + glm::vec3(std::sin(sim.player().yaw()), 0, std::cos(sim.player().yaw())) * 10.0f;
+                const glm::vec3 d = target - subject;
+                facing = std::atan2(d.x, d.z) + glm::radians(180.0f); // camera behind the player
+                look = glm::mix(subject, target, 0.35f) + glm::vec3(0.0f, 1.2f, 0.0f);
+                have = true;
+            } else if (who) {
+                pedCamId = who->id;
+                subject = who->position;
+                facing = who->yaw;
+                look = who->position + glm::vec3(0.0f, 1.25f, 0.0f);
+                have = true;
+            }
+            if (have) {
+                const float a = facing + glm::radians(opt.pedCamAngle), dist = std::abs(opt.pedCamDistance);
+                camera.position = subject + glm::vec3(std::sin(a) * dist, opt.pedCamHeight, std::cos(a) * dist);
+                const glm::vec3 d = look - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
             }
         }
         if (frame == opt.flyAt && opt.hasCamera) {
@@ -672,6 +853,13 @@ int run(int argc, char** argv)
                 in.toggleRagdoll = true;
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
+        if (!flying && !driving) {
+            in.toggleWeapon = window.wasKeyPressed(redline::Key::X);
+            aiming = sim.weaponOut() && (window.isMouseDown(redline::MouseButton::Right) || opt.aim);
+            in.aiming = aiming;
+            in.fire = (sim.weaponOut() && window.isCursorCaptured() && window.wasMousePressed(redline::MouseButton::Left)) ||
+                      frame == opt.fireAt;
+        }
         in.cameraYaw = follow.yawRadians();
         const bool paused = opt.pauseAt >= 0 && frame >= opt.pauseAt;
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
@@ -712,9 +900,10 @@ int run(int argc, char** argv)
             focus += pelvisNow - bones[redline::physics::Pelvis].current.position;
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && sim.playerCar() != nullptr;
-        const glm::vec3 viewPos = flying ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 viewFwd = flying ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
+        const bool freeCamera = flying || shotCam;
+        const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
 
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen)
@@ -723,7 +912,7 @@ int run(int argc, char** argv)
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
-        const redline::CameraView view = flying
+        const redline::CameraView view = freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
@@ -735,6 +924,15 @@ int run(int argc, char** argv)
         instances.clear();
         instances.push_back({world.horizon.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kFarDetailRange - 150.0f, 0.0f, 0.0f, 16.0f)});
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+        // The skyline beyond the streamed chunks (tiles wholly inside them are skipped).
+        for (const auto& tile : world.skyline) {
+            const redline::Bounds& b = tile->bounds();
+            const glm::vec3 farCorner{viewPos.x < (b.min.x + b.max.x) * 0.5f ? b.max.x : b.min.x, b.max.y,
+                                      viewPos.z < (b.min.z + b.max.z) * 0.5f ? b.max.z : b.min.z};
+            if (glm::length(farCorner - viewPos) < kSkylineFrom)
+                continue;
+            instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f)});
+        }
         streamer.collectMeshes(viewPos, drawList);
         renderer.groundOccluders.clear();
         const auto& bones = sim.playerBones();
@@ -843,6 +1041,43 @@ int run(int argc, char** argv)
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
+        // Traffic further out: "ghost" cars moved along their lanes (no physics there).
+        for (const auto& a : sim.traffic().agents()) {
+            if (a->car)
+                continue; // a physics car: drawn above with the rest
+            const glm::vec3 pos = glm::mix(a->previousPosition, a->position, blend);
+            float dy = a->yaw - a->previousYaw;
+            while (dy > 3.14159265f) dy -= 6.2831853f;
+            while (dy < -3.14159265f) dy += 6.2831853f;
+            const glm::quat rot = glm::angleAxis(a->previousYaw + dy * blend, glm::vec3(0, 1, 0));
+            const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(a->model)], a->paint);
+            const int lights = (night ? 1 : 0) | (a->braking ? 2 : 0);
+            drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
+        }
+        // People.
+        crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        // Traffic lights.
+        trafficLights.clear();
+        sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
+        for (const sandbox::TrafficLightPlacement& t : trafficLights) {
+            const float c = std::cos(t.yaw), sn = std::sin(t.yaw);
+            const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+            instances.push_back({trafficLightPole.get(), rot, t.position});
+            const int lamp = t.signal == sandbox::Signal::Red ? 0 : t.signal == sandbox::Signal::Yellow ? 1 : 2;
+            instances.push_back({trafficLightLamps[lamp].get(), rot, t.position});
+        }
+        // The pistol in the player's hand, and its flash.
+        if (sim.weaponOut() && !sim.playerCar() && !flying) {
+            const redline::physics::BoneTransform hand = bones[redline::physics::ForeArmR].at(blend);
+            const float forearm = sim.rig().boneLength(redline::physics::ForeArmR);
+            const glm::vec3 grip = hand.position + hand.rotation * glm::vec3(0.0f, -forearm - 0.05f, 0.02f);
+            // Twist so the grip points down the hand (toward the palm): the hand's -Z.
+            instances.push_back({pistolMesh.get(), glm::mat3_cast(hand.rotation), grip});
+            if (muzzleFlash > 0.0f)
+                instances.push_back({muzzleFlashMesh.get(), glm::mat3_cast(hand.rotation),
+                                     grip + hand.rotation * glm::vec3(0.0f, -0.27f, 0.01f)});
+        }
+        muzzleFlash = std::max(0.0f, muzzleFlash - dt);
 
         renderer.indoorVolumes.clear();
         {
@@ -924,12 +1159,30 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
+            const std::vector<glm::vec3> shots = sim.takeShots();
+            if (!shots.empty()) {
+                muzzleFlash = 0.05f;
+                if (frame == opt.fireAt || frame == opt.fireAt + 1)
+                    redline::log::info("Shot fired at frame " + std::to_string(frame));
+            }
+            carAudio.events(sim.takeHorns(), shots, viewPos, right);
+        }
+        for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
+            const std::string where = placeName(*world.world, call.position);
+            if (call.callers == 1)
+                policeMessage = "Police called: " + call.what + " (" + where + ")";
+            else
+                policeMessage = "Police called: " + call.what + " (" + std::to_string(call.callers) + " callers)";
+            policeMessageTime = 10.0f;
+            if (call.callers == 1 || call.callers % 5 == 0)
+                redline::log::info(policeMessage);
         }
 
         window.endFrame();
 
         // --- Status in the title bar ---
         fpsTimer += dt;
+        policeMessageTime = std::max(0.0f, policeMessageTime - dt);
         ++fpsFrames;
         if (fpsTimer >= 0.5) {
             const redline::StreamerStats st = streamer.stats();
@@ -951,13 +1204,17 @@ int run(int argc, char** argv)
                 std::snprintf(mode, sizeof mode, "%s, %.1f m/s", sim.player().stateName(),
                               double(glm::length(glm::vec2(v.x, v.z))));
             }
-            char title[400];
+            const sandbox::TrafficStats ts = sim.traffic().stats();
+            char title[600];
             std::snprintf(title, sizeof title,
-                          "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s  |  %zu chunks (%.0f MB), %zu loading%s  |  "
-                          "%.1fk triangles%s  |  %zu props",
-                          apiName, fpsFrames / fpsTimer, placeName(*world.world, viewPos).c_str(), mode, st.chunksLoaded,
-                          double(st.gpuMegabytes), st.queued + st.generating + st.readyToUpload,
-                          streamingFrozen ? " (FROZEN)" : "", double(rs.triangles) / 1000.0, vram, sim.props().size());
+                          "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "
+                          "%zu loading%s  |  %.1fk triangles%s%s%s",
+                          apiName, fpsFrames / fpsTimer, placeName(*world.world, viewPos).c_str(), mode,
+                          sim.weaponOut() ? (aiming ? ", aiming the pistol" : ", pistol out") : "", ts.physics + ts.ghosts,
+                          sim.pedestrians().people().size(), st.chunksLoaded, double(st.gpuMegabytes),
+                          st.queued + st.generating + st.readyToUpload, streamingFrozen ? " (FROZEN)" : "",
+                          double(rs.triangles) / 1000.0, vram, policeMessageTime > 0.0f ? "  |  " : "",
+                          policeMessageTime > 0.0f ? policeMessage.c_str() : "");
             window.setTitle(title);
             fpsTimer = 0.0;
             fpsFrames = 0;

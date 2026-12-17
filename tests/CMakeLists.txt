@@ -5,3 +5,8 @@ target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
 add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
+
+# Traffic and pedestrians on the real island: cars keep to their lanes and stop
+# at red lights, people walk and cross, panic spreads, witnesses call the police.
+add_executable(RedlineTrafficChecks TrafficChecks.cpp)
+target_link_libraries(RedlineTrafficChecks PRIVATE RedlineGame)

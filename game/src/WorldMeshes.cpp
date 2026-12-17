@@ -1288,4 +1288,63 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     return out;
 }
 
+redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1, int bz1)
+{
+    // What a city looks like from kilometres away: every building as its
+    // simple far shape (the shader paints the windows, lit at night), the
+    // landmarks, and the street grid as flat paving, so the island's coarse
+    // ground isn't seen through the city. No props, trees or markings.
+    MeshBuilder mb;
+    const WorldSettings& s = world.settings();
+    const Surfaces& sf = surfaces();
+    const float k = s.kerbHeight, rw = world.roadWidth(), pitch = world.pitch();
+    const int maxBlock = world.blocksPerSide() - 1;
+    for (int bz = std::max(bz0, 0); bz <= std::min(bz1, maxBlock); ++bz)
+        for (int bx = std::max(bx0, 0); bx <= std::min(bx1, maxBlock); ++bx) {
+            const BlockKind kind = world.blockKind(bx, bz);
+            if (kind == BlockKind::Landmark) {
+                const BlockPlan plan = world.planBlock(bx, bz);
+                for (const LandmarkPlacement& l : world.landmarks())
+                    if (l.id == plan.landmark && l.anchorX == bx && l.anchorZ == bz)
+                        buildLandmark(mb, world, l, true);
+                continue;
+            }
+            if (kind != BlockKind::Urban && kind != BlockKind::Park)
+                continue;
+            const BlockPlan b = world.planBlock(bx, bz);
+            // The streets on the block's low sides (city streets are flat at y = 0).
+            const glm::vec2 c = world.origin() + glm::vec2(float(bx), float(bz)) * pitch;
+            mb.texture = sf.asphalt;
+            if (world.roadX(bx, bz) == RoadKind::Street)
+                mb.quadXZ(c.x + rw, c.y, c.x + pitch, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+            if (world.roadZ(bx, bz) == RoadKind::Street)
+                mb.quadXZ(c.x, c.y + rw, c.x + rw, c.y + pitch, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+            if (world.intersectionKind(bx, bz) == RoadKind::Street)
+                mb.quadXZ(c.x, c.y, c.x + rw, c.y + rw, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+            mb.texture = sf.sidewalk;
+            mb.quadXZ(b.x0, b.z0, b.x1, b.z1, k, kSidewalk, Material::Concrete);
+            mb.texture = -1;
+            if (kind == BlockKind::Park) {
+                const float sw = s.sidewalkWidth;
+                mb.texture = sf.grass;
+                mb.quadXZ(b.x0 + sw, b.z0 + sw, b.x1 - sw, b.z1 - sw, k + 0.03f, kGrass, Material::Foliage);
+                mb.texture = -1;
+                continue;
+            }
+            for (const Lot& lot : b.lots) {
+                if (lot.house)
+                    house(mb, lot, k, true);
+                else
+                    building(mb, lot, b, k, b.density, true);
+            }
+        }
+    mb.texture = -1;
+    redline::MeshData out = std::move(mb.data());
+    if (!out.empty()) {
+        const glm::vec2 o = world.origin() + glm::vec2(float(bx0), float(bz0)) * pitch;
+        out.rebase({o.x, 0.0f, o.y});
+    }
+    return out;
+}
+
 } // namespace sandbox

@@ -8,6 +8,7 @@
 
 #include "CarModels.h"
 #include "Cars.h"
+#include "Traffic.h"
 
 #include <glm/vec3.hpp>
 #include <memory>
@@ -33,6 +34,9 @@ public:
     // listenerRight: the camera's right, for left/right panning.
     void update(const Car* car, const std::vector<CrashEvent>& crashes, const glm::vec3& listener,
                 const glm::vec3& listenerRight, bool horn, float dt);
+    // Other drivers' horns and gunshots, placed around the listener.
+    void events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
+                const glm::vec3& listenerRight);
 
 private:
     redline::audio::AudioDevice& m_device;
