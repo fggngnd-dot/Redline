@@ -1,0 +1,74 @@
+#pragma once
+#include <glm/vec2.hpp>
+#include <string>
+
+struct GLFWwindow;
+
+namespace redline {
+
+// Keys the engine knows about. Values match GLFW key codes.
+enum class Key : int {
+    Space = 32, A = 65, D = 68, E = 69, F = 70, Q = 81, S = 83, W = 87,
+    Escape = 256, F1 = 290, F2 = 291, F3 = 292, LeftShift = 340, LeftControl = 341,
+};
+
+enum class MouseButton : int { Left = 0, Right = 1, Middle = 2 };
+
+struct WindowSettings {
+    std::string title = "Redline";
+    int width = 1600;
+    int height = 900;
+    bool vsync = true;
+    int msaaSamples = 4;
+};
+
+// An operating-system window with an OpenGL 3.3 context, plus keyboard and
+// mouse input for it.
+class Window {
+public:
+    explicit Window(const WindowSettings& settings);
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+
+    bool isOpen() const;
+    void close();
+
+    // Call once per frame: shows the finished frame and reads new input.
+    void endFrame();
+
+    void setTitle(const std::string& title);
+    glm::ivec2 framebufferSize() const;
+
+    bool isKeyDown(Key key) const;
+    bool wasKeyPressed(Key key) const; // true only on the frame it went down
+    bool isMouseDown(MouseButton button) const;
+    bool wasMousePressed(MouseButton button) const;
+    glm::vec2 mouseDelta() const { return m_mouseDelta; }
+    float scrollDelta() const { return m_scrollDelta; }
+
+    // Hides the cursor and locks it to the window, for mouse-look.
+    void setCursorCaptured(bool captured);
+    bool isCursorCaptured() const { return m_cursorCaptured; }
+
+    // Seconds since the window opened.
+    double time() const;
+
+private:
+    static void onScroll(GLFWwindow* w, double dx, double dy);
+    void pollInput();
+
+    GLFWwindow* m_window = nullptr;
+    bool m_cursorCaptured = false;
+    bool m_keys[512] = {};
+    bool m_prevKeys[512] = {};
+    bool m_mouse[8] = {};
+    bool m_prevMouse[8] = {};
+    glm::dvec2 m_lastCursor{0.0};
+    bool m_hasLastCursor = false;
+    glm::vec2 m_mouseDelta{0.0f};
+    float m_scrollDelta = 0.0f;
+    float m_scrollAccum = 0.0f;
+};
+
+} // namespace redline

@@ -1,0 +1,194 @@
+#include "redline/Renderer.h"
+#include "redline/Log.h"
+
+#include <cmath>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <stdexcept>
+#include <string>
+
+#include "Shaders.inl"
+
+namespace redline {
+
+namespace {
+constexpr const char* kVersion = "#version 330 core\n";
+
+std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* name)
+{
+    const std::string v = std::string(kVersion) + shaders::kCommon + vs;
+    const std::string f = std::string(kVersion) + shaders::kCommon + fs;
+    return std::make_unique<Shader>(v.c_str(), f.c_str(), name);
+}
+
+void applyEnvironment(const Shader& s, const Environment& env)
+{
+    s.set("uSunDir", glm::normalize(env.sunDirection));
+    s.set("uSunColor", env.sunColor);
+    s.set("uSunIntensity", env.sunIntensity);
+    s.set("uSkyZenith", env.skyZenith);
+    s.set("uSkyHorizon", env.skyHorizon);
+    s.set("uGroundBounce", env.groundBounce);
+    s.set("uExposure", env.exposure);
+}
+} // namespace
+
+Renderer::Renderer()
+{
+    m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
+    m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
+    m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
+    glGenVertexArrays(1, &m_emptyVao);
+    createShadowMap();
+}
+
+Renderer::~Renderer()
+{
+    glDeleteFramebuffers(1, &m_shadowFbo);
+    glDeleteTextures(1, &m_shadowTexture);
+    glDeleteVertexArrays(1, &m_emptyVao);
+}
+
+void Renderer::createShadowMap()
+{
+    if (m_shadowTexture) {
+        glDeleteFramebuffers(1, &m_shadowFbo);
+        glDeleteTextures(1, &m_shadowTexture);
+    }
+    glGenTextures(1, &m_shadowTexture);
+    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowMapSize, shadowMapSize, 0, GL_DEPTH_COMPONENT,
+                 GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    const float white[] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, white);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+    glGenFramebuffers(1, &m_shadowFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowTexture, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        throw std::runtime_error("Shadow map framebuffer is incomplete");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    m_allocatedShadowSize = shadowMapSize;
+}
+
+// Fits an orthographic "sun camera" tightly around everything in the scene.
+glm::mat4 Renderer::computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const
+{
+    Bounds all = shadowArea;
+    if (!all.valid())
+        for (const Mesh* m : meshes)
+            if (m->bounds().valid()) {
+                all.include(m->bounds().min);
+                all.include(m->bounds().max);
+            }
+    if (!all.valid())
+        return glm::mat4(1.0f);
+
+    const glm::vec3 center = (all.min + all.max) * 0.5f;
+    const float radius = glm::length(all.max - all.min) * 0.5f;
+    const glm::vec3 toSun = glm::normalize(env.sunDirection);
+    const glm::vec3 up = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+    const glm::mat4 lightView = glm::lookAt(center + toSun * radius * 2.0f, center, up);
+
+    Bounds ls;
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 corner((i & 1) ? all.max.x : all.min.x, (i & 2) ? all.max.y : all.min.y,
+                               (i & 4) ? all.max.z : all.min.z);
+        ls.include(glm::vec3(lightView * glm::vec4(corner, 1.0f)));
+    }
+    const glm::mat4 lightProj = glm::ortho(ls.min.x, ls.max.x, ls.min.y, ls.max.y, -ls.max.z - 1.0f, -ls.min.z + 1.0f);
+    return lightProj * lightView;
+}
+
+void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+                      glm::ivec2 viewportSize)
+{
+    m_stats = {};
+    if (viewportSize.x <= 0 || viewportSize.y <= 0)
+        return; // minimised
+
+    if (m_allocatedShadowSize != shadowMapSize)
+        createShadowMap();
+
+    const glm::mat4 lightViewProj = computeLightViewProj(meshes, env);
+
+    // 1) Shadow pass: render depth as seen from the sun.
+    if (shadowsEnabled) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+        glViewport(0, 0, shadowMapSize, shadowMapSize);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_CULL_FACE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(2.0f, 4.0f);
+        m_depthShader->bind();
+        m_depthShader->set("uLightViewProj", lightViewProj);
+        for (const Mesh* m : meshes) {
+            m->draw();
+            ++m_stats.drawCalls;
+        }
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // 2) Main pass.
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
+    glEnable(GL_MULTISAMPLE);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+
+    const glm::mat4 viewProj = camera.projection * camera.view;
+
+    // Sky first, with depth writes off, so the scene draws over it.
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    m_skyShader->bind();
+    applyEnvironment(*m_skyShader, env);
+    m_skyShader->set("uInvViewProj", glm::inverse(viewProj));
+    m_skyShader->set("uCameraPos", camera.position);
+    glBindVertexArray(m_emptyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    ++m_stats.drawCalls;
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    if (wireframe)
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+
+    m_litShader->bind();
+    applyEnvironment(*m_litShader, env);
+    m_litShader->set("uViewProj", viewProj);
+    m_litShader->set("uLightViewProj", lightViewProj);
+    m_litShader->set("uCameraPos", camera.position);
+    m_litShader->set("uAmbientIntensity", env.ambientIntensity);
+    m_litShader->set("uFogDensity", env.fogDensity);
+    m_litShader->set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
+    m_litShader->set("uShadowTexel", 1.0f / float(shadowMapSize));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+    m_litShader->set("uShadowMap", 0);
+
+    for (const Mesh* m : meshes) {
+        m->draw();
+        ++m_stats.drawCalls;
+        m_stats.triangles += m->triangleCount();
+    }
+
+    if (wireframe)
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glBindVertexArray(0);
+}
+
+} // namespace redline
