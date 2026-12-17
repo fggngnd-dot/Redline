@@ -95,6 +95,15 @@ struct OverlayVertex {
     uint32_t color = 0;       // sRGB with alpha, premultiplied: r | g << 8 | b << 16 | a << 24
 };
 
+// Screen settings the player picks (applied after tone mapping, both renderers).
+struct DisplayAdjust {
+    float brightness = 1.0f;         // multiplies the exposure (0.5 .. 1.5)
+    float gamma = 1.0f;              // above 1 lifts the shadows, below 1 deepens them
+    float filmGrain = 0.0f;          // 0 .. 1
+    int colorblind = 0;              // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia (daltonize filter)
+    float colorblindStrength = 1.0f; // 0 .. 1
+};
+
 struct RenderStats {
     size_t drawCalls = 0;
     size_t triangles = 0;     // drawn in the main (camera) pass
@@ -119,6 +128,7 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    DisplayAdjust display;          // brightness, gamma, film grain, colour-blind filter
 
     // Where the sun's shadows are sharpest. In a big world, shadows can only
     // cover the area around the camera: set shadowRadius (metres) and move

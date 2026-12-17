@@ -64,6 +64,9 @@ FONTS = [
     ("lobster", "Lobster-Regular.ttf", "Lobster", "Pablo Impallari"),
     ("abrilfatface", "AbrilFatface-Regular.ttf", "Abril Fatface", "TypeTogether"),
     ("bebasneue", "BebasNeue-Regular.ttf", "Bebas Neue", "Dharma Type"),
+    # Menus and subtitles: a clean text face, and a highly legible one for the accessibility option.
+    ("barlow", "Barlow-SemiBold.ttf", "Barlow", "Jeremy Tribby"),
+    ("atkinsonhyperlegible", "AtkinsonHyperlegible-Regular.ttf", "Atkinson Hyperlegible", "Braille Institute"),
 ]
 MODELS = [
     "fire_hydrant", "street_lamp_01", "street_lamp_02", "metal_trash_can", "utility_box_01",

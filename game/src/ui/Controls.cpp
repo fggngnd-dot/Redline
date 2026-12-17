@@ -1,0 +1,99 @@
+#include "ui/Controls.h"
+
+namespace sandbox::ui {
+
+using redline::Key;
+using redline::MouseButton;
+namespace in = redline::input;
+
+const std::vector<ActionInfo>& actions()
+{
+    static const std::vector<ActionInfo> list = {
+        {"move_forward", "Move forward / Accelerate", in::key(Key::W), in::key(Key::Up), in::padAxis(in::LeftY, false), "On foot and driving"},
+        {"move_back", "Move back / Brake, reverse", in::key(Key::S), in::key(Key::Down), in::padAxis(in::LeftY, true), "On foot and driving"},
+        {"move_left", "Move left / Steer left", in::key(Key::A), in::key(Key::Left), in::padAxis(in::LeftX, false), "On foot and driving"},
+        {"move_right", "Move right / Steer right", in::key(Key::D), in::key(Key::Right), in::padAxis(in::LeftX, true), "On foot and driving"},
+        {"sprint", "Sprint", in::key(Key::LeftShift), in::kNone, in::pad(in::PadLS), "On foot and driving"},
+        {"walk", "Walk", in::key(Key::LeftControl), in::key(Key::LeftAlt), in::kNone, "On foot and driving"},
+        {"jump", "Jump / Handbrake", in::key(Key::Space), in::kNone, in::pad(in::PadA), "On foot and driving"},
+        {"enter", "Enter / exit vehicle", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
+        {"horn", "Horn", in::key(Key::H), in::kNone, in::pad(in::PadUp), "On foot and driving"},
+        {"lights", "Headlights", in::key(Key::L), in::kNone, in::pad(in::PadRight), "On foot and driving"},
+        {"aim", "Aim", in::mouse(MouseButton::Right), in::kNone, in::padAxis(in::LeftTrigger, true), "Weapons"},
+        {"fire", "Fire / Attack", in::mouse(MouseButton::Left), in::kNone, in::padAxis(in::RightTrigger, true), "Weapons"},
+        {"reload", "Reload / Go limp", in::key(Key::R), in::kNone, in::pad(in::PadX), "Weapons"},
+        {"wheel", "Weapon wheel (hold)", in::key(Key::Tab), in::kNone, in::pad(in::PadLB), "Weapons"},
+        {"prev_weapon", "Previous weapon", in::key(Key::Q), in::kNone, in::pad(in::PadLeft), "Weapons"},
+        {"next_weapon", "Next weapon / Interact", in::key(Key::E), in::kNone, in::pad(in::PadRB), "Weapons"},
+        {"holster", "Holster weapon", in::key(Key::X), in::kNone, in::pad(in::PadDown), "Weapons"},
+        {"sense", "Hunter's eye (hold)", in::key(Key::C), in::kNone, in::pad(in::PadRS), "Weapons"},
+        {"fly", "Fly camera", in::key(Key::V), in::kNone, in::pad(in::PadBack), "Testing"},
+        {"prop", "Drop a prop", in::key(Key::G), in::kNone, in::kNone, "Testing"},
+        {"blast", "Set off a blast", in::key(Key::B), in::kNone, in::kNone, "Testing"},
+        {"dummies", "Range dummies", in::key(Key::T), in::kNone, in::kNone, "Testing"},
+        {"ammo", "Refill ammo", in::key(Key::Y), in::kNone, in::kNone, "Testing"},
+    };
+    return list;
+}
+
+std::vector<redline::InputBinding> defaultBindings()
+{
+    std::vector<redline::InputBinding> out;
+    for (const ActionInfo& a : actions()) {
+        redline::InputBinding b;
+        b.action = a.key;
+        b.keys[0] = a.key;
+        b.keys[1] = a.alt;
+        b.pad = a.pad;
+        out.push_back(b);
+    }
+    return out;
+}
+
+std::vector<redline::InputBinding> leftHandedBindings()
+{
+    // Movement on the arrows, everything else on the keys around them and the
+    // numpad, so the left hand can stay on the mouse.
+    std::vector<redline::InputBinding> out = defaultBindings();
+    auto set = [&](const char* id, int key, int alt) {
+        for (size_t i = 0; i < actions().size(); ++i)
+            if (std::string(actions()[i].id) == id) {
+                out[i].keys[0] = key;
+                out[i].keys[1] = alt;
+            }
+    };
+    set("move_forward", in::key(Key::Up), in::kNone);
+    set("move_back", in::key(Key::Down), in::kNone);
+    set("move_left", in::key(Key::Left), in::kNone);
+    set("move_right", in::key(Key::Right), in::kNone);
+    set("sprint", in::key(Key::RightShift), in::kNone);
+    set("walk", in::key(Key::RightControl), in::kNone);
+    set("jump", 320 /* Num 0 */, in::kNone);
+    set("enter", in::key(Key::Enter), 335 /* Num Enter */);
+    set("reload", 330 /* Num . */, in::kNone);
+    set("holster", in::key(Key::End), in::kNone);
+    set("prev_weapon", in::key(Key::Delete), in::kNone);
+    set("next_weapon", in::key(Key::PageDown), in::kNone);
+    set("wheel", in::key(Key::Insert), in::kNone);
+    set("horn", in::key(Key::Home), in::kNone);
+    set("lights", in::key(Key::PageUp), in::kNone);
+    set("sense", 334 /* Num + */, in::kNone);
+    return out;
+}
+
+std::string clashes(const std::vector<redline::InputBinding>& bindings, size_t self, int code)
+{
+    if (code < 0)
+        return {};
+    std::string out;
+    for (size_t i = 0; i < bindings.size() && i < actions().size(); ++i) {
+        if (i == self)
+            continue;
+        const redline::InputBinding& b = bindings[i];
+        if (b.keys[0] == code || b.keys[1] == code || b.pad == code)
+            out += (out.empty() ? "" : ", ") + std::string(actions()[i].label);
+    }
+    return out;
+}
+
+} // namespace sandbox::ui
