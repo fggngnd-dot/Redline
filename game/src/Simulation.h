@@ -12,13 +12,15 @@
 #include "World.h"
 #include "combat/Combat.h"
 #include "hunting/Hunting.h"
+#include "services/Services.h"
 #include "wildlife/Wildlife.h"
-
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <memory>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -112,6 +114,28 @@ public:
     // A crime reported straight to the police (a bank's silent alarm).
     void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
 
+    // The emergency services: police, ambulances, fire engines (services/Services.h).
+    EmergencyServices& services() { return *m_services; }
+    const EmergencyServices& services() const { return *m_services; }
+    bool servicesEnabled = true;
+    // The player's health (0..100), and what happens when it runs out or the police catch you.
+    float health() const { return m_health; }
+    bool wasted() const { return m_wastedTimer > 0.0f; }
+    bool busted() const { return m_bustedTimer > 0.0f; }
+    // Radio chatter and news since the last call ("911: shots fired", "Busted!").
+    std::vector<std::string> takeMessages();
+    // Lines for the police radio's voice since the last call.
+    std::vector<std::string> takeRadio();
+    // Officers' gunshots since the last call (for the sound).
+    std::vector<glm::vec3> takeServiceShots();
+    // What a witness would say the player looks like right now.
+    SuspectDescription describePlayer() const;
+    // Test helpers: set the nearest car on fire; knock the nearest person down hurt.
+    bool igniteNearestCar(const glm::vec3& near, float reach = 60.0f);
+    bool injureNearestPerson(const glm::vec3& near, float reach = 60.0f);
+    // Test helper: somebody calls the police on the player (`stars`: how bad).
+    void reportPlayer(int stars);
+
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -123,6 +147,8 @@ private:
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }
+    void serviceStep(const std::vector<Disturbance>& seen);
+    void respawnAt(StationKind kind, const char* what);
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -137,6 +163,16 @@ private:
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;
+    std::unique_ptr<EmergencyServices> m_services;
+    std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
+    std::vector<Disturbance> m_serviceDisturbances;
+    std::vector<std::string> m_messages;
+    std::vector<std::string> m_radio;
+    std::vector<glm::vec3> m_serviceShots;
+    int m_officersHit = 0; // officers the player shot or hit (since the last step)
+    float m_health = 100.0f;
+    float m_lastHurt = -100.0f;
+    float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;

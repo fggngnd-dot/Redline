@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
@@ -74,11 +75,17 @@ struct Run {
 
 int main()
 {
+    // REDLINE_CAR=text: only the models whose name contains it.
+    const char* only = std::getenv("REDLINE_CAR");
     std::printf("%-26s %8s %8s %8s %9s %8s %8s\n", "car", "0-100 s", "top km/h", "100-0 m", "corner g", "drift deg", "ride cm");
     for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
         const sandbox::CarModelData model = sandbox::buildCarModel(d);
         const VehicleSettings& s = model.physics;
         const std::string name = d.make + " " + d.model;
+        if (only && name.find(only) == std::string::npos)
+            continue;
+        // Ambulances and fire engines are trucks: slower, and they don't corner like cars.
+        const bool truck = d.livery == sandbox::Livery::Ambulance || d.livery == sandbox::Livery::FireEngine;
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;
@@ -103,10 +110,18 @@ int main()
                 r.step(in);
                 if (zeroTo100 < 0.0f && r.kmh() >= 100.0f)
                     zeroTo100 = float(i) * kStep;
+                if (std::getenv("REDLINE_TRACE") && i % 60 == 0)
+                    std::printf("    t=%ds %.1f km/h gear %d rpm %.0f wheels %d y %.2f\n", i / 60, double(r.kmh()), r.car->state().gear,
+                                double(r.car->state().rpm), r.car->state().wheelsOnGround, double(r.car->state().position.y));
                 top = std::max(top, r.kmh());
             }
-            check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
-            check(top > 150.0f && top < 340.0f, name + ": believable top speed", top);
+            if (truck) {
+                check(zeroTo100 > 8.0f && zeroTo100 < 45.0f, name + ": 0-100 km/h in a believable time (a truck)", zeroTo100);
+                check(top > 100.0f && top < 200.0f, name + ": believable top speed (a truck or van)", top);
+            } else {
+                check(zeroTo100 > 2.5f && zeroTo100 < 14.0f, name + ": 0-100 km/h in a believable time", zeroTo100);
+                check(top > 150.0f && top < 340.0f, name + ": believable top speed", top);
+            }
         }
         // Brakes from 100 km/h.
         float stopping = 0.0f;
@@ -123,7 +138,7 @@ int main()
             for (int i = 0; i < 60 * 10 && r.kmh() > 0.5f; ++i)
                 r.step(in);
             stopping = glm::length(r.car->state().position - from);
-            check(stopping > 25.0f && stopping < 48.0f, name + ": stops from 100 km/h in a real distance", stopping);
+            check(stopping > 25.0f && stopping < (truck ? 75.0f : 48.0f), name + ": stops from 100 km/h in a real distance", stopping);
         }
         // Steady cornering at ~60 km/h: grip, and it doesn't roll over.
         float cornerG = 0.0f;
@@ -132,7 +147,7 @@ int main()
             r.park(30);
             DriverInput in;
             in.throttle = 1.0f;
-            while (r.kmh() < 60.0f)
+            for (int i = 0; i < 60 * 60 && r.kmh() < 60.0f; ++i)
                 r.step(in);
             in.throttle = 0.35f;
             in.steer = 0.7f;
@@ -157,7 +172,7 @@ int main()
             cornerG = speed * turned / 9.81f; // a = v * dθ/dt, over 1 s
             (void)p0;
             check(minWheels >= 3, name + ": corners without lifting off", minWheels);
-            check(cornerG > 0.35f && cornerG < 1.3f, name + ": cornering grip (g)", cornerG);
+            check(cornerG > (truck ? 0.25f : 0.35f) && cornerG < 1.3f, name + ": cornering grip (g)", cornerG);
         }
         // Handbrake turn at 60 km/h: the back steps out.
         float drift = 0.0f;
@@ -166,7 +181,7 @@ int main()
             r.park(30);
             DriverInput in;
             in.throttle = 1.0f;
-            while (r.kmh() < 60.0f)
+            for (int i = 0; i < 60 * 60 && r.kmh() < 60.0f; ++i)
                 r.step(in);
             const glm::quat start = r.car->state().rotation;
             in = {};
@@ -176,7 +191,8 @@ int main()
                 r.step(in);
             const glm::vec3 a = start * glm::vec3(0, 0, 1), b = r.car->state().rotation * glm::vec3(0, 0, 1);
             drift = glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
-            check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
+            if (!truck)
+                check(drift > 45.0f, name + ": handbrake turn swings the car round", drift);
             check(r.car->state().wheelsOnGround >= 3, name + ": stays on its wheels in a handbrake turn",
                   r.car->state().wheelsOnGround);
         }

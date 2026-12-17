@@ -28,6 +28,7 @@
 #include <redline/physics/PhysicsWorld.h>
 
 #include <array>
+#include <glm/geometric.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,7 +60,17 @@ struct PoliceCall {
     glm::vec3 position{0.0f}; // where it happened
     std::string what;
     int callers = 1;
+    bool crime = true;  // false: an accident (an ambulance, not a manhunt)
+    Disturbance::Kind kind = Disturbance::Kind::Panic;
+    float distance = 20.0f;   // the closest caller's distance from it (close: a better description)
+    bool saw = true;          // somebody saw it (not just heard shots)
 };
+
+// The first kCivilianLooks of pedLooks() are everyday people; after them
+// come the uniforms of the emergency services (see ResponderLook).
+constexpr int kCivilianLooks = 24;
+enum class ResponderLook { OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2, Count };
+inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
 
 // One kind of person: their body and clothes (the look is drawn by the game;
 // the simulation only needs their height for the skeleton).
@@ -87,6 +98,35 @@ struct Pedestrian {
         Ragdoll,       // knocked down, physics
         Down,          // lying hurt, waiting for help
         GettingUp,
+        Responding,    // police, paramedics, firefighters: doing what their orders say (services/)
+        Carried,       // a patient on a stretcher: placed by the paramedics carrying them
+    };
+    // Who they are. Everyone but civilians works for the emergency services
+    // and is told what to do by them (services/Services.h): they don't run
+    // from guns or call the police.
+    enum class Role : uint8_t { Civilian, Officer, Paramedic, Firefighter };
+    // What a responder's hands are doing.
+    enum class Action : uint8_t {
+        None,
+        AimPistol,  // pistol up at the target (orders.face)
+        PistolLow,  // drawn, pointing at the ground
+        Kneel,      // kneeling by a patient, hands working
+        Hose,       // both hands on a fire hose, aimed at orders.face
+        Carry,      // holding a stretcher's handles in front
+        Talk,       // standing, talking with someone (a hand gesturing)
+        Notepad,    // writing in a notebook
+        Cuff,       // reaching forward to cuff someone
+        Radio,      // talking into the shoulder radio
+    };
+    struct Orders {
+        glm::vec2 goal{0.0f};   // where to go (if hasGoal)
+        float speed = 1.4f;     // how fast (m/s): 1.4 walk, 3 jog, 5.5+ run
+        bool hasGoal = false;
+        float arriveWithin = 0.4f;
+        glm::vec3 face{0.0f};   // what to look at (if hasFace)
+        bool hasFace = false;
+        Action action = Action::None;
+        float lastShot = -100.0f; // game time of their last shot (for the muzzle flash)
     };
 
     uint32_t id = 0;
@@ -117,6 +157,10 @@ struct Pedestrian {
     uint32_t witnessed = 0;         // incident they saw (0 = none)
     std::string witnessedWhat;
     glm::vec3 witnessedWhere{0.0f};
+    float witnessedFrom = 20.0f;  // how far away they were (how much they could make out)
+    bool witnessedSaw = true;     // saw it (false: only heard it)
+    Disturbance::Kind witnessedKind = Disturbance::Kind::Panic;
+    bool witnessedCrime = false;
     bool willCall = false;
     bool called = false;
     float calmIn = 0.0f;
@@ -134,6 +178,14 @@ struct Pedestrian {
     float stillTime = 0.0f;
     redline::physics::HumanoidPose getUpFrom;
     glm::vec3 getUpPelvisFrom{0.0f};
+
+    // The emergency services.
+    Role role = Role::Civilian;
+    Orders orders;
+    uint32_t unit = 0;    // the unit (car and crew) they belong to
+    bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
+    bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
+    bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{};
@@ -163,6 +215,16 @@ public:
                       const std::string& what);
 
     const std::vector<std::unique_ptr<Pedestrian>>& people() const { return m_people; }
+    std::vector<std::unique_ptr<Pedestrian>>& people() { return m_people; }
+    // A police officer, paramedic or firefighter, standing at `feet`.
+    Pedestrian* spawnResponder(const World& world, Pedestrian::Role role, int look, const glm::vec3& feet, float yaw,
+                               uint32_t unit);
+    void remove(uint32_t id);
+    // Knocks someone down hurt (tests, and later the weapons): `severity` 0..1.
+    void injure(Pedestrian& p, const glm::vec3& push, float severity) { knockDown(p, push, severity); }
+    // Standing pose for someone placed by hand (a patient on a stretcher): lying on their back.
+    void poseLying(Pedestrian& p, const glm::vec3& pelvis, float yaw);
+    float groundHeight(const World& world, glm::vec2 p) const { return groundY(world, p); }
     // Obstacles for drivers: everyone standing in or near the road.
     void obstacles(std::vector<TrafficObstacle>& out) const;
     // New this step: people knocked down by cars (for the crime reports),
