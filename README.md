@@ -50,6 +50,37 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Visual pass 4: detailed cars
+
+Every car body up close (under 55 m) is now built with far more detail. The
+far version is unchanged.
+
+- **Shut lines**: the doors and trunk lid have real 6 mm panel gaps on
+  stations of their own, with softly shaded edges either side, instead of
+  wide painted stripes.
+- **Light clusters**: headlights have a gloss-black housing, two chrome
+  projector bowls, an LED light guide along the lower edge (it glows with the
+  headlights) and an amber indicator. Tail lights are red lenses with a
+  glowing outline and bar, plus reverse and indicator lamps. Their outlines
+  are smooth curves laid onto the body's surface (game/src/CarModels.cpp:
+  `SurfaceProbe`, `Outline`, `layOnto`).
+- **Grille and intake**: a framed honeycomb mesh (chrome slats on chrome-trim
+  cars and trucks) with a badge, and a honeycomb intake across the bumper.
+- **Number plates** front and back, with a frame, a blue band and characters.
+- **Door handles**: a darker recess with a rounded pull.
+- **See-through tinted glass** with a **cabin** behind it: lining, front
+  seats and a rear bench with headrests, dashboard, instrument hood, centre
+  screen, vents, console, shifter and a steering wheel. Trim colour varies by
+  model (black, grey, tan, red). The windows are a separate mesh
+  (`CarModelData::glass`) drawn in the see-through glass pass.
+- **Paint** has a deeper clear coat; **tyres** have tread blocks and a lighter
+  sidewall.
+
+![Cars before](docs/screenshots/cars-before-row.jpg)
+![Cars after](docs/screenshots/cars-after-row.jpg)
+![Front three-quarter](docs/screenshots/cars-after-front.jpg)
+![Headlights at night](docs/screenshots/cars-after-night.jpg)
+
 ## The body: food, sleep, habits, injuries
 
 Your character now has a body to look after (`game/src/body/`).

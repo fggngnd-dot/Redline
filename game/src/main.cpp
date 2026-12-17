@@ -772,7 +772,7 @@ int run(int argc, char** argv)
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
-        std::unique_ptr<redline::Mesh> body, bodyFar, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
     };
     std::vector<CarMeshes> carMeshes;
     {
@@ -785,6 +785,8 @@ int run(int argc, char** argv)
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            if (!m.glass.indices.empty())
+                cm.glass = std::make_unique<redline::Mesh>(m.glass);
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
             carMeshes.push_back(std::move(cm));
         }
@@ -1541,6 +1543,8 @@ int run(int argc, char** argv)
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+            if (near && cm.glass)
+                instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
