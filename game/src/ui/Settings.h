@@ -1,0 +1,98 @@
+#pragma once
+// Everything the player can set in the menus, saved to a small text file
+// (settings.ini: one "key = value" per line, easy to read and edit by hand).
+//   Windows: %APPDATA%\Redline\settings.ini      elsewhere: ~/.config/redline/settings.ini
+
+#include <redline/Window.h>
+
+#include <string>
+#include <vector>
+
+namespace sandbox::ui {
+
+enum class Units { Metric, Imperial };
+
+struct GameSettings {
+    // --- Display ---
+    int windowMode = 1;           // 0 windowed, 1 borderless full screen, 2 exclusive full screen
+    int width = 0, height = 0;    // full-screen resolution (0 = the desktop's)
+    bool vsync = true;
+    int frameCap = 0;             // frames per second, 0 = no cap
+    float fov = 62.0f;            // on foot, vertical degrees (cars add their own)
+    float brightness = 1.0f;
+    float gamma = 1.0f;
+
+    // --- Graphics ---
+    int preset = 3;               // 0 low .. 3 ultra, 4 custom
+    int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
+    int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
+    bool ambientOcclusion = true;
+    bool reflections = true;
+    bool bloom = true;
+    bool antiAliasing = true;
+    float filmGrain = 0.0f;
+
+    // --- Audio ---
+    float masterVolume = 0.8f;
+    float musicVolume = 0.7f;
+    float effectsVolume = 1.0f;
+    float dialogueVolume = 1.0f;
+    float radioVolume = 0.8f;
+    float interfaceVolume = 0.7f;
+    bool monoAudio = false;
+
+    // --- Controls ---
+    float mouseSensitivity = 1.0f;
+    bool invertMouseY = false;
+    float padSensitivity = 1.0f;
+    bool invertPadY = false;
+    float padDeadzone = 0.18f;
+    bool vibration = true;
+    float vibrationStrength = 1.0f;
+    std::vector<redline::InputBinding> bindings; // one per ui::actions(), with each action's hold/toggle
+
+    // --- Gameplay ---
+    bool hud = true;
+    Units units = Units::Imperial;
+    float cameraShake = 1.0f;     // weapon kick and impacts
+    bool aimSlowMotion = false;   // time slows while aiming (accessibility)
+    float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
+    int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)
+
+    // --- Accessibility ---
+    bool subtitles = true;
+    int subtitleSize = 1;         // 0 small, 1 medium, 2 large, 3 extra large
+    float subtitleBackground = 0.6f;
+    bool speakerNames = true;
+    bool speakerColors = true;
+    bool soundCaptions = false;   // [Gunfire, left] and the like
+    bool soundIndicators = false; // arrows round the middle of the screen toward loud sounds
+    int colorblind = 0;           // 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
+    float colorblindStrength = 1.0f;
+    float uiScale = 1.0f;         // menus, HUD text, subtitles (0.75 .. 1.5)
+    bool highContrast = false;    // menus: solid dark panels, brighter text, thicker outlines
+    bool readableFont = false;    // menus and subtitles in Atkinson Hyperlegible
+    bool reduceMotion = false;    // no camera drift on the title screen, no animated menus, no flashes
+    bool narration = false;       // read menus aloud (Windows voice)
+    int narrationRate = 0;        // -5 .. 5
+
+    GameSettings();
+    // The hold/toggle switch of one action (by its id in ui::actions()).
+    bool toggle(const char* actionId) const;
+    void setToggle(const char* actionId, bool on);
+    // Fill in a graphics preset's values.
+    void applyPreset(int preset);
+};
+
+std::string settingsPath();
+// Loads the file over `out` (anything missing keeps its value). False if there is no file yet.
+bool loadSettings(GameSettings& out, const std::string& path = settingsPath());
+bool saveSettings(const GameSettings& s, const std::string& path = settingsPath());
+
+// Texture size in pixels for a quality level.
+int textureSizeFor(int quality);
+// How far sun shadows reach for a shadow setting (Direct3D 12 cascades, OpenGL's single map).
+float shadowDistanceFor(int shadows);
+float shadowRadiusFor(int shadows);
+
+} // namespace sandbox::ui

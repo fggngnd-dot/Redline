@@ -39,13 +39,17 @@ cbuffer FrameConstants : register(b0)
     float2 gScreenSize;  float2 gInvScreenSize;
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
+    float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
     float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
-    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders
+    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders, w: local lights
     float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
     float4 gOccluderB[24];   // xy half width and length, z strength
+    float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
+    float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
+    float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
     TextureLayerParams gLayers[128];
 };
 
@@ -145,6 +149,37 @@ float3 skyReflection(float3 R)
 {
     float3 refl = skyWithClouds(R);
     return lerp(refl, gGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+}
+
+// The player's screen settings, after tone mapping: gamma, film grain, and a
+// colour-blindness filter (daltonize: works out what a protan, deutan or
+// tritan eye would lose and moves that difference into colours it can tell apart).
+float3 displayAdjust(float3 c, float4 settings, float2 pixel, float seed)
+{
+    int mode = int(settings.z + 0.5);
+    if (mode > 0) {
+        float3 lin = pow(saturate(c), 2.2);
+        float L = 17.8824 * lin.r + 43.5161 * lin.g + 4.11935 * lin.b;
+        float M = 3.45565 * lin.r + 27.1554 * lin.g + 3.86714 * lin.b;
+        float S = 0.0299566 * lin.r + 0.184309 * lin.g + 1.46709 * lin.b;
+        if (mode == 1) L = 2.02344 * M - 2.52581 * S;
+        else if (mode == 2) M = 0.494207 * L + 1.24827 * S;
+        else S = -0.395913 * L + 0.801109 * M;
+        float3 sim = float3(0.0809444479 * L - 0.130504409 * M + 0.116721066 * S,
+                        -0.0102485335 * L + 0.0540193266 * M - 0.113614708 * S,
+                        -0.000365296938 * L - 0.00412161469 * M + 0.693511405 * S);
+        float3 e = lin - sim;
+        float3 shift = mode == 3 ? float3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0) : float3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+        lin = clamp(lin + shift * settings.w, 0.0, 1.0);
+        c = pow(lin, 1.0 / 2.2);
+    }
+    c = pow(saturate(c), 1.0 / max(settings.x, 0.2));
+    if (settings.y > 0.0) {
+        float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+        float n = hash12(pixel + float2(frac(seed * 0.618) * 913.0, frac(seed * 0.381) * 577.0)) - 0.5;
+        c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+    }
+    return c;
 }
 
 // ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
@@ -395,7 +430,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -583,6 +618,36 @@ float groundOcclusion(float3 rel, float3 N)
     return occ;
 }
 
+// Street lamps and headlights near the camera.
+float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+{
+    float3 sum = 0.0;
+    uint n = (uint)gIndoorInfo.w;
+    for (uint k = 0; k < n; ++k) {
+        float3 Lv = gLocalPos[k].xyz - rel;
+        float r = gLocalPos[k].w;
+        float d2 = dot(Lv, Lv);
+        if (d2 >= r * r)
+            continue;
+        float3 L = Lv * rsqrt(max(d2, 1e-6));
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        float fall = 1.0 - d2 / (r * r);
+        float atten = fall * fall / (d2 + 0.5);
+        float4 C = gLocalColor[k];
+        if (C.w > -1.5)
+            atten *= smoothstep(C.w, gLocalDir[k].w, dot(-L, gLocalDir[k].xyz));
+        if (atten <= 0.0)
+            continue;
+        float3 H = normalize(L + V);
+        float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
+        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+    }
+    return sum;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -655,21 +720,51 @@ LitOut LitPS(LitVSOut i)
     }
 
     if (i.mat == MAT_FACADE && wall) {
-        const float floorH = 3.4, bayW = 3.2;
+        // Each building its own rhythm (picked from its colour): storey height,
+        // bay width, and punched, tall or ribbon windows.
+        float sty = hash12(floor(i.rawColor.rg * 255.0 + 0.5) + floor(i.rawColor.b * 255.0 + 0.5) * 0.37);
+        float floorH = lerp(3.2, 4.0, frac(sty * 7.13));
+        float bayW = frac(sty * 3.71) < 0.3 ? 1.7 : lerp(2.6, 3.8, frac(sty * 11.3));
+        float wx0 = 0.14, wx1 = 0.86, wy0 = 0.24, wy1 = 0.88;
+        if (sty > 0.78) { wx0 = 0.02; wx1 = 0.98; wy0 = 0.3; wy1 = 0.82; }      // ribbon windows
+        else if (sty < 0.25) { wx0 = 0.2; wx1 = 0.8; wy0 = 0.14; wy1 = 0.92; } // tall, narrow
         float2 cell = float2(across / bayW, P.y / floorH);
         float2 f = frac(cell);
         float2 id = floor(cell);
         bool storefront = P.y < 4.2;
         bool window = storefront
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
-            : (f.x > 0.14 && f.x < 0.86 && f.y > 0.24 && f.y < 0.88);
+            : (f.x > wx0 && f.x < wx1 && f.y > wy0 && f.y < wy1);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         float3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
         float rnd = hash12(id + float2(N.x * 7.0, N.z * 13.0));
         float3 glassColor = lerp(float3(0.025, 0.035, 0.05), float3(0.07, 0.06, 0.05), rnd);
         float2 fw = fwidth(cell);
         float detail = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y));
-        float w = lerp(storefront ? 0.6 : 0.35, window ? 1.0 : 0.0, detail);
+        // The glass sits 22 cm back in the wall: seen at an angle, each opening
+        // shows its reveal (lit by the sun as its own little surface), with a
+        // stone sill below, a mullion down the middle and some blinds drawn.
+        bool glass = window;
+        if (!storefront && window && detail > 0.01) {
+            float3 T = abs(N.x) > 0.5 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+            float vn = max(abs(dot(V, N)), 0.25);
+            float2 g = f - float2(dot(V, T) / bayW, V.y / floorH) * (0.22 / vn);
+            glass = g.x > wx0 && g.x < wx1 && g.y > wy0 && g.y < wy1;
+            if (!glass && detail > 0.5) {
+                float3 Nr = g.x <= wx0 ? T : (g.x >= wx1 ? -T : (g.y <= wy0 ? float3(0.0, 1.0, 0.0) : float3(0.0, -1.0, 0.0)));
+                N = Nr;
+                wallColor *= 0.85;
+            } else if (glass) {
+                float blinds = step(0.55, frac(rnd * 91.7)) * frac(rnd * 53.3) * 0.64;
+                if (g.y > wy1 - (wy1 - wy0) * blinds)
+                    glassColor = float3(0.42, 0.40, 0.37) * (0.8 + 0.4 * frac(rnd * 17.1));
+                if (abs(g.x - 0.5) < 0.012)
+                    glassColor = float3(0.06, 0.06, 0.06);
+            }
+        }
+        if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
+            wallColor = lerp(wallColor, float3(0.62, 0.6, 0.55), 0.6 * detail); // the sill
+        float w = lerp(storefront ? 0.6 : 0.35, glass ? 1.0 : 0.0, detail);
         albedo = lerp(wallColor, glassColor, w);
         roughness = lerp(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
@@ -816,6 +911,14 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
         textured = false;
+    } else if (i.mat == MAT_BLOOD) {
+        // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
+        float dry = saturate(i.uv.x);
+        albedo = i.albedo;
+        roughness = lerp(0.13, 0.72, dry);
+        f0s = 0.03;
+        mirror = 0.02 * (1.0 - dry);
+        textured = false;
     } else if (i.mat == MAT_METAL) {
         metal = 1.0;
         roughness = i.uv.x > 0.0 ? i.uv.x : 0.25;
@@ -923,7 +1026,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive;
+        color = direct + ambient + emissive + localLights(i.rel, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 
@@ -1131,6 +1234,7 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         c *= 1.0 - fxB.w;
         c = saturate(c);
     }
+    c = displayAdjust(c, gDisplay, i.pos.xy, gTime);
     c += (hash12(i.pos.xy) - 0.5) / 255.0; // dither: no banding in the sky
     return float4(c, sqrt(luminance(saturate(c))));
 }

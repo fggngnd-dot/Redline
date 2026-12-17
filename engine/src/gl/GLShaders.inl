@@ -82,6 +82,37 @@ vec3 skyWithClouds(vec3 dir, float time)
     return mix(sky, mix(cloud, sky, 1.0 - fade), cover * fade * 0.92);
 }
 
+// The player's screen settings, after tone mapping: gamma, film grain, and a
+// colour-blindness filter (daltonize: works out what a protan, deutan or
+// tritan eye would lose and moves that difference into colours it can tell apart).
+vec3 displayAdjust(vec3 c, vec4 settings, vec2 pixel, float seed)
+{
+    int mode = int(settings.z + 0.5);
+    if (mode > 0) {
+        vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        float L = 17.8824 * lin.r + 43.5161 * lin.g + 4.11935 * lin.b;
+        float M = 3.45565 * lin.r + 27.1554 * lin.g + 3.86714 * lin.b;
+        float S = 0.0299566 * lin.r + 0.184309 * lin.g + 1.46709 * lin.b;
+        if (mode == 1) L = 2.02344 * M - 2.52581 * S;
+        else if (mode == 2) M = 0.494207 * L + 1.24827 * S;
+        else S = -0.395913 * L + 0.801109 * M;
+        vec3 sim = vec3(0.0809444479 * L - 0.130504409 * M + 0.116721066 * S,
+                        -0.0102485335 * L + 0.0540193266 * M - 0.113614708 * S,
+                        -0.000365296938 * L - 0.00412161469 * M + 0.693511405 * S);
+        vec3 e = lin - sim;
+        vec3 shift = mode == 3 ? vec3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0) : vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+        lin = clamp(lin + shift * settings.w, 0.0, 1.0);
+        c = pow(lin, vec3(1.0 / 2.2));
+    }
+    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / max(settings.x, 0.2)));
+    if (settings.y > 0.0) {
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float n = hash12(pixel + vec2(fract(seed * 0.618) * 913.0, fract(seed * 0.381) * 577.0)) - 0.5;
+        c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+    }
+    return c;
+}
+
 // ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
 // A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
 // samples the cloud's density (a drifting "weather map" of where clouds
@@ -305,7 +336,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -337,6 +368,40 @@ float V_SmithGGX(float NdotV, float NdotL, float a)
 }
 
 vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
+
+// Street lamps and headlights near the camera (see Renderer::localLights).
+uniform int uLocalCount;
+uniform vec4 uLocalPos[32];   // xyz position, w how far it reaches
+uniform vec4 uLocalColor[32]; // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
+uniform vec4 uLocalDir[32];   // xyz the way the cone points, w cos where it's at full brightness
+
+vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+{
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < uLocalCount; ++k) {
+        vec3 Lv = uLocalPos[k].xyz - P;
+        float r = uLocalPos[k].w;
+        float d2 = dot(Lv, Lv);
+        if (d2 >= r * r)
+            continue;
+        vec3 L = Lv * inversesqrt(max(d2, 1e-6));
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        float fall = 1.0 - d2 / (r * r);
+        float atten = fall * fall / (d2 + 0.5);
+        vec4 C = uLocalColor[k];
+        if (C.w > -1.5)
+            atten *= smoothstep(C.w, uLocalDir[k].w, dot(-L, uLocalDir[k].xyz));
+        if (atten <= 0.0)
+            continue;
+        vec3 H = normalize(L + V);
+        vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+    }
+    return sum;
+}
 
 vec2 envBRDF(float NdotV, float roughness)
 {
@@ -522,21 +587,51 @@ void main()
     }
 
     if (vMaterial == MAT_FACADE && wall) {
-        const float floorH = 3.4, bayW = 3.2;
+        // Each building its own rhythm (picked from its colour): storey height,
+        // bay width, and punched, tall or ribbon windows.
+        float sty = hash12(floor(vRawColor.rg * 255.0 + 0.5) + floor(vRawColor.b * 255.0 + 0.5) * 0.37);
+        float floorH = mix(3.2, 4.0, fract(sty * 7.13));
+        float bayW = fract(sty * 3.71) < 0.3 ? 1.7 : mix(2.6, 3.8, fract(sty * 11.3));
+        float wx0 = 0.14, wx1 = 0.86, wy0 = 0.24, wy1 = 0.88;
+        if (sty > 0.78) { wx0 = 0.02; wx1 = 0.98; wy0 = 0.3; wy1 = 0.82; }      // ribbon windows
+        else if (sty < 0.25) { wx0 = 0.2; wx1 = 0.8; wy0 = 0.14; wy1 = 0.92; } // tall, narrow
         vec2 cell = vec2(across / bayW, P.y / floorH);
         vec2 f = fract(cell);
         vec2 id = floor(cell);
         bool storefront = P.y < 4.2;
         bool window = storefront
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
-            : (f.x > 0.14 && f.x < 0.86 && f.y > 0.24 && f.y < 0.88);
+            : (f.x > wx0 && f.x < wx1 && f.y > wy0 && f.y < wy1);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         vec3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(vec2(across, P.y) * 1.7));
         float rnd = hash12(id + vec2(N.x * 7.0, N.z * 13.0));
         vec3 glassColor = mix(vec3(0.025, 0.035, 0.05), vec3(0.07, 0.06, 0.05), rnd);
         vec2 fw = fwidth(cell);
         float detail = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y));
-        float w = mix(storefront ? 0.6 : 0.35, window ? 1.0 : 0.0, detail);
+        // The glass sits 22 cm back in the wall: seen at an angle, each opening
+        // shows its reveal (lit by the sun as its own little surface), with a
+        // stone sill below, a mullion down the middle and some blinds drawn.
+        bool glass = window;
+        if (!storefront && window && detail > 0.01) {
+            vec3 T = abs(N.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+            float vn = max(abs(dot(V, N)), 0.25);
+            vec2 g = f - vec2(dot(V, T) / bayW, V.y / floorH) * (0.22 / vn);
+            glass = g.x > wx0 && g.x < wx1 && g.y > wy0 && g.y < wy1;
+            if (!glass && detail > 0.5) {
+                vec3 Nr = g.x <= wx0 ? T : (g.x >= wx1 ? -T : (g.y <= wy0 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, -1.0, 0.0)));
+                N = Nr;
+                wallColor *= 0.85;
+            } else if (glass) {
+                float blinds = step(0.55, fract(rnd * 91.7)) * fract(rnd * 53.3) * 0.64;
+                if (g.y > wy1 - (wy1 - wy0) * blinds)
+                    glassColor = vec3(0.42, 0.40, 0.37) * (0.8 + 0.4 * fract(rnd * 17.1));
+                if (abs(g.x - 0.5) < 0.012)
+                    glassColor = vec3(0.06);
+            }
+        }
+        if (!storefront && !window && f.y > wy0 - 0.05 && f.y <= wy0 && f.x > wx0 - 0.03 && f.x < wx1 + 0.03)
+            wallColor = mix(wallColor, vec3(0.62, 0.6, 0.55), 0.6 * detail); // the sill
+        float w = mix(storefront ? 0.6 : 0.35, glass ? 1.0 : 0.0, detail);
         albedo = mix(wallColor, glassColor, w);
         roughness = mix(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
@@ -679,6 +774,14 @@ void main()
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
         textured = false;
+    } else if (vMaterial == MAT_BLOOD) {
+        // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
+        float dry = clamp(vUV.x, 0.0, 1.0);
+        albedo = vAlbedo;
+        roughness = mix(0.13, 0.72, dry);
+        f0s = 0.03;
+        mirror = 0.02 * (1.0 - dry);
+        textured = false;
     } else if (vMaterial == MAT_METAL) {
         metal = 1.0;
         roughness = vUV.x > 0.0 ? vUV.x : 0.25;
@@ -778,7 +881,7 @@ void main()
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
-        color = direct + ambient + emissive;
+        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 
@@ -1046,6 +1149,8 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
+uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
 // B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time.
 uniform vec4 uFxA;
@@ -1112,6 +1217,7 @@ void main()
         c *= 1.0 - uFxB.w;
         c = clamp(c, 0.0, 1.0);
     }
+    c = displayAdjust(c, uDisplay, gl_FragCoord.xy, uGrainSeed);
     c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
     fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
 }

@@ -96,12 +96,14 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
 
     // --- Health (bottom left) and cash (top right) ---
     {
-        const glm::vec2 p(46.0f * s, screen.y - 60.0f * s);
-        const float bw = 230.0f * s, bh = 9.0f * s;
-        m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
-        const float f = std::clamp(h.playerHealth() / 100.0f, 0.0f, 1.0f);
-        const Rgba col = f < 0.35f ? kAccent : Rgba{0.55f, 0.85f, 0.45f, 0.95f};
-        m_hud.rect(p, {bw * f, bh}, col);
+        if (!besideMinimap) { // (with the minimap up, health is shown with it)
+            const glm::vec2 p(46.0f * s, screen.y - 60.0f * s);
+            const float bw = 230.0f * s, bh = 9.0f * s;
+            m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
+            const float f = std::clamp(h.playerHealth() / 100.0f, 0.0f, 1.0f);
+            const Rgba col = f < 0.35f ? kAccent : Rgba{0.55f, 0.85f, 0.45f, 0.95f};
+            m_hud.rect(p, {bw * f, bh}, col);
+        }
         char cash[32];
         std::snprintf(cash, sizeof cash, "$%d", h.cash());
         m_hud.shadowedText(cash, {screen.x - 46.0f * s, 64.0f * s}, 44.0f * s, Rgba{0.6f, 0.9f, 0.55f, 1.0f},
@@ -126,7 +128,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
     for (const auto& a : wl.animals())
         wildNear = wildNear || glm::distance(a->position, me) < 160.0f;
     if (wildNear) {
-        const glm::vec2 c(86.0f * s, screen.y - 150.0f * s);
+        const glm::vec2 c(86.0f * s, screen.y - (besideMinimap ? 350.0f : 150.0f) * s); // above the minimap
         const float r = 34.0f * s;
         m_hud.disc(c, r, Rgba::black(0.35f));
         m_hud.ring(c, r, 2.0f * s, Rgba::white(0.5f));

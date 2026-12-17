@@ -13,6 +13,7 @@
 #include "body/Body.h"
 #include "World.h"
 #include "combat/Combat.h"
+#include "damage/Scene.h"
 #include "hunting/Hunting.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
@@ -63,6 +64,8 @@ public:
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
+    // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
+    void blastAt(const glm::vec3& centre, float radius, float strength);
 
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
@@ -120,6 +123,12 @@ public:
     EmergencyServices& services() { return *m_services; }
     const EmergencyServices& services() const { return *m_services; }
     bool servicesEnabled = true;
+    // Blood that just flew (shots, cuts, severed limbs...) for the gore drawing (gore/GoreView.h).
+    std::vector<damage::BloodEvent> takeBloodEvents();
+    // How bad things look around a spot: victims, dead, blood, dismemberment
+    // (damage/Scene.h). For the police dispatcher's scene callouts and EMS.
+    damage::SceneSeverity sceneSeverity(const glm::vec3& centre, float radius = 25.0f) const;
+
     // The player's health (0..100), and what happens when it runs out or the police catch you.
     float health() const { return m_health; }
     bool wasted() const { return m_wastedTimer > 0.0f; }
@@ -149,6 +158,8 @@ public:
     // Heals (or hurts, negative) the player's health bar.
     void changeHealth(float amount);
     bool bodyEnabled = true;
+    // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
+    bool godMode = false;
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     const World& world() const { return *m_world; }
@@ -157,7 +168,6 @@ public:
 
 private:
     void step(const SimInput& input);
-    void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }

@@ -25,6 +25,7 @@ namespace sandbox::hunting {
 
 class HuntingView {
 public:
+    bool besideMinimap = false; // the minimap is in the bottom-left corner: no health bar, wind gauge above it
     void loadHud(); // the same font as the combat HUD (same baked image)
 
     HuntingInput readInput(const redline::Window& window, const Hunting& hunting, bool onFoot);
