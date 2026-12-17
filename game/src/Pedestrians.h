@@ -166,6 +166,13 @@ struct Pedestrian {
     float calmIn = 0.0f;
 
     // Knocked down.
+    // Staff at a counter (places/PlaceSystem): they keep to their post, never
+    // wander off or run away (they duck behind the counter instead) and are
+    // only removed by removeStaff().
+    bool stationed = false;
+    glm::vec3 post{0.0f};
+    float postYaw = 0.0f;
+
     std::unique_ptr<redline::physics::HumanoidRagdoll> ragdoll;
     float injury = 0.0f;            // 0 fine .. 1 badly hurt (stays down)
     float stillTime = 0.0f;
@@ -201,6 +208,9 @@ public:
     // After the physics step: knocked-down people follow their ragdolls.
     void afterPhysics();
     // Someone pulled out of their car (carjacking): they run.
+    // A member of staff standing at `feet` facing `yaw` (see Pedestrian::stationed).
+    uint32_t spawnStaff(const glm::vec3& feet, float yaw, int look);
+    void removeStaff(uint32_t id);
     void spawnFleeing(const World& world, const glm::vec3& feet, const glm::vec3& from, int look, uint32_t incident,
                       const std::string& what);
 

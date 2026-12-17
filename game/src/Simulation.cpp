@@ -495,6 +495,19 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     }
 }
 
+void Simulation::reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what)
+{
+    for (PoliceCall& old : m_policeLog)
+        if (old.incident == incident) {
+            ++old.callers;
+            m_newCalls.push_back(old);
+            return;
+        }
+    PoliceCall call{incident, m_time, where, what, 1};
+    m_policeLog.push_back(call);
+    m_newCalls.push_back(call);
+}
+
 std::vector<PoliceCall> Simulation::takePoliceCalls()
 {
     std::vector<PoliceCall> out;

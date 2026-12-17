@@ -160,6 +160,7 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso;
+    ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;

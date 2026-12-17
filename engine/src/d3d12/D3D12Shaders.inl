@@ -480,6 +480,9 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
+    // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
+    bool pane = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 32u) != 0u;
+    float paneAlpha = 1.0;
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
@@ -553,7 +556,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.85;
         emissive = room * (1.0 - fresnelSchlick(0.04, saturate(dot(N, V))) * 0.6);
         textured = false;
-    } else if (i.mat == MAT_GLASS && wall) {
+    } else if (i.mat == MAT_GLASS && wall && !pane) {
         float2 gc = float2(across / 1.6, P.y / 3.4);
         float2 g = frac(gc);
         float2 fw = fwidth(gc);
@@ -779,7 +782,7 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
-    bool deferReflection = roughness < 0.3 && gReflections > 0.5;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
     if (!deferReflection) {
         float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
@@ -789,11 +792,19 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
+    if (pane) {
+        float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
+        float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
+        color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
+        paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+        reflectWeight = 0.0;
+    }
+
     float fog = fogAmount(i.rel, horizon);
     color = lerp(color, skyColor(-V) * 0.95, fog);
 
     LitOut o;
-    o.color = float4(color, 1.0);
+    o.color = float4(color, paneAlpha);
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
     return o;

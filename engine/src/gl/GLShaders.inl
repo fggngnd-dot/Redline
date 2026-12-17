@@ -351,6 +351,9 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
+    // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
+    bool pane = (int(max(uDrawParams.w, 0.0) + 0.5) & 32) != 0;
+    float paneAlpha = 1.0;
 
     vec3 albedo = vAlbedo;
     float roughness = 0.75;
@@ -417,7 +420,7 @@ void main()
         float F = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
         emissive = room * (1.0 - F * 0.6);
         textured = false;
-    } else if (vMaterial == MAT_GLASS && wall) {
+    } else if (vMaterial == MAT_GLASS && wall && !pane) {
         vec2 gc = vec2(across / 1.6, P.y / 3.4);
         vec2 g = fract(gc);
         vec2 fw = fwidth(gc);
@@ -641,6 +644,13 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
+    if (pane) {
+        float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
+        vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
+        color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
+        paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+    }
+
     float dist = length(uCameraPos - P);
     float rayY = (P.y - uCameraPos.y) / max(dist, 1e-3);
     float k = uFogFalloff;
@@ -651,7 +661,7 @@ void main()
     if (uFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
 }

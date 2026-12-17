@@ -50,6 +50,33 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Properties and businesses: the first hand-built places
+
+Five places you can walk into, each with its own floor plan, products and
+outside look. Press **P** to go to the next one's front door.
+
+- **Portly's Italian Beef** (Rivermark): a brick storefront with a striped awning, a red counter with a sneeze guard, menu boards, a kitchen line and team pennants. Order a beef at the counter (E, $9).
+- **7-Elevated #3** (Rivermark): a corner store with glass doors, aisles of 20 parody products (Lazy's, Doritnos, Coca-Colada, Mountain Dooom...), coolers, Slurrpee machines, an ATM, and a back office with a safe.
+- **Chased Bank HQ** (The Ring): limestone columns, a coffered marble hall with chandeliers, four teller windows behind glass, and a round vault door with cash carts behind it.
+- **Mill Ave Two-Flat, 2nd floor** (Kowal Park, $68,000): limestone front, stoop and stair hall, parquet floors, kitchen, bath, bedroom, and one parking spot out back.
+- **Lorrance Ave Bungalow** (Kowal Park, $245,000): brick with a hip roof, oak floors, a furnished living and dining room, and a detached two-car garage.
+
+**Hold-ups.** Point a gun at a cashier or teller and they put their hands up. Then hold **E** at the till or drawer to empty it. In the 7-Elevated the staff buzz you into the back office, and you can crack the safe there. At the bank, a silent alarm calls the police as soon as you draw on a teller. Set a drill on the vault (30 seconds), then load up the cash carts. Staff who saw it call the police afterwards.
+
+**Homes.** Hold **E** at the front door to buy. The doors then unlock, the sign says SOLD, and the starter furniture moves in. Sleep in the bed to save (redline_save.txt next to the game). A car left in a garage bay or on the parking pad is kept and saved: one car at the flat, two at the house. **Furniture mode** (E in the living room): N / M browse 30+ pieces, Z / C turn, Enter buy, Backspace sell back at half price, E done.
+
+**Engine.** Real see-through glass: instances flagged 32 are drawn last, blended, with no depth writes and no shadows, in OpenGL and Direct3D 12. Doors swing, roll up or (the vault) slowly open, and a locked door is a solid physics panel. Staff are pedestrians who stay at their posts (`Pedestrian::stationed`). Furniture models are from Poly Haven (CC0). New flags: `--place N`, `--fresh` (ignore the save), `--own-homes`.
+
+![Portly's Italian Beef from across the street](docs/screenshots/places-portly-out.jpg)
+![Portly's counter, menus and kitchen](docs/screenshots/places-portly-in.jpg)
+![7-Elevated aisles, coolers and ATM](docs/screenshots/places-seven-in.jpg)
+![Chased Bank HQ front](docs/screenshots/places-bank-out.jpg)
+![Chased Bank HQ banking hall and tellers](docs/screenshots/places-bank-in.jpg)
+![Mill Ave two-flat, for sale](docs/screenshots/places-flat-out.jpg)
+![Lorrance Ave bungalow, sold, with its garage](docs/screenshots/places-bung-out.jpg)
+![The bungalow's furnished living room](docs/screenshots/places-bung-in.jpg)
+
+Not yet checked on Windows: the Direct3D 12 glass pipeline, the place art and furniture downloads in Visual Studio, and frame rate inside the places. 60 more texture sets make startup slower.
 ## Milestone 9: police, ambulances and the fire department
 
 Nobody knows what you did until somebody calls it in, and the help that

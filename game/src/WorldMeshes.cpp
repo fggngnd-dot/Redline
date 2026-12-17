@@ -7,6 +7,7 @@
 #include "StreetProps.h"
 #include "wild/WildCountry.h"
 #include "Surfaces.h"
+#include "places/PlaceDesign.h"
 
 #include <algorithm>
 #include <array>
@@ -1344,6 +1345,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     mb.texture = -1;
     for (const Lot& lot : b.lots) {
+        if (lot.place != PlaceId::None)
+            continue; // hand-built (places/), added by buildChunk
         if (lot.house)
             house(mb, lot, k, far);
         else
@@ -1461,15 +1464,23 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             const int bx = chunkX * per + dx, bz = chunkZ * per + dz;
             const BlockPlan plan = world.planBlock(bx, bz);
             if (layer == LayerInteriors) {
-                for (const Lot& lot : plan.lots)
+                for (const Lot& lot : plan.lots) {
                     if (lot.shop != ShopKind::None)
                         shopInterior(mb, lot, world.settings().kerbHeight);
+                    if (lot.place != PlaceId::None)
+                        buildPlaceGeometry(mb, world, lot, LayerInteriors);
+                }
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
             switch (plan.kind) {
             case BlockKind::Urban:
-            case BlockKind::Park: townBlock(mb, plan, world.settings(), far); break;
+            case BlockKind::Park:
+                townBlock(mb, plan, world.settings(), far);
+                for (const Lot& lot : plan.lots)
+                    if (lot.place != PlaceId::None)
+                        buildPlaceGeometry(mb, world, lot, far ? LayerFar : LayerDetailed);
+                break;
             case BlockKind::Rural: ruralBlock(mb, world, plan, far); break;
             case BlockKind::Shore: shoreBlock(mb, world, plan, far); break;
             case BlockKind::River: riverBlock(mb, world, plan, far); break;
@@ -1525,6 +1536,14 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         if (streetPropCollider(p, lo, hi))
             boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Plain);
     }
+    // Hand-built places: their furniture and windows as boxes.
+    std::vector<redline::Bounds> placeBoxes;
+    for (int dz = 0; dz < per; ++dz)
+        for (int dx = 0; dx < per; ++dx)
+            for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
+                placeColliders(world, lot, placeBoxes);
+    for (const redline::Bounds& b : placeBoxes)
+        boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
     for (const redline::Vertex& v : boxes.data().vertices) {
         out.vertices.push_back(v);
         out.bounds.include(v.position + out.origin);
@@ -1579,7 +1598,9 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
                 continue;
             }
             for (const Lot& lot : b.lots) {
-                if (lot.house)
+                if (lot.place != PlaceId::None)
+                    buildPlaceGeometry(mb, world, lot, LayerFar);
+                else if (lot.house)
                     house(mb, lot, k, true);
                 else
                     building(mb, lot, b, k, b.density, true);

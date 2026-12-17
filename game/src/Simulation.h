@@ -109,6 +109,10 @@ public:
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
     const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
+    // A new incident number (for a crime the game itself notices, e.g. a robbery).
+    uint32_t openIncident() { return newIncident(); }
+    // A crime reported straight to the police (a bank's silent alarm).
+    void reportCrime(uint32_t incident, const glm::vec3& where, const std::string& what);
 
     // The emergency services: police, ambulances, fire engines (services/Services.h).
     EmergencyServices& services() { return *m_services; }

@@ -82,6 +82,19 @@ add_library(RedlineGame STATIC
     src/combat/WeaponPose.h
     src/combat/Weapons.cpp
     src/combat/Weapons.h
+    # Hand-built businesses and homes
+    src/places/Furniture.cpp
+    src/places/Furniture.h
+    src/places/PlaceArt.cpp
+    src/places/PlaceArt.h
+    src/places/PlaceCatalog.cpp
+    src/places/PlaceCatalog.h
+    src/places/PlaceDesign.cpp
+    src/places/PlaceDesign.h
+    src/places/PlaceSystem.cpp
+    src/places/PlaceSystem.h
+    src/places/PlacesView.cpp
+    src/places/PlacesView.h
     # Wild country, wildlife and hunting
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h
