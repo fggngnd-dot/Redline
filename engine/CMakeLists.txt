@@ -18,6 +18,7 @@ add_library(RedlineEngine STATIC
     src/FlyCamera.cpp
     src/Font.cpp
     src/Frustum.cpp
+    src/LocalLights.cpp
     src/Graphics.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
