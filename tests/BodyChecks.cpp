@@ -5,6 +5,7 @@
 
 #include "body/Body.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -37,6 +38,14 @@ void idle(Body& b, float hours)
     const float dt = 1.0f / 60.0f;
     for (int i = 0, n = int(hours * kSecondsPerGameHour / dt); i < n; ++i)
         b.step(a, dt);
+}
+
+// Anyone but Teo: no extra toughness (the realistic baseline).
+Resilience anyone()
+{
+    Resilience r;
+    r.injuryChance = r.injurySeverity = r.bleedRate = r.intoxication = 1.0f;
+    return r;
 }
 
 float drainHealth(Body& b)
@@ -111,9 +120,11 @@ int main()
         check(b.dependence(Substance::Nicotine) < 0.12f, "ten clean days break the habit", fmt("dependence %.2f", b.dependence(Substance::Nicotine)));
     }
 
-    // Alcohol: drunk effects, then a hangover; too much is poisoning.
+    // Alcohol: drunk effects, then a hangover; too much is poisoning (for
+    // anyone; Teo holds his drink better, checked further down).
     {
         Body b;
+        b.resilience = anyone();
         for (int i = 0; i < 6; ++i)
             b.use(ItemId::Beer);
         const Effects e = b.effects();
@@ -122,6 +133,7 @@ int main()
         b.passTime(8.0f, false);
         check(b.sickness(SicknessKind::Hangover) > 0.1f, "the morning after: a hangover", fmt("%.2f", b.sickness(SicknessKind::Hangover)));
         Body c;
+        c.resilience = anyone();
         std::string what;
         for (int i = 0; i < 12 && what.empty(); ++i) {
             c.use(ItemId::Whiskey);
@@ -151,6 +163,7 @@ int main()
     // Injuries: a broken leg limps and heals; the hospital is faster.
     {
         Body b;
+        b.resilience = anyone();
         b.devCommand("break leg");
         const Effects e = b.effects();
         check(e.limp > 0.6f && !e.canSprint && e.moveSpeed < 0.8f, "broken leg: limp, no sprinting",
@@ -181,6 +194,7 @@ int main()
     // Bleeding drains health until bandaged.
     {
         Body b;
+        b.resilience = anyone();
         b.hurt(Body::Cause::Gunshot, 40.0f);
         idle(b, 0.05f);
         const float lost = -drainHealth(b);
@@ -345,6 +359,66 @@ int main()
         }
         check(c.effects().canSprint && c.stamina() > 50.0f, "infinite stamina: 20 s of sprinting and still fresh", fmt("stamina %.0f", c.stamina()));
         check(c.core(Core::Health) >= 99.0f && c.level(Substance::Alcohol) == 0.0f, "max cores and no substances hold", fmt("health core %.0f", c.core(Core::Health)));
+    }
+
+    // Teo is tougher than anyone else (Resilience): no one-shot headshots,
+    // fewer and milder broken bones, slower bleeding, drinks hit softer.
+    {
+        Body teo;
+        const Resilience& r = teo.resilience;
+        check(r.hitDamage(HitZone::Head, 17.0f) < 100.0f && r.hitDamage(HitZone::Head, 500.0f) <= r.maxSingleHit,
+              "a headshot never kills Teo from full health", fmt("worst police headshot %.0f, cap %.0f", r.hitDamage(HitZone::Head, 17.0f), r.maxSingleHit));
+        check(r.hitDamage(HitZone::Leg, 15.0f) < r.hitDamage(HitZone::Torso, 15.0f), "limb hits cost less than centre mass");
+        const Resilience fragile = anyone();
+        int teoBreaks = 0, anyBreaks = 0;
+        float teoSev = 0.0f, anySev = 0.0f;
+        for (int i = 0; i < 200; ++i) {
+            Body a(uint64_t(1000 + i)), b(uint64_t(1000 + i));
+            b.resilience = fragile;
+            a.hurt(Body::Cause::Fall, 13.0f);
+            b.hurt(Body::Cause::Fall, 13.0f);
+            for (const Injury& j : a.injuries())
+                if (j.kind == InjuryKind::BrokenLeg)
+                    ++teoBreaks, teoSev += j.severity;
+            for (const Injury& j : b.injuries())
+                if (j.kind == InjuryKind::BrokenLeg)
+                    ++anyBreaks, anySev += j.severity;
+        }
+        check(teoBreaks < anyBreaks * 0.7f, "a hard landing breaks Teo's leg less often", fmt("%.0f vs %.0f of 200", teoBreaks, anyBreaks));
+        check(teoBreaks == 0 || teoSev / float(teoBreaks) < anySev / float(std::max(1, anyBreaks)), "and less badly");
+        Body a(7), b(7);
+        b.resilience = fragile;
+        a.hurt(Body::Cause::Gunshot, 15.0f, HitZone::Torso);
+        b.hurt(Body::Cause::Gunshot, 15.0f, HitZone::Torso);
+        drainHealth(a), drainHealth(b);
+        idle(a, 0.1f), idle(b, 0.1f);
+        const float la = -drainHealth(a), lb = -drainHealth(b);
+        check(la < lb * 0.7f, "Teo bleeds slower", fmt("%.1f vs %.1f health in 12 s", la, lb));
+        Body c(9), d(9);
+        d.resilience = fragile;
+        for (int i = 0; i < 4; ++i)
+            c.use(ItemId::Beer), d.use(ItemId::Beer);
+        check(c.level(Substance::Alcohol) < d.level(Substance::Alcohol) * 0.75f, "four beers hit Teo softer",
+              fmt("%.2f vs %.2f", c.level(Substance::Alcohol), d.level(Substance::Alcohol)));
+        check(std::abs(c.dependence(Substance::Alcohol) - d.dependence(Substance::Alcohol)) < 1e-4f, "but are just as habit-forming");
+        Body e(11);
+        e.hurt(Body::Cause::Gunshot, 15.0f, HitZone::Head);
+        check(e.has(InjuryKind::Concussion), "a headshot leaves him concussed, not dead");
+    }
+
+    // Tattoos come off instantly, and a full body swaps the oldest one.
+    {
+        Body b;
+        b.use(ItemId::Tattoo, 0);
+        b.use(ItemId::Tattoo, 1);
+        const BodySpot first = b.grooming().tattoos.front().spot;
+        b.use(ItemId::TattooRemoval, int(first));
+        check(b.grooming().tattoos.size() == 1 && b.grooming().tattoos.front().spot != first, "tattoo removal: gone in one visit");
+        for (int i = 0; i < 12; ++i)
+            b.use(ItemId::Tattoo, i % int(tattooDesigns().size()));
+        const size_t full = b.grooming().tattoos.size();
+        const std::string said = b.use(ItemId::Tattoo, 2);
+        check(b.grooming().tattoos.size() == full && b.grooming().tattoos.back().design == 2, "out of skin: the oldest is swapped for the new one", said);
     }
 
     // Every dev command is understood.

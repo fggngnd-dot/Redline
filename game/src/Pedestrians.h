@@ -119,6 +119,7 @@ struct Pedestrian {
         Notepad,    // writing in a notebook
         Cuff,       // reaching forward to cuff someone
         Radio,      // talking into the shoulder radio
+        Drag,       // bent over, dragging someone backwards by the collar
     };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)

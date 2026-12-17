@@ -290,7 +290,11 @@ void BodyDamage::step(float dt)
         if (w.bleed <= 0.0f)
             continue;
         // Out of blood, or the heart stopped: it seeps (gravity), then stops.
-        float rate = w.bleed;
+        // Paced for the game: wounds bleed at kBleedPace of the real rate, so a
+        // person who isn't killed outright lies there struggling long enough
+        // for paramedics to reach them (a femoral bleed takes a minute and a
+        // half, a gut wound most of an hour).
+        float rate = w.bleed * kBleedPace;
         const float left = std::clamp(blood / bloodVolume, 0.0f, 1.0f);
         rate *= 0.35f + 0.65f * left;
         const float shedNow = std::min(rate * dt, std::max(0.0f, blood - 300.0f));
@@ -557,15 +561,17 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
             kill(body, Organ::Brain, hit.cause, out);
         }
         break;
+    // Only a truly fatal hit kills on the spot (the brain, a rifle round
+    // through the heart); everything else leaves them down and bleeding.
     case Organ::Heart:
-        if (dice.chance(0.8f))
+        if (e > 1.8f && dice.chance(0.7f))
             kill(body, Organ::Heart, hit.cause, out);
         else
-            out.reaction = R::Collapse; // a few seconds left
+            out.reaction = R::Collapse; // they go down fast and don't have long
         break;
     case Organ::Neck:
         out.reaction = dice.chance(0.6f) ? R::Collapse : R::Stagger;
-        if (e > 1.8f && dice.chance(0.5f))
+        if (e > 2.6f && dice.chance(0.5f))
             kill(body, Organ::Neck, hit.cause, out);
         break;
     case Organ::SpinalCord:
@@ -577,8 +583,8 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
     case Organ::Gut:
     case Organ::Pelvis:
         out.reaction = dice.chance(std::min(0.9f, (organ == Organ::Lung ? 0.4f : 0.3f) + 0.18f * e)) ? R::Collapse : R::Stagger;
-        if (e > 2.0f && dice.chance(0.15f * e))
-            kill(body, organ, hit.cause, out); // a rifle round through the chest
+        if (e > 2.8f && dice.chance(0.1f * e))
+            kill(body, organ, hit.cause, out); // a big-game round through the chest
         break;
     case Organ::Femoral:
         out.reaction = dice.chance(0.55f) ? R::Collapse : R::Stagger;
@@ -602,7 +608,7 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
                 core += body.recent[size_t(b)];
         }
         out.reaction = sum > 1.3f ? std::max(out.reaction, R::Collapse) : std::min(out.reaction, R::Stagger);
-        if (core > 2.2f && dice.chance(0.35f))
+        if (core > 3.0f && dice.chance(0.35f))
             kill(body, organ, hit.cause, out); // a load of buckshot in the chest
     }
     if (out.severedBone >= 0 && out.reaction != R::InstantDeath)

@@ -16,6 +16,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "services/RadioScript.h"
+#include "damage/Wounds.h"
 
 #include <chrono>
 #include <cmath>
@@ -256,6 +257,51 @@ int main()
     check(heard("Ambulance staging back"), "the ambulance staged back while it wasn't safe", took);
     std::printf("    (busted %d, wasted %d)\n", int(sim.busted() || heard("Busted")), int(sim.wasted() || heard("Wasted")));
     run(sim, 12.0f);
+
+    std::printf("Officer down:\n");
+    {
+        g_heard.clear();
+        sim.services().standDown();
+        run(sim, 5.0f);
+        sim.reportPlayer(3);
+        uint32_t shot = 0;
+        took = run(sim, 150.0f, [&] {
+            for (const auto& u : sim.services().units())
+                if (u->kind == UnitKind::Police && u->crewOut && u->crew.size() >= 2)
+                    shot = u->crew[0];
+            return shot != 0;
+        });
+        Pedestrian* officer = shot ? sim.pedestrians().find(shot) : nullptr;
+        check(officer != nullptr, "two officers got out at the scene", took);
+        if (officer) {
+            // A round through the thigh: down, bleeding, alive.
+            sim.pedestrians().wound(*officer, redline::physics::ThighR, sandbox::damage::Cause::Bullet, 1.0f, glm::vec3(0.0f), officer->bones[redline::physics::ThighR].position,
+                                    sandbox::damage::Organ::Femoral, 3);
+            glm::vec3 from{0.0f};
+            bool down = false;
+            took = run(sim, 60.0f, [&] {
+                const Pedestrian* o = sim.pedestrians().find(shot);
+                if (o && !down && o->state == Pedestrian::State::Down) {
+                    down = true;
+                    from = o->bones[redline::physics::Pelvis].position;
+                }
+                return heard("behind the car") || heard("partner's in cover");
+            });
+            const Pedestrian* o = sim.pedestrians().find(shot);
+            const float moved = o && down ? glm::length(glm::vec2(o->bones[redline::physics::Pelvis].position.x - from.x, o->bones[redline::physics::Pelvis].position.z - from.z)) : 0.0f;
+            check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
+            check(heard("behind the car") || heard("partner's in cover"), "and dragged them to cover behind the car", moved);
+            check(moved > 1.0f, "the wounded officer was pulled across the ground", moved);
+            run(sim, 10.0f);
+            o = sim.pedestrians().find(shot);
+            bool treated = false;
+            if (o)
+                for (const auto& wd : o->wounds.wounds)
+                    treated |= wd.treated;
+            check(treated, "their partner put pressure on the wound", o ? o->wounds.bleedRate() : 0.0);
+        }
+        run(sim, 10.0f);
+    }
 
     std::printf("A suspect who gets away:\n");
     g_heard.clear();

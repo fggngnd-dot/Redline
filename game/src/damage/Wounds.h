@@ -14,9 +14,12 @@
 // person's left, +Y up, +Z the way they face.
 //
 // Blood is in millilitres: an adult has about 5 litres. Losing about a
-// third knocks them out, a bit under half kills them. A hit to the brain or
-// the heart kills at once; a torn femoral artery bleeds out in under a
-// minute; a gut shot takes a few minutes; a graze just bleeds a little.
+// third knocks them out, a bit under half kills them. Only a truly fatal
+// hit kills at once (the brain, a crushed head, a rifle round through the
+// heart); everyone else goes down and struggles. Bleeding is paced for the
+// game (kBleedPace): a torn femoral artery bleeds out in about a minute and
+// a half, a gut shot takes most of an hour, a graze just bleeds a little,
+// so paramedics who get there in time can save them.
 // Pure simulation: no drawing, no physics.
 
 #include <redline/physics/Humanoid.h>
@@ -28,6 +31,9 @@
 #include <vector>
 
 namespace sandbox::damage {
+
+// Wounds bleed at this fraction of the real rate (see above).
+constexpr float kBleedPace = 0.4f;
 
 // What did it.
 enum class Cause : uint8_t { Bullet, Pellet, Arrow, Blade, Blunt, Vehicle, Blast, Animal, Fall };
