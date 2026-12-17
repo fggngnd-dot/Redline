@@ -1280,7 +1280,9 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         o.action = A::None;
         o.hasFace = true;
         o.face = pelvis;
-        if (helper->atGoal() || flatDistance(helper->position, head) < 0.8f) {
+        // (Or close enough and not getting any closer: a car door, a bystander or the body itself in the way.)
+        if (helper->atGoal() || flatDistance(helper->position, head) < 0.8f ||
+            (cs.timer > 6.0f && flatDistance(helper->position, head) < 1.6f)) {
             if (glm::length(xz(pelvis) - cover) < 1.2f) {
                 cs.task = T::FirstAid; // already as safe as it gets
                 m_crew[hurt->id].inCover = true;

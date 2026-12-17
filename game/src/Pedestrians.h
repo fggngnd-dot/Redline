@@ -175,6 +175,7 @@ struct Pedestrian {
     // wander off or run away (they duck behind the counter instead) and are
     // only removed by removeStaff().
     bool stationed = false;
+    bool hurtByPlayer = false; // the player shot, hit or took them down: a body someone finding it reports
     glm::vec3 post{0.0f};
     float postYaw = 0.0f;
 

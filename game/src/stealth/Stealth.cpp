@@ -9,6 +9,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -40,7 +41,8 @@ bool upright(Pedestrian::State s)
 bool isBody(const Pedestrian& p)
 {
     using S = Pedestrian::State;
-    return (p.state == S::Down || (p.state == S::Ragdoll && p.injury > 0.55f)) && !p.hidden;
+    // Only the player's doing: anyone else's victims are already somebody's call.
+    return p.hurtByPlayer && (p.state == S::Down || (p.state == S::Ragdoll && p.injury > 0.55f)) && !p.hidden;
 }
 
 // What the player is doing that's worth noticing, how alarming it is, and
@@ -455,6 +457,7 @@ void Stealth::stepTakedown(PedestrianSystem& people, Player& player, float time,
     if (m_takedownLeft <= 0.0f) {
         const glm::vec3 back = glm::vec3(-std::sin(m_victimYaw), 0.0f, -std::cos(m_victimYaw));
         // Choked out: down and out cold (they'll stay down). A blow: dead.
+        v->hurtByPlayer = true;
         people.injure(*v, back * 0.8f + glm::vec3(0.0f, -0.4f, 0.0f), m_takedownArmed ? 1.0f : 0.58f);
         m_messages.push_back(m_takedownArmed ? "Taken out" : "Choked out cold");
         m_victim = 0;

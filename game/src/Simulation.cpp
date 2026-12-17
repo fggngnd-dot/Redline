@@ -113,6 +113,8 @@ public:
     bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
     {
         Pedestrian* p = m_peds.find(who);
+        if (p)
+            p->hurtByPlayer = true;
         if (!p)
             return false;
         damage::Cause cause;
@@ -1289,6 +1291,14 @@ void Simulation::stepStealth(const SimInput& /*input*/)
                 if (a.kind != K::FoundBody && servicesEnabled)
                     m_services->wanted().crime(1, in.feet, m_time, describePlayer(), true);
                 break;
+            }
+            if (a.kind == K::FoundBody && servicesEnabled) {
+                // Already being dealt with (units on their way or there): no second call about the same scene.
+                bool handled = false;
+                for (const auto& u : m_services->units())
+                    handled = handled || glm::length(u->scene - glm::vec2(a.where.x, a.where.z)) < 60.0f;
+                if (handled)
+                    break;
             }
             uint32_t incident;
             if (a.kind == K::FoundBody) {
