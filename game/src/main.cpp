@@ -124,53 +124,91 @@
 
 namespace {
 
-// A sample callout through the police radio, written to a 16-bit mono WAV.
+// A sample of the police radio, written to a WAV: a robbery call read out in
+// full, units answering, a pursuit, and background traffic talking over it,
+// all in the game's own words and voices.
 bool writeRadioDemo(const std::string& path)
 {
-    const char* lines[] = {
-        "All units, shots fired, Michigain Avenue and Madcap Street, The Ring. Suspect is described as male, medium build, "
-        "five ten, short dark hair, wearing a red bomber jacket, possibly blue jeans, armed with a pistol.",
-        "Squad 12, show me responding from the Ring District station, code three.",
-        "Squad 12, in pursuit of a blue Toyoyo Calmly, heading north. Requesting backup.",
+    using sandbox::RadioLine;
+    using sandbox::RadioVoice;
+    using sandbox::Trait;
+    sandbox::SuspectDescription d;
+    const float t = 10.0f;
+    d.set(Trait::Sex, "male", 0.95f, t);
+    d.set(Trait::Age, "twenties", 0.8f, t);
+    d.set(Trait::Build, "medium build", 0.9f, t);
+    d.set(Trait::Height, "5'10\"", 0.8f, t);
+    d.set(Trait::Hair, "short dark brown hair", 0.9f, t);
+    d.set(Trait::FacialHair, "stubble", 0.7f, t);
+    d.set(Trait::Top, "black bomber jacket", 0.95f, t);
+    d.set(Trait::Shirt, "white T-shirt", 0.9f, t);
+    d.set(Trait::Bottoms, "blue jeans", 0.9f, t);
+    d.set(Trait::Shoes, "white sneakers", 0.35f, t);
+    d.set(Trait::Carrying, "black duffel bag", 0.95f, t);
+    d.set(Trait::Weapon, "handgun", 0.9f, t);
+    sandbox::SuspectDescription car = d;
+    car.inCar = true;
+    car.set(Trait::Vehicle, "Toyoyo Calmly", 0.9f, t);
+    car.set(Trait::VehicleColour, "silver", 0.95f, t);
+    car.set(Trait::Plate, "7KX", 0.8f, t);
+    car.set(Trait::Heading, "north", 1.0f, t);
+    car.set(Trait::Street, "Michigain Avenue|Madcap Street", 1.0f, t);
+
+    auto line = [](RadioVoice v, uint32_t speaker, std::string who, std::string text, bool overlap = false) {
+        RadioLine l;
+        l.voice = v;
+        l.speaker = speaker;
+        l.who = std::move(who);
+        l.text = std::move(text);
+        l.overlap = overlap;
+        return l;
     };
-    std::vector<float> all;
-    float rate = 22050.0f;
-    bool voice = true;
-    for (uint32_t i = 0; i < 3; ++i) {
+    const std::vector<RadioLine> script = {
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
+        line(RadioVoice::Officer, 2, "Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", "Copy, Squad 12."),
+        line(RadioVoice::Chatter, 41, "Unit 41", "41, show me out on a traffic stop, Wacky Drive near Wells Street.", true),
+        line(RadioVoice::Officer, 3, "Squad 13",
+             "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
+        line(RadioVoice::Officer, 3, "Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60."),
+    };
+    sandbox::SpeechEngine engine;
+    redline::log::info("Radio demo voice: " + engine.backend());
+    const float rate = 22050.0f;
+    std::vector<float> mixBuf;
+    size_t cursor = 0; // where the main channel is free again
+    uint32_t seed = 1;
+    for (const RadioLine& l : script) {
         std::vector<float> speech;
-        if (!sandbox::synthesizeSpeech(lines[i], speech, rate)) {
-            voice = false;
-            speech.assign(size_t(rate * 0.4f), 0.0f);
+        float r = rate;
+        if (!engine.speak(l, speech, r))
+            speech.assign(size_t(rate * 0.3f), 0.0f);
+        if (r != rate) { // resample to the demo's rate
+            std::vector<float> res(size_t(double(speech.size()) * rate / r));
+            for (size_t i = 0; i < res.size(); ++i) {
+                const double x = double(i) * r / rate;
+                const size_t k = std::min(size_t(x), speech.size() - 1), k1 = std::min(k + 1, speech.size() - 1);
+                const float f = float(x - double(k));
+                res[i] = speech[k] * (1.0f - f) + speech[k1] * f;
+            }
+            speech.swap(res);
         }
-        const std::vector<float> tx = sandbox::radioTransmission(speech, rate, i + 1);
-        all.insert(all.end(), tx.begin(), tx.end());
-        all.insert(all.end(), size_t(rate * 0.5f), 0.0f);
+        const std::vector<float> tx = sandbox::radioTransmission(speech, rate, seed++, l.voice);
+        // Background traffic starts 2 s into whatever's playing; the main channel waits its turn.
+        const size_t start = l.overlap ? (cursor > size_t(rate * 4.0f) ? cursor - size_t(rate * 4.0f) : 0) : cursor;
+        if (mixBuf.size() < start + tx.size())
+            mixBuf.resize(start + tx.size(), 0.0f);
+        for (size_t i = 0; i < tx.size(); ++i)
+            mixBuf[start + i] += tx[i] * (l.overlap ? 0.45f : 1.0f);
+        if (!l.overlap)
+            cursor = start + tx.size() + size_t(rate * 0.35f);
     }
-    if (!voice)
-        redline::log::warn("No speech engine found: the demo has only the radio's chirps and static");
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f)
-        return false;
-    const uint32_t sr = uint32_t(rate), bytes = uint32_t(all.size() * 2), riff = 36 + bytes, fmtSize = 16, byteRate = sr * 2;
-    const uint16_t pcm = 1, channels = 1, align = 2, bits = 16;
-    std::fwrite("RIFF", 1, 4, f);
-    std::fwrite(&riff, 4, 1, f);
-    std::fwrite("WAVEfmt ", 1, 8, f);
-    std::fwrite(&fmtSize, 4, 1, f);
-    std::fwrite(&pcm, 2, 1, f);
-    std::fwrite(&channels, 2, 1, f);
-    std::fwrite(&sr, 4, 1, f);
-    std::fwrite(&byteRate, 4, 1, f);
-    std::fwrite(&align, 2, 1, f);
-    std::fwrite(&bits, 2, 1, f);
-    std::fwrite("data", 1, 4, f);
-    std::fwrite(&bytes, 4, 1, f);
-    for (float v : all) {
-        const int16_t s16 = int16_t(std::clamp(v, -1.0f, 1.0f) * 32767.0f);
-        std::fwrite(&s16, 2, 1, f);
-    }
-    std::fclose(f);
-    return true;
+    std::vector<float> stereo(mixBuf.size() * 2);
+    for (size_t i = 0; i < mixBuf.size(); ++i)
+        stereo[i * 2] = stereo[i * 2 + 1] = std::clamp(mixBuf[i], -1.0f, 1.0f);
+    return redline::audio::writeWav(path, stereo, int(rate));
 }
 
 // Optional command-line flags, handy for screenshots and testing:
@@ -223,6 +261,8 @@ bool writeRadioDemo(const std::string& path)
 //                              5 firefighter) from D m away, A degrees round from its front, H m up
 //   --noservices               no police, ambulances or fire engines
 //   --noradio                  no police radio voice (dispatch callouts)
+//   --carry                    start carrying a black duffel bag (as after a bank job)
+//   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
 //   --nowildlife               no animals or birds
 //   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
@@ -283,6 +323,8 @@ struct Options {
     std::string gunAudioDemo;
     std::string radioDemo;
     bool radio = true;
+    bool subtitles = false;
+    bool carry = false;
     int weapon = -1;
     bool aim = false;
     long fireAt = -1;
@@ -478,6 +520,10 @@ Options parseOptions(int argc, char** argv)
             o.services = false;
         } else if (!std::strcmp(argv[i], "--noradio")) {
             o.radio = false;
+        } else if (!std::strcmp(argv[i], "--subtitles")) {
+            o.subtitles = true;
+        } else if (!std::strcmp(argv[i], "--carry")) {
+            o.carry = true;
         } else if (!std::strcmp(argv[i], "--radio-demo") && i + 1 < argc) {
             o.radioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
@@ -801,7 +847,7 @@ int run(int argc, char** argv)
     std::unique_ptr<redline::Mesh> humanMesh;
     {
         std::string error;
-        if (sandbox::loadHumanBody(sim.rig(), sandbox::CharacterLook{}, humanSkin, &error)) {
+        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
@@ -815,7 +861,7 @@ int run(int argc, char** argv)
     std::vector<glm::mat4> boneMatrices(redline::physics::BoneCount);
     std::vector<std::unique_ptr<redline::Mesh>> bodyMeshes;
     if (!humanMesh)
-        for (const redline::MeshData& part : sandbox::buildCharacterMeshes(sim.rig(), sandbox::CharacterLook{}))
+        for (const redline::MeshData& part : sandbox::buildCharacterMeshes(sim.rig(), sim.playerLook()))
             bodyMeshes.push_back(std::make_unique<redline::Mesh>(part));
     // Meshes for each kind of prop.
     std::vector<std::unique_ptr<redline::Mesh>> propMeshes;
@@ -825,7 +871,7 @@ int run(int argc, char** argv)
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
-        std::unique_ptr<redline::Mesh> body, bodyFar, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
     };
     std::vector<CarMeshes> carMeshes;
     {
@@ -838,6 +884,8 @@ int run(int argc, char** argv)
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            if (!m.glass.indices.empty())
+                cm.glass = std::make_unique<redline::Mesh>(m.glass);
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
             carMeshes.push_back(std::move(cm));
         }
@@ -901,6 +949,9 @@ int run(int argc, char** argv)
     sandbox::ServiceView serviceView;
     // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
+    serviceView.subtitles = opt.subtitles;
+    if (opt.carry)
+        sim.setCarrying("black duffel bag");
     sim.servicesEnabled = opt.services;
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
@@ -947,6 +998,7 @@ int run(int argc, char** argv)
     int appliedTextures = -1;
     bool appliedDisplay = false;
     auto applySettings = [&] {
+        serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
         using namespace sandbox::ui;
         window.setVsync(opt.vsync && settings.vsync);
         window.setBindings(settings.bindings);
@@ -1757,6 +1809,11 @@ int run(int argc, char** argv)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (window.wasKeyPressed(redline::Key::O)) {
+                serviceView.subtitles = !serviceView.subtitles;
+                settings.subtitles = serviceView.subtitles;
+                redline::log::info(serviceView.subtitles ? "Subtitles on" : "Subtitles off");
+            }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
             if (frame == 2 && opt.wanted > 0)
@@ -1994,6 +2051,8 @@ int run(int argc, char** argv)
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+            if (near && cm.glass)
+                instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
@@ -2198,10 +2257,12 @@ int run(int argc, char** argv)
             redline::log::info(stamp + m);
         }
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
-        for (const std::string& line : sim.takeRadio()) {
-            redline::log::info("[radio] " + line);
-            if (!warming && frontEnd.playing())
+        for (const sandbox::RadioLine& line : sim.takeRadio()) {
+            redline::log::info("[radio] " + line.who + ": " + line.text);
+            if (!warming && frontEnd.playing()) {
                 dispatchRadio.say(line);
+                serviceView.radioSubtitle(line.who, line.text, float(sim.time()));
+            }
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud);

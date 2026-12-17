@@ -10,6 +10,8 @@ and look at.
 ![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
 ![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
 ![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
+![A unit arrives code three while the radio reads out the full description (subtitles on)](docs/screenshots/m9-radio-units-arrive.jpg)
+![With subtitles on, the panel lists everything police know: hair, each clothing item, the duffel bag](docs/screenshots/m9-radio-description.jpg)
 ![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
 ![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
 ![After](docs/screenshots/visual-after-street.jpg)
@@ -77,6 +79,37 @@ and look at.
 - **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
 - **Dev menu** (F12, or Back + Start on a pad): teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
 - Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
+## Visual pass 4: detailed cars
+
+Every car body up close (under 55 m) is now built with far more detail. The
+far version is unchanged.
+
+- **Shut lines**: the doors and trunk lid have real 6 mm panel gaps on
+  stations of their own, with softly shaded edges either side, instead of
+  wide painted stripes.
+- **Light clusters**: headlights have a gloss-black housing, two chrome
+  projector bowls, an LED light guide along the lower edge (it glows with the
+  headlights) and an amber indicator. Tail lights are red lenses with a
+  glowing outline and bar, plus reverse and indicator lamps. Their outlines
+  are smooth curves laid onto the body's surface (game/src/CarModels.cpp:
+  `SurfaceProbe`, `Outline`, `layOnto`).
+- **Grille and intake**: a framed honeycomb mesh (chrome slats on chrome-trim
+  cars and trucks) with a badge, and a honeycomb intake across the bumper.
+- **Number plates** front and back, with a frame, a blue band and characters.
+- **Door handles**: a darker recess with a rounded pull.
+- **See-through tinted glass** with a **cabin** behind it: lining, front
+  seats and a rear bench with headrests, dashboard, instrument hood, centre
+  screen, vents, console, shifter and a steering wheel. Trim colour varies by
+  model (black, grey, tan, red). The windows are a separate mesh
+  (`CarModelData::glass`) drawn in the see-through glass pass.
+- **Paint** has a deeper clear coat; **tyres** have tread blocks and a lighter
+  sidewall.
+
+![Cars before](docs/screenshots/cars-before-row.jpg)
+![Cars after](docs/screenshots/cars-after-row.jpg)
+![Front three-quarter](docs/screenshots/cars-after-front.jpg)
+![Headlights at night](docs/screenshots/cars-after-night.jpg)
+
 ## The body: food, sleep, habits, injuries
 
 Your character now has a body to look after (`game/src/body/`).
@@ -184,13 +217,36 @@ comes is the nearest, from a real station, through real traffic.
   Officers check people against it, so change your clothes or your car and
   they may walk right past you. The HUD shows what the police know
   ("Suspect: ...", "Vehicle: ...") and how fresh it is.
-- **A police radio.** A dispatcher reads out each call over the radio
-  (crime, nearest corner and district, the suspect's description and car),
-  units call in responding, in pursuit and heading which way, the wanted
-  level ramping up, "officer down", "code four" when it's over, and the
-  ambulance and fire crews' traffic. The voice is the speech engine built
-  into Windows (no download, no licence), put through a radio filter with
-  static, squelch and a chirp. Turn it off with `--noradio`.
+- **A police radio you hear, not read.** A dispatcher reads out each call
+  in full: the crime, the nearest corner and district, then everything the
+  witnesses gave ("a male in his twenties, medium build, about five foot
+  ten, short dark brown hair and stubble, wearing a black bomber jacket over
+  a white T-shirt, blue jeans and possibly white sneakers, carrying a black
+  duffel bag, armed with a handgun"), the car with its partial plate in the
+  phonetic alphabet, and which way you went on which street. Officers call
+  in what they're doing and what they find: responding, on scene, victims
+  down and how bad, eyes on the suspect, foot pursuits, car chases with
+  streets and speeds, shots fired, holding you at gunpoint, suspect lost,
+  in custody. Paramedics and fire crews talk too, and other units' routine
+  traffic (traffic stops, plate checks) murmurs underneath and sometimes
+  talks over it. The wording changes from call to call.
+- **Natural voices.** The radio uses Piper, an offline neural
+  text-to-speech program (MIT licence), with voices trained on
+  public-domain recordings: one for the dispatcher, three for the units.
+  CMake downloads them (about 330 MB, pinned and hash-checked) into
+  `bin/assets/voices` the first time you configure; turn that off with
+  `-DREDLINE_DOWNLOAD_VOICES=OFF`. Without them the radio uses the voice
+  built into Windows. The radio effect is light on purpose (band-limited,
+  gentle compression, faint static, squelch and a chirp) so every word is
+  clear. `--noradio` turns the voice off; `--radio-demo FILE.wav` records a
+  sample.
+- **Subtitles are optional.** Press **O** (or start with `--subtitles`) to
+  show the radio's words at the bottom of the screen, the call log and what
+  the police know about you. Off by default: you hear it instead.
+- **A bag of cash.** Taking big money from a bank (a teller's drawer, the
+  safe, the vault) puts it in a black duffel bag in your hand, and
+  witnesses describe it. You lose it if you're busted or wasted (`--carry`
+  starts you with one).
 - **Ambulances and fire engines stay back** a block or two while the scene
   isn't safe (shots, a suspect nearby), then go in. Paramedics treat the
   injured, load them on a stretcher and drive them to a hospital (lights
@@ -584,6 +640,7 @@ On foot:
 | N / M, E | At a shop counter: choose from the menu, buy |
 | I | Body panel: habits, pocket, build, looks |
 | U | Use the chosen pocket item (smoke, pill, bandage, patch...) |
+| O | Subtitles on/off (the police radio's words, the call log, what the police know) |
 
 Driving (press F next to a car to get in, F again to get out):
 

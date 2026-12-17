@@ -708,7 +708,7 @@ void main()
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
-        mirror = 0.32;
+        mirror = 0.45; // a deep clear coat
         textured = false;
     } else if (vMaterial == MAT_METAL) {
         metal = 1.0;
@@ -834,6 +834,11 @@ void main()
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
         color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+        if (vMaterial == MAT_CARGLASS) {
+            // Tinted car glass: the cabin shows through, darkened.
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp(Fp * 1.4 + 0.15, 0.0, 1.0)) + color * 0.2;
+            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+        }
     }
 
     float dist = length(uCameraPos - P);

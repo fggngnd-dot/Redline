@@ -846,7 +846,7 @@ LitOut LitPS(LitVSOut i)
         albedo = i.albedo * tint;
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
-        mirror = 0.32;
+        mirror = 0.45; // a deep clear coat
         textured = false;
     } else if (i.mat == MAT_METAL) {
         metal = 1.0;
@@ -983,6 +983,11 @@ LitOut LitPS(LitVSOut i)
         float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
         color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
+        if (i.mat == MAT_CARGLASS) {
+            // Tinted car glass: the cabin shows through, darkened.
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate(Fp * 1.4 + 0.15)) + color * 0.2;
+            paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
+        }
         reflectWeight = 0.0;
     }
 

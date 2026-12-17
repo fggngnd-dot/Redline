@@ -72,7 +72,8 @@ const std::vector<CarDesign>& carCatalogue();
 
 // A design turned into geometry, ready to upload.
 struct CarModelData {
-    redline::MeshData body, bodyFar;     // near (detailed) and far (simple) versions
+    redline::MeshData body, bodyFar;     // near (detailed, with the cabin inside) and far (simple, opaque glass) versions
+    redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
     redline::physics::VehicleSettings physics;
