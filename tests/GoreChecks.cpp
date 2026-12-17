@@ -1,8 +1,8 @@
 // Headless checks of the wound model and gore (no window):
 //
 //   * where a bullet lands decides what it does: a head shot kills at once,
-//     a graze barely slows someone, a torn femoral artery bleeds out in under
-//     a minute, a gut shot takes minutes;
+//     a graze barely slows someone, a torn femoral artery bleeds out in a
+//     minute or two, a gut shot takes minutes;
 //   * a shotgun at point-blank range takes a leg off and a deer rifle caves a
 //     head in, but only with the gore setting on full;
 //   * paramedics' treatment stops the bleeding;
@@ -81,7 +81,18 @@ int main()
             applyHit(b, shot(Chest, {0.03f, 0.09f, 0.11f}, 1.0f, Cause::Bullet, s));
             dead += b.dead ? 1 : 0;
         }
-        check(dead >= 25, "a shot through the heart nearly always kills at once", dead);
+        check(dead == 0, "a pistol round through the heart drops them, but they don't die on the spot", dead);
+        int rifle = 0;
+        for (uint32_t s = 1; s <= 40; ++s) {
+            BodyDamage b;
+            applyHit(b, shot(Chest, {0.03f, 0.09f, 0.11f}, 2.4f, Cause::Bullet, s));
+            rifle += b.dead ? 1 : 0;
+        }
+        check(rifle >= 20, "a rifle round through the heart usually does", rifle);
+        BodyDamage b;
+        applyHit(b, shot(Chest, {0.03f, 0.09f, 0.11f}, 1.0f, Cause::Bullet, 3));
+        const float t = bleedOut(b, 600.0f);
+        check(b.dead && t > 15.0f && t < 60.0f, "a heart wound leaves them under a minute", t);
     }
     {
         int down = 0, grazes = 0;
@@ -100,7 +111,7 @@ int main()
         h.forceOrgan = Organ::Femoral;
         applyHit(b, h);
         const float t = bleedOut(b, 600.0f);
-        check(b.dead && t > 20.0f && t < 75.0f, "a torn femoral artery bleeds out in under a minute or so", t);
+        check(b.dead && t > 60.0f && t < 150.0f, "a torn femoral artery bleeds out in a minute or two: time for paramedics", t);
     }
     {
         BodyDamage b;
@@ -232,10 +243,25 @@ int main()
     std::printf("    scene: %s: %s\n", sev.levelName(), sev.summary().c_str());
     check(sev.level == SceneLevel::Gruesome, "the scene reads as gruesome", int(sev.level));
     check(sev.dismembered >= 1 && sev.dead >= 2, "with the dead and the amputation counted", sev.dead);
-    run(shooting, 60.0f);
+    run(shooting, 150.0f);
     femoral = sim.pedestrians().find(shooting.people()[4]);
     check(femoral && (femoral->wounds.dead || femoral->wounds.bleedRate() < 5.0f),
           "the femoral wound bled out (or paramedics got there first)", femoral ? femoral->wounds.bloodLost() : 0.0);
+    {
+        // The ones who weren't killed outright had a real chance: paramedics
+        // reached them alive, stopped the bleeding and took them away.
+        int saved = 0;
+        for (uint32_t id : shooting.people())
+            if (const Pedestrian* p = sim.pedestrians().find(id)) {
+                bool treated = false;
+                for (const auto& w : p->wounds.wounds)
+                    treated |= w.treated;
+                saved += !p->wounds.dead && treated ? 1 : 0;
+                std::printf("    person %u: %s%s%s, %.1f l lost\n", id, p->wounds.dead ? "dead" : "alive", treated ? ", treated" : "",
+                            p->hidden ? ", in the ambulance" : "", double(p->wounds.bloodLost()) / 1000.0);
+            }
+        check(saved >= 1, "paramedics saved someone who'd been shot", saved);
+    }
 
     std::printf("The walking wounded:\n");
     sim.dropPlayerAt(sim.player().feet().x + 60.0f, sim.player().feet().z + 60.0f, sim.player().yaw());

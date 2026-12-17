@@ -910,7 +910,9 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                                               (light == Signal::None && streets::armCount(w, bx, bz) >= 3))) {
         // Lights and siren: through the junction, but slowly enough to stop for anyone in it.
         const float toLine = std::max(0.0f, stopLine - front);
-        target = std::min(target, std::sqrt(6.5f * 6.5f + 2.0f * kFirmBrake * toLine));
+        // (Out of sight, where nothing can cross in front for real, a little quicker.)
+        const float through = siren && !a.car ? 10.0f : 6.5f;
+        target = std::min(target, std::sqrt(through * through + 2.0f * kFirmBrake * toLine));
         const glm::vec2 jc = streets::junctionCentre(w, bx, bz);
         for (const TrafficObstacle& o : obstacles)
             if (!o.person && glm::length(o.velocity) > 2.0f && glm::length(o.position - jc) < w.roadWidth() * 0.5f + 2.0f &&
@@ -1122,7 +1124,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         a.blockedTime = 0.0f;
     }
     // An emergency vehicle out of sight, stuck in a jam: it gets through somehow.
-    if (a.unit && !a.car && a.blockedTime > 10.0f) {
+    if (a.unit && !a.car && a.blockedTime > (a.orders.siren ? 2.5f : 10.0f)) {
         a.squeeze = 6.0f;
         a.blockedTime = 0.0f;
     }
@@ -1152,7 +1154,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
 
     if (!a.car) {
         // A ghost: just move along the lane.
-        const float accel = target > a.speed ? 2.2f : -std::min(kFirmBrake * 1.4f, (a.speed - target) * 3.0f + 1.0f);
+        const float accel = target > a.speed ? (siren ? 3.2f : 2.2f) : -std::min(kFirmBrake * 1.4f, (a.speed - target) * 3.0f + 1.0f);
         a.speed = std::max(0.0f, a.speed + accel * dt);
         if (a.speed > target && accel > 0.0f)
             a.speed = target;

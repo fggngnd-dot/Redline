@@ -277,6 +277,24 @@ void carryHandles(HumanoidPose& p)
     p.local[ForeArmR] = rotX(-0.55f);
 }
 
+void dragByCollar(HumanoidPose& p, float time)
+{
+    // Bent over, knees bent, both hands low in front gripping a collar or
+    // vest straps, heaving backwards a step at a time. (A placeholder the
+    // active-ragdoll work can replace with a physical drag.)
+    const float heave = 0.08f * std::sin(time * 6.0f);
+    p.local[Spine] = p.local[Spine] * rotX(0.35f + heave);
+    p.local[Chest] = p.local[Chest] * rotX(0.15f);
+    p.local[UpperArmL] = rotZ(0.1f) * rotX(-0.75f - heave);
+    p.local[UpperArmR] = rotZ(-0.1f) * rotX(-0.75f - heave);
+    p.local[ForeArmL] = rotX(-0.35f);
+    p.local[ForeArmR] = rotX(-0.35f);
+    p.local[ThighL] = p.local[ThighL] * rotX(-0.25f);
+    p.local[ThighR] = p.local[ThighR] * rotX(-0.25f);
+    p.local[ShinL] = p.local[ShinL] * rotX(0.35f);
+    p.local[ShinR] = p.local[ShinR] * rotX(0.35f);
+}
+
 void talkGesture(HumanoidPose& p, float time)
 {
     const float g = 0.18f * std::sin(time * 3.1f) + 0.08f * std::sin(time * 7.3f);
