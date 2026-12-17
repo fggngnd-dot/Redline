@@ -41,6 +41,7 @@ struct Dent {
     glm::vec3 direction{0.0f};
     float depth = 0.0f;
     float radius = 0.0f;
+    float shatter = 0.0f; // glass and lights within this distance break, however shallow the dent (a bullet)
 };
 
 struct Car {

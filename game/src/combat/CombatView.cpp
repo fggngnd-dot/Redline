@@ -1,0 +1,767 @@
+#include "CombatView.h"
+
+#include "../CharacterMeshes.h"
+#include "../HumanBody.h"
+#include "../Simulation.h"
+
+#include <redline/Log.h>
+#include <redline/MeshBuilder.h>
+#include <redline/Textures.h>
+#include <redline/Window.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox::combat {
+
+using namespace redline::physics;
+using redline::Material;
+using redline::MeshInstance;
+using redline::Rgba;
+using redline::TextAlign;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr size_t kMaxParticles = 1400;
+constexpr size_t kMaxDecals = 260;
+constexpr size_t kMaxCarHoles = 40;
+constexpr size_t kMaxCasings = 48;
+
+glm::quat yawRotation(float yaw) { return glm::angleAxis(yaw, glm::vec3(0, 1, 0)); }
+
+// A rotation whose +Z is `forward` and +Y is as close to `up` as it can be.
+glm::mat3 basis(const glm::vec3& forward, const glm::vec3& up)
+{
+    const glm::vec3 z = glm::normalize(forward);
+    glm::vec3 x = glm::cross(up, z);
+    if (glm::length(x) < 1e-4f)
+        x = glm::cross(glm::vec3(0, 0, 1), z);
+    x = glm::normalize(x);
+    return glm::mat3(x, glm::cross(z, x), z);
+}
+
+// Outfits for the range dummies (sRGB).
+CharacterLook dummyLook(int i)
+{
+    CharacterLook l;
+    switch (i % 4) {
+    case 0: // grey hoodie, black joggers
+        l.skin = {0.55f, 0.38f, 0.28f}; l.hair = {0.05f, 0.04f, 0.035f};
+        l.shirt = {0.45f, 0.46f, 0.48f}; l.jacket = {0.36f, 0.37f, 0.39f}; l.pants = {0.08f, 0.08f, 0.09f};
+        l.shoes = {0.1f, 0.1f, 0.1f};
+        break;
+    case 1: // red tracksuit
+        l.skin = {0.86f, 0.68f, 0.56f}; l.hair = {0.45f, 0.3f, 0.16f};
+        l.shirt = {0.9f, 0.9f, 0.88f}; l.jacket = {0.55f, 0.07f, 0.07f}; l.pants = {0.5f, 0.06f, 0.06f};
+        break;
+    case 2: // navy work jacket, khakis
+        l.skin = {0.34f, 0.22f, 0.15f}; l.hair = {0.03f, 0.03f, 0.03f};
+        l.shirt = {0.75f, 0.72f, 0.65f}; l.jacket = {0.1f, 0.13f, 0.22f}; l.pants = {0.55f, 0.48f, 0.34f};
+        l.shoes = {0.25f, 0.16f, 0.09f};
+        break;
+    default: // olive bomber, dark denim
+        l.skin = {0.72f, 0.52f, 0.38f}; l.hair = {0.12f, 0.08f, 0.05f};
+        l.shirt = {0.12f, 0.12f, 0.13f}; l.jacket = {0.24f, 0.27f, 0.16f}; l.pants = {0.1f, 0.12f, 0.2f};
+        break;
+    }
+    return l;
+}
+
+} // namespace
+
+CombatView::CombatView(const HumanoidRig& rig, redline::audio::AudioDevice& audio) : m_rig(rig), m_audio(audio)
+{
+    size_t triangles = 0;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        m_models[size_t(i)] = buildWeaponModel(WeaponId(i));
+        if (!m_models[size_t(i)].mesh.empty()) {
+            m_weaponMeshes[size_t(i)] = std::make_unique<redline::Mesh>(m_models[size_t(i)].mesh);
+            triangles += m_models[size_t(i)].mesh.indices.size() / 3;
+        }
+    }
+    m_flashSmall = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(false));
+    m_flashBig = std::make_unique<redline::Mesh>(buildMuzzleFlashMesh(true));
+    for (int k = 0; k < 3; ++k)
+        m_casingMeshes[size_t(k)] = std::make_unique<redline::Mesh>(buildCasingMesh(CaseKind(k)));
+
+    // Range dummies wear the realistic body, in their own clothes.
+    m_dummySkinned = true;
+    for (int i = 0; i < 4; ++i) {
+        std::string error;
+        if (!loadHumanBody(rig, dummyLook(i), m_dummySkins[size_t(i)], &error)) {
+            m_dummySkinned = false;
+            redline::log::warn("Range dummies use simple shapes: " + error);
+            break;
+        }
+    }
+    m_boneScratch.resize(BoneCount);
+
+    // Particles: one dynamic batch of camera-facing quads.
+    m_particleData.vertices.resize(kMaxParticles * 4);
+    for (redline::Vertex& v : m_particleData.vertices) {
+        v = redline::Vertex{};
+        v.layer = -1.0f;
+    }
+    for (uint32_t i = 0; i < kMaxParticles; ++i) {
+        const uint32_t b = i * 4;
+        m_particleData.indices.insert(m_particleData.indices.end(), {b, b + 1, b + 2, b, b + 2, b + 3});
+    }
+    m_particleData.bounds.include(glm::vec3(-1.0f));
+    m_particleData.bounds.include(glm::vec3(1.0f));
+    m_particleMesh = std::make_unique<redline::Mesh>(m_particleData, redline::MeshUsage::Dynamic);
+
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "Weapons: %d models, %zuk triangles in all", kWeaponCount - 1, triangles / 1000);
+    redline::log::info(msg);
+}
+
+CombatView::~CombatView() = default;
+
+void CombatView::loadHud(redline::Renderer& renderer)
+{
+    m_hudReady = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"));
+    if (!m_hudReady)
+        redline::log::warn("HUD font missing (re-run CMake configure to download it): the HUD shows shapes only");
+    renderer.setOverlayImage(m_hud.imageWidth(), m_hud.imageHeight(), m_hud.image());
+}
+
+glm::vec3 CombatView::randomDir()
+{
+    const float z = random() * 2.0f - 1.0f, a = random() * 2.0f * kPi;
+    const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
+    return {r * std::cos(a), z, r * std::sin(a)};
+}
+
+// ---------------------------------------------------------------------------
+// Input
+
+CombatInput CombatView::readInput(const redline::Window& window, const Combat& combat, bool onFoot, bool driving,
+                                  const glm::vec3& cameraPos, const glm::vec3& cameraDir)
+{
+    using redline::Key;
+    using redline::MouseButton;
+    CombatInput in;
+    in.cameraPos = cameraPos;
+    in.cameraDir = cameraDir;
+    const bool captured = window.isCursorCaptured();
+    const bool clickToCapture = captured && !m_wasCaptured; // that click only grabbed the mouse
+    m_wasCaptured = captured;
+    if (!onFoot && !driving) {
+        m_wheelOpen = false;
+        return in;
+    }
+    // The weapon wheel: hold Tab, move the mouse toward a weapon, let go.
+    if (window.isKeyDown(Key::Tab)) {
+        if (!m_wheelOpen) {
+            m_wheelOpen = true;
+            m_wheelCursor = glm::vec2(0.0f);
+            m_wheelHover = -1;
+        }
+        m_wheelCursor += window.mouseDelta();
+        const float len = glm::length(m_wheelCursor);
+        if (len > 120.0f)
+            m_wheelCursor *= 120.0f / len;
+        if (len > 22.0f) {
+            // Segment 0 at the top, going clockwise.
+            float a = std::atan2(m_wheelCursor.y, m_wheelCursor.x) + kPi * 0.5f;
+            a = std::fmod(a + 2.0f * kPi + kPi / float(kWeaponCount), 2.0f * kPi);
+            const int seg = std::clamp(int(a / (2.0f * kPi / float(kWeaponCount))), 0, kWeaponCount - 1);
+            m_wheelHover = combat.owned(WeaponId(seg)) ? seg : m_wheelHover;
+        }
+        if (window.wasMousePressed(MouseButton::Left) && m_wheelHover >= 0)
+            in.select = m_wheelHover;
+        return in;
+    }
+    if (m_wheelOpen) {
+        m_wheelOpen = false;
+        if (m_wheelHover >= 0)
+            in.select = m_wheelHover;
+    }
+    in.aim = captured && window.isMouseDown(MouseButton::Right);
+    in.fire = captured && !clickToCapture && window.isMouseDown(MouseButton::Left);
+    in.firePressed = captured && !clickToCapture && window.wasMousePressed(MouseButton::Left);
+    in.reload = window.wasKeyPressed(Key::R) && isFirearm(combat.current());
+    const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7};
+    for (int i = 0; i < kWeaponCount; ++i)
+        if (window.wasKeyPressed(numbers[i]))
+            in.select = i;
+    if (onFoot) {
+        if (window.wasKeyPressed(Key::Q)) in.cycle = -1;
+        if (window.wasKeyPressed(Key::E)) in.cycle = 1;
+        in.spawnDummies = window.wasKeyPressed(Key::T);
+    }
+    in.refillAmmo = window.wasKeyPressed(Key::Y);
+    return in;
+}
+
+// ---------------------------------------------------------------------------
+// Effects
+
+void CombatView::burst(const glm::vec3& p, const glm::vec3& n, const glm::vec3& dir, int count, float speed,
+                       const glm::vec3& color, float size, float life, bool glow, float stretch, float gravity, float spreadUp)
+{
+    for (int i = 0; i < count && m_particles.size() < kMaxParticles; ++i) {
+        Particle q;
+        q.position = p + n * 0.01f;
+        // Mostly out of the surface, mirrored about it, scattered.
+        const glm::vec3 out = glm::normalize(n * (1.0f + spreadUp) + randomDir() * 0.9f + (dir - 2.0f * glm::dot(dir, n) * n) * 0.4f);
+        q.velocity = out * speed * (0.35f + 0.9f * random());
+        q.color = color * (0.8f + 0.4f * random());
+        q.size = size * (0.6f + 0.8f * random());
+        q.maxLife = life * (0.5f + random());
+        q.glow = glow;
+        q.stretch = stretch;
+        q.gravity = gravity;
+        q.drag = glow ? 0.5f : 2.5f;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::puff(const glm::vec3& p, const glm::vec3& n, int count, const glm::vec3& color, float size, float life)
+{
+    for (int i = 0; i < count && m_particles.size() < kMaxParticles; ++i) {
+        Particle q;
+        q.position = p + n * 0.03f + randomDir() * 0.03f;
+        q.velocity = (n * (0.4f + 0.9f * random()) + randomDir() * 0.35f) * 1.2f;
+        q.color = color * (0.85f + 0.3f * random());
+        q.size = size * (0.6f + 0.6f * random());
+        q.grow = size * 2.2f;
+        q.maxLife = life * (0.6f + 0.8f * random());
+        q.gravity = -0.25f; // drifts up a touch
+        q.drag = 3.5f;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::addDecal(const glm::vec3& p, const glm::vec3& n, float size)
+{
+    if (m_decals.size() >= kMaxDecals)
+        m_decals.pop_front();
+    m_decals.push_back({p, glm::normalize(n), size, random() * 2.0f * kPi});
+    m_decalsDirty = true;
+}
+
+void CombatView::addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const glm::vec3& anchor) const
+{
+    // A dark hole with a chipped, scorched ring around it, a hair off the surface.
+    const glm::vec3 n = d.normal;
+    const glm::vec3 helper = std::abs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    const glm::vec3 a = glm::normalize(glm::cross(helper, n));
+    const glm::vec3 b = glm::cross(n, a);
+    const glm::vec3 c = d.position - anchor + n * 0.004f;
+    redline::Vertex v{};
+    v.normal = n;
+    v.layer = -1.0f;
+    v.material = float(Material::Plain);
+    v.position = c;
+    v.color = {0.015f, 0.014f, 0.013f};
+    const uint32_t centre = mb.vertex(v);
+    const int k = 8;
+    uint32_t inner[k], outer[k];
+    for (int i = 0; i < k; ++i) {
+        const float ang = d.spin + 2.0f * kPi * float(i) / float(k);
+        // Irregular edges from a cheap hash of the angle and position.
+        const float h = std::fmod(std::abs(std::sin(float(i) * 12.9898f + d.spin * 78.233f) * 43758.5453f), 1.0f);
+        const glm::vec3 dir = a * std::cos(ang) + b * std::sin(ang);
+        v.position = c + dir * (0.0055f * d.size * (0.85f + 0.3f * h));
+        v.color = {0.03f, 0.028f, 0.026f};
+        inner[i] = mb.vertex(v);
+        v.position = c + dir * (0.019f * d.size * (0.7f + 0.6f * h));
+        v.color = glm::vec3(0.30f + 0.12f * h, 0.29f + 0.11f * h, 0.27f + 0.1f * h);
+        outer[i] = mb.vertex(v);
+    }
+    for (int i = 0; i < k; ++i) {
+        const int j = (i + 1) % k;
+        mb.addTriangle(centre, inner[i], inner[j]);
+        mb.addTriangle(inner[i], outer[i], outer[j]);
+        mb.addTriangle(inner[i], outer[j], inner[j]);
+    }
+}
+
+void CombatView::rebuildDecals()
+{
+    m_decalsDirty = false;
+    if (m_decals.empty()) {
+        m_decalMesh.reset();
+        return;
+    }
+    m_decalAnchor = m_decals.back().position;
+    redline::MeshBuilder mb;
+    for (const Decal& d : m_decals)
+        addHoleGeometry(mb, d, m_decalAnchor);
+    m_decalMesh = std::make_unique<redline::Mesh>(mb.data());
+}
+
+void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
+{
+    if (s.swing || s.dry)
+        return;
+    const WeaponInfo& w = weaponInfo(s.weapon);
+    // Muzzle flash (a frame or two) and a wisp of smoke.
+    m_flash = 0.045f;
+    m_flashRoll = random() * 2.0f * kPi;
+    m_flashBigNow = s.weapon == WeaponId::Rifle || s.weapon == WeaponId::Shotgun;
+    m_flashFromCar = s.fromCar;
+    m_flashCarPos = s.muzzle;
+    m_flashCarDir = glm::normalize(s.end - s.muzzle);
+    puff(s.muzzle + m_flashCarDir * 0.05f, m_flashCarDir, 2, glm::vec3(0.55f, 0.55f, 0.56f), 0.03f, 0.6f);
+    // A tracer streak racing out to where it landed.
+    const glm::vec3 d = s.end - s.muzzle;
+    const float dist = glm::length(d);
+    if (dist > 1.5f && m_particles.size() < kMaxParticles) {
+        Particle t;
+        const float speed = 520.0f;
+        t.position = s.muzzle + d / dist * 0.8f;
+        t.velocity = d / dist * speed;
+        t.color = {1.0f, 0.78f, 0.42f};
+        t.size = s.weapon == WeaponId::Shotgun ? 0.006f : 0.009f;
+        t.maxLife = (dist - 0.8f) / speed;
+        t.glow = true;
+        t.stretch = 3.2f / speed;
+        t.gravity = 0.0f;
+        m_particles.push_back(t);
+    }
+    // A spent case flying out to the right (pump guns eject when racked, a moment later).
+    if (!s.fromCar && isFirearm(s.weapon)) {
+        if (s.weapon == WeaponId::Shotgun && !m_casings.empty() && m_time - m_casings.back().life < 0.05f)
+            return; // one shell per shot, not per pellet
+        Casing c;
+        const glm::vec3 right = glm::normalize(glm::cross(m_flashCarDir, glm::vec3(0, 1, 0)));
+        c.position = s.muzzle - m_flashCarDir * (w.muzzle * 0.75f) + glm::vec3(0, 0.01f, 0);
+        c.velocity = right * (2.2f + random()) + glm::vec3(0.0f, 1.6f + random(), 0.0f) - m_flashCarDir * (0.4f * random());
+        c.spin = randomDir() * 25.0f;
+        c.kind = casingFor(s.weapon);
+        c.life = m_time;
+        const RayHit g = const_cast<Simulation&>(sim).physics().castRay(c.position + glm::vec3(0, 0.2f, 0), c.position - glm::vec3(0, 4, 0));
+        c.floor = g.hit ? g.point.y + 0.006f : c.position.y - 1.3f;
+        if (m_casings.size() >= kMaxCasings)
+            m_casings.pop_front();
+        m_casings.push_back(c);
+    }
+}
+
+void CombatView::onImpact(const ImpactEvent& e)
+{
+    const glm::vec3 n = glm::length(e.normal) > 0.1f ? e.normal : -e.direction;
+    switch (e.surface) {
+    case Surface::World:
+        if (!e.melee) {
+            addDecal(e.point, n, e.weapon == WeaponId::Shotgun ? 0.6f : e.weapon == WeaponId::Rifle ? 1.2f : 1.0f);
+            burst(e.point, n, e.direction, 5, 6.0f, {1.0f, 0.62f, 0.25f}, 0.006f, 0.18f, true, 0.012f, 9.81f);
+            puff(e.point, n, 4, {0.52f, 0.5f, 0.47f}, 0.035f, 0.7f);
+            burst(e.point, n, e.direction, 5, 3.0f, {0.3f, 0.29f, 0.27f}, 0.008f, 0.6f, false, 0.0f, 9.81f, 1.0f); // chips
+        }
+        break;
+    case Surface::Prop:
+        puff(e.point, n, 3, {0.5f, 0.45f, 0.38f}, 0.03f, 0.5f);
+        burst(e.point, n, e.direction, 6, 3.0f, {0.45f, 0.33f, 0.2f}, 0.01f, 0.6f, false, 0.0f, 9.81f, 1.0f);
+        break;
+    case Surface::CarBody: {
+        burst(e.point, n, e.direction, 8, 7.0f, {1.0f, 0.7f, 0.3f}, 0.006f, 0.22f, true, 0.014f, 9.81f);
+        if (!e.melee && e.carId) {
+            CarDecals& cd = m_carDecals[e.carId];
+            if (cd.holes.size() >= kMaxCarHoles)
+                cd.holes.erase(cd.holes.begin());
+            cd.holes.push_back({e.carPoint, glm::normalize(e.carNormal), 0.8f, random() * 2.0f * kPi});
+            cd.dirty = true;
+        }
+        break;
+    }
+    case Surface::CarGlass:
+        // Safety glass bursts into little cubes.
+        burst(e.point, n, e.direction, 26, 3.5f, {0.72f, 0.8f, 0.84f}, 0.008f, 1.4f, false, 0.0f, 9.81f, 0.2f);
+        burst(e.point, -n, e.direction, 18, 2.5f, {0.7f, 0.78f, 0.82f}, 0.007f, 1.2f, false, 0.0f, 9.81f, 0.0f);
+        break;
+    case Surface::Tyre:
+        puff(e.point, n, 8, {0.4f, 0.4f, 0.4f}, 0.05f, 1.0f);
+        burst(e.point, n, e.direction, 10, 4.0f, {0.05f, 0.05f, 0.05f}, 0.012f, 0.8f, false, 0.0f, 9.81f, 0.6f);
+        break;
+    case Surface::Flesh:
+        // A short dark-red mist (kept small: this isn't a gore game).
+        puff(e.point, -e.direction, e.melee ? 1 : 4, {0.32f, 0.03f, 0.03f}, 0.025f, 0.3f);
+        if (!e.melee)
+            burst(e.point, e.direction, e.direction, 4, 2.0f, {0.28f, 0.02f, 0.02f}, 0.007f, 0.35f, false, 0.0f, 9.81f, -0.5f);
+        m_hitMarker = 0.0f;
+        break;
+    }
+}
+
+glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos, const glm::vec3& viewRight)
+{
+    m_time += dt;
+    m_hintTime += dt;
+    Combat& combat = sim.combat();
+    const std::vector<ShotEvent> shots = combat.takeShots();
+    const std::vector<ImpactEvent> impacts = combat.takeImpacts();
+    for (const ShotEvent& s : shots)
+        onShot(s, sim);
+    for (const ImpactEvent& e : impacts)
+        onImpact(e);
+    m_audio.update(shots, impacts, combat, viewPos, viewRight, dt);
+
+    // Particles.
+    m_flash = std::max(0.0f, m_flash - dt);
+    for (size_t i = 0; i < m_particles.size();) {
+        Particle& p = m_particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+            p = m_particles.back();
+            m_particles.pop_back();
+            continue;
+        }
+        p.velocity.y -= p.gravity * dt;
+        p.velocity *= std::exp(-p.drag * dt);
+        p.position += p.velocity * dt;
+        p.size += p.grow * dt;
+        ++i;
+    }
+    // Spent cases: fall, bounce, settle.
+    for (Casing& c : m_casings) {
+        if (c.resting)
+            continue;
+        c.velocity.y -= 9.81f * dt;
+        c.position += c.velocity * dt;
+        c.rotation = glm::normalize(glm::quat(0.0f, c.spin * (0.5f * dt)) * c.rotation + c.rotation);
+        if (c.position.y < c.floor) {
+            c.position.y = c.floor;
+            c.velocity.y = -c.velocity.y * 0.35f;
+            c.velocity.x *= 0.5f;
+            c.velocity.z *= 0.5f;
+            c.spin *= 0.5f;
+            if (std::abs(c.velocity.y) < 0.3f) {
+                c.resting = true;
+                // Lie on its side.
+                const glm::vec3 axis = c.rotation * glm::vec3(0, 1, 0);
+                const glm::vec3 flat = glm::normalize(glm::vec3(axis.x, 0.0f, axis.z) + glm::vec3(0.001f, 0.0f, 0.0f));
+                const float roll = c.spin.x; // any old angle around its own length
+                c.rotation = glm::angleAxis(roll, flat) *
+                             glm::angleAxis(kPi * 0.5f, glm::normalize(glm::cross(glm::vec3(0, 1, 0), flat)));
+            }
+        }
+    }
+    m_hitMarker += dt;
+    // The kick climbs while the trigger is held; once it lets go, the aim
+    // settles back most of the way (the rest is the player's job).
+    glm::vec2 kick = combat.takeRecoil();
+    if (kick.x != 0.0f || kick.y != 0.0f) {
+        m_recoilDebt += kick.x * 0.7f;
+        m_sinceKick = 0.0f;
+    } else {
+        m_sinceKick += dt;
+        if (m_sinceKick > 0.12f) {
+            const float back = m_recoilDebt * (1.0f - std::exp(-7.0f * dt));
+            m_recoilDebt -= back;
+            kick.x -= back;
+        }
+    }
+    return kick;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+
+bool CombatView::weaponTransform(const Simulation& sim, float blend, glm::vec3& pos, glm::mat3& rot)
+{
+    const Combat& combat = sim.combat();
+    const WeaponId id = combat.current();
+    if (!m_weaponMeshes[size_t(id)])
+        return false;
+    const Player& player = sim.player();
+    const auto& bones = sim.playerBones();
+    if (const Car* car = sim.playerCar()) {
+        if (!combat.raised() || !weaponInfo(id).usableInCar)
+            return false;
+        const glm::quat r = car->current.rotation;
+        const glm::vec3 chest = bones[Chest].at(blend).position;
+        const glm::vec3 local = glm::inverse(r) * (chest - car->current.position);
+        const float side = local.x >= 0.0f ? 1.0f : -1.0f;
+        const glm::vec3 fwd = glm::length(m_flashCarDir) > 0.1f && m_flashFromCar ? m_flashCarDir : r * glm::vec3(side, 0, 0.6f);
+        rot = basis(fwd, glm::vec3(0, 1, 0));
+        pos = chest + r * glm::vec3(side * 0.5f, 0.0f, 0.22f);
+        return true;
+    }
+    const BoneTransform fore = bones[ForeArmR].at(blend);
+    pos = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    const WeaponHold& hold = combat.hold();
+    if (player.state() == Player::State::OnFoot && hold.posed) {
+        const glm::quat facing = yawRotation(player.yaw());
+        rot = basis(facing * hold.forwardModel, facing * hold.upModel);
+        m_gunRelative = glm::normalize(glm::inverse(fore.rotation) * glm::quat_cast(rot));
+    } else {
+        if (m_gunRelative == glm::quat(1, 0, 0, 0))
+            m_gunRelative = glm::quat_cast(glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0)));
+        rot = glm::mat3_cast(fore.rotation * m_gunRelative);
+    }
+    return true;
+}
+
+void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, const glm::vec3& viewForward,
+                      std::vector<MeshInstance>& out)
+{
+    const Combat& combat = sim.combat();
+    // The weapon in hand, and its flash.
+    glm::vec3 gunPos;
+    glm::mat3 gunRot;
+    if (weaponTransform(sim, blend, gunPos, gunRot)) {
+        const WeaponId id = combat.current();
+        out.push_back({m_weaponMeshes[size_t(id)].get(), gunRot, gunPos});
+        if (m_flash > 0.0f && isFirearm(id)) {
+            const glm::vec3 muzzle = gunPos + gunRot * m_models[size_t(id)].muzzle;
+            const glm::mat3 roll = glm::mat3_cast(glm::angleAxis(m_flashRoll, glm::vec3(0, 0, 1)));
+            out.push_back({(m_flashBigNow ? m_flashBig : m_flashSmall).get(), gunRot * roll, muzzle});
+        }
+    } else if (m_flash > 0.0f && m_flashFromCar) {
+        out.push_back({m_flashSmall.get(), basis(m_flashCarDir, glm::vec3(0, 1, 0)), m_flashCarPos});
+    }
+
+    // Range dummies.
+    for (auto& kv : m_dummyBodies)
+        kv.second.seen = false;
+    for (const auto& dp : combat.dummies().dummies()) {
+        const TargetDummies::Dummy& d = *dp;
+        const glm::vec3 anchor = glm::mix(d.previous[Pelvis].position, d.bones[Pelvis].position, blend);
+        if (glm::length(anchor - viewPos) > 160.0f)
+            continue;
+        if (m_dummySkinned) {
+            DummyBody& body = m_dummyBodies[d.id];
+            body.seen = true;
+            const redline::SkinnedMeshData& skin = m_dummySkins[size_t(d.look % 4)];
+            for (int b = 0; b < BoneCount; ++b) {
+                const glm::vec3 p = glm::mix(d.previous[size_t(b)].position, d.bones[size_t(b)].position, blend);
+                const glm::quat q = glm::slerp(d.previous[size_t(b)].rotation, d.bones[size_t(b)].rotation, blend);
+                m_boneScratch[size_t(b)] = glm::translate(glm::mat4(1.0f), p - anchor) * glm::mat4_cast(q);
+            }
+            redline::Bounds bounds;
+            redline::skinVertices(skin, m_boneScratch, m_skinScratch, bounds);
+            if (!body.mesh)
+                body.mesh = std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic);
+            body.mesh->updateVertices(m_skinScratch, bounds);
+            out.push_back({body.mesh.get(), glm::mat3(1.0f), anchor});
+        }
+    }
+    for (auto it = m_dummyBodies.begin(); it != m_dummyBodies.end();)
+        it = it->second.seen ? std::next(it) : m_dummyBodies.erase(it);
+
+    // Bullet holes in the street and walls.
+    if (m_decalsDirty)
+        rebuildDecals();
+    if (m_decalMesh)
+        out.push_back({m_decalMesh.get(), glm::mat3(1.0f), m_decalAnchor});
+    // ...and in cars, moving with them.
+    for (auto& kv : m_carDecals)
+        kv.second.seen = false;
+    for (const auto& c : sim.cars().cars()) {
+        auto it = m_carDecals.find(c->id);
+        if (it == m_carDecals.end())
+            continue;
+        CarDecals& cd = it->second;
+        cd.seen = true;
+        if (cd.dirty) {
+            redline::MeshBuilder mb;
+            for (const Decal& d : cd.holes)
+                addHoleGeometry(mb, d, glm::vec3(0.0f));
+            cd.mesh = std::make_unique<redline::Mesh>(mb.data());
+            cd.dirty = false;
+        }
+        const glm::vec3 pos = glm::mix(c->previous.position, c->current.position, blend);
+        const glm::quat rot = glm::slerp(c->previous.rotation, c->current.rotation, blend);
+        if (cd.mesh && glm::length(pos - viewPos) < 120.0f)
+            out.push_back({cd.mesh.get(), glm::mat3_cast(rot), pos});
+    }
+    for (auto it = m_carDecals.begin(); it != m_carDecals.end();)
+        it = it->second.seen ? std::next(it) : m_carDecals.erase(it);
+
+    // Spent cases.
+    for (const Casing& c : m_casings)
+        if (glm::length(c.position - viewPos) < 40.0f)
+            out.push_back({m_casingMeshes[size_t(c.kind)].get(), glm::mat3_cast(c.rotation), c.position});
+
+    // Particles, facing the camera.
+    if (!m_particles.empty()) {
+        const glm::vec3 fwd = glm::normalize(viewForward);
+        const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+        const glm::vec3 up = glm::cross(right, fwd);
+        std::vector<redline::Vertex>& verts = m_particleData.vertices;
+        redline::Bounds bounds;
+        size_t q = 0;
+        for (const Particle& p : m_particles) {
+            if (q >= kMaxParticles)
+                break;
+            const glm::vec3 c = p.position - viewPos;
+            glm::vec3 a, b;
+            const float speed = glm::length(p.velocity);
+            if (p.stretch > 0.0f && speed > 0.5f) {
+                // A streak along its path.
+                const glm::vec3 axis = p.velocity / speed;
+                glm::vec3 side = glm::cross(axis, glm::normalize(c + fwd * 0.001f));
+                side = glm::length(side) > 1e-4f ? glm::normalize(side) : right;
+                a = side * p.size;
+                b = axis * (std::max(speed * p.stretch, p.size) * 0.5f);
+            } else {
+                a = right * p.size;
+                b = up * p.size;
+            }
+            const float fade = 1.0f - p.life / p.maxLife;
+            const glm::vec3 col = p.glow ? p.color * (0.4f + 0.6f * fade) : p.color;
+            const Material mat = p.glow ? Material::Emissive : Material::Plain;
+            const glm::vec3 corners[4] = {c - a - b, c + a - b, c + a + b, c - a + b};
+            for (int k = 0; k < 4; ++k) {
+                redline::Vertex& v = verts[q * 4 + size_t(k)];
+                v.position = corners[k];
+                v.normal = -fwd;
+                v.color = col;
+                v.material = float(mat);
+                v.uv = glm::vec2(0.0f);
+                v.layer = -1.0f;
+                bounds.include(corners[k]);
+            }
+            ++q;
+        }
+        for (size_t i = q; i < kMaxParticles; ++i)
+            for (int k = 0; k < 4; ++k)
+                verts[i * 4 + size_t(k)].position = glm::vec3(0.0f);
+        if (q > 0) {
+            m_particleMesh->updateVertices(verts, bounds);
+            out.push_back({m_particleMesh.get(), glm::mat3(1.0f), viewPos});
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+
+void CombatView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, bool flying, float fovY)
+{
+    m_hud.begin(renderer.overlay);
+    if (flying || size.y <= 0)
+        return;
+    const Combat& combat = sim.combat();
+    const float s = float(size.y) / 1080.0f;
+    const glm::vec2 centre(float(size.x) * 0.5f, float(size.y) * 0.5f);
+    const WeaponId id = combat.current();
+    const WeaponInfo& w = weaponInfo(id);
+    const bool driving = sim.playerCar() != nullptr;
+    const bool onFoot = !driving && sim.player().state() == Player::State::OnFoot;
+    const Rgba accent{0.86f, 0.13f, 0.16f, 1.0f}; // Redline red
+
+    // --- Crosshair ---
+    const bool showCross = isFirearm(id) && (combat.raised() || combat.aiming()) && (onFoot || (driving && w.usableInCar)) &&
+                           !m_wheelOpen;
+    if (showCross) {
+        const float spreadPx = std::tan(glm::radians(combat.spreadDegrees())) / std::tan(glm::radians(fovY * 0.5f)) *
+                               (float(size.y) * 0.5f);
+        const float gap = std::max(spreadPx, 5.0f * s) + 3.0f * s;
+        const float len = 9.0f * s, thick = std::max(1.5f, 2.0f * s);
+        const Rgba col = combat.aimOnPerson() ? Rgba{1.0f, 0.3f, 0.25f, 0.95f} : Rgba::white(0.92f);
+        const glm::vec2 dirs[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (const glm::vec2& d : dirs)
+            m_hud.line(centre + d * gap, centre + d * (gap + len), thick + 2.0f, Rgba::black(0.45f));
+        for (const glm::vec2& d : dirs)
+            m_hud.line(centre + d * gap, centre + d * (gap + len), thick, col);
+        m_hud.disc(centre, 2.6f * s, Rgba::black(0.45f));
+        m_hud.disc(centre, 1.6f * s, col);
+    } else if (onFoot && (combat.aiming() || combat.raised()) && !m_wheelOpen) {
+        m_hud.disc(centre, 3.0f * s, Rgba::black(0.4f));
+        m_hud.disc(centre, 2.0f * s, Rgba::white(0.85f));
+    }
+    // --- Hit marker ---
+    if (combat.sinceHit() < 0.3f) {
+        const float a = 1.0f - combat.sinceHit() / 0.3f;
+        const Rgba col = combat.lastHitKilled() ? accent.withAlpha(a) : Rgba::white(a);
+        for (int i = 0; i < 4; ++i) {
+            const float ang = kPi * 0.25f + float(i) * kPi * 0.5f;
+            const glm::vec2 d(std::cos(ang), std::sin(ang));
+            m_hud.line(centre + d * (9.0f * s), centre + d * (19.0f * s), 2.4f * s, col);
+        }
+    }
+
+    // --- Weapon and ammo, bottom right ---
+    if (!m_wheelOpen && (onFoot || driving)) {
+        const float right = float(size.x) - 46.0f * s;
+        const float base = float(size.y) - 52.0f * s;
+        if (isFirearm(id)) {
+            char mag[16], spare[16];
+            std::snprintf(mag, sizeof mag, "%d", combat.magazine(id));
+            std::snprintf(spare, sizeof spare, "/ %d", combat.spare(id));
+            const float wSpare = m_hud.shadowedText(spare, {right, base}, 34.0f * s, Rgba::white(0.75f), TextAlign::Right);
+            const Rgba magCol = combat.magazine(id) == 0 ? accent : Rgba::white();
+            m_hud.shadowedText(mag, {right - wSpare - 10.0f * s, base}, 58.0f * s, magCol, TextAlign::Right);
+        }
+        m_hud.shadowedText(w.name, {right, base - (isFirearm(id) ? 62.0f : 8.0f) * s}, 30.0f * s, Rgba::white(0.9f),
+                           TextAlign::Right);
+        if (combat.reloading()) {
+            const float bw = 200.0f * s, bh = 5.0f * s;
+            const glm::vec2 p(right - bw, base + 14.0f * s);
+            m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
+            m_hud.rect(p, {bw * std::clamp(combat.reloadProgress(), 0.0f, 1.0f), bh}, Rgba::white(0.9f));
+            m_hud.shadowedText("RELOADING", {right - bw, base + 40.0f * s}, 20.0f * s, Rgba::white(0.8f));
+        }
+    }
+
+    // --- Weapon wheel ---
+    if (m_wheelOpen) {
+        const float r0 = 105.0f * s, r1 = 290.0f * s;
+        m_hud.disc(centre, r1 + 18.0f * s, Rgba::black(0.35f));
+        const float segAngle = 2.0f * kPi / float(kWeaponCount);
+        for (int i = 0; i < kWeaponCount; ++i) {
+            const float mid = -kPi * 0.5f + float(i) * segAngle;
+            const float a0 = mid - segAngle * 0.5f + 0.012f, a1 = mid + segAngle * 0.5f - 0.012f;
+            const bool owned = combat.owned(WeaponId(i));
+            const bool hover = i == m_wheelHover;
+            const bool inHand = WeaponId(i) == id;
+            Rgba fill = Rgba::black(owned ? 0.55f : 0.3f);
+            if (hover)
+                fill = accent.withAlpha(0.85f);
+            m_hud.arc(centre, r0, r1, a0, a1, fill);
+            if (inHand && !hover)
+                m_hud.arc(centre, r1 - 6.0f * s, r1, a0, a1, accent);
+            const glm::vec2 label = centre + glm::vec2(std::cos(mid), std::sin(mid)) * ((r0 + r1) * 0.5f);
+            const WeaponInfo& wi = weaponInfo(WeaponId(i));
+            m_hud.text(std::to_string(i + 1), label + glm::vec2(0.0f, -34.0f * s), 18.0f * s, Rgba::white(0.5f), TextAlign::Center);
+            // Two-word names split over two lines, so they fit the slice.
+            std::string name = wi.name, second;
+            const size_t sp = name.find(' ');
+            if (sp != std::string::npos && m_hud.textWidth(name, 26.0f * s) > (r1 - r0) * 0.9f) {
+                second = name.substr(sp + 1);
+                name = name.substr(0, sp);
+            }
+            const Rgba textCol = owned ? Rgba::white() : Rgba::white(0.35f);
+            m_hud.text(name, label + glm::vec2(0.0f, second.empty() ? 4.0f * s : -4.0f * s), 26.0f * s, textCol, TextAlign::Center);
+            if (!second.empty())
+                m_hud.text(second, label + glm::vec2(0.0f, 20.0f * s), 22.0f * s, textCol, TextAlign::Center);
+            if (owned && isFirearm(WeaponId(i))) {
+                char ammo[32];
+                std::snprintf(ammo, sizeof ammo, "%d / %d", combat.magazine(WeaponId(i)), combat.spare(WeaponId(i)));
+                m_hud.text(ammo, label + glm::vec2(0.0f, (second.empty() ? 30.0f : 44.0f) * s), 18.0f * s, Rgba::white(0.7f),
+                           TextAlign::Center);
+            }
+        }
+        // The middle: what you're pointing at.
+        m_hud.disc(centre, r0 - 6.0f * s, Rgba::black(0.6f));
+        const WeaponInfo& shown = weaponInfo(m_wheelHover >= 0 ? WeaponId(m_wheelHover) : id);
+        std::string name = shown.name, second;
+        const size_t sp = name.find(' ');
+        if (sp != std::string::npos && m_hud.textWidth(name, 30.0f * s) > r0 * 1.7f) {
+            second = name.substr(sp + 1);
+            name = name.substr(0, sp);
+        }
+        m_hud.text(name, centre + glm::vec2(0.0f, second.empty() ? 8.0f * s : -6.0f * s), 30.0f * s, Rgba::white(), TextAlign::Center);
+        if (!second.empty())
+            m_hud.text(second, centre + glm::vec2(0.0f, 22.0f * s), 26.0f * s, Rgba::white(), TextAlign::Center);
+        m_hud.shadowedText(shown.blurb, centre + glm::vec2(0.0f, r1 + 56.0f * s), 24.0f * s, Rgba::white(0.85f), TextAlign::Center);
+    }
+
+    // --- Controls, for the first moments ---
+    if (m_hintTime < 20.0f && onFoot && !m_wheelOpen) {
+        const float a = std::min(1.0f, (20.0f - m_hintTime) / 3.0f) * 0.8f;
+        m_hud.shadowedText("RMB AIM    LMB FIRE    R RELOAD    TAB WEAPON WHEEL    1-7 / Q E SWITCH    T RANGE DUMMIES    Y AMMO",
+                           {40.0f * s, float(size.y) - 40.0f * s}, 20.0f * s, Rgba::white(a));
+    }
+}
+
+} // namespace sandbox::combat

@@ -30,10 +30,9 @@ redline::physics::HumanoidPose bracePose(float time);
 redline::physics::HumanoidPose cowerPose(float time);
 // Hands up: a gun is pointed at them.
 redline::physics::HumanoidPose handsUpPose(float time);
-// Arm overrides on top of another pose: on the phone; looking at a phone; aiming a pistol (pitch: radians, + = up).
+// Arm overrides on top of another pose: on the phone; looking at a phone.
 void phoneToEar(redline::physics::HumanoidPose& p);
 void phoneInHands(redline::physics::HumanoidPose& p);
-void aimRightArm(redline::physics::HumanoidPose& p, float pitch);
 
 // The emergency services at work.
 // Down on one knee by a patient, both hands working at their chest.
@@ -44,6 +43,7 @@ redline::physics::HumanoidPose lyingPose();
 // hose held at the hip in both hands; a stretcher's handles in front; one hand
 // talking; writing in a notebook; reaching forward to cuff someone; the shoulder radio.
 void aimTwoHands(redline::physics::HumanoidPose& p, float pitch);
+void pistolLowReady(redline::physics::HumanoidPose& p);
 void holdHose(redline::physics::HumanoidPose& p, float time);
 void carryHandles(redline::physics::HumanoidPose& p);
 void talkGesture(redline::physics::HumanoidPose& p, float time);

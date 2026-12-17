@@ -98,6 +98,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front ? 0.0f : s.handbrakeTorque;
         w->mInertia = 0.5f * 20.0f * s.wheelRadius * s.wheelRadius; // a ~20 kg wheel and tyre
+        m_wheelSettings[size_t(i)] = w.GetPtr();
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
         w->mLongitudinalFriction.Clear();
@@ -181,6 +182,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // solves at 60 Hz, far too coarse to pulse the brakes for real).
         if (m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f)
             longFriction = std::max(longFriction, kPeakLongitudinalFriction);
+        if (m_flat[wheel])
+            grip *= 0.42f; // a flat tyre: rim on rubber
         outLong = longFriction * suspension * grip;
         outLat = latFriction * suspension * grip * lateral;
     });
@@ -202,6 +205,18 @@ Vehicle::~Vehicle()
     m_world.system().RemoveConstraint(m_constraint);
     m_constraint = nullptr;
     m_world.removeAndDestroy(m_body);
+}
+
+void Vehicle::puncture(int wheel)
+{
+    if (wheel < 0 || wheel >= 4 || m_flat[size_t(wheel)] || !m_wheelSettings[size_t(wheel)])
+        return;
+    m_flat[size_t(wheel)] = true;
+    // The tyre's sidewall folds: the rim drops most of the way to the road.
+    JPH::WheelSettingsWV& w = *m_wheelSettings[size_t(wheel)];
+    w.mRadius = std::max(w.mRadius - std::min(0.09f, w.mRadius * 0.3f), 0.12f);
+    JPH::BodyInterface& bi = m_world.bodies();
+    bi.ActivateBody(m_body);
 }
 
 void Vehicle::teleport(const glm::vec3& position, const glm::quat& rotation)

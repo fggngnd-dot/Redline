@@ -9,13 +9,20 @@
 //   W A S D           move (the camera decides which way is forward)
 //   Shift             sprint          Ctrl        walk
 //   Space             jump            Mouse wheel camera distance
-//   R                 go limp (ragdoll); press again to get up
+//   R                 go limp (ragdoll); press again to get up (with a gun in hand: reload)
 //   G                 drop a prop in front of you
 //   B                 a blast a few metres ahead (knocks props and you flying)
 //   F                 get into the nearest car (any parked car will do; one in
 //                     traffic: you pull the driver out, and they run for help)
-//   X                 draw / put away the pistol
-//   Right mouse       aim it          Left mouse  fire (into the air: it scares people)
+//   X                 put the weapon away / take it out again (people panic at a gun)
+//
+// Weapons
+//   Right mouse       aim over the shoulder     Left mouse  fire / swing / punch
+//   R                 reload                    Tab (hold)  weapon wheel: move the mouse, let go
+//   1-7, Q / E        pick a weapon / previous / next
+//   T                 a row of range dummies to practise on
+//   Y                 refill ammo
+//   Driving: hold the right mouse to aim a pistol or SMG out of the window, left mouse to fire
 //
 // Driving
 //   W / S             accelerate / brake (hold S when stopped to reverse)
@@ -59,6 +66,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Signs.h"
+#include "combat/CombatView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -119,9 +127,16 @@ namespace {
 //   --showroom                 line every car model up along the street by the start
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
+//   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun)
+//   --aim                      hold the aim button
+//   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
+//   --dummies                  stand a row of range dummies ahead at the start
+//   --wheel-at N               open the weapon wheel from frame N (for screenshots)
+//   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
+//                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
-//   --pistol                   start with the pistol out (--aim: aiming it)
-//   --fire-at N                fire the pistol at frame N
+//   --pistol                   start with the pistol in hand (same as --weapon 3)
 //   --clock S                  start the traffic lights' clock at S seconds
 struct Options {
     bool hasCamera = false;
@@ -154,11 +169,17 @@ struct Options {
     bool showroom = false;
     bool mute = false;
     std::string audioDemo;
-    bool traffic = true;
-    bool people = true;
-    bool pistol = false;
+    std::string gunAudioDemo;
+    int weapon = -1;
     bool aim = false;
     long fireAt = -1;
+    long fireFor = 1;
+    bool dummies = false;
+    long wheelAt = -1;
+    bool hasOrbit = false;
+    float orbit[3] = {0, 0, 0};
+    bool traffic = true;
+    bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
@@ -228,16 +249,29 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
+            o.gunAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
+            o.weapon = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--notraffic")) {
             o.traffic = false;
         } else if (!std::strcmp(argv[i], "--nopeople")) {
             o.people = false;
         } else if (!std::strcmp(argv[i], "--pistol")) {
-            o.pistol = true;
+            o.weapon = 3;
         } else if (!std::strcmp(argv[i], "--aim")) {
             o.aim = true;
         } else if (!std::strcmp(argv[i], "--fire-at") && i + 1 < argc) {
             o.fireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fire-for") && i + 1 < argc) {
+            o.fireFor = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--dummies")) {
+            o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
+            for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
+            o.hasOrbit = true;
+        } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
+            o.wheelAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -389,6 +423,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.gunAudioDemo.empty()) {
+        const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
+        return ok ? 0 : 1;
+    }
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
@@ -469,32 +508,9 @@ int run(int argc, char** argv)
         trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
             *world.world, i == 0 ? sandbox::Signal::Red : i == 1 ? sandbox::Signal::Yellow : sandbox::Signal::Green));
     std::vector<sandbox::TrafficLightPlacement> trafficLights;
-    // The pistol (in the right hand: along the forearm's own frame, barrel
-    // down the arm, grip toward the palm) and its muzzle flash.
-    std::unique_ptr<redline::Mesh> pistolMesh, muzzleFlashMesh;
-    {
-        redline::MeshBuilder mb;
-        const glm::vec3 black{0.05f, 0.05f, 0.055f};
-        // Slide and frame (barrel along -Y, from the hand onwards), grip along -Z.
-        mb.box({-0.014f, -0.20f, -0.005f}, {0.014f, -0.02f, 0.03f}, black, redline::Material::Metal);
-        mb.box({-0.013f, -0.19f, -0.02f}, {0.013f, -0.05f, -0.005f}, black * 1.4f, redline::Material::Plain);
-        mb.box({-0.015f, -0.07f, -0.11f}, {0.015f, -0.02f, -0.005f}, black * 1.2f, redline::Material::Plain);
-        mb.box({-0.004f, -0.105f, -0.045f}, {0.004f, -0.06f, -0.04f}, black, redline::Material::Metal); // trigger guard
-        pistolMesh = std::make_unique<redline::Mesh>(mb.data());
-        redline::MeshBuilder fb;
-        fb.ellipsoid({0.0f, 0.0f, 0.0f}, glm::vec3(0.06f, 0.16f, 0.06f), {1.0f, 0.78f, 0.36f}, redline::Material::Emissive, 10, 6);
-        muzzleFlashMesh = std::make_unique<redline::Mesh>(fb.data());
-    }
-    float muzzleFlash = 0.0f;
     std::string policeMessage;
     float policeMessageTime = 0.0f;
-    bool aiming = false;
     bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
-    if (opt.pistol) {
-        sandbox::SimInput draw;
-        draw.toggleWeapon = true;
-        sim.update(draw, 0.0f);
-    }
 
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
@@ -563,6 +579,11 @@ int run(int argc, char** argv)
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
     sandbox::CarAudio carAudio(*audio);
+    // Weapons: what you see and hear of them, and the HUD.
+    sandbox::combat::CombatView combatView(sim.rig(), *audio);
+    combatView.loadHud(renderer);
+    if (opt.weapon >= 0)
+        sim.combat().select(sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1)));
 
     bool flying = opt.fly || opt.hasCamera;
     redline::FlyCamera camera;
@@ -792,6 +813,13 @@ int run(int argc, char** argv)
             camera.yaw = opt.cam[3];
             camera.pitch = opt.cam[4];
         }
+        if (frame == opt.flyAt && opt.hasOrbit && !opt.hasCamera) {
+            flying = true;
+            const glm::vec3 focus = sim.player().focus();
+            const float a = sim.player().yaw() + glm::radians(opt.orbit[0]);
+            camera.position = focus + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * opt.orbit[1] + glm::vec3(0, opt.orbit[2], 0);
+            camera.lookAt(focus);
+        }
         if (window.wasKeyPressed(redline::Key::V)) {
             flying = !flying;
             if (flying) {
@@ -836,13 +864,28 @@ int run(int argc, char** argv)
         }
         if (!flying && (window.wasKeyPressed(redline::Key::F) || frame == opt.enterAt))
             in.enterExit = true;
+        // Weapons (the camera this frame starts from is where the last frame's was).
+        {
+            const bool chasingNow = !flying && driving;
+            const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
+            const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
+            in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
+            if (opt.aim)
+                in.combat.aim = true;
+            if (opt.fireAt >= 0 && frame >= opt.fireAt && frame < opt.fireAt + std::max(opt.fireFor, 1L)) {
+                in.combat.fire = true;
+                in.combat.firePressed = frame == opt.fireAt;
+            }
+            if (opt.dummies && frame == 1)
+                in.combat.spawnDummies = true;
+        }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             in.sprint = window.isKeyDown(redline::Key::LeftShift);
             in.walk = window.isKeyDown(redline::Key::LeftControl) || window.isKeyDown(redline::Key::LeftAlt);
             in.jump = window.wasKeyPressed(redline::Key::Space);
-            in.toggleRagdoll = window.wasKeyPressed(redline::Key::R);
+            in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
             in.dropProp = window.wasKeyPressed(redline::Key::G);
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
@@ -853,19 +896,33 @@ int run(int argc, char** argv)
                 in.toggleRagdoll = true;
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
-        if (!flying && !driving) {
-            in.toggleWeapon = window.wasKeyPressed(redline::Key::X);
-            aiming = sim.weaponOut() && (window.isMouseDown(redline::MouseButton::Right) || opt.aim);
-            in.aiming = aiming;
-            in.fire = (sim.weaponOut() && window.isCursorCaptured() && window.wasMousePressed(redline::MouseButton::Left)) ||
-                      frame == opt.fireAt;
+        if (!flying && !driving && window.wasKeyPressed(redline::Key::X)) {
+            // Put the weapon away (fists), or take the last one out again.
+            static sandbox::combat::WeaponId stowed = sandbox::combat::WeaponId::Pistol;
+            const sandbox::combat::WeaponId now = sim.combat().current();
+            if (now != sandbox::combat::WeaponId::Fists) {
+                stowed = now;
+                in.combat.select = int(sandbox::combat::WeaponId::Fists);
+            } else {
+                in.combat.select = int(stowed);
+            }
         }
         in.cameraYaw = follow.yawRadians();
         const bool paused = opt.pauseAt >= 0 && frame >= opt.pauseAt;
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
+        // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
+        const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        follow.mouseLook = !wheelOpen;
+        chase.mouseLook = !wheelOpen;
         if (!paused)
-            sim.update(in, dt);
+            sim.update(in, wheelOpen ? dt * 0.3f : dt);
+        {
+            const bool zoom = !flying && !driving && sim.combat().aiming() &&
+                              sim.player().state() == sandbox::Player::State::OnFoot;
+            follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
+            chase.holdLook = driving && sim.combat().raised();
+        }
 
         // --- Cameras ---
         const float blend = sim.blend();
@@ -904,6 +961,16 @@ int run(int argc, char** argv)
         const bool freeCamera = flying || shotCam;
         const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
         const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+
+        // Weapons: effects, sounds, and the recoil kick for the camera.
+        {
+            const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
+            const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right);
+            if (chasing)
+                chase.kick(kick.x, kick.y);
+            else
+                follow.pitch += kick.x, follow.yaw += kick.y;
+        }
 
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen)
@@ -1066,18 +1133,9 @@ int run(int argc, char** argv)
             const int lamp = t.signal == sandbox::Signal::Red ? 0 : t.signal == sandbox::Signal::Yellow ? 1 : 2;
             instances.push_back({trafficLightLamps[lamp].get(), rot, t.position});
         }
-        // The pistol in the player's hand, and its flash.
-        if (sim.weaponOut() && !sim.playerCar() && !flying) {
-            const redline::physics::BoneTransform hand = bones[redline::physics::ForeArmR].at(blend);
-            const float forearm = sim.rig().boneLength(redline::physics::ForeArmR);
-            const glm::vec3 grip = hand.position + hand.rotation * glm::vec3(0.0f, -forearm - 0.05f, 0.02f);
-            // Twist so the grip points down the hand (toward the palm): the hand's -Z.
-            instances.push_back({pistolMesh.get(), glm::mat3_cast(hand.rotation), grip});
-            if (muzzleFlash > 0.0f)
-                instances.push_back({muzzleFlashMesh.get(), glm::mat3_cast(hand.rotation),
-                                     grip + hand.rotation * glm::vec3(0.0f, -0.27f, 0.01f)});
-        }
-        muzzleFlash = std::max(0.0f, muzzleFlash - dt);
+        // Weapons, bullet holes, sparks, spent cases, range dummies.
+        combatView.draw(sim, blend, viewPos, viewFwd, instances);
+
 
         renderer.indoorVolumes.clear();
         {
@@ -1149,6 +1207,8 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
+        combatView.drawHud(renderer, size, sim, flying || warming,
+                           flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;
@@ -1159,13 +1219,7 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             carAudio.update(sim.playerCar(), sim.cars().takeCrashes(), viewPos, right, horn && !paused, dt);
-            const std::vector<glm::vec3> shots = sim.takeShots();
-            if (!shots.empty()) {
-                muzzleFlash = 0.05f;
-                if (frame == opt.fireAt || frame == opt.fireAt + 1)
-                    redline::log::info("Shot fired at frame " + std::to_string(frame));
-            }
-            carAudio.events(sim.takeHorns(), shots, viewPos, right);
+            carAudio.events(sim.takeHorns(), {}, viewPos, right); // gunshots: CombatView's GunAudio
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
@@ -1205,12 +1259,16 @@ int run(int argc, char** argv)
                               double(glm::length(glm::vec2(v.x, v.z))));
             }
             const sandbox::TrafficStats ts = sim.traffic().stats();
+            std::string weaponNote;
+            if (sim.combat().current() != sandbox::combat::WeaponId::Fists && !sim.playerCar())
+                weaponNote = std::string(sim.combat().aiming() ? ", aiming the " : ", holding the ") +
+                             sandbox::combat::weaponInfo(sim.combat().current()).name;
             char title[600];
             std::snprintf(title, sizeof title,
                           "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %s%s  |  %d cars, %zu people  |  %zu chunks (%.0f MB), "
                           "%zu loading%s  |  %.1fk triangles%s%s%s",
                           apiName, fpsFrames / fpsTimer, placeName(*world.world, viewPos).c_str(), mode,
-                          sim.weaponOut() ? (aiming ? ", aiming the pistol" : ", pistol out") : "", ts.physics + ts.ghosts,
+                          weaponNote.c_str(), ts.physics + ts.ghosts,
                           sim.pedestrians().people().size(), st.chunksLoaded, double(st.gpuMegabytes),
                           st.queued + st.generating + st.readyToUpload, streamingFrozen ? " (FROZEN)" : "",
                           double(rs.triangles) / 1000.0, vram, policeMessageTime > 0.0f ? "  |  " : "",

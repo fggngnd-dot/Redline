@@ -126,12 +126,18 @@ int main()
         if (glm::length(p->position - me) < 30.0f)
             ++near;
     SimInput draw;
-    draw.toggleWeapon = true;
+    draw.combat.select = int(sandbox::combat::WeaponId::Pistol);
     sim.update(draw, Simulation::kStep);
     for (int i = 0; i < 60; ++i)
         sim.update(idle, Simulation::kStep);
     SimInput fire;
-    fire.fire = true;
+    fire.combat.aim = true;
+    fire.combat.fire = true;
+    fire.combat.firePressed = true;
+    fire.combat.cameraPos = sim.player().focus() + glm::vec3(0.0f, 0.3f, 0.0f);
+    fire.combat.cameraDir = glm::normalize(glm::vec3(std::sin(sim.player().yaw()), 0.6f, std::cos(sim.player().yaw())));
+    for (int i = 0; i < 20; ++i) // raise it first: the shot goes off once the gun is up
+        sim.update(SimInput{fire}, Simulation::kStep);
     sim.update(fire, Simulation::kStep);
     int scared = 0, fleeing = 0;
     for (int i = 0; i < 180; ++i)
@@ -147,7 +153,7 @@ int main()
                 scared, fleeing);
     check(scared >= std::max(3, near / 2), "people fleeing, cowering or with hands up", scared);
     SimInput holster;
-    holster.toggleWeapon = true;
+    holster.combat.select = int(sandbox::combat::WeaponId::Fists);
     sim.update(holster, Simulation::kStep);
     int calls = 0;
     for (int i = 0; i < 45 * 60; ++i) {
@@ -213,6 +219,85 @@ int main()
                     knocked = true;
         }
         check(knocked, "the person was knocked down (ragdoll)", knocked ? 1.0 : 0.0);
+    }
+
+    std::printf("Someone on the sidewalk shot with the pistol:\n");
+    {
+        if (sim.playerCar()) {
+            SimInput out;
+            out.enterExit = true;
+            sim.update(out, Simulation::kStep);
+            for (int i = 0; i < 120; ++i)
+                sim.update(idle, Simulation::kStep);
+        }
+        SimInput draw2;
+        draw2.combat.select = int(sandbox::combat::WeaponId::Pistol);
+        sim.update(draw2, Simulation::kStep);
+        for (int i = 0; i < 40; ++i)
+            sim.update(idle, Simulation::kStep);
+        sim.combat().takeShots();
+        sim.combat().takeImpacts();
+        // Someone on their feet; the player is put 7 m from them on a clear line.
+        const glm::vec3 me = sim.player().feet();
+        uint32_t targetId = 0;
+        glm::vec3 eye(0.0f);
+        int tried = 0;
+        for (const auto& p : sim.pedestrians().people()) {
+            using S = Pedestrian::State;
+            if (p->state == S::Ragdoll || p->state == S::Down || p->state == S::GettingUp)
+                continue;
+            if (glm::length(p->position - me) > 60.0f || tried >= 12)
+                continue;
+            ++tried;
+            const glm::vec3 chest = p->bones[redline::physics::Chest].position;
+            bool placed = false;
+            for (float turn : {0.0f, 1.57f, -1.57f, 3.14f}) {
+                const glm::vec3 back(std::sin(p->yaw + turn), 0.0f, std::cos(p->yaw + turn));
+                const glm::vec3 stand = p->position + back * 7.0f;
+                const glm::vec3 from = stand + glm::vec3(0.0f, 1.5f, 0.0f);
+                if (sim.physics().castRay(from, chest, false).hit ||
+                    sim.physics().castRay(from + glm::vec3(0.0f, -0.3f, 0.0f), chest, false).hit ||
+                    sim.physics().castRay(stand + glm::vec3(0.0f, 2.0f, 0.0f), stand - glm::vec3(0.0f, 0.5f, 0.0f), false).point.y >
+                        p->position.y + 0.4f)
+                    continue; // in the way, or not ground level there
+                sim.dropPlayerAt(stand.x, stand.z, std::atan2(-back.x, -back.z));
+                placed = true;
+                break;
+            }
+            if (placed) {
+                targetId = p->id;
+                break;
+            }
+        }
+        check(targetId != 0, "someone in clear sight to shoot", double(targetId != 0));
+        for (int i = 0; i < 30; ++i)
+            sim.update(idle, Simulation::kStep);
+        eye = sim.player().focus() + glm::vec3(0.0f, 0.2f, 0.0f);
+        bool down = false;
+        for (int i = 0; i < 90 && targetId && !down; ++i) {
+            const Pedestrian* t = sim.pedestrians().find(targetId);
+            if (!t)
+                break;
+            SimInput shoot;
+            shoot.combat.aim = true;
+            shoot.combat.fire = true;
+            shoot.combat.firePressed = (i % 8) == 7;
+            shoot.combat.cameraPos = eye;
+            const glm::vec3 chest = t->bones[redline::physics::Chest].position;
+            shoot.combat.cameraDir = glm::normalize(chest - eye);
+            sim.update(shoot, Simulation::kStep);
+            const auto shots = sim.combat().takeShots();
+            for (const auto& im : sim.combat().takeImpacts())
+                if (!shots.empty())
+                    std::printf("    shot: landed %.1f m from their chest (%s)\n", double(glm::length(im.point - chest)),
+                                im.surface == sandbox::combat::Surface::Flesh ? "on them" : "missed");
+            const Pedestrian* after = sim.pedestrians().find(targetId);
+            down = after && (after->state == Pedestrian::State::Ragdoll || after->state == Pedestrian::State::Down);
+        }
+        check(down, "the person shot went down (ragdoll)", double(down));
+        SimInput away;
+        away.combat.select = int(sandbox::combat::WeaponId::Fists);
+        sim.update(away, Simulation::kStep);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);

@@ -33,6 +33,7 @@ public:
 
     std::unique_ptr<GpuMesh> upload(const MeshData& data, MeshUsage usage) override;
     void setTextures(const TextureSetData& textures) override;
+    void setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) override;
     using Renderer::render;
     void render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
                 const CameraView& camera, const Environment& env, glm::ivec2 viewportSize) override;
@@ -44,6 +45,7 @@ public:
 private:
     void createShadowMap();
     glm::mat4 computeLightViewProj(const Environment& env) const;
+    void drawOverlay(glm::ivec2 viewportSize);
 
     std::unique_ptr<Shader> m_litShader;
     std::unique_ptr<Shader> m_depthShader;
@@ -55,6 +57,9 @@ private:
     GLuint m_surfaceTextures[3] = {}; // colour, normal, ARM arrays
     std::vector<glm::vec4> m_layerParams;
     std::string m_deviceName;
+    // The 2D overlay.
+    std::unique_ptr<Shader> m_overlayShader;
+    GLuint m_overlayVao = 0, m_overlayVbo = 0, m_overlayTexture = 0;
 };
 
 } // namespace redline

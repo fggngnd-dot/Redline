@@ -246,6 +246,15 @@ void aimTwoHands(HumanoidPose& p, float pitch)
     p.local[Head] = p.local[Head] * rotX(0.06f);
 }
 
+void pistolLowReady(HumanoidPose& p)
+{
+    // Both hands on the pistol, pointed at the ground a couple of metres ahead.
+    p.local[UpperArmR] = rotZ(0.2f) * rotX(-0.55f);
+    p.local[ForeArmR] = rotX(-0.35f) * rotZ(0.1f);
+    p.local[UpperArmL] = rotZ(-0.35f) * rotX(-0.5f);
+    p.local[ForeArmL] = rotX(-0.6f) * rotZ(-0.4f);
+}
+
 void holdHose(HumanoidPose& p, float time)
 {
     const float sway = 0.04f * std::sin(time * 2.3f);

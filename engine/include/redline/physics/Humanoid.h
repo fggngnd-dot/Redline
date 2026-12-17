@@ -106,6 +106,10 @@ public:
     float speed() const; // fastest-moving part, m/s
     glm::vec3 pelvisPosition() const;
     bool asleep() const;
+    // The physics body of one bone (invalid while not active), and the bone
+    // a body belongs to (-1 if it isn't one of this ragdoll's).
+    JPH::BodyID body(int bone) const;
+    int boneOf(const JPH::BodyID& id) const;
 
 private:
     PhysicsWorld& m_world;

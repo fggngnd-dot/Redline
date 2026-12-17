@@ -24,6 +24,11 @@ public:
     float nearPlane = 0.15f;
     float farPlane = 16000.0f; // the whole island
     float mouseSensitivity = 0.12f;
+    bool mouseLook = true; // false: the mouse is busy (the weapon wheel)
+    bool holdLook = false; // true: don't swing back behind the car (aiming out of the window)
+
+    // Recoil: nudges the view (degrees up, degrees right).
+    void kick(float up, float right) { m_userPitch += up; yaw += right; m_lookTimer = 0.0f; }
 
     // carSize: length, height. velocity: the car's (m/s, world).
     void update(const redline::Window& window, float dt, const glm::vec3& carPosition, const glm::quat& carRotation,
@@ -36,6 +41,7 @@ public:
     float yawRadians() const;
     glm::mat4 view() const;
     glm::mat4 projection(float aspect) const;
+    float currentFov() const { return m_fov; } // degrees, vertical
 
 private:
     glm::vec3 m_position{0.0f};

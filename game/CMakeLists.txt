@@ -58,7 +58,25 @@ add_library(RedlineGame STATIC
     src/services/Stations.cpp
     src/services/Stations.h
     src/services/Wanted.cpp
+    src/services/ServiceView.cpp
+    src/services/ServiceView.h
     src/services/Wanted.h
+    # Weapons and fighting
+    src/combat/Combat.cpp
+    src/combat/Combat.h
+    src/combat/CombatEvents.h
+    src/combat/CombatView.cpp
+    src/combat/CombatView.h
+    src/combat/GunAudio.cpp
+    src/combat/GunAudio.h
+    src/combat/TargetDummies.cpp
+    src/combat/TargetDummies.h
+    src/combat/WeaponMeshes.cpp
+    src/combat/WeaponMeshes.h
+    src/combat/WeaponPose.cpp
+    src/combat/WeaponPose.h
+    src/combat/Weapons.cpp
+    src/combat/Weapons.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

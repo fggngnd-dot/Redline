@@ -52,7 +52,7 @@ void ChaseCamera::update(const redline::Window& window, float dt, const glm::vec
     const float speed = glm::length(glm::vec2(velocity.x, velocity.z));
 
     // Mouse: look around freely for a while.
-    if (window.isCursorCaptured()) {
+    if (window.isCursorCaptured() && mouseLook) {
         const glm::vec2 md = window.mouseDelta();
         if (std::abs(md.x) + std::abs(md.y) > 0.5f) {
             yaw += md.x * mouseSensitivity;
@@ -60,7 +60,7 @@ void ChaseCamera::update(const redline::Window& window, float dt, const glm::vec
             m_lookTimer = 0.0f;
         }
     }
-    m_lookTimer += dt;
+    m_lookTimer = holdLook ? 0.0f : m_lookTimer + dt;
     distance = std::clamp(distance - window.scrollDelta() * 0.6f, carSize.x * 0.6f + 1.5f, 22.0f);
 
     // Swing back behind the car: along where it points, leaning a little

@@ -1,0 +1,491 @@
+#include "WeaponMeshes.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <vector>
+
+namespace sandbox::combat {
+
+using redline::Material;
+using redline::MeshBuilder;
+using redline::Vertex;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+// Colours (sRGB).
+const glm::vec3 kGunmetal{0.075f, 0.078f, 0.085f};
+const glm::vec3 kBlued{0.11f, 0.115f, 0.13f};
+const glm::vec3 kPolymer{0.06f, 0.06f, 0.062f};
+const glm::vec3 kWalnut{0.36f, 0.17f, 0.07f};
+const glm::vec3 kAsh{0.80f, 0.64f, 0.44f};
+const glm::vec3 kSteel{0.62f, 0.64f, 0.66f};
+const glm::vec3 kBore{0.01f, 0.01f, 0.01f};
+
+// Gives every vertex since `from` a bare-metal roughness (Metal reads uv.x as roughness).
+void metal(MeshBuilder& mb, size_t from, float roughness)
+{
+    for (size_t i = from; i < mb.data().vertices.size(); ++i)
+        mb.data().vertices[i].uv = {roughness, 0.0f};
+}
+
+// A prism: a convex cross-section (in X-Y, counter-clockwise seen from +Z)
+// pushed along Z from z0 to z1, flat-shaded, with both ends closed.
+void prism(MeshBuilder& mb, const std::vector<glm::vec2>& section, float z0, float z1, const glm::vec3& color,
+           Material mat)
+{
+    const size_t n = section.size();
+    for (size_t i = 0; i < n; ++i) {
+        const glm::vec2 a = section[i], b = section[(i + 1) % n];
+        mb.quad({a.x, a.y, z0}, {b.x, b.y, z0}, {b.x, b.y, z1}, {a.x, a.y, z1}, color, mat);
+    }
+    for (size_t i = 1; i + 1 < n; ++i) {
+        mb.triangle({section[0].x, section[0].y, z1}, {section[i].x, section[i].y, z1},
+                    {section[i + 1].x, section[i + 1].y, z1}, color, mat);
+        mb.triangle({section[0].x, section[0].y, z0}, {section[i + 1].x, section[i + 1].y, z0},
+                    {section[i].x, section[i].y, z0}, color, mat);
+    }
+}
+
+// A rectangle with its corners cut off (a chamfer), centred on (cx, cy).
+std::vector<glm::vec2> chamferedRect(float cx, float cy, float halfW, float halfH, float cut)
+{
+    return {{cx - halfW + cut, cy - halfH}, {cx + halfW - cut, cy - halfH}, {cx + halfW, cy - halfH + cut},
+            {cx + halfW, cy + halfH - cut}, {cx + halfW - cut, cy + halfH}, {cx - halfW + cut, cy + halfH},
+            {cx - halfW, cy + halfH - cut}, {cx - halfW, cy - halfH + cut}};
+}
+
+// A chamfered block from z0 to z1.
+void block(MeshBuilder& mb, glm::vec3 centre, glm::vec3 half, float cut, const glm::vec3& color, Material mat)
+{
+    prism(mb, chamferedRect(centre.x, centre.y, half.x, half.y, cut), centre.z - half.z, centre.z + half.z, color, mat);
+}
+
+// Turns and moves everything added since `from` (about the origin).
+void place(MeshBuilder& mb, size_t from, const glm::quat& rot, const glm::vec3& offset)
+{
+    mb.transformFrom(from, glm::mat3_cast(rot), offset);
+}
+
+// The shortest turn taking direction `from` to direction `to` (both unit length).
+glm::quat turnBetween(const glm::vec3& from, const glm::vec3& to)
+{
+    const float d = glm::dot(from, to);
+    if (d > 0.99999f)
+        return glm::quat(1, 0, 0, 0);
+    if (d < -0.99999f) {
+        glm::vec3 axis = glm::cross(glm::vec3(1, 0, 0), from);
+        if (glm::length(axis) < 1e-3f)
+            axis = glm::cross(glm::vec3(0, 0, 1), from);
+        return glm::angleAxis(kPi, glm::normalize(axis));
+    }
+    const glm::vec3 axis = glm::cross(from, to);
+    return glm::normalize(glm::quat(1.0f + d, axis.x, axis.y, axis.z));
+}
+
+// A round rod from a to b.
+void rod(MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, float radius, const glm::vec3& color, Material mat,
+         int segments = 16, bool caps = true)
+{
+    const size_t from = mb.vertexCount();
+    const float len = glm::length(b - a);
+    mb.cylinder({0, 0, 0}, radius, len, color, mat, segments, caps, caps);
+    const glm::vec3 dir = (b - a) / len;
+    place(mb, from, turnBetween(glm::vec3(0, 1, 0), dir), a);
+}
+
+// A hollow muzzle: a ring face with a dark bore inside.
+void muzzleFace(MeshBuilder& mb, const glm::vec3& at, float outer, float inner, const glm::vec3& color)
+{
+    const int seg = 16;
+    for (int i = 0; i < seg; ++i) {
+        const float a0 = 2.0f * kPi * float(i) / seg, a1 = 2.0f * kPi * float(i + 1) / seg;
+        const glm::vec3 o0 = at + glm::vec3(std::cos(a0), std::sin(a0), 0) * outer;
+        const glm::vec3 o1 = at + glm::vec3(std::cos(a1), std::sin(a1), 0) * outer;
+        const glm::vec3 i0 = at + glm::vec3(std::cos(a0), std::sin(a0), 0) * inner;
+        const glm::vec3 i1 = at + glm::vec3(std::cos(a1), std::sin(a1), 0) * inner;
+        mb.quad(o0, o1, i1, i0, color, Material::Metal);
+        mb.triangle(at + glm::vec3(0, 0, -0.001f), i0, i1, kBore, Material::Plain);
+    }
+}
+
+// A smooth round-section shape (stock, handguard, bat) through rings along +Z.
+void lathe(MeshBuilder& mb, const std::vector<redline::LoftRing>& rings, int segments, Material mat)
+{
+    mb.loft(rings, glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), segments, mat);
+}
+
+void triggerAndGuard(MeshBuilder& mb, float y, float zFront, float zBack, const glm::vec3& color, bool metalGuard)
+{
+    const size_t from = mb.vertexCount();
+    const Material mat = metalGuard ? Material::Metal : Material::Plain;
+    // The guard: a flat loop under the trigger.
+    block(mb, {0.0f, y - 0.026f, (zFront + zBack) * 0.5f}, {0.006f, 0.0025f, (zFront - zBack) * 0.5f}, 0.001f, color, mat);
+    block(mb, {0.0f, y - 0.013f, zFront}, {0.006f, 0.013f, 0.0025f}, 0.001f, color, mat);
+    if (metalGuard)
+        metal(mb, from, 0.45f);
+    // The trigger blade, curved back.
+    const size_t t = mb.vertexCount();
+    block(mb, {0.0f, -0.009f, 0.0f}, {0.0035f, 0.01f, 0.0025f}, 0.001f, kSteel, Material::Metal);
+    place(mb, t, glm::angleAxis(0.35f, glm::vec3(1, 0, 0)), {0.0f, y - 0.004f, zBack + (zFront - zBack) * 0.45f});
+    metal(mb, t, 0.3f);
+}
+
+// --- Glockenspiel G19 (pistol) ---------------------------------------------
+WeaponModel buildPistol()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const float bore = 0.066f;
+    // Slide: squared off with bevelled top edges, serrations at the back.
+    size_t from = mb.vertexCount();
+    block(mb, {0.0f, bore, 0.045f}, {0.0128f, 0.0145f, 0.093f}, 0.004f, kBlued, Material::Metal);
+    metal(mb, from, 0.42f);
+    for (int i = 0; i < 7; ++i) {
+        const float z = -0.04f + float(i) * 0.0055f;
+        for (float side : {-1.0f, 1.0f}) {
+            from = mb.vertexCount();
+            block(mb, {side * 0.0129f, bore, z}, {0.0008f, 0.011f, 0.0012f}, 0.0f, kBore, Material::Plain);
+        }
+    }
+    // Ejection port and the barrel's hood showing through it.
+    block(mb, {-0.004f, bore + 0.0146f, 0.05f}, {0.0075f, 0.0006f, 0.017f}, 0.0f, kBore, Material::Plain);
+    from = mb.vertexCount();
+    block(mb, {0.0f, bore + 0.0148f, 0.052f}, {0.0055f, 0.0005f, 0.012f}, 0.0f, kSteel, Material::Metal);
+    metal(mb, from, 0.22f);
+    // Sights.
+    block(mb, {0.0f, bore + 0.0175f, 0.13f}, {0.0018f, 0.0028f, 0.003f}, 0.0f, kPolymer, Material::Plain);
+    block(mb, {0.0f, bore + 0.0175f, -0.035f}, {0.008f, 0.0028f, 0.0035f}, 0.0f, kPolymer, Material::Plain);
+    // Muzzle.
+    muzzleFace(mb, {0.0f, bore + 0.002f, 0.1385f}, 0.0065f, 0.0045f, kSteel);
+    // Frame (polymer) under the slide, with its accessory rail.
+    block(mb, {0.0f, bore - 0.019f, 0.05f}, {0.0115f, 0.0055f, 0.076f}, 0.002f, kPolymer, Material::Plain);
+    for (int i = 0; i < 3; ++i)
+        block(mb, {0.0f, bore - 0.026f, 0.09f + float(i) * 0.012f}, {0.0105f, 0.0015f, 0.0035f}, 0.0f, kPolymer, Material::Plain);
+    // Grip: raked back about 20 degrees, with finger grooves and a magazine base.
+    from = mb.vertexCount();
+    block(mb, {0.0f, -0.035f, 0.0f}, {0.0145f, 0.055f, 0.0245f}, 0.006f, kPolymer, Material::Plain);
+    for (int i = 0; i < 3; ++i)
+        block(mb, {0.0f, -0.005f - float(i) * 0.024f, 0.0245f}, {0.0125f, 0.004f, 0.0025f}, 0.002f, kPolymer, Material::Plain);
+    block(mb, {0.0f, -0.093f, 0.002f}, {0.015f, 0.004f, 0.026f}, 0.002f, kPolymer, Material::Plain);
+    // Beavertail.
+    block(mb, {0.0f, 0.03f, -0.03f}, {0.012f, 0.007f, 0.01f}, 0.003f, kPolymer, Material::Plain);
+    place(mb, from, glm::angleAxis(-0.33f, glm::vec3(1, 0, 0)), {0.0f, 0.0f, -0.005f});
+    triggerAndGuard(mb, bore - 0.024f, 0.06f, 0.012f, kPolymer, false);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, bore + 0.002f, 0.14f};
+    m.ejection = {-0.01f, bore + 0.016f, 0.05f};
+    return m;
+}
+
+// --- Uzi Does It (SMG) -------------------------------------------------------
+WeaponModel buildSmg()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const float bore = 0.07f;
+    // Stamped steel receiver with a ribbed top cover.
+    size_t from = mb.vertexCount();
+    block(mb, {0.0f, bore - 0.004f, 0.05f}, {0.019f, 0.029f, 0.13f}, 0.004f, kGunmetal, Material::Metal);
+    metal(mb, from, 0.55f);
+    for (int i = 0; i < 9; ++i) {
+        from = mb.vertexCount();
+        block(mb, {0.0f, bore + 0.026f, -0.05f + float(i) * 0.024f}, {0.017f, 0.0015f, 0.004f}, 0.001f, kBlued, Material::Metal);
+        metal(mb, from, 0.4f);
+    }
+    // Cocking knob on top.
+    from = mb.vertexCount();
+    block(mb, {0.0f, bore + 0.034f, 0.12f}, {0.005f, 0.006f, 0.006f}, 0.002f, kSteel, Material::Metal);
+    metal(mb, from, 0.3f);
+    // Short barrel with a threaded nut.
+    from = mb.vertexCount();
+    rod(mb, {0.0f, bore, 0.18f}, {0.0f, bore, 0.24f}, 0.0095f, kBlued, Material::Metal);
+    rod(mb, {0.0f, bore, 0.175f}, {0.0f, bore, 0.195f}, 0.0145f, kGunmetal, Material::Metal, 12);
+    metal(mb, from, 0.35f);
+    muzzleFace(mb, {0.0f, bore, 0.2405f}, 0.0095f, 0.0048f, kBlued);
+    // Sights: hooded front post, flip rear.
+    block(mb, {0.0f, bore + 0.036f, 0.16f}, {0.006f, 0.008f, 0.005f}, 0.002f, kGunmetal, Material::Plain);
+    block(mb, {0.0f, bore + 0.034f, -0.05f}, {0.007f, 0.006f, 0.004f}, 0.002f, kGunmetal, Material::Plain);
+    // Grip with the magazine in it (the Uzi way), plus grip panels.
+    from = mb.vertexCount();
+    block(mb, {0.0f, -0.03f, 0.0f}, {0.016f, 0.07f, 0.024f}, 0.006f, kPolymer, Material::Plain);
+    block(mb, {0.0f, -0.13f, 0.002f}, {0.0115f, 0.04f, 0.017f}, 0.002f, kGunmetal, Material::Plain); // magazine below the grip
+    block(mb, {0.0f, -0.171f, 0.002f}, {0.013f, 0.003f, 0.019f}, 0.001f, kGunmetal, Material::Plain);
+    place(mb, from, glm::angleAxis(-0.12f, glm::vec3(1, 0, 0)), {0.0f, 0.0f, 0.0f});
+    // Grip safety at the back.
+    block(mb, {0.0f, 0.0f, -0.027f}, {0.008f, 0.03f, 0.004f}, 0.002f, kGunmetal, Material::Plain);
+    triggerAndGuard(mb, bore - 0.034f, 0.06f, 0.012f, kGunmetal, true);
+    // Folded wire stock along the left side.
+    from = mb.vertexCount();
+    rod(mb, {0.021f, bore - 0.015f, -0.08f}, {0.021f, bore - 0.015f, 0.12f}, 0.003f, kGunmetal, Material::Metal, 8);
+    rod(mb, {0.021f, bore + 0.012f, -0.08f}, {0.021f, bore + 0.012f, 0.12f}, 0.003f, kGunmetal, Material::Metal, 8);
+    block(mb, {0.021f, bore - 0.002f, 0.123f}, {0.003f, 0.017f, 0.004f}, 0.001f, kGunmetal, Material::Metal);
+    metal(mb, from, 0.5f);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, bore, 0.242f};
+    m.ejection = {-0.02f, bore + 0.01f, 0.06f};
+    return m;
+}
+
+// --- Kalashni-Cough AK (rifle) ----------------------------------------------
+WeaponModel buildRifle()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const float bore = 0.072f;
+    // Receiver: a flat-sided steel box, the rounded dust cover on top.
+    size_t from = mb.vertexCount();
+    block(mb, {0.0f, bore - 0.012f, 0.07f}, {0.0205f, 0.026f, 0.14f}, 0.003f, kBlued, Material::Metal);
+    rod(mb, {0.0f, bore + 0.006f, -0.06f}, {0.0f, bore + 0.006f, 0.19f}, 0.019f, kBlued, Material::Metal, 20);
+    metal(mb, from, 0.5f);
+    // Charging handle and the big safety lever on the right.
+    from = mb.vertexCount();
+    block(mb, {-0.026f, bore + 0.002f, 0.15f}, {0.006f, 0.004f, 0.006f}, 0.002f, kSteel, Material::Metal);
+    block(mb, {-0.0215f, bore - 0.004f, 0.02f}, {0.0012f, 0.006f, 0.07f}, 0.0f, kGunmetal, Material::Metal);
+    metal(mb, from, 0.35f);
+    // Rear sight block and leaf.
+    block(mb, {0.0f, bore + 0.024f, 0.215f}, {0.011f, 0.012f, 0.025f}, 0.004f, kBlued, Material::Plain);
+    block(mb, {0.0f, bore + 0.038f, 0.205f}, {0.008f, 0.003f, 0.028f}, 0.0f, kGunmetal, Material::Plain);
+    // Barrel, gas block and gas tube.
+    from = mb.vertexCount();
+    rod(mb, {0.0f, bore, 0.21f}, {0.0f, bore, 0.6f}, 0.0095f, kBlued, Material::Metal);
+    rod(mb, {0.0f, bore + 0.03f, 0.23f}, {0.0f, bore + 0.03f, 0.47f}, 0.0115f, kBlued, Material::Metal);
+    block(mb, {0.0f, bore + 0.017f, 0.475f}, {0.012f, 0.026f, 0.015f}, 0.004f, kGunmetal, Material::Metal);
+    // Front sight post and the slanted muzzle brake.
+    block(mb, {0.0f, bore + 0.03f, 0.565f}, {0.008f, 0.03f, 0.01f}, 0.003f, kGunmetal, Material::Metal);
+    rod(mb, {0.0f, bore, 0.6f}, {0.0f, bore, 0.655f}, 0.0135f, kGunmetal, Material::Metal);
+    metal(mb, from, 0.45f);
+    muzzleFace(mb, {0.0f, bore, 0.6555f}, 0.0135f, 0.0055f, kGunmetal);
+    // Wooden handguard (lower) and upper handguard over the gas tube.
+    std::vector<redline::LoftRing> lower;
+    for (int i = 0; i <= 6; ++i) {
+        const float t = float(i) / 6.0f;
+        const float z = 0.22f + t * 0.215f;
+        const float w = 0.023f - 0.003f * t + (i == 0 || i == 6 ? -0.004f : 0.0f);
+        lower.push_back({{0.0f, bore - 0.01f, z}, w, 0.026f - (i == 0 || i == 6 ? 0.004f : 0.0f), kWalnut});
+    }
+    lathe(mb, lower, 18, Material::Plain);
+    std::vector<redline::LoftRing> upper;
+    for (int i = 0; i <= 4; ++i) {
+        const float t = float(i) / 4.0f;
+        upper.push_back({{0.0f, bore + 0.03f, 0.24f + t * 0.17f}, 0.017f - (i == 0 || i == 4 ? 0.003f : 0.0f),
+                         0.015f - (i == 0 || i == 4 ? 0.003f : 0.0f), kWalnut});
+    }
+    lathe(mb, upper, 14, Material::Plain);
+    // Wooden stock, dropping toward the butt, with a steel butt plate.
+    std::vector<redline::LoftRing> stock;
+    const int n = 9;
+    for (int i = 0; i <= n; ++i) {
+        const float t = float(i) / n;
+        const float z = -0.045f - t * 0.29f;
+        const float drop = t * 0.05f;
+        const float h = 0.024f + t * 0.038f;
+        const float w = 0.017f + t * 0.004f;
+        stock.push_back({{0.0f, bore - 0.02f - drop - t * 0.012f, z}, w, h, kWalnut});
+    }
+    lathe(mb, stock, 18, Material::Plain);
+    from = mb.vertexCount();
+    block(mb, {0.0f, bore - 0.083f, -0.338f}, {0.022f, 0.064f, 0.004f}, 0.006f, kGunmetal, Material::Metal);
+    metal(mb, from, 0.55f);
+    // Pistol grip (wood), raked back.
+    from = mb.vertexCount();
+    block(mb, {0.0f, -0.035f, 0.0f}, {0.014f, 0.05f, 0.021f}, 0.006f, kWalnut, Material::Plain);
+    place(mb, from, glm::angleAxis(-0.38f, glm::vec3(1, 0, 0)), {0.0f, 0.0f, -0.008f});
+    triggerAndGuard(mb, bore - 0.036f, 0.07f, 0.008f, kGunmetal, true);
+    // The famous curved magazine: short straight sections, each a little more forward.
+    {
+        glm::vec3 p{0.0f, bore - 0.04f, 0.085f};
+        float angle = 0.18f;
+        for (int i = 0; i < 7; ++i) {
+            from = mb.vertexCount();
+            block(mb, {0.0f, -0.0125f, 0.0f}, {0.0115f, 0.0135f, 0.029f}, 0.003f, kGunmetal, Material::Metal);
+            // Ribs on the sides.
+            block(mb, {0.0f, -0.0125f, 0.0f}, {0.0125f, 0.004f, 0.02f}, 0.001f, kGunmetal, Material::Metal);
+            place(mb, from, glm::angleAxis(angle, glm::vec3(1, 0, 0)), p);
+            metal(mb, from, 0.6f);
+            p += glm::angleAxis(angle, glm::vec3(1, 0, 0)) * glm::vec3(0.0f, -0.025f, 0.0f);
+            angle += 0.1f;
+        }
+    }
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, bore, 0.658f};
+    m.ejection = {-0.022f, bore + 0.01f, 0.1f};
+    return m;
+}
+
+// --- Mossbird 500 (pump shotgun) --------------------------------------------
+WeaponModel buildShotgun()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    const float bore = 0.075f;
+    size_t from = mb.vertexCount();
+    block(mb, {0.0f, bore - 0.008f, 0.07f}, {0.018f, 0.034f, 0.11f}, 0.006f, kBlued, Material::Metal);
+    metal(mb, from, 0.38f);
+    // Barrel with a vent rib and bead, and the magazine tube under it.
+    from = mb.vertexCount();
+    rod(mb, {0.0f, bore, 0.18f}, {0.0f, bore, 0.72f}, 0.0115f, kBlued, Material::Metal);
+    block(mb, {0.0f, bore + 0.014f, 0.45f}, {0.003f, 0.002f, 0.27f}, 0.0f, kBlued, Material::Metal);
+    rod(mb, {0.0f, bore - 0.026f, 0.18f}, {0.0f, bore - 0.026f, 0.66f}, 0.0115f, kBlued, Material::Metal);
+    rod(mb, {0.0f, bore - 0.026f, 0.66f}, {0.0f, bore - 0.026f, 0.675f}, 0.009f, kSteel, Material::Metal, 12);
+    block(mb, {0.0f, bore - 0.013f, 0.665f}, {0.007f, 0.016f, 0.008f}, 0.002f, kBlued, Material::Metal); // barrel clamp
+    metal(mb, from, 0.3f);
+    mb.ellipsoid({0.0f, bore + 0.018f, 0.71f}, glm::vec3(0.0025f), {0.85f, 0.78f, 0.5f}, Material::Metal, 8, 6);
+    muzzleFace(mb, {0.0f, bore, 0.7205f}, 0.0115f, 0.0095f, kBlued);
+    // The pump: grooved forend around the tube.
+    for (int i = 0; i < 6; ++i) {
+        std::vector<redline::LoftRing> ring;
+        const float z0 = 0.27f + float(i) * 0.032f;
+        ring.push_back({{0.0f, bore - 0.022f, z0}, 0.019f, 0.021f, kPolymer});
+        ring.push_back({{0.0f, bore - 0.022f, z0 + 0.004f}, 0.022f, 0.025f, kPolymer});
+        ring.push_back({{0.0f, bore - 0.022f, z0 + 0.026f}, 0.022f, 0.025f, kPolymer});
+        ring.push_back({{0.0f, bore - 0.022f, z0 + 0.03f}, 0.019f, 0.021f, kPolymer});
+        lathe(mb, ring, 16, Material::Plain);
+    }
+    // Stock with a comb and a rubber recoil pad.
+    std::vector<redline::LoftRing> stock;
+    const int n = 10;
+    for (int i = 0; i <= n; ++i) {
+        const float t = float(i) / n;
+        const float z = -0.035f - t * 0.33f;
+        const float wrist = std::exp(-std::pow((t - 0.12f) / 0.12f, 2.0f)); // thin at the wrist
+        const float h = 0.03f + t * 0.045f - wrist * 0.006f;
+        stock.push_back({{0.0f, bore - 0.025f - t * 0.062f, z}, 0.018f + t * 0.003f - wrist * 0.003f, h, kWalnut});
+    }
+    lathe(mb, stock, 18, Material::Plain);
+    block(mb, {0.0f, bore - 0.089f, -0.372f}, {0.022f, 0.074f, 0.009f}, 0.008f, {0.03f, 0.03f, 0.03f}, Material::Plain);
+    // The grip is the stock's wrist: the hand closes just behind the trigger.
+    triggerAndGuard(mb, bore - 0.042f, 0.08f, 0.02f, kBlued, true);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, bore, 0.722f};
+    m.ejection = {-0.02f, bore + 0.01f, 0.09f};
+    return m;
+}
+
+// --- Loserville Slugger (bat) -------------------------------------------------
+WeaponModel buildBat()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    // 84 cm of ash: knob, thin handle, long taper, fat barrel, rounded end.
+    struct P { float z, r; };
+    const P profile[] = {{-0.135f, 0.004f}, {-0.13f, 0.02f}, {-0.122f, 0.021f}, {-0.112f, 0.013f}, {0.0f, 0.0125f},
+                         {0.15f, 0.0135f}, {0.3f, 0.019f}, {0.42f, 0.028f}, {0.52f, 0.0325f}, {0.66f, 0.033f},
+                         {0.69f, 0.03f}, {0.703f, 0.02f}, {0.707f, 0.004f}};
+    std::vector<redline::LoftRing> rings;
+    for (const P& p : profile) {
+        const glm::vec3 c = p.z < 0.1f && p.z > -0.11f ? glm::vec3(0.05f, 0.05f, 0.055f) : kAsh; // taped handle
+        rings.push_back({{0.0f, 0.0f, p.z}, p.r, p.r, c});
+    }
+    lathe(mb, rings, 20, Material::Plain);
+    // The maker's oval, burned into the barrel.
+    block(mb, {0.0f, 0.0326f, 0.55f}, {0.009f, 0.0008f, 0.03f}, 0.004f, {0.22f, 0.12f, 0.05f}, Material::Plain);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, 0.0f, 0.62f}; // the sweet spot
+    return m;
+}
+
+// --- Stiletto-Lite (knife) ----------------------------------------------------
+WeaponModel buildKnife()
+{
+    MeshBuilder mb;
+    WeaponModel m;
+    std::vector<redline::LoftRing> handle;
+    for (int i = 0; i <= 5; ++i) {
+        const float t = float(i) / 5.0f;
+        const float bulge = 1.0f + 0.15f * std::sin(t * kPi);
+        handle.push_back({{0.0f, 0.0f, -0.055f + t * 0.1f}, 0.0085f * bulge, 0.014f * bulge, {0.07f, 0.07f, 0.075f}});
+    }
+    lathe(mb, handle, 14, Material::Plain);
+    size_t from = mb.vertexCount();
+    block(mb, {0.0f, 0.0f, 0.047f}, {0.009f, 0.019f, 0.003f}, 0.002f, kSteel, Material::Metal); // guard
+    // Blade: a thin double-faced wedge with a clipped point.
+    const float t = 0.0015f;
+    const glm::vec3 a{0.0f, -0.011f, 0.05f}, b{0.0f, 0.011f, 0.05f}, c{0.0f, 0.009f, 0.13f}, d{0.0f, -0.002f, 0.155f},
+        e{0.0f, -0.012f, 0.12f};
+    const glm::vec3 L{t, 0, 0}, R{-t, 0, 0};
+    // Left face, right face, edges.
+    mb.triangle(a + L, e + L * 0.2f, b + L, kSteel, Material::Metal);
+    mb.triangle(b + L, e + L * 0.2f, c + L, kSteel, Material::Metal);
+    mb.triangle(c + L, e + L * 0.2f, d, kSteel, Material::Metal);
+    mb.triangle(a + R, b + R, e + R * 0.2f, kSteel, Material::Metal);
+    mb.triangle(b + R, c + R, e + R * 0.2f, kSteel, Material::Metal);
+    mb.triangle(c + R, d, e + R * 0.2f, kSteel, Material::Metal);
+    mb.quad(b + R, b + L, c + L, c + R, kSteel, Material::Metal); // spine
+    metal(mb, from, 0.12f);
+    m.mesh = mb.data();
+    m.muzzle = {0.0f, 0.0f, 0.15f};
+    return m;
+}
+
+} // namespace
+
+WeaponModel buildWeaponModel(WeaponId id)
+{
+    switch (id) {
+    case WeaponId::Pistol: return buildPistol();
+    case WeaponId::Smg: return buildSmg();
+    case WeaponId::Rifle: return buildRifle();
+    case WeaponId::Shotgun: return buildShotgun();
+    case WeaponId::Bat: return buildBat();
+    case WeaponId::Knife: return buildKnife();
+    default: return {};
+    }
+}
+
+CaseKind casingFor(WeaponId id)
+{
+    return id == WeaponId::Rifle ? CaseKind::Rifle : id == WeaponId::Shotgun ? CaseKind::Shell : CaseKind::Pistol;
+}
+
+redline::MeshData buildCasingMesh(CaseKind kind)
+{
+    MeshBuilder mb;
+    const glm::vec3 brass{0.78f, 0.58f, 0.26f};
+    if (kind == CaseKind::Shell) {
+        mb.cylinder({0.0f, -0.035f, 0.0f}, 0.0105f, 0.055f, {0.62f, 0.06f, 0.05f}, Material::Plain, 12);
+        const size_t from = mb.vertexCount();
+        mb.cylinder({0.0f, -0.035f, 0.0f}, 0.0112f, 0.014f, brass, Material::Metal, 12);
+        metal(mb, from, 0.2f);
+    } else {
+        const float len = kind == CaseKind::Rifle ? 0.039f : 0.019f;
+        const float r = kind == CaseKind::Rifle ? 0.0056f : 0.0049f;
+        mb.cylinder({0.0f, -len * 0.5f, 0.0f}, r, len, brass, Material::Metal, 10);
+        if (kind == CaseKind::Rifle)
+            mb.cylinder({0.0f, len * 0.5f - 0.004f, 0.0f}, r * 0.7f, 0.006f, brass, Material::Metal, 10);
+        metal(mb, 0, 0.2f);
+    }
+    return mb.data();
+}
+
+redline::MeshData buildMuzzleFlashMesh(bool big)
+{
+    MeshBuilder mb;
+    const float len = big ? 0.34f : 0.2f, width = big ? 0.075f : 0.05f;
+    const glm::vec3 hot{1.0f, 0.86f, 0.55f};
+    // Four petals around the bore, plus a forward flame along it (both faces of each).
+    for (int i = 0; i < 4; ++i) {
+        const float a = float(i) * kPi * 0.5f + 0.4f;
+        const glm::vec3 side(std::cos(a), std::sin(a), 0.0f);
+        const glm::vec3 tip = side * (width * 1.2f) + glm::vec3(0, 0, 0.03f);
+        const glm::vec3 w = glm::vec3(-side.y, side.x, 0.0f) * (width * 0.25f);
+        mb.triangle(-w, w, tip, hot, Material::Emissive);
+        mb.triangle(w, -w, tip, hot, Material::Emissive);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const float a = float(i) * kPi / 3.0f;
+        const glm::vec3 side(std::cos(a) * width * 0.5f, std::sin(a) * width * 0.5f, 0.0f);
+        const glm::vec3 tip(0.0f, 0.0f, len);
+        const glm::vec3 mid = side * 1.4f + glm::vec3(0, 0, len * 0.35f);
+        mb.quad(-side, -mid + glm::vec3(0, 0, len * 0.7f), tip, mid, hot, Material::Emissive);
+        mb.quad(mid, tip, -mid + glm::vec3(0, 0, len * 0.7f), -side, hot, Material::Emissive);
+    }
+    return mb.data();
+}
+
+} // namespace sandbox::combat

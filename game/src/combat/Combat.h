@@ -1,0 +1,191 @@
+#pragma once
+// Fighting: the player's weapons (inventory, ammo, reloading, switching),
+// aiming, shooting and melee, and what bullets do to whatever they hit:
+// the street, props, cars (holes, glass, tyres) and people (range dummies
+// for now; pedestrians later through the same HitTarget path).
+//
+// Pure simulation, stepped with the rest of it at 60 Hz. It never draws
+// or plays anything: it hands out events (takeShots, takeImpacts) and the
+// game's CombatView turns those into flashes, sparks, holes and bangs.
+
+#include "CombatEvents.h"
+#include "TargetDummies.h"
+#include "WeaponPose.h"
+#include "Weapons.h"
+
+#include <redline/physics/Humanoid.h>
+#include <redline/physics/PhysicsWorld.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <random>
+#include <vector>
+
+namespace sandbox {
+class Player;
+class CarSystem;
+struct Car;
+struct CarModelData;
+} // namespace sandbox
+
+namespace sandbox::combat {
+
+struct CombatInput {
+    bool aim = false;          // right mouse held
+    bool fire = false;         // left mouse held
+    bool firePressed = false;  // left mouse went down (semi-automatics)
+    bool reload = false;       // pressed
+    int select = -1;           // switch to this weapon (WeaponId), -1 = no change
+    int cycle = 0;             // +1 next weapon, -1 previous
+    bool spawnDummies = false; // pressed: a row of range dummies ahead
+    bool refillAmmo = false;   // pressed (sandbox)
+    glm::vec3 cameraPos{0.0f};
+    glm::vec3 cameraDir{0.0f, 0.0f, -1.0f};
+};
+
+// People bullets and blows can land on besides the range dummies (the
+// pedestrians), behind a small interface so combat needs no AI headers.
+class ShotTargets {
+public:
+    virtual ~ShotTargets() = default;
+    // The nearest person on foot along the ray (not ragdolls: those are physics bodies).
+    virtual bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who,
+                         HitResult& hit) const = 0;
+    // Whose ragdoll a physics body is, and which bone.
+    virtual bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const = 0;
+    // A hit: damage (a person has 100), the push (N·s), where. True if it put them down for good.
+    virtual bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) = 0;
+};
+
+enum class Surface { World, Prop, CarBody, CarGlass, Tyre, Flesh };
+
+struct ShotEvent {
+    WeaponId weapon = WeaponId::Pistol;
+    glm::vec3 muzzle{0.0f}, end{0.0f};
+    bool hit = false;   // the bullet landed on something (else it flew off)
+    bool fromCar = false;
+    bool dry = false;   // trigger pulled on an empty gun: click
+    bool swing = false; // a melee swing starting (muzzle = the hand)
+};
+
+struct ImpactEvent {
+    Surface surface = Surface::World;
+    glm::vec3 point{0.0f}, normal{0.0f, 1.0f, 0.0f}, direction{0.0f, 0.0f, 1.0f};
+    WeaponId weapon = WeaponId::Pistol;
+    bool melee = false;
+    uint32_t carId = 0;               // car hits: which car
+    glm::vec3 carPoint{0.0f}, carNormal{0.0f}; // and where, in the car's own frame
+    bool killed = false;              // a person went down from this
+};
+
+class Combat {
+public:
+    Combat(redline::physics::PhysicsWorld& physics, const redline::physics::HumanoidRig& rig, CarSystem& cars,
+           const std::vector<CarModelData>& carModels);
+    ~Combat();
+
+    // Each step: before the player moves (sets up the arms and the aim),
+    // after it (fires, using where the hands ended up), and after physics.
+    void beforePlayer(const CombatInput& input, Player& player, const Car* playerCar, float dt, double simTime);
+    void afterPlayer(Player& player, const Car* playerCar);
+    void afterPhysics(const Player& player);
+    void clear(); // a new world: dummies and events go
+
+    // --- Inventory ---
+    WeaponId current() const { return m_current; }
+    bool owned(WeaponId id) const { return m_slots[size_t(id)].owned; }
+    int magazine(WeaponId id) const { return m_slots[size_t(id)].magazine; }
+    int spare(WeaponId id) const { return m_slots[size_t(id)].spare; }
+    void give(WeaponId id, int rounds);
+    void select(WeaponId id);
+
+    // --- State, for the HUD and the camera ---
+    bool aiming() const { return m_aimHeld; }         // the aim button (camera zooms in)
+    bool raised() const { return m_hold.aiming; }      // weapon up (aiming or just fired)
+    bool reloading() const { return m_reload >= 0.0f; }
+    float reloadProgress() const;
+    bool switching() const { return m_switch > 0.0f; }
+    float spreadDegrees() const;                       // the crosshair's size
+    float sinceHit() const { return m_sinceHit; }      // seconds since a bullet hit a person (hit marker)
+    bool lastHitKilled() const { return m_lastHitKilled; }
+    const WeaponHold& hold() const { return m_hold; }
+    // Where the shot would land (for the HUD to show it red over a person).
+    bool aimOnPerson() const { return m_aimOnPerson; }
+
+    // View kick from recoil since the last call (degrees: x = pitch up, y = yaw right).
+    glm::vec2 takeRecoil();
+    std::vector<ShotEvent> takeShots();
+    std::vector<ImpactEvent> takeImpacts();
+
+    const CombatNoise& noise() const { return m_noise; }
+    // Pedestrians (or anyone else) to shoot at; null for none.
+    void setTargets(ShotTargets* targets) { m_targets = targets; }
+    TargetDummies& dummies() { return *m_dummies; }
+    const TargetDummies& dummies() const { return *m_dummies; }
+
+private:
+    struct Slot {
+        bool owned = false;
+        int magazine = 0;
+        int spare = 0;
+    };
+    struct Hit {
+        bool hit = false;
+        float distance = 0.0f;
+        glm::vec3 point{0.0f}, normal{0.0f, 1.0f, 0.0f};
+        JPH::BodyID body;
+        size_t dummy = SIZE_MAX;
+        uint32_t person = 0; // a ShotTargets person (0 = none)
+        int bone = -1;
+        Car* car = nullptr;
+        int tyre = -1;
+    };
+
+    Hit traceBullet(const glm::vec3& from, const glm::vec3& dir, float range) const;
+    void applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w, WeaponId id, bool melee);
+    void fire(Player& player, const Car* playerCar);
+    void meleeStrike(Player& player);
+    glm::vec3 muzzlePosition(const Player& player, const Car* playerCar, glm::vec3& gunForward) const;
+    void startReload();
+    void bump(Gunshot g);
+    float randomUnit() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(m_rng); }
+
+    redline::physics::PhysicsWorld& m_physics;
+    const redline::physics::HumanoidRig& m_rig;
+    CarSystem& m_cars;
+    const std::vector<CarModelData>& m_carModels;
+    std::unique_ptr<TargetDummies> m_dummies;
+    ShotTargets* m_targets = nullptr;
+
+    std::array<Slot, kWeaponCount> m_slots{};
+    WeaponId m_current = WeaponId::Fists;
+    WeaponId m_pending = WeaponId::Fists; // being switched to
+    WeaponHold m_hold;
+
+    bool m_aimHeld = false;
+    bool m_fireHeld = false;
+    bool m_firePressed = false;
+    float m_cooldown = 0.0f;   // until the next shot may go
+    float m_reload = -1.0f;    // seconds into a reload (-1 = not reloading)
+    float m_switch = 0.0f;     // seconds left switching weapons
+    float m_swing = -1.0f;     // seconds into a melee swing
+    bool m_swingHit = false;
+    float m_raisedFor = 0.0f;  // keeps the weapon up for a moment after firing
+    float m_bloom = 0.0f;      // extra spread from firing (degrees)
+    float m_moving = 0.0f;     // how fast the shooter moves (m/s)
+    bool m_inCar = false;
+    glm::vec2 m_recoil{0.0f};
+    float m_sinceHit = 99.0f;
+    bool m_lastHitKilled = false;
+    bool m_aimOnPerson = false;
+    glm::vec3 m_aimPoint{0.0f};
+    glm::vec3 m_cameraPos{0.0f}, m_cameraDir{0.0f, 0.0f, -1.0f};
+    std::vector<JPH::BodyID> m_ignore; // the shooter's own bodies
+    std::vector<ShotEvent> m_shots;
+    std::vector<ImpactEvent> m_impacts;
+    CombatNoise m_noise;
+    std::mt19937 m_rng{1234u};
+};
+
+} // namespace sandbox::combat

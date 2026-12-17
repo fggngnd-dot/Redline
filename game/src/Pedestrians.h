@@ -202,7 +202,6 @@ public:
 
     const std::vector<std::unique_ptr<Pedestrian>>& people() const { return m_people; }
     std::vector<std::unique_ptr<Pedestrian>>& people() { return m_people; }
-    Pedestrian* find(uint32_t id);
     // A police officer, paramedic or firefighter, standing at `feet`.
     Pedestrian* spawnResponder(const World& world, Pedestrian::Role role, int look, const glm::vec3& feet, float yaw,
                                uint32_t unit);
@@ -227,6 +226,14 @@ public:
 
     // Pushes people out of the way of someone walking through them (the player).
     void makeWay(const glm::vec3& who, float radius);
+
+    // Fighting: the person with this id (null if gone), their skeleton, and a
+    // hit. A bullet always puts someone down; a blow does when it's hard or
+    // they're already hurt (else they run). `damage`: 100 is down for good.
+    // Returns true if they won't get up.
+    Pedestrian* find(uint32_t id);
+    const redline::physics::HumanoidRig& rigOf(const Pedestrian& p) const;
+    bool hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee);
 
 private:
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
