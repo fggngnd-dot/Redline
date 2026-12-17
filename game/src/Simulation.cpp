@@ -364,6 +364,7 @@ void Simulation::getInOrOut()
         seen.set(Trait::Vehicle, carCatalogue()[size_t(car->model)].make + " " + carCatalogue()[size_t(car->model)].model, 1.0f, m_time);
         seen.set(Trait::VehicleColour, colourName(car->paint.linear), 1.0f, m_time);
         seen.set(Trait::VehicleState, "stolen", 1.0f, m_time);
+        seen.set(Trait::Plate, plateOf(car->id), 1.0f, m_time);
         m_incidentDescriptions[incident] = seen;
         redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
                            carCatalogue()[size_t(car->model)].model);
@@ -823,30 +824,61 @@ void Simulation::step(const SimInput& rawInput)
 
 // ---- The emergency services ----------------------------------------------------------
 
+namespace {
+// Hair colour as a witness would put it.
+std::string hairColour(const glm::vec3& c)
+{
+    const float lum = 0.3f * c.r + 0.55f * c.g + 0.15f * c.b;
+    if (lum > 0.45f && c.r > c.b * 1.3f)
+        return "blond";
+    if (lum > 0.5f)
+        return "grey";
+    if (c.r > c.g * 1.6f && c.r > 0.25f)
+        return "red";
+    if (lum < 0.07f)
+        return "black";
+    if (lum < 0.16f)
+        return "dark brown";
+    return "light brown";
+}
+} // namespace
+
 SuspectDescription Simulation::describePlayer() const
 {
     // Everything a witness could see right now (witnessed() picks what one of them actually noticed).
     SuspectDescription d;
     const float t = m_time;
-    const CharacterLook look{}; // the player's clothes (one outfit for now)
-    d.set(Trait::Sex, "male", 1.0f, t);
-    d.set(Trait::Build, "medium build, about 5'10\"", 1.0f, t);
-    d.set(Trait::Hair, std::string("short ") + (look.hair.r < 0.2f ? "dark" : colourName(look.hair)) + " hair", 1.0f, t);
-    d.set(Trait::Top, look.wearsJacket ? std::string(colourName(look.jacket)) + " bomber jacket over a " + colourName(look.shirt) + " tee"
-                                       : std::string(colourName(look.shirt)) + (look.shortSleeves ? " T-shirt" : " long-sleeved top"),
-          1.0f, t);
+    const CharacterLook& look = m_playerLook;
+    d.set(Trait::Sex, look.female ? "female" : "male", 1.0f, t);
+    d.set(Trait::Age, "twenties", 1.0f, t);
+    d.set(Trait::Build, "medium build", 1.0f, t);
+    d.set(Trait::Height, look.female ? "5'6\"" : "5'10\"", 1.0f, t);
+    const std::string length = look.hairLength < 0.25f ? "short" : look.hairLength < 0.6f ? "medium-length" : "shoulder-length";
+    d.set(Trait::Hair, length + " " + hairColour(look.hair) + " hair", 1.0f, t);
+    if (!look.female && look.stubble)
+        d.set(Trait::FacialHair, "stubble", 1.0f, t);
+    if (look.wearsJacket) {
+        d.set(Trait::Top, std::string(colourName(look.jacket)) + " bomber jacket", 1.0f, t);
+        d.set(Trait::Shirt, std::string(colourName(look.shirt)) + " T-shirt", 1.0f, t);
+    } else {
+        d.set(Trait::Top, std::string(colourName(look.shirt)) + (look.shortSleeves ? " T-shirt" : " long-sleeved shirt"), 1.0f, t);
+    }
     d.set(Trait::Bottoms, look.shorts ? std::string(colourName(look.pants)) + " shorts"
-                          : look.denim ? std::string("blue jeans") : std::string(colourName(look.pants)) + " trousers",
+                          : look.denim ? (look.denimTint.r < 0.7f ? std::string("dark blue jeans") : std::string("blue jeans"))
+                                       : std::string(colourName(look.pants)) + " pants",
           1.0f, t);
-    d.set(Trait::Shoes, std::string(colourName(look.shoes)) + " trainers", 1.0f, t);
+    d.set(Trait::Shoes, std::string(colourName(look.shoes)) + " sneakers", 1.0f, t);
+    if (!m_carrying.empty())
+        d.set(Trait::Carrying, m_carrying, 1.0f, t);
     using combat::WeaponId;
     const WeaponId w = m_combat->current();
     if (!m_playerCar && w != WeaponId::Fists) {
-        const char* what = w == WeaponId::Knife ? "a knife" : w == WeaponId::Bat ? "a baseball bat" : w == WeaponId::Pistol ? "a handgun"
-                         : w == WeaponId::Smg ? "a small machine gun" : w == WeaponId::Rifle ? "an assault rifle" : "a shotgun";
+        const char* what = w == WeaponId::Knife ? "knife" : w == WeaponId::Bat ? "baseball bat" : w == WeaponId::Pistol ? "handgun"
+                         : w == WeaponId::Smg ? "submachine gun" : w == WeaponId::Rifle ? "assault rifle" : "shotgun";
         d.set(Trait::Weapon, what, 1.0f, t);
     }
     glm::vec3 v = m_player->velocity();
+    glm::vec3 at = m_player->feet();
     if (m_playerCar) {
         const CarDesign& cd = carCatalogue()[size_t(m_playerCar->model)];
         d.inCar = true;
@@ -854,6 +886,7 @@ SuspectDescription Simulation::describePlayer() const
         d.carModel = m_playerCar->model;
         d.set(Trait::Vehicle, cd.make + " " + cd.model, 1.0f, t);
         d.set(Trait::VehicleColour, colourName(m_playerCar->paint.linear), 1.0f, t);
+        d.set(Trait::Plate, plateOf(m_playerCar->id), 1.0f, t);
         std::string state;
         if (m_playerCar->damage > 0.5f)
             state = "badly smashed up";
@@ -861,21 +894,25 @@ SuspectDescription Simulation::describePlayer() const
             state = "dented";
         for (int k = 0; k < 4; ++k)
             if (m_playerCar->vehicle->flat(k)) {
-                state += state.empty() ? "a flat tyre" : ", a flat tyre";
+                state += state.empty() ? "a flat tire" : ", with a flat tire";
                 break;
             }
         if (!state.empty())
             d.set(Trait::VehicleState, state, 1.0f, t);
         v = m_playerCar->vehicle->state().velocity;
+        at = m_playerCar->current.position;
     }
     if (glm::length(glm::vec2(v.x, v.z)) > 1.5f)
-        d.set(Trait::Heading, std::string(m_playerCar ? "last seen heading " : "last seen running ") + compassName(v.x, v.z), 1.0f, t);
+        d.set(Trait::Heading, compassName(v.x, v.z), 1.0f, t);
+    const services::StreetTravel street = services::streetTravel(*m_world, at, v);
+    if (!street.street.empty())
+        d.set(Trait::Street, street.street + (street.toward.empty() ? "" : "|" + street.toward), 1.0f, t);
     return d;
 }
 
-std::vector<std::string> Simulation::takeRadio()
+std::vector<RadioLine> Simulation::takeRadio()
 {
-    std::vector<std::string> out;
+    std::vector<RadioLine> out;
     out.swap(m_radio);
     return out;
 }
@@ -981,8 +1018,9 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
         m_services->wanted().crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
-        m_services->radioLine(m_officersHit >= 2 ? "Officer down! Officer down! All units, " + services::radioPlace(*m_world, ps.feet) + "."
-                                                 : "Shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + ". All units respond.");
+        m_services->officerRadio(m_officersHit >= 2 ? "officer down! Officer down! " + services::radioPlace(*m_world, ps.feet) + ". Shots fired, we need help now!"
+                                                    : "shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + "! Requesting immediate backup!",
+                                 true);
         m_officersHit = 0;
     }
 
@@ -1000,7 +1038,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_serviceDisturbances.push_back(d);
         m_serviceShots.push_back(at); // a bang
     }
-    for (std::string& m : ev.radio)
+    for (RadioLine& m : ev.radio)
         m_radio.push_back(std::move(m));
     for (std::string& m : ev.messages) {
         redline::log::info(m);
@@ -1019,6 +1057,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
         m_bustedTimer = 3.0f;
+        m_carrying.clear(); // evidence
         m_combat->select(combat::WeaponId::Fists);
         m_messages.push_back("BUSTED");
     }
@@ -1049,6 +1088,7 @@ void Simulation::goDown(const std::string& why)
 {
     m_health = 0.0f;
     m_wastedTimer = 6.0f;
+    m_carrying.clear(); // the bag stays where you fell
     if (m_playerCar)
         getInOrOut();
     m_player->knockDown(glm::vec3(0.0f, 0.5f, 0.0f) - m_player->velocity() * 0.2f);

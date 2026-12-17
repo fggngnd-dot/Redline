@@ -28,19 +28,28 @@
 
 namespace sandbox {
 
-// One thing a witness can report about the suspect.
+// One thing a witness can report about the suspect. Values are plain
+// phrases ("grey bomber jacket", "blue jeans"); RadioScript turns them into
+// what a dispatcher says.
 enum class Trait {
-    Sex,
-    Build,
-    Hair,
-    Top,
-    Bottoms,
-    Shoes,
-    Weapon,       // "a pistol", "no weapon seen"
+    Sex,          // "male"
+    Age,          // "in his twenties"
+    Build,        // "medium build"
+    Height,       // "5'10\""
+    Hair,         // "short dark brown hair"
+    FacialHair,   // "stubble"
+    Top,          // the outer layer: "grey bomber jacket"
+    Shirt,        // under it: "white T-shirt"
+    Bottoms,      // "blue jeans"
+    Shoes,        // "white sneakers"
+    Carrying,     // "a black duffel bag"
+    Weapon,       // "a handgun"
     Vehicle,      // make and model
     VehicleColour,
-    VehicleState, // "dented", "smoking", "flat tyre"
-    Heading,      // "heading north"
+    VehicleState, // "dented", "a flat tire"
+    Plate,        // as much of the plate as was read: "7KX" (the truth holds all of it)
+    Heading,      // compass word: "north"
+    Street,       // the street they were on, and toward which cross street: "Michigain Avenue|Madcap Street"
     Count
 };
 constexpr int kTraits = int(Trait::Count);
@@ -63,9 +72,9 @@ struct SuspectDescription {
     std::string person(float time) const;
     std::string vehicle(float time) const;
     std::string text(float time) const; // both, for one line
-    // For the police radio, in words: "male, medium build ... wearing ..., possibly ..., armed with ...".
-    std::string spokenPerson(float time) const;
-    std::string spokenVehicle(float time) const;
+    // A detail worth saying on the radio (known and not faded away), and whether it's shaky.
+    bool usable(Trait t, float time) const { return freshness(t, time) >= 0.15f; }
+    bool shaky(Trait t, float time) const { return freshness(t, time) < 0.4f || sure[size_t(t)] < 0.5f; }
     bool empty() const;
 };
 
