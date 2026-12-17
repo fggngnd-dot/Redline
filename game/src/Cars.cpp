@@ -198,7 +198,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
-        if (!c.driven && c.id != playerCarId && (d > kDespawnRange || lost)) {
+        if (!c.driven && !c.traffic && c.id != playerCarId && (d > kDespawnRange || lost)) {
             if (c.slot) {
                 m_slotCar.erase(c.slot);
                 // Untouched: the spot shows its parked car again. Moved or dented: it stays empty.
@@ -253,9 +253,14 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
     for (auto& c : m_cars) {
         c->previous = c->current;
         c->previousWheels = c->wheels;
-        c->driven = c.get() == driven;
-        if (c->driven)
+        const bool player = c.get() == driven;
+        if (player)
+            c->aiDriving = false;
+        c->driven = player || c->aiDriving;
+        if (player)
             c->vehicle->drive(input, dt);
+        else if (c->aiDriving)
+            c->vehicle->drive(c->aiInput, dt);
         else
             c->vehicle->park();
         c->headlights = c->driven && m_night;
@@ -270,6 +275,7 @@ void CarSystem::afterPhysics()
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
     }
+    m_stepCrashes.clear();
     for (const Impact& hit : m_physics.takeImpacts()) {
         Car* a = find(hit.a);
         Car* b = find(hit.b);
@@ -286,6 +292,7 @@ void CarSystem::afterPhysics()
         e.involvesPlayer = (a && a->id == playerCarId) || (b && b->id == playerCarId);
         if (m_crashes.size() < 64)
             m_crashes.push_back(e);
+        m_stepCrashes.push_back(e);
     }
 }
 

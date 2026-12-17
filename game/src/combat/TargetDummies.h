@@ -26,6 +26,11 @@ struct HitResult {
     glm::vec3 point{0.0f}, normal{0.0f, 1.0f, 0.0f};
 };
 
+// Ray against a person's body, bone by bone (capsules, a rounder head).
+// `bones`: world transforms; `scale`: the rig's. Nearest hit under maxDistance.
+bool raycastBones(const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& bones, float scale,
+                  const glm::vec3& from, const glm::vec3& dir, float maxDistance, HitResult& hit);
+
 class TargetDummies {
 public:
     struct Dummy {

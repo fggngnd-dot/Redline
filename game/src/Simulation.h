@@ -5,8 +5,10 @@
 // player's machine.
 
 #include "Cars.h"
+#include "Pedestrians.h"
 #include "Player.h"
 #include "Props.h"
+#include "Traffic.h"
 #include "World.h"
 #include "combat/Combat.h"
 
@@ -81,7 +83,20 @@ public:
     combat::Combat& combat() { return *m_combat; }
     const combat::Combat& combat() const { return *m_combat; }
     const combat::CombatNoise& noise() const { return m_combat->noise(); }
-    double time() const { return m_time; }
+    // Traffic and people.
+    TrafficSystem& traffic() { return *m_traffic; }
+    const TrafficSystem& traffic() const { return *m_traffic; }
+    PedestrianSystem& pedestrians() { return *m_peds; }
+    const PedestrianSystem& pedestrians() const { return *m_peds; }
+    bool trafficEnabled = true;
+    bool pedestriansEnabled = true;
+    float time() const { return m_time; } // game seconds (traffic lights run on this)
+    void setTime(float t) { m_time = t; }
+    // Since the last call: horns, and calls to the police.
+    std::vector<HornEvent> takeHorns() { return m_traffic->takeHorns(); }
+    std::vector<PoliceCall> takePoliceCalls();
+    // Every police call so far (the latest last).
+    const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -91,6 +106,8 @@ private:
     void step(const SimInput& input);
     void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
+    void lookAround(const SimInput& input); // traffic and people: their step
+    uint32_t newIncident() { return ++m_incident; }
 
     std::shared_ptr<const World> m_world;
     redline::physics::HumanoidRig m_rig;
@@ -100,9 +117,20 @@ private:
     std::unique_ptr<Player> m_player;
     std::vector<CarModelData> m_carModels;
     std::unique_ptr<CarSystem> m_cars;
+    std::unique_ptr<TrafficSystem> m_traffic;
+    std::unique_ptr<PedestrianSystem> m_peds;
+    std::vector<Disturbance> m_disturbances; // seen next step
+    std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
+    std::vector<PoliceCall> m_newCalls, m_policeLog;
+    float m_time = 0.0f;
+    uint32_t m_incident = 0;
+    uint32_t m_weaponIncident = 0, m_shotIncident = 0;
+    float m_lastShot = -100.0f;
+    double m_heardUpTo = -1.0; // gunshots already passed on to the pedestrians
+    bool m_weaponShown = false;
     Car* m_playerCar = nullptr;
     std::unique_ptr<combat::Combat> m_combat;
-    double m_time = 0.0; // simulated seconds
+    std::unique_ptr<combat::ShotTargets> m_pedTargets; // the pedestrians, for m_combat
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;

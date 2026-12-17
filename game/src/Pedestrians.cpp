@@ -1,0 +1,869 @@
+#include "Pedestrians.h"
+#include "Random.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using namespace redline::physics;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr int kMaxRagdolls = 10;
+
+// Skeleton sizes for the people of Kaskaw (metres, kg).
+constexpr float kRigHeights[] = {1.60f, 1.67f, 1.74f, 1.80f, 1.87f};
+constexpr float kRigMasses[] = {58.0f, 64.0f, 72.0f, 78.0f, 86.0f};
+
+float yawToward(glm::vec2 d) { return std::atan2(d.x, d.y); }
+
+float turnToward(float from, float to, float maxStep)
+{
+    float d = to - from;
+    while (d > kPi) d -= 2.0f * kPi;
+    while (d < -kPi) d += 2.0f * kPi;
+    return from + std::clamp(d, -maxStep, maxStep);
+}
+
+glm::vec3 srgb(float r, float g, float b) { return {r, g, b}; }
+
+bool onFoot(Pedestrian::State s)
+{
+    using S = Pedestrian::State;
+    return s != S::Ragdoll && s != S::Down && s != S::GettingUp;
+}
+
+} // namespace
+
+const std::vector<PedLook>& pedLooks()
+{
+    static const std::vector<PedLook> looks = [] {
+        struct Body {
+            const char* target;
+            const char* blend; // a second target mixed in (or nullptr)
+            bool female, older;
+            glm::vec3 skin;
+            int rigLo, rigHi;
+        };
+        const Body bodies[] = {
+            {"caucasian-male-young", nullptr, false, false, srgb(0.80f, 0.60f, 0.47f), 2, 4},
+            {"caucasian-male-young", nullptr, false, false, srgb(0.86f, 0.68f, 0.56f), 2, 4},
+            {"african-male-young", nullptr, false, false, srgb(0.40f, 0.26f, 0.18f), 2, 4},
+            {"african-male-young", "caucasian-male-young", false, false, srgb(0.56f, 0.38f, 0.27f), 2, 4},
+            {"asian-male-young", nullptr, false, false, srgb(0.84f, 0.66f, 0.50f), 2, 3},
+            {"caucasian-male-old", nullptr, false, true, srgb(0.82f, 0.64f, 0.53f), 2, 3},
+            {"caucasian-female-young", nullptr, true, false, srgb(0.84f, 0.65f, 0.53f), 0, 2},
+            {"caucasian-female-young", nullptr, true, false, srgb(0.78f, 0.58f, 0.44f), 0, 2},
+            {"african-female-young", nullptr, true, false, srgb(0.42f, 0.27f, 0.19f), 0, 2},
+            {"african-female-young", "caucasian-female-young", true, false, srgb(0.60f, 0.42f, 0.30f), 0, 2},
+            {"asian-female-young", nullptr, true, false, srgb(0.86f, 0.69f, 0.54f), 0, 1},
+            {"caucasian-female-old", nullptr, true, true, srgb(0.84f, 0.67f, 0.56f), 0, 1},
+        };
+        const glm::vec3 hair[] = {srgb(0.06f, 0.05f, 0.04f), srgb(0.14f, 0.09f, 0.06f), srgb(0.30f, 0.20f, 0.12f),
+                                  srgb(0.62f, 0.48f, 0.28f), srgb(0.40f, 0.16f, 0.08f)};
+        const glm::vec3 tops[] = {
+            srgb(0.88f, 0.88f, 0.86f), srgb(0.12f, 0.12f, 0.13f), srgb(0.55f, 0.08f, 0.09f), srgb(0.14f, 0.24f, 0.45f),
+            srgb(0.30f, 0.42f, 0.30f), srgb(0.62f, 0.60f, 0.55f), srgb(0.80f, 0.62f, 0.20f), srgb(0.55f, 0.30f, 0.50f),
+            srgb(0.20f, 0.45f, 0.60f), srgb(0.90f, 0.55f, 0.55f),
+        };
+        const glm::vec3 jackets[] = {srgb(0.10f, 0.10f, 0.11f), srgb(0.35f, 0.22f, 0.12f), srgb(0.18f, 0.22f, 0.28f),
+                                     srgb(0.42f, 0.40f, 0.34f), srgb(0.45f, 0.10f, 0.10f), srgb(0.22f, 0.30f, 0.22f)};
+        const glm::vec3 trousers[] = {srgb(0.15f, 0.15f, 0.16f), srgb(0.45f, 0.40f, 0.30f), srgb(0.30f, 0.30f, 0.32f),
+                                      srgb(0.20f, 0.24f, 0.32f), srgb(0.55f, 0.50f, 0.42f)};
+        const glm::vec3 shoes[] = {srgb(0.92f, 0.92f, 0.90f), srgb(0.10f, 0.08f, 0.07f), srgb(0.35f, 0.22f, 0.12f),
+                                   srgb(0.20f, 0.20f, 0.22f), srgb(0.70f, 0.15f, 0.12f)};
+        std::vector<PedLook> out;
+        for (int i = 0; i < 24; ++i) {
+            const Body& b = bodies[size_t(i) % (sizeof(bodies) / sizeof(bodies[0]))];
+            Random rng(hashOf(808, i));
+            PedLook l;
+            l.female = b.female;
+            l.older = b.older;
+            l.rig = rng.range(b.rigLo, b.rigHi);
+            l.walkSpeed = (b.older ? 1.05f : 1.3f) + rng.range(-0.08f, 0.18f) + (b.female ? -0.04f : 0.0f);
+            CharacterLook& c = l.look;
+            c.body.clear();
+            if (b.blend) {
+                c.body.push_back({b.target, 0.5f});
+                c.body.push_back({b.blend, 0.5f});
+            } else {
+                c.body.push_back({b.target, 1.0f});
+            }
+            c.skin = b.skin * rng.range(0.94f, 1.05f);
+            c.hair = b.older ? srgb(0.62f, 0.60f, 0.58f) * rng.range(0.8f, 1.1f) : hair[rng.range(0, 4)];
+            c.hairLength = b.female ? rng.range(0.6f, 1.0f) : (rng.chance(0.15f) ? 0.4f : 0.0f);
+            c.shirt = tops[rng.range(0, 9)];
+            c.wearsJacket = rng.chance(b.older ? 0.75f : 0.45f);
+            c.jacket = jackets[rng.range(0, 5)];
+            c.shortSleeves = !c.wearsJacket && rng.chance(0.6f);
+            c.shorts = !c.wearsJacket && !b.older && rng.chance(0.25f);
+            c.denim = rng.chance(0.55f);
+            c.denimTint = glm::vec3(rng.range(0.55f, 1.15f)) * glm::vec3(1.0f, 1.0f, rng.range(0.95f, 1.1f));
+            c.pants = trousers[rng.range(0, 4)];
+            c.shoes = shoes[rng.range(0, 4)];
+            c.soles = shoes[0] * 0.25f;
+            out.push_back(l);
+        }
+        return out;
+    }();
+    return looks;
+}
+
+// ---- The system ---------------------------------------------------------------
+
+PedestrianSystem::PedestrianSystem(PhysicsWorld& physics) : m_physics(physics)
+{
+    for (size_t i = 0; i < sizeof(kRigHeights) / sizeof(kRigHeights[0]); ++i)
+        m_rigs.push_back(std::make_unique<HumanoidRig>(kRigHeights[i], kRigMasses[i]));
+}
+
+PedestrianSystem::~PedestrianSystem() { clear(); }
+
+void PedestrianSystem::clear()
+{
+    m_people.clear();
+    m_newDisturbances.clear();
+    m_calls.clear();
+    m_reportedIncidents.clear();
+    m_started = false;
+}
+
+std::vector<Disturbance> PedestrianSystem::takeNewDisturbances()
+{
+    std::vector<Disturbance> out;
+    out.swap(m_newDisturbances);
+    return out;
+}
+
+std::vector<PoliceCall> PedestrianSystem::takeCalls()
+{
+    std::vector<PoliceCall> out;
+    out.swap(m_calls);
+    return out;
+}
+
+PedestrianStats PedestrianSystem::stats() const
+{
+    using S = Pedestrian::State;
+    PedestrianStats s;
+    for (const auto& p : m_people) {
+        ++s.total;
+        switch (p->state) {
+        case S::Walking: case S::Idle: ++s.walking; break;
+        case S::Crossing: ++s.crossing; break;
+        case S::WaitingToCross: ++s.waiting; break;
+        case S::Fleeing: ++s.fleeing; break;
+        case S::Cowering: case S::HandsUp: ++s.cowering; break;
+        case S::CallingPolice: ++s.calling; break;
+        case S::Down: ++s.down; break;
+        default: break;
+        }
+        if (p->ragdoll && p->ragdoll->active())
+            ++s.ragdolls;
+    }
+    return s;
+}
+
+void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
+{
+    for (const auto& p : m_people) {
+        TrafficObstacle o;
+        o.position = {p->position.x, p->position.z};
+        if (p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll) {
+            const glm::vec3 pelvis = p->bones[Pelvis].position;
+            o.position = {pelvis.x, pelvis.z};
+            o.halfLength = o.halfWidth = 0.9f; // lying in the road
+        }
+        o.velocity = p->velocity;
+        o.forward = {std::sin(p->yaw), std::cos(p->yaw)};
+        o.person = true;
+        out.push_back(o);
+    }
+}
+
+float PedestrianSystem::groundY(const World& w, glm::vec2 p) const
+{
+    const float pitch = w.pitch(), rw = w.roadWidth();
+    const glm::vec2 rel = p - w.origin();
+    const int bx = int(std::floor(rel.x / pitch)), bz = int(std::floor(rel.y / pitch));
+    const float fx = rel.x - float(bx) * pitch, fz = rel.y - float(bz) * pitch;
+    if (fx >= rw && fz >= rw && streets::hasSidewalk(w, bx, bz))
+        return w.settings().kerbHeight;
+    return streets::roadHeight(w, p);
+}
+
+glm::vec2 PedestrianSystem::target(const World& w, const Pedestrian& p) const
+{
+    return streets::sidewalkCorner(w, p.bx, p.bz, p.corner, p.inset);
+}
+
+void PedestrianSystem::chooseNext(const World& w, Pedestrian& p, const glm::vec3* awayFrom)
+{
+    struct Option {
+        int bx, bz, corner;
+        bool cross;
+        int jx, jz;
+        bool roadAlongX;
+        float weight;
+    };
+    Option options[4];
+    int n = 0;
+    const int c = p.corner;
+    // Along this block's sidewalk, either way round.
+    options[n++] = {p.bx, p.bz, (c + 1) % 4, false, 0, 0, false, 1.0f};
+    options[n++] = {p.bx, p.bz, (c + 3) % 4, false, 0, 0, false, 1.0f};
+    // Across the street to the next block (at the crosswalk by this corner).
+    const int jx = p.bx + ((c == 1 || c == 2) ? 1 : 0), jz = p.bz + ((c == 2 || c == 3) ? 1 : 0);
+    {
+        const int dx = (c == 1 || c == 2) ? 1 : -1;
+        const int nc = c == 0 ? 1 : c == 1 ? 0 : c == 2 ? 3 : 2;
+        const int lineX = p.bx + (dx > 0 ? 1 : 0);
+        if (w.roadZ(lineX, p.bz) == RoadKind::Street && streets::hasSidewalk(w, p.bx + dx, p.bz))
+            options[n++] = {p.bx + dx, p.bz, nc, true, jx, jz, false, 0.75f};
+    }
+    {
+        const int dz = (c == 2 || c == 3) ? 1 : -1;
+        const int nc = c == 0 ? 3 : c == 3 ? 0 : c == 1 ? 2 : 1;
+        const int lineZ = p.bz + (dz > 0 ? 1 : 0);
+        if (w.roadX(p.bx, lineZ) == RoadKind::Street && streets::hasSidewalk(w, p.bx, p.bz + dz))
+            options[n++] = {p.bx, p.bz + dz, nc, true, jx, jz, true, 0.75f};
+    }
+    // Not straight back the way they came (unless there's nothing else).
+    Random rng(hashOf(p.seed, p.bx, p.bz, p.corner, uint64_t(m_time * 3.0f)));
+    float total = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        Option& o = options[i];
+        if (o.bx == p.fromBx && o.bz == p.fromBz && o.corner == p.fromCorner)
+            o.weight *= 0.02f;
+        if (awayFrom) {
+            // Running away: whichever leg takes them furthest from the danger.
+            const glm::vec2 here{p.position.x, p.position.z};
+            const glm::vec2 there = streets::sidewalkCorner(w, o.bx, o.bz, o.corner, p.inset);
+            const glm::vec2 t{awayFrom->x, awayFrom->z};
+            const float gain = glm::length(there - t) - glm::length(here - t);
+            o.weight = gain > 0.0f ? (1.0f + gain) * (o.weight > 0.05f ? 1.0f : 0.1f) : 0.02f;
+        }
+        total += o.weight;
+    }
+    float r = rng.range(0.0f, total);
+    int pick = 0;
+    for (int i = 0; i < n; ++i) {
+        if (r < options[i].weight) {
+            pick = i;
+            break;
+        }
+        r -= options[i].weight;
+        pick = i;
+    }
+    const Option& o = options[pick];
+    p.fromBx = p.bx;
+    p.fromBz = p.bz;
+    p.fromCorner = p.corner;
+    p.bx = o.bx;
+    p.bz = o.bz;
+    p.corner = o.corner;
+    p.crossingNext = o.cross;
+    p.crossLx = o.jx;
+    p.crossLz = o.jz;
+    p.crossRoadAlongX = o.roadAlongX;
+}
+
+void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool initial)
+{
+    const glm::vec2 c{centre.x, centre.z};
+    const float busy = std::clamp(w.density(c) * 1.25f + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    const int target = std::max(2, int(float(maxPeople) * busy));
+    if (int(m_people.size()) >= target)
+        return;
+    const int reach = int(range / w.pitch());
+    const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
+    const auto& looks = pedLooks();
+    for (int attempt = 0; attempt < (initial ? 600 : 6) && int(m_people.size()) < target; ++attempt) {
+        Random rng(hashOf(++m_rng, 4242));
+        const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
+        if (!streets::hasSidewalk(w, bx, bz))
+            continue;
+        auto person = std::make_unique<Pedestrian>();
+        Pedestrian& p = *person;
+        p.seed = rng.next() | (uint64_t(rng.next()) << 32);
+        p.inset = rng.range(2.3f, 3.3f);
+        p.bx = p.fromBx = bx;
+        p.bz = p.fromBz = bz;
+        p.fromCorner = rng.range(0, 3);
+        p.corner = rng.chance(0.5f) ? (p.fromCorner + 1) % 4 : (p.fromCorner + 3) % 4;
+        const glm::vec2 a = streets::sidewalkCorner(w, bx, bz, p.fromCorner, p.inset);
+        const glm::vec2 b = streets::sidewalkCorner(w, bx, bz, p.corner, p.inset);
+        const glm::vec2 at = glm::mix(a, b, rng.range(0.05f, 0.95f));
+        const float dist = glm::length(at - c);
+        if (dist > range - 8.0f || dist < (initial ? 6.0f : 40.0f))
+            continue;
+        bool clear = true;
+        for (const auto& o : m_people)
+            if (glm::length(glm::vec2(o->position.x, o->position.z) - at) < 1.2f) {
+                clear = false;
+                break;
+            }
+        if (!clear)
+            continue;
+        p.id = m_nextId++;
+        p.look = rng.range(0, int(looks.size()) - 1);
+        p.walkSpeed = looks[size_t(p.look)].walkSpeed;
+        p.position = {at.x, groundY(w, at), at.y};
+        p.yaw = yawToward(b - a);
+        p.loco.phase = rng.range(0.0f, 6.28f);
+        if (rng.chance(0.08f)) {
+            p.state = Pedestrian::State::Idle;
+            p.stateTime = rng.range(-12.0f, 0.0f);
+        }
+        pose(p, 0.0f);
+        p.previousBones = p.bones;
+        m_people.push_back(std::move(person));
+    }
+}
+
+void PedestrianSystem::spawnFleeing(const World& w, const glm::vec3& feet, const glm::vec3& from, int look,
+                                    uint32_t incident, const std::string& what)
+{
+    auto person = std::make_unique<Pedestrian>();
+    Pedestrian& p = *person;
+    p.id = m_nextId++;
+    p.seed = hashOf(m_rng++, 777);
+    p.look = std::clamp(look, 0, int(pedLooks().size()) - 1);
+    p.walkSpeed = pedLooks()[size_t(p.look)].walkSpeed;
+    p.position = {feet.x, groundY(w, {feet.x, feet.z}), feet.z};
+    p.inset = 2.8f;
+    // Their nearest sidewalk corner is where they run to first.
+    p.bx = p.fromBx = w.blockX(feet.x);
+    p.bz = p.fromBz = w.blockZ(feet.z);
+    if (!streets::hasSidewalk(w, p.bx, p.bz)) {
+        // Standing in the road: pick the block beside it that has one.
+        for (int k = 0; k < 4; ++k) {
+            const int bx = p.bx - (k & 1), bz = p.bz - (k >> 1);
+            if (streets::hasSidewalk(w, bx, bz)) {
+                p.bx = bx;
+                p.bz = bz;
+                break;
+            }
+        }
+    }
+    float best = 1e30f;
+    for (int c = 0; c < 4; ++c) {
+        const float d = -glm::length(streets::sidewalkCorner(w, p.bx, p.bz, c, p.inset) - glm::vec2(from.x, from.z));
+        if (d < best) {
+            best = d;
+            p.corner = c;
+        }
+    }
+    p.state = Pedestrian::State::Fleeing;
+    p.threat = from;
+    p.fear = 1.0f;
+    p.witnessed = incident;
+    p.witnessedWhat = what;
+    p.witnessedWhere = from;
+    p.willCall = true;
+    const glm::vec2 away = glm::vec2(feet.x - from.x, feet.z - from.z);
+    p.yaw = yawToward(glm::length(away) > 0.01f ? away : glm::vec2(0, 1));
+    pose(p, 0.0f);
+    p.previousBones = p.bones;
+    m_people.push_back(std::move(person));
+}
+
+void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
+{
+    using S = Pedestrian::State;
+    using K = Disturbance::Kind;
+    if (!onFoot(p.state))
+        return;
+    Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));
+    // Did they see it? Things behind them only count when close or loud.
+    const glm::vec2 to = glm::vec2(d.position.x - p.position.x, d.position.z - p.position.z);
+    const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+    const bool seen = dist < 6.0f || glm::dot(glm::normalize(to + glm::vec2(1e-4f)), facing) > -0.35f;
+    if (d.kind == K::WeaponShown && !seen)
+        return;
+    if (d.kind == K::Panic && (p.state == S::Fleeing || p.state == S::Cowering || p.state == S::HandsUp))
+        return;
+    if (d.crime && d.incident != 0 && p.witnessed == 0) {
+        p.witnessed = d.incident;
+        p.witnessedWhat = d.what;
+        p.witnessedWhere = d.position;
+        p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
+    }
+    if (p.state == S::Fleeing) {
+        // Already running: keep running, from the newest danger.
+        p.threat = d.position;
+        p.calmIn = 6.0f;
+        return;
+    }
+    if (p.reactIn >= 0.0f)
+        return; // already about to react
+    p.pending = d;
+    p.reactIn = d.kind == K::Panic ? rng.range(0.3f, 1.1f) : rng.range(0.12f, 0.6f);
+    if (d.kind == K::Panic && !rng.chance(0.75f))
+        p.reactIn = -1.0f; // keeps their head
+}
+
+void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float severity)
+{
+    p.injury = std::max(p.injury, std::clamp(severity, 0.0f, 1.0f));
+    p.state = Pedestrian::State::Ragdoll;
+    p.stateTime = 0.0f;
+    p.stillTime = 0.0f;
+    // Only so many ragdolls at once: the oldest person lying still is frozen where they lie.
+    int active = 0;
+    Pedestrian* oldest = nullptr;
+    for (auto& o : m_people)
+        if (o->ragdoll && o->ragdoll->active()) {
+            ++active;
+            if (o->state == Pedestrian::State::Down && (!oldest || o->stateTime > oldest->stateTime))
+                oldest = o.get();
+        }
+    if (active >= kMaxRagdolls && oldest)
+        oldest->ragdoll.reset();
+    p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+    p.ragdoll->activate(p.bones, velocity);
+}
+
+Pedestrian* PedestrianSystem::find(uint32_t id)
+{
+    for (auto& p : m_people)
+        if (p->id == id)
+            return p.get();
+    return nullptr;
+}
+
+const HumanoidRig& PedestrianSystem::rigOf(const Pedestrian& p) const
+{
+    return *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+}
+
+bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point,
+                            bool melee)
+{
+    using S = Pedestrian::State;
+    const float scale = bone == Head ? 3.2f : (bone == Chest || bone == Spine) ? 1.1f : 0.75f;
+    p.injury = std::min(1.0f, p.injury + damage * scale / 100.0f);
+    const bool downForGood = p.injury >= 0.999f;
+    const float mass = 72.0f;
+    if (p.state == S::Ragdoll && p.ragdoll && p.ragdoll->active()) {
+        // Already falling: the hit shoves that part of them.
+        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
+        if (!body.IsInvalid())
+            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z) * 1.5f,
+                                          JPH::RVec3(point.x, point.y, point.z));
+        p.stateTime = 0.0f;
+        return downForGood;
+    }
+    if (!onFoot(p.state) && p.state != S::GettingUp)
+        return downForGood; // lying hurt already
+    if (melee && damage < 40.0f && p.injury < 0.35f) {
+        // A punch: they stagger off and run.
+        Disturbance d;
+        d.kind = Disturbance::Kind::Panic;
+        d.position = point - impulse * 0.1f;
+        d.radius = 5.0f;
+        p.reactIn = -1.0f;
+        react(p, d, 0.5f);
+        p.reactIn = 0.05f;
+        return false;
+    }
+    if (!melee || p.injury > 0.6f)
+        p.injury = std::max(p.injury, 0.6f); // shot: stays down until the paramedics (a later milestone)
+    knockDown(p, impulse / mass * 4.0f + glm::vec3(0.0f, melee ? 0.6f : 0.0f, 0.0f), p.injury);
+    if (p.ragdoll && p.ragdoll->active()) {
+        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
+        if (!body.IsInvalid())
+            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z),
+                                          JPH::RVec3(point.x, point.y, point.z));
+    }
+    return downForGood;
+}
+
+void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
+{
+    for (auto& p : m_people) {
+        if (!onFoot(p->state))
+            continue;
+        glm::vec2 d{p->position.x - who.x, p->position.z - who.z};
+        const float len = glm::length(d);
+        if (len < radius && len > 1e-3f) {
+            d /= len;
+            p->position.x += d.x * (radius - len);
+            p->position.z += d.y * (radius - len);
+        }
+    }
+}
+
+void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::vector<TrafficObstacle>& cars,
+                            const std::vector<Disturbance>& disturbances, float time, float dt)
+{
+    using S = Pedestrian::State;
+    using K = Disturbance::Kind;
+    m_time = time;
+    const glm::vec2 c{centre.x, centre.z};
+
+    // Tidy away people far from the player.
+    for (size_t i = 0; i < m_people.size();) {
+        const Pedestrian& p = *m_people[i];
+        const float d = glm::length(glm::vec2(p.position.x, p.position.z) - c);
+        if (d > (p.state == S::Down ? range + 60.0f : range)) {
+            m_people.erase(m_people.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+    spawnAround(w, centre, !m_started);
+    m_started = true;
+
+    // What everyone noticed this step (plus panic spreading from runners).
+    std::vector<Disturbance> all = disturbances;
+    for (const auto& p : m_people)
+        if (p->state == S::Fleeing && p->stateTime < 8.0f && std::fmod(p->stateTime, 1.0f) < dt) {
+            Disturbance d;
+            d.kind = K::Panic;
+            d.position = p->position;
+            d.radius = 10.0f;
+            all.push_back(d);
+        }
+    for (const Disturbance& d : all)
+        for (auto& p : m_people) {
+            const float dist = glm::length(p->position - d.position);
+            if (dist < d.radius && !(d.kind == K::Panic && glm::length(p->position - d.position) < 0.1f))
+                react(*p, d, dist);
+        }
+
+    // Cars hitting people.
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (!onFoot(p.state))
+            continue;
+        const glm::vec2 pos{p.position.x, p.position.z};
+        for (const TrafficObstacle& car : cars) {
+            if (car.person)
+                continue;
+            const glm::vec2 rel = pos - car.position;
+            if (glm::dot(rel, rel) > 49.0f)
+                continue;
+            const glm::vec2 right = rightOf(car.forward);
+            const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
+            if (std::abs(along) > car.halfLength + 0.3f || std::abs(across) > car.halfWidth + 0.3f)
+                continue;
+            // Hit by a moving car (running into a parked one just stops you).
+            const float carSpeed = glm::length(car.velocity);
+            if (carSpeed > 2.8f && glm::dot(car.velocity - p.velocity, rel) >= 0.0f) {
+                const glm::vec2 side = right * (across >= 0.0f ? 1.0f : -1.0f);
+                const glm::vec2 push = car.velocity * 1.05f + side * (0.6f + carSpeed * 0.12f);
+                knockDown(p, glm::vec3(push.x, 1.2f + carSpeed * 0.18f, push.y), (carSpeed - 4.0f) / 9.0f);
+                Disturbance d;
+                d.kind = K::PersonHit;
+                d.position = p.position;
+                d.radius = 40.0f;
+                d.crime = car.player;
+                d.what = car.player ? "a hit-and-run: someone was run down by a car" : "a car knocked someone down";
+                m_newDisturbances.push_back(d);
+                break;
+            }
+            // Slow: step out of the way.
+            const float out = car.halfWidth + 0.35f - std::abs(across);
+            p.position.x += right.x * (across >= 0.0f ? out : -out);
+            p.position.z += right.y * (across >= 0.0f ? out : -out);
+        }
+    }
+
+    // Each person.
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        p.previousBones = p.bones;
+        p.stateTime += dt;
+        Random rng(hashOf(p.seed, uint64_t(time * 4.0f)));
+        const glm::vec2 pos{p.position.x, p.position.z};
+
+        // A delayed reaction to something they saw.
+        if (p.reactIn >= 0.0f) {
+            p.reactIn -= dt;
+            if (p.reactIn < 0.0f && onFoot(p.state)) {
+                const Disturbance& d = p.pending;
+                const float dist = glm::length(p.position - d.position);
+                p.threat = d.position;
+                p.stateTime = 0.0f;
+                p.calmIn = 6.0f;
+                switch (d.kind) {
+                case K::WeaponShown:
+                    p.fear = 1.0f;
+                    p.state = dist < 7.0f && rng.chance(0.55f) ? S::HandsUp
+                            : dist < 10.0f && rng.chance(0.3f) ? S::Cowering : S::Fleeing;
+                    break;
+                case K::Gunshot:
+                    p.fear = 1.0f;
+                    p.state = dist < 18.0f && rng.chance(0.35f) ? S::Cowering : S::Fleeing;
+                    break;
+                case K::Crash:
+                    p.fear = std::max(p.fear, 0.4f);
+                    p.state = dist < 9.0f ? S::Fleeing : S::Startled;
+                    break;
+                case K::PersonHit:
+                    p.fear = std::max(p.fear, 0.6f);
+                    p.state = dist < 12.0f ? S::Fleeing : S::Startled;
+                    if (p.witnessed == 0) { // an accident: people still call it in
+                        p.witnessed = d.incident;
+                        p.witnessedWhat = d.what;
+                        p.witnessedWhere = d.position;
+                        p.willCall = d.incident != 0 && rng.chance(0.5f);
+                    }
+                    break;
+                case K::Panic:
+                case K::Carjacking:
+                    p.fear = std::max(p.fear, 0.8f);
+                    p.state = S::Fleeing;
+                    break;
+                }
+                if (p.state == S::Fleeing)
+                    chooseNext(w, p, &p.threat);
+            }
+        }
+
+        glm::vec2 want{0.0f};      // where they want to go (velocity)
+        float faceYaw = p.yaw;
+        bool faceSet = false;
+        switch (p.state) {
+        case S::Walking:
+        case S::Crossing:
+        case S::Fleeing: {
+            const bool fleeing = p.state == S::Fleeing;
+            const glm::vec2 t = target(w, p);
+            glm::vec2 d = t - pos;
+            const float len = glm::length(d);
+            const float speed = fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
+                              : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed;
+            if (len < (fleeing ? 1.2f : 0.45f)) {
+                if (p.state == S::Crossing)
+                    p.state = S::Walking;
+                chooseNext(w, p, fleeing ? &p.threat : nullptr);
+                if (!fleeing) {
+                    if (p.crossingNext) {
+                        p.state = S::WaitingToCross;
+                        p.stateTime = 0.0f;
+                    } else if (rng.chance(0.06f)) {
+                        p.state = S::Idle;
+                        p.stateTime = 0.0f;
+                    }
+                }
+                break;
+            }
+            want = d / len * speed;
+            if (fleeing) {
+                const float far = glm::length(p.position - p.threat);
+                if (far > 55.0f && p.stateTime > 6.0f) {
+                    p.calmIn -= dt;
+                    if (p.calmIn <= 0.0f) {
+                        p.fear = 0.35f;
+                        p.stateTime = 0.0f;
+                        p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Walking;
+                        if (p.state == S::Walking && p.crossingNext)
+                            p.state = S::Crossing;
+                    }
+                }
+            }
+            break;
+        }
+        case S::WaitingToCross: {
+            const glm::vec2 t = target(w, p);
+            faceYaw = yawToward(t - pos);
+            faceSet = true;
+            bool go = streets::walkSignal(w, p.crossLx, p.crossLz, p.crossRoadAlongX, time);
+            if (go && !streets::hasSignals(w, p.crossLx, p.crossLz)) {
+                // No lights: wait for a gap in the traffic.
+                const glm::vec2 mid = (pos + t) * 0.5f;
+                for (const TrafficObstacle& car : cars)
+                    if (!car.person && glm::length(car.velocity) > 1.0f && glm::length(car.position - mid) < 26.0f &&
+                        glm::dot(mid - car.position, car.velocity) > 0.0f)
+                        go = false;
+            }
+            if (go && p.stateTime > 0.4f + float(p.id % 5) * 0.15f) {
+                p.state = S::Crossing;
+                p.stateTime = 0.0f;
+            }
+            break;
+        }
+        case S::Idle:
+            if (p.stateTime > 4.0f + float(p.seed % 9)) {
+                p.state = S::Walking;
+                p.stateTime = 0.0f;
+            }
+            break;
+        case S::Startled:
+            faceYaw = yawToward(glm::vec2(p.threat.x, p.threat.z) - pos);
+            faceSet = true;
+            if (p.stateTime > 2.5f) {
+                p.stateTime = 0.0f;
+                p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Walking;
+            }
+            break;
+        case S::Cowering:
+        case S::HandsUp:
+            faceYaw = yawToward(glm::vec2(p.threat.x, p.threat.z) - pos);
+            faceSet = true;
+            if (p.stateTime > 5.0f + float(p.seed % 4)) {
+                p.state = S::Fleeing;
+                p.stateTime = 0.0f;
+                chooseNext(w, p, &p.threat);
+            }
+            break;
+        case S::CallingPolice:
+            faceYaw = yawToward(glm::vec2(p.witnessedWhere.x, p.witnessedWhere.z) - pos);
+            faceSet = true;
+            if (p.stateTime > 6.0f + float(p.seed % 5)) {
+                p.called = true;
+                if (p.witnessed) {
+                    bool found = false;
+                    for (PoliceCall& call : m_calls)
+                        if (call.incident == p.witnessed) {
+                            ++call.callers;
+                            found = true;
+                        }
+                    const bool before = std::find(m_reportedIncidents.begin(), m_reportedIncidents.end(), p.witnessed) !=
+                                        m_reportedIncidents.end();
+                    if (!found) {
+                        PoliceCall call{p.witnessed, time, p.witnessedWhere, p.witnessedWhat, 1};
+                        if (before)
+                            call.callers = 2; // another caller about a reported incident
+                        m_calls.push_back(call);
+                        if (!before)
+                            m_reportedIncidents.push_back(p.witnessed);
+                    }
+                }
+                p.state = S::Walking;
+                p.stateTime = 0.0f;
+            }
+            break;
+        case S::Ragdoll:
+            if (p.ragdoll && p.ragdoll->active()) {
+                if (p.stateTime < 0.5f)
+                    p.ragdoll->driveToward(bracePose(p.stateTime), 0.35f);
+                else
+                    p.ragdoll->goLimp();
+            }
+            break;
+        case S::Down:
+            break;
+        case S::GettingUp: {
+            const float t = std::clamp(p.stateTime / 1.4f, 0.0f, 1.0f);
+            const HumanoidPose stand = locomotionPose(p.loco);
+            const HumanoidPose blended = blendPoses(p.getUpFrom, stand, t * t * (3.0f - 2.0f * t));
+            const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+            const glm::vec3 feet{p.getUpPelvisFrom.x, groundY(w, {p.getUpPelvisFrom.x, p.getUpPelvisFrom.z}), p.getUpPelvisFrom.z};
+            p.position = feet;
+            HumanoidPose lifted = blended;
+            lifted.pelvisOffset.y += (1.0f - t) * (p.getUpPelvisFrom.y - feet.y - rig.restJoint(Pelvis).y);
+            rig.poseToWorld(lifted, feet, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
+            if (t >= 1.0f) {
+                p.stateTime = 0.0f;
+                p.state = S::Fleeing;
+                p.threat = p.position - glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 5.0f;
+                chooseNext(w, p, &p.threat);
+            }
+            continue;
+        }
+        }
+        if (!onFoot(p.state))
+            continue;
+
+        // Keep a little room from the people around them.
+        if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing) {
+            for (const auto& o : m_people) {
+                if (o.get() == &p || !onFoot(o->state))
+                    continue;
+                const glm::vec2 d = pos - glm::vec2(o->position.x, o->position.z);
+                const float len = glm::length(d);
+                if (len < 0.85f && len > 1e-3f)
+                    want += d / len * (0.85f - len) * 2.5f;
+            }
+        }
+        // Smooth starts and stops.
+        const float accel = p.state == S::Fleeing ? 7.0f : 3.0f;
+        const glm::vec2 dv = want - p.velocity;
+        const float dvl = glm::length(dv);
+        p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
+        p.position.x += p.velocity.x * dt;
+        p.position.z += p.velocity.y * dt;
+        const float ground = groundY(w, {p.position.x, p.position.z});
+        p.position.y += (ground - p.position.y) * std::min(1.0f, dt * 14.0f); // step up a kerb over a moment
+        const float speed = glm::length(p.velocity);
+        if (!faceSet && speed > 0.15f)
+            faceYaw = yawToward(p.velocity);
+        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing ? 9.0f : 4.5f));
+        p.loco.speed = speed;
+        p.loco.phase += strideAdvance(speed * dt, speed);
+        p.loco.time += dt;
+        p.loco.grounded = true;
+        pose(p, dt);
+    }
+}
+
+void PedestrianSystem::pose(Pedestrian& p, float dt)
+{
+    using S = Pedestrian::State;
+    (void)dt;
+    HumanoidPose pose = locomotionPose(p.loco);
+    switch (p.state) {
+    case S::Idle:
+        if (p.seed % 3 != 0)
+            phoneInHands(pose);
+        break;
+    case S::CallingPolice:
+        phoneToEar(pose);
+        break;
+    case S::Cowering:
+        pose = blendPoses(pose, cowerPose(p.loco.time), std::clamp(p.stateTime / 0.45f, 0.0f, 1.0f));
+        break;
+    case S::HandsUp:
+        pose = blendPoses(pose, handsUpPose(p.loco.time), std::clamp(p.stateTime / 0.35f, 0.0f, 1.0f));
+        break;
+    default:
+        break;
+    }
+    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
+}
+
+void PedestrianSystem::afterPhysics()
+{
+    using S = Pedestrian::State;
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (p.state != S::Ragdoll || !p.ragdoll || !p.ragdoll->active())
+            continue;
+        p.ragdoll->read(p.bones);
+        p.position = {p.bones[Pelvis].position.x, p.position.y, p.bones[Pelvis].position.z};
+        const float speed = p.ragdoll->speed();
+        p.stillTime = speed < 0.35f ? p.stillTime + 1.0f / 60.0f : 0.0f;
+        if ((p.stillTime > 1.0f && p.stateTime > 1.5f) || p.stateTime > 8.0f) {
+            if (p.injury > 0.55f) {
+                // Hurt: stays down (paramedics come in a later milestone). The
+                // body stays where it lies; its ragdoll is freed for others.
+                p.state = S::Down;
+                p.stateTime = 0.0f;
+                p.ragdoll.reset();
+            } else {
+                const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+                rig.worldToPose(p.bones, p.getUpFrom);
+                p.getUpPelvisFrom = p.bones[Pelvis].position;
+                const glm::vec3 up = p.bones[Spine].position - p.bones[Pelvis].position;
+                p.yaw = std::atan2(up.x, up.z) + 3.14159265f; // stand up facing away from where the head lay... roughly
+                p.getUpFrom.local[Pelvis] = glm::angleAxis(-p.yaw, glm::vec3(0, 1, 0)) * p.getUpFrom.local[Pelvis];
+                p.state = S::GettingUp;
+                p.stateTime = 0.0f;
+                p.loco = {};
+                p.ragdoll.reset();
+            }
+        }
+    }
+}
+
+} // namespace sandbox

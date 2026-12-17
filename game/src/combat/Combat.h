@@ -44,6 +44,20 @@ struct CombatInput {
     glm::vec3 cameraDir{0.0f, 0.0f, -1.0f};
 };
 
+// People bullets and blows can land on besides the range dummies (the
+// pedestrians), behind a small interface so combat needs no AI headers.
+class ShotTargets {
+public:
+    virtual ~ShotTargets() = default;
+    // The nearest person on foot along the ray (not ragdolls: those are physics bodies).
+    virtual bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who,
+                         HitResult& hit) const = 0;
+    // Whose ragdoll a physics body is, and which bone.
+    virtual bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const = 0;
+    // A hit: damage (a person has 100), the push (N·s), where. True if it put them down for good.
+    virtual bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) = 0;
+};
+
 enum class Surface { World, Prop, CarBody, CarGlass, Tyre, Flesh };
 
 struct ShotEvent {
@@ -105,6 +119,8 @@ public:
     std::vector<ImpactEvent> takeImpacts();
 
     const CombatNoise& noise() const { return m_noise; }
+    // Pedestrians (or anyone else) to shoot at; null for none.
+    void setTargets(ShotTargets* targets) { m_targets = targets; }
     TargetDummies& dummies() { return *m_dummies; }
     const TargetDummies& dummies() const { return *m_dummies; }
 
@@ -120,6 +136,7 @@ private:
         glm::vec3 point{0.0f}, normal{0.0f, 1.0f, 0.0f};
         JPH::BodyID body;
         size_t dummy = SIZE_MAX;
+        uint32_t person = 0; // a ShotTargets person (0 = none)
         int bone = -1;
         Car* car = nullptr;
         int tyre = -1;
@@ -139,6 +156,7 @@ private:
     CarSystem& m_cars;
     const std::vector<CarModelData>& m_carModels;
     std::unique_ptr<TargetDummies> m_dummies;
+    ShotTargets* m_targets = nullptr;
 
     std::array<Slot, kWeaponCount> m_slots{};
     WeaponId m_current = WeaponId::Fists;

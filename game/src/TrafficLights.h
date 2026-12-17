@@ -1,0 +1,31 @@
+#pragma once
+// Traffic lights at Shy Town's busy junctions: a steel pole on the corner
+// before each approach, a mast arm out over the lane with a signal head
+// hanging from it, and a second head on the pole. The lit lamps (red,
+// amber, green) are separate little meshes drawn on top, so the lights
+// change with Streets.h's light cycle.
+
+#include "Streets.h"
+#include "World.h"
+
+#include <redline/Mesh.h>
+#include <vector>
+
+namespace sandbox {
+
+struct TrafficLightPlacement {
+    glm::vec3 position{0.0f}; // foot of the pole
+    float yaw = 0.0f;         // the way the traffic it faces is travelling (radians, 0 = +Z)
+    Signal signal = Signal::Red;
+};
+
+// Every traffic light within `radius` of a point, with what it shows at `time`.
+void trafficLightsNear(const World& world, glm::vec3 centre, float radius, float time,
+                       std::vector<TrafficLightPlacement>& out);
+
+// The pole, arm and dark signal heads (local frame: traffic travels +Z).
+redline::MeshData buildTrafficLightPole(const World& world);
+// The lit lamps of every head on one pole for one colour (Green, Yellow or Red).
+redline::MeshData buildTrafficLightLamps(const World& world, Signal colour);
+
+} // namespace sandbox

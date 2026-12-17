@@ -323,6 +323,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         const GLint originLoc = m_depthShader->location("uMeshOrigin");
         const GLint rotationLoc = m_depthShader->location("uMeshRotation");
         for (const DrawEntry& d : m_draws) {
+            if (isHorizonDraw(d.params))
+                continue; // far beyond the shadows' reach
             if (!lightFrustum.intersects(d.bounds, true))
                 continue;
             Shader::set(originLoc, d.origin);

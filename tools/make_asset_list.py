@@ -75,6 +75,13 @@ MAKEHUMAN_FILES = [
     ("makehuman/data/targets/macrodetails/african-male-young.target", "human/african-male-young.target"),
     ("makehuman/data/targets/macrodetails/height/male-young-averagemuscle-averageweight-maxheight.target",
      "human/male-maxheight.target"),
+    # Milestone 8: pedestrians of every sort.
+    ("makehuman/data/targets/macrodetails/caucasian-female-young.target", "human/caucasian-female-young.target"),
+    ("makehuman/data/targets/macrodetails/african-female-young.target", "human/african-female-young.target"),
+    ("makehuman/data/targets/macrodetails/asian-female-young.target", "human/asian-female-young.target"),
+    ("makehuman/data/targets/macrodetails/asian-male-young.target", "human/asian-male-young.target"),
+    ("makehuman/data/targets/macrodetails/caucasian-male-old.target", "human/caucasian-male-old.target"),
+    ("makehuman/data/targets/macrodetails/caucasian-female-old.target", "human/caucasian-female-old.target"),
     ("LICENSE.md", "human/MAKEHUMAN-LICENSE.md"),
 ]
 
@@ -145,7 +152,7 @@ for folder, file, family, author in FONTS:
         lines.append(f"fonts/{folder}/{name} {hashlib.sha256(data).hexdigest()} {len(data)} {url}")
         total += len(data)
     credits.append(f"| Font | {family} by {author} | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |")
-credits.append("| Character body | MakeHuman base mesh hm08, default skeleton and weights, male targets | "
+credits.append("| Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | "
                "[MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |")
 
 os.makedirs(os.path.join(ROOT, "assets"), exist_ok=True)

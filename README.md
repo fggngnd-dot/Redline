@@ -5,6 +5,13 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
+![Shy Town's skyline 4 km away across Lake Kaskaw, drawn from the far skyline tiles](docs/screenshots/m8-skyline-from-the-lake.jpg)
+![The whole city from the Ironback Mountains](docs/screenshots/m8-skyline-from-the-mountains.jpg)
+![Traffic downtown: signal heads on mast arms, cars in their lanes, people at the corners](docs/screenshots/m8-traffic-lights.jpg)
+![People on the sidewalk](docs/screenshots/m8-pedestrians.jpg)
+![A gunshot: people run (the player with the pistol, back by the shop door)](docs/screenshots/m8-gunshot-panic.jpg)
+![The player aiming the pistol](docs/screenshots/m8-pistol.jpg)
+![Evening traffic](docs/screenshots/m8-evening-traffic.jpg)
 ![Shy Town from Lake Kaskaw: the Loop, Wheelie's Tower, the Handcuff, Navel Pier](docs/screenshots/m7-downtown-from-the-lake.jpg)
 ![The island of Kaskaw: the Ironback Mountains, the rivers, Lake Kaskaw](docs/screenshots/m7-island-of-kaskaw.jpg)
 ![The Ironback Mountains above a country town](docs/screenshots/m7-ironback-mountains.jpg)
@@ -34,6 +41,49 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 8: a living city (traffic, people, and the skyline from afar)
+
+- **The skyline from far away**: Shy Town's towers and landmarks now show
+  all the way out to the horizon. Beyond the streamed chunks (about 2 km)
+  the city is drawn from 36 simplified skyline tiles (about 280k triangles,
+  31 MB, built on all cores at startup), so you see the Loop from the lake,
+  the mountains or the far side of the island.
+- **Traffic**: up to 110 cars drive the street grid in their lanes (on the
+  right), using the M6 cars and parody brands. Cars near you are full physics
+  cars; further out (to 400 m) they are lighter "ghost" cars that turn into
+  physics cars as you come close. Drivers:
+  - stop at **traffic lights** (signal heads on mast arms, with walk phases)
+    and take turns at **all-way stops**, slow for turns, and yield to
+    oncoming traffic before turning left;
+  - keep their distance, **honk** when someone blocks them, **brake and
+    swerve** around you, and stop for people in the road;
+  - are sometimes distracted, which leads to the odd **fender-bender**: they
+    stop, honk, and drive on if the car still works (or leave it).
+- **Pedestrians**: up to 120 people walk the sidewalks and cross at the
+  crosswalks with the walk signal (or when the street is clear). They are
+  built from the MakeHuman body with 24 looks: men and women, young and old,
+  several ethnicities, heights from 1.60 m to 1.87 m, jackets, T-shirts,
+  shorts and jeans. The 8 nearest are fully detailed; the rest use a light
+  version of the same body.
+- **First NPC reactions**:
+  - **A drawn gun** makes people near you stop, put their hands up or back
+    away; **a gunshot** or **a crash** nearby sends them running, cowering
+    or ducking, and the **panic spreads** from person to person.
+  - **Getting hit by a car** knocks people down (ragdoll); hit hard, they
+    stay down.
+  - **Carjacking**: press F next to a traffic car and the driver is pulled
+    out and runs.
+  - **Witnesses call the police**: someone who saw it takes out a phone. The
+    call (and how many people called it in) shows in the title bar and the
+    log. The police themselves come in a later milestone, and the design
+    leaves room for daily routines and EMS/fire later on.
+- **A pistol** to test the reactions: X takes it out or puts it away, hold
+  the right mouse button to aim, left click to fire.
+
+F10 turns traffic and people off and on. Test flags: `--notraffic`,
+`--nopeople`, `--pistol` (start with it out), `--aim`, `--fire-at N` (fire at
+frame N), `--clock S` (start the traffic-light clock at S seconds).
 
 ## Milestone 7: Shy Town and the island of Kaskaw
 
@@ -330,6 +380,10 @@ On foot:
 | R | Go limp (ragdoll). Press again to get up (or wait) |
 | G | Drop a prop in front of you |
 | B | A blast a few metres ahead: knocks props, and you, flying |
+| X | Take out / put away the pistol |
+| Right mouse (hold) | Aim the pistol |
+| Left click | Fire (with the pistol out and the mouse grabbed) |
+| F | Get into a car (a traffic car's driver is pulled out) |
 
 Driving (press F next to a car to get in, F again to get out):
 
@@ -367,6 +421,7 @@ Any time:
 | F7 | Next time of day: noon, golden hour, dusk, night |
 | F8 | Reflections on/off (Direct3D 12) |
 | F9 | Anti-aliasing on/off (Direct3D 12) |
+| F10 | Traffic and pedestrians on/off |
 
 The title bar shows frames per second, which **county and town** you're in,
 whether you're on foot, in the air or ragdolling (and how fast you're

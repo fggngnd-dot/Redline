@@ -237,7 +237,7 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     const glm::vec3 start = m_cameraPos + m_cameraDir * skip;
     const Hit aimHit = traceBullet(start, m_cameraDir, kAimTraceRange);
     m_aimPoint = aimHit.hit ? aimHit.point : start + m_cameraDir * kAimTraceRange;
-    m_aimOnPerson = aimHit.hit && aimHit.dummy != SIZE_MAX && isFirearm(m_current);
+    m_aimOnPerson = aimHit.hit && (aimHit.dummy != SIZE_MAX || aimHit.person != 0) && isFirearm(m_current);
 
     // The arms and the body's facing.
     const bool firearm = isFirearm(m_current);
@@ -321,6 +321,16 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
         best.dummy = which;
         best.bone = hr.bone;
     }
+    uint32_t who = 0;
+    if (m_targets && m_targets->raycast(from, dir, bestDist, who, hr)) {
+        best = Hit{};
+        best.hit = true;
+        best.distance = bestDist = hr.distance;
+        best.point = hr.point;
+        best.normal = hr.normal;
+        best.person = who;
+        best.bone = hr.bone;
+    }
     // Tyres: the car's physics shape is its body; wheels are checked here.
     for (const auto& c : m_cars.cars()) {
         const glm::vec3 oc = from - c->current.position;
@@ -353,11 +363,15 @@ Combat::Hit Combat::traceBullet(const glm::vec3& from, const glm::vec3& dir, flo
             }
         }
     }
-    if (best.hit && best.dummy == SIZE_MAX && !best.body.IsInvalid()) {
+    if (best.hit && best.dummy == SIZE_MAX && best.person == 0 && !best.body.IsInvalid()) {
         int bone = -1;
         size_t d = 0;
+        uint32_t person = 0;
         if (m_dummies->findBody(best.body, d, bone)) {
             best.dummy = d;
+            best.bone = bone;
+        } else if (m_targets && m_targets->findBody(best.body, person, bone)) {
+            best.person = person;
             best.bone = bone;
         } else {
             best.car = m_cars.find(best.body);
@@ -379,6 +393,12 @@ void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w,
         ev.surface = Surface::Flesh;
         const glm::vec3 push = dir * w.push + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
         ev.killed = m_dummies->hit(hit.dummy, hit.bone, w.damage, push, hit.point, melee);
+        m_sinceHit = 0.0f;
+        m_lastHitKilled = ev.killed;
+    } else if (hit.person != 0 && m_targets) {
+        ev.surface = Surface::Flesh;
+        const glm::vec3 push = dir * w.push + (melee ? glm::vec3(0.0f, w.push * 0.25f, 0.0f) : glm::vec3(0.0f));
+        ev.killed = m_targets->hit(hit.person, hit.bone, w.damage, push, hit.point, melee);
         m_sinceHit = 0.0f;
         m_lastHitKilled = ev.killed;
     } else if (hit.car) {
@@ -505,8 +525,9 @@ void Combat::meleeStrike(Player& player)
         if (!h.hit)
             continue;
         // People first, then anything else.
-        const bool better = !best.hit || (h.dummy != SIZE_MAX && best.dummy == SIZE_MAX) ||
-                            ((h.dummy != SIZE_MAX) == (best.dummy != SIZE_MAX) && h.distance < best.distance);
+        const auto person = [](const Hit& x) { return x.dummy != SIZE_MAX || x.person != 0; };
+        const bool better = !best.hit || (person(h) && !person(best)) ||
+                            (person(h) == person(best) && h.distance < best.distance);
         if (better) {
             best = h;
             bestDir = d;

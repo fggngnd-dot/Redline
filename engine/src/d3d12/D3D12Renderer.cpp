@@ -1292,7 +1292,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
             const Frustum lightFrustum(lightViewProj[c]);
             for (const DrawEntry& d : m_draws)
-                if (lightFrustum.intersects(d.bounds, true))
+                if (!isHorizonDraw(d.params) && lightFrustum.intersects(d.bounds, true))
                     drawMesh(d, c);
         }
     }

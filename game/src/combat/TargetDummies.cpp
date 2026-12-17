@@ -269,6 +269,42 @@ void TargetDummies::afterPhysics(const glm::vec3& playerFeet)
     }
 }
 
+bool raycastBones(const std::array<BoneTransform, BoneCount>& bones, float scale, const glm::vec3& from,
+                  const glm::vec3& dir, float maxDistance, HitResult& hit)
+{
+    // Quick reject: a 1.2 m sphere around the chest.
+    const glm::vec3 oc = from - bones[Spine].position;
+    const float b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - 1.44f;
+    if (b * b - cc < 0.0f)
+        return false;
+    bool found = false;
+    float best = maxDistance;
+    for (int bone = 0; bone < BoneCount; ++bone) {
+        const HumanoidBoneInfo& info = humanoidBone(bone);
+        const BoneTransform& t = bones[size_t(bone)];
+        glm::vec3 a = t.position;
+        glm::vec3 e = t.position + t.rotation * (info.boneDirection * (info.length * scale));
+        float r = info.radius * scale * 1.15f;
+        if (bone == Head) {
+            a = t.position + t.rotation * glm::vec3(0.0f, 0.06f, 0.01f);
+            e = t.position + t.rotation * glm::vec3(0.0f, 0.16f, 0.02f);
+            r = 0.095f;
+        }
+        const float dist = rayCapsule(from, dir, a, e, r);
+        if (dist >= 0.0f && dist < best) {
+            best = dist;
+            hit.distance = dist;
+            hit.bone = bone;
+            hit.point = from + dir * dist;
+            const glm::vec3 ax = glm::normalize(e - a);
+            const glm::vec3 rel = hit.point - a;
+            hit.normal = glm::normalize(rel - ax * std::clamp(glm::dot(rel, ax), 0.0f, glm::length(e - a)));
+            found = true;
+        }
+    }
+    return found;
+}
+
 bool TargetDummies::raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, size_t& which, HitResult& hit) const
 {
     bool found = false;
@@ -277,35 +313,12 @@ bool TargetDummies::raycast(const glm::vec3& from, const glm::vec3& dir, float m
         const Dummy& d = *m_dummies[i];
         if (d.state == Dummy::State::Ragdoll || d.state == Dummy::State::Dead)
             continue; // physics bodies take these
-        // Quick reject: a 1.2 m sphere around the chest.
-        const glm::vec3 c = d.bones[Spine].position;
-        const glm::vec3 oc = from - c;
-        const float b = glm::dot(oc, dir), cc = glm::dot(oc, oc) - 1.44f;
-        if (b * b - cc < 0.0f)
-            continue;
-        for (int bone = 0; bone < BoneCount; ++bone) {
-            const HumanoidBoneInfo& info = humanoidBone(bone);
-            const BoneTransform& t = d.bones[size_t(bone)];
-            glm::vec3 a = t.position;
-            glm::vec3 e = t.position + t.rotation * (info.boneDirection * (info.length * m_rig.scale()));
-            float r = info.radius * m_rig.scale() * 1.15f;
-            if (bone == Head) {
-                a = t.position + t.rotation * glm::vec3(0.0f, 0.06f, 0.01f);
-                e = t.position + t.rotation * glm::vec3(0.0f, 0.16f, 0.02f);
-                r = 0.095f;
-            }
-            const float dist = rayCapsule(from, dir, a, e, r);
-            if (dist >= 0.0f && dist < best) {
-                best = dist;
-                which = i;
-                hit.distance = dist;
-                hit.bone = bone;
-                hit.point = from + dir * dist;
-                const glm::vec3 ax = glm::normalize(e - a);
-                const glm::vec3 rel = hit.point - a;
-                hit.normal = glm::normalize(rel - ax * std::clamp(glm::dot(rel, ax), 0.0f, glm::length(e - a)));
-                found = true;
-            }
+        HitResult h;
+        if (raycastBones(d.bones, m_rig.scale(), from, dir, best, h)) {
+            best = h.distance;
+            which = i;
+            hit = h;
+            found = true;
         }
     }
     return found;

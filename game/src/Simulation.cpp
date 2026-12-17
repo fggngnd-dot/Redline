@@ -44,13 +44,84 @@ BoneTransform Moving::at(float t) const
     return {glm::mix(previous.position, current.position, t), glm::slerp(previous.rotation, current.rotation, t)};
 }
 
+namespace {
+
+// Lets bullets and blows land on the pedestrians; witnesses hear about it.
+class PedestrianTargets final : public combat::ShotTargets {
+public:
+    PedestrianTargets(PedestrianSystem& peds, std::vector<Disturbance>& disturbances, const uint32_t& incident)
+        : m_peds(peds), m_disturbances(disturbances), m_incident(incident)
+    {
+    }
+    bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who,
+                 combat::HitResult& hit) const override
+    {
+        bool found = false;
+        for (const auto& p : m_peds.people()) {
+            using S = Pedestrian::State;
+            if (p->state == S::Ragdoll && p->ragdoll && p->ragdoll->active())
+                continue; // a physics body: findBody
+            if (glm::length(p->position - from) > maxDistance + 2.0f)
+                continue;
+            combat::HitResult h;
+            if (combat::raycastBones(p->bones, m_peds.rigOf(*p).scale(), from, dir, maxDistance, h)) {
+                maxDistance = h.distance;
+                hit = h;
+                who = p->id;
+                found = true;
+            }
+        }
+        return found;
+    }
+    bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const override
+    {
+        for (const auto& p : m_peds.people())
+            if (p->ragdoll && p->ragdoll->active()) {
+                const int b = p->ragdoll->boneOf(body);
+                if (b >= 0) {
+                    who = p->id;
+                    bone = b;
+                    return true;
+                }
+            }
+        return false;
+    }
+    bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
+    {
+        Pedestrian* p = m_peds.find(who);
+        if (!p)
+            return false;
+        const bool down = m_peds.hurt(*p, bone, damage, impulse, point, melee);
+        Disturbance d;
+        d.kind = Disturbance::Kind::PersonHit;
+        d.position = point;
+        d.radius = melee ? 18.0f : 30.0f;
+        d.crime = true;
+        d.incident = m_incident;
+        d.what = melee ? "someone beaten up" : "someone shot";
+        m_disturbances.push_back(d);
+        return down;
+    }
+
+private:
+    PedestrianSystem& m_peds;
+    std::vector<Disturbance>& m_disturbances;
+    const uint32_t& m_incident;
+};
+
+} // namespace
+
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d));
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
+    m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
+    m_peds = std::make_unique<PedestrianSystem>(*m_physics);
     m_combat = std::make_unique<combat::Combat>(*m_physics, m_rig, *m_cars, m_carModels);
+    m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident);
+    m_combat->setTargets(m_pedTargets.get());
     m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
@@ -72,6 +143,8 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     m_combat.reset();
+    m_peds.reset();
+    m_traffic.reset();
     m_cars.reset();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
@@ -89,7 +162,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_props.clear();
     m_playerCar = nullptr;
     m_combat->clear();
+    m_peds->clear();
+    m_traffic->clear();
     m_cars->clear();
+    m_disturbances.clear();
+    m_weaponShown = false;
+    m_heardUpTo = -1.0;
     m_world = std::move(world);
     m_collision->reset(collisionGenerator(m_world));
     glm::vec3 eye, look;
@@ -169,6 +247,25 @@ void Simulation::getInOrOut()
     Car* car = m_cars->nearest(m_player->feet(), 2.6f);
     if (!car)
         return;
+    if (m_traffic->agentFor(car)) {
+        // Carjacking: the driver is dragged out and runs for it.
+        const uint32_t seed = m_traffic->agentFor(car)->driverSeed;
+        m_traffic->release(car);
+        const CarModelData& model = m_carModels[size_t(car->model)];
+        const glm::vec3 door = car->current.position + car->current.rotation * (model.driverDoor + glm::vec3(0.9f, 0.0f, -0.6f));
+        const uint32_t incident = newIncident();
+        m_peds->spawnFleeing(*m_world, door, m_player->feet(), int(seed % uint32_t(pedLooks().size())), incident, "a carjacking");
+        Disturbance d;
+        d.kind = Disturbance::Kind::Carjacking;
+        d.position = car->current.position;
+        d.radius = 30.0f;
+        d.crime = true;
+        d.incident = incident;
+        d.what = "a carjacking";
+        m_disturbances.push_back(d);
+        redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
+                           carCatalogue()[size_t(car->model)].model);
+    }
     m_player->enterCar();
     m_playerCar = car;
     m_cars->playerCarId = car->id;
@@ -295,6 +392,110 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     }
 }
 
+std::vector<PoliceCall> Simulation::takePoliceCalls()
+{
+    std::vector<PoliceCall> out;
+    out.swap(m_newCalls);
+    return out;
+}
+
+void Simulation::lookAround(const SimInput& /*input*/)
+{
+    const bool onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
+    const glm::vec3 centre = m_playerCar ? m_playerCar->current.position : m_player->feet();
+
+    // Weapons: what people around can see and hear of the fighting (the
+    // last step's: the combat step comes after this one).
+    const combat::CombatNoise& noise = m_combat->noise();
+    using combat::WeaponClass;
+    const bool shown = onFoot && noise.drawn != WeaponClass::None;
+    if (shown) {
+        if (!m_weaponShown)
+            m_weaponIncident = newIncident();
+        const bool gun = noise.drawn != WeaponClass::Melee;
+        Disturbance d;
+        d.kind = Disturbance::Kind::WeaponShown;
+        d.position = noise.shooterPosition;
+        d.radius = gun ? (noise.aiming ? 30.0f : 20.0f) : (noise.aiming ? 14.0f : 9.0f);
+        d.crime = true;
+        d.incident = m_weaponIncident;
+        d.what = gun ? "someone waving a gun around" : "someone threatening people with a weapon";
+        m_disturbances.push_back(d);
+    }
+    m_weaponShown = shown;
+    double newest = m_heardUpTo;
+    for (const combat::Gunshot& g : noise.recent) {
+        if (g.time <= m_heardUpTo)
+            continue;
+        newest = std::max(newest, g.time);
+        const bool gun = g.weapon != WeaponClass::None && g.weapon != WeaponClass::Melee;
+        if (m_time - m_lastShot > 15.0f)
+            m_shotIncident = newIncident();
+        m_lastShot = m_time;
+        Disturbance d;
+        d.kind = gun ? Disturbance::Kind::Gunshot : Disturbance::Kind::Panic;
+        d.position = g.position;
+        d.radius = gun ? std::min(g.loudness * 0.5f, 140.0f) : 12.0f;
+        d.crime = true;
+        d.incident = m_shotIncident;
+        d.what = gun ? "shots fired" : "a fight";
+        m_disturbances.push_back(d);
+        if (gun && glm::length(g.hitPoint - g.position) > 15.0f) {
+            // Bullets landing near people scare them too, even far from the gun.
+            Disturbance near = d;
+            near.position = g.hitPoint;
+            near.radius = 20.0f;
+            m_disturbances.push_back(near);
+        }
+    }
+    m_heardUpTo = newest;
+
+    // Who's where: cars for the people, people for the drivers.
+    m_scratchCars.clear();
+    for (const auto& car : m_cars->cars()) {
+        TrafficObstacle o;
+        const glm::vec3 p = car->current.position;
+        const glm::vec3 f = car->current.rotation * glm::vec3(0, 0, 1);
+        const CarModelData& md = m_carModels[size_t(car->model)];
+        o.position = {p.x, p.z};
+        o.forward = glm::length(glm::vec2(f.x, f.z)) > 0.1f ? glm::normalize(glm::vec2(f.x, f.z)) : glm::vec2(0, 1);
+        const glm::vec3 v = car->vehicle->state().velocity;
+        o.velocity = {v.x, v.z};
+        o.halfLength = md.halfExtents.z;
+        o.halfWidth = md.halfExtents.x;
+        o.carId = car->id;
+        o.player = car.get() == m_playerCar;
+        m_scratchCars.push_back(o);
+    }
+    m_scratchObstacles.clear();
+    if (pedestriansEnabled)
+        m_peds->obstacles(m_scratchObstacles);
+    if (!m_playerCar) {
+        TrafficObstacle me;
+        const glm::vec3 f = m_player->feet();
+        me.position = {f.x, f.z};
+        const glm::vec3 v = m_player->velocity();
+        me.velocity = {v.x, v.z};
+        me.person = true;
+        me.player = true;
+        m_scratchObstacles.push_back(me);
+    }
+
+    if (trafficEnabled)
+        m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep);
+    else
+        m_traffic->clear();
+    if (pedestriansEnabled) {
+        m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
+        if (onFoot)
+            m_peds->makeWay(m_player->feet(), 0.6f);
+    } else {
+        m_peds->clear();
+    }
+    m_disturbances.clear();
+    m_time += kStep;
+}
+
 void Simulation::step(const SimInput& input)
 {
     for (Moving& m : m_playerBones)
@@ -304,9 +505,9 @@ void Simulation::step(const SimInput& input)
 
     if (input.enterExit)
         getInOrOut();
-    m_time += kStep;
+    lookAround(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
-    m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, m_time);
+    m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     m_player->step(input, kStep);
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
@@ -331,6 +532,7 @@ void Simulation::step(const SimInput& input)
 
     m_physics->step(kStep);
     m_player->afterPhysics();
+    m_peds->afterPhysics();
     m_combat->afterPhysics(*m_player);
     if (!m_playerCar) {
         // Fell through the world before its collision loaded, or waded out
@@ -366,6 +568,33 @@ void Simulation::step(const SimInput& input)
         }
     }
     m_cars->updateParked(*m_world, m_player->feet());
+
+    // What people will react to next step: crashes, people knocked down.
+    for (const CrashEvent& e : m_cars->stepCrashes())
+        if (e.speed > 5.0f) {
+            Disturbance d;
+            d.kind = Disturbance::Kind::Crash;
+            d.position = e.position;
+            d.radius = 18.0f + e.speed * 1.5f;
+            m_disturbances.push_back(d);
+        }
+    for (Disturbance d : m_peds->takeNewDisturbances()) {
+        d.incident = newIncident();
+        m_disturbances.push_back(d);
+    }
+    for (const PoliceCall& c : m_peds->takeCalls()) {
+        bool known = false;
+        for (PoliceCall& old : m_policeLog)
+            if (old.incident == c.incident) {
+                old.callers += 1;
+                known = true;
+                m_newCalls.push_back(old);
+            }
+        if (!known) {
+            m_policeLog.push_back(c);
+            m_newCalls.push_back(c);
+        }
+    }
 
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];

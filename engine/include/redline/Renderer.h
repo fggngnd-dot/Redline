@@ -180,6 +180,8 @@ protected:
         Bounds bounds;          // world space
         glm::vec4 params{0.0f}; // MeshInstance::params
     };
+    // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
+    static bool isHorizonDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
 
