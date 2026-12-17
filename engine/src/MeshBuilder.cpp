@@ -5,6 +5,38 @@
 
 namespace redline {
 
+glm::vec2 MeshBuilder::planarUV(const glm::vec3& p, const glm::vec3& n)
+{
+    const glm::vec3 a = glm::abs(n);
+    if (a.y >= a.x && a.y >= a.z)
+        return {p.x, n.y >= 0.0f ? -p.z : p.z}; // floors and ceilings: seen from above, X right, -Z up
+    // Walls: u runs to the right as you face the wall, v runs down (image rows), in metres.
+    if (a.x >= a.z)
+        return {n.x >= 0.0f ? -p.z : p.z, -p.y};
+    return {n.z >= 0.0f ? p.x : -p.x, -p.y};
+}
+
+uint32_t MeshBuilder::vertex(const Vertex& v)
+{
+    m_data.vertices.push_back(v);
+    m_data.bounds.include(v.position);
+    return uint32_t(m_data.vertices.size() - 1);
+}
+
+void MeshBuilder::append(const MeshData& data, const glm::mat3& rotation, const glm::vec3& offset)
+{
+    const auto base = uint32_t(m_data.vertices.size());
+    for (const Vertex& v : data.vertices) {
+        Vertex w = v;
+        w.position = rotation * (v.position + data.origin) + offset;
+        w.normal = rotation * v.normal;
+        m_data.vertices.push_back(w);
+        m_data.bounds.include(w.position);
+    }
+    for (uint32_t i : data.indices)
+        m_data.indices.push_back(base + i);
+}
+
 void MeshBuilder::quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d,
                        const glm::vec3& color, Material material)
 {
@@ -12,7 +44,7 @@ void MeshBuilder::quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& 
     const auto base = uint32_t(m_data.vertices.size());
     const float mat = float(material);
     for (const glm::vec3& p : {a, b, c, d}) {
-        m_data.vertices.push_back({p, n, color, mat});
+        m_data.vertices.push_back({p, n, color, mat, planarUV(p, n) + textureOffset, float(texture)});
         m_data.bounds.include(p);
     }
     m_data.indices.insert(m_data.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
@@ -25,7 +57,7 @@ void MeshBuilder::triangle(const glm::vec3& a, const glm::vec3& b, const glm::ve
     const auto base = uint32_t(m_data.vertices.size());
     const float mat = float(material);
     for (const glm::vec3& p : {a, b, c}) {
-        m_data.vertices.push_back({p, n, color, mat});
+        m_data.vertices.push_back({p, n, color, mat, planarUV(p, n) + textureOffset, float(texture)});
         m_data.bounds.include(p);
     }
     m_data.indices.insert(m_data.indices.end(), {base, base + 1, base + 2});
@@ -66,7 +98,7 @@ void MeshBuilder::loft(const std::vector<LoftRing>& rings, const glm::vec3& side
         for (int i = 0; i <= segments; ++i) {
             const float t = kTau * float(i) / float(segments);
             const glm::vec3 p = r.center + std::cos(t) * r.ra * sideA + std::sin(t) * r.rb * sideB;
-            m_data.vertices.push_back({p, glm::vec3(0.0f), r.color, mat});
+            m_data.vertices.push_back({p, glm::vec3(0.0f), r.color, mat, glm::vec2(0.0f), -1.0f});
             m_data.bounds.include(p);
         }
 
@@ -104,16 +136,31 @@ void MeshBuilder::loft(const std::vector<LoftRing>& rings, const glm::vec3& side
         const float len = glm::length(normals[k]);
         m_data.vertices[base + k].normal = len > 1e-12f ? normals[k] / len : glm::vec3(0.0f, 1.0f, 0.0f);
     }
+    // Texture coordinates wrap around the tube (metres around, metres along).
+    {
+        float along = 0.0f;
+        for (size_t r = 0; r < rings.size(); ++r) {
+            if (r > 0)
+                along += glm::length(rings[r].center - rings[r - 1].center);
+            const float around = kTau * 0.5f * (rings[r].ra + rings[r].rb);
+            for (int i = 0; i <= segments; ++i) {
+                Vertex& v = m_data.vertices[base + r * perRing + size_t(i)];
+                v.uv = glm::vec2(around * float(i) / float(segments), -along) + textureOffset;
+                v.layer = float(texture);
+            }
+        }
+    }
 
     // End caps: flat fans.
     auto cap = [&](size_t ringIndex, const glm::vec3& outward) {
         const LoftRing& r = rings[ringIndex];
         const glm::vec3 n = glm::normalize(outward);
         const auto c0 = uint32_t(m_data.vertices.size());
-        m_data.vertices.push_back({r.center, n, r.color, mat});
+        m_data.vertices.push_back({r.center, n, r.color, mat, planarUV(r.center, n), float(texture)});
         for (int i = 0; i < segments; ++i) {
             const float t = kTau * float(i) / float(segments);
-            m_data.vertices.push_back({r.center + std::cos(t) * r.ra * sideA + std::sin(t) * r.rb * sideB, n, r.color, mat});
+            const glm::vec3 p = r.center + std::cos(t) * r.ra * sideA + std::sin(t) * r.rb * sideB;
+            m_data.vertices.push_back({p, n, r.color, mat, planarUV(p, n), float(texture)});
         }
         for (int i = 0; i < segments; ++i) {
             const uint32_t a = c0 + 1 + uint32_t(i), b = c0 + 1 + uint32_t((i + 1) % segments);

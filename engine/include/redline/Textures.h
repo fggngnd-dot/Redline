@@ -1,0 +1,85 @@
+#pragma once
+// Surface textures: physically based (PBR) texture sets, each a colour map,
+// a normal map and an "ARM" map (ambient occlusion, roughness, metalness),
+// like the ones Poly Haven and ambientCG publish.
+//
+// Every set becomes one layer of three texture arrays on the graphics card,
+// all the same size, compressed (BC1 colour, BC5 normals, BC1 ARM: 4-8x
+// smaller than raw pixels) with a full chain of mipmaps. A vertex picks its
+// layer with Vertex::layer.
+
+#include <cstddef>
+#include <cstdint>
+#include <glm/vec3.hpp>
+#include <string>
+#include <vector>
+
+namespace redline {
+
+struct TextureLayerDesc {
+    std::string name;   // unique; adding the same name twice gives the same layer
+    std::string albedo; // image files (JPG / PNG). Missing or empty: a flat stand-in
+    std::string normal; // tangent-space normal map, OpenGL convention (green = up)
+    std::string arm;    // R = ambient occlusion, G = roughness, B = metalness
+    // How many metres one repeat of the texture covers on world surfaces,
+    // whose texture coordinates are in metres. 1 for models (their own UVs).
+    float tileMetres = 1.0f;
+    float normalStrength = 1.0f;
+    float roughness = 1.0f; // multiplies the roughness map
+    float metalness = 1.0f; // multiplies the metalness map
+    // Stand-ins, used when a file is missing.
+    glm::vec3 flatColor{0.6f};
+    float flatRoughness = 0.8f;
+};
+
+// Per-layer numbers the shaders read (16 bytes, matches the GPU layout).
+struct TextureLayerParams {
+    float uvScale = 1.0f; // 1 / tileMetres
+    float normalStrength = 1.0f;
+    float roughness = 1.0f;
+    float metalness = 1.0f;
+};
+
+// Everything the renderer needs to put the texture arrays on the GPU.
+struct TextureSetData {
+    uint32_t size = 0;      // width = height of mip 0, a power of two
+    uint32_t mipCount = 0;  // down to 4x4
+    uint32_t layerCount = 0;
+    // Compressed pixels, layer after layer, each layer's mips largest first.
+    std::vector<uint8_t> albedo; // BC1 (colour; stored as sRGB values)
+    std::vector<uint8_t> normal; // BC5 (x, y; z is rebuilt in the shader)
+    std::vector<uint8_t> arm;    // BC1
+    std::vector<TextureLayerParams> params;
+
+    static size_t mipBytes(uint32_t size, uint32_t mip, uint32_t bytesPerBlock); // one mip of one layer
+    size_t layerBytes(uint32_t bytesPerBlock) const;                             // all mips of one layer
+    bool empty() const { return layerCount == 0; }
+};
+
+class TextureLibrary {
+public:
+    static constexpr int kMaxLayers = 128;
+
+    // Adds a texture set (or finds it by name). Returns its layer, or -1
+    // when the library is full.
+    int add(const TextureLayerDesc& desc);
+    int find(const std::string& name) const;
+    size_t size() const { return m_layers.size(); }
+    const TextureLayerDesc& layer(int i) const { return m_layers[size_t(i)]; }
+
+    // Loads every image, scales it to `size` x `size`, makes mipmaps and
+    // compresses them, on several threads. Missing files are reported once
+    // and replaced by flat stand-ins, so a missing download never stops the game.
+    TextureSetData build(uint32_t size) const;
+
+private:
+    std::vector<TextureLayerDesc> m_layers;
+};
+
+// The folder the game's downloaded assets live in ("assets" next to the
+// executable, or the REDLINE_ASSETS environment variable).
+const std::string& assetRoot();
+std::string assetPath(const std::string& relative);
+bool fileExists(const std::string& path);
+
+} // namespace redline

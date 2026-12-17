@@ -55,6 +55,8 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aMaterial;
+layout(location = 4) in vec2 aUV;
+layout(location = 5) in float aLayer;
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
@@ -64,8 +66,11 @@ uniform mat3 uMeshRotation; // how it is turned (identity for the static world)
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vAlbedo;
+out vec3 vRawColor;
+out vec2 vUV;
 out vec4 vLightSpacePos;
 flat out int vMaterial;
+flat out int vLayer;
 
 void main()
 {
@@ -74,7 +79,10 @@ void main()
     vWorldPos = worldPos;
     vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
+    vRawColor = aColor;
+    vUV = aUV;
     vMaterial = int(aMaterial + 0.5);
+    vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
     vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
@@ -85,22 +93,38 @@ constexpr const char* kLitFragment = R"GLSL(
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vAlbedo;
+in vec3 vRawColor;
+in vec2 vUV;
 in vec4 vLightSpacePos;
 flat in int vMaterial;
+flat in int vLayer;
 
 uniform vec3 uCameraPos;
 uniform float uAmbientIntensity;
 uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uFogEnd;
+uniform float uWetness;
+uniform float uNightLights;
 uniform int uShadowsEnabled;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
+uniform sampler2DArray uAlbedoMaps;
+uniform sampler2DArray uNormalMaps;
+uniform sampler2DArray uArmMaps;
+uniform int uTexturesLoaded;
+uniform vec4 uLayers[128];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
+uniform int uIndoorCount;
+uniform vec4 uIndoorMin[16];
+uniform vec4 uIndoorMax[16];
+uniform vec4 uIndoorLight[16];
 
 out vec4 fragColor;
 
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
-          MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7;
+          MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
+          MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10;
+const float PI = 3.14159265;
 
 float sunShadow()
 {
@@ -114,10 +138,109 @@ float sunShadow()
     return sum / 9.0;
 }
 
-float fresnel(vec3 n, vec3 v, float f0)
+float D_GGX(float NdotH, float a)
 {
-    return f0 + (1.0 - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    float a2 = a * a;
+    float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-7);
 }
+
+float V_SmithGGX(float NdotV, float NdotL, float a)
+{
+    float a2 = a * a;
+    float gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
+    float gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+    return 0.5 / (gv + gl + 1e-5);
+}
+
+vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
+
+vec2 envBRDF(float NdotV, float roughness)
+{
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+    return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
+vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
+{
+    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float m = max(dot(T, T), dot(B, B));
+    if (m < 1e-20) return N;
+    float invmax = inversesqrt(m);
+    return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+
+vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float night, out float lit)
+{
+    vec3 dp1 = dFdx(P), dp2 = dFdy(P);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    float det = duv1.x * duv2.y - duv1.y * duv2.x;
+    vec3 Tu = (dp1 * duv2.y - dp2 * duv1.y) / det;
+    vec3 Tv = (dp2 * duv1.x - dp1 * duv2.x) / det;
+    vec3 right = normalize(Tu), down = normalize(Tv);
+    vec3 d = -V;
+    float depth = 3.5 + 2.5 * fract(seed * 7.13);
+    vec3 rd = vec3(dot(d, right) / size.x, dot(d, down) / size.y, dot(d, -N) / depth);
+    vec3 ro = vec3(clamp(uv, 0.0, 1.0), 0.0);
+    vec3 safeRd = vec3(abs(rd.x) > 1e-5 ? rd.x : 1e-5, abs(rd.y) > 1e-5 ? rd.y : 1e-5, abs(rd.z) > 1e-5 ? rd.z : 1e-5);
+    vec3 tExit = (step(0.0, rd) - ro) / safeRd;
+    float t = min(min(tExit.x, tExit.y), tExit.z);
+    vec3 h = ro + rd * t;
+    vec3 wallTint = mix(vec3(0.75, 0.72, 0.66), vec3(0.62, 0.66, 0.70), fract(seed * 3.7));
+    wallTint = mix(wallTint, vec3(0.72, 0.60, 0.50), step(0.75, fract(seed * 11.3)));
+    vec3 c;
+    float shade;
+    if (t == tExit.z) {
+        c = wallTint;
+        shade = 0.85;
+        vec2 q = h.xy;
+        if (fract(seed * 5.1) > 0.5 && abs(q.x - 0.5) < 0.15 && q.y > 0.3 && q.y < 0.55) c = vec3(0.3, 0.25, 0.2);
+        else if (fract(seed * 5.1) < 0.3 && abs(q.x - 0.25) < 0.1 && q.y > 0.3) c = wallTint * 0.45;
+    } else if (t == tExit.y) {
+        if (rd.y > 0.0) {
+            float boards = fract(h.x * 6.0 * size.x);
+            c = mix(vec3(0.36, 0.24, 0.15), vec3(0.45, 0.42, 0.38), step(0.6, fract(seed * 2.3)));
+            c *= 0.85 + 0.15 * step(0.05, boards);
+            shade = 0.7;
+        } else {
+            c = vec3(0.85, 0.84, 0.80);
+            shade = 1.0;
+        }
+    } else {
+        c = wallTint * 0.9;
+        shade = 0.75;
+        if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && fract(seed * 9.7) > 0.4) c = vec3(0.25, 0.2, 0.18);
+    }
+    lit = step(mix(0.88, 0.45, night), fract(seed * 17.31));
+    vec3 lamp = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.9, 1.0), step(0.75, fract(seed * 41.7)));
+    float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - vec2(0.5, 0.4), h.xz - vec2(0.5, 0.4)));
+    vec3 daylight = (uSkyHorizon * 0.6 + uSkyZenith * 0.4) * uAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
+    vec3 light = daylight + lamp * lit * mix(0.9, 2.2, night) * lampFall;
+    float blind = fract(seed * 23.9) * 0.6;
+    if (uv.y < blind) {
+        c = mix(vec3(0.82, 0.78, 0.68), vec3(0.55, 0.58, 0.6), step(0.5, fract(seed * 3.3)));
+        shade = 1.0;
+        light = daylight * 1.4 + lamp * lit * mix(0.6, 1.5, night) * 0.6;
+    }
+    return c * shade * light;
+}
+
+vec3 indoorLight(vec3 P)
+{
+    for (int k = 0; k < uIndoorCount; ++k)
+        if (all(greaterThanEqual(P, uIndoorMin[k].xyz)) && all(lessThanEqual(P, uIndoorMax[k].xyz)))
+            return uIndoorLight[k].rgb;
+    return vec3(0.0);
+}
+
+float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 void main()
 {
@@ -127,12 +250,30 @@ void main()
     vec3 P = vWorldPos;
 
     vec3 albedo = vAlbedo;
-    float reflectivity = 0.0; // how much sky the surface mirrors
-    float shininess = 0.0;    // 0 = no sun highlight
+    float roughness = 0.75;
+    float metal = 0.0;
+    float f0s = 0.04;
+    float mirror = 0.0;
     vec3 emissive = vec3(0.0);
+    float texAO = 1.0;
     bool wall = abs(N.y) < 0.5;
-    // Position across a wall: x for walls facing +-Z, z for walls facing +-X.
     float across = abs(N.x) > 0.5 ? P.z : P.x;
+    float wet = uWetness * (wall ? 0.35 : 1.0);
+
+    bool textured = vLayer >= 0 && uTexturesLoaded != 0;
+    if (textured) {
+        vec4 lp = uLayers[vLayer];
+        vec2 tuv = vUV * lp.x;
+        vec3 tc = vec3(tuv, float(vLayer));
+        albedo *= texture(uAlbedoMaps, tc).rgb; // sRGB texture: already linear
+        vec2 nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+        vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
+        N = perturbNormal(N, P, tuv, tn);
+        vec3 arm = texture(uArmMaps, tc).rgb;
+        texAO = mix(1.0, arm.r, 0.8);
+        roughness = clamp(arm.g * lp.z, 0.0, 1.0);
+        metal = clamp(arm.b * lp.w, 0.0, 1.0);
+    }
 
     if (vMaterial == MAT_FACADE && wall) {
         const float floorH = 3.4, bayW = 3.2;
@@ -143,20 +284,31 @@ void main()
         bool window = storefront
             ? (f.x > 0.06 && f.x < 0.94 && P.y > 0.55 && P.y < 3.5)
             : (f.x > 0.2 && f.x < 0.8 && f.y > 0.24 && f.y < 0.84);
-        // Thin ledge between floors.
         if (!storefront && f.y < 0.05) albedo *= 0.72;
-        vec3 wallColor = albedo * (0.92 + 0.16 * valueNoise(vec2(across, P.y) * 1.7));
+        vec3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(vec2(across, P.y) * 1.7));
         float rnd = hash12(id + vec2(N.x * 7.0, N.z * 13.0));
         vec3 glassColor = mix(vec3(0.025, 0.035, 0.05), vec3(0.07, 0.06, 0.05), rnd);
-        // Far away, windows shrink below a pixel and shimmer. Fade them into
-        // an average wall colour instead.
         vec2 fw = fwidth(cell);
         float detail = 1.0 - smoothstep(0.25, 0.6, max(fw.x, fw.y));
         float w = mix(storefront ? 0.6 : 0.35, window ? 1.0 : 0.0, detail);
         albedo = mix(wallColor, glassColor, w);
-        reflectivity = 0.6 * w;
-        shininess = window && detail > 0.5 ? 400.0 : 0.0;
-        if (window && rnd > 0.9) emissive = vec3(1.0, 0.75, 0.45) * 0.05 * detail; // a lamp on inside
+        roughness = mix(textured ? roughness : 0.85, 0.06, w);
+        metal *= 1.0 - w;
+        mirror = 0.6 * w;
+        float lit = step(mix(0.9, 0.62, uNightLights), rnd) * (window ? 1.0 : 0.0);
+        if (storefront) lit = window ? mix(0.15, 1.0, uNightLights) : 0.0;
+        vec3 lamp = mix(vec3(1.0, 0.70, 0.40), vec3(0.80, 0.88, 1.0), step(0.8, fract(rnd * 37.0)));
+        emissive = lamp * lit * mix(0.05, 0.45, uNightLights) * (0.35 + 0.65 * fract(rnd * 13.0));
+        emissive += lamp * w * (1.0 - detail) * uNightLights * 0.12;
+    } else if (vMaterial == MAT_WINDOW) {
+        float lit;
+        vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
+        albedo = vec3(0.02, 0.025, 0.03);
+        roughness = 0.04;
+        mirror = 0.85;
+        float F = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+        emissive = room * (1.0 - F * 0.6);
+        textured = false;
     } else if (vMaterial == MAT_GLASS && wall) {
         vec2 gc = vec2(across / 1.6, P.y / 3.4);
         vec2 g = fract(gc);
@@ -164,61 +316,106 @@ void main()
         float detail = 1.0 - smoothstep(0.2, 0.5, max(fw.x, fw.y));
         float frame = mix(0.08, (g.x < 0.05 || g.y < 0.04) ? 1.0 : 0.0, detail);
         albedo = mix(vAlbedo * 0.25, vec3(0.12), frame);
-        reflectivity = 1.0 - frame;
-        shininess = 600.0;
+        roughness = mix(0.03, 0.4, frame);
+        mirror = 1.0 - frame;
+        float rnd = hash12(floor(vec2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
+        vec3 office = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.8, 0.55), step(0.7, fract(rnd * 23.0)));
+        emissive = office * step(mix(0.97, 0.72, uNightLights), rnd) * uNightLights * 0.3 * (1.0 - frame);
     } else if (vMaterial == MAT_ASPHALT) {
-        float n = valueNoise(P.xz * 3.0) * 0.5 + valueNoise(P.xz * 0.35) * 0.5;
-        albedo *= 0.8 + 0.4 * n;
-        // A darker, worn strip where tyres run.
-        shininess = 20.0;
+        float n = valueNoise(P.xz * 0.35);
+        if (!textured) {
+            n = valueNoise(P.xz * 3.0) * 0.5 + n * 0.5;
+            albedo *= 0.8 + 0.4 * n;
+            roughness = 0.82 - 0.12 * n;
+        } else {
+            albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08);
+        }
+        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + uWetness * 0.25) * uWetness;
+        mirror = max(mirror, puddle * 0.9);
+        roughness = mix(roughness, 0.02, puddle);
+        N = normalize(mix(N, vec3(0, 1, 0), puddle));
     } else if (vMaterial == MAT_CONCRETE) {
-        vec2 tile = fract(P.xz / 2.0);
-        if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
-        albedo *= 0.92 + 0.12 * valueNoise(P.xz * 4.0);
+        if (!textured) {
+            vec2 tile = fract(P.xz / 2.0);
+            if (!wall && (tile.x < 0.015 || tile.y < 0.015)) albedo *= 0.75;
+            albedo *= 0.92 + 0.12 * valueNoise(P.xz * 4.0);
+            roughness = 0.9;
+        } else {
+            albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.3);
+        }
     } else if (vMaterial == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
+        if (!textured) roughness = 0.7;
     } else if (vMaterial == MAT_EMISSIVE) {
-        emissive = vAlbedo * 4.0;
+        emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
+    } else if (vMaterial == MAT_SKIN) {
+        float pores = valueNoise(vUV * 900.0) - 0.5;
+        albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
+        if (!textured) roughness = 0.48 + pores * 0.1;
+        f0s = 0.028;
+    } else if (vMaterial == MAT_HAIR) {
+        float strands = valueNoise(vec2(vUV.x * 900.0, vUV.y * 40.0));
+        albedo *= 0.65 + 0.7 * strands;
+        roughness = 0.38;
+        f0s = 0.046;
     }
+    albedo *= mix(1.0, 0.55, wet);
+    roughness = mix(roughness, min(roughness, 0.12), wet);
+    mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
 
-    // Fake ambient occlusion: walls get darker near the street.
-    float ao = wall ? mix(0.55, 1.0, smoothstep(0.0, 4.0, P.y)) : 1.0;
+    float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
+    float NdotV = max(dot(N, V), 1e-4);
+    float a = max(roughness * roughness, 0.002);
+    vec3 f0 = mix(vec3(f0s), albedo, metal);
+    vec3 diffuseColor = albedo * (1.0 - metal);
 
-    float shadow = sunShadow();
-    float ndl = max(dot(N, L), 0.0);
-    vec3 direct = albedo * uSunColor * uSunIntensity * ndl * shadow;
-
-    vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-    vec3 ambient = albedo * hemi * uAmbientIntensity * ao;
-
-    vec3 color = direct + ambient + emissive;
-
-    if (vMaterial == MAT_INTERIOR) {
-        // Indoors: lit by warm ceiling lights instead of the sun and sky.
-        // (Proper indoor lights and light probes come with the new renderer.)
+    vec3 color;
+    vec3 roomLight = vMaterial == MAT_INTERIOR ? vec3(1.0, 0.9, 0.76) * 1.05 : indoorLight(P);
+    bool indoors = any(greaterThan(roomLight, vec3(0.0)));
+    float shadow = 1.0;
+    if (indoors) {
         float up = max(N.y, 0.0), down = max(-N.y, 0.0);
         float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
-        color = albedo * vec3(1.0, 0.9, 0.76) * 1.05 * lightAmount + emissive;
-        color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+        vec3 Lc = normalize(vec3(0.2, 1.0, 0.3));
+        vec3 H = normalize(Lc + V);
+        float NdotL = clamp(dot(N, Lc), 0.0, 1.0);
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
+        color = (diffuseColor * lightAmount * ao + spec * NdotL * 1.5) * roomLight + emissive;
+        if (vMaterial == MAT_INTERIOR)
+            color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+        mirror = 0.0;
+    } else {
+        shadow = sunShadow();
+        float NdotLraw = dot(N, L);
+        float NdotL = clamp(NdotLraw, 0.0, 1.0);
+        vec3 H = normalize(L + V);
+        vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
+        vec3 radiance = uSunColor * uSunIntensity * PI;
+        vec3 diffuse = diffuseColor / PI * (1.0 - F) * NdotL;
+        if (vMaterial == MAT_SKIN) {
+            float wrap = clamp((NdotLraw + 0.45) / 1.45, 0.0, 1.0);
+            diffuse = diffuseColor / PI * (wrap * vec3(1.0, 0.92, 0.88) + vec3(0.10, 0.02, 0.0) * clamp(1.0 - abs(NdotLraw) * 2.0, 0.0, 1.0));
+        }
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        vec3 direct = (diffuse + spec) * radiance * shadow;
+        vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
+        vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
+        color = direct + ambient + emissive;
     }
 
-    if (reflectivity > 0.0) {
-        float F = fresnel(N, V, 0.04) * reflectivity;
+    // Reflections: the sky (OpenGL has no screen-space reflections).
+    if (!indoors) {
+        vec2 brdf = envBRDF(NdotV, roughness);
+        vec3 envSpec = f0 * brdf.x + brdf.y;
         vec3 R = reflect(-V, N);
         vec3 refl = skyColor(R);
-        // Reflections pointing down mostly see the street, not the sky.
         refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
-        color = mix(color, refl, clamp(F + 0.12 * reflectivity, 0.0, 1.0));
-    }
-    if (shininess > 0.0) {
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess / 50.0);
-        color += uSunColor * uSunIntensity * spec * shadow * fresnel(N, V, 0.08) * ndl;
+        refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
+        float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+        float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
+        color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;
     }
 
-    // Distance haze.
-    // Haze is thickest near the ground and thins out with height, so looking
-    // down from high up stays clear. Integrated along the view ray.
     float dist = length(uCameraPos - P);
     float rayY = (P.y - uCameraPos.y) / max(dist, 1e-3);
     float k = uFogFalloff;
@@ -226,7 +423,6 @@ void main()
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
     float fog = 1.0 - exp(-amount);
-    // Fade completely into the sky before the edge of what's loaded.
     if (uFogEnd > 0.0) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 

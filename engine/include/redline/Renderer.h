@@ -1,5 +1,6 @@
 #pragma once
 #include "redline/Mesh.h"
+#include "redline/Textures.h"
 
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
@@ -59,6 +60,14 @@ struct MeshInstance {
     Bounds worldBounds() const;
 };
 
+// A room with its lights on: anything inside the box (a person walking
+// into a shop, a prop) is lit by the room's lights instead of the sun and
+// sky, which can't reach in there.
+struct IndoorVolume {
+    Bounds box;
+    glm::vec3 light{1.0f, 0.9f, 0.76f}; // colour x brightness of the room's lighting
+};
+
 struct RenderStats {
     size_t drawCalls = 0;
     size_t triangles = 0;     // drawn in the main (camera) pass
@@ -96,6 +105,16 @@ public:
     // cover (empty = fit every mesh drawn). Fine for small scenes.
     Bounds shadowArea;
 
+    // Rooms near the camera whose lights matter this frame (at most kMaxIndoorVolumes are used).
+    static constexpr size_t kMaxIndoorVolumes = 16;
+    std::vector<IndoorVolume> indoorVolumes;
+
+    // Puts a set of surface textures on the graphics card (replacing any
+    // earlier set). Vertices pick a layer with Vertex::layer.
+    virtual void setTextures(const TextureSetData& textures) = 0;
+    // Bytes of video memory the textures take.
+    size_t textureBytes() const { return m_textureBytes; }
+
     // Draws one frame: static meshes where they were built, plus moving
     // instances. Direct3D 12 also shows it on screen; with OpenGL,
     // Window::endFrame() does that.
@@ -126,6 +145,7 @@ protected:
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;
+    size_t m_textureBytes = 0;
 };
 
 } // namespace redline

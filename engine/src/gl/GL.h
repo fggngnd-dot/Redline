@@ -78,6 +78,16 @@ constexpr GLenum GL_DEPTH_ATTACHMENT = 0x8D00;
 constexpr GLenum GL_FRAMEBUFFER = 0x8D40;
 constexpr GLenum GL_FRAMEBUFFER_SRGB = 0x8DB9;
 constexpr GLenum GL_MULTISAMPLE = 0x809D;
+constexpr GLenum GL_TEXTURE_2D_ARRAY = 0x8C1A;
+constexpr GLenum GL_COMPRESSED_RGB_S3TC_DXT1_EXT = 0x83F0;
+constexpr GLenum GL_COMPRESSED_SRGB_S3TC_DXT1_EXT = 0x8C4C;
+constexpr GLenum GL_COMPRESSED_RG_RGTC2 = 0x8DBD;
+constexpr GLenum GL_LINEAR_MIPMAP_LINEAR = 0x2703;
+constexpr GLenum GL_REPEAT = 0x2901;
+constexpr GLenum GL_TEXTURE_MAX_ANISOTROPY = 0x84FE;
+constexpr GLenum GL_TEXTURE_BASE_LEVEL = 0x813C;
+constexpr GLenum GL_TEXTURE_MAX_LEVEL = 0x813D;
+constexpr GLenum GL_DYNAMIC_DRAW = 0x88E8;
 
 // ---- Functions: X(return type, name without "gl", parameter list) -----------
 #define RL_GL_FUNCTIONS(X)                                                                          \
@@ -122,6 +132,14 @@ constexpr GLenum GL_MULTISAMPLE = 0x809D;
     X(void, Uniform1i, (GLint loc, GLint v))                                                        \
     X(void, Uniform1f, (GLint loc, GLfloat v))                                                      \
     X(void, Uniform3fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
+    X(void, Uniform4fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
+    X(void, BufferSubData, (GLenum target, GLintptr offset, GLsizeiptr size, const void* data))     \
+    X(void, TexParameterf, (GLenum target, GLenum pname, GLfloat param))                            \
+    X(void, CompressedTexImage3D, (GLenum target, GLint level, GLenum internalFormat, GLsizei w,    \
+                                   GLsizei h, GLsizei d, GLint border, GLsizei size, const void* data)) \
+    X(void, CompressedTexSubImage3D, (GLenum target, GLint level, GLint x, GLint y, GLint z,        \
+                                      GLsizei w, GLsizei h, GLsizei d, GLenum format, GLsizei size,  \
+                                      const void* data))                                            \
     X(void, UniformMatrix4fv, (GLint loc, GLsizei count, GLboolean transpose, const GLfloat* v))    \
     X(void, UniformMatrix3fv, (GLint loc, GLsizei count, GLboolean transpose, const GLfloat* v))    \
     X(void, GenTextures, (GLsizei n, GLuint* textures))                                             \
@@ -188,6 +206,11 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glUniform1i rlgl_Uniform1i
 #define glUniform1f rlgl_Uniform1f
 #define glUniform3fv rlgl_Uniform3fv
+#define glUniform4fv rlgl_Uniform4fv
+#define glBufferSubData rlgl_BufferSubData
+#define glTexParameterf rlgl_TexParameterf
+#define glCompressedTexImage3D rlgl_CompressedTexImage3D
+#define glCompressedTexSubImage3D rlgl_CompressedTexSubImage3D
 #define glUniformMatrix4fv rlgl_UniformMatrix4fv
 #define glUniformMatrix3fv rlgl_UniformMatrix3fv
 #define glGenTextures rlgl_GenTextures

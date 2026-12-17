@@ -24,14 +24,21 @@ void MeshData::rebase(const glm::vec3& newOrigin)
     origin = newOrigin;
 }
 
-Mesh::Mesh(const MeshData& data)
+Mesh::Mesh(const MeshData& data, MeshUsage usage)
     : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
       m_origin(data.origin)
 {
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
     if (!data.indices.empty())
-        m_gpu = g_uploader->upload(data);
+        m_gpu = g_uploader->upload(data, usage);
+}
+
+void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds)
+{
+    if (m_gpu && vertices.size() == m_vertexCount)
+        m_gpu->updateVertices(vertices.data(), vertices.size());
+    m_bounds = bounds;
 }
 
 Mesh::~Mesh() = default;

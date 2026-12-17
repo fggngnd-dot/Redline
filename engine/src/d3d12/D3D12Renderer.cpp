@@ -60,6 +60,11 @@ struct FrameConstants {
     glm::vec2 screenSize;    glm::vec2 invScreenSize;
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, pad0;
+    glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
+    glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
+    glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
+    glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0)
+    TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
 static_assert(sizeof(FrameConstants) <= kConstantBufferBytes);
@@ -185,6 +190,8 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
 
 // The camera's projection, rebuilt for Direct3D with reversed depth and no
@@ -212,7 +219,23 @@ D3D12Mesh::D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const 
 {
 }
 
-D3D12Mesh::~D3D12Mesh() { m_owner.retire(std::move(m_buffer)); }
+D3D12Mesh::~D3D12Mesh()
+{
+    if (dynamicVertices)
+        dynamicVertices->Unmap(0, nullptr);
+    m_owner.retire(std::move(dynamicVertices));
+    m_owner.retire(std::move(m_buffer));
+}
+
+void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
+{
+    if (!dynamicMapped)
+        return;
+    const uint64_t bytes = std::min<uint64_t>(uint64_t(count) * sizeof(Vertex), dynamicSlotBytes);
+    const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
+    std::memcpy(dynamicMapped + offset, vertices, size_t(bytes));
+    vbv.BufferLocation = dynamicVertices->GetGPUVirtualAddress() + offset;
+}
 
 void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
 {
@@ -222,7 +245,7 @@ void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
         m_retired.push_back({m_lastSignaled + 1, std::move(resource)});
 }
 
-std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data)
+std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
     const uint64_t vbBytes = data.vertices.size() * sizeof(Vertex);
     const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
@@ -266,6 +289,21 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data)
     ibv.Format = DXGI_FORMAT_R32_UINT;
 
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
+    if (usage == MeshUsage::Dynamic && vbBytes > 0) {
+        // One copy of the vertices per frame in flight, in CPU-writable memory.
+        const uint64_t slot = (vbBytes + 255) & ~uint64_t(255);
+        const D3D12_RESOURCE_DESC dynDesc = bufferDesc(slot * kFrames);
+        check(m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &dynDesc,
+                                                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                IID_PPV_ARGS(&mesh->dynamicVertices)),
+              "Creating a dynamic vertex buffer");
+        check(mesh->dynamicVertices->Map(0, &noRead, reinterpret_cast<void**>(&mesh->dynamicMapped)),
+              "Mapping a dynamic vertex buffer");
+        mesh->dynamicSlotBytes = slot;
+        for (uint32_t f = 0; f < kFrames; ++f)
+            std::memcpy(mesh->dynamicMapped + f * slot, data.vertices.data(), size_t(vbBytes));
+        mesh->vbv.BufferLocation = mesh->dynamicVertices->GetGPUVirtualAddress() + uint64_t(m_frameIndex) * slot;
+    }
     if (m_pendingUploadBytes > kMaxPendingUploadBytes)
         flushUploads(); // e.g. while preloading a whole area at once
     return mesh;
@@ -455,8 +493,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[2].DescriptorTable.pDescriptorRanges = &range;
     params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-    D3D12_STATIC_SAMPLER_DESC samplers[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
+    D3D12_STATIC_SAMPLER_DESC samplers[4]{};
+    for (uint32_t i = 0; i < 4; ++i) {
         D3D12_STATIC_SAMPLER_DESC& s = samplers[i];
         s.AddressU = s.AddressV = s.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         s.MaxAnisotropy = 1;
@@ -471,11 +509,15 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[2].ComparisonFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
     samplers[2].AddressU = samplers[2].AddressV = samplers[2].AddressW = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
     samplers[2].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE; // outside the map = lit
+    // Surface textures: repeat, and stay sharp at grazing angles (streets seen far ahead).
+    samplers[3].Filter = D3D12_FILTER_ANISOTROPIC;
+    samplers[3].MaxAnisotropy = 8;
+    samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     D3D12_ROOT_SIGNATURE_DESC rs{};
     rs.NumParameters = 3;
     rs.pParameters = params;
-    rs.NumStaticSamplers = 3;
+    rs.NumStaticSamplers = 4;
     rs.pStaticSamplers = samplers;
     rs.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ComPtr<ID3DBlob> blob, errors;
@@ -588,11 +630,11 @@ void D3D12Renderer::writeSrv(uint32_t table, uint32_t slot, ID3D12Resource* reso
     d.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     if (arraySize > 0) {
         d.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-        d.Texture2DArray.MipLevels = 1;
+        d.Texture2DArray.MipLevels = UINT(-1); // all of them
         d.Texture2DArray.ArraySize = arraySize;
     } else {
         d.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        d.Texture2D.MipLevels = 1;
+        d.Texture2D.MipLevels = UINT(-1);
     }
     D3D12_CPU_DESCRIPTOR_HANDLE h = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
     h.ptr += (size_t(table) * kTableSize + slot) * m_srvSize;
@@ -605,7 +647,7 @@ void D3D12Renderer::fillTablesWithNulls()
     // textures than the table has is still fine.
     for (uint32_t t = 0; t < T_COUNT; ++t)
         for (uint32_t s = 0; s < kTableSize; ++s)
-            writeSrv(t, s, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, s == 3 ? kCascades : 0);
+            writeSrv(t, s, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, (s >= 3 && s <= 6) ? kCascades : 0);
 }
 
 void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
@@ -731,6 +773,129 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_bloomCount = 0;
     fillTablesWithNulls();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
+    writeSurfaceTextureViews();
+}
+
+// ---------------------------------------------------------------------------
+// Surface textures
+
+void D3D12Renderer::writeSurfaceTextureViews()
+{
+    const DXGI_FORMAT formats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
+    for (uint32_t i = 0; i < 3; ++i)
+        if (m_surfaceTextures[i])
+            writeSrv(T_LIT, 4 + i, m_surfaceTextures[i].Get(), formats[i],
+                     uint32_t(m_surfaceTextures[i]->GetDesc().DepthOrArraySize));
+}
+
+void D3D12Renderer::setTextures(const TextureSetData& tex)
+{
+    flushUploads();
+    signalAndWait(); // nothing may still be drawing with the old textures
+    for (auto& t : m_surfaceTextures)
+        t.Reset();
+    m_layerParams = tex.params;
+    m_textureBytes = 0;
+    fillTablesWithNulls();
+    writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
+    if (m_width > 0) { // the size-dependent tables were wiped too
+        writeSrv(T_COMPOSITE, 0, m_sceneColor.resource.Get(), kHdrFormat);
+        writeSrv(T_COMPOSITE, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+        writeSrv(T_COMPOSITE, 2, m_surface.resource.Get(), kSurfaceFormat);
+        writeSrv(T_TONEMAP, 0, m_composite.resource.Get(), kHdrFormat);
+        if (m_bloomCount > 0)
+            writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
+        writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
+        for (uint32_t i = 0; i < m_bloomCount; ++i) {
+            if (i == 0)
+                writeSrv(T_BLOOM_DOWN, 0, m_composite.resource.Get(), kHdrFormat);
+            else
+                writeSrv(T_BLOOM_DOWN + i, 0, m_bloom[i - 1].resource.Get(), kBloomFormat);
+            if (i + 1 < m_bloomCount)
+                writeSrv(T_BLOOM_UP + i, 0, m_bloom[i + 1].resource.Get(), kBloomFormat);
+        }
+    }
+    if (tex.empty())
+        return;
+
+    const DXGI_FORMAT formats[3] = {DXGI_FORMAT_BC1_UNORM_SRGB, DXGI_FORMAT_BC5_UNORM, DXGI_FORMAT_BC1_UNORM};
+    const std::vector<uint8_t>* sources[3] = {&tex.albedo, &tex.normal, &tex.arm};
+    const uint32_t blockBytes[3] = {8, 16, 8};
+    const uint32_t subresources = tex.mipCount * tex.layerCount;
+
+    for (uint32_t i = 0; i < 3; ++i) {
+        D3D12_RESOURCE_DESC d{};
+        d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width = tex.size;
+        d.Height = tex.size;
+        d.DepthOrArraySize = UINT16(tex.layerCount);
+        d.MipLevels = UINT16(tex.mipCount);
+        d.Format = formats[i];
+        d.SampleDesc.Count = 1;
+        d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+        check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                IID_PPV_ARGS(&m_surfaceTextures[i])),
+              "Creating a texture array");
+
+        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(subresources);
+        std::vector<UINT> rows(subresources);
+        std::vector<UINT64> rowBytes(subresources);
+        UINT64 total = 0;
+        m_device->GetCopyableFootprints(&d, 0, subresources, 0, footprints.data(), rows.data(), rowBytes.data(), &total);
+
+        ComPtr<ID3D12Resource> staging;
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&staging)),
+              "Creating a texture upload buffer");
+        uint8_t* mapped = nullptr;
+        const D3D12_RANGE noRead{0, 0};
+        check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a texture upload buffer");
+        const size_t layerBytes = tex.layerBytes(blockBytes[i]);
+        for (uint32_t layer = 0; layer < tex.layerCount; ++layer) {
+            size_t srcOffset = layerBytes * layer;
+            for (uint32_t mip = 0; mip < tex.mipCount; ++mip) {
+                const uint32_t sub = mip + layer * tex.mipCount; // D3D12CalcSubresource
+                const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& fp = footprints[sub];
+                const size_t srcRow = size_t(std::max(tex.size >> mip, 4u) / 4) * blockBytes[i];
+                for (UINT r = 0; r < rows[sub]; ++r)
+                    std::memcpy(mapped + fp.Offset + size_t(r) * fp.Footprint.RowPitch,
+                                sources[i]->data() + srcOffset + size_t(r) * srcRow, std::min<size_t>(srcRow, size_t(rowBytes[sub])));
+                srcOffset += TextureSetData::mipBytes(tex.size, mip, blockBytes[i]);
+            }
+        }
+        staging->Unmap(0, nullptr);
+
+        openUploadList();
+        for (uint32_t sub = 0; sub < subresources; ++sub) {
+            D3D12_TEXTURE_COPY_LOCATION dst{};
+            dst.pResource = m_surfaceTextures[i].Get();
+            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            dst.SubresourceIndex = sub;
+            D3D12_TEXTURE_COPY_LOCATION src{};
+            src.pResource = staging.Get();
+            src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            src.PlacedFootprint = footprints[sub];
+            m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        }
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = m_surfaceTextures[i].Get();
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+        b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        m_uploadList->ResourceBarrier(1, &b);
+        m_frames[m_frameIndex].staging.push_back(std::move(staging));
+        flushUploads(); // one array at a time keeps the temporary memory small
+        m_textureBytes += size_t(total);
+    }
+    writeSurfaceTextureViews();
+    char msg[128];
+    std::snprintf(msg, sizeof msg, "Textures: %u sets at %ux%u, %.0f MB of video memory", tex.layerCount, tex.size,
+                  tex.size, double(m_textureBytes) / (1024.0 * 1024.0));
+    log::info(msg);
 }
 
 // ---------------------------------------------------------------------------
@@ -920,6 +1085,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.nearPlane = nearPlane;
     fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
+    {
+        const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
+        for (size_t v = 0; v < n; ++v) {
+            fc.indoorMin[v] = glm::vec4(indoorVolumes[v].box.min - camPos, 0.0f);
+            fc.indoorMax[v] = glm::vec4(indoorVolumes[v].box.max - camPos, 0.0f);
+            fc.indoorLight[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
+        }
+        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, 0.0f, 0.0f};
+        for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
+            fc.layerParams[l] = m_layerParams[l];
+    }
     std::memcpy(frame.constantsPtr, &fc, sizeof fc);
 
     // --- Record ---
