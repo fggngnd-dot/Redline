@@ -1,5 +1,7 @@
 #include "Pedestrians.h"
 #include "Random.h"
+#include "damage/WoundPoses.h"
+#include "gore/GoreSettings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -522,6 +524,10 @@ void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float
         oldest->ragdoll.reset();
     p.ragdoll = std::make_unique<HumanoidRagdoll>(m_physics, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
     p.ragdoll->activate(p.bones, velocity);
+    p.crawling = false;
+    for (int b = 1; b < BoneCount; ++b)
+        if (p.wounds.isSevered(b))
+            p.ragdoll->sever(b);
 }
 
 Pedestrian* PedestrianSystem::find(uint32_t id)
@@ -540,24 +546,130 @@ const HumanoidRig& PedestrianSystem::rigOf(const Pedestrian& p) const
 bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point,
                             bool melee)
 {
+    // Callers that don't say what hit them: a blow is blunt, anything else a bullet.
+    return wound(p, bone, melee ? damage::Cause::Blunt : damage::Cause::Bullet, melee ? damage / 32.0f : damage / 34.0f,
+                 impulse, point);
+}
+
+namespace {
+
+glm::vec3 toBone(const BoneTransform& t, const glm::vec3& world) { return glm::inverse(t.rotation) * (world - t.position); }
+
+uint32_t hitSeed(const Pedestrian& p, float time)
+{
+    return uint32_t(hashOf(p.seed + p.wounds.wounds.size() * 7919u, uint64_t(time * 1000.0f)));
+}
+
+} // namespace
+
+std::vector<damage::BloodEvent> PedestrianSystem::takeBloodEvents()
+{
+    std::vector<damage::BloodEvent> out;
+    out.swap(m_blood);
+    return out;
+}
+
+void PedestrianSystem::bloodForHit(const Pedestrian& p, int bone, const damage::HitOutcome& o, const glm::vec3& point,
+                                   const glm::vec3& dir, damage::Cause cause)
+{
+    using BK = damage::BloodEvent::Kind;
+    if (!gore::bloodShown() || m_blood.size() > 200)
+        return;
+    const BoneTransform& bt = p.bones[size_t(bone)];
+    auto push = [&](BK kind, const glm::vec3& at, const glm::vec3& d, float amount, int b) {
+        damage::BloodEvent e;
+        e.kind = kind;
+        e.point = at;
+        e.direction = glm::length(d) > 1e-4f ? glm::normalize(d) : glm::vec3(0, 1, 0);
+        e.amount = std::clamp(amount, 0.0f, 1.0f);
+        e.person = p.id;
+        e.bone = b;
+        m_blood.push_back(e);
+    };
+    if (o.spray > 0.0f) {
+        if (cause == damage::Cause::Blade)
+            push(BK::Cut, point, -dir + glm::vec3(0.0f, 0.4f, 0.0f), o.spray + 0.2f, bone);
+        else if (cause == damage::Cause::Blunt)
+            push(BK::Blunt, point, -dir + glm::vec3(0.0f, 0.5f, 0.0f), o.spray, bone);
+        else
+            push(BK::Entry, point, -dir, o.spray * 0.6f, bone);
+    }
+    if (o.exit)
+        push(BK::Exit, bt.position + bt.rotation * o.exitLocal, dir, o.spray, bone);
+    if (o.severedBone >= 0 && gore::dismemberment())
+        push(BK::Sever, p.bones[size_t(o.severedBone)].position, dir + glm::vec3(0.0f, 0.6f, 0.0f), 1.0f, o.severedBone);
+    if (o.crushedHead && gore::dismemberment())
+        push(BK::Crush, p.bones[Head].position + p.bones[Head].rotation * glm::vec3(0.0f, 0.13f, 0.0f),
+             dir + glm::vec3(0.0f, 0.5f, 0.0f), 1.0f, Head);
+}
+
+void PedestrianSystem::applySevers(Pedestrian& p, const glm::vec3& impulse, int bone)
+{
+    if (!p.ragdoll || !p.ragdoll->active() || !p.wounds.severed)
+        return;
+    for (int b = 1; b < BoneCount; ++b) {
+        if (!p.wounds.isSevered(b) || p.ragdoll->severed(b))
+            continue;
+        p.ragdoll->sever(b);
+        // The piece flies off the way the hit was going (and up a little).
+        const glm::vec3 kick = impulse * (b == bone || damage::parentBone(b) == bone ? 0.5f : 0.25f) +
+                               glm::vec3(0.0f, 2.0f + glm::length(impulse) * 0.08f, 0.0f);
+        p.ragdoll->addImpulse(b, kick);
+    }
+}
+
+bool PedestrianSystem::wound(Pedestrian& p, int bone, damage::Cause cause, float energy, const glm::vec3& impulse,
+                             const glm::vec3& point, damage::Organ forceOrgan, int forceReaction)
+{
     using S = Pedestrian::State;
-    const float scale = bone == Head ? 3.2f : (bone == Chest || bone == Spine) ? 1.1f : 0.75f;
-    p.injury = std::min(1.0f, p.injury + damage * scale / 100.0f);
-    const bool downForGood = p.injury >= 0.999f;
+    using R = damage::HitOutcome::Reaction;
+    bone = std::clamp(bone, 0, BoneCount - 1);
+    const BoneTransform& bt = p.bones[size_t(bone)];
+    glm::vec3 dir = glm::length(impulse) > 1e-4f ? glm::normalize(impulse) : glm::normalize(bt.position - point + glm::vec3(0, 0, 1e-3f));
+    damage::HitInput in;
+    in.cause = cause;
+    in.energy = energy;
+    in.bone = bone;
+    in.local = toBone(bt, point);
+    in.direction = glm::inverse(bt.rotation) * dir;
+    in.allowGore = gore::dismemberment();
+    in.seed = hitSeed(p, m_time);
+    in.forceOrgan = forceOrgan;
+    in.forceReaction = forceReaction;
+    const damage::HitOutcome o = damage::applyHit(p.wounds, in);
+    bloodForHit(p, bone, o, point, dir, cause);
+    p.injury = std::max(p.injury, p.wounds.severity());
+    const bool dead = p.wounds.dead;
+    const bool melee = cause == damage::Cause::Blade || cause == damage::Cause::Blunt;
     const float mass = 72.0f;
+    auto shove = [&](float scale) {
+        if (!p.ragdoll || !p.ragdoll->active())
+            return;
+        const JPH::BodyID body = p.ragdoll->body(bone);
+        if (!body.IsInvalid())
+            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z) * scale,
+                                          JPH::RVec3(point.x, point.y, point.z));
+    };
     if (p.state == S::Ragdoll && p.ragdoll && p.ragdoll->active()) {
         // Already falling: the hit shoves that part of them.
-        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
-        if (!body.IsInvalid())
-            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z) * 1.5f,
-                                          JPH::RVec3(point.x, point.y, point.z));
+        shove(1.5f);
+        applySevers(p, impulse, bone);
         p.stateTime = 0.0f;
-        return downForGood;
+        return dead;
     }
-    if (!onFoot(p.state) && p.state != S::GettingUp)
-        return downForGood; // lying hurt already
-    if (melee && damage < 40.0f && p.injury < 0.35f) {
-        // A punch: they stagger off and run.
+    if (p.state == S::Carried || p.hidden)
+        return dead;
+    if (p.state == S::Down) {
+        // Lying there: the body jerks with the hit (a ragdoll again for a moment).
+        if (energy >= 0.3f || o.severedBone >= 0 || o.crushedHead) {
+            knockDown(p, impulse / mass * 1.5f, p.injury);
+            shove(1.0f);
+            applySevers(p, impulse, bone);
+        }
+        return dead;
+    }
+    // On their feet. A punch: they stagger off and run.
+    if (cause == damage::Cause::Blunt && energy < 0.5f && !dead && o.reaction <= R::Stagger && p.injury < 0.35f) {
         Disturbance d;
         d.kind = Disturbance::Kind::Panic;
         d.position = point - impulse * 0.1f;
@@ -567,16 +679,82 @@ bool PedestrianSystem::hurt(Pedestrian& p, int bone, float damage, const glm::ve
         p.reactIn = 0.05f;
         return false;
     }
-    if (!melee || p.injury > 0.6f)
-        p.injury = std::max(p.injury, 0.6f); // shot: stays down until the paramedics (a later milestone)
-    knockDown(p, impulse / mass * 4.0f + glm::vec3(0.0f, melee ? 0.6f : 0.0f, 0.0f), p.injury);
-    if (p.ragdoll && p.ragdoll->active()) {
-        const JPH::BodyID body = p.ragdoll->body(std::clamp(bone, 0, BoneCount - 1));
-        if (!body.IsInvalid())
-            m_physics.bodies().AddImpulse(body, JPH::Vec3(impulse.x, impulse.y, impulse.z),
-                                          JPH::RVec3(point.x, point.y, point.z));
+    if ((o.reaction == R::Flinch || o.reaction == R::Stagger || o.reaction == R::None) && !dead && p.wounds.canStand()) {
+        // Knocked back a step or two, still standing; then they run (or keep working, for responders).
+        const float k = o.reaction == R::Stagger ? 1.0f : 0.35f;
+        p.stagger = 0.55f * k;
+        glm::vec2 push = glm::vec2(impulse.x, impulse.z) / mass * (melee ? 4.0f : 7.0f) * k;
+        const float len = glm::length(push);
+        if (len > 2.4f)
+            push *= 2.4f / len;
+        p.staggerPush = push;
+        const glm::vec2 fwd{std::sin(p.yaw), std::cos(p.yaw)};
+        const glm::vec2 left{std::cos(p.yaw), -std::sin(p.yaw)};
+        const glm::vec2 d2 = glm::length(glm::vec2(dir.x, dir.z)) > 1e-4f ? glm::normalize(glm::vec2(dir.x, dir.z)) : fwd;
+        p.staggerBack = -glm::dot(d2, fwd);
+        p.staggerSide = glm::dot(d2, left);
+        if (p.role == Pedestrian::Role::Civilian && !p.stationed) {
+            Disturbance d;
+            d.kind = Disturbance::Kind::Panic;
+            d.position = point - dir * 8.0f;
+            d.radius = 5.0f;
+            p.reactIn = -1.0f;
+            react(p, d, 0.5f);
+            p.reactIn = 0.05f + p.stagger;
+        } else if (p.stationed) {
+            p.threat = point - dir * 8.0f;
+            p.state = S::Cowering;
+            p.stateTime = 0.0f;
+        }
+        return false;
     }
-    return downForGood;
+    // Down they go (dead before they land, or legs gone, or the shock of it).
+    if (!dead)
+        p.injury = std::max(p.injury, 0.6f);
+    knockDown(p, impulse / mass * (dead ? 2.5f : 4.0f) + glm::vec3(0.0f, melee ? 0.6f : 0.0f, 0.0f), p.injury);
+    shove(1.0f);
+    applySevers(p, impulse, bone);
+    return dead;
+}
+
+void PedestrianSystem::blast(const glm::vec3& centre, float radius, float strength)
+{
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (p.hidden || p.state == Pedestrian::State::Carried)
+            continue;
+        const glm::vec3 d = p.bones[Pelvis].position - centre;
+        const float dist = glm::length(d);
+        if (dist > radius)
+            continue;
+        const float closeness = 1.0f - dist / radius;
+        const glm::vec3 towards = glm::inverse(p.bones[Pelvis].rotation) * d;
+        const damage::HitOutcome o = damage::applyBlast(p.wounds, closeness, towards, gore::dismemberment(), hitSeed(p, m_time));
+        p.injury = std::max(p.injury, std::max(p.wounds.severity(), closeness > 0.25f ? 0.6f : 0.0f));
+        if (gore::bloodShown() && o.spray > 0.05f) {
+            damage::BloodEvent e;
+            e.kind = damage::BloodEvent::Kind::Blast;
+            e.point = p.bones[Spine].position;
+            e.direction = glm::normalize(d + glm::vec3(0.0f, 0.5f, 0.0f));
+            e.amount = o.spray;
+            e.person = p.id;
+            m_blood.push_back(e);
+            if (o.severedBone >= 0 && gore::dismemberment()) {
+                e.kind = damage::BloodEvent::Kind::Sever;
+                e.point = p.bones[size_t(o.severedBone)].position;
+                e.bone = o.severedBone;
+                m_blood.push_back(e);
+            }
+        }
+        const glm::vec3 dir = glm::normalize(d + glm::vec3(0.0f, 0.8f, 0.0f));
+        const glm::vec3 velocity = dir * strength * closeness;
+        if (p.state == Pedestrian::State::Ragdoll && p.ragdoll && p.ragdoll->active()) {
+            p.ragdoll->addImpulse(Spine, velocity * 30.0f);
+        } else {
+            knockDown(p, velocity, p.injury);
+        }
+        applySevers(p, velocity * 25.0f, Spine);
+    }
 }
 
 void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
@@ -653,7 +831,24 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (carSpeed > 2.8f && glm::dot(car.velocity - p.velocity, rel) >= 0.0f) {
                 const glm::vec2 side = right * (across >= 0.0f ? 1.0f : -1.0f);
                 const glm::vec2 push = car.velocity * 1.05f + side * (0.6f + carSpeed * 0.12f);
-                knockDown(p, glm::vec3(push.x, 1.2f + carSpeed * 0.18f, push.y), (carSpeed - 4.0f) / 9.0f);
+                // Bumper to the legs, bonnet and windscreen to the body and head.
+                const int legBone = across >= 0.0f ? ShinR : ShinL;
+                const damage::HitOutcome hurtBy = damage::applyImpact(p.wounds, carSpeed, legBone, glm::vec3(0.0f, -0.2f, 0.06f),
+                                                                     damage::Cause::Vehicle, gore::dismemberment(),
+                                                                     uint32_t(hashOf(p.seed, uint64_t(time * 100.0f))));
+                const float severity = std::max((carSpeed - 4.0f) / 9.0f, p.wounds.severity());
+                knockDown(p, glm::vec3(push.x, 1.2f + carSpeed * 0.18f, push.y), severity);
+                applySevers(p, glm::vec3(push.x, 2.0f, push.y) * 20.0f, legBone);
+                if (gore::bloodShown() && hurtBy.spray > 0.0f) {
+                    damage::BloodEvent e;
+                    e.kind = hurtBy.severedBone >= 0 ? damage::BloodEvent::Kind::Sever : damage::BloodEvent::Kind::Blunt;
+                    e.point = hurtBy.severedBone >= 0 ? p.bones[size_t(hurtBy.severedBone)].position : p.bones[Head].position;
+                    e.direction = glm::normalize(glm::vec3(push.x, 1.0f, push.y));
+                    e.amount = hurtBy.spray;
+                    e.person = p.id;
+                    e.bone = hurtBy.severedBone;
+                    m_blood.push_back(e);
+                }
                 Disturbance d;
                 d.kind = K::PersonHit;
                 d.position = p.position;
@@ -677,8 +872,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         Pedestrian& p = *pp;
         p.previousBones = p.bones;
         p.stateTime += dt;
+        if (p.wounds.hurt())
+            p.wounds.step(dt);
         if (p.state == S::Carried || p.hidden)
             continue; // placed by whoever carries them (or out of sight in a vehicle)
+        stepWounds(w, p, dt);
         Random rng(hashOf(p.seed, uint64_t(time * 4.0f)));
         const glm::vec2 pos{p.position.x, p.position.z};
 
@@ -750,8 +948,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const glm::vec2 t = target(w, p);
             glm::vec2 d = t - pos;
             const float len = glm::length(d);
-            const float speed = fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
-                              : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed;
+            const float speed = (fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
+                               : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed) *
+                                damage::mobility(p.wounds);
             if (len < (fleeing ? 1.2f : 0.45f)) {
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
@@ -877,7 +1076,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 const float len = glm::length(d);
                 if (len > o.arriveWithin) {
                     // Slow down over the last metre or two.
-                    const float v = std::min(o.speed, 0.6f + (len - o.arriveWithin) * 1.6f);
+                    const float v = std::min(o.speed * damage::mobility(p.wounds), 0.6f + (len - o.arriveWithin) * 1.6f);
                     want = d / len * v;
                     // A car in the way: walk round it (along its side to the nearer end, then across).
                     for (const TrafficObstacle& car : cars) {
@@ -920,14 +1119,16 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             break;
         case S::Ragdoll:
             if (p.ragdoll && p.ragdoll->active()) {
-                if (p.stateTime < 0.5f)
+                if (p.wounds.dead || !p.wounds.conscious())
+                    p.ragdoll->goLimp(); // dead weight
+                else if (p.stateTime < 0.5f)
                     p.ragdoll->driveToward(bracePose(p.stateTime), 0.35f);
                 else
                     p.ragdoll->goLimp();
             }
             break;
         case S::Down:
-            break;
+            break; // (crawling: stepWounds)
         case S::GettingUp: {
             const float t = std::clamp(p.stateTime / 1.4f, 0.0f, 1.0f);
             const HumanoidPose stand = locomotionPose(p.loco);
@@ -966,6 +1167,15 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 if (len < 0.85f && len > 1e-3f)
                     want += d / len * (0.85f - len) * 2.5f;
             }
+        }
+        // Knocked back by a hit: carried along by it for a moment, still facing the same way.
+        if (p.stagger > 0.0f) {
+            const float k = std::clamp(p.stagger / 0.55f, 0.0f, 1.0f);
+            want = p.staggerPush * k;
+            p.velocity = want;
+            faceYaw = p.yaw;
+            faceSet = true;
+            p.stagger = std::max(0.0f, p.stagger - dt);
         }
         // Smooth starts and stops.
         const float accel = p.state == S::Fleeing || (p.state == S::Responding && p.orders.speed > 3.0f) ? 7.0f : 3.0f;
@@ -1036,8 +1246,77 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     default:
         break;
     }
+    if (p.wounds.hurt() || p.stagger > 0.0f)
+        damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
     rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
+}
+
+void PedestrianSystem::stepWounds(const World& w, Pedestrian& p, float dt)
+{
+    using S = Pedestrian::State;
+    if (!p.wounds.hurt())
+        return;
+    if (p.wounds.dead) {
+        p.injury = 1.0f;
+        p.crawling = false;
+    } else {
+        p.injury = std::max(p.injury, p.wounds.severity() * 0.9f);
+    }
+    // Legs gone, out cold or bled out: down where they stand.
+    if (onFoot(p.state) && !p.wounds.canStand()) {
+        p.injury = std::max(p.injury, 0.7f);
+        knockDown(p, glm::vec3(p.velocity.x * 0.8f, 0.1f, p.velocity.y * 0.8f), p.injury);
+        return;
+    }
+    if (p.state != S::Down)
+        return;
+    // Down but awake: drag themselves along the ground for a while (not
+    // while a paramedic's working on them, and not staff behind a counter).
+    bool helped = false;
+    for (const auto& o : m_people)
+        if (o->role == Pedestrian::Role::Paramedic && glm::length(o->position - p.position) < 3.0f)
+            helped = true;
+    const bool able = p.role == Pedestrian::Role::Civilian && !p.stationed && p.wounds.canCrawl() && !helped &&
+                      p.crawlTime < 16.0f && p.stateTime > 2.5f && !p.ragdoll;
+    if (!able) {
+        p.crawling = false;
+        return;
+    }
+    const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    if (!p.crawling) {
+        p.crawling = true;
+        p.crawlFrom = p.bones;
+        p.crawlBlend = 0.0f;
+        const glm::vec3 up = p.bones[Head].position - p.bones[Pelvis].position;
+        p.crawlYaw = std::atan2(up.x, up.z);
+    }
+    p.crawlTime += dt;
+    p.crawlBlend = std::min(1.0f, p.crawlBlend + dt / 0.9f);
+    const glm::vec2 dir{std::sin(p.crawlYaw), std::cos(p.crawlYaw)};
+    const glm::vec2 here{p.position.x, p.position.z};
+    const float ground = groundY(w, here);
+    // Stop at a kerb, a step or a wall.
+    if (std::abs(groundY(w, here + dir * 0.9f) - ground) > 0.2f) {
+        p.crawlTime = 99.0f;
+        p.crawling = false;
+        return;
+    }
+    const float pull = 0.12f + 0.16f * std::abs(std::sin(p.crawlTime * 1.7f));
+    const glm::vec2 next = here + dir * (pull * p.crawlBlend * dt);
+    p.position.x = next.x;
+    p.position.z = next.y;
+    const glm::quat facing = glm::angleAxis(p.crawlYaw, glm::vec3(0, 1, 0)) * glm::angleAxis(kPi * 0.5f, glm::vec3(1, 0, 0));
+    const glm::vec3 pelvis{next.x, ground + 0.13f * rig.scale(), next.y};
+    std::array<BoneTransform, BoneCount> target;
+    rig.poseToWorld(damage::crawlPose(p.crawlTime, p.wounds), pelvis - facing * rig.restJoint(Pelvis), facing, target);
+    const float t = p.crawlBlend * p.crawlBlend * (3.0f - 2.0f * p.crawlBlend);
+    for (int b = 0; b < BoneCount; ++b) {
+        if (p.wounds.detached(b))
+            continue; // a piece that came off stays where it lies
+        p.bones[size_t(b)].position = glm::mix(p.crawlFrom[size_t(b)].position, target[size_t(b)].position, t);
+        p.bones[size_t(b)].rotation = glm::slerp(p.crawlFrom[size_t(b)].rotation, target[size_t(b)].rotation, t);
+    }
 }
 
 void PedestrianSystem::afterPhysics()
@@ -1052,7 +1331,7 @@ void PedestrianSystem::afterPhysics()
         const float speed = p.ragdoll->speed();
         p.stillTime = speed < 0.35f ? p.stillTime + 1.0f / 60.0f : 0.0f;
         if ((p.stillTime > 1.0f && p.stateTime > 1.5f) || p.stateTime > 8.0f) {
-            if (p.injury > 0.55f) {
+            if (p.injury > 0.55f || p.wounds.dead || (p.wounds.hurt() && !p.wounds.canStand())) {
                 // Hurt: stays down (paramedics come in a later milestone). The
                 // body stays where it lies; its ragdoll is freed for others.
                 p.state = S::Down;

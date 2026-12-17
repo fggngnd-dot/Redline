@@ -37,6 +37,8 @@ enum class Material : uint32_t {
                   // sides, and sunlight glows through it from behind
     Strands = 19, // hair cards (and eyelashes): cut out like Leaves (ARM red = outline), with a
                   // sheen that runs along the strands (the texture's v direction)
+    Blood = 20,   // blood: the vertex colour, glossy while wet (a soft sheen, not a mirror), matt as it
+                  // dries. uv.x = how dry (0 wet .. 1 dry). No texture
 };
 
 // One corner of a triangle. 52 bytes.

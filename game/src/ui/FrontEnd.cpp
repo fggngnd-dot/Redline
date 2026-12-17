@@ -467,6 +467,8 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("ASSISTS"));
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(header("CONTENT"));
+        items.push_back(withReset(choice("Blood and gore", "Full: blood pools, severed limbs, crushed heads, exposed bone. Reduced: smaller sprays and pools, no severed limbs or crushed heads. Off: no blood at all.", &s.goreLevel, {"Off", "Reduced", "Full"}), 2));
         break;
     }
     default: { // Accessibility
