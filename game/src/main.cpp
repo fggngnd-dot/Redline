@@ -55,6 +55,9 @@
 #include "ChaseCamera.h"
 #include "CharacterMeshes.h"
 #include "CrowdMeshes.h"
+#include "hunting/HuntingView.h"
+#include "wild/WildCountry.h"
+#include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -179,7 +182,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
-//   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun)
+//   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
+//                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
 //   --fire-at N --fire-for M   pull the trigger at frame N, holding it for M frames (default 1)
 //   --dummies                  stand a row of range dummies ahead at the start
@@ -198,6 +202,21 @@ bool writeRadioDemo(const std::string& path)
 //   --noservices               no police, ambulances or fire engines
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --radio-demo FILE.wav      write a sample dispatcher callout through the radio to a WAV file, then quit
+//   --nowildlife               no animals or birds
+//   --poi K D                  start on foot D m in front of wild-country place K, facing it (0 Bass Ackwards
+//                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
+//                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
+//   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
+//   --animals D                frame 1: every species posing in a row D m ahead (screenshots)
+//   --herd S N D               frame 1: a group of N of species S (0 deer, 1 elk, 2 wolf, 3 coyote, 4 bear,
+//                              5 fox, 6 rabbit, 7 boar) D m ahead
+//   --legend I D               frame 1: legendary animal I (0 Old Ironjaw, 1 the Kessick Ghost) D m ahead
+//   --sense                    hold the hunter's eye (C)
+//   --press-e-at N             press E at frame N (hold it with --hold-e-from N)
+//   --store-pick-at N K        at the counter: pick menu line K (1-8) at frame N
+//   --licence                  start with a hunting licence
+//   --pose                     animals spawned by these flags stand still for the camera
+//   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -252,6 +271,23 @@ struct Options {
     int serviceCamWho = 0;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
+    bool wildlife = true;
+    int poi = -1;
+    float poiDistance = 20.0f;
+    bool hasPlayerAt = false;
+    float playerAt[3] = {};
+    float animals = -1.0f;
+    int herdSpecies = -1, herdCount = 0;
+    float herdDistance = 40.0f;
+    int legend = -1;
+    float legendDistance = 40.0f;
+    bool sense = false;
+    long pressEAt = -1, holdEFrom = -1;
+    long storePickAt = -1;
+    int storePick = 0;
+    bool licence = false;
+    bool pose = false;
+    bool lookAtAnimal = false;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -366,6 +402,38 @@ Options parseOptions(int argc, char** argv)
             o.radioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--clock") && i + 1 < argc) {
             o.clock = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--nowildlife")) {
+            o.wildlife = false;
+        } else if (!std::strcmp(argv[i], "--poi") && i + 2 < argc) {
+            o.poi = int(std::strtol(argv[++i], nullptr, 10));
+            o.poiDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--player-at") && i + 3 < argc) {
+            for (float& v : o.playerAt) v = std::strtof(argv[++i], nullptr);
+            o.hasPlayerAt = true;
+        } else if (!std::strcmp(argv[i], "--animals") && i + 1 < argc) {
+            o.animals = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--herd") && i + 3 < argc) {
+            o.herdSpecies = int(std::strtol(argv[++i], nullptr, 10));
+            o.herdCount = int(std::strtol(argv[++i], nullptr, 10));
+            o.herdDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--legend") && i + 2 < argc) {
+            o.legend = int(std::strtol(argv[++i], nullptr, 10));
+            o.legendDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--sense")) {
+            o.sense = true;
+        } else if (!std::strcmp(argv[i], "--press-e-at") && i + 1 < argc) {
+            o.pressEAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hold-e-from") && i + 1 < argc) {
+            o.holdEFrom = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--store-pick-at") && i + 2 < argc) {
+            o.storePickAt = std::strtol(argv[++i], nullptr, 10);
+            o.storePick = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--licence")) {
+            o.licence = true;
+        } else if (!std::strcmp(argv[i], "--pose")) {
+            o.pose = true;
+        } else if (!std::strcmp(argv[i], "--look-at-animal")) {
+            o.lookAtAnimal = true;
         }
     }
     return o;
@@ -593,6 +661,13 @@ int run(int argc, char** argv)
     sandbox::CrowdMeshes crowd;
     if (opt.people)
         crowd.load(sim.pedestrians());
+    // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
+    sim.wildlifeEnabled = opt.wildlife;
+    sandbox::wildlife::AnimalMeshes animalMeshes;
+    sandbox::hunting::HuntingView huntingView;
+    huntingView.loadHud();
+    if (opt.licence)
+        sim.hunting().giveLicence();
     // Traffic lights: the pole, and its lamps lit red, amber or green.
     auto trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(*world.world));
     std::unique_ptr<redline::Mesh> trafficLightLamps[3];
@@ -678,8 +753,12 @@ int run(int argc, char** argv)
     // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     sim.servicesEnabled = opt.services;
-    if (opt.weapon >= 0)
-        sim.combat().select(sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1)));
+    if (opt.weapon >= 0) {
+        const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
+        if (!sim.combat().owned(id))
+            sim.combat().give(id, sandbox::combat::weaponInfo(id).startAmmo); // (hunting guns: normally bought)
+        sim.combat().select(id);
+    }
 
     bool flying = opt.fly || opt.hasCamera;
     redline::FlyCamera camera;
@@ -713,6 +792,38 @@ int run(int argc, char** argv)
         follow.yaw = opt.view[0];
         follow.pitch = opt.view[1];
         follow.distance = opt.view[2];
+    }
+    // Out in the wild country: by one of its places, or anywhere.
+    if (opt.poi >= 0 || opt.hasPlayerAt) {
+        glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
+        float yawDeg = opt.playerAt[2];
+        if (opt.poi >= 0) {
+            const sandbox::wild::WildCountry& wc = sandbox::wild::wildCountry(*world.world);
+            if (const sandbox::wild::Poi* p = wc.find(sandbox::wild::PoiKind(opt.poi))) {
+                const glm::vec2 front(std::sin(p->yaw), std::cos(p->yaw));
+                if (opt.poi == 0 && opt.poiDistance < 0.0f) {
+                    // At the store's counter, facing it.
+                    const glm::vec3 c = wc.storeCounter();
+                    at = glm::vec2(c.x, c.z) + front * 1.2f;
+                } else {
+                    at = p->position + front * opt.poiDistance;
+                }
+                yawDeg = glm::degrees(std::atan2(-front.x, front.y)); // look back at it
+                char where[160];
+                std::snprintf(where, sizeof where, "Starting by %s (at %.0f %.0f, facing %.0f degrees, ground %.1f m)",
+                              p->name.c_str(), double(p->position.x), double(p->position.y), double(glm::degrees(p->yaw)),
+                              double(world.world->groundHeight(p->position)));
+                redline::log::info(where);
+            }
+        }
+        float castFrom = 1500.0f;
+        if (opt.poi == 0 && opt.poiDistance < 0.0f)
+            castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
+        sim.dropPlayerAt(at.x, at.y, glm::radians(180.0f - yawDeg), castFrom);
+        // (--view turns the camera from there: its yaw is added to the way the player faces.)
+        follow.yaw = yawDeg + (opt.hasView ? opt.view[0] : 0.0f);
+        follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
+        follow.snapTo(sim.player().focus());
     }
     if (opt.drive >= 0) {
         float yaw = 0.0f;
@@ -752,7 +863,7 @@ int run(int argc, char** argv)
     streamer.preload(flying ? camera.position : sim.player().focus(), 500.0f);
 
     redline::log::info("Click in the window to look around. WASD to move, Shift to sprint, Space to jump, R to ragdoll, "
-                       "V for the fly camera, Esc to release the mouse.");
+                       "V for the fly camera, Esc to release the mouse. Hunting: E to skin and trade, hold C for the hunter's eye.");
 
     double lastTime = window.time();
     double fpsTimer = 0.0;
@@ -1025,6 +1136,41 @@ int run(int argc, char** argv)
             if (frame == 2 && opt.wanted > 0)
                 sim.reportPlayer(opt.wanted);
         }
+        // Hunting: E to skin and trade, C for the hunter's eye, number keys at the counter.
+        {
+            const bool onFootNow = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
+            in.hunting = huntingView.readInput(window, sim.hunting(), onFootNow);
+            if (opt.sense)
+                in.hunting.sense = true;
+            if (frame == opt.pressEAt)
+                in.hunting.interact = in.hunting.interactHeld = true;
+            if (opt.holdEFrom >= 0 && frame >= opt.holdEFrom)
+                in.hunting.interactHeld = true;
+            if (frame == opt.storePickAt)
+                in.hunting.menuPick = opt.storePick - 1;
+            if (sandbox::hunting::HuntingView::takesInteractKey(sim.hunting()))
+                in.combat.cycle = std::min(in.combat.cycle, 0); // E skins / talks instead of changing weapons
+            if (sandbox::hunting::HuntingView::takesNumberKeys(sim.hunting()))
+                in.combat.select = -1;
+            if (frame == 1) {
+                const glm::vec3 feet = sim.player().feet();
+                const float py = sim.player().yaw();
+                const glm::vec2 fwd(std::sin(py), std::cos(py));
+                const glm::vec2 me(feet.x, feet.z);
+                if (opt.animals > 0.0f)
+                    sim.wildlife().spawnShowcase(*world.world, feet + glm::vec3(fwd.x, 0.0f, fwd.y) * opt.animals,
+                                                 std::atan2(-fwd.x, -fwd.y));
+                if (opt.herdSpecies >= 0)
+                    sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
+                                              me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));
+                if (opt.legend >= 0)
+                    sim.wildlife().spawnLegendary(*world.world, opt.legend % sandbox::wildlife::kLegendaryCount,
+                                                  me + fwd * opt.legendDistance);
+                if (opt.pose)
+                    for (const auto& a : sim.wildlife().animals())
+                        a->posing = true;
+            }
+        }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
@@ -1067,6 +1213,10 @@ int run(int argc, char** argv)
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
             follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
+            const bool scope = zoom && sandbox::combat::hasScope(sim.combat().current()) && !sim.combat().reloading();
+            follow.scope += (float(scope) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
+            if (!scope && follow.scope < 0.02f)
+                follow.scope = 0.0f;
             chase.holdLook = driving && sim.combat().raised();
         }
 
@@ -1101,6 +1251,23 @@ int run(int argc, char** argv)
             glm::vec3 focus = sim.player().focus();
             const glm::vec3 pelvisNow = bones[redline::physics::Pelvis].at(blend).position;
             focus += pelvisNow - bones[redline::physics::Pelvis].current.position;
+            if (opt.lookAtAnimal) {
+                // Screenshots: turn toward the nearest animal's chest.
+                const sandbox::wildlife::Animal* best = nullptr;
+                float bestD = 1e9f;
+                for (const auto& a : sim.wildlife().animals()) {
+                    const float d = glm::distance(a->position, focus);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = a.get();
+                    }
+                }
+                if (best) {
+                    const glm::vec3 d = best->bones[sandbox::wildlife::Chest].position - follow.position();
+                    follow.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    follow.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                }
+            }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
         const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
@@ -1283,6 +1450,10 @@ int run(int argc, char** argv)
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        // Animals, birds, and their tracks.
+        animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
+                                sim.hunting().senseOn(), instances);
 
 
         renderer.indoorVolumes.clear();
@@ -1342,6 +1513,13 @@ int run(int argc, char** argv)
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
                 streetPropCache.clear();
+            // Bass Ackwards' shop floor sounds and lights like an indoor room.
+            const redline::Bounds storeRoom = sandbox::wild::wildCountry(w).storeRoom();
+            if (storeRoom.valid() && renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes) {
+                const glm::vec3 c = (storeRoom.min + storeRoom.max) * 0.5f;
+                if (glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 90.0f)
+                    renderer.indoorVolumes.push_back({storeRoom});
+            }
         }
         if (warming) {
             // Fast-forward: skip the expensive part, and load the
@@ -1370,6 +1548,8 @@ int run(int argc, char** argv)
                 dispatchRadio.say(line);
         }
         dispatchRadio.update(float(dt));
+        huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
+                            view.projection * view.view, !flying && !chasing && follow.scope > 0.85f, flying || warming || shotCam);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;
         waveClock += dt;

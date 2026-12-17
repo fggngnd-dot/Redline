@@ -125,6 +125,10 @@ private:
     std::array<std::unique_ptr<redline::Mesh>, kWeaponCount> m_weaponMeshes;
     std::unique_ptr<redline::Mesh> m_flashSmall, m_flashBig;
     std::array<std::unique_ptr<redline::Mesh>, 3> m_casingMeshes;
+    std::unique_ptr<redline::Mesh> m_arrowMesh;   // flying and nocked arrows
+    std::unique_ptr<redline::Mesh> m_stringMesh;  // the bow string, rebuilt each frame
+    void drawBow(const Simulation& sim, float blend, const glm::vec3& gunPos, const glm::mat3& gunRot,
+                 std::vector<redline::MeshInstance>& out);
     std::array<redline::SkinnedMeshData, 4> m_dummySkins;
     bool m_dummySkinned = false;
     std::unordered_map<uint32_t, DummyBody> m_dummyBodies;

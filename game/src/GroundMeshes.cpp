@@ -1,10 +1,12 @@
 #include "GroundMeshes.h"
+#include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
+#include <vector>
 
 using redline::Material;
 using redline::MeshBuilder;
@@ -591,22 +593,77 @@ void riverWalls(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, flo
 
 void conifer(MeshBuilder& mb, const glm::vec3& base, float height, uint64_t seed, bool far)
 {
-    Random rng(seed);
-    const glm::vec3 needles = glm::vec3(0.13f, 0.24f, 0.13f) * rng.range(0.8f, 1.15f);
-    const float r = height * rng.range(0.2f, 0.26f);
-    if (far) {
-        mb.loft({{base + glm::vec3(0, height * 0.15f, 0), r, r, needles}, {base + glm::vec3(0, height, 0), 0.05f, 0.05f, needles}},
-                {1, 0, 0}, {0, 0, -1}, 6, Material::Foliage, true, false);
+    if (!far) { // up close: a real tree with branches and needle sprays (Foliage.cpp)
+        coniferTree(mb, base, height, seed, false);
         return;
     }
-    mb.cylinder(base, 0.18f, height * 0.3f, {0.3f, 0.22f, 0.16f}, Material::Plain, 6, false, false);
-    const int tiers = 4;
+    Random rng(seed);
+    // Each tree its own shade: blue-green spruce to yellow-green pine.
+    const float hue = rng.range(0.0f, 1.0f);
+    const glm::vec3 needles = glm::mix(glm::vec3(0.10f, 0.21f, 0.15f), glm::vec3(0.16f, 0.25f, 0.10f), hue) * rng.range(0.85f, 1.12f);
+    const float r = height * rng.range(0.19f, 0.25f);
+    if (far) {
+        // Two jagged tiers: a spiky silhouette, a few dozen triangles.
+        for (int t = 0; t < 2; ++t) {
+            const float y0 = height * (t == 0 ? 0.12f : 0.5f), y1 = height * (t == 0 ? 0.68f : 1.0f);
+            const float rr = r * (t == 0 ? 1.0f : 0.62f);
+            const uint32_t apex = mb.vertex({base + glm::vec3(0, y1, 0), {0, 1, 0}, needles, float(Material::Foliage)});
+            const int n = 7;
+            uint32_t first = 0;
+            for (int i = 0; i < n; ++i) {
+                const float a = 6.2831853f * float(i) / float(n) + float(t) * 0.4f;
+                const glm::vec3 radial(std::cos(a), 0.0f, std::sin(a));
+                const uint32_t v = mb.vertex({base + radial * rr * rng.range(0.85f, 1.1f) + glm::vec3(0, y0, 0),
+                                              glm::normalize(radial + glm::vec3(0, 0.7f, 0)), needles * 0.8f,
+                                              float(Material::Foliage)});
+                if (i == 0)
+                    first = v;
+                else
+                    mb.addTriangle(apex, v, v - 1);
+            }
+            mb.addTriangle(apex, first, first + uint32_t(n - 1));
+        }
+        return;
+    }
+    // A tapered trunk, slightly leaning.
+    const glm::vec3 lean(rng.range(-0.02f, 0.02f) * height, 0.0f, rng.range(-0.02f, 0.02f) * height);
+    const glm::vec3 bark(0.27f, 0.19f, 0.13f);
+    mb.loft({{base + glm::vec3(0, -0.3f, 0), height * 0.022f + 0.06f, height * 0.022f + 0.06f, bark},
+             {base + lean * 0.5f + glm::vec3(0, height * 0.5f, 0), height * 0.012f + 0.03f, height * 0.012f + 0.03f, bark},
+             {base + lean + glm::vec3(0, height * 0.95f, 0), 0.03f, 0.03f, bark}},
+            {1, 0, 0}, {0, 0, -1}, 7, Material::Plain, false, false);
+    // Whorls of drooping branches, ragged at the tips, getting smaller up the
+    // trunk: each a skirt from the trunk out to jagged tips, dark underneath.
+    const int tiers = 7;
     for (int t = 0; t < tiers; ++t) {
-        const float y0 = height * (0.18f + 0.2f * float(t)), y1 = y0 + height * 0.36f;
-        const float rr = r * (1.0f - 0.2f * float(t));
-        mb.loft({{base + glm::vec3(0, y0, 0), rr, rr, needles * (0.9f + 0.05f * float(t))},
-                 {base + glm::vec3(0, y1, 0), 0.05f, 0.05f, needles}},
-                {1, 0, 0}, {0, 0, -1}, 9, Material::Foliage, true, false);
+        const float u = float(t) / float(tiers - 1);
+        const float y0 = height * (0.16f + 0.7f * u), y1 = y0 + height * (0.2f - 0.07f * u) + (t == tiers - 1 ? height * 0.08f : 0.0f);
+        const float rr = r * (1.05f - 0.82f * u) * rng.range(0.9f, 1.08f);
+        const glm::vec3 c = base + lean * (y0 / height);
+        const glm::vec3 top = base + lean * (y1 / height);
+        const glm::vec3 tint = needles * (0.82f + 0.3f * u);
+        const uint32_t apex = mb.vertex({glm::vec3(top.x, base.y + y1, top.z), {0, 1, 0}, tint, float(Material::Foliage)});
+        const uint32_t under = mb.vertex({glm::vec3(c.x, base.y + y0 + (y1 - y0) * 0.28f, c.z), {0, -1, 0}, tint * 0.45f,
+                                          float(Material::Foliage)});
+        const int n = 9;
+        const float twist = rng.range(0.0f, 6.2831853f);
+        std::vector<uint32_t> ring;
+        for (int i = 0; i < n * 2; ++i) {
+            const bool tip = i % 2 == 0;
+            const float a = twist + 3.14159265f * float(i) / float(n) + (tip ? rng.range(-0.12f, 0.12f) : 0.0f);
+            const glm::vec3 radial(std::cos(a), 0.0f, std::sin(a));
+            const float reach = tip ? rr * rng.range(0.82f, 1.15f) : rr * rng.range(0.55f, 0.7f);
+            const float droop = tip ? -reach * rng.range(0.1f, 0.24f) : reach * 0.05f;
+            const glm::vec3 p = glm::vec3(c.x, base.y + y0 + droop, c.z) + radial * reach;
+            const glm::vec3 col = tip ? tint * rng.range(1.0f, 1.25f) : tint * 0.8f;
+            ring.push_back(mb.vertex({p, glm::normalize(radial * 0.9f + glm::vec3(0, 0.75f, 0)), col, float(Material::Foliage)}));
+        }
+        const uint32_t m = uint32_t(ring.size());
+        for (uint32_t i = 0; i < m; ++i) {
+            const uint32_t a = ring[i], b = ring[(i + 1) % m];
+            mb.addTriangle(apex, b, a);  // the top, facing out and up
+            mb.addTriangle(under, a, b); // the shaded underside
+        }
     }
 }
 
@@ -785,6 +842,45 @@ redline::MeshData buildWaterPlane(const World& w)
             const float z0 = c.y - r + 2.0f * r * float(j) / float(n), z1 = c.y - r + 2.0f * r * float(j + 1) / float(n);
             mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
         }
+    // Mountain lakes, each at its own level, and the streams running out of them.
+    const Island& island = w.island();
+    for (const Island::Tarn& t : island.tarns()) {
+        const int n = 48;
+        const uint32_t centre = mb.vertex({{t.centre.x, t.level, t.centre.y}, {0, 1, 0}, glm::vec3(1.0f), float(Material::Water)});
+        for (int i = 0; i < n; ++i) {
+            const float a = 6.2831853f * float(i) / float(n);
+            const float r = t.radius + 6.0f; // reaches under the shore
+            mb.vertex({{t.centre.x + std::cos(a) * r, t.level, t.centre.y + std::sin(a) * r}, {0, 1, 0}, glm::vec3(1.0f),
+                       float(Material::Water)});
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            mb.addTriangle(centre, centre + 1 + uint32_t((i + 1) % n), centre + 1 + uint32_t(i));
+            mb.addTriangle(centre, centre + 1 + uint32_t(i), centre + 1 + uint32_t((i + 1) % n));
+        }
+    }
+    for (const Island::Stream& s : island.streams()) {
+        const float hw = s.halfWidth + 1.2f;
+        uint32_t prevL = 0, prevR = 0;
+        for (size_t i = 0; i < s.points.size(); ++i) {
+            const glm::vec2 a = s.points[i > 0 ? i - 1 : 0], b = s.points[std::min(i + 1, s.points.size() - 1)];
+            glm::vec2 dir = b - a;
+            dir = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec2(1, 0);
+            const glm::vec2 side(-dir.y, dir.x);
+            const glm::vec2 p = s.points[i];
+            const float y = s.levels[i] - 0.05f;
+            const uint32_t l = mb.vertex({{p.x + side.x * hw, y, p.y + side.y * hw}, {0, 1, 0}, glm::vec3(1.0f), float(Material::Water)});
+            const uint32_t r = mb.vertex({{p.x - side.x * hw, y, p.y - side.y * hw}, {0, 1, 0}, glm::vec3(1.0f), float(Material::Water)});
+            if (i > 0) {
+                mb.addTriangle(prevL, l, r);
+                mb.addTriangle(prevL, r, prevR);
+                mb.addTriangle(prevL, r, l); // both windings: the stream's direction decides which faces up
+                mb.addTriangle(prevL, prevR, r);
+            }
+            prevL = l;
+            prevR = r;
+        }
+    }
     return std::move(mb.data());
 }
 

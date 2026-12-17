@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <string>
 #include <vector>
 
 namespace sandbox {
@@ -53,6 +54,26 @@ public:
     };
     const std::vector<River>& rivers() const { return m_rivers; }
 
+    // Mountain lakes (tarns) sitting in hollows of the Ironbacks, each at its
+    // own level above the sea, and the streams that run out of them down
+    // toward the lowlands. Their water is drawn by buildWaterPlane.
+    struct Tarn {
+        glm::vec2 centre{0.0f};
+        float radius = 80.0f;  // metres
+        float level = 0.0f;    // water surface height
+        std::string name;
+    };
+    struct Stream {
+        std::vector<glm::vec2> points; // from the lake's outlet downhill
+        std::vector<float> levels;     // water surface at each point
+        float halfWidth = 3.0f;
+        glm::vec2 min{0.0f}, max{0.0f}; // bounding box (with the banks)
+    };
+    const std::vector<Tarn>& tarns() const { return m_tarns; }
+    const std::vector<Stream>& streams() const { return m_streams; }
+    // Is there lake or stream water above the ground here? Then its surface height.
+    bool inlandWater(glm::vec2 p, float* level = nullptr) const;
+
     // The height grid's spacing (metres).
     static constexpr float kCell = 8.0f;
     glm::vec2 origin() const { return m_origin; }
@@ -65,6 +86,11 @@ private:
     float coastDistance(glm::vec2 p) const; // positive inside the island's outline
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
     float flatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
+    float baseHeight(glm::vec2 p) const;    // the land before lakes and streams are cut
+    float carveTarns(glm::vec2 p, float h) const;
+    float carveStreams(glm::vec2 p, float h) const;
+    void placeTarns();
+    void runStreams();
 
     uint64_t m_seed;
     glm::vec2 m_origin;
@@ -74,6 +100,8 @@ private:
     std::vector<glm::vec2> m_lake;      // polygon, world metres
     std::vector<glm::vec2> m_peninsula; // museum campus: land reaching into the lake
     std::vector<glm::vec2> m_ridge;     // the mountains' spine
+    std::vector<Tarn> m_tarns;
+    std::vector<Stream> m_streams;
     int m_n = 0;                        // grid points per side
     std::vector<float> m_heights;
 };

@@ -8,11 +8,11 @@
 
 namespace sandbox::combat {
 
-enum class WeaponId { Fists, Knife, Bat, Pistol, Smg, Rifle, Shotgun, Count };
+enum class WeaponId { Fists, Knife, Bat, Pistol, Smg, Rifle, Shotgun, HuntingRifle, Bow, Count };
 constexpr int kWeaponCount = int(WeaponId::Count);
 
 // How the weapon is held, which decides the arm pose.
-enum class HoldStyle { Empty, Knife, Bat, Pistol, LongGun };
+enum class HoldStyle { Empty, Knife, Bat, Pistol, LongGun, Bow };
 
 struct WeaponInfo {
     const char* name;     // on the weapon wheel
@@ -42,6 +42,10 @@ struct WeaponInfo {
 };
 
 const WeaponInfo& weaponInfo(WeaponId id);
-inline bool isFirearm(WeaponId id) { return weaponInfo(id).magazine > 0; }
+inline bool isFirearm(WeaponId id) { return weaponInfo(id).magazine > 0; } // (the bow counts: it has arrows to nock)
+// Weapons that shoot something you can watch fly (arrows), rather than a bullet that lands at once.
+inline bool isProjectile(WeaponId id) { return id == WeaponId::Bow; }
+// Aiming looks through a scope.
+inline bool hasScope(WeaponId id) { return id == WeaponId::HuntingRifle; }
 
 } // namespace sandbox::combat

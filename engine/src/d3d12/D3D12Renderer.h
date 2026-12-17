@@ -85,7 +85,7 @@ public:
 private:
     static constexpr uint32_t kCascades = 4;
     static constexpr uint32_t kBloomLevels = 6;
-    static constexpr uint32_t kTableSize = 8;    // shader-resource slots per pass
+    static constexpr uint32_t kTableSize = 10;   // shader-resource slots per pass
 
     struct Texture {
         ComPtr<ID3D12Resource> resource;
@@ -159,12 +159,14 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso;
+        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso;
 
     // Render targets.
     std::array<Texture, kFrames> m_backBuffers;
     Texture m_sceneColor;   // lit scene, HDR
     Texture m_surface;      // normal + reflection weight
+    Texture m_ambient;      // the sky / bounce light part of the scene colour (ambient occlusion takes some back out)
+    Texture m_ao, m_aoBlur; // ambient occlusion, raw and smoothed
     Texture m_depth;        // reversed-Z
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing

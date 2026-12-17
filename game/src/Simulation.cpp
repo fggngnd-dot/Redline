@@ -114,6 +114,84 @@ private:
     int& m_officersHit;
 };
 
+// Lets bullets, arrows and blows land on the animals (and the birds).
+class AnimalTargets final : public combat::ShotTargets {
+public:
+    AnimalTargets(wildlife::WildlifeSystem& w, const combat::Combat& combat) : m_w(w), m_combat(combat) {}
+    bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who, combat::HitResult& hit) const override
+    {
+        int bone = -1;
+        float d;
+        glm::vec3 n;
+        if (!m_w.raycast(from, dir, maxDistance, who, bone, d, n))
+            return false;
+        hit.distance = d;
+        hit.point = from + dir * d;
+        hit.normal = n;
+        hit.bone = bone;
+        return true;
+    }
+    bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const override { return m_w.findBody(body, who, bone); }
+    bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
+    {
+        if (who & wildlife::WildlifeSystem::kBirdBit)
+            return m_w.hurtBird(who, impulse);
+        wildlife::Animal* a = m_w.find(who);
+        if (!a)
+            return false;
+        const combat::WeaponClass weapon = combat::weaponInfo(m_combat.current()).cls;
+        return m_w.hurt(*a, bone, damage, impulse, point, weapon, melee);
+    }
+
+private:
+    wildlife::WildlifeSystem& m_w;
+    const combat::Combat& m_combat;
+};
+
+// Animal ids are kept apart from people's with a high bit.
+class BothTargets final : public combat::ShotTargets {
+public:
+    static constexpr uint32_t kAnimalBit = 0x80000000u;
+    BothTargets(combat::ShotTargets& people, combat::ShotTargets& animals) : m_people(people), m_animals(animals) {}
+    bool raycast(const glm::vec3& from, const glm::vec3& dir, float maxDistance, uint32_t& who, combat::HitResult& hit) const override
+    {
+        uint32_t a = 0, b = 0;
+        combat::HitResult ha, hb;
+        const bool pa = m_people.raycast(from, dir, maxDistance, a, ha);
+        const bool pb = m_animals.raycast(from, dir, pa ? ha.distance : maxDistance, b, hb);
+        if (pb) {
+            who = b | kAnimalBit;
+            hit = hb;
+            return true;
+        }
+        if (pa) {
+            who = a;
+            hit = ha;
+        }
+        return pa;
+    }
+    bool findBody(const JPH::BodyID& body, uint32_t& who, int& bone) const override
+    {
+        if (m_people.findBody(body, who, bone))
+            return true;
+        if (m_animals.findBody(body, who, bone)) {
+            who |= kAnimalBit;
+            return true;
+        }
+        return false;
+    }
+    bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
+    {
+        if (who & kAnimalBit)
+            return m_animals.hit(who & ~kAnimalBit, bone, damage, impulse, point, melee);
+        return m_people.hit(who, bone, damage, impulse, point, melee);
+    }
+
+private:
+    combat::ShotTargets& m_people;
+    combat::ShotTargets& m_animals;
+};
+
 } // namespace
 
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
@@ -128,8 +206,11 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_pedTargets = std::make_unique<PedestrianTargets>(*m_peds, m_disturbances, m_shotIncident, m_officersHit);
     m_services = std::make_unique<EmergencyServices>(m_carModels, carModelWithLivery(Livery::Police),
                                                      carModelWithLivery(Livery::Ambulance), carModelWithLivery(Livery::FireEngine));
-    m_combat->setTargets(m_pedTargets.get());
-    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
+    m_wildlife = std::make_unique<wildlife::WildlifeSystem>(*m_physics);
+    m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat);
+    m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
+    m_combat->setTargets(m_allTargets.get());
+    m_hunting = std::make_unique<hunting::Hunting>();    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
     // floor, so nothing falls forever if it gets somewhere before that spot's
@@ -151,7 +232,7 @@ Simulation::~Simulation()
     m_playerCar = nullptr;
     m_combat.reset();
     m_services.reset();
-    m_peds.reset();
+    m_wildlife.reset();    m_peds.reset();
     m_traffic.reset();
     m_cars.reset();
     for (const Prop& p : m_props)
@@ -174,6 +255,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
+    m_wildlife->clear();
     m_traffic->clear();
     m_cars->clear();
     m_disturbances.clear();
@@ -199,12 +281,12 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
 }
 
-void Simulation::dropPlayerAt(float x, float z, float yaw)
+void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
     const float ground = m_world->groundHeight({x, z});
     m_collision->preload({x, ground, z}, 40.0f);
     // Find the top surface under that spot (a roof, a kerb, the road, a hilltop...).
-    const RayHit hit = m_physics->castRay({x, 1500.0f, z}, {x, -59.0f, z});
+    const RayHit hit = m_physics->castRay({x, castFrom, z}, {x, -59.0f, z});
     spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : std::max(ground, 0.0f) + 0.5f, z}, yaw);
 }
 
@@ -525,6 +607,40 @@ void Simulation::lookAround(const SimInput& /*input*/)
     m_time += kStep;
 }
 
+void Simulation::stepWildlife(const SimInput& input)
+{
+    m_wildlife->enabled = wildlifeEnabled;
+    wildlife::WildlifeInputs in;
+    in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    in.playerVelocity = m_playerCar ? m_playerCar->vehicle->state().velocity : m_player->velocity();
+    in.playerInCar = m_playerCar != nullptr;
+    in.playerDown = m_player->state() == Player::State::Ragdoll || m_player->state() == Player::State::GettingUp;
+    in.noise = &m_combat->noise();
+    in.cars = m_cars.get();
+    m_wildlife->step(*m_world, in, kStep);
+
+    // Bites and swipes.
+    for (const wildlife::AnimalAttack& a : m_wildlife->takeAttacks()) {
+        if (m_playerCar || m_player->state() != Player::State::OnFoot)
+            continue;
+        m_hunting->playerHurt(a.damage, a.species);
+        if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
+            m_player->knockDown(a.push + glm::vec3(0.0f, 2.0f, 0.0f));
+            if (m_hunting->playerHealth() <= 0.0f)
+                m_hunting->mauled();
+        }
+    }
+    hunting::HuntingContext ctx;
+    ctx.world = m_world.get();
+    ctx.wildlife = m_wildlife.get();
+    ctx.combat = m_combat.get();
+    ctx.player = m_player->feet();
+    ctx.playerYaw = m_player->yaw();
+    ctx.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
+    ctx.time = m_time;
+    m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
+}
+
 void Simulation::step(const SimInput& rawInput)
 {
     // Busted or wasted: no say in what happens for a few seconds.
@@ -543,6 +659,7 @@ void Simulation::step(const SimInput& rawInput)
     if (input.enterExit)
         getInOrOut();
     lookAround(input);
+    stepWildlife(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     m_player->step(input, kStep);
@@ -570,6 +687,7 @@ void Simulation::step(const SimInput& rawInput)
     m_physics->step(kStep);
     m_player->afterPhysics();
     m_peds->afterPhysics();
+    m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
     if (!m_playerCar) {
         // Fell through the world before its collision loaded, or waded out

@@ -1,4 +1,5 @@
 #include "Landmarks.h"
+#include "Foliage.h"
 #include "GroundMeshes.h"
 #include "Random.h"
 #include "Surfaces.h"
@@ -49,19 +50,7 @@ void lawn(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float y)
 
 void parkTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, bool far)
 {
-    Random rng(seed);
-    const float h = rng.range(2.4f, 3.2f), crown = rng.range(2.6f, 3.8f);
-    const glm::vec3 leaf = glm::vec3(0.26f, 0.42f, 0.17f) * rng.range(0.85f, 1.15f);
-    const glm::vec3 c = base + glm::vec3(0, h + crown * 0.85f, 0);
-    if (!far)
-        mb.cylinder(base, 0.18f, h + crown * 0.5f, {0.36f, 0.27f, 0.2f}, Material::Plain, 7, false, false);
-    const int clumps = far ? 1 : rng.range(4, 6);
-    for (int i = 0; i < clumps; ++i) {
-        const float a = rng.range(0.0f, 6.283f), r = far ? 0.0f : rng.range(0.2f, 0.7f) * crown;
-        const float size = far ? crown : rng.range(0.5f, 0.75f) * crown;
-        mb.ellipsoid(c + glm::vec3(std::cos(a) * r, rng.range(-0.3f, 0.4f) * crown, std::sin(a) * r), glm::vec3(size, size * 0.8f, size),
-                     leaf, Material::Foliage, far ? 8 : 10, far ? 5 : 6);
-    }
+    broadleafTree(mb, base, seed, 1.15f, far);
 }
 
 // A frustum-shaped tower (each side may lean in), lo/hi corners at the bottom and the top.

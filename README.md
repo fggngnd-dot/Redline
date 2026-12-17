@@ -8,6 +8,11 @@ and look at.
 ![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
 ![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
 ![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
+![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
+![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
+![After](docs/screenshots/visual-after-street.jpg)
+![Office towers from above: offices behind every pane, tower lobbies, piers](docs/screenshots/visual-towers-from-above.jpg)
+![Night downtown](docs/screenshots/visual-night.jpg)
 ![Shy Town's skyline 4 km away across Lake Kaskaw, drawn from the far skyline tiles](docs/screenshots/m8-skyline-from-the-lake.jpg)
 ![The whole city from the Ironback Mountains](docs/screenshots/m8-skyline-from-the-mountains.jpg)
 ![Traffic downtown: signal heads on mast arms, cars in their lanes, people at the corners](docs/screenshots/m8-traffic-lights.jpg)
@@ -91,6 +96,40 @@ collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
 `--injure-at N`, `--service-cam F W D A H`, `--noservices`, `--noradio`,
 `--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
 collapse, a shooting and a getaway with no window.
+
+## Visual pass 1: trees, towers, light and air
+
+The first of several passes toward a GTA 5-6 look (detailed characters and
+cars come next).
+
+- **Real trees**: every street, park and country tree now has a bark-textured
+  trunk that forks into limbs and branches, and a crown of 100+ leaf
+  "cards": quads carrying a picture of a cluster of leaves, cut out along
+  the leaves' outlines, so light and shadow come through the gaps (dappled
+  shade on the sidewalk). Sunlight glows through the leaves from behind.
+  Pines up close have whorls of drooping branches with needle sprays. The
+  leaf pictures (two kinds of broad leaves, pine needles, bush leaves) are
+  drawn by the game when it starts. Bark textures: Poly Haven (CC0).
+- **Office towers built for real**: up close, glass towers are no longer
+  painted boxes. Three styles: curtain wall (floor-to-ceiling glass between
+  aluminium fins, dark spandrel bands), ribbon windows between stone bands,
+  and a deep concrete frame. Every pane has an office behind it. Towers
+  stand on a tall glass lobby behind a row of columns, with a canopy over
+  the door, and finish in a parapet and a louvred plant-room screen.
+- **High-rises** get strong vertical piers and bigger windows.
+- **Ambient occlusion** (both renderers): corners, the foot of every wall,
+  under cars and inside the tree crowns are darker, the way less sky reaches
+  them. It only takes away sky light, never sunlight.
+- **Clouds**: a layer of fair-weather clouds drifts across the sky, lit by
+  the sun, and shows in glass, car paint and puddles.
+- **Colour grading**: a filmic tone curve with a touch more contrast and
+  saturation, warm highlights and cool shadows.
+- **OpenGL catches up**: the fallback renderer now draws in HDR with bloom,
+  ambient occlusion, tone mapping and FXAA like Direct3D 12, so it (and the
+  screenshots, which come from it) shows much closer to what Direct3D 12
+  shows.
+
+`REDLINE_SHOW_AO=1` (OpenGL) draws only the ambient occlusion, for tuning.
 
 ## Milestone 8: a living city (traffic, people, and the skyline from afar)
 

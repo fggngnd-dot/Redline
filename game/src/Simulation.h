@@ -11,8 +11,9 @@
 #include "Traffic.h"
 #include "World.h"
 #include "combat/Combat.h"
+#include "hunting/Hunting.h"
 #include "services/Services.h"
-
+#include "wildlife/Wildlife.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -30,6 +31,7 @@ struct SimInput : PlayerInput {
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
+    hunting::HuntingInput hunting;       // skin, trade, hunter's eye
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -55,7 +57,8 @@ public:
     void setWorld(std::shared_ptr<const World> world);
     void spawnPlayer(const glm::vec3& feet, float yaw);
     // Puts the player on the ground under (x, z), loading collision first.
-    void dropPlayerAt(float x, float z, float yaw);
+    // `castFrom`: look for the floor below this height (indoors: under the roof).
+    void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
 
@@ -93,6 +96,12 @@ public:
     const PedestrianSystem& pedestrians() const { return *m_peds; }
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    // Animals in the wild country, and the hunting that goes with them.
+    wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
+    const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
+    hunting::Hunting& hunting() { return *m_hunting; }
+    const hunting::Hunting& hunting() const { return *m_hunting; }
+    bool wildlifeEnabled = true;
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
     // Since the last call: horns, and calls to the police.
@@ -124,6 +133,7 @@ public:
     void reportPlayer(int stars);
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
+    const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
 
@@ -168,6 +178,11 @@ private:
     Car* m_playerCar = nullptr;
     std::unique_ptr<combat::Combat> m_combat;
     std::unique_ptr<combat::ShotTargets> m_pedTargets; // the pedestrians, for m_combat
+    std::unique_ptr<combat::ShotTargets> m_animalTargets; // the animals and birds
+    std::unique_ptr<combat::ShotTargets> m_allTargets;    // both: what m_combat shoots at
+    std::unique_ptr<wildlife::WildlifeSystem> m_wildlife;
+    std::unique_ptr<hunting::Hunting> m_hunting;
+    void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;

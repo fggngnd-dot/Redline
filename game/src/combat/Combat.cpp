@@ -46,9 +46,11 @@ Combat::Combat(PhysicsWorld& physics, const HumanoidRig& rig, CarSystem& cars, c
       m_dummies(std::make_unique<TargetDummies>(physics, rig))
 {
     m_slots[size_t(WeaponId::Fists)].owned = true;
-    // The sandbox hands you everything (later: shops, pick-ups and the story).
+    // The sandbox hands you everything (later: shops, pick-ups and the story),
+    // except the hunting rifle and the bow: those are bought at the outdoors store.
     for (int i = 1; i < kWeaponCount; ++i)
-        give(WeaponId(i), weaponInfo(WeaponId(i)).startAmmo);
+        if (WeaponId(i) != WeaponId::HuntingRifle && WeaponId(i) != WeaponId::Bow)
+            give(WeaponId(i), weaponInfo(WeaponId(i)).startAmmo);
 }
 
 Combat::~Combat() = default;
@@ -58,6 +60,7 @@ void Combat::clear()
     m_dummies->clear();
     m_shots.clear();
     m_impacts.clear();
+    m_arrows.clear();
     m_noise.recent.clear();
     m_reload = -1.0f;
     m_swing = -1.0f;
@@ -149,7 +152,8 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
 
     if (input.refillAmmo)
         for (int i = 1; i < kWeaponCount; ++i)
-            give(WeaponId(i), weaponInfo(WeaponId(i)).startAmmo);
+            if (owned(WeaponId(i)) || (WeaponId(i) != WeaponId::HuntingRifle && WeaponId(i) != WeaponId::Bow))
+                give(WeaponId(i), weaponInfo(WeaponId(i)).startAmmo);
     if (input.spawnDummies && !playerCar) {
         const float yaw = std::atan2(m_cameraDir.x, m_cameraDir.z);
         m_dummies->spawnRow(player.feet(), yaw, 9.0f, 4);
@@ -289,11 +293,15 @@ glm::vec3 Combat::muzzlePosition(const Player& player, const Car* playerCar, glm
         forward = glm::normalize(m_aimPoint - m);
         return m;
     }
-    const BoneTransform& fore = bones[ForeArmR];
+    // A bow is held in the left hand; the arrow leaves from its rest.
+    const bool bow = w.hold == HoldStyle::Bow;
+    const BoneTransform& fore = bones[bow ? ForeArmL : ForeArmR];
     const glm::vec3 palm = fore.position + fore.rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
     const glm::quat facing = yawRotation(player.yaw());
     forward = glm::normalize(facing * m_hold.forwardModel);
     const glm::vec3 up = glm::normalize(facing * m_hold.upModel);
+    if (bow)
+        return palm + forward * 0.06f + up * 0.035f;
     return palm + forward * w.muzzle + up * 0.07f;
 }
 
@@ -471,6 +479,18 @@ void Combat::fire(Player& player, const Car* playerCar)
     glm::vec3 firstEnd = muzzle + aimDir * w.range;
     for (int p = 0; p < w.pellets; ++p) {
         const glm::vec3 d = inCone(aimDir, spread, randomUnit(), randomUnit());
+        if (isProjectile(m_current)) {
+            // An arrow: it flies (and drops) and lands a moment later (stepArrows).
+            Arrow a;
+            a.position = a.previous = muzzle;
+            a.velocity = d * 88.0f;
+            m_arrows.push_back(a);
+            ShotEvent shot;
+            shot.weapon = m_current;
+            shot.muzzle = shot.end = muzzle;
+            m_shots.push_back(shot);
+            continue;
+        }
         const Hit hit = traceBullet(muzzle, d, w.range);
         ShotEvent shot;
         shot.weapon = m_current;
@@ -608,6 +628,42 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
     fire(player, playerCar);
 }
 
-void Combat::afterPhysics(const Player& player) { m_dummies->afterPhysics(player.feet()); }
+void Combat::afterPhysics(const Player& player)
+{
+    m_dummies->afterPhysics(player.feet());
+    stepArrows(1.0f / 60.0f);
+}
+
+void Combat::stepArrows(float dt)
+{
+    const WeaponInfo& w = weaponInfo(WeaponId::Bow);
+    for (size_t i = 0; i < m_arrows.size();) {
+        Arrow& a = m_arrows[i];
+        a.age += dt;
+        a.previous = a.position;
+        if (a.flying) {
+            a.velocity.y -= 9.81f * dt;
+            const glm::vec3 step = a.velocity * dt;
+            const float len = glm::length(step);
+            const glm::vec3 dir = step / std::max(len, 1e-5f);
+            const Hit h = traceBullet(a.position, dir, len);
+            if (h.hit) {
+                applyHit(h, dir, w, WeaponId::Bow, false);
+                a.flying = false;
+                a.inFlesh = h.dummy != SIZE_MAX || h.person != 0;
+                a.position = h.point - dir * 0.25f; // a third of the shaft sunk in
+                a.velocity = dir;                   // keeps which way it points
+                a.age = 0.0f;
+            } else {
+                a.position += step;
+            }
+        }
+        if ((a.flying && a.age > 6.0f) || (!a.flying && (a.inFlesh || a.age > 90.0f)) || m_arrows.size() > 64) {
+            m_arrows.erase(m_arrows.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+}
 
 } // namespace sandbox::combat
