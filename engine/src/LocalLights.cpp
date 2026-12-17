@@ -24,4 +24,16 @@ size_t Renderer::packLocalLights(const glm::vec3& camera, const glm::vec3& origi
     return n;
 }
 
+void Renderer::packBlackouts(glm::vec4* areas, float* levels) const
+{
+    for (size_t i = 0; i < kMaxBlackouts; ++i) {
+        areas[i] = glm::vec4(0.0f);
+        levels[i] = 0.0f;
+    }
+    for (size_t i = 0; i < blackouts.size() && i < kMaxBlackouts; ++i) {
+        areas[i] = glm::vec4(blackouts[i].min, blackouts[i].max);
+        levels[i] = std::clamp(blackouts[i].level, 0.0f, 1.0f);
+    }
+}
+
 } // namespace redline

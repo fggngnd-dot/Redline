@@ -1,4 +1,5 @@
 #include "WorldMeshes.h"
+#include "power/Yard.h"
 #include "Foliage.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
@@ -1398,8 +1399,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
     mb.texture = -1;
     for (const Lot& lot : b.lots) {
-        if (lot.place != PlaceId::None)
-            continue; // hand-built (places/), added by buildChunk
+        if (lot.place != PlaceId::None || lot.utility)
+            continue; // hand-built (places/, power/), added elsewhere
         if (lot.house)
             house(mb, lot, k, far);
         else
@@ -1597,6 +1598,21 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
                 placeColliders(world, lot, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
+    // Substation yards whose middle is in this chunk: fence, control house, transformers (turned with the yard).
+    for (const UtilitySite& site : world.utilitySites()) {
+        const glm::vec3 o = power::yardToWorld(world, site, glm::vec3(0.0f));
+        if (o.x < out.origin.x || o.x >= out.origin.x + world.chunkSize() || o.z < out.origin.z ||
+            o.z >= out.origin.z + world.chunkSize())
+            continue;
+        std::vector<redline::Bounds> yard;
+        power::yardColliders(world, site, yard);
+        const glm::mat3 R = power::yardRotation(site);
+        for (const redline::Bounds& b : yard) {
+            const size_t first = boxes.vertexCount();
+            boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
+            boxes.transformFrom(first, R, o - out.origin);
+        }
+    }
     for (const redline::Vertex& v : boxes.data().vertices) {
         out.vertices.push_back(v);
         out.bounds.include(v.position + out.origin);
@@ -1651,6 +1667,8 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
                 continue;
             }
             for (const Lot& lot : b.lots) {
+                if (lot.utility)
+                    continue; // a substation yard (power/PowerView draws it)
                 if (lot.place != PlaceId::None)
                     buildPlaceGeometry(mb, world, lot, LayerFar);
                 else if (lot.house)

@@ -639,6 +639,9 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
         if (!d.crime)
             continue;
         for (const Eye& e : eyes) {
+            // Seen by one person only (stealth/): counts only if that person is this officer.
+            if (d.onlyFor != 0 && d.onlyFor != e.id)
+                continue;
             const float dist = glm::length(d.position - e.at);
             const float reach = d.kind == Disturbance::Kind::Gunshot ? 90.0f : 40.0f;
             if (dist > reach)
@@ -663,20 +666,22 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
     for (const Eye& e : eyes) {
         CrewState& cs = m_crew[e.id];
         const float dist = glm::length(player.chest - e.at);
-        const float range = player.car ? 75.0f : 50.0f;
+        // In the dark, crouched or keeping still you're much harder to pick out (stealth/).
+        const float vis = player.car ? 1.0f : std::clamp(player.visibility, 0.0f, 1.3f);
+        const float range = player.car ? 75.0f : 50.0f * (0.3f + 0.7f * std::min(vis, 1.0f));
         if (dist > range) {
             cs.spotted = std::max(0.0f, cs.spotted - dt);
             continue;
         }
         const glm::vec2 to = glm::normalize(xz(player.chest - e.at) + glm::vec2(1e-4f));
         const bool inView = dist < 4.0f || glm::dot(to, e.facing) > (e.onFoot ? -0.1f : -0.6f);
-        if (!inView || !canSee(physics, e.at, player.chest)) {
+        if (!inView || player.hidden || !canSee(physics, e.at, player.chest)) {
             cs.spotted = std::max(0.0f, cs.spotted - dt);
             continue;
         }
         // Already on to you: they keep you in sight. Otherwise it takes a moment to be sure.
         const bool following = time - cs.lastSaw < 2.0f || m_wanted.hot(time);
-        cs.spotted += dt * (following ? 4.0f : match * (1.6f - dist / range));
+        cs.spotted += dt * (following ? 4.0f * std::max(vis, 0.35f) : match * (1.6f - dist / range) * std::max(vis, 0.1f));
         if (cs.spotted > 0.8f) {
             cs.spotted = 1.0f;
             cs.lastSaw = time;
@@ -1378,7 +1383,9 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         o.action = A::None;
         o.hasFace = true;
         o.face = pelvis;
-        if (helper->atGoal() || flatDistance(helper->position, head) < 0.8f) {
+        // (Or close enough and not getting any closer: a car door, a bystander or the body itself in the way.)
+        if (helper->atGoal() || flatDistance(helper->position, head) < 0.8f ||
+            (cs.timer > 6.0f && flatDistance(helper->position, head) < 1.6f)) {
             if (glm::length(xz(pelvis) - cover) < 1.2f) {
                 cs.task = T::FirstAid; // already as safe as it gets
                 m_crew[hurt->id].inCover = true;

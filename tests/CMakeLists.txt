@@ -31,6 +31,12 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
 
+# Stealth and the power grid: substations placed, blackouts and repair crews,
+# transformers shot out, the Blackout Sequence, detection meters that fill
+# gradually (day vs night, behind, hidden), curious civilians.
+add_executable(RedlineStealthChecks StealthChecks.cpp)
+target_link_libraries(RedlineStealthChecks PRIVATE RedlineGame)
+
 # Wounds and gore: where bullets land decides what they do, bleeding out,
 # severed limbs and crushed heads (by the gore setting), and staged shootings
 # on the island (people go down, crawl, stagger off clutching wounds).
