@@ -53,6 +53,19 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # The emergency services: police, ambulances, the fire department.
+    src/services/DispatchRadio.cpp
+    src/services/DispatchRadio.h
+    src/services/Places.cpp
+    src/services/Places.h
+    src/services/Services.cpp
+    src/services/Services.h
+    src/services/Stations.cpp
+    src/services/Stations.h
+    src/services/Wanted.cpp
+    src/services/ServiceView.cpp
+    src/services/ServiceView.h
+    src/services/Wanted.h
     # Weapons and fighting
     src/combat/Combat.cpp
     src/combat/Combat.h
@@ -88,6 +101,10 @@ add_library(RedlineGame STATIC
     src/wildlife/Wildlife.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
+if(WIN32)
+    # The police radio's voice: the speech engine built into Windows.
+    target_link_libraries(RedlineGame PRIVATE sapi ole32)
+endif()
 target_include_directories(RedlineGame PUBLIC src)
 
 # Redline Sandbox: a test bed that uses the engine. Walk (or fly) around a generated world.

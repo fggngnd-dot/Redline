@@ -34,6 +34,23 @@ redline::physics::HumanoidPose handsUpPose(float time);
 void phoneToEar(redline::physics::HumanoidPose& p);
 void phoneInHands(redline::physics::HumanoidPose& p);
 
+// The emergency services at work.
+// Down on one knee by a patient, both hands working at their chest.
+redline::physics::HumanoidPose kneelPose(float time);
+// Lying flat on the back (a patient on a stretcher; place it with the body tipped back).
+redline::physics::HumanoidPose lyingPose();
+// Arm overrides: a pistol held in both hands (pitch: radians, + = up); a fire
+// hose held at the hip in both hands; a stretcher's handles in front; one hand
+// talking; writing in a notebook; reaching forward to cuff someone; the shoulder radio.
+void aimTwoHands(redline::physics::HumanoidPose& p, float pitch);
+void pistolLowReady(redline::physics::HumanoidPose& p);
+void holdHose(redline::physics::HumanoidPose& p, float time);
+void carryHandles(redline::physics::HumanoidPose& p);
+void talkGesture(redline::physics::HumanoidPose& p, float time);
+void writeNotes(redline::physics::HumanoidPose& p);
+void reachToCuff(redline::physics::HumanoidPose& p, float time);
+void shoulderRadio(redline::physics::HumanoidPose& p);
+
 // Blends two poses (t = 0 gives a, t = 1 gives b).
 redline::physics::HumanoidPose blendPoses(const redline::physics::HumanoidPose& a,
                                           const redline::physics::HumanoidPose& b, float t);

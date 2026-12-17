@@ -186,4 +186,131 @@ void phoneInHands(HumanoidPose& p)
     p.local[Head] = rotX(0.42f);
 }
 
+void aimRightArm(HumanoidPose& p, float pitch)
+{
+    // Right arm straight out at the target, a little across the body.
+    p.local[UpperArmR] = rotY(0.0f) * rotZ(0.16f) * rotX(-1.52f - pitch);
+    p.local[ForeArmR] = rotX(-0.06f);
+    p.local[Chest] = p.local[Chest] * rotY(-0.12f);
+}
+
+// ---- The emergency services ---------------------------------------------------
+
+HumanoidPose kneelPose(float time)
+{
+    HumanoidPose p;
+    const float work = 0.08f * std::sin(time * 6.5f); // chest compressions / working hands
+    // Right foot planted ahead (thigh level, shin down), left knee on the ground (shin back along it).
+    p.pelvisOffset = {0.0f, -0.46f, -0.05f};
+    p.local[ThighR] = rotX(-1.45f) * rotZ(-0.12f);
+    p.local[ShinR] = rotX(1.45f);
+    p.local[FootR] = rotX(0.0f);
+    p.local[ThighL] = rotX(-0.15f) * rotZ(0.08f);
+    p.local[ShinL] = rotX(1.55f);
+    p.local[FootL] = rotX(0.5f);
+    // Leaning over the patient.
+    p.local[Spine] = rotX(0.38f + work * 0.4f);
+    p.local[Chest] = rotX(0.22f + work);
+    p.local[Head] = rotX(0.3f);
+    p.local[UpperArmL] = rotZ(-0.12f) * rotX(-0.95f - work);
+    p.local[UpperArmR] = rotZ(0.12f) * rotX(-0.95f - work);
+    p.local[ForeArmL] = rotX(-0.35f) * rotZ(-0.3f);
+    p.local[ForeArmR] = rotX(-0.35f) * rotZ(0.3f);
+    return p;
+}
+
+HumanoidPose lyingPose()
+{
+    HumanoidPose p;
+    // Arms by the sides, a little out; legs straight; head back.
+    p.local[UpperArmL] = rotZ(0.12f);
+    p.local[UpperArmR] = rotZ(-0.12f);
+    p.local[ForeArmL] = rotX(-0.15f);
+    p.local[ForeArmR] = rotX(-0.15f);
+    p.local[ThighL] = rotZ(0.04f);
+    p.local[ThighR] = rotZ(-0.04f);
+    p.local[FootL] = rotX(0.35f);
+    p.local[FootR] = rotX(0.35f);
+    p.local[Head] = rotX(-0.1f);
+    return p;
+}
+
+void aimTwoHands(HumanoidPose& p, float pitch)
+{
+    // Both arms out, hands meeting on the grip in front of the chest-line.
+    p.local[UpperArmR] = rotZ(0.32f) * rotX(-1.5f - pitch);
+    p.local[ForeArmR] = rotX(-0.08f) * rotZ(0.1f);
+    p.local[UpperArmL] = rotZ(-0.62f) * rotX(-1.42f - pitch);
+    p.local[ForeArmL] = rotX(-0.35f) * rotZ(-0.35f);
+    p.local[Chest] = p.local[Chest] * rotY(-0.1f);
+    p.local[Head] = p.local[Head] * rotX(0.06f);
+}
+
+void pistolLowReady(HumanoidPose& p)
+{
+    // Both hands on the pistol, pointed at the ground a couple of metres ahead.
+    p.local[UpperArmR] = rotZ(0.2f) * rotX(-0.55f);
+    p.local[ForeArmR] = rotX(-0.35f) * rotZ(0.1f);
+    p.local[UpperArmL] = rotZ(-0.35f) * rotX(-0.5f);
+    p.local[ForeArmL] = rotX(-0.6f) * rotZ(-0.4f);
+}
+
+void holdHose(HumanoidPose& p, float time)
+{
+    const float sway = 0.04f * std::sin(time * 2.3f);
+    // Nozzle at waist height out front, braced against the kick.
+    p.local[UpperArmR] = rotZ(0.25f) * rotX(-0.75f + sway);
+    p.local[ForeArmR] = rotX(-0.75f) * rotZ(0.25f);
+    p.local[UpperArmL] = rotZ(-0.2f) * rotX(-0.95f + sway);
+    p.local[ForeArmL] = rotX(-0.55f) * rotZ(-0.4f);
+    p.local[Spine] = p.local[Spine] * rotX(0.12f);
+    p.local[ThighL] = p.local[ThighL] * rotX(-0.25f);
+    p.local[ShinL] = p.local[ShinL] * rotX(0.3f);
+}
+
+void carryHandles(HumanoidPose& p)
+{
+    // Arms down and a little forward, gripping the handles at hip height.
+    p.local[UpperArmL] = rotZ(0.08f) * rotX(-0.32f);
+    p.local[UpperArmR] = rotZ(-0.08f) * rotX(-0.32f);
+    p.local[ForeArmL] = rotX(-0.55f);
+    p.local[ForeArmR] = rotX(-0.55f);
+}
+
+void talkGesture(HumanoidPose& p, float time)
+{
+    const float g = 0.18f * std::sin(time * 3.1f) + 0.08f * std::sin(time * 7.3f);
+    p.local[UpperArmR] = rotZ(-0.2f) * rotX(-0.35f + g * 0.5f);
+    p.local[ForeArmR] = rotX(-1.25f - g) * rotZ(0.2f);
+    p.local[Head] = p.local[Head] * rotY(0.12f * std::sin(time * 0.9f));
+}
+
+void writeNotes(HumanoidPose& p)
+{
+    // Notebook in the left hand, pen in the right, head down.
+    p.local[UpperArmL] = rotZ(-0.05f) * rotX(-0.35f);
+    p.local[ForeArmL] = rotX(-1.4f) * rotZ(-0.45f);
+    p.local[UpperArmR] = rotZ(0.05f) * rotX(-0.3f);
+    p.local[ForeArmR] = rotX(-1.3f) * rotZ(0.55f);
+    p.local[Head] = rotX(0.35f);
+}
+
+void reachToCuff(HumanoidPose& p, float time)
+{
+    const float w = 0.06f * std::sin(time * 9.0f);
+    p.local[UpperArmL] = rotZ(-0.15f) * rotX(-1.05f + w);
+    p.local[UpperArmR] = rotZ(0.15f) * rotX(-1.05f - w);
+    p.local[ForeArmL] = rotX(-0.45f);
+    p.local[ForeArmR] = rotX(-0.45f);
+    p.local[Spine] = p.local[Spine] * rotX(0.2f);
+}
+
+void shoulderRadio(HumanoidPose& p)
+{
+    // Left hand up to the radio on the right shoulder, head turned to it.
+    p.local[UpperArmL] = rotZ(-0.35f) * rotX(-0.85f);
+    p.local[ForeArmL] = rotX(-1.9f) * rotZ(-0.9f);
+    p.local[Head] = p.local[Head] * rotY(-0.25f) * rotX(0.1f);
+}
+
 } // namespace sandbox

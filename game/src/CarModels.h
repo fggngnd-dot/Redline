@@ -20,6 +20,14 @@ namespace sandbox {
 
 enum class BodyStyle { Sedan, Hatchback, Muscle, SUV, Pickup, Coupe };
 
+// The paint scheme of an emergency vehicle (painted into the body itself).
+enum class Livery {
+    None,
+    Police,     // Shy Town P.D.: white, with the blue checkered band along the sides, push bar, light bar
+    Ambulance,  // a box-bodied van: white, red stripe, light bar
+    FireEngine, // fire-engine red, white stripe, equipment body, ladder, light bar
+};
+
 // What the engine sounds like (the audio synthesiser reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
 
@@ -49,6 +57,7 @@ struct CarDesign {
     glm::vec3 rimColor{0.72f, 0.73f, 0.75f};
     float rimRoughness = 0.22f;
     bool redCalipers = false;
+    Livery livery = Livery::None;
     std::vector<glm::vec3> paints; // sRGB paint colours this model is sold in
     float metallicShare = 0.6f;    // how many of them are metallic
 
@@ -71,7 +80,14 @@ struct CarModelData {
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
     glm::vec3 center{0.0f};
+    // Emergency vehicles: the light bar's centre on the roof (car frame) and its half width.
+    bool hasLightBar = false;
+    glm::vec3 lightBar{0.0f};
+    float lightBarHalfWidth = 0.0f;
 };
+
+// Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
+int carModelWithLivery(Livery livery);
 
 CarModelData buildCarModel(const CarDesign& design);
 

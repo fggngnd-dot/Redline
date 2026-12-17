@@ -1,0 +1,337 @@
+#include "ServiceView.h"
+
+#include "../Simulation.h"
+#include "../combat/WeaponMeshes.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox {
+
+using namespace redline;
+using namespace redline::physics;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+std::unique_ptr<Mesh> upload(const MeshData& d) { return std::make_unique<Mesh>(d); }
+
+float hash01(float x)
+{
+    const float s = std::sin(x * 12.9898f) * 43758.5453f;
+    return s - std::floor(s);
+}
+
+glm::mat3 yawMat(float yaw) { return glm::mat3_cast(glm::angleAxis(yaw, glm::vec3(0, 1, 0))); }
+
+} // namespace
+
+ServiceView::ServiceView()
+{
+    {
+        MeshBuilder mb;
+        // A tongue of flame: a stretched ellipsoid, glowing orange.
+        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.22f, 0.55f, 0.22f}, {1.0f, 0.42f, 0.08f}, Material::Emissive, 10, 8);
+        m_flame = upload(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.3f, 0.0f}, {0.16f, 0.32f, 0.16f}, {1.0f, 0.78f, 0.35f}, Material::Emissive, 10, 8);
+        m_flameCore = upload(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.42f, 0.5f}, {0.16f, 0.16f, 0.17f}, Material::Plain, 12, 8);
+        m_smoke = upload(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.05f, 0.05f, 0.12f}, {0.78f, 0.86f, 0.95f}, Material::Plain, 6, 4);
+        m_drop = upload(mb.data());
+    }
+    {
+        // A stretcher: alloy frame on folding legs and wheels, a navy mattress (along Z, 2 m long).
+        MeshBuilder mb;
+        const glm::vec3 alloy{0.72f, 0.73f, 0.75f}, navy{0.06f, 0.1f, 0.25f}, black{0.03f, 0.03f, 0.03f};
+        mb.box({-0.3f, -0.04f, -1.0f}, {-0.27f, 0.0f, 1.0f}, alloy, Material::Metal);
+        mb.box({0.27f, -0.04f, -1.0f}, {0.3f, 0.0f, 1.0f}, alloy, Material::Metal);
+        mb.box({-0.29f, 0.0f, -0.98f}, {0.29f, 0.09f, 0.98f}, navy, Material::Plain);
+        mb.box({-0.27f, 0.09f, 0.72f}, {0.27f, 0.16f, 0.96f}, {0.9f, 0.9f, 0.9f}, Material::Plain); // pillow
+        for (float z : {-0.75f, 0.75f})
+            for (float x : {-0.24f, 0.24f}) {
+                mb.box({x - 0.02f, -0.8f, z - 0.02f}, {x + 0.02f, -0.04f, z + 0.02f}, alloy, Material::Metal);
+                mb.box({x - 0.03f, -0.85f, z - 0.05f}, {x + 0.03f, -0.75f, z + 0.05f}, black, Material::Plain);
+            }
+        m_stretcher = upload(mb.data());
+    }
+    {
+        const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
+        m_pistol = upload(pistol.mesh);
+        m_pistolMuzzle = pistol.muzzle;
+        m_flash = upload(combat::buildMuzzleFlashMesh(false));
+    }
+}
+
+ServiceView::~ServiceView() = default;
+
+const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int model)
+{
+    auto it = m_bars.find(model);
+    if (it != m_bars.end())
+        return it->second;
+    const CarModelData& md = sim.carModels()[size_t(model)];
+    const Livery livery = carCatalogue()[size_t(model)].livery;
+    const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f};
+    const glm::vec3 right = livery == Livery::Police ? blue : red;
+    auto lens = [&](bool left, const glm::vec3& colour, bool on) {
+        MeshBuilder mb;
+        const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
+        // The car's +X is its left.
+        const float x0 = left ? 0.04f : -hw, x1 = left ? hw : -0.04f;
+        mb.box({x0, y - 0.04f, z - 0.13f}, {x1, y + 0.05f, z + 0.13f}, on ? colour : colour * 0.35f,
+               on ? Material::Emissive : Material::Plain);
+        return upload(mb.data());
+    };
+    LightBar bar;
+    bar.leftOn = lens(true, red, true);
+    bar.leftOff = lens(true, red, false);
+    bar.rightOn = lens(false, right, true);
+    bar.rightOff = lens(false, right, false);
+    return m_bars.emplace(model, std::move(bar)).first->second;
+}
+
+void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
+                       std::vector<MeshInstance>& out)
+{
+    // Light bars on emergency vehicles.
+    for (const auto& a : sim.traffic().agents()) {
+        if (!a->unit || !sim.carModels()[size_t(a->model)].hasLightBar)
+            continue;
+        glm::vec3 pos;
+        glm::quat rot;
+        if (a->car) {
+            pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+            rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+        } else {
+            pos = glm::mix(a->previousPosition, a->position, blend);
+            rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+        }
+        if (glm::length(pos - viewPos) > 600.0f)
+            continue;
+        const LightBar& bar = lightBar(sim, a->model);
+        const glm::mat3 r = glm::mat3_cast(rot);
+        bool left = false, right = false;
+        if (a->lightsOn) {
+            // Alternating double flashes, each unit on its own beat.
+            const float t = std::fmod(time * 1.6f + float(a->unit) * 0.37f, 1.0f);
+            const bool flash = std::fmod(t * 4.0f, 1.0f) < 0.55f;
+            left = t < 0.5f && flash;
+            right = t >= 0.5f && flash;
+        }
+        out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
+        out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
+    }
+
+    // Burning cars: flames from the engine bay, a column of smoke.
+    for (const CarFire& f : sim.services().fires()) {
+        if (glm::length(f.position - viewPos) > 500.0f)
+            continue;
+        const float burn = f.out ? 0.0f : (f.smoulder > 0.0f ? 0.0f : f.intensity);
+        const float seed = float(f.carId) * 1.7f;
+        if (burn > 0.02f) {
+            const int tongues = 3 + int(burn * 7.0f);
+            for (int i = 0; i < tongues; ++i) {
+                const float k = float(i);
+                const float flick = 0.75f + 0.35f * std::sin(time * (9.0f + k * 1.3f) + k * 2.1f + seed);
+                const float ang = k * 2.39996f + seed;
+                const float rad = 0.15f + 0.55f * hash01(k + seed) * burn;
+                const glm::vec3 at = f.position + glm::vec3(std::cos(ang) * rad, -0.15f, std::sin(ang) * rad);
+                const float h = (0.6f + 1.4f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + seed));
+                const float wdt = 0.7f + 0.8f * burn;
+                const glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
+                out.push_back({m_flame.get(), m, at});
+                out.push_back({m_flameCore.get(), m * 0.8f, at});
+            }
+        }
+        // Smoke: puffs rising and spreading (thin smoke from a smoulder or once it's out).
+        const float thick = f.out || burn <= 0.02f ? 0.35f : 0.5f + 0.5f * burn;
+        const int puffs = 14;
+        for (int i = 0; i < puffs; ++i) {
+            const float life = 7.0f;
+            const float age = std::fmod(time + float(i) * life / float(puffs) + seed, life) / life; // 0..1
+            const float drift = age * age * 9.0f;
+            const glm::vec3 at = f.position + glm::vec3(drift * 0.8f + std::sin(float(i) * 1.7f) * age * 1.5f,
+                                                        0.6f + age * 11.0f * thick,
+                                                        drift * 0.3f + std::cos(float(i) * 2.3f) * age * 1.5f);
+            const float size = (0.5f + age * 3.2f) * thick * (1.0f - age * 0.35f);
+            if (size < 0.05f)
+                continue;
+            out.push_back({m_smoke.get(), glm::mat3(size), at});
+        }
+    }
+
+    // The crews: officers' pistols, hose water, stretchers.
+    for (const auto& pp : sim.pedestrians().people()) {
+        const Pedestrian& p = *pp;
+        if (p.role == Pedestrian::Role::Civilian || p.hidden || p.state != Pedestrian::State::Responding)
+            continue;
+        if (glm::length(p.position - viewPos) > 160.0f)
+            continue;
+        auto bone = [&](int b) {
+            return BoneTransform{glm::mix(p.previousBones[size_t(b)].position, p.bones[size_t(b)].position, blend),
+                                 glm::slerp(p.previousBones[size_t(b)].rotation, p.bones[size_t(b)].rotation, blend)};
+        };
+        using A = Pedestrian::Action;
+        if (p.role == Pedestrian::Role::Officer && (p.orders.action == A::AimPistol || p.orders.action == A::PistolLow)) {
+            const BoneTransform fore = bone(ForeArmR);
+            const float len = sim.pedestrians().rigOf(p).boneLength(ForeArmR);
+            // The gun's +Z (muzzle) down the forearm, its +Y along the bone's +Z.
+            const glm::mat3 toGun(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
+            const glm::mat3 r = glm::mat3_cast(fore.rotation) * toGun;
+            const glm::vec3 grip = fore.position + fore.rotation * glm::vec3(0.0f, -len - 0.05f, 0.02f);
+            out.push_back({m_pistol.get(), r, grip});
+            if (sim.time() - p.orders.lastShot < 0.06f)
+                out.push_back({m_flash.get(), r, grip + r * m_pistolMuzzle});
+        }
+        if (p.role == Pedestrian::Role::Firefighter && p.orders.action == A::Hose && p.orders.hasFace) {
+            // A stream of water from the nozzle at the hip, arcing onto the fire.
+            const glm::vec3 hand = bone(ForeArmR).position + bone(ForeArmR).rotation * glm::vec3(0.0f, -0.3f, 0.0f);
+            const glm::vec3 target = p.orders.face;
+            const glm::vec3 d = target - hand;
+            const float dist = glm::length(glm::vec2(d.x, d.z));
+            const int drops = 26;
+            for (int i = 0; i < drops; ++i) {
+                const float t = std::fmod(float(i) / float(drops) + time * 1.9f + float(p.id) * 0.13f, 1.0f);
+                glm::vec3 at = hand + d * t;
+                at.y += std::sin(t * kPi) * (0.6f + dist * 0.12f);
+                at += glm::vec3(hash01(float(i) + p.id) - 0.5f, 0.0f, hash01(float(i) * 1.3f + p.id) - 0.5f) * (0.12f * t);
+                glm::vec3 dir = glm::normalize(d + glm::vec3(0.0f, std::cos(t * kPi) * (1.2f + dist * 0.3f), 0.0f));
+                const glm::vec3 up = std::abs(dir.y) > 0.95f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
+                const glm::vec3 side = glm::normalize(glm::cross(up, dir));
+                const glm::mat3 m(side, glm::cross(dir, side), dir * 2.2f);
+                out.push_back({m_drop.get(), m * (1.0f + t * 1.2f), at});
+            }
+        }
+    }
+    for (const auto& u : sim.services().units())
+        if (u->stretcherOut)
+            out.push_back({m_stretcher.get(), yawMat(u->stretcherYaw), u->stretcher});
+}
+
+std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
+{
+    std::vector<SirenSource> out;
+    for (const auto& a : sim.traffic().agents()) {
+        if (!a->unit || !a->orders.siren || a->hold)
+            continue;
+        SirenSource s;
+        s.position = a->car ? a->car->current.position : a->position;
+        const Livery l = carCatalogue()[size_t(a->model)].livery;
+        s.kind = l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
+        s.id = a->unit;
+        out.push_back(s);
+    }
+    return out;
+}
+
+void ServiceView::message(const std::string& text, float time)
+{
+    if (text == "BUSTED" || text == "WASTED") {
+        m_banner = text;
+        m_bannerTime = time;
+        return;
+    }
+    m_lines.push_back({text, time});
+    while (m_lines.size() > 5)
+        m_lines.pop_front();
+}
+
+void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, float time, bool flying)
+{
+    if (size.y <= 0)
+        return;
+    const float s = float(size.y) / 1080.0f;
+    const WantedLevel& wanted = sim.services().wanted();
+    const float simTime = sim.time();
+
+    // Wanted stars, top right.
+    if (!flying) {
+        const float r = 21.0f * s;
+        const float gap = 50.0f * s;
+        const glm::vec2 first(float(size.x) - 48.0f * s - gap * 4.0f, 60.0f * s);
+        const bool blink = wanted.searching(simTime) && std::fmod(time, 0.9f) < 0.45f;
+        for (int i = 0; i < 5; ++i) {
+            const glm::vec2 c = first + glm::vec2(gap * float(i), 0.0f);
+            const bool lit = i < wanted.stars();
+            Rgba col = lit ? Rgba{1.0f, 0.82f, 0.25f, blink ? 0.45f : 1.0f} : Rgba::black(0.35f);
+            glm::vec2 pts[10];
+            for (int k = 0; k < 10; ++k) {
+                const float a = -kPi * 0.5f + float(k) * kPi / 5.0f;
+                const float rr = (k % 2 == 0) ? r : r * 0.45f;
+                pts[k] = c + glm::vec2(std::cos(a), std::sin(a)) * rr;
+            }
+            for (int k = 0; k < 10; ++k) {
+                // A dark rim first, then the star.
+                hud.triangle(c, pts[k] * 1.0f + (pts[k] - c) * 0.18f, pts[(k + 1) % 10] + (pts[(k + 1) % 10] - c) * 0.18f,
+                             Rgba::black(lit ? 0.55f : 0.25f));
+            }
+            for (int k = 0; k < 10; ++k)
+                hud.triangle(c, pts[k], pts[(k + 1) % 10], col);
+        }
+        if (wanted.active()) {
+            std::string line = wanted.hot(simTime) ? "POLICE HAVE EYES ON YOU" : "SEARCHING THE AREA";
+            hud.shadowedText(line, {float(size.x) - 40.0f * s, 112.0f * s}, 26.0f * s,
+                             wanted.hot(simTime) ? Rgba{1.0f, 0.35f, 0.3f, 1.0f} : Rgba::white(0.9f), TextAlign::Right);
+            // What they're going on: who, what car, and how fresh it is.
+            float y = 142.0f * s;
+            const SuspectDescription& d = wanted.description();
+            const std::string who = d.person(simTime), car = d.vehicle(simTime);
+            if (!who.empty()) {
+                hud.shadowedText("Suspect: " + who, {float(size.x) - 40.0f * s, y}, 20.0f * s, Rgba::white(0.85f), TextAlign::Right);
+                y += 25.0f * s;
+            }
+            if (!car.empty()) {
+                hud.shadowedText("Vehicle: " + car, {float(size.x) - 40.0f * s, y}, 20.0f * s, Rgba::white(0.85f), TextAlign::Right);
+                y += 25.0f * s;
+            }
+            const int sure = int(std::round(wanted.confidence(simTime) * 100.0f));
+            char line2[128];
+            std::snprintf(line2, sizeof line2, "Description %d%% fresh  |  %d crime%s, heat %.0f", sure, wanted.crimes(),
+                          wanted.crimes() == 1 ? "" : "s", double(wanted.heat()));
+            hud.shadowedText(line2, {float(size.x) - 40.0f * s, y}, 19.0f * s, Rgba::white(0.6f), TextAlign::Right);
+        }
+        // Health, bottom left (only once hurt).
+        if (sim.health() < 99.5f) {
+            const glm::vec2 at(40.0f * s, float(size.y) - 56.0f * s), barSize(260.0f * s, 12.0f * s);
+            hud.rect(at - glm::vec2(3.0f * s), barSize + glm::vec2(6.0f * s), Rgba::black(0.5f));
+            hud.rect(at, {barSize.x * sim.health() / 100.0f, barSize.y}, Rgba{0.86f, 0.13f, 0.16f, 0.95f});
+        }
+    }
+
+    // Radio chatter, top left: each line fades after a while.
+    float y = 54.0f * s;
+    for (const Line& l : m_lines) {
+        const float age = time - l.time;
+        if (age > 9.0f)
+            continue;
+        const float alpha = std::clamp(9.0f - age, 0.0f, 1.0f);
+        hud.shadowedText(l.text, {40.0f * s, y}, 24.0f * s, Rgba{0.75f, 0.9f, 1.0f, alpha});
+        y += 32.0f * s;
+    }
+
+    // BUSTED / WASTED.
+    const float since = time - m_bannerTime;
+    if (since < 6.0f) {
+        const float alpha = std::clamp(since * 2.0f, 0.0f, 1.0f) * std::clamp(6.0f - since, 0.0f, 1.0f);
+        hud.rect({0.0f, float(size.y) * 0.42f}, {float(size.x), float(size.y) * 0.16f}, Rgba::black(0.45f * alpha));
+        hud.shadowedText(m_banner, {float(size.x) * 0.5f, float(size.y) * 0.535f}, 120.0f * s,
+                         m_banner == "WASTED" ? Rgba{0.9f, 0.15f, 0.12f, alpha} : Rgba{0.95f, 0.95f, 0.95f, alpha},
+                         TextAlign::Center);
+    }
+}
+
+} // namespace sandbox
