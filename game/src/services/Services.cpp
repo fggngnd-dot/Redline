@@ -1,6 +1,7 @@
 #include "Services.h"
 
 #include "Places.h"
+#include "../damage/Scene.h"
 #include "../Random.h"
 #include "../Streets.h"
 
@@ -1221,7 +1222,10 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         inc.id = m_nextIncident++;
         inc.type = Incident::Type::Medical;
         inc.position = p.bones[Pelvis].position;
-        inc.what = "someone hurt and lying in the street";
+        {
+            const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
+            inc.what = p.wounds.hurt() ? sev.summary() : "someone hurt and lying in the street";
+        }
         inc.time = time;
         inc.patient = p.id;
         m_incidents.push_back(inc);
@@ -1230,8 +1234,14 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         ServiceUnit* u = dispatch(w, UnitKind::Ambulance, xz(inc.position), inc.id, true, time);
         u->patient = p.id;
         m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
-        dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
-                                      ". Caller reports they're not moving. Code three.");
+        if (p.wounds.hurt()) {
+            const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
+            dispatchSays(time + 1.0f, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
+                                          services::radioPlace(w, inc.position) + ". Caller reports " + sev.summary() + ". Code three.");
+        } else {
+            dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
+                                          ". Caller reports they're not moving. Code three.");
+        }
         unitSays(time + 1.3f, *u, callsign(*u) + ", copy, en route.", false, true);
     }
 }
@@ -1368,6 +1378,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
                     }
                     o.action = A::Kneel;
                     cs.timer += dt;
+                    patient->wounds.treat(dt); // pressure, packing, a tourniquet: the bleeding slows
                 } else {
                     o.action = A::None;
                 }
@@ -1383,6 +1394,20 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
                 allTreating = allCarrying = false;
                 break;
             }
+        }
+        if (allTreating && !u.stretcherOut && patient->wounds.dead) {
+            // Nothing to be done: they call it, cover the body and leave it for the coroner.
+            patient->wounds.covered = true;
+            patient->keep = false;
+            const damage::SceneSeverity sev = damage::assessScene(people, pelvis, 20.0f);
+            say(out, "Paramedics: no pulse, calling it. Body covered for the coroner");
+            unitSays(m_time, u, callsign(u) + ", we've got a DOA, " + sev.summary() + ". Requesting the coroner.");
+            dispatchSays(m_time + 4.0f, "Copy, " + callsign(u) + ". Coroner is notified.");
+            u.patient = 0;
+            for (uint32_t id : u.crew)
+                if (Pedestrian* m = people.find(id))
+                    m->orders.action = A::None;
+            return;
         }
         if (allTreating && !u.stretcherOut) {
             // Treated: onto the stretcher (it comes off the back of the rig) and lifted.

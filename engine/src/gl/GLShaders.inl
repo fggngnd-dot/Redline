@@ -336,7 +336,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -743,6 +743,14 @@ void main()
         metal = flake * 0.6;
         roughness = mix(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        textured = false;
+    } else if (vMaterial == MAT_BLOOD) {
+        // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
+        float dry = clamp(vUV.x, 0.0, 1.0);
+        albedo = vAlbedo;
+        roughness = mix(0.13, 0.72, dry);
+        f0s = 0.03;
+        mirror = 0.02 * (1.0 - dry);
         textured = false;
     } else if (vMaterial == MAT_METAL) {
         metal = 1.0;

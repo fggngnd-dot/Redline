@@ -99,6 +99,22 @@ add_library(RedlineGame STATIC
     src/places/PlaceSystem.h
     src/places/PlacesView.cpp
     src/places/PlacesView.h
+    # Wounds, blood and gore
+    src/damage/BloodEvents.h
+    src/damage/Scene.cpp
+    src/damage/Scene.h
+    src/damage/WoundPoses.cpp
+    src/damage/WoundPoses.h
+    src/damage/Wounds.cpp
+    src/damage/Wounds.h
+    src/gore/BodyGore.cpp
+    src/gore/BodyGore.h
+    src/gore/GoreDemo.cpp
+    src/gore/GoreDemo.h
+    src/gore/GoreSettings.cpp
+    src/gore/GoreSettings.h
+    src/gore/GoreView.cpp
+    src/gore/GoreView.h
     # Wild country, wildlife and hunting
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h

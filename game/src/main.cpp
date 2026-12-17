@@ -92,6 +92,9 @@
 #include "places/PlacesView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
+#include "gore/GoreDemo.h"
+#include "gore/GoreSettings.h"
+#include "gore/GoreView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -256,6 +259,12 @@ bool writeRadioDemo(const std::string& path)
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
+//   --gore L                   how much gore: off, reduced or full (the default)
+//   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
+//                              1 street shooting, 2 walking wounded, 3 blast, 4 hit by a car
+//   --gore-cam F D A H         from frame F, frame the --gore-demo scene from D m away, A degrees round from
+//                              straight at the row, H m up
+//   --gore-focus N             with --gore-cam: frame the demo's Nth person (0..) instead of the middle
 //   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
 //                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
 //                              5 firefighter) from D m away, A degrees round from its front, H m up
@@ -349,6 +358,12 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long injureAt = -1;
+    int goreLevel = -1; // --gore: overrides the menu setting
+    int goreDemo = 0;
+    long goreDemoAt = -1;
+    long goreCam = -1;
+    float goreCamDistance = 6.0f, goreCamAngle = 0.0f, goreCamHeight = 1.7f;
+    int goreFocus = -1;
     long serviceCam = -1;
     int serviceCamWho = 0;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
@@ -510,6 +525,20 @@ Options parseOptions(int argc, char** argv)
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
+            sandbox::gore::GoreLevel level;
+            if (sandbox::gore::parseGoreLevel(argv[++i], level))
+                o.goreLevel = int(level);
+        } else if (!std::strcmp(argv[i], "--gore-demo") && i + 2 < argc) {
+            o.goreDemo = int(std::strtol(argv[++i], nullptr, 10));
+            o.goreDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gore-focus") && i + 1 < argc) {
+            o.goreFocus = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--gore-cam") && i + 4 < argc) {
+            o.goreCam = std::strtol(argv[++i], nullptr, 10);
+            o.goreCamDistance = std::strtof(argv[++i], nullptr);
+            o.goreCamAngle = std::strtof(argv[++i], nullptr);
+            o.goreCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--service-cam") && i + 5 < argc) {
             o.serviceCam = std::strtol(argv[++i], nullptr, 10);
             o.serviceCamWho = int(std::strtol(argv[++i], nullptr, 10));
@@ -746,6 +775,8 @@ int run(int argc, char** argv)
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
     sandbox::ui::loadSettings(settings, settingsFile);
+    if (opt.goreLevel >= 0)
+        settings.goreLevel = opt.goreLevel;
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
@@ -823,6 +854,10 @@ int run(int argc, char** argv)
     sandbox::CrowdMeshes crowd;
     if (opt.people || !opt.lineup.empty())
         crowd.load(sim.pedestrians());
+    // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
+    sandbox::gore::GoreView goreView;
+    crowd.gore = &goreView.bodies();
+    sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
     sandbox::wildlife::AnimalMeshes animalMeshes;
@@ -999,6 +1034,7 @@ int run(int argc, char** argv)
     bool appliedDisplay = false;
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
+        sandbox::gore::setGoreLevel(sandbox::gore::GoreLevel(settings.goreLevel));
         using namespace sandbox::ui;
         window.setVsync(opt.vsync && settings.vsync);
         window.setBindings(settings.bindings);
@@ -1654,6 +1690,24 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        goreDemo.step(sim, frame);
+        if (opt.goreCam >= 0 && frame >= opt.goreCam && goreDemo.staged()) {
+            // Screenshot helper: frame the staged wounds.
+            const float a = goreDemo.facing() + 3.14159265f + glm::radians(opt.goreCamAngle);
+            glm::vec3 subject = goreDemo.centre();
+            float lookUp = 0.45f;
+            if (opt.goreFocus >= 0 && size_t(opt.goreFocus) < goreDemo.people().size())
+                if (const sandbox::Pedestrian* p = sim.pedestrians().find(goreDemo.people()[size_t(opt.goreFocus)])) {
+                    subject = p->bones[redline::physics::Pelvis].position;
+                    subject.y = p->position.y;
+                    lookUp = p->state == sandbox::Pedestrian::State::Down || p->state == sandbox::Pedestrian::State::Ragdoll ? 0.1f : 1.0f;
+                }
+            camera.position = subject + glm::vec3(std::sin(a) * opt.goreCamDistance, opt.goreCamHeight, std::cos(a) * opt.goreCamDistance);
+            const glm::vec3 d = subject + glm::vec3(0.0f, lookUp, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            shotCam = true;
+        }
         if (opt.serviceCam >= 0 && frame >= opt.serviceCam) {
             // Screenshot helper: frame an emergency vehicle or one of its crew.
             using UK = sandbox::UnitKind;
@@ -2003,6 +2057,7 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
+            goreView.update(sim, paused ? 0.0f : dt, viewPos);
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -2189,6 +2244,8 @@ int run(int argc, char** argv)
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        // Blood: drops in flight, splats, pools, stumps and bone.
+        goreView.draw(sim, blend, viewPos, viewFwd, instances);
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
