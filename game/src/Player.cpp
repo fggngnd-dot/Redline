@@ -190,13 +190,23 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
     const glm::vec3 camRight(std::cos(input.cameraYaw), 0.0f, std::sin(input.cameraYaw));
     glm::vec3 wish = camForward * input.move.y + camRight * input.move.x;
-    const float amount = std::min(glm::length(wish), 1.0f);
-    if (amount > 1e-3f)
+    if (body.frozen)
+        wish = glm::vec3(0.0f);
+    float amount = std::min(glm::length(wish), 1.0f);
+    if (amount > 1e-3f) {
         wish = glm::normalize(wish) * amount;
+        if (body.stagger > 0.0f) {
+            // Drunk: the way you walk wanders off to the side and back.
+            const glm::vec3 side(wish.z, 0.0f, -wish.x);
+            const float drift = std::sin(m_time * 1.3f) * 0.6f + std::sin(m_time * 2.9f + 1.7f) * 0.4f;
+            wish = glm::normalize(wish + side * drift * body.stagger * 0.9f) * amount;
+        }
+    }
     const bool aiming = weaponHold.aiming;
-    float maxSpeed = input.walk ? kWalkSpeed : input.sprint ? kSprintSpeed : kJogSpeed;
+    float maxSpeed = input.walk ? kWalkSpeed : (input.sprint && body.canSprint) ? kSprintSpeed : kJogSpeed;
+    maxSpeed *= body.speed;
     if (aiming)
-        maxSpeed = std::min(maxSpeed, kAimMoveSpeed); // careful steps with a weapon up
+        maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
     const glm::vec3 target = wish * maxSpeed;
 
     const bool grounded = m_controller.onGround();
@@ -224,7 +234,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     glm::vec3 v(0.0f);
     if (grounded && current.y - ground.y < 0.1f) {
         v.y = ground.y;
-        if (input.jump)
+        if (input.jump && body.canJump && !body.frozen)
             v.y += kJumpSpeed;
     } else {
         v.y = current.y;
@@ -248,6 +258,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
 
     // --- Knocked down? ---
     if (!grounded && nowGrounded) {
+        if (m_fallSpeed > 6.0f)
+            m_landing = std::max(m_landing, m_fallSpeed);
         if (m_fallSpeed > kHardLanding) {
             redline::log::info("Hard landing: knocked down");
             startRagdoll(m_horizontalVelocity + glm::vec3(0.0f, -m_fallSpeed * 0.5f, 0.0f));
@@ -283,6 +295,18 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
     redline::physics::HumanoidPose pose = locomotionPose(m_loco);
+    if (body.limp > 0.01f && speed > 0.2f) {
+        // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
+        using namespace redline::physics;
+        const int shin = body.limpLeft ? ShinL : ShinR;
+        pose.local[size_t(shin)] = glm::slerp(pose.local[size_t(shin)], glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.6f * body.limp);
+        const float onBadLeg = std::max(0.0f, std::sin(m_loco.phase + (body.limpLeft ? kPi : 0.0f)));
+        pose.pelvisOffset.y -= 0.06f * body.limp * onBadLeg;
+        pose.local[Spine] = pose.local[Spine] *
+            glm::angleAxis((body.limpLeft ? 1.0f : -1.0f) * 0.12f * body.limp * onBadLeg, glm::vec3(0.0f, 0.0f, 1.0f));
+    }
+    if (body.frozen) // doubled over
+        pose.local[redline::physics::Spine] = pose.local[redline::physics::Spine] * glm::angleAxis(0.7f, glm::vec3(1.0f, 0.0f, 0.0f));
     combat::applyWeaponHold(pose, weaponHold, m_rig);
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
 }

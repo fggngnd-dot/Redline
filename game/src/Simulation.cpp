@@ -210,7 +210,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_animalTargets = std::make_unique<AnimalTargets>(*m_wildlife, *m_combat);
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
     m_combat->setTargets(m_allTargets.get());
-    m_hunting = std::make_unique<hunting::Hunting>();    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
+    m_hunting = std::make_unique<hunting::Hunting>();
+    m_body = std::make_unique<body::Body>();    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
     // floor, so nothing falls forever if it gets somewhere before that spot's
@@ -637,6 +638,8 @@ void Simulation::stepWildlife(const SimInput& input)
         if (m_playerCar || m_player->state() != Player::State::OnFoot)
             continue;
         m_hunting->playerHurt(a.damage, a.species);
+        if (bodyEnabled)
+            m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
             m_player->knockDown(a.push + glm::vec3(0.0f, 2.0f, 0.0f));
             if (m_hunting->playerHealth() <= 0.0f)
@@ -674,10 +677,24 @@ void Simulation::step(const SimInput& rawInput)
     lookAround(input);
     stepWildlife(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    {
+        // How the body is doing changes how you move and shoot.
+        const body::Effects fx = bodyEnabled ? m_body->effects() : body::Effects{};
+        Player::BodyMods& mods = m_player->body;
+        mods.speed = fx.moveSpeed;
+        mods.canSprint = fx.canSprint;
+        mods.canJump = fx.canJump;
+        mods.limp = fx.limp;
+        mods.limpLeft = fx.limpLeft;
+        mods.stagger = fx.stagger;
+        mods.frozen = fx.frozen;
+        m_combat->bodySpread = fx.extraSpread;
+    }
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     m_player->step(input, kStep);
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
+    stepBody(input);
 
     const glm::vec3 fwd(std::sin(m_player->yaw()), 0.0f, std::cos(m_player->yaw()));
     if (input.dropProp) {
@@ -720,6 +737,11 @@ void Simulation::step(const SimInput& rawInput)
         const glm::vec3 v = car.vehicle->state().velocity;
         const glm::vec3 lost = m_playerCarVelocity - v;
         const float hit = glm::length(lost);
+        if (hit > 9.0f && bodyEnabled && m_wastedTimer <= 0.0f) {
+            // A hard knock in the car: bruises, maybe worse, and some health.
+            m_body->hurt(body::Body::Cause::Crash, hit);
+            changeHealth(-(hit - 9.0f) * 3.0f);
+        }
         if (hit > 17.0f && glm::length(m_playerCarVelocity) > 18.0f) {
             // A crash that stops the car dead throws the driver out through the windscreen.
             const CarDesign& d = carCatalogue()[size_t(car.model)];
@@ -923,6 +945,10 @@ void Simulation::respawnAt(StationKind kind, const char* what)
     m_combat->select(combat::WeaponId::Fists);
     m_services->standDown();
     m_health = 100.0f;
+    if (kind == StationKind::Hospital && bodyEnabled) {
+        m_body->treat(true); // stitched and set while you were out
+        m_body->takeHealthChange();
+    }
     if (s) {
         dropPlayerAt(s->door.x + std::sin(s->yaw) * 1.5f, s->door.y + std::cos(s->yaw) * 1.5f, s->yaw);
         m_messages.push_back(std::string(what) + " " + s->name);
@@ -983,20 +1009,13 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 
     // Hurt by gunfire: health comes back slowly once out of it.
     if (ev.playerDamage > 0.0f && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f) {
-        m_health -= ev.playerDamage;
-        m_lastHurt = m_time;
-        if (m_health <= 0.0f) {
-            m_health = 0.0f;
-            m_wastedTimer = 6.0f;
-            if (m_playerCar)
-                getInOrOut();
-            m_player->knockDown(glm::vec3(0.0f, 0.5f, 0.0f) - m_player->velocity() * 0.2f);
-            m_combat->select(combat::WeaponId::Fists);
-            m_messages.push_back("WASTED");
-            redline::log::info("Wasted");
-        }
+        if (bodyEnabled)
+            m_body->hurt(body::Body::Cause::Gunshot, ev.playerDamage);
+        changeHealth(-ev.playerDamage);
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
-        m_health = std::min(100.0f, m_health + kStep * 4.0f);
+        // Health comes back faster on a full stomach (the health core).
+        const float regen = bodyEnabled ? m_body->effects().healthRegen : 1.0f;
+        m_health = std::min(100.0f, m_health + kStep * 4.0f * regen);
     }
     if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
         m_bustedTimer = 3.0f;
@@ -1013,6 +1032,65 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         if (m_bustedTimer <= 0.0f)
             respawnAt(StationKind::Police, "Busted: released from");
     }
+}
+
+void Simulation::changeHealth(float amount)
+{
+    if (amount == 0.0f || m_wastedTimer > 0.0f || m_bustedTimer > 0.0f)
+        return;
+    m_health = std::min(100.0f, m_health + amount);
+    if (amount < 0.0f)
+        m_lastHurt = m_time;
+    if (m_health <= 0.0f)
+        goDown("Wasted");
+}
+
+void Simulation::goDown(const std::string& why)
+{
+    m_health = 0.0f;
+    m_wastedTimer = 6.0f;
+    if (m_playerCar)
+        getInOrOut();
+    m_player->knockDown(glm::vec3(0.0f, 0.5f, 0.0f) - m_player->velocity() * 0.2f);
+    m_combat->select(combat::WeaponId::Fists);
+    if (why != "Wasted")
+        m_messages.push_back(why);
+    m_messages.push_back("WASTED");
+    redline::log::info("Wasted: " + why);
+}
+
+void Simulation::stepBody(const SimInput& input)
+{
+    if (!bodyEnabled)
+        return;
+    body::Activity a;
+    a.inCar = m_playerCar != nullptr;
+    const glm::vec3 v = m_player->velocity();
+    a.speed = a.inCar ? 0.0f : glm::length(glm::vec2(v.x, v.z));
+    a.sprinting = input.sprint && !a.inCar && m_player->state() == Player::State::OnFoot;
+    a.aiming = m_combat->aiming();
+    a.wantedStars = m_services->wanted().stars();
+    a.ragdoll = m_player->state() == Player::State::Ragdoll;
+    for (const combat::Gunshot& g : m_combat->noise().recent)
+        if (g.time > m_bodyShotsUpTo) {
+            a.firedShot = true;
+            m_bodyShotsUpTo = g.time;
+        }
+    m_body->step(a, kStep);
+
+    // A hard landing: bruises, maybe a broken leg, and a knock to health.
+    if (const float landing = m_player->takeLanding(); landing > 0.0f && m_wastedTimer <= 0.0f) {
+        m_body->hurt(body::Body::Cause::Fall, landing);
+        if (landing > 8.0f)
+            changeHealth(-(landing - 8.0f) * 6.0f);
+    }
+    // Passing out drunk: down you go.
+    if (m_body->effects().blackout > 0.8f && m_player->state() == Player::State::OnFoot && !m_playerCar)
+        m_player->knockDown(m_player->velocity() * 0.3f + glm::vec3(0.0f, 0.2f, 0.0f));
+    changeHealth(m_body->takeHealthChange());
+    if (const std::string why = m_body->takeCollapse(); !why.empty() && m_wastedTimer <= 0.0f)
+        goDown(why);
+    // (The body's own messages are read by BodyView from body().takeMessages().)
 }
 
 void Simulation::reportPlayer(int stars)

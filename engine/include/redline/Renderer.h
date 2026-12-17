@@ -108,6 +108,27 @@ struct RenderStats {
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
 };
 
+// Full-screen effects for how the person you play feels: drunk, high, hurt,
+// sick, in withdrawal. Applied at tone mapping. All zero = a clear head.
+struct ScreenEffects {
+    float blur = 0.0f;         // 0..1: soft focus (up to a few pixels)
+    float doubleVision = 0.0f; // 0..1: a drifting ghost of the picture
+    float wobble = 0.0f;       // 0..1: the picture sways and warps
+    float vignette = 0.0f;     // 0..1: dark edges closing in
+    float desaturate = 0.0f;   // -1..1: grey (positive) or extra colour (negative)
+    float hueShift = 0.0f;     // 0..1: colours slide around the wheel (time-varying)
+    float pulse = 0.0f;        // 0..1: a red heartbeat throb at the edges
+    float blackout = 0.0f;     // 0..1: fade to black
+    glm::vec3 tint{1.0f};      // multiplies the colour, by tintAmount
+    float tintAmount = 0.0f;
+    float time = 0.0f;         // seconds, for anything that moves
+    bool any() const
+    {
+        return blur > 0.0f || doubleVision > 0.0f || wobble > 0.0f || vignette > 0.0f || desaturate != 0.0f ||
+               hueShift > 0.0f || pulse > 0.0f || blackout > 0.0f || tintAmount > 0.0f;
+    }
+};
+
 // Draws a list of meshes with sun lighting, shadows, a sky and fog.
 //
 // The renderer only draws what it is given. It knows nothing about the game,
@@ -123,6 +144,7 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    ScreenEffects screenEffects;    // drunk / hurt / high (set every frame; all zero = none)
 
     // Where the sun's shadows are sharpest. In a big world, shadows can only
     // cover the area around the camera: set shadowRadius (metres) and move
