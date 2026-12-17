@@ -338,6 +338,40 @@ float V_SmithGGX(float NdotV, float NdotL, float a)
 
 vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 
+// Street lamps and headlights near the camera (see Renderer::localLights).
+uniform int uLocalCount;
+uniform vec4 uLocalPos[32];   // xyz position, w how far it reaches
+uniform vec4 uLocalColor[32]; // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
+uniform vec4 uLocalDir[32];   // xyz the way the cone points, w cos where it's at full brightness
+
+vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
+{
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < uLocalCount; ++k) {
+        vec3 Lv = uLocalPos[k].xyz - P;
+        float r = uLocalPos[k].w;
+        float d2 = dot(Lv, Lv);
+        if (d2 >= r * r)
+            continue;
+        vec3 L = Lv * inversesqrt(max(d2, 1e-6));
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        float fall = 1.0 - d2 / (r * r);
+        float atten = fall * fall / (d2 + 0.5);
+        vec4 C = uLocalColor[k];
+        if (C.w > -1.5)
+            atten *= smoothstep(C.w, uLocalDir[k].w, dot(-L, uLocalDir[k].xyz));
+        if (atten <= 0.0)
+            continue;
+        vec3 H = normalize(L + V);
+        vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+    }
+    return sum;
+}
+
 vec2 envBRDF(float NdotV, float roughness)
 {
     const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
@@ -778,7 +812,7 @@ void main()
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
-        color = direct + ambient + emissive;
+        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 

@@ -43,9 +43,12 @@ cbuffer FrameConstants : register(b0)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
-    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders
+    float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders, w: local lights
     float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
     float4 gOccluderB[24];   // xy half width and length, z strength
+    float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
+    float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
+    float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
     TextureLayerParams gLayers[128];
 };
 
@@ -583,6 +586,36 @@ float groundOcclusion(float3 rel, float3 N)
     return occ;
 }
 
+// Street lamps and headlights near the camera.
+float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+{
+    float3 sum = 0.0;
+    uint n = (uint)gIndoorInfo.w;
+    for (uint k = 0; k < n; ++k) {
+        float3 Lv = gLocalPos[k].xyz - rel;
+        float r = gLocalPos[k].w;
+        float d2 = dot(Lv, Lv);
+        if (d2 >= r * r)
+            continue;
+        float3 L = Lv * rsqrt(max(d2, 1e-6));
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        float fall = 1.0 - d2 / (r * r);
+        float atten = fall * fall / (d2 + 0.5);
+        float4 C = gLocalColor[k];
+        if (C.w > -1.5)
+            atten *= smoothstep(C.w, gLocalDir[k].w, dot(-L, gLocalDir[k].xyz));
+        if (atten <= 0.0)
+            continue;
+        float3 H = normalize(L + V);
+        float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
+        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+    }
+    return sum;
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -923,7 +956,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive;
+        color = direct + ambient + emissive + localLights(i.rel, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 

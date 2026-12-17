@@ -1505,6 +1505,7 @@ int run(int argc, char** argv)
         }
         streamer.collectMeshes(viewPos, drawList);
         renderer.groundOccluders.clear();
+        renderer.localLights.clear();
         const auto& bones = sim.playerBones();
         if (sim.playerCar()) {
             // Behind tinted glass: nothing to draw.
@@ -1548,6 +1549,18 @@ int run(int argc, char** argv)
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
+            if ((int(params.w + 0.5f) & 1) && dist < 140.0f) {
+                // Headlights: one beam from the middle of the nose, a little down.
+                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+                redline::LocalLight beam;
+                beam.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.55f, md.halfExtents.z + 0.05f);
+                beam.direction = glm::normalize(fwd + glm::vec3(0.0f, -0.09f, 0.0f));
+                beam.radius = 38.0f;
+                beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 130.0f;
+                beam.cosOuter = 0.78f; // about 39 degrees
+                beam.cosInner = 0.95f;
+                renderer.localLights.push_back(beam);
+            }
             if (dist < 120.0f) {
                 // A soft dark patch on the road under the car.
                 const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
@@ -1690,6 +1703,16 @@ int run(int argc, char** argv)
                     }
                     for (const redline::Bounds& room : it->second.shopRooms) {
                         const glm::vec3 c = (room.min + room.max) * 0.5f;
+                        if (night && glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 160.0f) {
+                            // The shop's lights spill out of its windows onto the pavement
+                            // (only surfaces facing the room are lit, so its own walls stay dark).
+                            redline::LocalLight spill;
+                            spill.position = {c.x, room.min.y + 2.6f, c.z};
+                            const glm::vec3 half = (room.max - room.min) * 0.5f;
+                            spill.radius = std::max(half.x, half.z) + 9.0f;
+                            spill.color = glm::vec3(1.0f, 0.9f, 0.74f) * (18.0f + 0.4f * std::max(half.x, half.z) * std::max(half.x, half.z));
+                            renderer.localLights.push_back(spill);
+                        }
                         if (glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 90.0f &&
                             renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
                             renderer.indoorVolumes.push_back({room});
@@ -1712,6 +1735,14 @@ int run(int argc, char** argv)
                             continue;
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
+                        if (p.kind == sandbox::StreetPropKind::Lamp && night && glm::dot(d, d) < 180.0f * 180.0f) {
+                            // A warm pool of light on the pavement and road below.
+                            redline::LocalLight lamp;
+                            lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
+                            lamp.radius = 22.0f;
+                            lamp.color = glm::vec3(1.0f, 0.78f, 0.52f) * 26.0f;
+                            renderer.localLights.push_back(lamp);
+                        }
                         const float detail = sandbox::streetPropDetailDistance(p.kind);
                         const bool near = glm::dot(d, d) < detail * detail;
                         instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position});

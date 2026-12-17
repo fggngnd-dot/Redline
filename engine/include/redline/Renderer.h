@@ -91,6 +91,18 @@ struct GroundOccluder {
     float strength = 0.8f;    // 0 none .. 1 black right underneath
 };
 
+// A lamp that lights what's around it: a street lamp's pool of light on the
+// pavement, a car's headlight beam. All round (a point light) unless it has a
+// cone (a spot light). The renderer uses the nearest kMaxLocalLights each frame.
+struct LocalLight {
+    glm::vec3 position{0.0f};
+    float radius = 15.0f;          // reaches no further than this (metres)
+    glm::vec3 color{1.0f};         // linear colour x brightness
+    glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
+    float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
+    float cosInner = -2.0f;        // ... where it reaches full brightness
+};
+
 // One corner of a 2D triangle drawn over the finished frame (the HUD:
 // crosshair, ammo, weapon wheel...). Not lit, not fogged, not tone mapped.
 struct OverlayVertex {
@@ -165,6 +177,16 @@ public:
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
+    // Street lamps, headlights: the nearest kMaxLocalLights are used.
+    static constexpr size_t kMaxLocalLights = 32;
+    std::vector<LocalLight> localLights;
+
+    // The lights the shaders get: the nearest kMaxLocalLights (counting from
+    // the edge of each one's reach), packed as three vec4s each:
+    // (position, radius), (colour, cosOuter), (direction, cosInner).
+    // `origin` is subtracted from positions (camera-relative renderers).
+    size_t packLocalLights(const glm::vec3& camera, const glm::vec3& origin, glm::vec4* pos, glm::vec4* color,
+                           glm::vec4* dir) const;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
