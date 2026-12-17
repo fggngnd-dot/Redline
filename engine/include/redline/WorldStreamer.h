@@ -1,0 +1,148 @@
+#pragma once
+#include "redline/Mesh.h"
+
+#include <array>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+namespace redline {
+
+// One square cell of the world grid.
+struct ChunkCoord {
+    int x = 0, z = 0;
+    bool operator==(const ChunkCoord&) const = default;
+};
+
+// How the world is cut into chunks, and how far away each kind of detail is kept.
+struct StreamerSettings {
+    float chunkSize = 128.0f;        // metres along each side
+    glm::vec2 origin{0.0f};          // world X/Z of chunk (0, 0)'s corner
+    glm::ivec2 minChunk{-1000000};   // world limits, inclusive (chunks outside are never made)
+    glm::ivec2 maxChunk{1000000};
+
+    // Detail levels ("LODs"), most detailed first. Only one is drawn per chunk:
+    // the most detailed one whose range covers the chunk. The last range is
+    // how far you can see.
+    std::vector<float> lodRanges{400.0f, 1600.0f};
+
+    // Extra layers drawn ON TOP of the LOD, each kept only within its range,
+    // e.g. building interiors and small props. They take layer numbers after
+    // the LODs (with 2 LODs, the first extra layer is layer 2).
+    std::vector<float> extraLayerRanges;
+
+    float unloadMargin = 100.0f;     // keep things this much past their range, so they don't flicker in and out
+    int workerThreads = 0;           // background threads; 0 = pick from the CPU core count
+    float uploadBudgetMs = 2.0f;     // time per frame spent moving finished chunks to the GPU
+};
+
+// Makes the geometry for one layer of one chunk. Runs on background threads,
+// so it must only read shared data (never write it), and must give the same
+// result every time for the same chunk.
+using ChunkGenerator = std::function<MeshData(ChunkCoord chunk, int layer)>;
+
+struct StreamerStats {
+    size_t chunksLoaded = 0;   // chunks with something on the GPU
+    size_t meshesLoaded = 0;
+    float gpuMegabytes = 0.0f; // geometry memory used by loaded chunks
+    size_t queued = 0;         // waiting for a background thread
+    size_t generating = 0;     // being built right now
+    size_t readyToUpload = 0;  // built, waiting for the GPU
+    float lastUpdateMs = 0.0f; // main-thread time of the last update()
+    float worstUpdateMs = 0.0f;
+};
+
+// Keeps the part of a big world around the camera loaded, and nothing else.
+//
+// Every frame, call update() with the camera position. It works out which
+// chunks (and which detail levels) should be loaded, hands missing ones to
+// background threads to build, moves finished ones to the GPU a few at a time
+// (so there's never a long pause), and frees chunks that are now far away.
+class WorldStreamer {
+public:
+    WorldStreamer(StreamerSettings settings, ChunkGenerator generator);
+    ~WorldStreamer();
+    WorldStreamer(const WorldStreamer&) = delete;
+    WorldStreamer& operator=(const WorldStreamer&) = delete;
+
+    // cameraForward lets chunks in front of the camera load first.
+    void update(const glm::vec3& cameraPos, const glm::vec3& cameraForward);
+
+    // Blocks until everything within `radius` of `pos` is loaded at the right
+    // detail (or until timeoutSeconds). Use it at startup / after teleporting.
+    void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 20.0f);
+
+    // Appends the meshes to draw this frame for a camera at cameraPos.
+    void collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out) const;
+
+    // Throws everything away and starts again with a new generator (e.g. a new seed).
+    void reset(ChunkGenerator generator);
+
+    StreamerStats stats() const;
+    const StreamerSettings& settings() const { return m_settings; }
+
+    ChunkCoord chunkAt(const glm::vec3& worldPos) const;
+    // Distance from a point to the nearest point of a chunk's square (with height).
+    float distanceToChunk(const glm::vec3& pos, ChunkCoord c) const;
+
+private:
+    static constexpr int kMaxLayers = 8;
+
+    struct Job {
+        ChunkCoord chunk;
+        int layer = 0;
+        float priority = 0.0f; // smaller = sooner
+    };
+    struct Result {
+        ChunkCoord chunk;
+        int layer = 0;
+        uint64_t generation = 0;
+        MeshData data;
+    };
+    struct LoadedChunk {
+        std::array<std::unique_ptr<Mesh>, kMaxLayers> layers;
+        bool any() const;
+    };
+
+    static uint64_t key(ChunkCoord c);
+    static uint64_t jobKey(ChunkCoord c, int layer) { return key(c) * kMaxLayers + uint64_t(layer); }
+    int layerCount() const { return int(m_settings.lodRanges.size() + m_settings.extraLayerRanges.size()); }
+    float layerRange(int layer) const;
+    bool inWorld(ChunkCoord c) const;
+
+    void workerLoop();
+    void scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& cameraForward);
+    void uploadFinished(const glm::vec3& cameraPos, float budgetMs);
+    void unloadFar(const glm::vec3& cameraPos);
+
+    StreamerSettings m_settings;
+
+    // Main thread only.
+    std::unordered_map<uint64_t, LoadedChunk> m_loaded;
+    std::unordered_map<uint64_t, ChunkCoord> m_coords; // key -> coord for m_loaded
+    float m_worstUpdateMs = 0.0f;
+    float m_lastUpdateMs = 0.0f;
+
+    // Shared with the background threads; guarded by m_mutex.
+    mutable std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::vector<Job> m_queue;                   // sorted, best last
+    std::unordered_set<uint64_t> m_inFlight;    // job keys being generated
+    std::vector<Result> m_finished;
+    std::shared_ptr<const ChunkGenerator> m_generator;
+    uint64_t m_generation = 1;
+    bool m_stopping = false;
+
+    std::vector<std::thread> m_workers;
+};
+
+} // namespace redline

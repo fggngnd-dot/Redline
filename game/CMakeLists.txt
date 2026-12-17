@@ -1,9 +1,11 @@
 # Redline Sandbox: a test bed that uses the engine. Fly around a generated city.
 add_executable(RedlineSandbox
     src/main.cpp
-    src/CityGenerator.cpp
-    src/CityGenerator.h
     src/Random.h
+    src/World.cpp
+    src/World.h
+    src/WorldMeshes.cpp
+    src/WorldMeshes.h
 )
 target_link_libraries(RedlineSandbox PRIVATE Redline::Engine)
 

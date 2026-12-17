@@ -19,7 +19,9 @@ struct Environment {
     glm::vec3 skyHorizon{0.55f, 0.66f, 0.80f};
     glm::vec3 groundBounce{0.30f, 0.27f, 0.24f};
     float ambientIntensity = 0.6f;
-    float fogDensity = 0.0011f;
+    float fogDensity = 0.0011f;      // haze at ground level
+    float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
+    float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
     float exposure = 1.0f;
 };
 
@@ -31,7 +33,9 @@ struct CameraView {
 
 struct RenderStats {
     size_t drawCalls = 0;
-    size_t triangles = 0;
+    size_t triangles = 0;     // drawn in the main (camera) pass
+    size_t meshesDrawn = 0;   // main pass
+    size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
 };
 
 // Draws meshes with sun lighting, shadows, a sky and distance fog.
@@ -43,8 +47,14 @@ public:
     bool shadowsEnabled = true;
     bool wireframe = false;
     int shadowMapSize = 4096;
-    // Area the sun's shadows cover. Leave empty to cover every mesh drawn;
-    // set it to skip huge flat things (like distant ground) that cast no shadow.
+    // Where the sun's shadows are sharpest. In a big world, shadows can only
+    // cover the area around the camera: set shadowRadius (metres) and move
+    // shadowCenter with the camera every frame. The shadow map stays locked to
+    // its pixel grid as it moves, so shadow edges don't shimmer.
+    glm::vec3 shadowCenter{0.0f};
+    float shadowRadius = 0.0f;
+    // Used only when shadowRadius is 0: a fixed area the shadows cover
+    // (empty = fit every mesh drawn). Fine for small scenes.
     Bounds shadowArea;
 
     void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,

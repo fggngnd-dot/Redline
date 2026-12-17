@@ -9,8 +9,17 @@ void Bounds::include(const glm::vec3& p)
     max = glm::max(max, p);
 }
 
+void MeshData::rebase(const glm::vec3& newOrigin)
+{
+    const glm::vec3 shift = origin - newOrigin;
+    for (Vertex& v : vertices)
+        v.position += shift;
+    origin = newOrigin;
+}
+
 Mesh::Mesh(const MeshData& data)
-    : m_indexCount(GLsizei(data.indices.size())), m_bounds(data.bounds)
+    : m_indexCount(GLsizei(data.indices.size())), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
+      m_origin(data.origin)
 {
     glGenVertexArrays(1, &m_vao);
     glGenBuffers(1, &m_vbo);

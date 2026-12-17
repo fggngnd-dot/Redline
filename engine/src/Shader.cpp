@@ -65,4 +65,7 @@ void Shader::set(const char* name, const glm::mat4& v) const
     glUniformMatrix4fv(glGetUniformLocation(m_program, name), 1, GL_FALSE, glm::value_ptr(v));
 }
 
+GLint Shader::location(const char* name) const { return glGetUniformLocation(m_program, name); }
+void Shader::set(GLint location, const glm::vec3& v) { glUniform3fv(location, 1, glm::value_ptr(v)); }
+
 } // namespace redline

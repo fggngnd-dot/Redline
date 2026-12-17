@@ -1,4 +1,5 @@
 #include "redline/Renderer.h"
+#include "redline/Frustum.h"
 #include "redline/Log.h"
 
 #include <cmath>
@@ -79,9 +80,27 @@ void Renderer::createShadowMap()
     m_allocatedShadowSize = shadowMapSize;
 }
 
-// Fits an orthographic "sun camera" tightly around everything in the scene.
+// Fits an orthographic "sun camera" around the area that gets shadows.
 glm::mat4 Renderer::computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const
 {
+    const glm::vec3 toSun = glm::normalize(env.sunDirection);
+    const glm::vec3 up = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+
+    if (shadowRadius > 0.0f) {
+        // A sphere around the focus point. The sun "camera" only rotates, never
+        // changes size, and its position is snapped to whole shadow-map pixels.
+        const float r = shadowRadius;
+        const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toSun, up);
+        glm::vec3 c = glm::vec3(lightRot * glm::vec4(shadowCenter, 1.0f));
+        const float texel = 2.0f * r / float(shadowMapSize);
+        c.x = std::floor(c.x / texel) * texel;
+        c.y = std::floor(c.y / texel) * texel;
+        // Depth range: generous toward the sun for tall towers; anything even
+        // closer is clamped (GL_DEPTH_CLAMP) so it still casts.
+        const glm::mat4 lightProj = glm::ortho(c.x - r, c.x + r, c.y - r, c.y + r, -c.z - r - 600.0f, -c.z + r);
+        return lightProj * lightRot;
+    }
+
     Bounds all = shadowArea;
     if (!all.valid())
         for (const Mesh* m : meshes)
@@ -94,8 +113,6 @@ glm::mat4 Renderer::computeLightViewProj(const std::vector<const Mesh*>& meshes,
 
     const glm::vec3 center = (all.min + all.max) * 0.5f;
     const float radius = glm::length(all.max - all.min) * 0.5f;
-    const glm::vec3 toSun = glm::normalize(env.sunDirection);
-    const glm::vec3 up = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
     const glm::mat4 lightView = glm::lookAt(center + toSun * radius * 2.0f, center, up);
 
     Bounds ls;
@@ -119,6 +136,7 @@ void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& 
         createShadowMap();
 
     const glm::mat4 lightViewProj = computeLightViewProj(meshes, env);
+    const Frustum lightFrustum(lightViewProj);
 
     // 1) Shadow pass: render depth as seen from the sun.
     if (shadowsEnabled) {
@@ -130,13 +148,19 @@ void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& 
         glDisable(GL_CULL_FACE);
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_POLYGON_OFFSET_FILL);
+        glEnable(GL_DEPTH_CLAMP);
         glPolygonOffset(2.0f, 4.0f);
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
+        const GLint originLoc = m_depthShader->location("uMeshOrigin");
         for (const Mesh* m : meshes) {
+            if (!m->triangleCount() || !lightFrustum.intersects(m->bounds(), true))
+                continue;
+            Shader::set(originLoc, m->origin());
             m->draw();
             ++m_stats.drawCalls;
         }
+        glDisable(GL_DEPTH_CLAMP);
         glDisable(GL_POLYGON_OFFSET_FILL);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
@@ -174,15 +198,27 @@ void Renderer::render(const std::vector<const Mesh*>& meshes, const CameraView& 
     m_litShader->set("uCameraPos", camera.position);
     m_litShader->set("uAmbientIntensity", env.ambientIntensity);
     m_litShader->set("uFogDensity", env.fogDensity);
+    m_litShader->set("uFogFalloff", env.fogHeightFalloff);
+    m_litShader->set("uFogEnd", env.fogEnd);
     m_litShader->set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
     m_litShader->set("uShadowTexel", 1.0f / float(shadowMapSize));
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
     m_litShader->set("uShadowMap", 0);
 
+    const Frustum cameraFrustum(viewProj);
+    const GLint originLoc = m_litShader->location("uMeshOrigin");
     for (const Mesh* m : meshes) {
+        if (!m->triangleCount())
+            continue;
+        if (!cameraFrustum.intersects(m->bounds())) {
+            ++m_stats.meshesCulled;
+            continue;
+        }
+        Shader::set(originLoc, m->origin());
         m->draw();
         ++m_stats.drawCalls;
+        ++m_stats.meshesDrawn;
         m_stats.triangles += m->triangleCount();
     }
 
