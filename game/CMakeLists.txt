@@ -111,6 +111,22 @@ add_library(RedlineGame STATIC
     src/places/PlaceSystem.h
     src/places/PlacesView.cpp
     src/places/PlacesView.h
+    # Wounds, blood and gore
+    src/damage/BloodEvents.h
+    src/damage/Scene.cpp
+    src/damage/Scene.h
+    src/damage/WoundPoses.cpp
+    src/damage/WoundPoses.h
+    src/damage/Wounds.cpp
+    src/damage/Wounds.h
+    src/gore/BodyGore.cpp
+    src/gore/BodyGore.h
+    src/gore/GoreDemo.cpp
+    src/gore/GoreDemo.h
+    src/gore/GoreSettings.cpp
+    src/gore/GoreSettings.h
+    src/gore/GoreView.cpp
+    src/gore/GoreView.h
     # Wild country, wildlife and hunting
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h
@@ -128,6 +144,18 @@ add_library(RedlineGame STATIC
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp
     src/wildlife/Wildlife.h
+    # The minimap and the full-screen map
+    src/map/MapGeometry.cpp
+    src/map/MapGeometry.h
+    src/map/MapPainter.cpp
+    src/map/MapPainter.h
+    src/map/MapPlaceData.cpp
+    src/map/MapPlaces.cpp
+    src/map/MapPlaces.h
+    src/map/MapRoute.cpp
+    src/map/MapRoute.h
+    src/map/MapUi.cpp
+    src/map/MapUi.h
     # Front end: title screen, menus, settings, accessibility, dev menu
     src/ui/Captions.cpp
     src/ui/Captions.h

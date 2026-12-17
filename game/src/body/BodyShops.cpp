@@ -346,6 +346,10 @@ void BodyShops::buildMenu(const Simulation& sim, const Vendor& v)
         const auto& tats = tattooDesigns();
         for (size_t i = 0; i < tats.size(); ++i)
             add(ItemId::Tattoo, int(i), std::string("Tattoo: ") + tats[i], 120 + int(i % 4) * 60);
+        // Each tattoo you have can come straight off (one quick laser pass, no sessions).
+        for (const Tattoo& t : sim.body().grooming().tattoos)
+            add(ItemId::TattooRemoval, int(t.spot),
+                std::string("Remove: ") + tats[size_t(std::clamp(t.design, 0, int(tats.size()) - 1))] + " (" + bodySpotName(t.spot) + ")");
         break;
     }
     case VendorId::SecondWind:

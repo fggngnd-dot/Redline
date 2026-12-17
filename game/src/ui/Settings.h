@@ -57,6 +57,7 @@ struct GameSettings {
     float cameraShake = 1.0f;     // weapon kick and impacts
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
+    int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)
 
     // --- Accessibility ---
     bool subtitles = true;

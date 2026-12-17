@@ -275,7 +275,7 @@ void Body::step(const Activity& a, float dt)
     const float bleed = injuryAmount(InjuryKind::Bleeding);
     for (const Injury& i : m_injuries)
         if (i.kind == InjuryKind::Bleeding && !i.treated)
-            m_healthChange -= i.severity * (1.0f - i.healed) * 0.35f * dt;
+            m_healthChange -= i.severity * (1.0f - i.healed) * 0.35f * resilience.bleedRate * dt;
     (void)bleed;
     if (core(Core::Health) < 1.0f && m_boosted <= 0.0f)
         m_healthChange -= 0.12f * dt;
@@ -301,7 +301,7 @@ void Body::passTime(float hours, bool asleep)
         // Bleeding goes on while time passes (sleep refuses to start if it's bad).
         for (const Injury& i : m_injuries)
             if (i.kind == InjuryKind::Bleeding && !i.treated)
-                m_healthChange -= i.severity * (1.0f - i.healed) * 0.35f * h * kSecondsPerGameHour * 0.1f;
+                m_healthChange -= i.severity * (1.0f - i.healed) * 0.35f * resilience.bleedRate * h * kSecondsPerGameHour * 0.1f;
         hours -= h;
     }
     m_stamina = std::min(m_stamina, effects().staminaMax);
@@ -768,12 +768,26 @@ std::string Body::use(ItemId id, int option)
                 break;
             }
         }
-        if (spot == BodySpot::Count)
-            return "You're out of skin, friend.";
         const int design = std::clamp(option, 0, int(tattooDesigns().size()) - 1);
+        if (spot == BodySpot::Count) {
+            // Out of skin: the oldest one is lasered off and the new one goes there, on the spot.
+            Tattoo& old = m_groom.tattoos.front();
+            const char* was = tattooDesigns()[size_t(std::clamp(old.design, 0, int(tattooDesigns().size()) - 1))];
+            spot = old.spot;
+            m_groom.tattoos.erase(m_groom.tattoos.begin());
+            m_groom.tattoos.push_back({spot, design});
+            extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot) + ", over the old " + was;
+            break;
+        }
         m_groom.tattoos.push_back({spot, design});
         extra = std::string(": ") + tattooDesigns()[size_t(design)] + " on your " + bodySpotName(spot);
         break;
+    }
+    case ItemId::TattooRemoval: {
+        const BodySpot spot = BodySpot(std::clamp(option, 0, int(BodySpot::Count) - 1));
+        if (!removeTattoo(spot))
+            return std::string("No tattoo on your ") + bodySpotName(spot) + ".";
+        return std::string("Tattoo off your ") + bodySpotName(spot) + ". Clean skin.";
     }
     case ItemId::HospitalCare: return treat(true);
     case ItemId::AlleyPatchUp: return treat(false);
@@ -787,7 +801,7 @@ std::string Body::use(ItemId id, int option)
     m_stress += info.stress;
     if (info.substance != Substance::Count && info.dose > 0.0f) {
         SubstanceState& s = m_sub[size_t(int(info.substance))];
-        s.level += info.dose;
+        s.level += info.dose * (info.substance == Substance::Alcohol ? resilience.intoxication : 1.0f);
         s.peak = std::max(s.peak, s.level);
         s.dependence += kParams[size_t(int(info.substance))].addictive * info.dose * (1.0f + s.dependence);
         s.clean = 0.0f;
@@ -862,7 +876,7 @@ std::string Body::usePocket(ItemId id)
     m_stress += info.stress;
     if (info.substance != Substance::Count && info.dose > 0.0f) {
         SubstanceState& s = m_sub[size_t(int(info.substance))];
-        s.level += info.dose;
+        s.level += info.dose * (info.substance == Substance::Alcohol ? resilience.intoxication : 1.0f);
         s.peak = std::max(s.peak, s.level);
         float addictive = kParams[size_t(int(info.substance))].addictive;
         if (info.substance == Substance::Painkillers && (has(InjuryKind::BrokenArm) || has(InjuryKind::BrokenLeg) || has(InjuryKind::BrokenRibs)))
@@ -906,7 +920,7 @@ std::string Body::sleep(float hours)
 
 void Body::addInjury(InjuryKind k, float severity, bool left)
 {
-    severity = clamp01(severity);
+    severity = clamp01(severity * resilience.injurySeverity);
     for (Injury& i : m_injuries)
         if (i.kind == k && (k != InjuryKind::BrokenArm && k != InjuryKind::BrokenLeg ? true : i.left == left)) {
             // Hurt again where it already hurts: worse, and back to square one.
@@ -964,38 +978,73 @@ void Body::applyCheats()
         m_core.fill(100.0f);
 }
 
-void Body::hurt(Cause cause, float amount)
+float Resilience::hitDamage(HitZone zone, float raw) const
+{
+    const int z = std::clamp(int(zone), 0, int(HitZone::Count) - 1);
+    return std::min(raw * zoneDamage[z], maxSingleHit);
+}
+
+bool Body::removeTattoo(BodySpot spot)
+{
+    auto& t = m_groom.tattoos;
+    const auto it = std::find_if(t.begin(), t.end(), [spot](const Tattoo& x) { return x.spot == spot; });
+    if (it == t.end())
+        return false;
+    t.erase(it);
+    return true;
+}
+
+void Body::hurt(Cause cause, float amount, HitZone zone)
 {
     if (amount <= 0.0f || cheats.noInjuries)
         return;
     const bool left = random() < 0.5f;
+    // Breaks and concussions: rarer for Teo than for anyone else.
+    auto odds = [this](float p) { return random() < p * resilience.injuryChance; };
     switch (cause) {
     case Cause::Gunshot: {
         addInjury(InjuryKind::Bleeding, 0.3f + amount / 60.0f, left);
-        const float r = random();
-        if (amount > 15.0f && r < 0.18f)
-            addInjury(InjuryKind::BrokenArm, 0.7f, left);
-        else if (amount > 15.0f && r < 0.36f)
-            addInjury(InjuryKind::BrokenLeg, 0.7f, left);
-        static const BodySpot spots[] = {BodySpot::Chest, BodySpot::LeftArm, BodySpot::RightArm, BodySpot::LeftLeg,
-                                         BodySpot::RightLeg, BodySpot::Back};
-        addScar(spots[size_t(random() * 5.99f)], ScarKind::Bullet);
-        m_stress += 6.0f;
+        BodySpot spot = BodySpot::Chest;
+        switch (zone) {
+        case HitZone::Head:
+            // A graze along the skull: it rings his bell, it doesn't kill him.
+            addInjury(InjuryKind::Concussion, 0.5f + amount / 80.0f, false);
+            say("A round clips your head. Your ears ring.");
+            spot = random() < 0.5f ? BodySpot::Face : BodySpot::Neck;
+            break;
+        case HitZone::Arm:
+            if (amount > 12.0f && odds(0.4f))
+                addInjury(InjuryKind::BrokenArm, 0.7f, left);
+            spot = left ? BodySpot::LeftArm : BodySpot::RightArm;
+            break;
+        case HitZone::Leg:
+            if (amount > 12.0f && odds(0.4f))
+                addInjury(InjuryKind::BrokenLeg, 0.7f, left);
+            spot = left ? BodySpot::LeftLeg : BodySpot::RightLeg;
+            break;
+        default:
+            if (amount > 15.0f && odds(0.25f))
+                addInjury(InjuryKind::BrokenRibs, 0.6f, false);
+            spot = random() < 0.6f ? BodySpot::Chest : BodySpot::Back;
+            break;
+        }
+        addScar(spot, ScarKind::Bullet);
+        m_stress += zone == HitZone::Head ? 12.0f : 6.0f;
         break;
     }
     case Cause::Fall: // amount: landing speed, m/s
         addInjury(InjuryKind::Bruising, clamp01((amount - 6.0f) / 8.0f), left);
-        if (amount > 9.0f && random() < (amount - 9.0f) / 6.0f)
+        if (amount > 9.0f && odds((amount - 9.0f) / 6.0f))
             addInjury(InjuryKind::BrokenLeg, clamp01(0.5f + (amount - 9.0f) / 10.0f), left);
-        if (amount > 14.0f && random() < 0.5f)
+        if (amount > 14.0f && odds(0.5f))
             addInjury(InjuryKind::Concussion, 0.6f, false);
         m_stress += 3.0f;
         break;
     case Cause::Crash: // amount: speed lost, m/s
         addInjury(InjuryKind::Bruising, clamp01(amount / 25.0f), left);
-        if (amount > 15.0f && random() < 0.4f)
+        if (amount > 15.0f && odds(0.4f))
             addInjury(InjuryKind::BrokenRibs, 0.6f, false);
-        if (amount > 14.0f && random() < 0.4f)
+        if (amount > 14.0f && odds(0.4f))
             addInjury(InjuryKind::Concussion, clamp01(amount / 30.0f), false);
         if (amount > 16.0f && random() < 0.5f) {
             addInjury(InjuryKind::Bleeding, 0.35f, left);
@@ -1007,7 +1056,7 @@ void Body::hurt(Cause cause, float amount)
         break;
     case Cause::Melee:
         addInjury(InjuryKind::Bruising, clamp01(amount / 40.0f), left);
-        if (amount > 30.0f && random() < 0.2f)
+        if ((amount > 30.0f || zone == HitZone::Head) && odds(0.2f))
             addInjury(InjuryKind::Concussion, 0.4f, false);
         m_stress += 3.0f;
         break;

@@ -93,6 +93,9 @@
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
 #include "vehicles/softbody/DamageView.h"
+#include "gore/GoreDemo.h"
+#include "gore/GoreSettings.h"
+#include "gore/GoreView.h"
 
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
@@ -105,6 +108,7 @@
 #include <redline/Skinning.h>
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
+#include "map/MapUi.h"
 
 #include <algorithm>
 #include <atomic>
@@ -260,6 +264,12 @@ bool writeRadioDemo(const std::string& path)
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
 //   --car-fire-at N            set the nearest car on fire at frame N (the fire department comes)
 //   --injure-at N              at frame N the nearest person collapses, hurt (an ambulance comes)
+//   --gore L                   how much gore: off, reduced or full (the default)
+//   --gore-demo S F            at frame F stand people in front of the player and wound them (gore/GoreDemo.h):
+//                              1 street shooting, 2 walking wounded, 3 blast, 4 hit by a car
+//   --gore-cam F D A H         from frame F, frame the --gore-demo scene from D m away, A degrees round from
+//                              straight at the row, H m up
+//   --gore-focus N             with --gore-cam: frame the demo's Nth person (0..) instead of the middle
 //   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
 //                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
 //                              5 firefighter) from D m away, A degrees round from its front, H m up
@@ -290,6 +300,10 @@ bool writeRadioDemo(const std::string& path)
 //   --menu-time S              with --menu intro: start the intro S seconds in
 //   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
 //   --settings-file PATH       read and write settings here instead of the usual place
+//   --map-at N                 open the full map at frame N
+//   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
+//   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
+//   --waypoint X Z             start with a waypoint here (world metres)
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
@@ -308,6 +322,13 @@ struct Options {
     long blastAt = -1;
     bool props = true;
     long pauseAt = -1;
+    long mapAt = -1;           // --map-at: open the full map at this frame
+    bool hasMapView = false;   // --map-view X Z PIXELS_PER_METRE
+    float mapView[3] = {};
+    bool hasMapCursor = false; // --map-cursor X Y (screen pixels, for screenshots)
+    float mapCursor[2] = {};
+    bool hasWaypoint = false;  // --waypoint X Z (world metres)
+    float waypoint[2] = {};
     float fall = 0.0f;
     int textureSize = 2048;
     int drive = -1;
@@ -354,6 +375,12 @@ struct Options {
     long carFireAt = -1;
     long crashDemo = -1;
     long injureAt = -1;
+    int goreLevel = -1; // --gore: overrides the menu setting
+    int goreDemo = 0;
+    long goreDemoAt = -1;
+    long goreCam = -1;
+    float goreCamDistance = 6.0f, goreCamAngle = 0.0f, goreCamHeight = 1.7f;
+    int goreFocus = -1;
     long serviceCam = -1;
     int serviceCamWho = 0;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
@@ -485,6 +512,20 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
+            o.mapAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--map-view") && i + 3 < argc) {
+            o.hasMapView = true;
+            for (float& v : o.mapView)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--map-cursor") && i + 2 < argc) {
+            o.hasMapCursor = true;
+            for (float& v : o.mapCursor)
+                v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
+            o.hasWaypoint = true;
+            for (float& v : o.waypoint)
+                v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) {
             o.place = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--fresh")) {
@@ -517,6 +558,20 @@ Options parseOptions(int argc, char** argv)
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
             o.injureAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gore") && i + 1 < argc) {
+            sandbox::gore::GoreLevel level;
+            if (sandbox::gore::parseGoreLevel(argv[++i], level))
+                o.goreLevel = int(level);
+        } else if (!std::strcmp(argv[i], "--gore-demo") && i + 2 < argc) {
+            o.goreDemo = int(std::strtol(argv[++i], nullptr, 10));
+            o.goreDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gore-focus") && i + 1 < argc) {
+            o.goreFocus = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--gore-cam") && i + 4 < argc) {
+            o.goreCam = std::strtol(argv[++i], nullptr, 10);
+            o.goreCamDistance = std::strtof(argv[++i], nullptr);
+            o.goreCamAngle = std::strtof(argv[++i], nullptr);
+            o.goreCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--service-cam") && i + 5 < argc) {
             o.serviceCam = std::strtol(argv[++i], nullptr, 10);
             o.serviceCamWho = int(std::strtol(argv[++i], nullptr, 10));
@@ -753,6 +808,8 @@ int run(int argc, char** argv)
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
     sandbox::ui::loadSettings(settings, settingsFile);
+    if (opt.goreLevel >= 0)
+        settings.goreLevel = opt.goreLevel;
 
     // The window and renderer come first and go last: every mesh lives on
     // the graphics card, so they must all be gone before the renderer is.
@@ -830,6 +887,10 @@ int run(int argc, char** argv)
     sandbox::CrowdMeshes crowd;
     if (opt.people || !opt.lineup.empty())
         crowd.load(sim.pedestrians());
+    // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
+    sandbox::gore::GoreView goreView;
+    crowd.gore = &goreView.bodies();
+    sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
     sandbox::wildlife::AnimalMeshes animalMeshes;
@@ -926,6 +987,8 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // The minimap and the full map (M): built from the world's layout.
+    std::unique_ptr<sandbox::map::MapUi> mapUi;
     // The body: what you eat, smoke and drink, sleep, injuries... and where to get it all.
     std::unique_ptr<sandbox::body::BodyShops> bodyShops;
     sandbox::body::BodyView bodyView;
@@ -951,6 +1014,10 @@ int run(int argc, char** argv)
         }
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
+        mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
+        mapUi->loadFont();
+        if (opt.hasWaypoint)
+            mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
     };
     makePlaces();
     sandbox::ServiceView serviceView;
@@ -1011,6 +1078,7 @@ int run(int argc, char** argv)
     bool appliedDisplay = false;
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
+        sandbox::gore::setGoreLevel(sandbox::gore::GoreLevel(settings.goreLevel));
         using namespace sandbox::ui;
         window.setVsync(opt.vsync && settings.vsync);
         window.setBindings(settings.bindings);
@@ -1599,6 +1667,32 @@ int run(int argc, char** argv)
         }
 
         // --- Input ---
+        // The map: M opens it (pausing the game and taking the input) and M or Esc
+        // closes it. (M also browses furniture while decorating a home.)
+        {
+            using redline::input::key;
+            const bool mapKey = frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating();
+            if (mapUi->isOpen()) {
+                if (mapKey || window.rawPressed(key(redline::Key::Escape)) || !frontEnd.playing()) {
+                    mapUi->close();
+                    window.setInputSuspended(frontEnd.dev().isOpen());
+                    if (frontEnd.playing())
+                        window.setCursorCaptured(true);
+                    window.swallowPresses();
+                }
+            } else if (mapKey || (frame == opt.mapAt && frontEnd.playing())) {
+                const glm::vec3 at = flying ? camera.position : sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                sandbox::map::MapLive here;
+                here.player = {at.x, at.z};
+                mapUi->open(here);
+                if (opt.hasMapView && frame == opt.mapAt)
+                    mapUi->setView({opt.mapView[0], opt.mapView[1]}, opt.mapView[2]);
+                window.setCursorCaptured(false);
+                window.setInputSuspended(true); // the game sees nothing while the map is up
+            }
+            frontEnd.setGameOverlay(mapUi->isOpen()); // Esc closes the map, not into the pause menu
+        }
+        const bool mapOpen = mapUi->isOpen();
         if (window.wasKeyPressed(redline::Key::F1))
             renderer.wireframe = !renderer.wireframe;
         if (window.wasKeyPressed(redline::Key::F2))
@@ -1720,6 +1814,24 @@ int run(int argc, char** argv)
                 camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
                 shotCam = true;
             }
+        }
+        goreDemo.step(sim, frame);
+        if (opt.goreCam >= 0 && frame >= opt.goreCam && goreDemo.staged()) {
+            // Screenshot helper: frame the staged wounds.
+            const float a = goreDemo.facing() + 3.14159265f + glm::radians(opt.goreCamAngle);
+            glm::vec3 subject = goreDemo.centre();
+            float lookUp = 0.45f;
+            if (opt.goreFocus >= 0 && size_t(opt.goreFocus) < goreDemo.people().size())
+                if (const sandbox::Pedestrian* p = sim.pedestrians().find(goreDemo.people()[size_t(opt.goreFocus)])) {
+                    subject = p->bones[redline::physics::Pelvis].position;
+                    subject.y = p->position.y;
+                    lookUp = p->state == sandbox::Pedestrian::State::Down || p->state == sandbox::Pedestrian::State::Ragdoll ? 0.1f : 1.0f;
+                }
+            camera.position = subject + glm::vec3(std::sin(a) * opt.goreCamDistance, opt.goreCamHeight, std::cos(a) * opt.goreCamDistance);
+            const glm::vec3 d = subject + glm::vec3(0.0f, lookUp, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            shotCam = true;
         }
         if (opt.serviceCam >= 0 && frame >= opt.serviceCam) {
             // Screenshot helper: frame an emergency vehicle or one of its crew.
@@ -1987,13 +2099,13 @@ int run(int argc, char** argv)
             redline::log::info("Paused at frame " + std::to_string(frame));
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
-        follow.mouseLook = !wheelOpen;
-        chase.mouseLook = !wheelOpen;
+        follow.mouseLook = !wheelOpen && !mapOpen;
+        chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
         float speed = std::clamp(settings.gameSpeed, 0.5f, 1.0f) * devTimeScale;
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
-        if (!paused) {
+        if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.update(in, step);
             places->update(sim, placeIn, step);
@@ -2014,7 +2126,8 @@ int run(int argc, char** argv)
         // --- Cameras ---
         const float blend = sim.blend();
         if (flying) {
-            camera.update(window, dt);
+            if (!mapOpen)
+                camera.update(window, dt);
             if (opt.autopilot > 0.0f) {
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
@@ -2076,6 +2189,7 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
+            goreView.update(sim, paused ? 0.0f : dt, viewPos);
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -2289,6 +2403,8 @@ int run(int argc, char** argv)
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        // Blood: drops in flight, splats, pools, stumps and bone.
+        goreView.draw(sim, blend, viewPos, viewFwd, instances);
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
@@ -2413,6 +2529,7 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
+        serviceView.healthBar = !(mapUi->showsHealth() && !sim.bodyEnabled);
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
@@ -2423,8 +2540,10 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud);
+        bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        huntingView.besideMinimap = mapUi->minimapShown();
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f,
                             flying || warming || shotCam || hideHud);
@@ -2462,6 +2581,58 @@ int run(int argc, char** argv)
                 if (settings.vibration)
                     window.rumble(1.0f * settings.vibrationStrength, 0.8f * settings.vibrationStrength, 0.45f);
             }
+        }
+        // The minimap (or, while it's open, the full map), on top of the rest of the HUD.
+        {
+            sandbox::map::MapLive live;
+            const sandbox::Car* car = sim.playerCar();
+            const glm::vec3 at = flying && !shotCam ? camera.position : car ? car->current.position : sim.player().feet();
+            live.player = {at.x, at.z};
+            if (car) {
+                const glm::vec3 f = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                live.heading = {f.x, f.z};
+                live.speed = glm::length(car->vehicle->state().velocity);
+                live.driving = true;
+            } else if (flying) {
+                live.heading = {viewFwd.x, viewFwd.z};
+            } else {
+                live.heading = {std::sin(sim.player().yaw()), std::cos(sim.player().yaw())};
+            }
+            live.cameraForward = {viewFwd.x, viewFwd.z};
+            live.health = sim.health();
+            live.showHealth = !sim.bodyEnabled; // (the body's rings show it otherwise)
+            live.time = sim.time();
+            const sandbox::WantedLevel& wl = sim.services().wanted();
+            live.stars = wl.stars();
+            if (live.stars > 0) {
+                live.hot = wl.hot(sim.time());
+                live.searchCentre = {wl.lastKnown().x, wl.lastKnown().z};
+                live.searchRadius = wl.searchRadius(sim.time());
+                for (const auto& u : sim.services().units()) {
+                    if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
+                        continue;
+                    for (const auto& a : sim.traffic().agents())
+                        if (a->id == u->agent)
+                            live.police.push_back({a->position.x, a->position.z});
+                }
+            }
+            sandbox::map::MapInput mapIn;
+            if (mapOpen) {
+                mapIn.cursor = opt.hasMapCursor ? glm::vec2(opt.mapCursor[0], opt.mapCursor[1]) : window.cursorPosition();
+                // The map reads the buttons themselves (the game's input is switched off meanwhile).
+                using redline::Key;
+                using redline::input::key;
+                auto down = [&](Key a, Key b) { return window.rawDown(key(a)) || window.rawDown(key(b)) ? 1.0f : 0.0f; };
+                mapIn.leftDown = window.rawDown(redline::input::mouse(redline::MouseButton::Left));
+                mapIn.rightPressed = window.rawPressed(redline::input::mouse(redline::MouseButton::Right));
+                mapIn.scroll = window.rawScroll();
+                mapIn.pan = {down(Key::D, Key::Right) - down(Key::A, Key::Left), down(Key::S, Key::Down) - down(Key::W, Key::Up)};
+                mapIn.zoom = down(Key::E, Key::E) - down(Key::Q, Key::Q);
+                mapIn.waypointKey = window.rawPressed(key(Key::Enter));
+                mapIn.clearKey = window.rawPressed(key(Key::Backspace));
+            }
+            mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
+            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud);
         }
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;

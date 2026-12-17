@@ -23,6 +23,8 @@
 #include "Streets.h"
 #include "Traffic.h"
 #include "World.h"
+#include "damage/BloodEvents.h"
+#include "damage/Wounds.h"
 
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -117,6 +119,7 @@ struct Pedestrian {
         Notepad,    // writing in a notebook
         Cuff,       // reaching forward to cuff someone
         Radio,      // talking into the shoulder radio
+        Drag,       // bent over, dragging someone backwards by the collar
     };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)
@@ -187,6 +190,17 @@ struct Pedestrian {
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
+    // Wounds (damage/Wounds.h): where they're hurt, bleeding, alive or dead.
+    damage::BodyDamage wounds;
+    float stagger = 0.0f;          // seconds left of being knocked back by a hit
+    glm::vec2 staggerPush{0.0f};   // how fast (m/s) at the start
+    float staggerSide = 0.0f, staggerBack = 0.0f; // the hit came from the left (+) / front (+)
+    bool crawling = false;         // dragging themselves along the ground (Down)
+    float crawlTime = 0.0f;        // seconds spent crawling
+    float crawlYaw = 0.0f;
+    float crawlBlend = 0.0f;       // 0..1 from the pose they lay in to the crawl
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> crawlFrom{};
+
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{};
 };
@@ -248,6 +262,17 @@ public:
     Pedestrian* find(uint32_t id);
     const redline::physics::HumanoidRig& rigOf(const Pedestrian& p) const;
     bool hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee);
+    // A hit through the wound model (damage/Wounds.h): `energy` relative to a
+    // 9 mm round. Gunshots stagger, drop or kill depending on where they land;
+    // shotguns and big rifles can sever limbs and crush heads (gore setting).
+    // True if it killed them (or they were already dead).
+    bool wound(Pedestrian& p, int bone, damage::Cause cause, float energy, const glm::vec3& impulse, const glm::vec3& point,
+               damage::Organ forceOrgan = damage::Organ::None, int forceReaction = -1);
+    // An explosion: everyone within `radius` thrown, burnt, torn apart near the middle.
+    void blast(const glm::vec3& centre, float radius, float strength);
+    // Blood that just flew (for the gore drawing), since the last call.
+    std::vector<damage::BloodEvent> takeBloodEvents();
+    void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
@@ -263,6 +288,11 @@ private:
     std::vector<std::unique_ptr<Pedestrian>> m_people;
     std::vector<Disturbance> m_newDisturbances;
     std::vector<PoliceCall> m_calls;
+    std::vector<damage::BloodEvent> m_blood;
+    void bloodForHit(const Pedestrian& p, int bone, const damage::HitOutcome& o, const glm::vec3& point,
+                     const glm::vec3& dir, damage::Cause cause);
+    void applySevers(Pedestrian& p, const glm::vec3& impulse, int bone);
+    void stepWounds(const World& world, Pedestrian& p, float dt);
     std::vector<uint32_t> m_reportedIncidents;
     uint32_t m_nextId = 1;
     uint64_t m_rng = 99;

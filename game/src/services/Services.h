@@ -123,6 +123,10 @@ struct Incident {
 struct ServiceEvents {
     std::vector<glm::vec3> shots;        // officers firing (sound, panic)
     float playerDamage = 0.0f;           // hit points lost this step
+    // Each hit on the player: damage before Teo's toughness, and where it
+    // landed (body::HitZone: 0 head, 1 torso, 2 arm, 3 leg).
+    struct PlayerHit { float damage; int zone; };
+    std::vector<PlayerHit> playerHits;
     bool busted = false;                 // cuffed
     std::vector<std::string> messages;   // radio chatter for the screen
     std::vector<RadioLine> radio;        // what the dispatcher and units say out loud
@@ -178,6 +182,7 @@ public:
         enum class Task {
             Idle, ToScene, Investigate, Interview, Search, Chase, Arrest, Shoot, Comply, ToVehicle, Aboard,
             ToPatient, Treat, Carry, Hose, Standby,
+            Rescue, Drag, FirstAid, // an officer pulling a wounded partner to cover and working on them
         };
         Task task = Task::Idle;
         float timer = 0.0f;
@@ -187,6 +192,7 @@ public:
         float spotted = 0.0f;     // building up to recognising the suspect
         float lastSaw = -100.0f;  // game time this officer last saw the suspect
         int slot = 0;             // which side of the patient / which door
+        bool inCover = false;     // (a wounded officer) already pulled behind the car
     };
 
 private:
@@ -199,6 +205,11 @@ private:
                 const PlayerStatus& player, ServiceUnit& u, float time, float dt, ServiceEvents& out);
     void ambulance(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player,
                    ServiceUnit& u, float time, float dt, ServiceEvents& out);
+    // Officer down: their partner runs over, drags them behind the patrol
+    // car (away from the shooter) and keeps pressure on the wound until the
+    // ambulance comes. Returns the officer who's busy with it (0: none).
+    uint32_t rescueOfficers(const World& world, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                            const glm::vec3& carPos, float time, float dt);
     void fireEngine(const World& world, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars, ServiceUnit& u,
                     float time, float dt, ServiceEvents& out);
     void updateFires(const World& world, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player, float time,

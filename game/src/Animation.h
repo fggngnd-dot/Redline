@@ -46,6 +46,8 @@ void aimTwoHands(redline::physics::HumanoidPose& p, float pitch);
 void pistolLowReady(redline::physics::HumanoidPose& p);
 void holdHose(redline::physics::HumanoidPose& p, float time);
 void carryHandles(redline::physics::HumanoidPose& p);
+// Dragging a wounded person backwards by the collar.
+void dragByCollar(redline::physics::HumanoidPose& p, float time);
 void talkGesture(redline::physics::HumanoidPose& p, float time);
 void writeNotes(redline::physics::HumanoidPose& p);
 void reachToCuff(redline::physics::HumanoidPose& p, float time);

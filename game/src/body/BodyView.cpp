@@ -353,7 +353,7 @@ void BodyView::drawHud(const Simulation& sim, const BodyShops& shops, int cash, 
             {"FOCUS", body.focus() / 100.0f, body.core(Core::Focus) / 100.0f, {0.4f, 0.75f, 1.0f, 1.0f}},
         };
         const float r = 30.0f * u, gap = 84.0f * u;
-        const glm::vec2 first(64.0f * u, H - 150.0f * u); // above the weapons' key help
+        const glm::vec2 first(ringsX * u, H - 150.0f * u); // above the weapons' key help
         for (int i = 0; i < 3; ++i) {
             const Ring& ring = rings[i];
             const glm::vec2 c = first + glm::vec2(gap * float(i), 0.0f);

@@ -1,6 +1,7 @@
 #include "Services.h"
 
 #include "Places.h"
+#include "../damage/Scene.h"
 #include "../Random.h"
 #include "../Streets.h"
 
@@ -842,8 +843,12 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
     const float toPlayer = flatDistance(carPos, player.feet);
 
+    // Officer down: a partner pulls them to cover first (and nobody leaves until that's done).
+    const uint32_t rescuer = u.phase == P::OnScene && u.crewOut ? rescueOfficers(w, people, player, u, carPos, time, dt) : 0;
+
     // The manhunt is over (or this was a report that's done): back to the car and away.
-    const bool finished = manhunt ? !m_wanted.active() : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene));
+    const bool finished = rescuer == 0 &&
+                          (manhunt ? !m_wanted.active() : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene)));
     if (finished && u.phase != P::Returning) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
             if (inc)
@@ -985,7 +990,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     const glm::vec3 scene = manhunt ? m_wanted.lastKnown() : inc->position;
     for (size_t i = 0; i < u.crew.size(); ++i) {
         Pedestrian* p = people.find(u.crew[i]);
-        if (!p || p->hidden || p->state != Pedestrian::State::Responding)
+        if (!p || p->hidden || p->state != Pedestrian::State::Responding || p->id == rescuer)
             continue;
         CrewState& cs = m_crew[p->id];
         Pedestrian::Orders& o = p->orders;
@@ -1044,8 +1049,13 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                         hit *= 0.35f;
                     if (player.down)
                         hit *= 0.6f;
-                    if (rng.chance(std::clamp(hit, 0.06f, 0.7f)))
-                        out.playerDamage += rng.range(9.0f, 17.0f);
+                    if (rng.chance(std::clamp(hit, 0.06f, 0.7f))) {
+                        const float dmg = rng.range(9.0f, 17.0f);
+                        // Where it lands: mostly centre mass, sometimes a limb, now and then the head.
+                        const float z = rng.range(0.0f, 1.0f);
+                        out.playerDamage += dmg;
+                        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3});
+                    }
                 }
             } else if (armed) {
                 // Gun out but not pointed at anyone: hold them at gunpoint and tell them to drop it.
@@ -1187,14 +1197,177 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     }
 }
 
+// ---- Officer down ---------------------------------------------------------------------
+
+uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                                           const glm::vec3& carPos, float time, float dt)
+{
+    using A = Pedestrian::Action;
+    using T = CrewState::Task;
+    // Already on it?
+    Pedestrian* helper = nullptr;
+    Pedestrian* hurt = nullptr;
+    for (uint32_t id : u.crew) {
+        Pedestrian* p = people.find(id);
+        if (!p || p->hidden)
+            continue;
+        const T t = m_crew[id].task;
+        if (p->state == Pedestrian::State::Responding && (t == T::Rescue || t == T::Drag || t == T::FirstAid)) {
+            helper = p;
+            hurt = people.find(m_crew[id].other);
+        }
+    }
+    if (helper && (!hurt || hurt->hidden || hurt->wounds.dead ||
+                   (hurt->state != Pedestrian::State::Down && hurt->state != Pedestrian::State::Carried))) {
+        if (hurt && hurt->state == Pedestrian::State::Carried)
+            hurt->state = Pedestrian::State::Down;
+        m_crew[helper->id].task = T::Idle; // nothing more to do for them
+        helper->orders.action = A::None;
+        return 0;
+    }
+    if (!helper) {
+        // Someone of ours on the ground, alive, out in the open?
+        for (uint32_t id : u.crew) {
+            Pedestrian* p = people.find(id);
+            if (p && !p->hidden && p->state == Pedestrian::State::Down && !p->wounds.dead && !m_crew[id].inCover &&
+                flatDistance(p->position, carPos) < 35.0f) {
+                hurt = p;
+                break;
+            }
+        }
+        if (!hurt)
+            return 0;
+        float best = 30.0f;
+        for (uint32_t id : u.crew) {
+            Pedestrian* p = people.find(id);
+            if (p && !p->hidden && p->state == Pedestrian::State::Responding && p->id != hurt->id) {
+                const float d = flatDistance(p->position, hurt->position);
+                if (d < best)
+                    best = d, helper = p;
+            }
+        }
+        if (!helper)
+            return 0;
+        CrewState& cs = m_crew[helper->id];
+        cs.task = T::Rescue;
+        cs.other = hurt->id;
+        cs.timer = 0.0f;
+        unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", officer down! Officer down! I'm going to get my partner!",
+                                                                      ", my partner's hit! Officer down, I'm pulling them out!"}),
+                 true);
+    }
+    CrewState& cs = m_crew[helper->id];
+    Pedestrian::Orders& o = helper->orders;
+    cs.timer += dt;
+    // Cover: the far side of the patrol car from the shooter.
+    glm::vec2 away = xz(carPos) - xz(player.feet);
+    away = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec2(0.0f, 1.0f);
+    const glm::vec2 cover = xz(carPos) + away * 3.4f; // clear of the bodywork
+    const glm::vec3 pelvis = hurt->bones[Pelvis].position;
+    const glm::vec3 head = hurt->bones[Head].position;
+    switch (cs.task) {
+    case T::Rescue: {
+        // Run to their head and grab them by the collar.
+        o.hasGoal = true;
+        o.goal = xz(head) + glm::normalize(xz(head - pelvis) + glm::vec2(1e-3f, 0.0f)) * 0.55f;
+        o.speed = 5.0f;
+        o.arriveWithin = 0.4f;
+        o.action = A::None;
+        o.hasFace = true;
+        o.face = pelvis;
+        if (helper->atGoal() || flatDistance(helper->position, head) < 0.8f) {
+            if (glm::length(xz(pelvis) - cover) < 1.2f) {
+                cs.task = T::FirstAid; // already as safe as it gets
+                m_crew[hurt->id].inCover = true;
+            } else {
+                cs.task = T::Drag;
+                hurt->state = Pedestrian::State::Carried; // moved by hand from here (see below)
+                hurt->stateTime = 0.0f;
+            }
+            cs.timer = 0.0f;
+        } else if (cs.timer > 25.0f) {
+            cs.task = T::Idle; // can't get to them
+            m_crew[hurt->id].inCover = true;
+        }
+        break;
+    }
+    case T::Drag: {
+        // Backwards to cover, bent over, hauling them along the ground.
+        o.hasGoal = true;
+        o.goal = cover;
+        o.speed = 1.3f;
+        o.arriveWithin = 0.4f;
+        o.action = A::Drag;
+        o.hasFace = true;
+        o.face = pelvis;
+        // Their body follows, head first, about an arm's length in front of the hands.
+        glm::vec2 toBody = xz(pelvis) - xz(helper->position);
+        toBody = glm::length(toBody) > 0.05f ? glm::normalize(toBody) : glm::vec2(0.0f, 1.0f);
+        const glm::vec2 wantHead = xz(helper->position) + toBody * 0.75f;
+        const glm::vec2 shift = wantHead - xz(head);
+        if (glm::length(shift) > 0.01f) {
+            const float dy = people.groundHeight(w, xz(pelvis) + shift) - people.groundHeight(w, xz(pelvis));
+            const glm::vec3 d{shift.x, dy, shift.y};
+            for (auto& b : hurt->bones)
+                b.position += d;
+            hurt->position += glm::vec3(d.x, 0.0f, d.z);
+        }
+        if (glm::length(xz(helper->position) - cover) < 0.6f || cs.timer > 20.0f) {
+            hurt->state = Pedestrian::State::Down;
+            hurt->stateTime = 0.0f;
+            m_crew[hurt->id].inCover = true;
+            cs.task = T::FirstAid;
+            cs.timer = 0.0f;
+            unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", I've got my partner behind the car. Need EMS forthwith!",
+                                                                          ", partner's in cover, I'm putting pressure on it. Get me a medic!"}),
+                     true);
+            dispatchSays(time + 2.5f, "Copy, " + callsign(u) + ". EMS is rolling to you, code three.", true);
+        }
+        break;
+    }
+    case T::FirstAid: {
+        // Kneeling over them, pressing on the wound: it slows the bleeding, it doesn't stop it.
+        o.hasGoal = true;
+        const glm::vec2 axis = glm::length(xz(head - pelvis)) > 0.05f ? glm::normalize(xz(head - pelvis)) : glm::vec2(0, 1);
+        o.goal = xz(pelvis) + glm::vec2(-axis.y, axis.x) * 0.7f + axis * 0.2f;
+        o.speed = 2.0f;
+        o.arriveWithin = 0.5f;
+        o.hasFace = true;
+        o.face = pelvis;
+        if (helper->atGoal() || flatDistance(helper->position, pelvis) < 1.3f) {
+            o.action = A::Kneel;
+            hurt->wounds.treat(dt * 0.25f);
+        }
+        // Once it's under control (or the suspect is right on top of them), back to the fight.
+        if (cs.timer > 15.0f || (m_wanted.hot(time) && flatDistance(helper->position, player.feet) < 12.0f)) {
+            cs.task = T::Idle;
+            o.action = A::None;
+            return 0;
+        }
+        break;
+    }
+    default: break;
+    }
+    return helper->id;
+}
+
 // ---- Ambulances ----------------------------------------------------------------------
 
 void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people, const PlayerStatus& player, float time)
 {
-    for (const auto& pp : people.people()) {
+    // Triage: the living first, the worst bleeding first; the dead last (a
+    // crew sent to someone already gone is a crew not saving someone else).
+    std::vector<Pedestrian*> order;
+    for (const auto& pp : people.people())
+        if (pp->state == Pedestrian::State::Down && !pp->hidden)
+            order.push_back(pp.get());
+    std::stable_sort(order.begin(), order.end(), [](const Pedestrian* a, const Pedestrian* b) {
+        if (a->wounds.dead != b->wounds.dead)
+            return !a->wounds.dead;
+        return a->wounds.bleedRate() > b->wounds.bleedRate();
+    });
+    for (Pedestrian* pp : order) {
         const Pedestrian& p = *pp;
-        if (p.state != Pedestrian::State::Down || p.hidden)
-            continue;
         if (std::find(m_patients.begin(), m_patients.end(), p.id) != m_patients.end())
             continue;
         auto it = m_downSince.find(p.id);
@@ -1221,7 +1394,10 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         inc.id = m_nextIncident++;
         inc.type = Incident::Type::Medical;
         inc.position = p.bones[Pelvis].position;
-        inc.what = "someone hurt and lying in the street";
+        {
+            const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
+            inc.what = p.wounds.hurt() ? sev.summary() : "someone hurt and lying in the street";
+        }
         inc.time = time;
         inc.patient = p.id;
         m_incidents.push_back(inc);
@@ -1230,8 +1406,14 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         ServiceUnit* u = dispatch(w, UnitKind::Ambulance, xz(inc.position), inc.id, true, time);
         u->patient = p.id;
         m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
-        dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
-                                      ". Caller reports they're not moving. Code three.");
+        if (p.wounds.hurt()) {
+            const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
+            dispatchSays(time + 1.0f, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
+                                          services::radioPlace(w, inc.position) + ". Caller reports " + sev.summary() + ". Code three.");
+        } else {
+            dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
+                                          ". Caller reports they're not moving. Code three.");
+        }
         unitSays(time + 1.3f, *u, callsign(*u) + ", copy, en route.", false, true);
     }
 }
@@ -1368,6 +1550,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
                     }
                     o.action = A::Kneel;
                     cs.timer += dt;
+                    patient->wounds.treat(dt); // pressure, packing, a tourniquet: the bleeding slows
                 } else {
                     o.action = A::None;
                 }
@@ -1383,6 +1566,20 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
                 allTreating = allCarrying = false;
                 break;
             }
+        }
+        if (allTreating && !u.stretcherOut && patient->wounds.dead) {
+            // Nothing to be done: they call it, cover the body and leave it for the coroner.
+            patient->wounds.covered = true;
+            patient->keep = false;
+            const damage::SceneSeverity sev = damage::assessScene(people, pelvis, 20.0f);
+            say(out, "Paramedics: no pulse, calling it. Body covered for the coroner");
+            unitSays(m_time, u, callsign(u) + ", we've got a DOA, " + sev.summary() + ". Requesting the coroner.");
+            dispatchSays(m_time + 4.0f, "Copy, " + callsign(u) + ". Coroner is notified.");
+            u.patient = 0;
+            for (uint32_t id : u.crew)
+                if (Pedestrian* m = people.find(id))
+                    m->orders.action = A::None;
+            return;
         }
         if (allTreating && !u.stretcherOut) {
             // Treated: onto the stretcher (it comes off the back of the rig) and lifted.
