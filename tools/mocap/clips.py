@@ -27,14 +27,16 @@ CLIPS = [
     ('walk_lady', '137_24', 0, 0, 'cycle'),
     ('walk_heavy', '17_08', 0, 0, 'cycle'),
     # --- Standing about ---
-    ('idle', '140_06', 0, 0, 'loop'),
-    ('idle_b', '140_07', 0, 0, 'loop'),
+    # (Idles must stand upright: the active ragdoll balances on them. 140_06/07
+    # and 139_01 lean 30-70 degrees for most of the take, so they're out.)
+    ('idle', '113_21', 0, 11.4, 'loop'),
+    ('idle_b', '111_28', 4.9, 15.9, 'loop'),
+    ('idle_still', '82_08', 0.2, 9.0, 'loop'),
+    ('idle_wait_b', '137_28', 18.2, 23.0, 'loop'),
     ('idle_wait', '141_20', 0, 0, 'loop'),
     ('idle_shift', '139_02', 0, 0, 'loop'),
-    ('idle_look', '139_01', 0, 0, 'loop'),
-    ('idle_bus', '40_10', 0, 0, 'loop'),
+    ('idle_bus', '40_10', 3.0, 20.0, 'loop'),
     ('talk', '138_11', 0, 0, 'loop'),
-    ('talk_directions', '139_25', 0, 0, 'loop'),
     ('shrug', '141_21', 0, 0, 'still'),
     ('phone_answer', '79_36', 0, 0, 'still'),
     # --- Getting up (trimmed from lying still to standing) ---

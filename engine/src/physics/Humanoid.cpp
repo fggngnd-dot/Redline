@@ -297,6 +297,9 @@ void HumanoidRagdoll::activate(const std::array<BoneTransform, BoneCount>& world
     m_ragdoll->SetLinearVelocity(toJolt(velocity));
     m_active = true;
     m_motorsOn = false;
+    for (int b = 1; b < BoneCount; ++b)
+        if ((m_severed >> b) & 1u)
+            sever(b);
 }
 
 void HumanoidRagdoll::deactivate()
@@ -465,6 +468,18 @@ glm::vec3 HumanoidRagdoll::centerOfMassVelocity() const
         mass += m;
     }
     return sum / mass;
+}
+
+void HumanoidRagdoll::sever(int bone)
+{
+    if (bone <= 0 || bone >= BoneCount)
+        return;
+    m_severed |= 1u << bone;
+    if (!m_ragdoll)
+        return;
+    const int ci = m_rig.ragdollSettings()->GetConstraintIndexForBodyIndex(bone);
+    if (ci >= 0 && ci < int(m_ragdoll->GetConstraintCount()))
+        m_ragdoll->GetConstraint(ci)->SetEnabled(false);
 }
 
 void HumanoidRagdoll::goLimp()

@@ -111,10 +111,10 @@ const Ladders& ladders()
                 if (x.clip && x.clip->name == "jog")
                     x = r;
         }
-        for (const char* s : {"idle", "idle_b", "idle_wait", "idle_shift", "idle_look", "idle_bus"})
+        for (const char* s : {"idle", "idle_b", "idle_still", "idle_wait", "idle_wait_b", "idle_shift", "idle_bus"})
             if (const MotionClip* c = m.find(s))
                 l.idles.push_back(c);
-        for (const char* s : {"talk", "talk_directions"})
+        for (const char* s : {"talk"})
             if (const MotionClip* c = m.find(s))
                 l.talks.push_back(c);
     });

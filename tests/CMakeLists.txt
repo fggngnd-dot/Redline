@@ -22,6 +22,10 @@ target_link_libraries(RedlineServicesChecks PRIVATE RedlineGame)
 add_executable(RedlineWildlifeChecks WildlifeChecks.cpp)
 target_link_libraries(RedlineWildlifeChecks PRIVATE RedlineGame)
 
+# The minimap and the full map: every place on it, land shapes that match the
+# island, GPS routes that stay on the roads, and drawing that stays light.
+add_executable(RedlineMapChecks MapChecks.cpp)
+target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 # The player's body: cores, habits and withdrawal, injuries healing, sickness,
 # fitness and weight, the experimental vial, saving.
 add_executable(RedlineBodyChecks BodyChecks.cpp)
@@ -31,3 +35,9 @@ target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
 # blends, and a body shoved, shot or killed staggers, steps, falls and lies right.
 add_executable(RedlineMotionChecks MotionChecks.cpp)
 target_link_libraries(RedlineMotionChecks PRIVATE RedlineGame)
+
+# Wounds and gore: where bullets land decides what they do, bleeding out,
+# severed limbs and crushed heads (by the gore setting), and staged shootings
+# on the island (people go down, crawl, stagger off clutching wounds).
+add_executable(RedlineGoreChecks GoreChecks.cpp)
+target_link_libraries(RedlineGoreChecks PRIVATE RedlineGame)

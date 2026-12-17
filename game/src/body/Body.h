@@ -78,6 +78,27 @@ const std::vector<const char*>& hairStyles();  // "Buzz cut", "Crew cut"...
 const std::vector<const char*>& beardStyles(); // "Clean shaven", "Stubble"...
 const std::vector<const char*>& tattooDesigns();
 
+// Where a bullet or blow lands on the player.
+enum class HitZone : int { Head, Torso, Arm, Leg, Count };
+
+// How much tougher Teo (the main character) is than everyone else. NPCs use
+// the realistic wound model in damage/Wounds.h, where a headshot kills and a
+// femoral hit bleeds out in half a minute; Teo uses these multipliers so the
+// game stays playable. 1 everywhere = as fragile as anyone.
+struct Resilience {
+    // Health lost per hit, times the shooter's damage, by where it lands.
+    float zoneDamage[int(HitZone::Count)] = {1.5f, 1.0f, 0.55f, 0.65f};
+    // No one-shot kills: one hit never takes more than this much health
+    // (a headshot from full health leaves him hurt and dazed, not dead).
+    float maxSingleHit = 45.0f;
+    float injuryChance = 0.45f;   // odds of broken bones and concussions, times the normal odds
+    float injurySeverity = 0.65f; // how bad an injury is, times normal
+    float bleedRate = 0.5f;       // health lost to bleeding, times normal
+    float intoxication = 0.6f;    // how drunk a drink gets him (not how addictive it is; drugs hit as hard as anyone)
+    // Health lost for a hit of `raw` damage in `zone`.
+    float hitDamage(HitZone zone, float raw) const;
+};
+
 struct Grooming {
     float hairCm = 3.0f;   // grows about 0.6 cm a game day
     float beardMm = 1.0f;  // grows about 2.5 mm a game day
@@ -155,8 +176,13 @@ public:
     // Sleep for this many game hours (a bed at home). Returns the HUD line.
     std::string sleep(float hours);
     // Hurt by something: picks injuries and maybe a scar.
+    // `zone`: where it landed (gunshots and blows; picks the injury).
     enum class Cause { Gunshot, Fall, Crash, Melee, Animal };
-    void hurt(Cause cause, float amount);
+    void hurt(Cause cause, float amount, HitZone zone = HitZone::Torso);
+    // Teo's toughness (see Resilience). Body is only ever the player's.
+    Resilience resilience;
+    // Tattoo shop: takes the tattoo off this spot at once (true if there was one).
+    bool removeTattoo(BodySpot spot);
     // Treatment: true for the hospital, false for the back-alley doc.
     std::string treat(bool hospital);
     // What treatment costs right now (dollars).

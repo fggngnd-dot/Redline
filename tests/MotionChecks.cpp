@@ -150,6 +150,38 @@ int main(int argc, char** argv)
             worst = std::max(worst, 1.0f - std::abs(glm::dot(a.local[size_t(k)], b.local[size_t(k)])));
         check(worst < 0.02f, "walk loops without a jump", worst);
     }
+    {
+        // Every idle stands upright (the active ragdoll balances on it as its stance).
+        HumanoidRig rig;
+        float worst = 0.0f;
+        for (uint32_t seed = 0; seed < 24; ++seed)
+            for (float t : {0.0f, 2.0f, 5.0f}) {
+                HumanoidPose pose;
+                sandbox::motion::idle(t, seed, pose);
+                std::array<BoneTransform, BoneCount> bones;
+                rig.poseToWorld(pose, {0, 0, 0}, glm::quat(1, 0, 0, 0), bones);
+                const glm::vec3 up = bones[Chest].rotation * glm::vec3(0, 1, 0);
+                const float tilt = glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f)));
+                if (tilt > worst)
+                    std::printf("    idle seed %u t %.0f: chest tilt %.0f deg\n", seed, double(t), double(tilt));
+                worst = std::max(worst, tilt);
+            }
+        check(worst < 20.0f, "idles stand upright (worst chest tilt, degrees)", worst);
+        if (std::getenv("MOTION_DEBUG"))
+            for (const char* name : {"idle", "idle_b", "idle_still", "idle_wait", "idle_wait_b", "idle_shift", "idle_bus", "talk"})
+                if (const auto* c = sandbox::motion::clip(name)) {
+                    std::printf("    %-16s", name);
+                    for (float t = 0.0f; t < c->duration(); t += 1.0f) {
+                        HumanoidPose pose;
+                        c->sample(t, pose);
+                        std::array<BoneTransform, BoneCount> bones;
+                        rig.poseToWorld(pose, {0, 0, 0}, glm::quat(1, 0, 0, 0), bones);
+                        const glm::vec3 up = bones[Chest].rotation * glm::vec3(0, 1, 0);
+                        std::printf(" %2.0f", double(glm::degrees(std::acos(std::clamp(up.y, -1.0f, 1.0f)))));
+                    }
+                    std::printf("\n");
+                }
+    }
     if (const auto* sprint = sandbox::motion::clip("sprint"))
         check(sprint->speed > 5.0f, "sprint is fast (m/s)", sprint->speed);
     {

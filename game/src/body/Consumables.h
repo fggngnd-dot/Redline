@@ -34,6 +34,7 @@ enum class ItemId : int {
     // Services
     Workout, Meeting, Therapy, Rehab, CatCafe, Jukebox, Haircut, BeardTrim, Shave, Tattoo,
     HospitalCare, AlleyPatchUp,
+    TattooRemoval, // option = the BodySpot it comes off
     Count
 };
 constexpr int kItemCount = int(ItemId::Count);

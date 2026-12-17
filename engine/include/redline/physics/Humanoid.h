@@ -120,6 +120,10 @@ public:
     glm::vec3 centerOfMass() const;
     glm::vec3 centerOfMassVelocity() const;
     const HumanoidRig& rig() const { return m_rig; }
+    // Cuts a bone (and everything below it) loose from its parent: the joint
+    // holding it on stops working, so the piece falls away on its own.
+    void sever(int bone);
+    bool severed(int bone) const { return bone >= 0 && bone < BoneCount && ((m_severed >> bone) & 1u); }
 
     void addImpulse(int bone, const glm::vec3& impulse);
     glm::vec3 velocity(int bone) const;
@@ -137,6 +141,7 @@ private:
     JPH::Ref<JPH::Ragdoll> m_ragdoll;
     bool m_active = false;
     bool m_motorsOn = false;
+    uint32_t m_severed = 0;
 };
 
 } // namespace redline::physics
