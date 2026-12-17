@@ -1,0 +1,793 @@
+#include "Landmarks.h"
+#include "GroundMeshes.h"
+#include "Random.h"
+#include "Surfaces.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/glm.hpp>
+
+using redline::Material;
+using redline::MeshBuilder;
+
+namespace sandbox {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+// World +Z is south, so north is -Z.
+const glm::vec3 kNorth{0, 0, -1}, kSouth{0, 0, 1}, kEast{1, 0, 0}, kWest{-1, 0, 0};
+
+const glm::vec3 kBlackGlass{0.10f, 0.10f, 0.11f};
+const glm::vec3 kCopper{0.36f, 0.62f, 0.52f}; // green patina
+const glm::vec3 kMarble{1.55f, 1.52f, 1.45f}; // tints the pale stone texture up to bright white
+const glm::vec3 kSteel{0.18f, 0.19f, 0.2f};
+
+void sign(MeshBuilder& mb, const char* name, const glm::vec3& centre, const glm::vec3& out, float height, float maxWidth = 1e9f)
+{
+    if (const SignRef* s = signNamed(name))
+        wallSign(mb, centre, out, height, *s, maxWidth);
+}
+
+// A paved plaza with a kerb, like a city block's sidewalk.
+void plaza(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float k)
+{
+    const Surfaces& sf = surfaces();
+    mb.texture = sf.concrete;
+    mb.box({lo.x, 0.0f, lo.y}, {hi.x, k - 0.01f, hi.y}, glm::vec3(0.9f), Material::Concrete);
+    mb.texture = sf.sidewalk;
+    mb.quadXZ(lo.x, lo.y, hi.x, hi.y, k, glm::vec3(1.0f), Material::Concrete);
+    mb.texture = -1;
+}
+
+void lawn(MeshBuilder& mb, glm::vec2 lo, glm::vec2 hi, float y)
+{
+    mb.texture = surfaces().grass;
+    mb.quadXZ(lo.x, lo.y, hi.x, hi.y, y, glm::vec3(kLawnTint[0], kLawnTint[1], kLawnTint[2]), Material::Foliage);
+    mb.texture = -1;
+}
+
+void parkTree(MeshBuilder& mb, glm::vec3 base, uint64_t seed, bool far)
+{
+    Random rng(seed);
+    const float h = rng.range(2.4f, 3.2f), crown = rng.range(2.6f, 3.8f);
+    const glm::vec3 leaf = glm::vec3(0.26f, 0.42f, 0.17f) * rng.range(0.85f, 1.15f);
+    const glm::vec3 c = base + glm::vec3(0, h + crown * 0.85f, 0);
+    if (!far)
+        mb.cylinder(base, 0.18f, h + crown * 0.5f, {0.36f, 0.27f, 0.2f}, Material::Plain, 7, false, false);
+    const int clumps = far ? 1 : rng.range(4, 6);
+    for (int i = 0; i < clumps; ++i) {
+        const float a = rng.range(0.0f, 6.283f), r = far ? 0.0f : rng.range(0.2f, 0.7f) * crown;
+        const float size = far ? crown : rng.range(0.5f, 0.75f) * crown;
+        mb.ellipsoid(c + glm::vec3(std::cos(a) * r, rng.range(-0.3f, 0.4f) * crown, std::sin(a) * r), glm::vec3(size, size * 0.8f, size),
+                     leaf, Material::Foliage, far ? 8 : 10, far ? 5 : 6);
+    }
+}
+
+// A frustum-shaped tower (each side may lean in), lo/hi corners at the bottom and the top.
+void taperedBox(MeshBuilder& mb, glm::vec2 lo0, glm::vec2 hi0, glm::vec2 lo1, glm::vec2 hi1, float y0, float y1,
+                const glm::vec3& color, Material m)
+{
+    const glm::vec3 b[4] = {{lo0.x, y0, lo0.y}, {hi0.x, y0, lo0.y}, {hi0.x, y0, hi0.y}, {lo0.x, y0, hi0.y}};
+    const glm::vec3 t[4] = {{lo1.x, y1, lo1.y}, {hi1.x, y1, lo1.y}, {hi1.x, y1, hi1.y}, {lo1.x, y1, hi1.y}};
+    // Sides: -Z, +X, +Z, -X; corners ordered counter-clockwise seen from outside.
+    mb.quad(b[1], b[0], t[0], t[1], color, m);
+    mb.quad(b[2], b[1], t[1], t[2], color, m);
+    mb.quad(b[3], b[2], t[2], t[3], color, m);
+    mb.quad(b[0], b[3], t[3], t[0], color, m);
+    mb.quad(t[0], t[3], t[2], t[1], color, m);
+}
+
+void column(MeshBuilder& mb, glm::vec3 base, float radius, float height, const glm::vec3& color, bool far)
+{
+    if (far) {
+        mb.box(base - glm::vec3(radius, 0, radius), base + glm::vec3(radius, height, radius), color, Material::Plain);
+        return;
+    }
+    mb.box(base - glm::vec3(radius * 1.3f, 0, radius * 1.3f), base + glm::vec3(radius * 1.3f, 0.5f, radius * 1.3f), color, Material::Plain);
+    mb.cylinder(base + glm::vec3(0, 0.5f, 0), radius, height - 1.1f, color, Material::Plain, 14, false, false);
+    mb.box(base + glm::vec3(-radius * 1.35f, height - 0.6f, -radius * 1.35f), base + glm::vec3(radius * 1.35f, height, radius * 1.35f), color,
+           Material::Plain);
+}
+
+// A triangular pediment over a portico, across `from`..`to`, facing `out`.
+void pediment(MeshBuilder& mb, glm::vec3 from, glm::vec3 to, float rise, float depth, const glm::vec3& out, const glm::vec3& color)
+{
+    const glm::vec3 mid = (from + to) * 0.5f + glm::vec3(0, rise, 0);
+    const glm::vec3 back = -out * depth;
+    // Both windings on the gable ends (cheap, and never shows a hole).
+    for (const glm::vec3& o : {glm::vec3(0.0f), back}) {
+        mb.triangle(from + o, to + o, mid + o, color, Material::Plain);
+        mb.triangle(to + o, from + o, mid + o, color, Material::Plain);
+    }
+    // Sloping roof faces.
+    mb.quad(from + back, from, mid, mid + back, color, Material::Plain);
+    mb.quad(to, to + back, mid + back, mid, color, Material::Plain);
+}
+
+// ---- The towers -------------------------------------------------------------------
+
+void wheeliesTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // Nine square tubes stepping down: the city's tallest, 108 floors.
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const float tube = 17.5f, fl = 3.9f;
+    const int floors[3][3] = {{66, 108, 50}, {90, 108, 90}, {50, 90, 66}}; // [row north..south][col west..east]
+    const glm::vec2 o = c - glm::vec2(tube * 1.5f);
+    for (int r = 0; r < 3; ++r)
+        for (int q = 0; q < 3; ++q) {
+            const glm::vec2 lo = o + glm::vec2(float(q), float(r)) * tube, hi = lo + glm::vec2(tube);
+            const float top = k + float(floors[r][q]) * fl;
+            mb.box({lo.x, k, lo.y}, {hi.x, top, hi.y}, kBlackGlass, Material::Glass);
+            mb.texture = surfaces().metal;
+            // Dark bands at the mechanical floors.
+            for (int f : {29, 65, 88, 104})
+                if (f < floors[r][q])
+                    mb.box({lo.x - 0.15f, k + float(f) * fl, lo.y - 0.15f}, {hi.x + 0.15f, k + float(f) * fl + 2.6f, hi.y + 0.15f},
+                           glm::vec3(0.07f), Material::Plain);
+            mb.box({lo.x + 0.3f, top, lo.y + 0.3f}, {hi.x - 0.3f, top + 1.2f, hi.y - 0.3f}, glm::vec3(0.12f), Material::Plain);
+            mb.texture = -1;
+        }
+    // The twin masts on top.
+    const float roof = k + 108.0f * fl + 1.2f;
+    for (float dx : {-5.0f, 5.0f}) {
+        const glm::vec3 b{c.x + dx, roof, c.y - 3.0f};
+        mb.cylinder(b, 1.1f, 20.0f, glm::vec3(0.85f), Material::Plain, 10);
+        mb.cylinder(b + glm::vec3(0, 20.0f, 0), 0.6f, 45.0f, glm::vec3(0.88f), Material::Plain, 8);
+        mb.cylinder(b + glm::vec3(0, 65.0f, 0), 0.3f, 22.0f, glm::vec3(0.9f), Material::Plain, 6);
+        mb.ellipsoid(b + glm::vec3(0, 87.5f, 0), glm::vec3(0.6f), {1.0f, 0.1f, 0.05f}, Material::Emissive, 8, 5);
+    }
+    if (!far) {
+        // A glass lobby pavilion at the foot.
+        mb.box({c.x - 12.0f, k, o.y - 6.0f}, {c.x + 12.0f, k + 7.0f, o.y}, {0.5f, 0.6f, 0.65f}, Material::Glass);
+    }
+}
+
+void handcuffTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // 100 floors, tapering, crossed by giant X braces, two masts.
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec2 base{24.0f, 30.0f}, top{14.5f, 19.0f};
+    const float h = 344.0f;
+    taperedBox(mb, c - base, c + base, c - top, c + top, k, k + h, kBlackGlass, Material::Glass);
+    mb.texture = surfaces().metal;
+    const int bays = 5;
+    for (int face = 0; face < 4; ++face) {
+        for (int b = 0; b < bays; ++b) {
+            const float t0 = float(b) / float(bays), t1 = float(b + 1) / float(bays);
+            auto pt = [&](float t, float side) { // side: -1 left corner .. 1 right corner, on this face
+                const glm::vec2 half = glm::mix(base, top, t);
+                const float y = k + h * t;
+                glm::vec2 p;
+                glm::vec2 out;
+                switch (face) {
+                case 0: p = {c.x + half.x * side, c.y - half.y}; out = {0, -1}; break;
+                case 1: p = {c.x + half.x, c.y + half.y * side}; out = {1, 0}; break;
+                case 2: p = {c.x - half.x * side, c.y + half.y}; out = {0, 1}; break;
+                default: p = {c.x - half.x, c.y - half.y * side}; out = {-1, 0}; break;
+                }
+                p += out * 0.35f;
+                return glm::vec3(p.x, y, p.y);
+            };
+            const float bw = 1.6f;
+            for (int d = 0; d < 2; ++d) {
+                const glm::vec3 a = d == 0 ? pt(t0, -1.0f) : pt(t0, 1.0f), z = d == 0 ? pt(t1, 1.0f) : pt(t1, -1.0f);
+                const glm::vec3 up{0, bw, 0};
+                const glm::vec3 n = glm::normalize(glm::cross(z - a, up));
+                glm::vec3 q[4] = {a - up * 0.5f, z - up * 0.5f, z + up * 0.5f, a + up * 0.5f};
+                const glm::vec2 outv = face == 0 ? glm::vec2(0, -1) : face == 1 ? glm::vec2(1, 0) : face == 2 ? glm::vec2(0, 1) : glm::vec2(-1, 0);
+                if (glm::dot(glm::vec2(n.x, n.z), outv) < 0.0f)
+                    std::swap(q[1], q[3]);
+                mb.quad(q[0], q[1], q[2], q[3], kSteel, Material::Plain);
+            }
+            // Horizontal tie at each bay's top.
+            const glm::vec3 l0 = pt(t1, -1.0f), r0 = pt(t1, 1.0f);
+            glm::vec3 q[4] = {l0 - glm::vec3(0, 0.9f, 0), r0 - glm::vec3(0, 0.9f, 0), r0 + glm::vec3(0, 0.9f, 0), l0 + glm::vec3(0, 0.9f, 0)};
+            const glm::vec3 n = glm::cross(q[1] - q[0], q[2] - q[0]);
+            const glm::vec2 outv = face == 0 ? glm::vec2(0, -1) : face == 1 ? glm::vec2(1, 0) : face == 2 ? glm::vec2(0, 1) : glm::vec2(-1, 0);
+            if (glm::dot(glm::vec2(n.x, n.z), outv) < 0.0f)
+                std::swap(q[1], q[3]);
+            mb.quad(q[0], q[1], q[2], q[3], kSteel, Material::Plain);
+        }
+    }
+    mb.texture = -1;
+    for (float dx : {-6.0f, 6.0f}) {
+        const glm::vec3 b{c.x + dx, k + h, c.y};
+        mb.cylinder(b, 0.9f, 60.0f, glm::vec3(0.9f), Material::Plain, 8);
+        mb.cylinder(b + glm::vec3(0, 60.0f, 0), 0.45f, 40.0f, {0.85f, 0.2f, 0.15f}, Material::Plain, 6);
+        mb.ellipsoid(b + glm::vec3(0, 100.5f, 0), glm::vec3(0.6f), {1.0f, 0.1f, 0.05f}, Material::Emissive, 8, 5);
+    }
+    if (!far) {
+        mb.texture = surfaces().limestone;
+        mb.box({c.x - base.x - 2.0f, k, c.y - base.y - 2.0f}, {c.x + base.x + 2.0f, k + 1.2f, c.y + base.y + 2.0f}, {1.4f, 1.35f, 1.3f},
+               Material::Plain);
+        mb.texture = -1;
+    }
+}
+
+void wrigglyBuilding(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // Gleaming white terracotta: a clock tower with a lantern, on the river.
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    mb.texture = surfaces().plaster;
+    const glm::vec3 white{1.25f, 1.24f, 1.2f};
+    // Main block toward the river (south), lower annex north.
+    mb.box({c.x - 22.0f, k, c.y - 4.0f}, {c.x + 22.0f, k + 62.0f, c.y + 24.0f}, white, Material::Facade);
+    mb.box({c.x - 18.0f, k, c.y - 26.0f}, {c.x + 18.0f, k + 48.0f, c.y - 8.0f}, white, Material::Facade);
+    mb.box({c.x - 6.0f, k + 18.0f, c.y - 8.0f}, {c.x + 6.0f, k + 24.0f, c.y - 4.0f}, white, Material::Facade); // the bridge between
+    // The tower, stepping back, then the clock stage and lantern.
+    mb.box({c.x - 12.0f, k + 62.0f, c.y + 2.0f}, {c.x + 12.0f, k + 82.0f, c.y + 20.0f}, white, Material::Facade);
+    mb.box({c.x - 8.5f, k + 82.0f, c.y + 2.5f}, {c.x + 8.5f, k + 100.0f, c.y + 19.5f}, white, Material::Plain);
+    mb.texture = -1;
+    if (!far) {
+        // Clock faces on all four sides.
+        const glm::vec3 cc{c.x, k + 92.0f, c.y + 11.0f};
+        const glm::vec3 dirs[4] = {kNorth, kSouth, kEast, kWest};
+        for (const glm::vec3& d : dirs) {
+            const glm::vec3 face = cc + d * 8.55f;
+            const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
+            const int seg = 24;
+            for (int i = 0; i < seg; ++i) {
+                const float a0 = 2.0f * kPi * float(i) / float(seg), a1 = 2.0f * kPi * float(i + 1) / float(seg);
+                const glm::vec3 p0 = face + (right * std::cos(a0) + glm::vec3(0, std::sin(a0), 0)) * 5.0f;
+                const glm::vec3 p1 = face + (right * std::cos(a1) + glm::vec3(0, std::sin(a1), 0)) * 5.0f;
+                mb.triangle(face + d * 0.05f, p0 + d * 0.05f, p1 + d * 0.05f, {0.95f, 0.93f, 0.85f}, Material::Emissive);
+            }
+            // Hands at ten past ten.
+            const glm::vec3 hc = face + d * 0.12f;
+            for (const auto& [ang, len] : {std::pair{2.1f, 3.4f}, std::pair{0.6f, 4.3f}}) {
+                const glm::vec3 dir = right * std::cos(ang) + glm::vec3(0, std::sin(ang), 0);
+                const glm::vec3 side = glm::cross(dir, d) * 0.18f;
+                glm::vec3 q[4] = {hc - side, hc + side, hc + side + dir * len, hc - side + dir * len};
+                if (glm::dot(glm::cross(q[1] - q[0], q[2] - q[0]), d) < 0.0f)
+                    std::swap(q[1], q[3]);
+                mb.quad(q[0], q[1], q[2], q[3], glm::vec3(0.05f), Material::Plain);
+            }
+        }
+        sign(mb, "WRIGGLY", {c.x, k + 7.0f, c.y + 24.0f}, kSouth, 1.6f);
+    }
+    mb.texture = surfaces().plaster;
+    mb.box({c.x - 6.0f, k + 100.0f, c.y + 5.0f}, {c.x + 6.0f, k + 108.0f, c.y + 17.0f}, white, Material::Plain);
+    mb.loft({{{c.x, k + 108.0f, c.y + 11.0f}, 5.0f, 5.0f, white}, {{c.x, k + 112.0f, c.y + 11.0f}, 4.0f, 4.0f, white},
+             {{c.x, k + 132.0f, c.y + 11.0f}, 0.2f, 0.2f, white}},
+            {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    mb.texture = -1;
+}
+
+void tribulationTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // Gothic limestone newspaper tower, crowned with flying buttresses.
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const glm::vec3 stone{1.55f, 1.5f, 1.4f};
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 24.0f, k, c.y - 24.0f}, {c.x + 24.0f, k + 22.0f, c.y + 24.0f}, stone, Material::Facade);
+    mb.box({c.x - 16.0f, k + 22.0f, c.y - 16.0f}, {c.x + 16.0f, k + 112.0f, c.y + 16.0f}, stone, Material::Facade);
+    // Vertical piers that run up the faces.
+    if (!far)
+        for (int i = -3; i <= 3; ++i)
+            for (const glm::vec3& d : {kNorth, kSouth, kEast, kWest}) {
+                const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
+                const glm::vec3 p = glm::vec3(c.x, k + 22.0f, c.y) + d * 16.0f + r * (float(i) * 4.5f);
+                mb.box(glm::min(p - r * 0.5f, p - r * 0.5f + d * 0.6f), glm::max(p + r * 0.5f + glm::vec3(0, 90.0f, 0), p + r * 0.5f + d * 0.6f + glm::vec3(0, 90.0f, 0)),
+                       stone * 0.95f, Material::Plain);
+            }
+    // The crown: an octagonal lantern ringed by buttresses and pinnacles.
+    const glm::vec3 top{c.x, k + 112.0f, c.y};
+    mb.loft({{top, 11.0f, 11.0f, stone}, {top + glm::vec3(0, 20.0f, 0), 9.0f, 9.0f, stone}}, {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    for (int i = 0; i < 8; ++i) {
+        const float a = 2.0f * kPi * (float(i) + 0.5f) / 8.0f;
+        const glm::vec3 d{std::cos(a), 0, std::sin(a)};
+        const glm::vec3 foot = top + d * 15.0f, head = top + d * 10.0f + glm::vec3(0, 18.0f, 0);
+        mb.box(foot - glm::vec3(0.9f, 0, 0.9f), foot + glm::vec3(0.9f, 26.0f, 0.9f), stone, Material::Plain);
+        mb.loft({{foot + glm::vec3(0, 26.0f, 0), 1.0f, 1.0f, stone}, {foot + glm::vec3(0, 32.0f, 0), 0.1f, 0.1f, stone}},
+                {1, 0, 0}, {0, 0, -1}, 6, Material::Plain, false, true);
+        // The buttress: a slanted slab from the pinnacle to the lantern.
+        const glm::vec3 side = glm::cross(d, glm::vec3(0, 1, 0)) * 0.5f;
+        const glm::vec3 a0 = foot + glm::vec3(0, 14.0f, 0);
+        mb.quad(a0 - side, head - side, head + side, a0 + side, stone, Material::Plain);
+        mb.quad(a0 + side, head + side, head - side, a0 - side, stone, Material::Plain);
+    }
+    mb.texture = -1;
+    if (!far)
+        sign(mb, "TRIBULATION TOWER", {c.x, k + 6.0f, c.y + 24.0f}, kSouth, 1.2f);
+}
+
+void library(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // Harold Washingtome Library: red granite base, red brick above, huge
+    // green-copper ornaments (with owls) at the roof's corners.
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    const float hx = 26.0f, hz = 26.0f;
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - hx, k, c.y - hz}, {c.x + hx, k + 14.0f, c.y + hz}, {0.95f, 0.55f, 0.45f}, Material::Facade);
+    mb.texture = surfaces().brickRed;
+    mb.box({c.x - hx + 0.5f, k + 14.0f, c.y - hz + 0.5f}, {c.x + hx - 0.5f, k + 46.0f, c.y + hz - 0.5f}, glm::vec3(1.0f), Material::Facade);
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - hx - 0.6f, k + 46.0f, c.y - hz - 0.6f}, {c.x + hx + 0.6f, k + 48.0f, c.y + hz + 0.6f}, {1.4f, 1.3f, 1.2f}, Material::Plain);
+    mb.texture = -1;
+    // Glass-and-steel roof pavilion, and a pediment on each side.
+    mb.box({c.x - hx + 4.0f, k + 48.0f, c.y - hz + 4.0f}, {c.x + hx - 4.0f, k + 54.0f, c.y + hz - 4.0f}, {0.4f, 0.5f, 0.55f}, Material::Glass);
+    const glm::vec3 dirs[4] = {kNorth, kSouth, kEast, kWest};
+    for (const glm::vec3& d : dirs) {
+        const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
+        const glm::vec3 mid = glm::vec3(c.x, k + 48.0f, c.y) + d * (hz + 0.6f);
+        pediment(mb, mid - r * 14.0f, mid + r * 14.0f, 9.0f, 3.0f, d, kCopper);
+        // Corner ornaments: tall curling leaves of copper, an owl at the front.
+        for (float s : {-1.0f, 1.0f}) {
+            const glm::vec3 corner = glm::vec3(c.x, k + 48.0f, c.y) + d * (hz - 1.0f) + r * s * (hx - 1.0f);
+            mb.loft({{corner, 2.2f, 2.2f, kCopper}, {corner + glm::vec3(0, 6.0f, 0), 1.8f, 1.8f, kCopper},
+                     {corner + glm::vec3(0, 11.0f, 0) + d * 1.5f, 1.2f, 1.2f, kCopper * 1.05f}, {corner + glm::vec3(0, 13.0f, 0) + d * 2.8f, 0.2f, 0.2f, kCopper}},
+                    {1, 0, 0}, {0, 0, -1}, 8, Material::Plain);
+            if (!far) {
+                const glm::vec3 owl = corner + d * 2.2f + glm::vec3(0, 6.2f, 0);
+                mb.ellipsoid(owl, {1.1f, 1.6f, 1.1f}, kCopper * 0.85f, Material::Plain, 10, 7);
+                mb.ellipsoid(owl + glm::vec3(0, 1.9f, 0), glm::vec3(0.9f), kCopper * 0.9f, Material::Plain, 10, 7);
+                for (float e : {-0.35f, 0.35f})
+                    mb.ellipsoid(owl + glm::vec3(0, 2.0f, 0) + d * 0.8f + r * e, glm::vec3(0.22f), {0.9f, 0.75f, 0.2f}, Material::Plain, 6, 4);
+            }
+        }
+    }
+    if (!far) {
+        sign(mb, "HAROLD WASHINGTOME LIBRARY", glm::vec3(c.x, k + 15.5f, c.y + hz + 0.05f), kSouth, 1.6f, 30.0f);
+        // Tall arched windows on the brick: dark glass inset strips.
+        for (const glm::vec3& d : dirs) {
+            const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), d));
+            for (int i = -2; i <= 2; ++i) {
+                const glm::vec3 p = glm::vec3(c.x, k + 18.0f, c.y) + d * (hz - 0.45f) + r * (float(i) * 9.0f);
+                glm::vec3 q[4] = {p - r * 2.2f, p + r * 2.2f, p + r * 2.2f + glm::vec3(0, 24.0f, 0), p - r * 2.2f + glm::vec3(0, 24.0f, 0)};
+                if (glm::dot(glm::cross(q[1] - q[0], q[2] - q[0]), d) < 0.0f)
+                    std::swap(q[1], q[3]);
+                for (auto& v : q) v += d * 0.02f;
+                mb.quad(q[0], q[1], q[2], q[3], {0.05f, 0.06f, 0.07f}, Material::Glass);
+            }
+        }
+    }
+}
+
+// ---- Parks on the lakefront -----------------------------------------------------------
+
+void theLegume(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    lawn(mb, l.min + glm::vec2(4.0f), l.max - glm::vec2(4.0f), k + 0.02f);
+    mb.texture = surfaces().marble;
+    mb.quadXZ(c.x - 22.0f, c.y - 16.0f, c.x + 22.0f, c.y + 16.0f, k + 0.04f, glm::vec3(1.1f), Material::Concrete);
+    mb.texture = -1;
+    // The bean: a mirror-polished steel blob, 20 m long and 10 m high, with an arch under it.
+    const size_t first = mb.vertexCount();
+    const glm::vec3 centre{c.x, k + 5.0f, c.y};
+    mb.ellipsoid(centre, {10.0f, 5.0f, 6.5f}, glm::vec3(0.95f), Material::Metal, far ? 18 : 48, far ? 10 : 28);
+    auto& v = mb.data().vertices;
+    for (size_t i = first; i < v.size(); ++i) {
+        // Flatten the bottom onto the plaza and pull it up in the middle (the "omphalos").
+        glm::vec3& p = v[i].position;
+        const float x = (p.x - centre.x) / 10.0f;
+        if (p.y < centre.y) {
+            const float arch = std::max(0.0f, 1.0f - x * x * 2.2f) * 2.6f;
+            p.y = std::max(p.y, k + 0.05f + arch * std::clamp((centre.y - p.y) / 5.0f, 0.0f, 1.0f));
+        }
+        v[i].uv = {0.04f, 0.0f}; // mirror smooth
+    }
+    if (far)
+        return;
+    for (int i = 0; i < 10; ++i) {
+        const float a = float(i) / 10.0f * 2.0f * kPi;
+        parkTree(mb, {c.x + std::cos(a) * 26.0f, k, c.y + std::sin(a) * 24.0f}, hashOf(42, i), far);
+    }
+}
+
+void courtlandFountain(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    lawn(mb, l.min + glm::vec2(4.0f), l.max - glm::vec2(4.0f), k + 0.02f);
+    const glm::vec3 pink{0.95f, 0.78f, 0.72f};
+    const glm::vec3 base{c.x, k, c.y};
+    mb.texture = surfaces().marble;
+    mb.cylinder(base, 26.0f, 0.02f + 0.06f, glm::vec3(1.05f), Material::Concrete, 40);
+    mb.cylinder(base, 21.0f, 0.9f, pink, Material::Plain, 40, false, true); // the rim
+    mb.texture = -1;
+    mb.cylinder(base + glm::vec3(0, 0.6f, 0), 20.6f, 0.01f, glm::vec3(1.0f), Material::Water, 40, false, true);
+    mb.texture = surfaces().marble;
+    // Three tiers, like a wedding cake.
+    float y = k + 0.6f;
+    for (const auto& [r, h] : {std::pair{9.0f, 2.2f}, std::pair{5.5f, 2.4f}, std::pair{3.0f, 2.4f}}) {
+        mb.cylinder({c.x, y, c.y}, r * 0.45f, h, pink, Material::Plain, 20, false, false);
+        mb.cylinder({c.x, y + h, c.y}, r, 0.5f, pink, Material::Plain, 28, true, true);
+        if (!far)
+            mb.cylinder({c.x, y + h + 0.5f, c.y}, r - 0.4f, 0.01f, glm::vec3(1.0f), Material::Water, 28, false, true);
+        y += h + 0.5f;
+    }
+    mb.texture = -1;
+    // The centre jet and four bronze sea horses.
+    mb.loft({{{c.x, y, c.y}, 0.5f, 0.5f, glm::vec3(0.92f)}, {{c.x, y + 14.0f, c.y}, 0.15f, 0.15f, glm::vec3(0.95f)}}, {1, 0, 0}, {0, 0, -1}, 8,
+            Material::Plain, false, true);
+    if (!far)
+        for (int i = 0; i < 4; ++i) {
+            const float a = (float(i) + 0.5f) * kPi * 0.5f;
+            const glm::vec3 p{c.x + std::cos(a) * 15.0f, k + 0.6f, c.y + std::sin(a) * 15.0f};
+            mb.ellipsoid(p + glm::vec3(0, 1.4f, 0), {0.9f, 1.4f, 0.7f}, {0.42f, 0.3f, 0.18f}, Material::Plain, 10, 7);
+            mb.ellipsoid(p + glm::vec3(0, 3.0f, 0) + glm::vec3(std::cos(a), 0, std::sin(a)) * -0.5f, {0.5f, 0.7f, 0.5f}, {0.42f, 0.3f, 0.18f},
+                         Material::Plain, 8, 6);
+        }
+}
+
+// ---- The pier ------------------------------------------------------------------------
+
+void navelPier(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
+{
+    const Surfaces& sf = surfaces();
+    // From the shore out into the lake: find where the water starts along its middle.
+    const float zc = (l.min.y + l.max.y) * 0.5f;
+    float x0 = l.min.x;
+    for (float x = l.min.x - 60.0f; x < l.max.x; x += 2.0f)
+        if (w.island().heightAt({x, zc}) < -0.2f) {
+            x0 = x - 12.0f;
+            break;
+        }
+    const float x1 = l.max.x, z0 = l.min.y + 2.0f, z1 = l.max.y - 2.0f;
+    // Deck on concrete piles.
+    mb.texture = sf.concrete;
+    mb.box({x0, kWaterLevel - 2.0f, z0}, {x1, k - 0.01f, z1}, glm::vec3(0.75f), Material::Concrete);
+    mb.texture = sf.wood;
+    mb.quadXZ(x0, z0, x1, z1, k, {0.95f, 0.85f, 0.75f}, Material::Plain);
+    mb.texture = -1;
+    // The land end: a terracotta-and-brick headhouse with twin towers.
+    mb.texture = sf.brickRed;
+    mb.box({x0 + 4.0f, k, z0 + 6.0f}, {x0 + 34.0f, k + 18.0f, z1 - 6.0f}, glm::vec3(1.0f), Material::Facade);
+    for (float z : {z0 + 6.0f, z1 - 16.0f}) {
+        mb.box({x0 + 8.0f, k + 18.0f, z}, {x0 + 18.0f, k + 30.0f, z + 10.0f}, glm::vec3(1.0f), Material::Facade);
+        mb.texture = -1;
+        mb.loft({{{x0 + 13.0f, k + 30.0f, z + 5.0f}, 5.5f, 5.5f, kCopper}, {{x0 + 13.0f, k + 36.0f, z + 5.0f}, 0.4f, 0.4f, kCopper}}, {1, 0, 0},
+                {0, 0, -1}, 8, Material::Plain, false, true);
+        mb.texture = sf.brickRed;
+    }
+    // The long exhibition hall down the south side, a promenade on the north.
+    mb.box({x0 + 34.0f, k, z1 - 30.0f}, {x1 - 70.0f, k + 11.0f, z1 - 4.0f}, glm::vec3(1.0f), Material::Facade);
+    mb.texture = sf.metal;
+    mb.box({x0 + 34.0f, k + 11.0f, z1 - 30.0f}, {x1 - 70.0f, k + 12.5f, z1 - 4.0f}, {0.35f, 0.4f, 0.42f}, Material::Plain);
+    mb.texture = -1;
+    // The ballroom at the far end: a round hall under a dome.
+    const glm::vec3 ball{x1 - 34.0f, k, (z0 + z1) * 0.5f};
+    mb.texture = sf.brickYellow;
+    mb.cylinder(ball, 27.0f, 14.0f, glm::vec3(1.0f), Material::Facade, 32, false, false);
+    mb.texture = -1;
+    mb.ellipsoid(ball + glm::vec3(0, 14.0f, 0), {27.5f, 12.0f, 27.5f}, kCopper, Material::Plain, 32, 12);
+    if (!far)
+        sign(mb, "NAVEL PIER", {x0 + 4.0f - 0.05f, k + 15.0f, (z0 + z1) * 0.5f}, kWest, 2.4f);
+
+    // The Navel Gazer: a 60 m Ferris wheel facing along the pier.
+    const glm::vec3 hub{x0 + 150.0f, k + 33.0f, z0 + 16.0f};
+    const float R = 29.0f;
+    const int spokes = far ? 16 : 40;
+    const glm::vec3 white{0.92f, 0.92f, 0.9f};
+    mb.texture = -1;
+    // A-frame legs on both sides of the wheel.
+    for (float dz : {-3.2f, 3.2f})
+        for (float dx : {-14.0f, 14.0f}) {
+            const glm::vec2 a{hub.x + dx, hub.z + dz * 2.2f}, b{hub.x, hub.z + dz};
+            const glm::vec3 foot{a.x, k, a.y}, top{b.x, hub.y, b.y};
+            const glm::vec3 axis = glm::normalize(top - foot);
+            const glm::vec3 side = glm::normalize(glm::cross(axis, glm::vec3(0, 0, 1))) * 0.55f;
+            mb.quad(foot - side, foot + side, top + side, top - side, white, Material::Plain);
+            mb.quad(foot + side, foot - side, top - side, top + side, white, Material::Plain);
+        }
+    mb.cylinder(hub - glm::vec3(0, 0, 4.0f), 1.6f, 0.01f, white, Material::Plain, 12); // marker so the hub has volume
+    for (int i = 0; i < spokes; ++i) {
+        const float a0 = 2.0f * kPi * float(i) / float(spokes), a1 = 2.0f * kPi * float(i + 1) / float(spokes);
+        const glm::vec3 r0{std::cos(a0), std::sin(a0), 0}, r1{std::cos(a1), std::sin(a1), 0};
+        for (float dz : {-2.2f, 2.2f}) {
+            const glm::vec3 off{0, 0, dz};
+            // Rim segment and spoke.
+            const glm::vec3 p0 = hub + off + r0 * R, p1 = hub + off + r1 * R;
+            const glm::vec3 t = glm::vec3(0, 0, 0.35f);
+            mb.quad(p0 - t, p1 - t, p1 + t, p0 + t, white, Material::Plain);
+            mb.quad(p0 + t, p1 + t, p1 - t, p0 - t, white, Material::Plain);
+            const glm::vec3 s0 = hub + off, s1 = p0;
+            const glm::vec3 sd = glm::cross(glm::normalize(s1 - s0), glm::vec3(0, 0, 1)) * 0.12f;
+            mb.quad(s0 - sd, s1 - sd, s1 + sd, s0 + sd, white, Material::Plain);
+            mb.quad(s0 + sd, s1 + sd, s1 - sd, s0 - sd, white, Material::Plain);
+        }
+        if (!far) {
+            // A gondola hanging under each rim point, and a light.
+            const glm::vec3 g = hub + r0 * (R + 0.2f) - glm::vec3(0, 2.4f, 0);
+            mb.box(g - glm::vec3(1.1f, 1.1f, 1.3f), g + glm::vec3(1.1f, 1.2f, 1.3f), i % 3 == 0 ? glm::vec3(0.75f, 0.12f, 0.1f) : glm::vec3(0.15f, 0.35f, 0.7f),
+                   Material::Plain);
+            mb.box(g - glm::vec3(1.0f, 0.1f, 1.32f), g + glm::vec3(1.0f, 0.9f, 1.32f), glm::vec3(0.02f), Material::Glass);
+            mb.ellipsoid(hub + r0 * R + glm::vec3(0, 0, 2.6f), glm::vec3(0.25f), {1.0f, 0.85f, 0.5f}, Material::Emissive, 6, 4);
+        }
+    }
+    mb.cylinder(hub + glm::vec3(0, 0, -3.0f), 1.5f, 0.01f, white, Material::Plain, 10);
+    {
+        // The hub: an axle across the wheel.
+        const glm::vec3 a = hub - glm::vec3(0, 0, 4.0f), b = hub + glm::vec3(0, 0, 4.0f);
+        mb.loft({{a, 1.4f, 1.4f, white}, {b, 1.4f, 1.4f, white}}, {1, 0, 0}, {0, 1, 0}, 12, Material::Plain);
+    }
+    if (!far)
+        sign(mb, "THE NAVEL GAZER", {hub.x, k + 4.0f, z0 + 1.9f}, kNorth, 1.4f);
+}
+
+// ---- Museum campus -------------------------------------------------------------------
+
+void templeFront(MeshBuilder& mb, glm::vec3 centre, const glm::vec3& out, float width, int columns, float height, bool far)
+{
+    const glm::vec3 r = glm::normalize(glm::cross(glm::vec3(0, 1, 0), out));
+    const Surfaces& sf = surfaces();
+    mb.texture = sf.limestone;
+    // Steps up to the portico.
+    for (int s = 0; s < 5; ++s) {
+        const glm::vec3 a = centre - r * (width * 0.5f + 2.0f) + out * (8.0f - float(s) * 1.0f);
+        const glm::vec3 b = centre + r * (width * 0.5f + 2.0f) + out * (7.0f - float(s) * 1.0f) + glm::vec3(0, 0.3f * float(s + 1), 0);
+        mb.box(glm::min(a, b), glm::max(a, b), kMarble, Material::Plain);
+    }
+    const glm::vec3 floor = centre + glm::vec3(0, 1.5f, 0);
+    for (int i = 0; i < columns; ++i) {
+        const float t = columns > 1 ? float(i) / float(columns - 1) : 0.5f;
+        column(mb, floor + r * ((t - 0.5f) * width) + out * 3.5f, 0.9f, height, kMarble, far);
+    }
+    const glm::vec3 e0 = floor + glm::vec3(0, height, 0) - r * (width * 0.5f + 1.2f) + out * 4.6f;
+    const glm::vec3 e1 = floor + glm::vec3(0, height + 2.5f, 0) + r * (width * 0.5f + 1.2f) - out * 0.5f;
+    mb.box(glm::min(e0, e1), glm::max(e0, e1), kMarble, Material::Plain); // entablature
+    pediment(mb, floor + glm::vec3(0, height + 2.5f, 0) - r * (width * 0.5f + 1.2f) + out * 4.6f,
+             floor + glm::vec3(0, height + 2.5f, 0) + r * (width * 0.5f + 1.2f) + out * 4.6f, 5.0f, 5.0f, out, kMarble);
+    mb.texture = -1;
+}
+
+void fieldMuseum(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    plaza(mb, l.min, l.max, k);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    mb.texture = surfaces().limestone;
+    mb.box({c.x - 27.0f, k, c.y - 16.0f}, {c.x + 27.0f, k + 22.0f, c.y + 20.0f}, kMarble, Material::Facade);
+    mb.box({c.x - 12.0f, k + 22.0f, c.y - 10.0f}, {c.x + 12.0f, k + 28.0f, c.y + 14.0f}, kMarble, Material::Plain);
+    mb.texture = -1;
+    templeFront(mb, {c.x, k, c.y - 16.0f}, kNorth, 22.0f, 8, 15.0f, far);
+    if (!far)
+        sign(mb, "FIELD MUSEUM OF NATURAL HYSTERIA", {c.x, k + 18.3f, c.y - 20.7f}, kNorth, 1.1f, 24.0f);
+}
+
+void campusGround(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, float plazaR)
+{
+    TerrainOptions t;
+    t.sand = false; // a lawn down to the lake
+    const glm::vec2 size = l.max - l.min;
+    terrainPatch(mb, w, l.min, l.max, int(size.x / 8.0f), int(size.y / 8.0f), t);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    mb.texture = surfaces().sidewalk;
+    mb.cylinder({c.x, -0.3f, c.y}, plazaR, 0.3f + k, glm::vec3(1.0f), Material::Concrete, 32, false, true);
+    mb.texture = -1;
+}
+
+void sheddingAquarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
+{
+    campusGround(mb, w, l, k, 28.0f);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    mb.texture = surfaces().limestone;
+    // An octagon with a pyramid-domed hall, and a Doric portico facing the city (west).
+    mb.cylinder({c.x, k, c.y}, 21.0f, 16.0f, kMarble, Material::Facade, 8, false, true);
+    mb.texture = -1;
+    mb.loft({{{c.x, k + 16.0f, c.y}, 14.0f, 14.0f, glm::vec3(0.5f, 0.55f, 0.6f)}, {{c.x, k + 26.0f, c.y}, 2.0f, 2.0f, glm::vec3(0.5f, 0.55f, 0.6f)}},
+            {1, 0, 0}, {0, 0, -1}, 8, Material::Glass, false, true);
+    templeFront(mb, {c.x - 19.0f, k, c.y}, kWest, 14.0f, 4, 11.0f, far);
+    if (!far)
+        sign(mb, "SHEDDING AQUARIUM", {c.x - 23.7f, k + 14.0f, c.y}, kWest, 1.0f, 16.0f);
+}
+
+void addledPlanetarium(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, float k, bool far)
+{
+    campusGround(mb, w, l, k, 26.0f);
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    mb.texture = surfaces().limestone;
+    mb.cylinder({c.x, k, c.y}, 19.0f, 10.0f, {0.95f, 0.85f, 0.8f}, Material::Facade, 12, false, true);
+    mb.texture = -1;
+    mb.ellipsoid({c.x, k + 10.0f, c.y}, {13.5f, 11.0f, 13.5f}, kCopper, Material::Plain, far ? 16 : 32, far ? 8 : 16);
+    if (!far)
+        sign(mb, "ADDLED PLANETARIUM", {c.x - 19.0f * 0.966f, k + 6.5f, c.y}, kWest, 0.9f, 14.0f);
+}
+
+// ---- Sports ------------------------------------------------------------------------
+
+// A bank of seats rising away from a line: from (a, b) at the front edge, `depth` back toward `back`.
+void seatingBank(MeshBuilder& mb, glm::vec2 a, glm::vec2 b, glm::vec2 back, float depth, float y0, float y1, int rows,
+                 const glm::vec3& seatColor, bool far)
+{
+    const Surfaces& sf = surfaces();
+    if (far || rows <= 0) {
+        mb.texture = sf.concrete;
+        const glm::vec3 p0{a.x, y0, a.y}, p1{b.x, y0, b.y};
+        const glm::vec3 q0 = glm::vec3(a.x, y1, a.y) + glm::vec3(back.x, 0, back.y) * depth, q1 = glm::vec3(b.x, y1, b.y) + glm::vec3(back.x, 0, back.y) * depth;
+        glm::vec3 v[4] = {p0, p1, q1, q0};
+        if (glm::cross(v[1] - v[0], v[2] - v[0]).y < 0.0f)
+            std::swap(v[1], v[3]);
+        mb.quad(v[0], v[1], v[2], v[3], seatColor, Material::Plain);
+        mb.texture = -1;
+        return;
+    }
+    const float stepD = depth / float(rows), stepH = (y1 - y0) / float(rows);
+    const glm::vec2 t = glm::normalize(b - a);
+    const float len = glm::length(b - a);
+    for (int r = 0; r < rows; ++r) {
+        const glm::vec2 f0 = a + back * (stepD * float(r));
+        mb.texture = sf.concrete;
+        orientedBox(mb, f0 + back * (stepD * 0.5f), f0 + back * (stepD * 0.5f) + t * len, stepD * 0.5f, y0, y0 + stepH * float(r + 1),
+                    glm::vec3(0.75f), Material::Concrete);
+        mb.texture = -1;
+        // A row of seats on the step.
+        orientedBox(mb, f0 + back * (stepD * 0.65f), f0 + back * (stepD * 0.65f) + t * len, stepD * 0.18f, y0 + stepH * float(r + 1),
+                    y0 + stepH * float(r + 1) + 0.45f, seatColor, Material::Plain);
+    }
+}
+
+void wrigglyField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // A century-old ballpark: brick, ivy on the outfield wall, a red marquee.
+    plaza(mb, l.min, l.max, k);
+    const Surfaces& sf = surfaces();
+    // Home plate in the south-west; the field opens to the north-east.
+    const glm::vec2 home{l.min.x + 34.0f, l.max.y - 34.0f};
+    const glm::vec2 alongRight{1, 0}, alongLeft{0, -1}; // right-field line runs east, left-field line north
+    const float wallR = 100.0f;
+    const int arc = far ? 10 : 28;
+    auto arcPt = [&](int i, float r) {
+        const float a = (float(i) / float(arc)) * kPi * 0.5f; // 0 = right-field line, pi/2 = left-field line
+        return home + (alongRight * std::cos(a) + alongLeft * std::sin(a)) * r;
+    };
+    // The grass (a fan from home plate), the infield dirt, the bases.
+    mb.texture = sf.grass;
+    for (int i = 0; i < arc; ++i) {
+        const glm::vec2 p0 = arcPt(i, wallR), p1 = arcPt(i + 1, wallR);
+        mb.triangle({home.x, k + 0.02f, home.y}, {p0.x, k + 0.02f, p0.y}, {p1.x, k + 0.02f, p1.y}, {0.5f, 1.0f, 0.4f}, Material::Foliage);
+    }
+    mb.texture = sf.sand;
+    for (int i = 0; i < arc; ++i) {
+        const glm::vec2 p0 = arcPt(i, 29.0f), p1 = arcPt(i + 1, 29.0f);
+        mb.triangle({home.x, k + 0.04f, home.y}, {p0.x, k + 0.04f, p0.y}, {p1.x, k + 0.04f, p1.y}, {0.95f, 0.72f, 0.55f}, Material::Plain);
+    }
+    mb.texture = sf.grass;
+    {
+        const float d = 27.43f; // 90 feet between bases
+        const glm::vec2 first = home + alongRight * d, third = home + alongLeft * d, second = home + (alongRight + alongLeft) * d;
+        const float s = 2.2f;
+        const glm::vec2 inset = (alongRight + alongLeft) * s;
+        glm::vec3 q[4] = {{home.x + inset.x, k + 0.06f, home.y + inset.y}, {first.x + alongLeft.x * s - alongRight.x * 0.0f, k + 0.06f, first.y + alongLeft.y * s},
+                          {second.x - inset.x, k + 0.06f, second.y - inset.y}, {third.x + alongRight.x * s, k + 0.06f, third.y + alongRight.y * s}};
+        if (glm::cross(q[1] - q[0], q[2] - q[0]).y < 0.0f)
+            std::swap(q[1], q[3]);
+        mb.quad(q[0], q[1], q[2], q[3], {0.55f, 1.05f, 0.45f}, Material::Foliage);
+        mb.texture = -1;
+        for (const glm::vec2& b : {first, second, third, home})
+            mb.box({b.x - 0.25f, k + 0.06f, b.y - 0.25f}, {b.x + 0.25f, k + 0.14f, b.y + 0.25f}, glm::vec3(0.95f), Material::Plain);
+        const glm::vec2 mound = home + (alongRight + alongLeft) * (18.44f / 1.4142f);
+        mb.texture = sf.sand;
+        mb.ellipsoid({mound.x, k + 0.04f, mound.y}, {2.7f, 0.25f, 2.7f}, {0.95f, 0.72f, 0.55f}, Material::Plain, 14, 4);
+        mb.texture = -1;
+    }
+    // The outfield wall: brick under ivy, then bleachers behind it.
+    for (int i = 0; i < arc; ++i) {
+        const glm::vec2 p0 = arcPt(i, wallR), p1 = arcPt(i + 1, wallR);
+        mb.texture = sf.brickRed;
+        orientedBox(mb, p0, p1, 0.4f, k, k + 3.5f, glm::vec3(1.0f), Material::Plain);
+        mb.texture = sf.grass;
+        if (!far) { // ivy: a leafy skin on the field side
+            const glm::vec2 inward = glm::normalize(home - (p0 + p1) * 0.5f) * 0.45f;
+            orientedBox(mb, p0 + inward, p1 + inward, 0.08f, k + 0.1f, k + 3.4f, {0.3f, 0.6f, 0.25f}, Material::Foliage);
+        }
+        mb.texture = -1;
+        const glm::vec2 out = glm::normalize((p0 + p1) * 0.5f - home);
+        const glm::vec2 c0 = p0 + out * 0.5f, c1 = p1 + out * 0.5f;
+        seatingBank(mb, c0, c1, out, std::min(14.0f, 138.0f - wallR - 4.0f), k + 3.5f, k + 10.0f, far ? 0 : 8,
+                    {0.15f, 0.35f, 0.2f}, far);
+    }
+    // The grandstand wrapping home plate, both deck levels, under a roof.
+    const glm::vec3 seat{0.12f, 0.3f, 0.6f};
+    const float lineLen = 90.0f;
+    struct Run { glm::vec2 a, b, back; };
+    const Run runs[2] = {
+        {home + alongRight * 4.0f - alongLeft * 12.0f, home + alongRight * lineLen - alongLeft * 12.0f, -alongLeft},
+        {home + alongLeft * 4.0f - alongRight * 12.0f, home + alongLeft * lineLen - alongRight * 12.0f, -alongRight},
+    };
+    for (const Run& r : runs) {
+        seatingBank(mb, r.a, r.b, r.back, 18.0f, k, k + 9.0f, far ? 0 : 12, seat, far);
+        seatingBank(mb, r.a + r.back * 14.0f, r.b + r.back * 14.0f, r.back, 10.0f, k + 11.0f, k + 18.0f, far ? 0 : 7, seat, far);
+        // Back wall of brick, and the roof on steel posts.
+        mb.texture = sf.brickRed;
+        orientedBox(mb, r.a + r.back * 24.5f, r.b + r.back * 24.5f, 0.5f, k, k + 21.0f, glm::vec3(1.0f), Material::Facade);
+        mb.texture = sf.metal;
+        orientedBox(mb, r.a + r.back * 12.0f, r.b + r.back * 12.0f, 12.5f, k + 21.0f, k + 21.6f, glm::vec3(0.55f), Material::Plain);
+        if (!far)
+            for (float t = 0.0f; t <= 1.0f; t += 0.125f) {
+                const glm::vec2 p = glm::mix(r.a, r.b, t) + r.back * 6.0f;
+                mb.box({p.x - 0.2f, k + 9.0f, p.y - 0.2f}, {p.x + 0.2f, k + 21.0f, p.y + 0.2f}, {0.2f, 0.3f, 0.45f}, Material::Plain);
+            }
+        mb.texture = -1;
+    }
+    // Light towers on the roof.
+    for (const Run& r : runs)
+        for (float t : {0.3f, 0.8f}) {
+            const glm::vec2 p = glm::mix(r.a, r.b, t) + r.back * 20.0f;
+            mb.box({p.x - 0.4f, k + 21.6f, p.y - 0.4f}, {p.x + 0.4f, k + 38.0f, p.y + 0.4f}, kSteel, Material::Plain);
+            mb.box({p.x - 3.0f, k + 36.0f, p.y - 0.6f}, {p.x + 3.0f, k + 40.0f, p.y + 0.6f}, {1.0f, 0.97f, 0.9f}, Material::Emissive);
+        }
+    // The hand-turned scoreboard over centre field.
+    const glm::vec2 cf = arcPt(arc / 2, wallR + 12.0f);
+    mb.box({cf.x - 13.0f, k + 10.0f, cf.y - 1.5f}, {cf.x + 13.0f, k + 22.0f, cf.y + 1.5f}, {0.12f, 0.35f, 0.18f}, Material::Plain);
+    // The red marquee at the corner behind home plate.
+    if (!far) {
+        const glm::vec2 corner = l.max * glm::vec2(0, 1) + l.min * glm::vec2(1, 0) + glm::vec2(5.0f, -5.0f);
+        const glm::vec3 out = glm::normalize(glm::vec3(-1, 0, 1));
+        mb.box({corner.x - 0.3f, k, corner.y - 0.3f}, {corner.x + 0.3f, k + 4.5f, corner.y + 0.3f}, kSteel, Material::Plain);
+        sign(mb, "WRIGGLY FIELD", {corner.x, k + 7.4f, corner.y}, out, 1.7f);
+        sign(mb, "HOME OF THE SHY TOWN GRUBS", {corner.x, k + 5.4f, corner.y}, out, 0.9f, 13.6f);
+        mb.box({corner.x - 5.5f, k + 4.5f, corner.y - 5.5f}, {corner.x + 5.5f, k + 4.7f, corner.y + 5.5f}, {0.6f, 0.08f, 0.08f}, Material::Plain);
+    }
+}
+
+void shoulderField(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
+{
+    // A football stadium: a modern bowl rising over old stone colonnades.
+    plaza(mb, l.min, l.max, k);
+    const Surfaces& sf = surfaces();
+    const glm::vec2 c = (l.min + l.max) * 0.5f;
+    // Field along north-south: 110 x 49 m with yard lines.
+    mb.texture = sf.grass;
+    mb.quadXZ(c.x - 30.0f, c.y - 62.0f, c.x + 30.0f, c.y + 62.0f, k + 0.02f, {0.5f, 1.0f, 0.4f}, Material::Foliage);
+    mb.texture = -1;
+    if (!far) {
+        for (int y = -50; y <= 50; y += 5)
+            mb.quadXZ(c.x - 24.4f, c.y + float(y) * 0.9144f - 0.08f, c.x + 24.4f, c.y + float(y) * 0.9144f + 0.08f, k + 0.04f, glm::vec3(0.95f), Material::Plain);
+        for (float s : {-1.0f, 1.0f})
+            mb.quadXZ(c.x - 24.4f, c.y + s * 50.0f * 0.9144f, c.x + 24.4f, c.y + s * 55.0f * 0.9144f, k + 0.04f, {0.7f, 0.25f, 0.05f}, Material::Plain);
+    }
+    const glm::vec3 seat{0.1f, 0.18f, 0.35f};
+    seatingBank(mb, {c.x - 30.0f, c.y - 55.0f}, {c.x - 30.0f, c.y + 55.0f}, {-1, 0}, 32.0f, k, k + 26.0f, far ? 0 : 16, seat, far);
+    seatingBank(mb, {c.x + 30.0f, c.y - 55.0f}, {c.x + 30.0f, c.y + 55.0f}, {1, 0}, 32.0f, k, k + 26.0f, far ? 0 : 16, seat, far);
+    seatingBank(mb, {c.x - 30.0f, c.y - 62.0f}, {c.x + 30.0f, c.y - 62.0f}, {0, -1}, 6.0f, k, k + 5.0f, far ? 0 : 4, seat, far);
+    seatingBank(mb, {c.x - 30.0f, c.y + 62.0f}, {c.x + 30.0f, c.y + 62.0f}, {0, 1}, 6.0f, k, k + 5.0f, far ? 0 : 4, seat, far);
+    // The colonnades: a row of tall stone columns along each long side.
+    for (float s : {-1.0f, 1.0f}) {
+        const float x = c.x + s * 64.0f;
+        mb.texture = sf.limestone;
+        for (float z = c.y - 56.0f; z <= c.y + 56.0f; z += 7.0f)
+            column(mb, {x, k, z}, 0.9f, 17.0f, kMarble, far);
+        mb.box({x - 1.6f, k + 17.0f, c.y - 58.0f}, {x + 1.6f, k + 19.5f, c.y + 58.0f}, kMarble, Material::Plain);
+        mb.texture = -1;
+        // The modern bowl's glass-and-steel rim over them.
+        mb.texture = sf.metal;
+        mb.box({c.x + s * 61.0f - 1.5f, k + 26.0f, c.y - 55.0f}, {c.x + s * 61.0f + 1.5f, k + 36.0f, c.y + 55.0f}, {0.6f, 0.62f, 0.65f}, Material::Plain);
+        mb.texture = -1;
+    }
+    if (!far)
+        sign(mb, "SHOULDER FIELD", {c.x, k + 8.0f, l.min.y + 2.0f}, kNorth, 2.2f);
+}
+
+} // namespace
+
+void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, bool far)
+{
+    const float k = w.settings().kerbHeight;
+    switch (l.id) {
+    case LandmarkId::WheeliesTower: wheeliesTower(mb, l, k, far); break;
+    case LandmarkId::HandcuffTower: handcuffTower(mb, l, k, far); break;
+    case LandmarkId::WrigglyBuilding: wrigglyBuilding(mb, l, k, far); break;
+    case LandmarkId::TribulationTower: tribulationTower(mb, l, k, far); break;
+    case LandmarkId::WashingtomeLibrary: library(mb, l, k, far); break;
+    case LandmarkId::TheLegume: theLegume(mb, l, k, far); break;
+    case LandmarkId::CourtlandFountain: courtlandFountain(mb, l, k, far); break;
+    case LandmarkId::NavelPier: navelPier(mb, w, l, k, far); break;
+    case LandmarkId::FieldMuseum: fieldMuseum(mb, l, k, far); break;
+    case LandmarkId::SheddingAquarium: sheddingAquarium(mb, w, l, 0.05f, far); break;
+    case LandmarkId::AddledPlanetarium: addledPlanetarium(mb, w, l, 0.05f, far); break;
+    case LandmarkId::WrigglyField: wrigglyField(mb, l, k, far); break;
+    case LandmarkId::ShoulderField: shoulderField(mb, l, k, far); break;
+    default: break;
+    }
+    mb.texture = -1;
+}
+
+} // namespace sandbox

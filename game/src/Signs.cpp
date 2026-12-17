@@ -1,0 +1,207 @@
+#include "Signs.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <redline/Font.h>
+#include <redline/Log.h>
+#include <vector>
+
+namespace sandbox {
+
+namespace {
+
+enum class Face { Bold, Wide, Script, Serif, Tall };
+
+struct Brand {
+    const char* name;
+    SignKind kind;
+    uint32_t bg, fg; // 0xRRGGBB, sRGB
+    Face face;
+    uint32_t stripe = 0; // optional coloured band along the bottom
+};
+
+// Parodies only: the names and colours nod at the real brands, the
+// lettering is plain type (no real logos).
+const Brand kBrands[] = {
+    // Corner stores, pharmacies, groceries.
+    {"7-Elevated", SignKind::Store, 0xFFFFFF, 0x0E7A3E, Face::Wide, 0xF26B21},
+    {"Circle Kay-O", SignKind::Store, 0xD8202A, 0xFFFFFF, Face::Bold},
+    {"Wallgreed", SignKind::Store, 0xFFFFFF, 0xD41F2B, Face::Script},
+    {"CVSad", SignKind::Store, 0xFFFFFF, 0xCC0A1E, Face::Wide},
+    {"Jewel-Oh-No", SignKind::Store, 0xE31B23, 0xFFFFFF, Face::Script},
+    {"Traitor Joe's", SignKind::Store, 0xFAF3E3, 0xB0151E, Face::Serif},
+    {"Dollar Generous", SignKind::Store, 0xFFD500, 0x111111, Face::Bold},
+    {"Whole Paycheck", SignKind::Store, 0x0B4D2C, 0xF2F2E6, Face::Serif},
+    // Food.
+    {"Drunkin' Donuts", SignKind::Food, 0xFFFFFF, 0xF0198C, Face::Wide, 0xFF6A13},
+    {"Portly's Italian Beef", SignKind::Food, 0x1D3E8A, 0xFFE14D, Face::Bold},
+    {"McDongle's", SignKind::Food, 0xDA291C, 0xFFC72C, Face::Bold},
+    {"Subwait", SignKind::Food, 0x00843D, 0xFFD200, Face::Wide},
+    {"Taco Hell", SignKind::Food, 0x5B2A86, 0xFFFFFF, Face::Bold},
+    {"Fourbucks Coffee", SignKind::Food, 0x00573D, 0xFFFFFF, Face::Serif},
+    {"Garrote Popcorn", SignKind::Food, 0x1A1A1A, 0xF5C542, Face::Serif},
+    {"Harlan's Chicken Shack", SignKind::Food, 0xF6E7C8, 0x9E1B1B, Face::Script},
+    {"Lou Malnutrition's", SignKind::Food, 0x111111, 0xF4F1E8, Face::Script},
+    {"Giordon't's", SignKind::Food, 0x0F6E35, 0xFFFFFF, Face::Script},
+    {"Jimmy Cons", SignKind::Food, 0xFFFFFF, 0xD2112C, Face::Wide},
+    {"KFSee", SignKind::Food, 0xA3080C, 0xFFFFFF, Face::Bold},
+    // Clothes and jewels.
+    {"Foot Lacker", SignKind::Clothing, 0x111111, 0xFFFFFF, Face::Wide, 0xD9D9D9},
+    {"Marshall Feels", SignKind::Clothing, 0x0D3B2E, 0xE9E4D4, Face::Serif},
+    {"Neiman Markup", SignKind::Clothing, 0x111111, 0xFFFFFF, Face::Serif},
+    {"Louis Vuitton't", SignKind::Clothing, 0x3A2A1C, 0xE8D7A9, Face::Serif},
+    {"Tiffunny & Co.", SignKind::Clothing, 0x81D8D0, 0x1D1D1D, Face::Serif},
+    {"Harry Wins-ton", SignKind::Clothing, 0x101010, 0xD9C27E, Face::Serif},
+    {"Rolax", SignKind::Clothing, 0x006039, 0xD4B66A, Face::Serif},
+    // Everything else on a busy street.
+    {"Chased Bank", SignKind::Street, 0x117ACA, 0xFFFFFF, Face::Wide},
+    {"Bank of Americant", SignKind::Street, 0x012169, 0xFFFFFF, Face::Bold, 0xE31837},
+    {"Wells Fargone", SignKind::Street, 0xD71E28, 0xFFCD41, Face::Serif},
+    {"Check Into Crash", SignKind::Street, 0x1F6E2E, 0xFFFFFF, Face::Bold},
+    {"Advance Americash", SignKind::Street, 0x0B3C7D, 0xFFFFFF, Face::Bold, 0xC8102E},
+    {"Worst Buy", SignKind::Street, 0x0046BE, 0xFFE000, Face::Bold},
+    {"Pear Store", SignKind::Street, 0xF5F5F7, 0x1D1D1F, Face::Tall},
+    {"AutoZoned", SignKind::Street, 0xF26722, 0xFFFFFF, Face::Bold},
+    {"Kush & Barrel", SignKind::Street, 0xFFFFFF, 0x111111, Face::Tall},
+    {"Binge's", SignKind::Street, 0xE21836, 0xFFFFFF, Face::Script},
+    {"AMC-ya Later", SignKind::Street, 0x111111, 0xE7222E, Face::Wide},
+    {"Second Rate City", SignKind::Street, 0x1A1A1A, 0xF2C230, Face::Serif},
+    {"Targit", SignKind::Street, 0xFFFFFF, 0xCC0000, Face::Wide},
+    {"Home Deposit", SignKind::Street, 0xF96302, 0xFFFFFF, Face::Bold},
+    {"U-Stole Storage", SignKind::Street, 0xF26522, 0xFFFFFF, Face::Bold},
+    {"Redline Customs", SignKind::Street, 0x111111, 0xE0201B, Face::Wide},
+    // Landmarks and the El.
+    {"NAVEL PIER", SignKind::Landmark, 0x0E2D5C, 0xFFFFFF, Face::Tall},
+    {"WRIGGLY FIELD", SignKind::Landmark, 0xB01E23, 0xFFFFFF, Face::Tall},
+    {"HOME OF THE SHY TOWN GRUBS", SignKind::Landmark, 0xB01E23, 0xFFFFFF, Face::Tall},
+    {"FIELD MUSEUM OF NATURAL HYSTERIA", SignKind::Landmark, 0xE9E4D8, 0x2B2B2B, Face::Serif},
+    {"SHEDDING AQUARIUM", SignKind::Landmark, 0xE9E4D8, 0x1F4E79, Face::Serif},
+    {"ADDLED PLANETARIUM", SignKind::Landmark, 0x1B1B2F, 0xE8D49A, Face::Serif},
+    {"HAROLD WASHINGTOME LIBRARY", SignKind::Landmark, 0x5A1E14, 0xF2E6D0, Face::Serif},
+    {"SHOULDER FIELD", SignKind::Landmark, 0x0B162A, 0xFFFFFF, Face::Tall, 0xC83803},
+    {"WRIGGLY", SignKind::Landmark, 0xF4F1EA, 0x1E2A4A, Face::Serif},
+    {"TRIBULATION TOWER", SignKind::Landmark, 0xD8CFC0, 0x2B2B2B, Face::Serif},
+    {"Constantly Tardy Authority", SignKind::Landmark, 0x1B4C8C, 0xFFFFFF, Face::Wide},
+    {"THE NAVEL GAZER", SignKind::Landmark, 0x0E2D5C, 0xF6D04D, Face::Tall},
+};
+constexpr int kBrandCount = int(sizeof(kBrands) / sizeof(kBrands[0]));
+
+constexpr int kSheet = 2048;            // pixels per side of a sheet
+constexpr int kCellW = 1024, kCellH = 128; // one sign: 8:1
+constexpr int kPerSheet = (kSheet / kCellW) * (kSheet / kCellH); // 32
+
+std::vector<SignRef> g_signs(static_cast<size_t>(kBrandCount));
+std::array<std::vector<int>, 5> g_byKind;
+
+void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rgb)
+{
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) {
+            uint8_t* p = &img[(size_t(y) * kSheet + size_t(x)) * 4];
+            p[0] = uint8_t(rgb >> 16);
+            p[1] = uint8_t(rgb >> 8);
+            p[2] = uint8_t(rgb);
+            p[3] = 255;
+        }
+}
+
+} // namespace
+
+void registerSigns(redline::TextureLibrary& library)
+{
+    const char* files[5] = {"fonts/anton/Anton-Regular.ttf", "fonts/archivoblack/ArchivoBlack-Regular.ttf",
+                            "fonts/lobster/Lobster-Regular.ttf", "fonts/abrilfatface/AbrilFatface-Regular.ttf",
+                            "fonts/bebasneue/BebasNeue-Regular.ttf"};
+    std::array<redline::Font, 5> fonts;
+    int loaded = 0;
+    for (int i = 0; i < 5; ++i)
+        loaded += fonts[size_t(i)].load(redline::assetPath(files[i])) ? 1 : 0;
+    if (loaded < 5)
+        redline::log::warn("Sign fonts missing (" + std::to_string(5 - loaded) +
+                           " of 5): signs will be blank panels. Re-run CMake configure to download them.");
+
+    const int sheets = (kBrandCount + kPerSheet - 1) / kPerSheet;
+    for (int sheet = 0; sheet < sheets; ++sheet) {
+        auto pixels = std::make_shared<std::vector<uint8_t>>(size_t(kSheet) * kSheet * 4, uint8_t(0));
+        std::vector<uint8_t>& img = *pixels;
+        fill(img, 0, 0, kSheet, kSheet, 0x202020);
+        for (int slot = 0; slot < kPerSheet; ++slot) {
+            const int index = sheet * kPerSheet + slot;
+            if (index >= kBrandCount)
+                break;
+            const Brand& b = kBrands[index];
+            const int cx = (slot % (kSheet / kCellW)) * kCellW, cy = (slot / (kSheet / kCellW)) * kCellH;
+            fill(img, cx, cy, cx + kCellW, cy + kCellH, b.bg);
+            if (b.stripe)
+                fill(img, cx, cy + kCellH - 16, cx + kCellW, cy + kCellH - 4, b.stripe);
+            // A thin darker frame round the panel.
+            const uint32_t edge = ((b.bg >> 1) & 0x7F7F7F);
+            fill(img, cx, cy, cx + kCellW, cy + 4, edge);
+            fill(img, cx, cy + kCellH - 4, cx + kCellW, cy + kCellH, edge);
+            fill(img, cx, cy, cx + 4, cy + kCellH, edge);
+            fill(img, cx + kCellW - 4, cy, cx + kCellW, cy + kCellH, edge);
+
+            const redline::Font& font = fonts[size_t(b.face)];
+            if (font.loaded()) {
+                // As big as fits: 80% of the panel's height, 92% of its width.
+                float px = kCellH * (b.face == Face::Script ? 1.0f : 0.92f);
+                const float maxW = kCellW * 0.9f;
+                const float w = font.measure(b.name, px);
+                if (w > maxW)
+                    px *= maxW / w;
+                const float tw = font.measure(b.name, px);
+                const float asc = font.ascent(px), desc = font.descent(px);
+                const float textH = asc + desc;
+                const float baseline = float(cy) + (float(kCellH) - (b.stripe ? 14.0f : 0.0f) - textH) * 0.5f + asc;
+                const uint8_t col[3] = {uint8_t(b.fg >> 16), uint8_t(b.fg >> 8), uint8_t(b.fg)};
+                font.draw(img, kSheet, kSheet, b.name, float(cx) + (float(kCellW) - tw) * 0.5f, baseline, px, col);
+            }
+        }
+        redline::TextureLayerDesc d;
+        d.name = "signs_" + std::to_string(sheet);
+        d.albedoPixels = pixels;
+        d.pixelsWidth = d.pixelsHeight = kSheet;
+        d.tileMetres = 1.0f; // uv is the position on the sheet
+        d.flatRoughness = 0.35f;
+        d.normalStrength = 0.0f;
+        const int layer = library.add(d);
+        for (int slot = 0; slot < kPerSheet; ++slot) {
+            const int index = sheet * kPerSheet + slot;
+            if (index >= kBrandCount)
+                break;
+            const int cx = (slot % (kSheet / kCellW)) * kCellW, cy = (slot / (kSheet / kCellW)) * kCellH;
+            SignRef& r = g_signs[size_t(index)];
+            r.layer = layer;
+            const float inset = 3.0f;
+            r.uv0 = {(float(cx) + inset) / kSheet, (float(cy) + inset) / kSheet};
+            r.uv1 = {(float(cx + kCellW) - inset) / kSheet, (float(cy + kCellH) - inset) / kSheet};
+            r.aspect = float(kCellW) / float(kCellH);
+            r.name = kBrands[index].name;
+        }
+    }
+    for (auto& v : g_byKind)
+        v.clear();
+    for (int i = 0; i < kBrandCount; ++i)
+        g_byKind[size_t(kBrands[i].kind)].push_back(i);
+}
+
+const SignRef& signFor(SignKind kind, uint64_t seed)
+{
+    static const SignRef none;
+    const auto& list = g_byKind[size_t(kind)];
+    if (list.empty())
+        return none;
+    return g_signs[size_t(list[size_t(seed % list.size())])];
+}
+
+const SignRef* signNamed(const std::string& name)
+{
+    for (int i = 0; i < kBrandCount; ++i)
+        if (name == kBrands[i].name)
+            return g_signs[size_t(i)].layer >= 0 ? &g_signs[size_t(i)] : nullptr;
+    return nullptr;
+}
+
+} // namespace sandbox

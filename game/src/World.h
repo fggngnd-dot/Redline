@@ -1,12 +1,22 @@
 #pragma once
-// The world's layout: counties, cities and towns, and what stands on every
-// block. This is pure data (no geometry) so the game can ask questions like
-// "which county am I in?" or "where is the nearest shop?" without building
-// any meshes. WorldMeshes.cpp turns it into geometry, chunk by chunk.
+// The world's layout: the island of Kaskaw, its counties, Shy Town and the
+// smaller towns, and what stands on every block. This is pure data (no
+// geometry) so the game can ask questions like "which county am I in?" or
+// "is this road a bridge?" without building any meshes. WorldMeshes.cpp
+// turns it into geometry, chunk by chunk.
+//
+// Everything is laid on one street grid: square blocks with a road along
+// each side. Shy Town's streets, river, lakefront and landmarks come from
+// the map draft (ShyTown.h); the land and water from Island.h.
 
+#include "Island.h"
+#include "ShyTown.h"
+
+#include <cmath>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,7 +24,7 @@ namespace sandbox {
 
 struct WorldSettings {
     uint64_t seed = 1987;
-    int chunksPerSide = 56;    // 56 chunks x 156 m = 8.7 km per side, about 76 km²
+    int chunksPerSide = 96;    // 96 chunks x 156 m = 15 km per side: the island and the sea around it
     int blocksPerChunk = 2;    // city blocks along each side of a streaming chunk
     float blockSize = 64.0f;   // metres, kerb to kerb
     float laneWidth = 3.5f;    // two lanes each way per road
@@ -37,7 +47,22 @@ struct Settlement {
     int county = 0;
 };
 
-enum class BlockKind { Urban, Park, Rural };
+enum class BlockKind {
+    Urban,    // buildings
+    Park,     // a city park: lawn, paths, trees
+    Rural,    // fields and woods on the hills
+    Shore,    // lakefront park and beach (Shy Town)
+    River,    // the river and its banks
+    Water,    // lake or sea
+    Landmark, // built by its own code (Landmarks.cpp)
+};
+
+enum class RoadKind : uint8_t {
+    None,    // no road: grass, beach or water
+    Street,  // a city or town street, flat at street level, with kerbs and parking
+    Country, // a two-lane road draped over the hills
+    Bridge,  // a deck over a river (or an inlet)
+};
 
 // Businesses you can walk into. More kinds (and homes) come later.
 enum class ShopKind { None, CornerStore, Diner, Clothing };
@@ -54,10 +79,23 @@ struct Lot {
 struct BlockPlan {
     int bx = 0, bz = 0;
     BlockKind kind = BlockKind::Rural;
+    DistrictKind style = DistrictKind::Neighbour; // what the buildings are like
+    int district = -1;     // index into shytown::districts(), -1 outside Shy Town
     float density = 0.0f;  // 0 countryside .. 1 downtown
     float x0, z0, x1, z1;  // the block inside its roads (world metres)
     uint64_t seed = 0;
     std::vector<Lot> lots;
+    LandmarkId landmark = LandmarkId::None;
+};
+
+// Where a landmark stands: the blocks it covers (inclusive) and the ground they make up.
+struct LandmarkPlacement {
+    LandmarkId id = LandmarkId::None;
+    std::string name;
+    int bx0 = 0, bz0 = 0, bx1 = 0, bz1 = 0; // blocks it covers
+    glm::vec2 min{0.0f}, max{0.0f};         // its ground, roads between its blocks included
+    glm::vec2 centre{0.0f};                 // where the map draft puts it
+    int anchorX = 0, anchorZ = 0;           // the block whose chunk builds it
 };
 
 class World {
@@ -72,30 +110,82 @@ public:
     glm::vec2 origin() const { return m_origin; }                 // world corner (min X/Z)
     float sizeMetres() const { return chunkSize() * float(m_s.chunksPerSide); }
 
+    const Island& island() const { return *m_island; }
+    float groundHeight(glm::vec2 p) const { return m_island->heightAt(p); }
+
     // 0 = open country, 1 = the heart of the big city.
     float density(glm::vec2 p) const;
+    // Blocks with buildings or a city park on them (their roads are streets).
     bool isUrban(int bx, int bz) const;
-    // Does the road strip on the low side of this block line exist?
-    bool roadAlongX(int bx, int lineZ) const; // runs along X at line z=lineZ, next to block column bx
-    bool roadAlongZ(int lineX, int bz) const;
-    bool intersection(int lineX, int lineZ) const;
+    BlockKind blockKind(int bx, int bz) const;
+
+    // The road strip on the low-Z side of block column bx at grid line lineZ (runs along X),
+    // and the one on the low-X side of block row bz at grid line lineX (runs along Z).
+    RoadKind roadX(int bx, int lineZ) const;
+    RoadKind roadZ(int lineX, int bz) const;
+    RoadKind intersectionKind(int lineX, int lineZ) const;
+    bool roadAlongX(int bx, int lineZ) const { return roadX(bx, lineZ) != RoadKind::None; }
+    bool roadAlongZ(int lineX, int bz) const { return roadZ(lineX, bz) != RoadKind::None; }
+    bool intersection(int lineX, int lineZ) const { return intersectionKind(lineX, lineZ) != RoadKind::None; }
+    // Height of a bridge's deck (street level in the city).
+    float bridgeDeckX(int bx, int lineZ) const;
+    float bridgeDeckZ(int lineX, int bz) const;
+
+    // The El (Constantly Tardy Authority) runs above these road strips.
+    bool elX(int bx, int lineZ) const;
+    bool elZ(int lineX, int bz) const;
+    bool elAt(int lineX, int lineZ) const; // over this intersection
 
     BlockPlan planBlock(int bx, int bz) const;
 
     const std::vector<County>& counties() const { return m_counties; }
     const std::vector<Settlement>& settlements() const { return m_settlements; }
+    const std::vector<LandmarkPlacement>& landmarks() const { return m_landmarks; }
     int countyAt(glm::vec2 p) const;
     // The settlement you're in, or nullptr out in the country.
     const Settlement* settlementAt(glm::vec2 p) const;
+    // Shy Town's district at a point, or nullptr.
+    const District* districtAt(glm::vec2 p) const;
 
-    // A good place to start: on the pavement outside a shop near the city centre.
+    // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
+    // The nearest dry land to a point (for someone who walked into the lake).
+    glm::vec3 nearestDryLand(glm::vec2 p) const;
+
+    // Block / grid line containing a world position.
+    int blockX(float x) const { return int(std::floor((x - m_origin.x) / pitch())); }
+    int blockZ(float z) const { return int(std::floor((z - m_origin.y) / pitch())); }
+    glm::vec2 blockMin(int bx, int bz) const; // the block's corner inside its roads
 
 private:
+    struct BlockInfo {
+        BlockKind kind = BlockKind::Rural;
+        int8_t district = -1;
+        int8_t landmark = -1; // index into m_landmarks
+        float density = 0.0f;
+    };
+    struct Strip {
+        RoadKind kind = RoadKind::None;
+        bool el = false;
+        float deck = 0.0f;
+    };
+    const BlockInfo* info(int bx, int bz) const;
+    const Strip* stripX(int bx, int lineZ) const;
+    const Strip* stripZ(int lineX, int bz) const;
+    void classifyBlocks();
+    void layRoads();
+    void layEl();
+    float townDensity(glm::vec2 p) const;
+
     WorldSettings m_s;
     glm::vec2 m_origin{0.0f};
+    std::unique_ptr<Island> m_island;
     std::vector<County> m_counties;
     std::vector<Settlement> m_settlements;
+    std::vector<LandmarkPlacement> m_landmarks;
+    std::vector<BlockInfo> m_blocks;  // n x n
+    std::vector<Strip> m_stripsX;     // (n + 1) lines x n segments
+    std::vector<Strip> m_stripsZ;
 };
 
 } // namespace sandbox

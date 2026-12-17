@@ -1,0 +1,81 @@
+#pragma once
+// The State of Kaskaw is one big island. This is its ground: the coast and
+// the sea around it, Lake Kaskaw (an inland sea that reaches the ocean
+// through the Kaskaw Narrows), the rivers, rolling farmland, and the
+// Ironback Mountains along the west side.
+//
+// Heights are worked out once for the whole island on an 8 m grid when the
+// world is made (a few hundred milliseconds on several threads), then read
+// from anywhere with heightAt(), which is cheap and thread-safe.
+
+#include <cstdint>
+#include <glm/vec2.hpp>
+#include <vector>
+
+namespace sandbox {
+
+// Sea level (Lake Kaskaw, the rivers and the ocean): just below the city's streets.
+constexpr float kWaterLevel = -1.0f;
+
+struct RiverInfo {
+    float distance = 1e9f;   // to the river's centre line (metres)
+    float halfWidth = 0.0f;  // the channel's half width there
+    glm::vec2 direction{1, 0};
+    bool walled = false;     // in the city: concrete walls instead of natural banks
+};
+
+class Island {
+public:
+    struct FlatArea {
+        glm::vec2 min, max; // a rectangle kept flat at street level (a town or city)
+        float margin;       // over how many metres the hills ease back in
+    };
+
+    // `origin` is the world's low corner, `size` its width (metres).
+    Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea> flat);
+
+    // Ground height (metres; street level is 0, water is at kWaterLevel).
+    float heightAt(glm::vec2 p) const;
+    // The slope there, as the ground's normal.
+    glm::vec2 slopeAt(glm::vec2 p) const;
+    // Signed distance to the nearest shore (positive on land, negative in the water).
+    float shoreDistance(glm::vec2 p) const;
+    bool inLake(glm::vec2 p) const;
+    RiverInfo river(glm::vec2 p) const;
+    // 0 in the lowlands, 1 high in the mountains (for rock and snow).
+    float mountainAmount(glm::vec2 p) const;
+
+    // Rivers as world-space polylines (for bridges and walls).
+    struct River {
+        std::vector<glm::vec2> points;
+        float halfWidth;
+        bool walled;
+    };
+    const std::vector<River>& rivers() const { return m_rivers; }
+
+    // The height grid's spacing (metres).
+    static constexpr float kCell = 8.0f;
+    glm::vec2 origin() const { return m_origin; }
+    float size() const { return m_size; }
+
+    // The height function itself (slow: use heightAt).
+    float computeHeight(glm::vec2 p) const;
+
+private:
+    float coastDistance(glm::vec2 p) const; // positive inside the island's outline
+    float lakeDistance(glm::vec2 p) const;  // positive outside the lake
+    float flatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
+
+    uint64_t m_seed;
+    glm::vec2 m_origin;
+    float m_size;
+    std::vector<FlatArea> m_flat;
+    std::vector<River> m_rivers;
+    std::vector<glm::vec2> m_lake;      // polygon, world metres
+    std::vector<glm::vec2> m_peninsula; // museum campus: land reaching into the lake
+    std::vector<glm::vec2> m_ridge;     // the mountains' spine
+    int m_n = 0;                        // grid points per side
+    std::vector<float> m_heights;
+};
+
+} // namespace sandbox

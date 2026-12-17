@@ -52,12 +52,13 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
-    // A floor under the whole map, just below the ground, so nothing falls
-    // forever if it gets somewhere before that spot's collision has loaded.
+    // A floor under the whole map, below the river beds and the shallow lake
+    // floor, so nothing falls forever if it gets somewhere before that spot's
+    // collision has loaded (step() fishes the player back out).
     const float half = m_world->sizeMetres() * 0.5f + 4000.0f;
     const glm::vec2 mid = m_world->origin() + glm::vec2(m_world->sizeMetres() * 0.5f);
     JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(half, 1.0f, half));
-    m_safetyFloor = m_physics->addStatic(floor.GetPtr(), {mid.x, -1.01f, mid.y});
+    m_safetyFloor = m_physics->addStatic(floor.GetPtr(), {mid.x, -61.0f, mid.y});
 
     glm::vec3 eye, look;
     m_world->findSpawn(eye, look);
@@ -108,10 +109,11 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 
 void Simulation::dropPlayerAt(float x, float z, float yaw)
 {
-    m_collision->preload({x, 0.0f, z}, 40.0f);
-    // Find the top surface under that spot (a roof, a kerb, the road...).
-    const RayHit hit = m_physics->castRay({x, 600.0f, z}, {x, -5.0f, z});
-    spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : 0.5f, z}, yaw);
+    const float ground = m_world->groundHeight({x, z});
+    m_collision->preload({x, ground, z}, 40.0f);
+    // Find the top surface under that spot (a roof, a kerb, the road, a hilltop...).
+    const RayHit hit = m_physics->castRay({x, 1500.0f, z}, {x, -59.0f, z});
+    spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : std::max(ground, 0.0f) + 0.5f, z}, yaw);
 }
 
 glm::vec3 Simulation::seatPosition(const Car& car) const
@@ -307,6 +309,18 @@ void Simulation::step(const SimInput& input)
 
     m_physics->step(kStep);
     m_player->afterPhysics();
+    if (!m_playerCar) {
+        // Fell through the world before its collision loaded, or waded out
+        // into deep water (no swimming yet): back to the nearest dry land.
+        const glm::vec3 f = m_player->feet();
+        const float ground = m_world->groundHeight({f.x, f.z});
+        if (f.y < ground - 4.0f || f.y < kWaterLevel - 1.6f) {
+            const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
+            m_collision->preload(land, 60.0f);
+            const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
+            spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
+        }
+    }
     m_cars->afterPhysics();
     if (m_playerCar) {
         Car& car = *m_playerCar;

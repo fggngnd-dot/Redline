@@ -49,6 +49,8 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.denim = add(lib, "denim_fabric", 0.35f, {0.2f, 0.27f, 0.4f}, 0.9f, 0.8f);
     s.cotton = add(lib, "cotton_jersey", 0.25f, {0.85f, 0.85f, 0.83f}, 0.9f, 0.6f);
     s.leather = add(lib, "brown_leather", 0.6f, {0.25f, 0.17f, 0.12f}, 0.5f);
+    s.sand = add(lib, "coast_sand_01", 3.0f, {0.62f, 0.55f, 0.42f});
+    s.rock = add(lib, "aerial_rocks_02", 9.0f, {0.3f, 0.29f, 0.27f});
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

@@ -43,9 +43,11 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
     const float kerbSide = rw * 0.5f - 1.25f; // car centre: a hand's width off the kerb
 
     auto road = [&](bool alongX, int which) {
+        // Only on city and town streets (not bridges or country roads), beside buildings.
+        const bool street = alongX ? world.roadX(bx, bz) == RoadKind::Street : world.roadZ(bx, bz) == RoadKind::Street;
         const bool town = alongX ? (world.isUrban(bx, bz) || world.isUrban(bx, bz - 1))
                                  : (world.isUrban(bx, bz) || world.isUrban(bx - 1, bz));
-        if (!town)
+        if (!street || !town)
             return;
         Random rng(hashOf(s.seed, 77, bx, bz, which));
         const float centre = (alongX ? cz : cx) + rw * 0.5f;

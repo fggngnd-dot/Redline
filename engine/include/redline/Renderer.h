@@ -35,6 +35,7 @@ struct Environment {
     float exposure = 1.0f;
     float wetness = 0.0f;            // 0 = dry, 1 = just rained: dark, shiny streets with puddles (Direct3D 12)
     float nightLights = 0.0f;        // 0 = day, 1 = night: lights come on in windows (Direct3D 12)
+    float time = 0.0f;               // seconds, for things that move by themselves (waves)
 
     // Ready-made times of day.
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
@@ -58,7 +59,8 @@ struct MeshInstance {
     glm::vec3 position{0.0f};
     // Per-instance values the shaders read. Cars: rgb = paint colour
     // (linear), w = flags added up: 1 headlights + tail lights, 2 brake
-    // lights, 4 reversing lights, 8 metallic paint. Zero for everything else.
+    // lights, 4 reversing lights, 8 metallic paint. 16 on anything: a horizon
+    // mesh (distant land, the sea) that ignores Environment::fogEnd. Zero for everything else.
     glm::vec4 params{0.0f};
 
     // Where the instance's mesh ends up in the world (for culling).

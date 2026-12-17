@@ -71,6 +71,7 @@ out vec2 vUV;
 out vec4 vLightSpacePos;
 flat out int vMaterial;
 flat out int vLayer;
+out float vClipW; // distance along the view axis, for the logarithmic depth below
 
 void main()
 {
@@ -86,10 +87,12 @@ void main()
     // Push the lookup point slightly off the surface to avoid "shadow acne".
     vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
+    vClipW = gl_Position.w;
 }
 )GLSL";
 
 constexpr const char* kLitFragment = R"GLSL(
+in float vClipW;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vAlbedo;
@@ -106,6 +109,7 @@ uniform float uFogFalloff;
 uniform float uFogEnd;
 uniform float uWetness;
 uniform float uNightLights;
+uniform float uTime;
 uniform int uShadowsEnabled;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
@@ -127,7 +131,8 @@ out vec4 fragColor;
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
-          MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14;
+          MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
+          MAT_TERRAIN = 17;
 uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
@@ -266,12 +271,40 @@ vec3 indoorLight(vec3 P)
 
 float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
+// Slope of a smooth noise field (for water waves).
+vec2 waveGrad(vec2 p)
+{
+    const float e = 0.35;
+    return vec2(valueNoise(p + vec2(e, 0.0)) - valueNoise(p - vec2(e, 0.0)),
+                valueNoise(p + vec2(0.0, e)) - valueNoise(p - vec2(0.0, e))) / (2.0 * e);
+}
+
+// One texture set sampled at world-space coordinates (metres).
+void sampleSet(int layer, vec2 uvMetres, out vec3 albedo, out vec2 nxy, out vec3 arm)
+{
+    vec4 lp = uLayers[layer];
+    vec3 tc = vec3(uvMetres * lp.x, float(layer));
+    albedo = texture(uAlbedoMaps, tc).rgb;
+    nxy = (texture(uNormalMaps, tc).xy * 2.0 - 1.0) * lp.y;
+    arm = texture(uArmMaps, tc).rgb;
+    arm.g *= lp.z;
+}
+
 void main()
 {
+    // Logarithmic depth: the window's 24-bit depth buffer can't tell the
+    // shore from the sea a few kilometres away with ordinary depth, so store
+    // log(distance) instead (good to a centimetre at 10 km). Written first:
+    // every path through the shader must set it.
+    gl_FragDepth = log2(max(1.0 + vClipW, 1e-6)) * (1.0 / log2(1.0 + 20000.0));
+
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCameraPos - vWorldPos);
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
+    // Horizon meshes (distant land) step aside where the detailed world is loaded.
+    bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
+    if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
 
     vec3 albedo = vAlbedo;
     float roughness = 0.75;
@@ -284,7 +317,7 @@ void main()
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     float wet = uWetness * (wall ? 0.35 : 1.0);
 
-    bool textured = vLayer >= 0 && uTexturesLoaded != 0;
+    bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
     if (textured) {
         vec4 lp = uLayers[vLayer];
         vec2 tuv = vUV * lp.x;
@@ -345,6 +378,64 @@ void main()
         float rnd = hash12(floor(vec2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
         vec3 office = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.8, 0.55), step(0.7, fract(rnd * 23.0)));
         emissive = office * step(mix(0.97, 0.72, uNightLights), rnd) * uNightLights * 0.3 * (1.0 - frame);
+    } else if (vMaterial == MAT_SIGN) {
+        // Shop signs: printed, and lit from inside after dark.
+        emissive = albedo * mix(0.3, 2.4, uNightLights);
+        roughness = 0.3;
+    } else if (vMaterial == MAT_WATER) {
+        // Three sets of moving ripples, calmer in the distance (where they would shimmer).
+        float d = length(uCameraPos - P);
+        float fade = 1.0 / (1.0 + d * 0.006);
+        vec2 q = P.xz;
+        vec2 g = waveGrad(q * 0.045 + vec2(uTime * 0.021, uTime * 0.013)) * 0.9
+               + waveGrad(q * 0.16 + vec2(-uTime * 0.05, uTime * 0.034)) * 0.45
+               + waveGrad(q * 0.55 + vec2(uTime * 0.09, -uTime * 0.07)) * 0.25 * fade;
+        N = normalize(vec3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade)));
+        albedo = vec3(0.010, 0.030, 0.040);
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 1.0;
+        textured = false;
+    } else if (vMaterial == MAT_TERRAIN) {
+        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        float rockW = clamp(vUV.y, 0.0, 1.0);
+        float sandW = clamp(vRawColor.r, 0.0, 1.0);
+        float lush = clamp(vRawColor.g, 0.0, 1.0);
+        int layerPair = int(vUV.x + 0.5);
+        int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
+        vec2 guv = P.xz;
+        vec2 ruv = N.y > 0.7 ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
+        vec3 gA = vec3(0.16, 0.24, 0.08), rA = vec3(0.30, 0.29, 0.27), sA = vec3(0.62, 0.55, 0.42);
+        vec2 gN = vec2(0.0), rN = vec2(0.0), sN = vec2(0.0);
+        vec3 gM = vec3(1.0, 0.9, 0.0), rM = vec3(1.0, 0.85, 0.0), sM = vec3(1.0, 0.9, 0.0);
+        if (uTexturesLoaded != 0 && vLayer >= 0) {
+            sampleSet(vLayer, guv, gA, gN, gM);
+            sampleSet(rockL, ruv, rA, rN, rM);
+            sampleSet(sandL, guv, sA, sN, sM);
+            // A second, much larger repeat of the grass hides the tiling.
+            vec3 big = texture(uAlbedoMaps, vec3(guv * uLayers[vLayer].x * 0.11, float(vLayer))).rgb;
+            gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
+        }
+        // Dry or lush grass, and big patches of light and shade.
+        // The grass photo is a leafy, autumn brown: keep its detail, but
+        // colour it summer green (yellower where it's dry).
+        gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
+        rockW = clamp(rockW + edge * step(0.02, rockW), 0.0, 1.0);
+        float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        albedo = gA * wG + rA * wR + sA * wS;
+        vec2 nxy = gN * wG + rN * wR + sN * wS;
+        vec3 arm = gM * wG + rM * wR + sM * wS;
+        texAO = mix(1.0, arm.r, 0.8);
+        roughness = clamp(arm.g, 0.3, 1.0);
+        vec3 tn = vec3(nxy, sqrt(clamp(1.0 - dot(nxy, nxy), 0.0, 1.0)));
+        N = perturbNormal(N, P, guv, tn);
+        float snow = smoothstep(540.0, 620.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
+        albedo = mix(albedo, vec3(0.86, 0.88, 0.92), snow);
+        roughness = mix(roughness, 0.5, snow);
+        textured = false;
     } else if (vMaterial == MAT_ASPHALT) {
         float n = valueNoise(P.xz * 0.35);
         if (!textured) {
@@ -488,7 +579,7 @@ void main()
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
     float fog = 1.0 - exp(-amount);
-    if (uFogEnd > 0.0) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
+    if (uFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 
     fragColor = vec4(finalColor(color), 1.0);

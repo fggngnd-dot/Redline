@@ -1,4 +1,7 @@
 #include "WorldMeshes.h"
+#include "GroundMeshes.h"
+#include "Landmarks.h"
+#include "Signs.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "Surfaces.h"
@@ -25,7 +28,7 @@ const glm::vec3 kMarkingYellow{0.90f, 0.70f, 0.18f};
 const glm::vec3 kRoofTar{0.30f, 0.30f, 0.32f};
 const glm::vec3 kMetal{0.42f, 0.43f, 0.45f};
 const glm::vec3 kTrunk{0.36f, 0.26f, 0.18f};
-const glm::vec3 kGrass{1.0f, 1.0f, 1.0f}; // the grass texture has the colour
+const glm::vec3 kGrass{kLawnTint[0], kLawnTint[1], kLawnTint[2]}; // turns the brown grass photo green
 const glm::vec3 kCountryGrass{1.05f, 1.0f, 0.85f}; // tints the grass texture
 const glm::vec3 kSoil{0.30f, 0.23f, 0.17f};
 
@@ -139,36 +142,6 @@ struct RoadFrame {
             mb.box({centre + c0, y0, a0}, {centre + c1, y1, a1}, color, m);
     }
 };
-
-// Lane markings and crosswalks for one road between two intersections.
-// (Parked cars are real cars now: see Cars.cpp.)
-void roadMarkings(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, bool town, const WorldSettings& s,
-                  Random&)
-{
-    constexpr float y = 0.03f; // just above the asphalt
-    const float half = s.laneWidth * 2.0f;
-    const float side = f.alongX ? 1.0f : -1.0f; // traffic drives on the right
-
-    // Double yellow centre line.
-    f.rect(mb, a0 + 4.5f, a1 - 4.5f, 0.08f, 0.2f, y, kMarkingYellow, Material::Plain);
-    f.rect(mb, a0 + 4.5f, a1 - 4.5f, -0.2f, -0.08f, y, kMarkingYellow, Material::Plain);
-
-    // Dashed lane dividers.
-    for (float a = a0 + 6.0f; a + 3.0f < a1 - 5.0f; a += 9.0f) {
-        f.rect(mb, a, a + 3.0f, s.laneWidth - 0.07f, s.laneWidth + 0.07f, y, kMarkingWhite, Material::Plain);
-        f.rect(mb, a, a + 3.0f, -s.laneWidth - 0.07f, -s.laneWidth + 0.07f, y, kMarkingWhite, Material::Plain);
-    }
-    if (!town)
-        return; // country roads: no crossings or parking
-
-    for (float c = -half + 0.4f; c + 0.55f <= half - 0.3f; c += 1.1f) {
-        f.rect(mb, a0 + 0.6f, a0 + 3.4f, c, c + 0.55f, y, kMarkingWhite, Material::Plain);
-        f.rect(mb, a1 - 3.4f, a1 - 0.6f, c, c + 0.55f, y, kMarkingWhite, Material::Plain);
-    }
-    f.rect(mb, a1 - 4.3f, a1 - 3.9f, side * 0.3f, side * half, y, kMarkingWhite, Material::Plain);
-    f.rect(mb, a0 + 3.9f, a0 + 4.3f, -side * 0.3f, -side * half, y, kMarkingWhite, Material::Plain);
-
-}
 
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
@@ -399,8 +372,15 @@ void shopShell(MeshBuilder& mb, const Lot& lot, float baseY, int wallTexture, co
     // Lit sign above the door, and a dark doormat outside.
     const glm::vec2 signA = room.at(du0 - 1.6f, -kWall), signB = room.at(du1 + 1.6f, -kWall - 0.25f);
     mb.box({std::min(signA.x, signB.x), y0 + 3.15f, std::min(signA.y, signB.y)},
-           {std::max(signA.x, signB.x), y0 + 3.85f, std::max(signA.y, signB.y)}, shopSignColor(lot.shop),
-           Material::Emissive);
+           {std::max(signA.x, signB.x), y0 + 3.85f, std::max(signA.y, signB.y)}, shopSignColor(lot.shop) * 0.25f,
+           Material::Plain);
+    {
+        // The brand's name on the sign's face (lit at night by the sign shader).
+        const SignKind kind = lot.shop == ShopKind::Diner ? SignKind::Food : lot.shop == ShopKind::Clothing ? SignKind::Clothing : SignKind::Store;
+        const glm::vec2 c = room.at(room.width * 0.5f, -kWall - 0.26f);
+        const glm::vec2 out = -room.vDir;
+        wallSign(mb, {c.x, y0 + 3.5f, c.y}, {out.x, 0.0f, out.y}, 0.58f, signFor(kind, lot.seed), kDoorW + 3.0f);
+    }
 }
 
 // Fittings inside a shop: shelves, counters, booths, lights. Its own layer,
@@ -710,6 +690,8 @@ void storefront(MeshBuilder& mb, const Side& s, float v0, const FacadeLook& f, u
     const glm::vec3 band = glm::vec3(rng.range(0.05f, 0.25f), rng.range(0.05f, 0.2f), rng.range(0.05f, 0.2f));
     mb.texture = sf.metal;
     s.box(mb, u0, u1, v0 + 3.0f, v0 + 3.55f, -0.02f, 0.08f, band, Material::Plain);
+    mb.texture = -1;
+    wallSign(mb, s.at((u0 + u1) * 0.5f, v0 + 3.275f, 0.085f), s.n, 0.46f, signFor(SignKind::Street, hashOf(seed, 7)), u1 - u0 - 0.4f);
     if (f.storefront == 2) { // closed for the day: roll-down shutter
         mb.texture = sf.shutter;
         s.rect(mb, u0, u1, v0, v0 + 3.0f, -0.1f, glm::vec3(rng.range(0.6f, 1.0f)), Material::Plain);
@@ -1133,83 +1115,97 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     }
 }
 
-void ruralBlock(MeshBuilder& mb, const BlockPlan& b, uint64_t worldSeed, bool far)
+// Fields, woods and farms draped over the hills; pines up the mountains.
+void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
+    const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
+    naturalGround(mb, w, lo, hi, far);
     Random rng(b.seed);
-    const glm::vec2 mid{(b.x0 + b.x1) * 0.5f, (b.z0 + b.z1) * 0.5f};
+    const uint64_t worldSeed = w.settings().seed;
+    const glm::vec2 mid = (lo + hi) * 0.5f;
     const float forest = noise2(mid / 600.0f, worldSeed + 31);
-    const glm::vec3 field = forest > 0.5f ? kCountryGrass : vary(rng, pick(rng, kFieldColors), 0.06f);
-    mb.texture = surfaces().grass;
-    // The grass texture is green already: field colours tint it toward wheat or soil.
-    mb.quadXZ(b.x0, b.z0, b.x1, b.z1, 0.0f, forest > 0.5f ? field : glm::min(field / glm::vec3(0.45f, 0.5f, 0.33f), glm::vec3(1.6f)),
-              Material::Foliage);
-    mb.texture = -1;
-
-    // Woods where the forest noise is high, a few lone trees elsewhere.
-    const int trees = forest > 0.5f ? int((forest - 0.5f) * 180.0f) : rng.range(0, 3);
+    const float mountain = w.island().mountainAmount(mid);
+    // Woods where the forest noise is high (and all over the mountains' lower slopes).
+    const float cover = std::max(forest - 0.5f, mountain > 0.15f ? 0.35f : 0.0f);
+    const int trees = cover > 0.0f ? int(cover * (far ? 60.0f : 160.0f)) : rng.range(0, 3);
     for (int i = 0; i < trees; ++i) {
-        const glm::vec3 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), 0.0f, rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
-        Random tr(hashOf(b.seed, 40, i));
-        tree(mb, p, tr, far, true);
+        const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
+        const float h = groundAt(w, p);
+        if (h < 0.6f || glm::length(w.island().slopeAt(p)) > 0.9f)
+            continue; // no trees on beaches, in water or on cliffs
+        if (h > 520.0f && rng.chance(0.85f))
+            continue; // thin out toward the tree line
+        if (mountain > 0.1f || h > 90.0f)
+            conifer(mb, {p.x, h - 0.2f, p.y}, rng.range(9.0f, 17.0f), hashOf(b.seed, 40, i), far);
+        else {
+            Random tr(hashOf(b.seed, 40, i));
+            tree(mb, {p.x, h - 0.1f, p.y}, tr, far, true);
+        }
     }
 
-    // The odd farm: a house and a red barn.
+    // The odd farm on flat land: a house and a red barn.
     Random farm(hashOf(b.seed, 41));
-    if (forest < 0.5f && farm.chance(0.07f)) {
+    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f)) {
+        const float y = groundAt(w, mid);
+        float lowest = y, highest = y;
+        for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
+            lowest = std::min(lowest, groundAt(w, q));
+            highest = std::max(highest, groundAt(w, q));
+        }
+        if (lowest < 0.5f || highest - lowest > 4.0f)
+            return;
+        const float base = highest; // foundations reach down to the slope
         Lot home{b.x0 + 6.0f, b.z0 + 6.0f, b.x0 + 20.0f, b.z0 + 18.0f, hashOf(b.seed, 42)};
         home.house = true;
-        house(mb, home, 0.0f, far);
+        mb.texture = surfaces().concrete;
+        mb.box({home.x0 - 0.5f, lowest - 0.3f, home.z0 - 0.5f}, {home.x1 + 0.5f, base, home.z1 + 0.5f}, glm::vec3(0.8f), Material::Concrete);
+        mb.texture = -1;
+        house(mb, home, base, far);
         const float bx = farm.range(b.x0 + 28.0f, b.x1 - 22.0f), bz = farm.range(b.z0 + 24.0f, b.z1 - 20.0f);
         const glm::vec3 red{0.55f, 0.16f, 0.12f};
-        mb.box({bx, 0.0f, bz}, {bx + 16.0f, 6.0f, bz + 12.0f}, red, Material::Plain);
-        mb.quad({bx - 0.4f, 6.0f, bz + 12.4f}, {bx + 16.4f, 6.0f, bz + 12.4f}, {bx + 16.4f, 9.5f, bz + 6.0f},
-                {bx - 0.4f, 9.5f, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
-        mb.quad({bx + 16.4f, 6.0f, bz - 0.4f}, {bx - 0.4f, 6.0f, bz - 0.4f}, {bx - 0.4f, 9.5f, bz + 6.0f},
-                {bx + 16.4f, 9.5f, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
-        mb.triangle({bx, 6.0f, bz + 12.0f}, {bx, 9.5f, bz + 6.0f}, {bx, 6.0f, bz}, red, Material::Plain);
-        mb.triangle({bx + 16.0f, 6.0f, bz}, {bx + 16.0f, 9.5f, bz + 6.0f}, {bx + 16.0f, 6.0f, bz + 12.0f}, red,
-                    Material::Plain);
+        const float y0 = lowest - 0.3f, y1 = base + 6.0f, y2 = base + 9.5f;
+        mb.box({bx, y0, bz}, {bx + 16.0f, y1, bz + 12.0f}, red, Material::Plain);
+        mb.quad({bx - 0.4f, y1, bz + 12.4f}, {bx + 16.4f, y1, bz + 12.4f}, {bx + 16.4f, y2, bz + 6.0f},
+                {bx - 0.4f, y2, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
+        mb.quad({bx + 16.4f, y1, bz - 0.4f}, {bx - 0.4f, y1, bz - 0.4f}, {bx - 0.4f, y2, bz + 6.0f},
+                {bx + 16.4f, y2, bz + 6.0f}, {0.3f, 0.3f, 0.32f}, Material::Plain);
+        mb.triangle({bx, y1, bz + 12.0f}, {bx, y2, bz + 6.0f}, {bx, y1, bz}, red, Material::Plain);
+        mb.triangle({bx + 16.0f, y1, bz}, {bx + 16.0f, y2, bz + 6.0f}, {bx + 16.0f, y1, bz + 12.0f}, red, Material::Plain);
     }
 }
 
-// The ground strips beside a block: road if there is one, otherwise grass.
-void cellRoads(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
+// Shy Town's lakefront: a park strip with a path, trees, and sand down to the water.
+void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
-    const WorldSettings& s = w.settings();
-    const float rw = w.roadWidth(), pitch = w.pitch();
-    const float cx = w.origin().x + float(bx) * pitch, cz = w.origin().y + float(bz) * pitch;
-
-    // Intersection square at the cell's low corner.
-    const Surfaces& sf = surfaces();
-    mb.texture = w.intersection(bx, bz) ? sf.asphalt : sf.grass;
-    mb.quadXZ(cx, cz, cx + rw, cz + rw, 0.0f, w.intersection(bx, bz) ? kAsphalt : kCountryGrass,
-              w.intersection(bx, bz) ? Material::Asphalt : Material::Foliage);
-
-    // Road running along X on the low-Z side of the block.
-    const bool hasX = w.roadAlongX(bx, bz);
-    mb.texture = hasX ? sf.asphalt : sf.grass;
-    mb.quadXZ(cx + rw, cz, cx + pitch, cz + rw, 0.0f, hasX ? kAsphalt : kCountryGrass,
-              hasX ? Material::Asphalt : Material::Foliage);
-    // Road running along Z on the low-X side.
-    const bool hasZ = w.roadAlongZ(bx, bz);
-    mb.texture = hasZ ? sf.asphalt : sf.grass;
-    mb.quadXZ(cx, cz + rw, cx + rw, cz + pitch, 0.0f, hasZ ? kAsphalt : kCountryGrass,
-              hasZ ? Material::Asphalt : Material::Foliage);
-    mb.texture = -1;
-
-    if (far)
-        return;
-    if (hasX) {
-        Random rng(hashOf(s.seed, 2, 0, bx, bz));
-        const bool town = w.isUrban(bx, bz) || w.isUrban(bx, bz - 1);
-        roadMarkings(mb, RoadFrame{true, cz + rw * 0.5f}, cx + rw, cx + pitch, town, s, rng);
-    }
-    if (hasZ) {
-        Random rng(hashOf(s.seed, 2, 1, bx, bz));
-        const bool town = w.isUrban(bx, bz) || w.isUrban(bx - 1, bz);
-        roadMarkings(mb, RoadFrame{false, cx + rw * 0.5f}, cz + rw, cz + pitch, town, s, rng);
+    const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
+    naturalGround(mb, w, lo, hi, far);
+    Random rng(b.seed);
+    const int trees = far ? 4 : 9;
+    for (int i = 0; i < trees; ++i) {
+        const glm::vec2 p{rng.range(b.x0 + 3.0f, b.x1 - 3.0f), rng.range(b.z0 + 3.0f, b.z1 - 3.0f)};
+        const float h = groundAt(w, p);
+        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f)
+            continue; // keep the beach open
+        Random tr(hashOf(b.seed, 50, i));
+        tree(mb, {p.x, h - 0.1f, p.y}, tr, far);
     }
 }
+
+// River banks (and, in the city, the walled channel with its riverwalk).
+void riverBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
+{
+    naturalGround(mb, w, {b.x0, b.z0}, {b.x1, b.z1}, far);
+}
+
+// Open water: only the shallow bed near shore needs ground (the sea floor
+// further out is never seen through the water).
+void waterBlock(MeshBuilder& mb, const World& w, const BlockPlan& b)
+{
+    TerrainOptions t;
+    terrainPatch(mb, w, {b.x0, b.z0}, {b.x1, b.z1}, 4, 4, t);
+}
+
+// The ground strips beside a block are built by cellGround (GroundMeshes.cpp).
 
 } // namespace
 
@@ -1228,11 +1224,20 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                         shopInterior(mb, lot, world.settings().kerbHeight);
                 continue;
             }
-            cellRoads(mb, world, bx, bz, far);
-            if (plan.kind == BlockKind::Rural)
-                ruralBlock(mb, plan, world.settings().seed, far);
-            else
-                townBlock(mb, plan, world.settings(), far);
+            cellGround(mb, world, bx, bz, far);
+            switch (plan.kind) {
+            case BlockKind::Urban:
+            case BlockKind::Park: townBlock(mb, plan, world.settings(), far); break;
+            case BlockKind::Rural: ruralBlock(mb, world, plan, far); break;
+            case BlockKind::Shore: shoreBlock(mb, world, plan, far); break;
+            case BlockKind::River: riverBlock(mb, world, plan, far); break;
+            case BlockKind::Water: waterBlock(mb, world, plan); break;
+            case BlockKind::Landmark:
+                for (const LandmarkPlacement& l : world.landmarks())
+                    if (l.id == plan.landmark && l.anchorX == bx && l.anchorZ == bz)
+                        buildLandmark(mb, world, l, far);
+                break;
+            }
         }
     return std::move(mb.data());
 }
@@ -1281,19 +1286,6 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     for (uint32_t i : boxes.data().indices)
         out.indices.push_back(first + i);
     return out;
-}
-
-redline::MeshData buildOuterGround(const World& world)
-{
-    MeshBuilder mb;
-    const float lo = world.origin().x, hi = lo + world.sizeMetres(), far = 12000.0f;
-    const glm::vec3 c = kCountryGrass;
-    mb.texture = surfaces().grass;
-    mb.quadXZ(-far, -far, far, lo, 0.0f, c, Material::Foliage); // south strip (full width)
-    mb.quadXZ(-far, hi, far, far, 0.0f, c, Material::Foliage);  // north strip
-    mb.quadXZ(-far, lo, lo, hi, 0.0f, c, Material::Foliage);    // west
-    mb.quadXZ(hi, lo, far, hi, 0.0f, c, Material::Foliage);     // east
-    return std::move(mb.data());
 }
 
 } // namespace sandbox
