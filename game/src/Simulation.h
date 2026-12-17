@@ -63,6 +63,8 @@ public:
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
+    // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
+    void blastAt(const glm::vec3& centre, float radius, float strength);
 
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
@@ -157,7 +159,6 @@ public:
 
 private:
     void step(const SimInput& input);
-    void blastAt(const glm::vec3& centre, float radius, float strength);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
     uint32_t newIncident() { return ++m_incident; }

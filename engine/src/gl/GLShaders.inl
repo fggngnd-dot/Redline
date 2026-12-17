@@ -82,6 +82,37 @@ vec3 skyWithClouds(vec3 dir, float time)
     return mix(sky, mix(cloud, sky, 1.0 - fade), cover * fade * 0.92);
 }
 
+// The player's screen settings, after tone mapping: gamma, film grain, and a
+// colour-blindness filter (daltonize: works out what a protan, deutan or
+// tritan eye would lose and moves that difference into colours it can tell apart).
+vec3 displayAdjust(vec3 c, vec4 settings, vec2 pixel, float seed)
+{
+    int mode = int(settings.z + 0.5);
+    if (mode > 0) {
+        vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        float L = 17.8824 * lin.r + 43.5161 * lin.g + 4.11935 * lin.b;
+        float M = 3.45565 * lin.r + 27.1554 * lin.g + 3.86714 * lin.b;
+        float S = 0.0299566 * lin.r + 0.184309 * lin.g + 1.46709 * lin.b;
+        if (mode == 1) L = 2.02344 * M - 2.52581 * S;
+        else if (mode == 2) M = 0.494207 * L + 1.24827 * S;
+        else S = -0.395913 * L + 0.801109 * M;
+        vec3 sim = vec3(0.0809444479 * L - 0.130504409 * M + 0.116721066 * S,
+                        -0.0102485335 * L + 0.0540193266 * M - 0.113614708 * S,
+                        -0.000365296938 * L - 0.00412161469 * M + 0.693511405 * S);
+        vec3 e = lin - sim;
+        vec3 shift = mode == 3 ? vec3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0) : vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+        lin = clamp(lin + shift * settings.w, 0.0, 1.0);
+        c = pow(lin, vec3(1.0 / 2.2));
+    }
+    c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / max(settings.x, 0.2)));
+    if (settings.y > 0.0) {
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float n = hash12(pixel + vec2(fract(seed * 0.618) * 913.0, fract(seed * 0.381) * 577.0)) - 0.5;
+        c += n * settings.y * 0.16 * (1.0 - 0.6 * l);
+    }
+    return c;
+}
+
 // ---- Volumetric clouds, stars and the northern lights (the sky pass) ----
 // A layer of cumulus between 1.5 and 3.4 km up, ray-marched: each step
 // samples the cloud's density (a drifting "weather map" of where clouds
@@ -1046,6 +1077,8 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
+uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
 // B desaturate, hue shift, pulse, blackout; C tint rgb, amount; D time.
 uniform vec4 uFxA;
@@ -1112,6 +1145,7 @@ void main()
         c *= 1.0 - uFxB.w;
         c = clamp(c, 0.0, 1.0);
     }
+    c = displayAdjust(c, uDisplay, gl_FragCoord.xy, uGrainSeed);
     c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
     fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
 }
