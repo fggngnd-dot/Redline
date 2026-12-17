@@ -79,6 +79,14 @@ struct ImpactEvent {
     bool killed = false;              // a person went down from this
 };
 
+// An arrow in flight (or stuck where it landed).
+struct Arrow {
+    glm::vec3 position{0.0f}, previous{0.0f}, velocity{0.0f};
+    bool flying = true;
+    bool inFlesh = false; // went into someone: not drawn sticking out of thin air
+    float age = 0.0f;
+};
+
 class Combat {
 public:
     Combat(redline::physics::PhysicsWorld& physics, const redline::physics::HumanoidRig& rig, CarSystem& cars,
@@ -119,6 +127,7 @@ public:
     std::vector<ImpactEvent> takeImpacts();
 
     const CombatNoise& noise() const { return m_noise; }
+    const std::vector<Arrow>& arrows() const { return m_arrows; }
     // Pedestrians (or anyone else) to shoot at; null for none.
     void setTargets(ShotTargets* targets) { m_targets = targets; }
     TargetDummies& dummies() { return *m_dummies; }
@@ -183,6 +192,8 @@ private:
     glm::vec3 m_cameraPos{0.0f}, m_cameraDir{0.0f, 0.0f, -1.0f};
     std::vector<JPH::BodyID> m_ignore; // the shooter's own bodies
     std::vector<ShotEvent> m_shots;
+    std::vector<Arrow> m_arrows;
+    void stepArrows(float dt);
     std::vector<ImpactEvent> m_impacts;
     CombatNoise m_noise;
     std::mt19937 m_rng{1234u};

@@ -25,6 +25,9 @@ public:
     bool mouseLook = true; // false: the mouse is busy (the weapon wheel)
     // 0..1: aiming down the sights over the shoulder (closer, further right, narrower view).
     float aimZoom = 0.0f;
+    // 0..1: looking through a rifle scope (a narrow view from the shooter's eye).
+    float scope = 0.0f;
+    float scopeFov = 8.0f;
 
     // Turns with the mouse, follows `focus`, and stays out of walls.
     void update(const redline::Window& window, float dt, const glm::vec3& focus,

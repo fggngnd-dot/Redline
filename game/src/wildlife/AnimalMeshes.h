@@ -1,0 +1,68 @@
+#pragma once
+// Drawing the wildlife: every animal build's skinned body (a detailed one
+// up close, a light one further off), skinned to its skeleton every frame
+// on the CPU like the people; carcasses skinned once and kept; birds as a
+// body and two flapping wings; and the tracks and blood on the ground.
+
+#include "Wildlife.h"
+
+#include <redline/Frustum.h>
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+#include <redline/Skinning.h>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace sandbox {
+class World;
+}
+
+namespace sandbox::wildlife {
+
+class AnimalMeshes {
+public:
+    AnimalMeshes();
+    ~AnimalMeshes();
+
+    void draw(const WildlifeSystem& wildlife, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
+              std::vector<redline::MeshInstance>& out);
+    // Prints and blood near `around` (rebuilt a few times a second). `highlight`: the
+    // hunter's eye is on (tracks stand out, fresh ones brightest).
+    void drawTracks(const WildlifeSystem& wildlife, const World& world, const glm::vec3& around, bool highlight,
+                    std::vector<redline::MeshInstance>& out);
+
+    int nearBodies = 6;
+    float nearDistance = 45.0f;
+    float drawDistance = 330.0f;
+    // For the log: triangles in each build's detailed body.
+    size_t triangles(int build) const;
+
+private:
+    struct Body {
+        redline::SkinnedMeshData full, light;
+    };
+    struct Slot {
+        bool detailed = false;
+        std::unique_ptr<redline::Mesh> mesh;
+        bool seen = false;
+        bool still = false;
+        bool skinned = false;
+    };
+    void ensureBodies(const WildlifeSystem& wildlife);
+
+    std::vector<Body> m_bodies;
+    std::unordered_map<uint32_t, Slot> m_slots;
+    std::vector<redline::Vertex> m_vertices;
+    std::vector<glm::mat4> m_bones;
+    // Birds: body, left wing, right wing, per kind.
+    std::vector<std::unique_ptr<redline::Mesh>> m_birdParts;
+    // Tracks.
+    std::unique_ptr<redline::Mesh> m_tracks;
+    float m_tracksBuiltAt = -100.0f;
+    bool m_tracksHighlight = false;
+    glm::vec3 m_tracksAround{0.0f};
+};
+
+} // namespace sandbox::wildlife

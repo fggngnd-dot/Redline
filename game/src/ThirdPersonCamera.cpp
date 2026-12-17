@@ -22,7 +22,7 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
 {
     if (window.isCursorCaptured() && mouseLook) {
         const glm::vec2 md = window.mouseDelta();
-        const float slow = 1.0f - 0.4f * aimZoom; // finer control when aiming
+        const float slow = (1.0f - 0.4f * aimZoom) * (1.0f - 0.82f * std::clamp(scope, 0.0f, 1.0f)); // finer control when aiming
         yaw += md.x * mouseSensitivity * slow;
         pitch = std::clamp(pitch - md.y * mouseSensitivity * slow, -75.0f, 60.0f);
     }
@@ -57,6 +57,14 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
         m_currentDistance += (target - m_currentDistance) * (1.0f - std::exp(-4.0f * dt));
     const float pull = std::clamp(m_currentDistance / std::max(wanted, 0.01f), 0.0f, 1.0f);
     m_position = m_target + right * shoulderNow * pull - f * m_currentDistance;
+    // Through the scope: the view from just past the muzzle along the line
+    // of sight (so neither the rifle nor the shooter's head is in the way).
+    const float sc = std::clamp(scope, 0.0f, 1.0f);
+    if (sc > 0.0f) {
+        const glm::vec3 eye = m_target + glm::vec3(0.0f, 0.12f, 0.0f) + right * 0.08f + f * 1.25f;
+        m_position = glm::mix(m_position, eye, sc);
+        m_fov = glm::mix(m_fov, scopeFov, sc * sc);
+    }
 }
 
 glm::mat4 ThirdPersonCamera::view() const

@@ -131,6 +131,10 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
     // The Ironback Mountains: a spine down the west of the island.
     m_ridge = {{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}};
 
+    // Lakes up in the mountains and the streams running out of them.
+    placeTarns();
+    runStreams();
+
     // Bake the heights.
     m_n = int(std::ceil(size / kCell)) + 1;
     m_heights.assign(size_t(m_n) * size_t(m_n), 0.0f);
@@ -202,7 +206,9 @@ RiverInfo Island::river(glm::vec2 p) const
     return best;
 }
 
-float Island::computeHeight(glm::vec2 p) const
+float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTarns(p, baseHeight(p))); }
+
+float Island::baseHeight(glm::vec2 p) const
 {
     const auto seed = uint32_t(m_seed);
     const float shore = shoreDistance(p);
@@ -236,6 +242,205 @@ float Island::computeHeight(glm::vec2 p) const
         }
     }
     return h;
+}
+
+// ---------------------------------------------------------------------------
+// Mountain lakes and streams
+
+namespace {
+
+const char* const kTarnNames[] = {"Lake Lonesome", "Bluebell Tarn", "Hatchet Lake", "Mirror Pond",
+                                  "Elkhorn Lake", "Widow's Tarn", "Cold Spoon Lake", "Little Kettle"};
+
+} // namespace
+
+void Island::placeTarns()
+{
+    struct Site {
+        glm::vec2 p;
+        float score;
+    };
+    std::vector<Site> sites;
+    glm::vec2 lo(1e9f), hi(-1e9f);
+    for (const glm::vec2& r : m_ridge) {
+        lo = glm::min(lo, r);
+        hi = glm::max(hi, r);
+    }
+    lo -= glm::vec2(2400.0f);
+    hi += glm::vec2(2400.0f);
+    constexpr float kTau = 6.2831853f;
+    for (float z = lo.y; z <= hi.y; z += 220.0f)
+        for (float x = lo.x; x <= hi.x; x += 220.0f) {
+            const glm::vec2 p(x, z);
+            const float m = mountainAmount(p);
+            if (m < 0.3f || m > 0.97f || shoreDistance(p) < 600.0f || flatness(p) > 0.0f)
+                continue;
+            const float hc = baseHeight(p);
+            if (hc < 80.0f || hc > 540.0f)
+                continue;
+            float mn = 1e9f, mx = -1e9f, mean = 0.0f;
+            for (int i = 0; i < 10; ++i) {
+                const float a = kTau * float(i) / 10.0f;
+                const float h = baseHeight(p + glm::vec2(std::cos(a), std::sin(a)) * 150.0f);
+                mn = std::min(mn, h);
+                mx = std::max(mx, h);
+                mean += h * 0.1f;
+            }
+            sites.push_back({p, (mx - mn) + std::max(0.0f, hc - mean) * 2.0f});
+        }
+    std::sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) { return a.score < b.score; });
+    uint32_t n = 0;
+    for (const Site& s : sites) {
+        if (m_tarns.size() >= 7)
+            break;
+        bool clear = true;
+        for (const Tarn& t : m_tarns)
+            clear = clear && glm::distance(t.centre, s.p) > 1400.0f;
+        if (!clear)
+            continue;
+        Tarn t;
+        t.centre = s.p;
+        const uint32_t h = uint32_t(m_seed) * 2654435761u + n * 40503u;
+        t.radius = 65.0f + float((h >> 8) % 70u);
+        float ring = 1e9f;
+        for (int i = 0; i < 16; ++i) {
+            const float a = kTau * float(i) / 16.0f;
+            ring = std::min(ring, baseHeight(s.p + glm::vec2(std::cos(a), std::sin(a)) * (t.radius + 35.0f)));
+        }
+        t.level = ring - 1.2f;
+        t.name = kTarnNames[n % 8];
+        m_tarns.push_back(t);
+        ++n;
+    }
+}
+
+float Island::carveTarns(glm::vec2 p, float h) const
+{
+    for (const Tarn& t : m_tarns) {
+        const float d = glm::distance(p, t.centre);
+        if (d > t.radius + 85.0f)
+            continue;
+        float shaped;
+        if (d < t.radius) {
+            const float u = d / t.radius;
+            shaped = t.level - 0.6f - 6.0f * (1.0f - u * u);
+        } else {
+            shaped = t.level + 0.35f + (d - t.radius) * 0.08f; // a gentle shore, a berm on the low side
+        }
+        h = glm::mix(shaped, h, smooth(t.radius + 20.0f, t.radius + 85.0f, d));
+    }
+    return h;
+}
+
+void Island::runStreams()
+{
+    constexpr float kTau = 6.2831853f;
+    auto heightNoStreams = [&](glm::vec2 p) { return carveTarns(p, baseHeight(p)); };
+    for (const Tarn& t : m_tarns) {
+        // The outlet: the lowest point just outside the shore.
+        float best = 1e9f, angle = 0.0f;
+        for (int i = 0; i < 24; ++i) {
+            const float a = kTau * float(i) / 24.0f;
+            const float h = baseHeight(t.centre + glm::vec2(std::cos(a), std::sin(a)) * (t.radius + 110.0f));
+            if (h < best) {
+                best = h;
+                angle = a;
+            }
+        }
+        Stream s;
+        glm::vec2 dir(std::cos(angle), std::sin(angle));
+        glm::vec2 p = t.centre + dir * (t.radius - 4.0f);
+        float level = t.level;
+        s.points.push_back(p);
+        s.levels.push_back(level);
+        const float step = 18.0f;
+        for (int k = 0; k < 600; ++k) {
+            float bestH = 1e9f;
+            glm::vec2 bestDir = dir;
+            for (int c = -4; c <= 4; ++c) {
+                const float a = float(c) * 0.26f;
+                const glm::vec2 d(dir.x * std::cos(a) - dir.y * std::sin(a), dir.x * std::sin(a) + dir.y * std::cos(a));
+                const float h = heightNoStreams(p + d * step) + std::abs(a) * 0.4f;
+                if (h < bestH) {
+                    bestH = h;
+                    bestDir = d;
+                }
+            }
+            p += bestDir * step;
+            dir = glm::normalize(dir * 0.35f + bestDir * 0.65f);
+            const float ground = heightNoStreams(p);
+            level = std::min(level - 0.03f, ground - 0.6f);
+            s.points.push_back(p);
+            s.levels.push_back(level);
+            const RiverInfo r = river(p);
+            if (ground < kWaterLevel + 1.2f || shoreDistance(p) < 15.0f || r.distance < r.halfWidth + 6.0f ||
+                flatness(p) > 0.25f || ground - level > 7.0f)
+                break;
+        }
+        if (s.points.size() < 6)
+            continue;
+        s.halfWidth = 3.2f;
+        s.min = glm::vec2(1e9f);
+        s.max = glm::vec2(-1e9f);
+        for (const glm::vec2& q : s.points) {
+            s.min = glm::min(s.min, q);
+            s.max = glm::max(s.max, q);
+        }
+        s.min -= glm::vec2(30.0f);
+        s.max += glm::vec2(30.0f);
+        m_streams.push_back(std::move(s));
+    }
+}
+
+float Island::carveStreams(glm::vec2 p, float h) const
+{
+    for (const Stream& s : m_streams) {
+        if (p.x < s.min.x || p.y < s.min.y || p.x > s.max.x || p.y > s.max.y)
+            continue;
+        const float reach = s.halfWidth + 16.0f;
+        float bestD = 1e9f, level = 0.0f;
+        for (size_t i = 0; i + 1 < s.points.size(); ++i) {
+            const glm::vec2 a = s.points[i], b = s.points[i + 1];
+            if (p.x < std::min(a.x, b.x) - reach || p.x > std::max(a.x, b.x) + reach || p.y < std::min(a.y, b.y) - reach ||
+                p.y > std::max(a.y, b.y) + reach)
+                continue;
+            float t;
+            const float d = segmentDistance(p, a, b, &t);
+            if (d < bestD) {
+                bestD = d;
+                level = glm::mix(s.levels[i], s.levels[i + 1], t);
+            }
+        }
+        if (bestD > reach)
+            continue;
+        const float hw = s.halfWidth;
+        const float target = bestD < hw ? level - 0.8f + (bestD / hw) * (bestD / hw) * 0.9f : level + 0.1f + (bestD - hw) * 0.45f;
+        h = std::min(h, target);
+    }
+    return h;
+}
+
+bool Island::inlandWater(glm::vec2 p, float* level) const
+{
+    for (const Tarn& t : m_tarns)
+        if (glm::distance(p, t.centre) < t.radius) {
+            if (level)
+                *level = t.level;
+            return true;
+        }
+    for (const Stream& s : m_streams) {
+        if (p.x < s.min.x || p.y < s.min.y || p.x > s.max.x || p.y > s.max.y)
+            continue;
+        for (size_t i = 0; i + 1 < s.points.size(); ++i) {
+            float t;
+            if (segmentDistance(p, s.points[i], s.points[i + 1], &t) < s.halfWidth) {
+                if (level)
+                    *level = glm::mix(s.levels[i], s.levels[i + 1], t);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 float Island::heightAt(glm::vec2 p) const

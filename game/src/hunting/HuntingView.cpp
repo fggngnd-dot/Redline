@@ -1,0 +1,323 @@
+#include "HuntingView.h"
+
+#include "Simulation.h"
+#include "combat/Combat.h"
+#include "wild/WildCountry.h"
+
+#include <redline/Log.h>
+#include <redline/Textures.h>
+#include <redline/Window.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/geometric.hpp>
+
+namespace sandbox::hunting {
+
+using redline::Rgba;
+using redline::TextAlign;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+const Rgba kAccent{0.86f, 0.13f, 0.16f, 1.0f};
+const Rgba kHunter{0.95f, 0.78f, 0.35f, 1.0f}; // the hunter's eye gold
+
+float wrapAngle(float a)
+{
+    while (a > kPi) a -= 2.0f * kPi;
+    while (a < -kPi) a += 2.0f * kPi;
+    return a;
+}
+
+float bearing(glm::vec2 from, glm::vec2 to)
+{
+    const glm::vec2 d = to - from;
+    return std::atan2(d.x, -d.y); // 0 = north (-Z), + = east
+}
+
+} // namespace
+
+void HuntingView::loadHud()
+{
+    m_ready = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf"));
+}
+
+HuntingInput HuntingView::readInput(const redline::Window& window, const Hunting& hunting, bool onFoot)
+{
+    using redline::Key;
+    HuntingInput in;
+    if (!onFoot)
+        return in;
+    in.interact = window.wasKeyPressed(Key::E);
+    in.interactHeld = window.isKeyDown(Key::E);
+    in.sense = window.isKeyDown(Key::C);
+    if (hunting.storeOpen()) {
+        const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8};
+        for (int i = 0; i < 8; ++i)
+            if (window.wasKeyPressed(numbers[i]))
+                in.menuPick = i;
+        in.menuClose = window.wasKeyPressed(Key::Backspace);
+    }
+    return in;
+}
+
+void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, float cameraYaw,
+                          const glm::mat4& viewProj, bool scoped, bool flying)
+{
+    m_hud.append(renderer.overlay);
+    if (flying || size.y <= 0)
+        return;
+    const Hunting& h = sim.hunting();
+    const wildlife::WildlifeSystem& wl = sim.wildlife();
+    const float s = float(size.y) / 1080.0f;
+    const glm::vec2 screen(float(size.x), float(size.y));
+    const glm::vec2 centre = screen * 0.5f;
+    const glm::vec3 me = sim.player().feet();
+    const glm::vec2 me2(me.x, me.z);
+    const combat::WeaponId weapon = sim.combat().current();
+    const bool huntingGun = weapon == combat::WeaponId::HuntingRifle || weapon == combat::WeaponId::Bow;
+
+    // --- The scope: black all round a circle, a duplex reticle ---
+    if (scoped) {
+        const float r = screen.y * 0.47f;
+        m_hud.arc(centre, r, glm::length(screen), 0.0f, 2.0f * kPi, Rgba::black(), 96);
+        m_hud.arc(centre, r - 18.0f * s, r, 0.0f, 2.0f * kPi, Rgba::black(0.55f), 96);
+        const Rgba ink = Rgba::black(0.92f);
+        const float thin = std::max(1.0f, 1.4f * s), thick = 5.0f * s, inner = r * 0.22f;
+        const glm::vec2 dirs[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (const glm::vec2& d : dirs) {
+            m_hud.line(centre + d * inner, centre + d * r, thick, ink);
+            m_hud.line(centre, centre + d * inner, thin, ink);
+        }
+        m_hud.disc(centre, 1.8f * s, kAccent); // an illuminated centre dot
+    }
+
+    // --- Health (bottom left) and cash (top right) ---
+    {
+        const glm::vec2 p(46.0f * s, screen.y - 60.0f * s);
+        const float bw = 230.0f * s, bh = 9.0f * s;
+        m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
+        const float f = std::clamp(h.playerHealth() / 100.0f, 0.0f, 1.0f);
+        const Rgba col = f < 0.35f ? kAccent : Rgba{0.55f, 0.85f, 0.45f, 0.95f};
+        m_hud.rect(p, {bw * f, bh}, col);
+        char cash[32];
+        std::snprintf(cash, sizeof cash, "$%d", h.cash());
+        m_hud.shadowedText(cash, {screen.x - 46.0f * s, 64.0f * s}, 44.0f * s, Rgba{0.6f, 0.9f, 0.55f, 1.0f},
+                           TextAlign::Right);
+        // The date and the seasons under it.
+        const GameDate d = h.date();
+        char date[64];
+        std::snprintf(date, sizeof date, "%s %d%s", d.monthName(), d.dayOfMonth(), h.licence() ? "  -  licensed" : "");
+        m_hud.shadowedText(date, {screen.x - 46.0f * s, 96.0f * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
+        if (huntingGun || h.senseOn())
+            m_hud.shadowedText(h.seasonsToday(), {screen.x - 46.0f * s, 120.0f * s}, 18.0f * s, Rgba::white(0.7f),
+                               TextAlign::Right);
+        if (!h.pelts().empty()) {
+            char pelts[48];
+            std::snprintf(pelts, sizeof pelts, "%d pelts ($%d)", int(h.pelts().size()), h.peltsValue());
+            m_hud.shadowedText(pelts, {screen.x - 46.0f * s, 144.0f * s}, 20.0f * s, kHunter, TextAlign::Right);
+        }
+    }
+
+    // --- Out in the wild: wind and how much you give yourself away ---
+    bool wildNear = huntingGun || h.senseOn();
+    for (const auto& a : wl.animals())
+        wildNear = wildNear || glm::distance(a->position, me) < 160.0f;
+    if (wildNear) {
+        const glm::vec2 c(86.0f * s, screen.y - 150.0f * s);
+        const float r = 34.0f * s;
+        m_hud.disc(c, r, Rgba::black(0.35f));
+        m_hud.ring(c, r, 2.0f * s, Rgba::white(0.5f));
+        const glm::vec2 wind = wl.wind();
+        const float speed = glm::length(wind);
+        // Where the wind blows toward, turned to the camera (up on screen = the way you look).
+        const float a = bearing({0, 0}, wind) - cameraYaw;
+        const glm::vec2 dir(std::sin(a), -std::cos(a));
+        const glm::vec2 tip = c + dir * (r * 0.8f), tail = c - dir * (r * 0.8f);
+        const glm::vec2 side(-dir.y, dir.x);
+        m_hud.line(tail, tip, 3.0f * s, Rgba::white(0.9f));
+        m_hud.triangle(tip + dir * 4.0f * s, tip - dir * 10.0f * s + side * 7.0f * s, tip - dir * 10.0f * s - side * 7.0f * s,
+                       Rgba::white(0.9f));
+        char w[32];
+        std::snprintf(w, sizeof w, "WIND %.0f KM/H", double(speed * 3.6f));
+        m_hud.shadowedText(w, {c.x, c.y + r + 22.0f * s}, 17.0f * s, Rgba::white(0.8f), TextAlign::Center);
+        // Seen and heard meters.
+        const glm::vec2 m(c.x + r + 22.0f * s, c.y - 18.0f * s);
+        const float mw = 110.0f * s, mh = 6.0f * s;
+        const float vals[2] = {wl.playerVisibility(), wl.playerNoise()};
+        const char* labels[2] = {"SEEN", "HEARD"};
+        for (int i = 0; i < 2; ++i) {
+            const glm::vec2 p = m + glm::vec2(0.0f, float(i) * 30.0f * s);
+            m_hud.shadowedText(labels[i], p, 15.0f * s, Rgba::white(0.75f));
+            const glm::vec2 b = p + glm::vec2(0.0f, 6.0f * s);
+            m_hud.rect(b, {mw, mh}, Rgba::black(0.5f));
+            const float v = std::clamp(vals[i], 0.0f, 1.0f);
+            m_hud.rect(b, {mw * v, mh}, v > 0.66f ? kAccent : Rgba{0.95f, 0.85f, 0.5f, 0.9f});
+        }
+    }
+
+    // --- The compass: the store, and the legends once Earl has told you ---
+    {
+        const float half = 300.0f * s, y = 34.0f * s;
+        const float fovHalf = kPi * 0.5f;
+        auto toX = [&](float a) { return centre.x + wrapAngle(a - cameraYaw) / fovHalf * half; };
+        m_hud.rect({centre.x - half, y - 1.0f * s}, {half * 2.0f, 2.0f * s}, Rgba::white(0.35f));
+        const char* names[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        for (int i = 0; i < 8; ++i) {
+            const float a = float(i) * kPi / 4.0f;
+            if (std::abs(wrapAngle(a - cameraYaw)) > fovHalf)
+                continue;
+            const float x = toX(a);
+            m_hud.shadowedText(names[i], {x, y + 24.0f * s}, (i % 2 ? 16.0f : 22.0f) * s, Rgba::white(i % 2 ? 0.6f : 0.9f),
+                               TextAlign::Center);
+            m_hud.rect({x - 1.0f * s, y - 7.0f * s}, {2.0f * s, 14.0f * s}, Rgba::white(0.7f));
+        }
+        auto marker = [&](glm::vec2 at, const std::string& label, Rgba col, float showWithin) {
+            const float d = glm::distance(me2, at);
+            if (d > showWithin || d < 15.0f)
+                return;
+            const float a = bearing(me2, at);
+            if (std::abs(wrapAngle(a - cameraYaw)) > fovHalf)
+                return;
+            const float x = toX(a);
+            m_hud.triangle({x, y + 2.0f * s}, {x - 7.0f * s, y - 11.0f * s}, {x + 7.0f * s, y - 11.0f * s}, col);
+            char text[96];
+            std::snprintf(text, sizeof text, "%s %.1f KM", label.c_str(), double(d / 1000.0f));
+            m_hud.shadowedText(text, {x, y - 16.0f * s}, 15.0f * s, col, TextAlign::Center);
+        };
+        const wild::WildCountry& wc = wild::wildCountry(sim.world());
+        if (const wild::Poi* store = wc.find(wild::PoiKind::OutdoorStore))
+            marker(store->position, "BASS ACKWARDS", Rgba{0.6f, 0.9f, 0.55f, 1.0f}, 4000.0f);
+        for (int i = 0; i < wildlife::kLegendaryCount; ++i)
+            if (h.legendaryKnown(i) && !h.legendaryTaken(i)) {
+                const glm::vec3 area = h.legendaryArea(i);
+                marker({area.x, area.z}, wildlife::legendary(i).name, kAccent, 20000.0f);
+            }
+    }
+
+    // --- The hunter's eye: animals named where they stand, and what the tracks say ---
+    if (h.senseOn()) {
+        m_hud.rect({0.0f, 0.0f}, screen, Rgba{0.25f, 0.18f, 0.05f, 0.12f}); // a warm wash over the view
+        for (const auto& ap : wl.animals()) {
+            const wildlife::Animal& a = *ap;
+            const float d = glm::distance(a.position, me);
+            if (d > 140.0f)
+                continue;
+            const glm::vec3 head = a.bones[wildlife::Head].position + glm::vec3(0, 0.25f, 0);
+            const glm::vec4 clip = viewProj * glm::vec4(head, 1.0f);
+            if (clip.w <= 0.1f)
+                continue;
+            const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+            if (std::abs(ndc.x) > 1.0f || std::abs(ndc.y) > 1.0f)
+                continue;
+            const glm::vec2 p(centre.x + ndc.x * centre.x, centre.y - ndc.y * centre.y);
+            std::string name = a.legendary >= 0 ? wildlife::legendary(a.legendary).name : wildlife::species(a.species).name;
+            if (a.state == wildlife::AnimalState::Dead)
+                name += a.skinned ? " (skinned)" : " (dead)";
+            std::string why;
+            const bool legal = h.inSeason(a.species, &why);
+            const Rgba col = legal ? kHunter : Rgba{1.0f, 0.45f, 0.4f, 1.0f};
+            // Above the animal (not over it): a tick down to it, the name, then the law.
+            m_hud.line(p - glm::vec2(0.0f, 4.0f * s), p - glm::vec2(0.0f, 16.0f * s), 1.5f * s, col.withAlpha(0.7f));
+            char sub[96];
+            std::snprintf(sub, sizeof sub, "%.0f M  -  %s", double(d), legal ? "IN SEASON" : why.c_str());
+            m_hud.shadowedText(sub, p - glm::vec2(0.0f, 20.0f * s), 13.0f * s, col.withAlpha(0.8f), TextAlign::Center);
+            m_hud.shadowedText(name, p - glm::vec2(0.0f, 36.0f * s), 18.0f * s, col, TextAlign::Center);
+        }
+        if (!h.trackReading().empty())
+            m_hud.shadowedText(h.trackReading(), {centre.x, screen.y - 210.0f * s}, 26.0f * s, kHunter, TextAlign::Center);
+    }
+
+    // --- What you can do here, and the skinning bar ---
+    if (!h.prompt().empty()) {
+        const glm::vec2 p(centre.x, screen.y - 160.0f * s);
+        const float w = m_hud.textWidth(h.prompt(), 26.0f * s) + 40.0f * s;
+        m_hud.rect({p.x - w * 0.5f, p.y - 30.0f * s}, {w, 40.0f * s}, Rgba::black(0.45f));
+        m_hud.shadowedText(h.prompt(), p, 26.0f * s, Rgba::white(), TextAlign::Center);
+        if (h.progress() > 0.0f) {
+            const float bw = 260.0f * s, bh = 6.0f * s;
+            const glm::vec2 b(p.x - bw * 0.5f, p.y + 16.0f * s);
+            m_hud.rect(b, {bw, bh}, Rgba::black(0.5f));
+            m_hud.rect(b, {bw * h.progress(), bh}, kHunter);
+        }
+    }
+
+    // --- Messages, newest at the bottom ---
+    {
+        float y = screen.y * 0.62f;
+        const auto& msgs = h.messages();
+        for (auto it = msgs.rbegin(); it != msgs.rend(); ++it) {
+            const float age = h.now() - it->time;
+            const float a = std::clamp(9.0f - age, 0.0f, 1.0f);
+            m_hud.shadowedText(it->text, {46.0f * s, y}, (it->important ? 25.0f : 21.0f) * s,
+                               (it->important ? kHunter : Rgba::white(0.9f)).withAlpha(a));
+            y -= 30.0f * s;
+        }
+    }
+
+    // --- The warden ---
+    if (h.wardenHeat() > 0.0f) {
+        char t[96];
+        std::snprintf(t, sizeof t, "GAME WARDEN SEARCHING  %d:%02d", int(h.wardenHeat()) / 60, int(h.wardenHeat()) % 60);
+        m_hud.shadowedText(t, {centre.x, 96.0f * s}, 26.0f * s, kAccent, TextAlign::Center);
+    }
+
+    // --- The counter at Bass Ackwards ---
+    if (h.storeOpen()) {
+        const auto& items = h.storeItems();
+        const float w = 560.0f * s, rowH = 52.0f * s;
+        const float top = centre.y - (float(items.size()) * rowH + 90.0f * s) * 0.5f;
+        const float left = screen.x - w - 60.0f * s;
+        m_hud.rect({left, top}, {w, float(items.size()) * rowH + 90.0f * s}, Rgba{0.07f, 0.06f, 0.04f, 0.82f});
+        m_hud.rect({left, top}, {w, 4.0f * s}, Rgba{0.35f, 0.55f, 0.25f, 1.0f});
+        m_hud.shadowedText("BASS ACKWARDS OUTDOOR WORLD", {left + 22.0f * s, top + 44.0f * s}, 32.0f * s,
+                           Rgba{0.75f, 0.92f, 0.6f, 1.0f});
+        const combat::Combat& c = sim.combat();
+        for (size_t i = 0; i < items.size(); ++i) {
+            const StoreItem& it = items[i];
+            const float y = top + 90.0f * s + float(i) * rowH;
+            int price = it.price;
+            std::string name = it.name;
+            std::string blurb = it.blurb;
+            bool dim = false;
+            switch (i) {
+            case 0:
+                price = h.peltsValue();
+                blurb = h.pelts().empty() ? "Nothing to sell"
+                                          : std::to_string(h.pelts().size()) + " pelts; poached ones go half price";
+                dim = h.pelts().empty();
+                break;
+            case 1: dim = h.licence(); break;
+            case 2: dim = c.owned(combat::WeaponId::HuntingRifle); break;
+            case 3: dim = !c.owned(combat::WeaponId::HuntingRifle); break;
+            case 4: dim = c.owned(combat::WeaponId::Bow); break;
+            case 5: dim = !c.owned(combat::WeaponId::Bow); break;
+            case 7:
+                price = h.fine();
+                dim = h.fine() <= 0;
+                break;
+            default: break;
+            }
+            const float a = dim ? 0.45f : 1.0f;
+            char key[16];
+            std::snprintf(key, sizeof key, "%d", int(i) + 1);
+            m_hud.rect({left + 20.0f * s, y - 2.0f * s}, {30.0f * s, 30.0f * s}, Rgba::white(0.12f * a));
+            m_hud.text(key, {left + 35.0f * s, y + 22.0f * s}, 24.0f * s, Rgba::white(a), TextAlign::Center);
+            m_hud.text(name, {left + 64.0f * s, y + 14.0f * s}, 24.0f * s, Rgba::white(a));
+            m_hud.text(blurb, {left + 64.0f * s, y + 34.0f * s}, 15.0f * s, Rgba::white(0.6f * a));
+            if (price > 0 || i == 0) {
+                char p[24];
+                std::snprintf(p, sizeof p, i == 0 ? "+$%d" : "$%d", price);
+                m_hud.text(p, {left + w - 22.0f * s, y + 22.0f * s}, 26.0f * s,
+                           (i == 0 ? Rgba{0.6f, 0.9f, 0.55f, 1.0f} : Rgba::white()).withAlpha(a), TextAlign::Right);
+            } else if (i == 6) {
+                m_hud.text("FREE", {left + w - 22.0f * s, y + 22.0f * s}, 22.0f * s, Rgba::white(0.7f * a), TextAlign::Right);
+            }
+        }
+    }
+    (void)m_ready;
+}
+
+} // namespace sandbox::hunting
