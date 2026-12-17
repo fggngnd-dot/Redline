@@ -1255,6 +1255,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             break;
         case A::Hose: holdHose(pose, p.loco.time); break;
         case A::Carry: carryHandles(pose); break;
+        case A::Drag: dragByCollar(pose, p.loco.time); break;
         case A::Talk: if (!moving) talkGesture(pose, p.loco.time + float(p.id)); break;
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;

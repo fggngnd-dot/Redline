@@ -101,6 +101,8 @@ const std::array<ItemInfo, kItemCount> kItems{{
      "Stitched, set, scanned and billed."},
     {ItemId::AlleyPatchUp, "Patch-up, no questions asked", 200, K::Service, 0, 25, 0, 0, kNone, 0, 0.0f, 0, 0,
      "A kitchen table, a bottle of vodka, steady hands. Mostly steady."},
+    {ItemId::TattooRemoval, "Tattoo removal", 40, K::Service, 0, 0, 0, 0, kNone, 0, 0.0f, 0, 0,
+     "One pass of the laser and it's gone. Clean skin."},
 }};
 
 } // namespace
