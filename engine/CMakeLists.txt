@@ -2,26 +2,43 @@
 add_library(RedlineEngine STATIC
     include/redline/FlyCamera.h
     include/redline/Frustum.h
-    include/redline/GL.h
+    include/redline/Graphics.h
     include/redline/Log.h
     include/redline/Mesh.h
     include/redline/MeshBuilder.h
     include/redline/Renderer.h
-    include/redline/Shader.h
     include/redline/Window.h
     include/redline/WorldStreamer.h
     src/FlyCamera.cpp
     src/Frustum.cpp
-    src/GL.cpp
+    src/Graphics.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
-    src/Renderer.cpp
-    src/Shader.cpp
-    src/Shaders.inl
     src/Window.cpp
     src/WorldStreamer.cpp
+    # OpenGL renderer (all platforms; the fallback on Windows)
+    src/gl/GL.cpp
+    src/gl/GL.h
+    src/gl/GLRenderer.cpp
+    src/gl/GLRenderer.h
+    src/gl/GLShaders.inl
+    src/gl/Shader.cpp
+    src/gl/Shader.h
 )
 add_library(Redline::Engine ALIAS RedlineEngine)
+
+# Direct3D 12 renderer (Windows). Everything it needs ships with Windows 10/11
+# and the Windows SDK that Visual Studio installs: nothing extra to download.
+option(REDLINE_D3D12 "Build the Direct3D 12 renderer (Windows only)" ON)
+if(WIN32 AND REDLINE_D3D12)
+    target_sources(RedlineEngine PRIVATE
+        src/d3d12/D3D12Renderer.cpp
+        src/d3d12/D3D12Renderer.h
+        src/d3d12/D3D12Shaders.inl
+    )
+    target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
+    target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)
+endif()
 
 target_include_directories(RedlineEngine PUBLIC include)
 find_package(Threads REQUIRED)

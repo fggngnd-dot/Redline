@@ -1,5 +1,5 @@
 #pragma once
-#include "redline/GL.h"
+#include "GL.h"
 #include <glm/fwd.hpp>
 #include <string>
 

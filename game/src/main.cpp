@@ -11,11 +11,16 @@
 //   F3                build a new random world
 //   F4                freeze / unfreeze streaming (fly up to see what's loaded)
 //   F5                jump to the next town
+//   F6                wet streets on/off (rain look, Direct3D 12)
+//   F7                next time of day (noon, golden hour, dusk, night)
+//   F8                reflections on/off (Direct3D 12)
+//   F9                anti-aliasing on/off (Direct3D 12)
 
 #include "World.h"
 #include "WorldMeshes.h"
 
 #include <redline/FlyCamera.h>
+#include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
 #include <redline/Window.h>
@@ -39,12 +44,20 @@ namespace {
 //   --frames N                 quit after N frames
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
+//   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
+//   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
+//   --wet                      start with rain-wet streets
+//   --novsync                  don't wait for the monitor (shows the real FPS)
 struct Options {
     bool hasCamera = false;
     float cam[5] = {};
     long frames = -1;
     uint64_t seed = 1987;
     float autopilot = 0.0f;
+    redline::GraphicsApi api = redline::GraphicsApi::Auto;
+    int timeOfDay = 0;
+    bool wet = false;
+    bool vsync = true;
 };
 
 Options parseOptions(int argc, char** argv)
@@ -60,6 +73,16 @@ Options parseOptions(int argc, char** argv)
             o.seed = std::strtoull(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--autopilot") && i + 1 < argc) {
             o.autopilot = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--opengl")) {
+            o.api = redline::GraphicsApi::OpenGL;
+        } else if (!std::strcmp(argv[i], "--d3d12")) {
+            o.api = redline::GraphicsApi::Direct3D12;
+        } else if (!std::strcmp(argv[i], "--time") && i + 1 < argc) {
+            o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--wet")) {
+            o.wet = true;
+        } else if (!std::strcmp(argv[i], "--novsync")) {
+            o.vsync = false;
         }
     }
     return o;
@@ -124,12 +147,26 @@ int run(int argc, char** argv)
 {
     const Options opt = parseOptions(argc, argv);
 
-    redline::Window window({.title = "Redline Sandbox"});
-    redline::Renderer renderer;
+    // The window and renderer come first and go last: every mesh lives on
+    // the graphics card, so they must all be gone before the renderer is.
+    redline::Graphics graphics = redline::createGraphics({.title = "Redline Sandbox", .vsync = opt.vsync}, opt.api);
+    redline::Window& window = *graphics.window;
+    redline::Renderer& renderer = *graphics.renderer;
+    const char* apiName = redline::graphicsApiName(renderer.api());
+
+    using TimeOfDay = redline::Environment::TimeOfDay;
+    int timeOfDay = std::clamp(opt.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+    bool wet = opt.wet;
     redline::Environment environment;
-    environment.fogDensity = 0.0007f;
-    environment.fogEnd = 1850.0f; // just inside the far detail range below
-    renderer.shadowRadius = 260.0f;
+    auto applyEnvironment = [&] {
+        environment = redline::Environment::preset(TimeOfDay(timeOfDay));
+        environment.fogDensity = 0.0007f;
+        environment.fogEnd = 1850.0f; // just inside the far detail range below
+        environment.wetness = wet ? 1.0f : 0.0f;
+    };
+    applyEnvironment();
+    renderer.shadowRadius = 260.0f; // OpenGL's single shadow map
+    renderer.shadowDistance = 900.0f; // Direct3D 12's cascades
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -199,6 +236,24 @@ int run(int argc, char** argv)
             streamingFrozen = !streamingFrozen;
             redline::log::info(streamingFrozen ? "Streaming frozen" : "Streaming running");
         }
+        if (window.wasKeyPressed(redline::Key::F6)) {
+            wet = !wet;
+            applyEnvironment();
+            redline::log::info(wet ? "Wet streets" : "Dry streets");
+        }
+        if (window.wasKeyPressed(redline::Key::F7)) {
+            timeOfDay = (timeOfDay + 1) % int(TimeOfDay::Count);
+            applyEnvironment();
+            redline::log::info(std::string("Time of day: ") + redline::Environment::timeOfDayName(TimeOfDay(timeOfDay)));
+        }
+        if (window.wasKeyPressed(redline::Key::F8)) {
+            renderer.reflectionsEnabled = !renderer.reflectionsEnabled;
+            redline::log::info(renderer.reflectionsEnabled ? "Reflections on" : "Reflections off");
+        }
+        if (window.wasKeyPressed(redline::Key::F9)) {
+            renderer.antiAliasing = !renderer.antiAliasing;
+            redline::log::info(renderer.antiAliasing ? "Anti-aliasing on" : "Anti-aliasing off");
+        }
         if (window.wasKeyPressed(redline::Key::F5)) {
             const auto& towns = world.world->settlements();
             const sandbox::Settlement& t = towns[nextTown++ % towns.size()];
@@ -238,13 +293,17 @@ int run(int argc, char** argv)
         ++fpsFrames;
         if (fpsTimer >= 0.5) {
             const redline::StreamerStats st = streamer.stats();
-            char title[320];
+            const redline::RenderStats& rs = renderer.stats();
+            char vram[64] = "";
+            if (rs.gpuBudgetMB > 0.0f)
+                std::snprintf(vram, sizeof vram, "  |  VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
+            char title[400];
             std::snprintf(title, sizeof title,
-                          "Redline Sandbox  |  %.0f FPS  |  %s  |  %zu chunks (%.0f MB), %zu loading%s  |  %.1fk "
-                          "triangles  |  speed %.0f m/s",
-                          fpsFrames / fpsTimer, placeName(*world.world, camera.position).c_str(), st.chunksLoaded,
+                          "Redline Sandbox (%s)  |  %.0f FPS  |  %s  |  %zu chunks (%.0f MB), %zu loading%s  |  %.1fk "
+                          "triangles%s  |  speed %.0f m/s",
+                          apiName, fpsFrames / fpsTimer, placeName(*world.world, camera.position).c_str(), st.chunksLoaded,
                           double(st.gpuMegabytes), st.queued + st.generating + st.readyToUpload, streamingFrozen ? " (FROZEN)" : "",
-                          double(renderer.stats().triangles) / 1000.0, camera.speed);
+                          double(rs.triangles) / 1000.0, vram, camera.speed);
             window.setTitle(title);
             fpsTimer = 0.0;
             fpsFrames = 0;

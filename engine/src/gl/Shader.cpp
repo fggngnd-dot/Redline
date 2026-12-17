@@ -1,4 +1,4 @@
-#include "redline/Shader.h"
+#include "Shader.h"
 #include "redline/Log.h"
 
 #include <glm/glm.hpp>

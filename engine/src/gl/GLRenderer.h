@@ -1,0 +1,53 @@
+#pragma once
+// The OpenGL 3.3 renderer: Redline's original renderer, kept as a fallback
+// for machines without Direct3D 12 and for Linux / macOS.
+#include "redline/Renderer.h"
+#include "GL.h"
+#include "Shader.h"
+
+#include <memory>
+#include <string>
+
+namespace redline {
+
+class Window;
+
+class GLMesh final : public GpuMesh {
+public:
+    explicit GLMesh(const MeshData& data);
+    ~GLMesh() override;
+    void draw() const;
+
+private:
+    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0;
+    GLsizei m_indexCount = 0;
+};
+
+class GLRenderer final : public Renderer {
+public:
+    explicit GLRenderer(Window& window); // the window must have an OpenGL context
+    ~GLRenderer() override;
+
+    std::unique_ptr<GpuMesh> upload(const MeshData& data) override;
+    void render(const std::vector<const Mesh*>& meshes, const CameraView& camera, const Environment& env,
+                glm::ivec2 viewportSize) override;
+    GraphicsApi api() const override { return GraphicsApi::OpenGL; }
+    const std::string& deviceName() const override { return m_deviceName; }
+
+    int shadowMapSize = 4096;
+
+private:
+    void createShadowMap();
+    glm::mat4 computeLightViewProj(const std::vector<const Mesh*>& meshes, const Environment& env) const;
+
+    std::unique_ptr<Shader> m_litShader;
+    std::unique_ptr<Shader> m_depthShader;
+    std::unique_ptr<Shader> m_skyShader;
+    GLuint m_emptyVao = 0;
+    GLuint m_shadowFbo = 0;
+    GLuint m_shadowTexture = 0;
+    int m_allocatedShadowSize = 0;
+    std::string m_deviceName;
+};
+
+} // namespace redline

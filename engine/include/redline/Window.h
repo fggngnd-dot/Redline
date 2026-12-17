@@ -9,7 +9,7 @@ namespace redline {
 // Keys the engine knows about. Values match GLFW key codes.
 enum class Key : int {
     Space = 32, A = 65, D = 68, E = 69, F = 70, Q = 81, S = 83, W = 87,
-    Escape = 256, F1 = 290, F2 = 291, F3 = 292, F4 = 293, F5 = 294, LeftShift = 340, LeftControl = 341,
+    Escape = 256, F1 = 290, F2 = 291, F3 = 292, F4 = 293, F5 = 294, F6 = 295, F7 = 296, F8 = 297, F9 = 298, LeftShift = 340, LeftControl = 341,
 };
 
 enum class MouseButton : int { Left = 0, Right = 1, Middle = 2 };
@@ -19,11 +19,14 @@ struct WindowSettings {
     int width = 1600;
     int height = 900;
     bool vsync = true;
-    int msaaSamples = 4;
+    int msaaSamples = 4; // OpenGL only
+    // true: the window gets an OpenGL 3.3 context. false: a bare window that
+    // Direct3D 12 draws into.
+    bool openGL = true;
 };
 
-// An operating-system window with an OpenGL 3.3 context, plus keyboard and
-// mouse input for it.
+// An operating-system window (with an OpenGL 3.3 context, if asked for),
+// plus keyboard and mouse input for it.
 class Window {
 public:
     explicit Window(const WindowSettings& settings);
@@ -38,6 +41,10 @@ public:
     void endFrame();
 
     void setTitle(const std::string& title);
+    bool vsync() const { return m_vsync; }
+    bool hasOpenGL() const { return m_openGL; }
+    // The operating system's handle for the window (an HWND on Windows).
+    void* nativeHandle() const;
     glm::ivec2 framebufferSize() const;
 
     bool isKeyDown(Key key) const;
@@ -59,6 +66,8 @@ private:
     void pollInput();
 
     GLFWwindow* m_window = nullptr;
+    bool m_vsync = true;
+    bool m_openGL = true;
     bool m_cursorCaptured = false;
     bool m_keys[512] = {};
     bool m_prevKeys[512] = {};
