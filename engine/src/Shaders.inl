@@ -58,6 +58,7 @@ layout(location = 3) in float aMaterial;
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
+uniform vec3 uMeshOrigin; // where the mesh's local (0,0,0) sits in the world
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -67,13 +68,14 @@ flat out int vMaterial;
 
 void main()
 {
-    vWorldPos = aPosition;
+    vec3 worldPos = aPosition + uMeshOrigin;
+    vWorldPos = worldPos;
     vNormal = aNormal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vMaterial = int(aMaterial + 0.5);
     // Push the lookup point slightly off the surface to avoid "shadow acne".
-    vLightSpacePos = uLightViewProj * vec4(aPosition + aNormal * 0.06, 1.0);
-    gl_Position = uViewProj * vec4(aPosition, 1.0);
+    vLightSpacePos = uLightViewProj * vec4(worldPos + aNormal * 0.06, 1.0);
+    gl_Position = uViewProj * vec4(worldPos, 1.0);
 }
 )GLSL";
 
@@ -87,6 +89,8 @@ flat in int vMaterial;
 uniform vec3 uCameraPos;
 uniform float uAmbientIntensity;
 uniform float uFogDensity;
+uniform float uFogFalloff;
+uniform float uFogEnd;
 uniform int uShadowsEnabled;
 uniform sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
@@ -94,7 +98,7 @@ uniform float uShadowTexel;
 out vec4 fragColor;
 
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
-          MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6;
+          MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7;
 
 float sunShadow()
 {
@@ -187,6 +191,15 @@ void main()
 
     vec3 color = direct + ambient + emissive;
 
+    if (vMaterial == MAT_INTERIOR) {
+        // Indoors: lit by warm ceiling lights instead of the sun and sky.
+        // (Proper indoor lights and light probes come with the new renderer.)
+        float up = max(N.y, 0.0), down = max(-N.y, 0.0);
+        float lightAmount = 0.75 + 0.55 * up - 0.35 * down;
+        color = albedo * vec3(1.0, 0.9, 0.76) * 1.05 * lightAmount + emissive;
+        color *= 0.9 + 0.15 * valueNoise(P.xz * 2.0 + P.y);
+    }
+
     if (reflectivity > 0.0) {
         float F = fresnel(N, V, 0.04) * reflectivity;
         vec3 R = reflect(-V, N);
@@ -202,8 +215,17 @@ void main()
     }
 
     // Distance haze.
+    // Haze is thickest near the ground and thins out with height, so looking
+    // down from high up stays clear. Integrated along the view ray.
     float dist = length(uCameraPos - P);
-    float fog = 1.0 - exp(-dist * uFogDensity);
+    float rayY = (P.y - uCameraPos.y) / max(dist, 1e-3);
+    float k = uFogFalloff;
+    float amount = uFogDensity * exp(-k * max(uCameraPos.y, 0.0)) * dist;
+    if (abs(rayY * dist * k) > 1e-4)
+        amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
+    float fog = 1.0 - exp(-amount);
+    // Fade completely into the sky before the edge of what's loaded.
+    if (uFogEnd > 0.0) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
     color = mix(color, skyColor(-V) * 0.95, fog);
 
     fragColor = vec4(finalColor(color), 1.0);
@@ -213,7 +235,8 @@ void main()
 constexpr const char* kDepthVertex = R"GLSL(
 layout(location = 0) in vec3 aPosition;
 uniform mat4 uLightViewProj;
-void main() { gl_Position = uLightViewProj * vec4(aPosition, 1.0); }
+uniform vec3 uMeshOrigin;
+void main() { gl_Position = uLightViewProj * vec4(aPosition + uMeshOrigin, 1.0); }
 )GLSL";
 
 constexpr const char* kDepthFragment = R"GLSL(

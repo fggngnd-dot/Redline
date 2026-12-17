@@ -5,8 +5,35 @@ original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
-![Street level](docs/screenshots/street.jpg)
-![From above](docs/screenshots/aerial.jpg)
+![The city of Marlow Bay from above](docs/screenshots/city-aerial.jpg)
+![Down an avenue](docs/screenshots/street.jpg)
+![Walk up to a shop](docs/screenshots/shop-front.jpg)
+![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
+![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Milestone 2: a big open world that streams in around you
+
+The world is now about **76 km²** (8.7 km across, roughly the size people
+quote for Red Dead Redemption 2's map). It's split into **five counties**.
+The middle one holds the big city, **Marlow Bay**, with a downtown of
+towers; the others each have a county town and a couple of small towns, with
+suburbs, farmland, woods and long country roads between them. Every seed
+makes a different world (names included).
+
+Nothing like all of that fits in memory or on screen at once, so the world is
+cut into **chunks** (squares of 156 m, four city blocks each). As you fly,
+the chunks near you are built on background threads and handed to the
+graphics card a few at a time, so the frame rate doesn't stutter, and chunks
+you've left behind are thrown away. Each chunk comes in two levels of detail:
+everything (cars, lamps, road markings, trees) within about 450 m, and just
+the big shapes out to the horizon.
+
+**Shops you can go into.** Some ground-floor shops (corner stores, diners and
+clothing stores, each with a lit sign) have a real doorway. Fly through it
+and you're inside: shelves, fridges, counters, booths, clothes racks. There
+is no loading screen, because the inside is just another part of the world
+that streams in when you're within 150 m. You start the sandbox standing
+outside one.
 
 ## Milestone 1: fly through a city
 
@@ -72,9 +99,17 @@ press F5 again in Visual Studio.
 | Mouse wheel | Change flying speed |
 | F1 | Wireframe on/off (see the triangles) |
 | F2 | Shadows on/off |
-| F3 | Generate a brand-new random city |
+| F3 | Generate a brand-new random world |
+| F4 | Freeze streaming. Then fly up high to see exactly what's loaded around you. Press again to unfreeze. |
+| F5 | Jump to the next town (cycles through every city and town) |
 
-The title bar shows frames per second and how many triangles are drawn.
+The title bar shows frames per second, which **county and town** you're in,
+how many chunks are loaded (and how much graphics memory they use), how many
+are still loading, and how many triangles are drawn.
+
+Tips: hold **Shift** and scroll the **mouse wheel** up to cross the map fast
+and watch it stream in. The shop doorway is right in front of you when the
+sandbox starts: press W to walk in.
 
 ### If something goes wrong
 
@@ -107,15 +142,18 @@ engine/              The Redline engine: a reusable library. Future games link t
   include/redline/   Public headers (what a game is allowed to use)
     Window.h         OS window, OpenGL context, keyboard and mouse
     Renderer.h       Sun lighting, shadow map, sky, fog, tone mapping
-    Mesh.h           Geometry on the GPU; materials (facade, glass, asphalt, ...)
-    MeshBuilder.h    Build geometry out of boxes and quads
+    Mesh.h           Geometry on the GPU; materials (facade, glass, asphalt, interior, ...)
+    MeshBuilder.h    Build geometry out of boxes, quads and triangles
+    WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
+    Frustum.h        Skips drawing things that are off screen
     FlyCamera.h      Free-fly camera
     Shader.h         GPU programs
     GL.h             Redline's own OpenGL function loader
   src/               Engine implementation (Shaders.inl holds the GLSL shaders)
 game/                Redline Sandbox, the test game built on the engine
   src/main.cpp           Main loop and controls
-  src/CityGenerator.cpp  Builds the city from a seed
+  src/World.cpp          The map's layout: counties, cities, towns, what's on each block
+  src/WorldMeshes.cpp    Turns one chunk of the layout into geometry (incl. shop interiors)
 cmake/Dependencies.cmake Downloads GLFW (windows/input) and GLM (maths)
 ```
 
@@ -124,7 +162,12 @@ the heist spin-off and the time-travel game later.
 
 ## Roadmap
 
-1. ✅ **Window, renderer and a lit city block you can fly around** (this milestone)
-2. Chunked city streaming: a much bigger city loaded in pieces around the player
-3. A walkable character, then cars with driving physics
-4. Traffic, pedestrians and missions
+1. ✅ **Window, renderer and a lit city block you can fly around**
+2. ✅ **A 76 km² world of counties, cities and towns that streams in around you, with
+   shops you can walk into** (this milestone)
+3. A modern renderer (Direct3D 12 or Vulkan) for the visual quality the game needs:
+   physically based materials, reflections, better shadows and lighting
+4. Physics: a walkable character with ragdolls, then cars with real weight and handling
+5. Traffic, pedestrians, sound and missions
+
+To change the map size, edit `chunksPerSide` in `game/src/World.h`.

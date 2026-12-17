@@ -42,6 +42,7 @@ constexpr GLenum GL_BACK = 0x0405;
 constexpr GLenum GL_FRONT_AND_BACK = 0x0408;
 constexpr GLenum GL_CULL_FACE = 0x0B44;
 constexpr GLenum GL_DEPTH_TEST = 0x0B71;
+constexpr GLenum GL_DEPTH_CLAMP = 0x864F;
 constexpr GLenum GL_TEXTURE_2D = 0x0DE1;
 constexpr GLenum GL_UNSIGNED_INT = 0x1405;
 constexpr GLenum GL_FLOAT = 0x1406;

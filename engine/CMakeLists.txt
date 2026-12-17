@@ -1,6 +1,7 @@
 # The Redline engine: a reusable library that every Redline game links against.
 add_library(RedlineEngine STATIC
     include/redline/FlyCamera.h
+    include/redline/Frustum.h
     include/redline/GL.h
     include/redline/Log.h
     include/redline/Mesh.h
@@ -8,7 +9,9 @@ add_library(RedlineEngine STATIC
     include/redline/Renderer.h
     include/redline/Shader.h
     include/redline/Window.h
+    include/redline/WorldStreamer.h
     src/FlyCamera.cpp
+    src/Frustum.cpp
     src/GL.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
@@ -16,11 +19,13 @@ add_library(RedlineEngine STATIC
     src/Shader.cpp
     src/Shaders.inl
     src/Window.cpp
+    src/WorldStreamer.cpp
 )
 add_library(Redline::Engine ALIAS RedlineEngine)
 
 target_include_directories(RedlineEngine PUBLIC include)
-target_link_libraries(RedlineEngine PUBLIC glfw glm::glm)
+find_package(Threads REQUIRED)
+target_link_libraries(RedlineEngine PUBLIC glfw glm::glm Threads::Threads)
 target_compile_definitions(RedlineEngine PUBLIC GLM_FORCE_SILENT_WARNINGS)
 
 if(MSVC)

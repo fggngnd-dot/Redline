@@ -26,4 +26,24 @@ private:
     uint64_t m_state;
 };
 
+// Mixes numbers into one well-scrambled 64-bit value (SplitMix64). Used to give
+// every block, lot and road its own random stream from the world seed, so any
+// piece of the world can be built on its own, in any order, and always comes
+// out the same.
+inline uint64_t mixHash(uint64_t h, uint64_t v)
+{
+    uint64_t z = h ^ (v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2));
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+template <typename... Ts>
+uint64_t hashOf(uint64_t seed, Ts... values)
+{
+    uint64_t h = seed;
+    ((h = mixHash(h, uint64_t(int64_t(values)))), ...);
+    return h;
+}
+
 } // namespace sandbox

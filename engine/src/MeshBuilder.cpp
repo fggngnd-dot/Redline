@@ -16,6 +16,19 @@ void MeshBuilder::quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& 
     m_data.indices.insert(m_data.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
+void MeshBuilder::triangle(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& color,
+                           Material material)
+{
+    const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
+    const auto base = uint32_t(m_data.vertices.size());
+    const float mat = float(material);
+    for (const glm::vec3& p : {a, b, c}) {
+        m_data.vertices.push_back({p, n, color, mat});
+        m_data.bounds.include(p);
+    }
+    m_data.indices.insert(m_data.indices.end(), {base, base + 1, base + 2});
+}
+
 void MeshBuilder::quadXZ(float x0, float z0, float x1, float z1, float y, const glm::vec3& color, Material material)
 {
     // Counter-clockwise seen from above (+Y), so the normal points up.

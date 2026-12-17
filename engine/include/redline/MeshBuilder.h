@@ -18,6 +18,10 @@ public:
     void quad(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d,
               const glm::vec3& color, Material material);
 
+    // A single triangle, counter-clockwise when seen from the front.
+    void triangle(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& color,
+                  Material material);
+
     const MeshData& data() const { return m_data; }
     MeshData& data() { return m_data; }
 

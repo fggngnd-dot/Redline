@@ -9,7 +9,7 @@ namespace redline {
 // Keys the engine knows about. Values match GLFW key codes.
 enum class Key : int {
     Space = 32, A = 65, D = 68, E = 69, F = 70, Q = 81, S = 83, W = 87,
-    Escape = 256, F1 = 290, F2 = 291, F3 = 292, LeftShift = 340, LeftControl = 341,
+    Escape = 256, F1 = 290, F2 = 291, F3 = 292, F4 = 293, F5 = 294, LeftShift = 340, LeftControl = 341,
 };
 
 enum class MouseButton : int { Left = 0, Right = 1, Middle = 2 };
