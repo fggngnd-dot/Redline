@@ -5,7 +5,7 @@ change and redistribute, with no credit required. We credit the makers anyway, w
 The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;
 each font's licence (OFL.txt) is downloaded next to it.
 
-They are not stored in this repository: CMake downloads them (about 180 MB) into
+They are not stored in this repository: CMake downloads them (about 269 MB) into
 `out/build/<preset>/bin/assets` the first time you configure, from copies pinned to exact commits and
 checked against SHA-256 sums. Poly Haven files come from the
 [zuujis-cc0](https://github.com/zuujis-cc0) GitHub mirrors of [Poly Haven](https://polyhaven.com)
@@ -37,6 +37,16 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Texture | brown_leather | [Poly Haven](https://polyhaven.com/a/brown_leather) | CC0 |
 | Texture | coast_sand_01 | [Poly Haven](https://polyhaven.com/a/coast_sand_01) | CC0 |
 | Texture | aerial_rocks_02 | [Poly Haven](https://polyhaven.com/a/aerial_rocks_02) | CC0 |
+| Texture | herringbone_parquet | [Poly Haven](https://polyhaven.com/a/herringbone_parquet) | CC0 |
+| Texture | wood_floor | [Poly Haven](https://polyhaven.com/a/wood_floor) | CC0 |
+| Texture | kitchen_wood | [Poly Haven](https://polyhaven.com/a/kitchen_wood) | CC0 |
+| Texture | granite_tile | [Poly Haven](https://polyhaven.com/a/granite_tile) | CC0 |
+| Texture | marble_01 | [Poly Haven](https://polyhaven.com/a/marble_01) | CC0 |
+| Texture | large_grey_tiles | [Poly Haven](https://polyhaven.com/a/large_grey_tiles) | CC0 |
+| Texture | beige_wall_001 | [Poly Haven](https://polyhaven.com/a/beige_wall_001) | CC0 |
+| Texture | dark_paneled_wood | [Poly Haven](https://polyhaven.com/a/dark_paneled_wood) | CC0 |
+| Texture | concrete_floor_painted | [Poly Haven](https://polyhaven.com/a/concrete_floor_painted) | CC0 |
+| Texture | poly_wool_herringbone | [Poly Haven](https://polyhaven.com/a/poly_wool_herringbone) | CC0 |
 | Model | fire_hydrant | [Poly Haven](https://polyhaven.com/a/fire_hydrant) | CC0 |
 | Model | street_lamp_01 | [Poly Haven](https://polyhaven.com/a/street_lamp_01) | CC0 |
 | Model | street_lamp_02 | [Poly Haven](https://polyhaven.com/a/street_lamp_02) | CC0 |
@@ -48,6 +58,46 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Model | water_manhole_cover | [Poly Haven](https://polyhaven.com/a/water_manhole_cover) | CC0 |
 | Model | modular_street_seating | [Poly Haven](https://polyhaven.com/a/modular_street_seating) | CC0 |
 | Model | power_box_01 | [Poly Haven](https://polyhaven.com/a/power_box_01) | CC0 |
+| Model | Sofa_01 | [Poly Haven](https://polyhaven.com/a/Sofa_01) | CC0 |
+| Model | sofa_02 | [Poly Haven](https://polyhaven.com/a/sofa_02) | CC0 |
+| Model | sofa_03 | [Poly Haven](https://polyhaven.com/a/sofa_03) | CC0 |
+| Model | ArmChair_01 | [Poly Haven](https://polyhaven.com/a/ArmChair_01) | CC0 |
+| Model | modern_arm_chair_01 | [Poly Haven](https://polyhaven.com/a/modern_arm_chair_01) | CC0 |
+| Model | mid_century_lounge_chair | [Poly Haven](https://polyhaven.com/a/mid_century_lounge_chair) | CC0 |
+| Model | Ottoman_01 | [Poly Haven](https://polyhaven.com/a/Ottoman_01) | CC0 |
+| Model | CoffeeTable_01 | [Poly Haven](https://polyhaven.com/a/CoffeeTable_01) | CC0 |
+| Model | modern_coffee_table_01 | [Poly Haven](https://polyhaven.com/a/modern_coffee_table_01) | CC0 |
+| Model | industrial_coffee_table | [Poly Haven](https://polyhaven.com/a/industrial_coffee_table) | CC0 |
+| Model | dining_table | [Poly Haven](https://polyhaven.com/a/dining_table) | CC0 |
+| Model | dining_chair_02 | [Poly Haven](https://polyhaven.com/a/dining_chair_02) | CC0 |
+| Model | round_wooden_table_01 | [Poly Haven](https://polyhaven.com/a/round_wooden_table_01) | CC0 |
+| Model | WoodenChair_01 | [Poly Haven](https://polyhaven.com/a/WoodenChair_01) | CC0 |
+| Model | GothicBed_01 | [Poly Haven](https://polyhaven.com/a/GothicBed_01) | CC0 |
+| Model | ClassicNightstand_01 | [Poly Haven](https://polyhaven.com/a/ClassicNightstand_01) | CC0 |
+| Model | drawer_cabinet | [Poly Haven](https://polyhaven.com/a/drawer_cabinet) | CC0 |
+| Model | modern_wooden_cabinet | [Poly Haven](https://polyhaven.com/a/modern_wooden_cabinet) | CC0 |
+| Model | vintage_cabinet_01 | [Poly Haven](https://polyhaven.com/a/vintage_cabinet_01) | CC0 |
+| Model | wooden_bookshelf_worn | [Poly Haven](https://polyhaven.com/a/wooden_bookshelf_worn) | CC0 |
+| Model | side_table_01 | [Poly Haven](https://polyhaven.com/a/side_table_01) | CC0 |
+| Model | Shelf_01 | [Poly Haven](https://polyhaven.com/a/Shelf_01) | CC0 |
+| Model | bar_chair_round_01 | [Poly Haven](https://polyhaven.com/a/bar_chair_round_01) | CC0 |
+| Model | metal_stool_01 | [Poly Haven](https://polyhaven.com/a/metal_stool_01) | CC0 |
+| Model | steel_frame_shelves_01 | [Poly Haven](https://polyhaven.com/a/steel_frame_shelves_01) | CC0 |
+| Model | tool_cart | [Poly Haven](https://polyhaven.com/a/tool_cart) | CC0 |
+| Model | metal_tool_chest | [Poly Haven](https://polyhaven.com/a/metal_tool_chest) | CC0 |
+| Model | metal_office_desk | [Poly Haven](https://polyhaven.com/a/metal_office_desk) | CC0 |
+| Model | desk_lamp_arm_01 | [Poly Haven](https://polyhaven.com/a/desk_lamp_arm_01) | CC0 |
+| Model | modern_ceiling_lamp_01 | [Poly Haven](https://polyhaven.com/a/modern_ceiling_lamp_01) | CC0 |
+| Model | Chandelier_01 | [Poly Haven](https://polyhaven.com/a/Chandelier_01) | CC0 |
+| Model | hanging_industrial_lamp | [Poly Haven](https://polyhaven.com/a/hanging_industrial_lamp) | CC0 |
+| Model | mounted_fluorescent_lights | [Poly Haven](https://polyhaven.com/a/mounted_fluorescent_lights) | CC0 |
+| Model | calathea_orbifolia_01 | [Poly Haven](https://polyhaven.com/a/calathea_orbifolia_01) | CC0 |
+| Model | anthurium_botany_01 | [Poly Haven](https://polyhaven.com/a/anthurium_botany_01) | CC0 |
+| Model | fern_02 | [Poly Haven](https://polyhaven.com/a/fern_02) | CC0 |
+| Model | cardboard_box_01 | [Poly Haven](https://polyhaven.com/a/cardboard_box_01) | CC0 |
+| Model | wooden_display_shelves_01 | [Poly Haven](https://polyhaven.com/a/wooden_display_shelves_01) | CC0 |
+| Model | plastic_crate_01 | [Poly Haven](https://polyhaven.com/a/plastic_crate_01) | CC0 |
+| Model | metal_toolbox | [Poly Haven](https://polyhaven.com/a/metal_toolbox) | CC0 |
 | Font | Anton by Vernon Adams | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Archivo Black by Omnibus-Type | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Font | Lobster by Pablo Impallari | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |

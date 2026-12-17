@@ -11,6 +11,7 @@
 
 #include "Island.h"
 #include "ShyTown.h"
+#include "places/PlaceCatalog.h"
 
 #include <cmath>
 #include <cstdint>
@@ -74,6 +75,18 @@ struct Lot {
     ShopKind shop = ShopKind::None;
     int facing = 0;        // which side the shop door is on: 0 -Z, 1 +Z, 2 -X, 3 +X
     bool house = false;    // small suburban home with a pitched roof
+    PlaceId place = PlaceId::None; // a hand-built place (places/): its own building and interior
+};
+
+// The plot a hand-built place stands on: a rectangle of whole lots along
+// one side of a block, with its front (and door) to the street.
+struct PlaceSite {
+    PlaceId id = PlaceId::None;
+    int bx = 0, bz = 0;          // the block
+    int i0 = 0, i1 = 0, j0 = 0, j1 = 0; // the block's lot cells it covers (inclusive)
+    int facing = 0;              // which side faces the street: 0 -Z, 1 +Z, 2 -X, 3 +X
+    float x0 = 0, z0 = 0, x1 = 0, z1 = 0; // footprint (world metres)
+    bool valid() const { return id != PlaceId::None; }
 };
 
 struct BlockPlan {
@@ -147,6 +160,10 @@ public:
     // Shy Town's district at a point, or nullptr.
     const District* districtAt(glm::vec2 p) const;
 
+    // Where each hand-built place stands (indexed by PlaceId; invalid if no plot fitted).
+    const PlaceSite& placeSite(PlaceId id) const { return m_sites[size_t(int(id))]; }
+    const std::vector<PlaceSite>& placeSites() const { return m_sites; }
+
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
     // The nearest dry land to a point (for someone who walked into the lake).
@@ -176,6 +193,9 @@ private:
     void layRoads();
     void layEl();
     float townDensity(glm::vec2 p) const;
+    // How a building block is cut into lots: the cut lines along X and Z.
+    bool lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const;
+    void findPlaceSites();
 
     WorldSettings m_s;
     glm::vec2 m_origin{0.0f};
@@ -186,6 +206,7 @@ private:
     std::vector<BlockInfo> m_blocks;  // n x n
     std::vector<Strip> m_stripsX;     // (n + 1) lines x n segments
     std::vector<Strip> m_stripsZ;
+    std::vector<PlaceSite> m_sites;   // one per PlaceId
 };
 
 } // namespace sandbox

@@ -68,6 +68,15 @@ add_library(RedlineGame STATIC
     src/combat/WeaponPose.h
     src/combat/Weapons.cpp
     src/combat/Weapons.h
+    # Hand-built businesses and homes
+    src/places/Furniture.cpp
+    src/places/Furniture.h
+    src/places/PlaceArt.cpp
+    src/places/PlaceArt.h
+    src/places/PlaceCatalog.cpp
+    src/places/PlaceCatalog.h
+    src/places/PlaceDesign.cpp
+    src/places/PlaceDesign.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 target_include_directories(RedlineGame PUBLIC src)

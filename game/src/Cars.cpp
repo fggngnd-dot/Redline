@@ -73,6 +73,14 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                 slot.yaw = yaw + rng.range(-0.03f, 0.03f);
                 slot.model = pickModel(rng);
                 slot.paint = rng.next();
+                // Keep the kerb clear in front of the hand-built places (driveways, entrances).
+                bool blocked = false;
+                for (const PlaceSite& site : world.placeSites())
+                    if (site.valid() && slot.position.x > site.x0 - 14.0f && slot.position.x < site.x1 + 14.0f &&
+                        slot.position.z > site.z0 - 14.0f && slot.position.z < site.z1 + 14.0f)
+                        blocked = true;
+                if (blocked)
+                    continue;
                 out.push_back(slot);
             }
     };
