@@ -430,7 +430,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -880,6 +880,14 @@ LitOut LitPS(LitVSOut i)
         metal = flake * 0.6;
         roughness = lerp(0.11, 0.16, flake) - sparkle * 0.04 * flake;
         mirror = 0.45; // a deep clear coat
+        textured = false;
+    } else if (i.mat == MAT_BLOOD) {
+        // Wet blood: dark and glossy (a soft highlight, no mirror); matt and browner as it dries.
+        float dry = saturate(i.uv.x);
+        albedo = i.albedo;
+        roughness = lerp(0.13, 0.72, dry);
+        f0s = 0.03;
+        mirror = 0.02 * (1.0 - dry);
         textured = false;
     } else if (i.mat == MAT_METAL) {
         metal = 1.0;

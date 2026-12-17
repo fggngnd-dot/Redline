@@ -7,6 +7,7 @@
 // for everyone else.
 
 #include "Pedestrians.h"
+#include "gore/BodyGore.h"
 
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
@@ -30,6 +31,9 @@ public:
     void draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
               std::vector<redline::MeshInstance>& out);
 
+    // Wounds drawn on the bodies (blood, holes, severed limbs); null for none.
+    gore::BodyGore* gore = nullptr;
+
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
     float drawDistance = 140.0f;
@@ -51,6 +55,8 @@ private:
         std::unique_ptr<redline::Mesh> mesh;
         bool seen = false;
         bool still = false; // lying still: skinned once, kept
+        const redline::SkinnedMeshData* skin = nullptr; // what the mesh was made from
+        uint64_t goreStamp = 0;
     };
     std::vector<Look> m_looks;
     std::unordered_map<uint32_t, Slot> m_slots;

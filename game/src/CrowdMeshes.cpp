@@ -116,15 +116,21 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         const bool detailed = it.dist < nearDistance && detailedUsed < nearBodies;
         detailedUsed += detailed ? 1 : 0;
         const Look& look = m_looks[size_t(p.look) % m_looks.size()];
-        const redline::SkinnedMeshData& skin = detailed ? look.full : look.light;
+        const redline::SkinnedMeshData& baseSkin = detailed ? look.full : look.light;
+        const bool wounded = gore && p.wounds.hurt();
+        const redline::SkinnedMeshData& skin = wounded ? gore->skinFor(p, baseSkin, detailed) : baseSkin;
         Slot& slot = m_slots[p.id];
         slot.seen = true;
-        const bool lyingStill = p.state == Pedestrian::State::Down;
-        if (!slot.mesh || slot.detailed != detailed) {
+        const bool lyingStill = p.state == Pedestrian::State::Down && !p.crawling;
+        const uint64_t goreStamp = wounded ? gore->stamp(p) : 0;
+        if (!slot.mesh || slot.detailed != detailed || slot.skin != &skin) {
             slot.mesh = std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic);
             slot.detailed = detailed;
+            slot.skin = &skin;
             slot.still = false;
         }
+        if (slot.goreStamp != goreStamp)
+            slot.still = false; // the blood has spread: paint it again
         // Skin the body around the pelvis (small numbers keep it precise far from the origin).
         auto at = [&](int b) {
             const BoneTransform& a = p.previousBones[size_t(b)];
@@ -139,11 +145,18 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             }
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
+            if (wounded) {
+                const float ground = std::min({p.bones[Pelvis].position.y, p.bones[Chest].position.y, p.bones[Head].position.y}) - 0.13f;
+                gore->paint(p, people.rigOf(p), skin, detailed, anchor, ground, m_vertices);
+            }
             slot.mesh->updateVertices(m_vertices, bounds);
             slot.still = lyingStill;
+            slot.goreStamp = goreStamp;
         }
         out.push_back({slot.mesh.get(), glm::mat3(1.0f), anchor});
     }
+    if (gore)
+        gore->endFrame();
     // Forget the people who are gone (or off screen for now).
     for (auto it = m_slots.begin(); it != m_slots.end();)
         it = it->second.seen ? std::next(it) : m_slots.erase(it);
