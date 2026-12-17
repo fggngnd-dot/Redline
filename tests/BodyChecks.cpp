@@ -325,6 +325,28 @@ int main()
               "the loaded body has the broken arm, the bandages and the age");
     }
 
+    // Dev menu cheats.
+    {
+        Body b;
+        b.cheats.noInjuries = true;
+        b.hurt(Body::Cause::Gunshot, 60.0f);
+        b.hurt(Body::Cause::Fall, 30.0f);
+        check(b.injuries().empty(), "no-injuries cheat: shots and falls leave nothing");
+        Body c;
+        c.cheats.infiniteStamina = c.cheats.maxCores = c.cheats.noSubstances = true;
+        for (int i = 0; i < 4; ++i)
+            c.use(ItemId::Beer);
+        Activity run;
+        run.sprinting = true;
+        run.speed = 6.0f;
+        for (int i = 0; i < 60 * 20; ++i) {
+            c.step(run, 1.0f / 60.0f);
+            c.applyCheats();
+        }
+        check(c.effects().canSprint && c.stamina() > 50.0f, "infinite stamina: 20 s of sprinting and still fresh", fmt("stamina %.0f", c.stamina()));
+        check(c.core(Core::Health) >= 99.0f && c.level(Substance::Alcohol) == 0.0f, "max cores and no substances hold", fmt("health core %.0f", c.core(Core::Health)));
+    }
+
     // Every dev command is understood.
     {
         bool all = true;
