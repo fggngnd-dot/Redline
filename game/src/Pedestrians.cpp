@@ -526,6 +526,7 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         // Already running: keep running, from the newest danger.
         p.threat = d.position;
         p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
         return;
     }
     if (p.reactIn >= 0.0f)
@@ -966,6 +967,7 @@ void PedestrianSystem::recover(Pedestrian& p)
         p.state = S::Fleeing; // hurt or already scared: run from it
         p.fear = std::max(p.fear, 0.8f);
         p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
     } else {
         p.state = S::Startled; // shoved: turn and stare
     }
@@ -978,6 +980,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     using K = Disturbance::Kind;
     m_time = time;
     const glm::vec2 c{centre.x, centre.z};
+    if (!m_hasViewPoint)
+        m_viewPoint = centre;
+    ++m_poseTick;
 
     // Tidy away people far from the player.
     for (size_t i = 0; i < m_people.size();) {
@@ -995,11 +1000,13 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     // What everyone noticed this step (plus panic spreading from runners).
     std::vector<Disturbance> all = disturbances;
     for (const auto& p : m_people)
-        if (p->state == S::Fleeing && p->stateTime < 8.0f && std::fmod(p->stateTime, 1.0f) < dt) {
+        if (p->state == S::Fleeing && p->stateTime < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
+            // (Only so far from the real thing: otherwise runners frighten runners for ever.)
             Disturbance d;
             d.kind = K::Panic;
             d.position = p->position;
             d.radius = 10.0f;
+            d.hops = uint8_t(p->panicHops + 1);
             all.push_back(d);
         }
     for (const Disturbance& d : all)
@@ -1088,9 +1095,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (p.reactIn < 0.0f && onFoot(p.state) && p.role == Pedestrian::Role::Civilian) {
                 const Disturbance& d = p.pending;
                 const float dist = glm::length(p.position - d.position);
+                p.panicHops = d.hops;
                 p.threat = d.position;
                 p.stateTime = 0.0f;
                 p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
                 switch (d.kind) {
                 case K::WeaponShown:
                     p.fear = 1.0f;
@@ -1171,7 +1180,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             want = d / len * speed;
             if (fleeing) {
                 const float far = glm::length(p.position - p.threat);
-                if (far > 55.0f && p.stateTime > 6.0f) {
+                // Far enough away, or nothing new for a while (~15 s after the last shot): it's over.
+                p.sinceScare += dt;
+                const bool quiet = p.sinceScare > 14.0f + float(p.seed % 5);
+                if (quiet)
+                    p.calmIn = 0.0f;
+                if ((far > 55.0f && p.stateTime > 6.0f) || quiet) {
                     p.calmIn -= dt;
                     if (p.calmIn <= 0.0f) {
                         p.fear = 0.35f;
@@ -1234,7 +1248,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.stateTime = 0.0f;
                 p.fear = 0.4f;
                 p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Idle;
-            } else if (!p.stationed && p.stateTime > 5.0f + float(p.seed % 4)) {
+            } else if (!p.stationed && (p.sinceScare += dt, p.stateTime > 5.0f + float(p.seed % 4))) {
                 p.state = S::Fleeing;
                 p.stateTime = 0.0f;
                 chooseNext(w, p, &p.threat);
@@ -1468,6 +1482,22 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
 void PedestrianSystem::pose(Pedestrian& p, float dt)
 {
     using S = Pedestrian::State;
+    // Animation LOD: far away, work the pose out only every few steps and
+    // slide the last one along with them in between (nobody can tell at that distance).
+    if (animationLod && m_hasViewPoint && p.posed && p.recoverBlend >= 1.0f) {
+        const glm::vec3 d = p.position - m_viewPoint;
+        const float d2 = glm::dot(d, d);
+        const uint32_t every = d2 > animationLodFar * animationLodFar ? 4u : d2 > animationLodNear * animationLodNear ? 2u : 1u;
+        const glm::vec3 shift = p.position - p.posedAt;
+        if (every > 1u && (m_poseTick + p.id) % every != 0u && glm::dot(shift, shift) < 1.0f) {
+            for (BoneTransform& b : p.bones)
+                b.position += shift;
+            p.posedAt = p.position;
+            return;
+        }
+    }
+    p.posed = true;
+    p.posedAt = p.position;
     HumanoidPose pose = locomotionPose(p.loco);
     switch (p.state) {
     case S::Idle:

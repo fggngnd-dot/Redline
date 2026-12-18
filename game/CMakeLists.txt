@@ -59,6 +59,9 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/Bench.cpp
+    src/Occluders.cpp
+    src/Bench.h
     src/PowerLines.cpp
     src/IndustrialYards.cpp
     src/HumanDetail.cpp

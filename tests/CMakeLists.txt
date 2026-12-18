@@ -62,3 +62,7 @@ target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 # brawlers hitting back (yellow HUD arrows), disarms, dropped guns going off.
 add_executable(RedlineFightChecks FightChecks.cpp)
 target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
+
+# Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
+add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
+target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)

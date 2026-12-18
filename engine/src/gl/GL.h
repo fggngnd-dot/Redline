@@ -95,10 +95,13 @@ constexpr GLenum GL_ONE = 1;
 constexpr GLenum GL_SRC_ALPHA = 0x0302;
 constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
+constexpr GLenum GL_SHORT = 0x1402;
 constexpr GLenum GL_RGBA = 0x1908;
 constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
 constexpr GLenum GL_RGBA8 = 0x8058;
 constexpr GLenum GL_RGBA16F = 0x881A;
+constexpr GLenum GL_RGBA32F = 0x8814;
+constexpr GLenum GL_TEXTURE_BUFFER = 0x8C2A;
 constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 constexpr GLenum GL_R8 = 0x8229;
 constexpr GLenum GL_RED = 0x1903;
@@ -181,7 +184,11 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))                                                               \
     X(void, PixelStorei, (GLenum pname, GLint param))                                               \
-    X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* data))
+    X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* data))   \
+    X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                                    \
+    X(void, VertexAttribIPointer, (GLuint index, GLint size, GLenum type, GLsizei stride, const void* ptr)) \
+    X(void, TexBuffer, (GLenum target, GLenum internalFormat, GLuint buffer))                       \
+    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
 #define RL_GL_DECLARE(ret, name, params)                    \
@@ -256,6 +263,10 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glBlendFunc rlgl_BlendFunc
 #define glDrawBuffers rlgl_DrawBuffers
 #define glUniform2fv rlgl_Uniform2fv
+#define glVertexAttribDivisor rlgl_VertexAttribDivisor
+#define glVertexAttribIPointer rlgl_VertexAttribIPointer
+#define glTexBuffer rlgl_TexBuffer
+#define glDrawElementsInstanced rlgl_DrawElementsInstanced
 
 namespace redline::gl {
 

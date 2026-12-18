@@ -57,6 +57,7 @@ struct Disturbance {
     bool crime = false;     // worth calling the police about
     uint32_t incident = 0;  // which incident (so several calls about one thing count as one)
     std::string what;       // for the police report, e.g. "a man waving a gun"
+    uint8_t hops = 0;       // panic passed on from runner to runner: how many times (it dies out after 2)
     uint32_t onlyFor = 0;   // non-zero: only this person noticed it (stealth/: their detection meter filled)
 };
 
@@ -175,6 +176,8 @@ struct Pedestrian {
     bool willCall = false;
     bool called = false;
     float calmIn = 0.0f;
+    uint8_t panicHops = 0;   // scared second hand: how far from the real thing (Disturbance::hops)
+    float sinceScare = 0.0f; // seconds since the last thing that scared them (they calm down ~15 s after)
 
     // Knocked down.
     // Staff at a counter (places/PlaceSystem): they keep to their post, never
@@ -191,6 +194,8 @@ struct Pedestrian {
     motion::GetUp getUp;                           // getting up with motion capture
     bool mocapGetUp = false;
     float recoverBlend = 1.0f;                     // easing from the ragdoll back into animation
+    glm::vec3 posedAt{0.0f};                       // where they stood when their pose was last worked out (animation LOD)
+    bool posed = false;
     float injury = 0.0f;            // 0 fine .. 1 badly hurt (stays down)
     float stillTime = 0.0f;
     redline::physics::HumanoidPose getUpFrom;
@@ -240,6 +245,13 @@ public:
     ~PedestrianSystem();
 
     void clear();
+    // Animation LOD: people far from the camera have their pose worked out
+    // less often (every 2nd step beyond animationLodNear metres, every 4th
+    // beyond animationLodFar), sliding along with their feet in between.
+    bool animationLod = true;
+    float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    // Where the camera is (set every frame); the player's position if never set.
+    void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
     // One step. `centre`: the player (people live around them). `cars`: the
     // cars around, to be hit by. `disturbances`: what happened this step.
     void step(const World& world, const glm::vec3& centre, const std::vector<TrafficObstacle>& cars,
@@ -319,6 +331,9 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    glm::vec3 m_viewPoint{0.0f};
+    bool m_hasViewPoint = false;
+    uint32_t m_poseTick = 0;
     void spawnAround(const World& world, const glm::vec3& centre, bool initial);
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);

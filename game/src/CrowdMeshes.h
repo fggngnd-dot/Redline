@@ -33,6 +33,11 @@ public:
 
     // Wounds drawn on the bodies (blood, holes, severed limbs); null for none.
     gore::BodyGore* gore = nullptr;
+    // GPU skinning: the renderer's bone palette. Set, everyone unhurt shares
+    // one mesh per look and is bent by their bones on the GPU (and people of
+    // the same look are drawn together). Null = skin every body on the CPU.
+    std::vector<glm::vec4>* bonePalette = nullptr;
+    bool gpuSkinning = true;
 
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
@@ -49,6 +54,7 @@ public:
 private:
     struct Look {
         redline::SkinnedMeshData full, light;
+        std::unique_ptr<redline::Mesh> fullGpu, lightGpu; // shared GPU-skinned copies (made on first use)
     };
     struct Slot {
         bool detailed = false;

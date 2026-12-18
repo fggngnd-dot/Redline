@@ -55,10 +55,13 @@ void CharacterController::OnContactAdded(const JPH::CharacterVirtual*, const JPH
     if (contact.mMotionTypeB != JPH::EMotionType::Dynamic)
         return;
     // How hard is this thing coming at us? (Its speed toward us, times its mass.)
-    const glm::vec3 v = toGlm(contact.mLinearVelocity) - velocity();
+    // Only the thing's own speed toward us counts (less however fast we're getting out of its way): walking
+    // into a parked car must not read as the car hitting us at walking pace with all its 1.5 tonnes.
+    const glm::vec3 v = toGlm(contact.mLinearVelocity);
     const glm::vec3 n = toGlm(contact.mContactNormal); // points toward the character
-    const float closing = glm::dot(v, n);
-    const float mass = float(contact.mUserData) / 1000.0f;
+    const float closing = glm::dot(v, n) - std::max(glm::dot(velocity(), n), 0.0f);
+    // A person can't take up more than a body's worth of a car's momentum: the rest is the car pushing on.
+    const float mass = std::min(float(contact.mUserData) / 1000.0f, 150.0f);
     const float momentum = std::max(closing, 0.0f) * mass;
     if (momentum > m_hitMomentum) {
         m_hitMomentum = momentum;

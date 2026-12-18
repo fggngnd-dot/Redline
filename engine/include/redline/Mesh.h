@@ -52,6 +52,28 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 52, "the renderers' vertex layouts assume 52 bytes");
 
+// The compact copy of a Vertex the graphics card keeps: 40 bytes instead of
+// 52 (less video memory, less to read per vertex). The renderers' vertex
+// layouts unpack it for the shaders, which see the same values as before.
+struct GpuVertex {
+    glm::vec3 position;
+    int16_t normal[4];   // normalised direction, snorm16 (w unused)
+    uint16_t color[4];   // half floats (w unused)
+    glm::vec2 uv;        // full floats: the terrain packs layer numbers into uv.x
+    uint16_t material;   // half float (exact for whole numbers up to 2048)
+    uint16_t layer;      // half float
+};
+static_assert(sizeof(GpuVertex) == 40, "the renderers' vertex layouts assume 40 bytes");
+void packVertices(const Vertex* in, size_t count, GpuVertex* out);
+
+// Which bones move a vertex of a skinned mesh, and how much (GPU skinning).
+// Weights are 0..255 and add up to 255. 8 bytes.
+struct SkinVertex {
+    uint8_t bone[4] = {0, 0, 0, 0};
+    uint8_t weight[4] = {255, 0, 0, 0};
+};
+static_assert(sizeof(SkinVertex) == 8, "the renderers' skin layouts assume 8 bytes");
+
 struct Bounds {
     glm::vec3 min{1e30f};
     glm::vec3 max{-1e30f};
@@ -69,6 +91,9 @@ struct MeshData {
     std::vector<uint32_t> indices;
     Bounds bounds;
     glm::vec3 origin{0.0f};
+    // Optional, one per vertex: a skinned mesh (people, animals), bent by
+    // bones on the GPU. Draw it with MeshInstance::bones set.
+    std::vector<SkinVertex> skin;
 
     // Re-expresses every vertex relative to a new origin (same world positions).
     void rebase(const glm::vec3& newOrigin);
@@ -115,6 +140,7 @@ public:
     const glm::vec3& origin() const { return m_origin; }
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
+    bool skinned() const { return m_skinned; }
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
@@ -122,6 +148,7 @@ private:
     size_t m_vertexCount = 0;
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
+    bool m_skinned = false;
 };
 
 } // namespace redline

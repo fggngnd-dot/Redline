@@ -10,6 +10,7 @@ add_library(RedlineEngine STATIC
     include/redline/MeshBuilder.h
     include/redline/Model.h
     include/redline/Overlay.h
+    include/redline/Profiler.h
     include/redline/Renderer.h
     include/redline/Skinning.h
     include/redline/Speech.h
@@ -25,6 +26,8 @@ add_library(RedlineEngine STATIC
     src/MeshBuilder.cpp
     src/Model.cpp
     src/Overlay.cpp
+    src/Profiler.cpp
+    src/Occlusion.cpp
     src/Skinning.cpp
     src/platform/Speech.cpp
     src/Textures.cpp
