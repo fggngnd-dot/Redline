@@ -33,12 +33,17 @@ enum class Livery {
     RoadCrew,   // Dept. of Transportation pothole truck: white cab, orange band, orange dump body with an asphalt hot box
     AnimalControl, // Animal Scare & Control: a white box van with a green band and kennel doors down the sides
     Utility,    // ComEdy Electric's bucket truck: white, a navy band, utility body, boom turret at the back
+    // The building contractors' trucks (city/ConstructionCrews.cpp): what rebuilds wrecked lots.
+    DumpTruck,  // a red cab, a steel dump body (drawn by the game so it can tip)
+    Mixer,      // a white cab, a ready-mix drum (drawn by the game so it can turn), the chute at the back
+    BoomTruck,  // a white cab with a yellow band, a flatbed and a telescopic crane behind the cab
 };
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
-           l == Livery::AnimalControl || l == Livery::Utility;
+           l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
+           l == Livery::BoomTruck;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l); }

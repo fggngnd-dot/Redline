@@ -59,6 +59,7 @@ void addResponderLooks(std::vector<PedLook>& out)
     const glm::vec3 lime = srgb(0.66f, 0.84f, 0.10f), orange = srgb(0.96f, 0.40f, 0.05f), yellow = srgb(0.90f, 0.80f, 0.08f);
     const glm::vec3 workGrey = srgb(0.34f, 0.35f, 0.37f), workNavy = srgb(0.10f, 0.12f, 0.20f);
     const glm::vec3 khaki = srgb(0.55f, 0.48f, 0.33f), pestGreen = srgb(0.14f, 0.25f, 0.16f);
+    const glm::vec3 jeans = srgb(0.16f, 0.22f, 0.36f), boots = srgb(0.42f, 0.29f, 0.15f);
     const Uniform u[int(ResponderLook::Count)] = {
         // Shy Town Police: navy shirt and trousers, black shoes.
         {"caucasian-male-young", false, srgb(0.82f, 0.63f, 0.50f), srgb(0.12f, 0.08f, 0.05f), 0.0f, 3, navy, navy, navy, black, false, false},
@@ -87,6 +88,10 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-female-young", true, srgb(0.80f, 0.60f, 0.47f), srgb(0.62f, 0.48f, 0.28f), 0.5f, 1, khaki, khaki, navy, black, false, true},
         // Pest control: dark green work shirt.
         {"asian-male-young", false, srgb(0.84f, 0.66f, 0.50f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, pestGreen, pestGreen, workNavy, black, false, true},
+        // Building trades: lime or orange hi-vis vests over a work shirt, jeans, tan work boots.
+        {"caucasian-male-old", false, srgb(0.84f, 0.64f, 0.52f), srgb(0.45f, 0.42f, 0.38f), 0.0f, 4, srgb(0.42f, 0.14f, 0.10f), lime, jeans, boots, true, false},
+        {"caucasian-male-young", false, srgb(0.66f, 0.47f, 0.33f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, orange, jeans, boots, true, true},
+        {"caucasian-female-young", true, srgb(0.84f, 0.65f, 0.53f), srgb(0.45f, 0.30f, 0.14f), 0.4f, 1, srgb(0.16f, 0.24f, 0.36f), lime, jeans, boots, true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;

@@ -535,6 +535,36 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 4200.0f;
         list.push_back(d);
     }
+    // The building contractors' trucks (city/ConstructionCrews.cpp): the same medium-duty chassis
+    // (its handling is known good loaded), with their own bodies. What moves (the dump body, the
+    // drum, the crane) is drawn by the game, city/CityView.cpp.
+    { // A dump truck for hauling debris out and fill in: a tandem-axle look, a steel dump body.
+        CarDesign d = rollback;
+        d.make = "Mack-n-Cheese";
+        d.model = "Granite Dump";
+        d.livery = Livery::DumpTruck;
+        d.chromeTrim = true;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
+    { // A ready-mix concrete truck: the drum turning all the way from the plant.
+        CarDesign d = rollback;
+        d.make = "McNeilus-Bueller";
+        d.model = "Bridgemaster Mixer";
+        d.livery = Livery::Mixer;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
+    { // A boom truck: a telescopic crane on a turret behind the cab, a flatbed for the load.
+        CarDesign d = rollback;
+        d.make = "Mani-Tex-Mex";
+        d.model = "40124 Boom Truck";
+        d.livery = Livery::BoomTruck;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1947,6 +1977,8 @@ namespace {
 
 glm::vec3 liveryBase(Livery l)
 {
+    if (l == Livery::DumpTruck)
+        return {0.50f, 0.05f, 0.045f}; // a deep red cab
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
 }
 
@@ -1956,6 +1988,8 @@ const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}
 const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20f};
 // ComEdy navy.
 const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
+// Construction yellow (the boom truck's band and crane), the mixer's red stripe.
+const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2021,6 +2055,14 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::Utility:
             if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
                 c = kComEdyNavy;
+            break;
+        case Livery::BoomTruck:
+            if (side && p.y > belt - 0.32f && p.y < belt - 0.18f)
+                c = kBuildYellow;
+            break;
+        case Livery::Mixer:
+            if (side && p.y > belt - 0.28f && p.y < belt - 0.20f)
+                c = kMixRed;
             break;
         case Livery::AnimalControl:
             if (side && p.y > belt - 0.36f && p.y < belt - 0.10f)
@@ -2218,6 +2260,55 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, boxY, z});
+    }
+    if (d.livery == Livery::DumpTruck || d.livery == Livery::Mixer || d.livery == Livery::BoomTruck) {
+        // Behind the cab: frame rails, rear fenders over the wheels, mud flaps, and the fixed part of
+        // each body (the dump hoist's foot, the drum's stands and chute, the crane's pedestal and deck).
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.05f;
+        const glm::vec3 steel{0.28f, 0.28f, 0.29f}, white{0.95f, 0.95f, 0.94f}, yellow = kBuildYellow;
+        mb.box({-0.55f, 0.62f, zBack}, {0.55f, 0.92f, zFront}, black, Material::Plain); // frame rails
+        for (float sx : {-1.0f, 1.0f}) {
+            const float x0 = sx > 0 ? hw - 0.42f : -hw, x1 = sx > 0 ? hw : -hw + 0.42f;
+            mb.box({x0, 1.05f, -half + 0.9f}, {x1, 1.12f, -half + 2.7f}, black, Material::Plain); // fender over the tandem
+            mb.box({x0 + sx * 0.02f, 0.25f, zBack + 0.02f}, {x1, 0.95f, zBack + 0.05f}, black, Material::Plain); // mud flap
+        }
+        if (d.livery == Livery::DumpTruck) {
+            // The hoist's foot just behind the cab, the hinge at the back (the body sits on top).
+            mb.box({-0.25f, 0.92f, zFront - 0.6f}, {0.25f, 1.22f, zFront - 0.1f}, steel, Material::Metal);
+            mb.box({-hw + 0.25f, 0.92f, zBack + 0.05f}, {hw - 0.25f, 1.10f, zBack + 0.35f}, steel, Material::Metal);
+            // Tail lights on the bumper.
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx * (hw - 0.3f) - 0.12f, 0.75f, zBack - 0.02f}, {sx * (hw - 0.3f) + 0.12f, 0.85f, zBack + 0.01f},
+                       {0.75f, 0.05f, 0.04f}, Material::Plain);
+        }
+        if (d.livery == Livery::Mixer) {
+            // The drum's front pedestal (a steel A-frame) and rear roller stand, the water tank, the
+            // charging hopper and the folded discharge chute at the back.
+            const float drumFront = zFront - 0.25f, drumBack = zBack + 0.55f;
+            mb.box({-0.55f, 0.92f, drumFront - 0.25f}, {0.55f, 2.45f, drumFront}, steel, Material::Metal);
+            mb.box({-0.75f, 0.92f, drumBack - 0.2f}, {0.75f, 2.3f, drumBack + 0.15f}, steel, Material::Metal);
+            mb.cylinder({hw - 0.45f, 1.0f, drumFront - 1.0f}, 0.32f, 0.9f, white, Material::Paint, 12); // water tank
+            mb.box({-0.45f, 3.0f, zBack + 0.15f}, {0.45f, 3.45f, zBack + 0.75f}, steel, Material::Metal); // hopper
+            mb.box({-0.3f, 2.2f, zBack - 0.35f}, {0.3f, 2.35f, zBack + 0.2f}, steel, Material::Metal);    // chute, folded
+            mb.box({-0.12f, 1.0f, zBack - 0.3f}, {0.12f, 2.2f, zBack - 0.15f}, black, Material::Plain);   // its post
+            for (float x : {-hw + 0.15f, hw - 0.15f}) // ladder up to the hopper
+                mb.box({x - 0.02f, 1.0f, zBack + 0.05f}, {x + 0.02f, 3.0f, zBack + 0.09f}, alloy, Material::Metal);
+        }
+        if (d.livery == Livery::BoomTruck) {
+            // A steel flatbed, the crane's pedestal behind the cab with an outrigger box under it, the
+            // boom rest at the very back (the game draws the turret and boom on the pedestal).
+            mb.box({-hw + 0.02f, 1.12f, zBack}, {hw - 0.02f, 1.24f, zFront - 1.1f}, steel, Material::Metal);
+            mb.box({-0.6f, 0.92f, zFront - 1.0f}, {0.6f, 1.75f, zFront - 0.05f}, yellow, Material::Paint);
+            mb.box({-hw + 0.05f, 0.45f, zFront - 0.95f}, {hw - 0.05f, 0.75f, zFront - 0.25f}, black, Material::Plain);
+            mb.box({-0.08f, 1.24f, zBack + 0.2f}, {0.08f, 2.35f, zBack + 0.35f}, yellow, Material::Paint);
+            mb.box({-0.35f, 2.25f, zBack + 0.2f}, {0.35f, 2.35f, zBack + 0.35f}, yellow, Material::Paint);
+            // Dunnage on the deck: a few timber bearers.
+            if (!far)
+                for (int i = 0; i < 3; ++i) {
+                    const float z = zBack + 0.8f + float(i) * 1.1f;
+                    mb.box({-hw + 0.1f, 1.24f, z}, {hw - 0.1f, 1.34f, z + 0.12f}, {0.45f, 0.33f, 0.2f}, Material::Plain);
+                }
+        }
     }
     if (d.livery == Livery::AnimalControl && !far) {
         // Kennel doors down both sides of the box: louvred aluminium hatches.
