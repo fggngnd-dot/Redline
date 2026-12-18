@@ -20,6 +20,7 @@
 #include "damage/Wounds.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -241,11 +242,31 @@ int main()
         d.set(Trait::Weapon, "handgun", 0.9f, 0);
         const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
         std::printf("    \"%s\"\n", said.c_str());
-        auto has = [&](const char* part) { return said.find(part) != std::string::npos; };
-        check(has("in his twenties") && has("about five foot ten") && (has("short dark brown hair") || has("Short dark brown hair")), "who: age, height, hair", 0);
-        check(has("a black bomber jacket over a white T-shirt, blue jeans") && has("possibly white sneakers"),
+        std::string lower = said;
+        for (char& c : lower)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        auto has = [&](const char* part) { return lower.find(part) != std::string::npos; };
+        check(has("in his twenties") && has("about five foot ten") && has("short dark brown hair"), "who: age, height, hair", 0);
+        check(has("a black bomber jacket over a white t-shirt, blue jeans") && has("possibly white sneakers"),
               "every piece of clothing, with the shaky one marked possibly", 0);
         check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
+        check(has("two-eleven, armed robbery in progress, chased bank"), "the call goes out with its code and in plain words", 0);
+        check(has("code three") || has("caution"), "and how to roll: an armed suspect means code three", 0);
+        // Short clipped sentences, the way a scanner reads: no sentence runs on.
+        size_t longest = 0, from = 0;
+        for (size_t i = 0; i <= said.size(); ++i)
+            if (i == said.size() || said[i] == '.') {
+                size_t words = 0;
+                bool in = false;
+                for (size_t j = from; j < i; ++j) {
+                    const bool letter = !std::isspace(static_cast<unsigned char>(said[j]));
+                    words += letter && !in;
+                    in = letter;
+                }
+                longest = std::max(longest, words);
+                from = i + 1;
+            }
+        check(longest <= 16, "every sentence is short (a beat each, easy to take down)", double(longest));
         // Plates: witnesses read what they can; partial reads agree with the whole.
         SuspectDescription car;
         car.inCar = true;
@@ -265,7 +286,7 @@ int main()
         check(p.match(otherCar, 1.0f) < p.match(car, 1.0f) - 0.2f, "a different plate on the same model doesn't", p.match(otherCar, 1.0f));
         const std::string chase = radio::describeVehicle(partial, 1.0f, 2);
         std::printf("    \"%s\"\n", chase.c_str());
-        check(chase.find("partial plate seven, King, X-ray") != std::string::npos, "the partial plate goes out on the radio", 0);
+        check(chase.find("artial plate seven, King, X-ray") != std::string::npos, "the partial plate goes out on the radio", 0);
     }
 
     WorldSettings settings;
@@ -304,10 +325,8 @@ int main()
         return officersOut > 0 && heard("Ambulance staging back") && (sim.busted() || sim.wasted() || heard("Busted"));
     });
     check(heard("Dispatch: units responding"), "police were dispatched", took);
-    check(heard("[radio] Dispatch: All units, shots fired") || heard("[radio] Dispatch: Any unit in the area, shots fired") ||
-              heard("[radio] Dispatch: Attention all units, shots fired") || heard("report of a person with a gun"),
-          "the dispatcher put the call out on the radio", took);
-    check(heard("Suspect is") || heard("We're looking for") || heard("Caller describes") || heard("No suspect description"),
+    check(heard("seventy-one, shots fired") || heard("four-seventeen, person with a gun"), "the dispatcher put the call out on the radio", took);
+    check(heard("Suspect is") || heard("Suspect, ") || heard("Looking for") || heard("No suspect description") || heard("No further description"),
           "the callout gave a description", took);
     check(heard("[radio] Squad"), "a unit called in on the radio", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);

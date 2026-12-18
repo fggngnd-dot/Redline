@@ -751,6 +751,11 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             a.squeeze <= 0.0f) {
             makePhysical(w, a);
             ++conversions;
+        } else if (a.car && a.unit && !a.hold && ((a.wedgedTime > 10.0f && dist > 30.0f) || (a.wedgedTime > 40.0f && dist > 12.0f))) {
+            // Wedged after a crash where the player isn't watching closely: it gets going again.
+            makeGhost(a);
+            a.squeeze = 8.0f;
+            a.wedgedTime = 0.0f;
         } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
             // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
             makeGhost(a);
@@ -1103,6 +1108,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     // Held up by someone standing still in front (the player, or a crash): honk.
     const bool heldUp = obstacleStop < 1e29f && obstacleStop - front < 6.0f && speed < 0.5f && (!waitingAtLight || a.unit);
     a.blockedTime = heldUp ? a.blockedTime + dt : 0.0f;
+    // An emergency vehicle that wants to go but isn't moving, with nothing in front of it:
+    // wedged on a kerb, a wreck or its own crumpled bodywork after a crash.
+    const bool wedged = a.unit && a.car && !a.hold && !a.arrived && target > 3.0f && speed < 0.6f && !heldUp && !threat;
+    a.wedgedTime = wedged ? a.wedgedTime + dt : 0.0f;
     // An emergency vehicle deadlocked with a car (both in a junction, each waiting on the other):
     // the car goes (out of the player's way if it can be; any car after a long wait).
     if (a.unit && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 15.0f)
