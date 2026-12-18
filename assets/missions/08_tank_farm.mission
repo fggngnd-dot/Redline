@@ -30,6 +30,7 @@ marker guardspot near depot -6 8
 marker guard2spot near depot 6 10
 marker clear near depot -120 2
 marker far near depot -260 2
+marker farcam near depot -105 -8   # down the street: the camera for the blast
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
@@ -78,9 +79,12 @@ objective "Get clear of the tank"
 timer 12 "Get clear"
 reach clear any 10
 timer stop
+shot wide dolly 35 at farcam look forecourt push 3 hold 5
 blast forecourt 16
 wanted 3
 say teo "There it goes."
+wait 2
+shot play blend 0.8
 if path.act2 == 1
   add standing.combine 20
   add standing.lantern -20

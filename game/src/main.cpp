@@ -60,6 +60,10 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "camera/ActionBeats.h"
+#include "camera/CinematicCamera.h"
+#include "camera/CinematicDriving.h"
+#include "camera/Trauma.h"
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
@@ -1622,6 +1626,10 @@ int run(int argc, char** argv)
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
+    sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
+    sandbox::CameraTrauma trauma;    // shake from blasts, collapses, crashes (every camera)
+    sandbox::ActionBeats beats;      // short cinematic angles on big moments
+    sandbox::CinematicDriving driveCam; // hold N while driving: auto-directed angles on the car
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
     auto faceCameraBehindPlayer = [&] {
@@ -3479,7 +3487,7 @@ int run(int argc, char** argv)
             }
             if (missions->letterbox() > 0.5f)
                 missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);
-            missionIn.look = camera.forward(); // (last frame's view: what Teo has looked at, for tails)
+            missionIn.look = liveForward; // (last frame's view: what Teo has looked at, for tails)
             if (opt.missionAutoplay || devMissionAutoplay)
                 missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
         }
@@ -3498,6 +3506,7 @@ int run(int argc, char** argv)
         float speed = std::clamp(settings.gameSpeed, 0.5f, 1.0f) * devTimeScale;
         if (settings.aimSlowMotion && sim.combat().aiming() && !sim.playerCar())
             speed *= 0.4f;
+        speed *= beats.timeScale(); // an action beat's moment of slow motion
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
@@ -3636,8 +3645,71 @@ int run(int argc, char** argv)
             dashCamera.lookAt(dashAt);
         }
         const bool freeCamera = flying || shotCam || titleShot;
-        const glm::vec3 viewPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 viewFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const glm::vec3 playPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
+        {
+            // Action beats, unless something else has the camera or the moment is wrong.
+            {
+                sandbox::ActionBeats::Context bc;
+                bc.cameraPosition = playPos;
+                bc.cameraForward = playFwd;
+                const sandbox::Car* pc = sim.playerCar();
+                bc.player = pc ? pc->current.position : sim.player().feet();
+                bool gunfire = false;
+                for (const sandbox::combat::Gunshot& g : sim.noise().recent)
+                    gunfire |= sim.noise().now - g.time < 3.0 && glm::length(g.position - bc.player) < 60.0f;
+                const float timer = missions ? missions->timerLeft() : -1.0f;
+                bc.blocked = freeCamera || dashNow || paused || mapOpen || sim.wasted() || gunfire ||
+                             (missions && (missions->letterbox() > 0.05f || missions->shot())) || (timer >= 0.0f && timer < 15.0f);
+                bc.skip = glm::length(window.mouseDelta()) > 30.0f || window.wasMousePressed(redline::MouseButton::Left) ||
+                          window.wasMousePressed(redline::MouseButton::Right) || window.wasKeyPressed(redline::Key::Space);
+                beats.mode = settings.reduceMotion ? sandbox::ActionBeats::Mode::Off
+                                                   : sandbox::ActionBeats::Mode(std::clamp(settings.actionCameras, 0, 2));
+                beats.update(paused ? 0.0f : dt, bc);
+            }
+            // Hold N while driving: the cinematic driving camera.
+            {
+                sandbox::cam::Subject carNow;
+                if (const sandbox::Car* pc = sim.playerCar(); pc && !freeCamera && !dashNow) {
+                    carNow.valid = carNow.car = true;
+                    carNow.feet = pc->current.position - glm::vec3(0.0f, 0.5f, 0.0f);
+                    const glm::vec3 f = pc->current.rotation * glm::vec3(0, 0, 1);
+                    carNow.yaw = std::atan2(f.x, f.z);
+                    carNow.eye = 1.15f;
+                    carNow.velocity = pc->vehicle->state().velocity;
+                }
+                const bool held = !paused && !mapOpen && window.isKeyDown(redline::Key::N) && !(missions && missions->shot());
+                driveCam.update(paused ? 0.0f : dt, held, carNow);
+            }
+            const sandbox::cam::ShotFrame* shotNow = (missions && !freeCamera && !dashNow) ? missions->shot() : nullptr;
+            if (!shotNow && !freeCamera && !dashNow)
+                shotNow = beats.shot();
+            if (!shotNow && !freeCamera && !dashNow)
+                shotNow = driveCam.shot();
+            // Shake: blasts and crashes, a little road buzz at speed and the run when sprinting
+            // (none with Reduce motion).
+            const float shakeSetting = settings.reduceMotion ? 0.0f : settings.cameraShake;
+            trauma.scale = shakeSetting;
+            if (!paused) {
+                if (const sandbox::Car* pc = sim.playerCar()) {
+                    const float v = glm::length(pc->vehicle->state().velocity);
+                    if (v > 25.0f)
+                        trauma.sustain(0.12f + 0.1f * std::min(1.0f, (v - 25.0f) / 25.0f));
+                } else if (!flying && window.isKeyDown(redline::Key::LeftShift) && glm::length(sim.player().velocity()) > 4.5f) {
+                    trauma.sustain(0.1f);
+                }
+                trauma.step(dt);
+            }
+            cinema.shakeScale = shakeSetting;
+            if (!paused)
+                cinema.update(shotNow, dt, &sim.physics(), playPos, playFwd, chasing ? chase.currentFov() : follow.currentFov());
+            if (freeCamera || dashNow)
+                cinema.reset();
+        }
+        const bool cinematic = cinema.active();
+        const glm::vec3 viewPos = cinematic ? cinema.position() : playPos;
+        const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
 
@@ -3663,11 +3735,15 @@ int run(int argc, char** argv)
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
-        const redline::CameraView view = dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
+        const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
+        // Blasts, collapses and crashes shake every camera but the dev fly-through.
+        const redline::CameraView view = freeCamera ? viewUnshaken
+            : redline::CameraView{trauma.apply(viewUnshaken.view), viewUnshaken.projection, viewUnshaken.position};
         renderer.shadowCenter = viewPos + glm::vec3(viewFwd.x, 0.0f, viewFwd.z) * 120.0f;
         renderer.shadowCenter.y = 20.0f;
 
@@ -4324,6 +4400,11 @@ int run(int argc, char** argv)
                 if (glm::length(h.position - me) < 120.0f)
                     cap.sound(sandbox::ui::Captions::Sound::Horn, h.position);
             for (const sandbox::CrashEvent& c : crashes) {
+                if (c.involvesPlayer) {
+                    trauma.add(std::clamp(c.speed / 30.0f, 0.0f, 0.8f));
+                    if (c.carA != 0 && c.carB != 0 && c.speed > 18.0f)
+                        beats.event(sandbox::ActionBeats::Kind::Ram, c.position, 0.0f);
+                }
                 if (c.speed > 4.0f && glm::length(c.position - me) < 150.0f)
                     cap.sound(sandbox::ui::Captions::Sound::Crash, c.position, c.glass ? "Glass breaking" : "");
                 if (c.involvesPlayer && settings.vibration)
@@ -4454,6 +4535,8 @@ int run(int argc, char** argv)
                 const float aim = follow.aimZoom * (1.0f - follow.scope);
                 if (opt.dofFocus > 0.0f) {
                     dof = {true, opt.dofFocus, opt.dofAperture, 1.0f};
+                } else if (cinematic && settings.depthOfField && cinema.blurPixels() > 0.2f) {
+                    dof = {true, cinema.focusDistance(), cinema.blurPixels(), 1.0f}; // the shot's lens
                 } else if (settings.depthOfField && aim > 0.05f && !freeCamera && !chasing) {
                     const glm::vec3 from = viewPos + viewFwd * 1.5f;
                     const redline::physics::RayHit hit = sim.physics().castRay(from, from + viewFwd * 400.0f, false);
@@ -4464,6 +4547,8 @@ int run(int argc, char** argv)
                     dof.enabled = false;
                 }
             }
+            // Cutscenes look shot on film: a little grain even with the setting off.
+            renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }
@@ -4478,8 +4563,11 @@ int run(int argc, char** argv)
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             std::vector<sandbox::WorldAudio::Blast> blasts;
-            for (const auto& e : sim.takeExplosions())
+            for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
+                beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
+            }
             worldAudio.explosions(blasts, viewPos, right);
             std::vector<sandbox::WorldAudio::Crumble> crumbles;
             for (const auto& e : destructionEvents) {
@@ -4487,13 +4575,31 @@ int run(int argc, char** argv)
                 if (e.kind == K::Wake || e.kind == K::FireStart || e.kind == K::SmokeAlarm || e.kind == K::Flashover ||
                     e.kind == K::FireOut)
                     continue; // (fire is heard through WorldAudio's fire loops)
+                if (e.kind == K::Collapse) {
+                    trauma.felt(e.position, viewPos, 0.6f, 120.0f);
+                    beats.event(sandbox::ActionBeats::Kind::Collapse, e.position, std::max(e.size, 6.0f));
+                } else if (e.kind == K::Land && e.size > 2000.0f) {
+                    trauma.felt(e.position, viewPos, 0.12f, 30.0f);
+                }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
                                : e.kind == K::GlassOut ? 5 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
-            worldAudio.fuel(sim.takeFuelEvents(), viewPos, right);
+            std::vector<sandbox::fuel::FuelEvent> fuelEvents = sim.takeFuelEvents();
+            for (const sandbox::fuel::FuelEvent& e : fuelEvents) {
+                using FK = sandbox::fuel::FuelEvent::Kind;
+                if (e.kind == FK::Bleve) {
+                    trauma.felt(e.position, viewPos, 1.0f, 600.0f);
+                    beats.event(sandbox::ActionBeats::Kind::Bleve, e.position, 30.0f);
+                } else if (e.kind == FK::CylinderRocket) {
+                    trauma.felt(e.position, viewPos, 0.35f, 80.0f);
+                } else if (e.kind == FK::Ignite || e.kind == FK::CanopyDown) {
+                    trauma.felt(e.position, viewPos, e.kind == FK::Ignite ? 0.2f : 0.3f, e.kind == FK::Ignite ? 40.0f : 60.0f);
+                }
+            }
+            worldAudio.fuel(std::move(fuelEvents), viewPos, right);
             sim.takeConstructionEvents(); // (the site loops follow the sites themselves)
             worldAudio.construction(sim.construction(), sim.body().clock(), viewPos, right, paused);
             {

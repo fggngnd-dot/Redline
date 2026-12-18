@@ -66,15 +66,20 @@ if spotted.unit9 == 1
 else
   reach rec in_car 14 stop
   actor roz 7 at rozspot 180
+  shot two on teo roz 35
   say roz "Lena Shaw gets the Plan tonight, then the FBI. The fire, the Combine, Unit 9."
+  shot single on teo over roz 50
   say teo "Roz, they'll kill you."
+  shot single on roz over teo 65
   say roz "They framed me once, Teo. I'm not going to sit and wait for the second time."
   wait_talk
   actor shooter 2 at shooterspot 270
+  shot single on roz over teo 75 late
   say roz "Teo... that grey car. You brought them here."
   shoot roz by shooter
   set alive.roz 0
   say teo "ROZ!"
+  shot play
   flee shooter
   objective "Catch the shooter"
   catch shooter

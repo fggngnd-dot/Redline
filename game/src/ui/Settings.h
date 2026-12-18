@@ -64,7 +64,8 @@ struct GameSettings {
     bool hud = true;
     bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
     Units units = Units::Imperial;
-    float cameraShake = 1.0f;     // weapon kick and impacts
+    float cameraShake = 1.0f;     // weapon kick, impacts, blasts (camera/Trauma.h), cutscene camera sway
+    int actionCameras = 2;        // 0 off, 1 rare, 2 on: short cinematic angles on big moments (camera/ActionBeats.h)
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
     int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)

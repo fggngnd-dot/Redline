@@ -657,6 +657,7 @@ void MissionSystem::say(const std::string& who, const std::string& text, bool ph
     const CastMember* c = m ? m->member(who) : nullptr;
     SpokenLine l;
     l.who = castName(who);
+    l.cast = who;
     l.voice = c ? c->voice : 0;
     if (const auto v = m_castVoices.find(who); v != m_castVoices.end())
         l.voice = v->second;
@@ -804,6 +805,7 @@ void MissionSystem::abandon(Simulation& sim, StoryState& story)
     m_fadeTarget = 0.0f;
     m_letterboxTarget = 0.0f;
     m_cutsceneTitle.clear();
+    endShots();
     m_blips.clear();
 }
 
@@ -902,6 +904,7 @@ void MissionSystem::restore(Simulation& sim, StoryState& story, const Snapshot& 
     m_fadeTarget = 0.0f;
     m_letterboxTarget = 0.0f;
     m_cutsceneTitle.clear();
+    endShots();
 }
 
 void MissionSystem::failNow(const std::string& why)
@@ -914,6 +917,7 @@ void MissionSystem::failNow(const std::string& why)
     m_letterboxTarget = 0.0f;
     m_fadeTarget = 0.0f;
     m_cutsceneTitle.clear();
+    endShots();
     m_hint.clear();
     m_timerOn = false;
     setBanner("MISSION FAILED", why, false);
@@ -961,6 +965,7 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
     m_letterboxTarget = 0.0f;
     m_fadeTarget = 0.0f;
     m_cutsceneTitle.clear();
+    endShots();
     m_blips.clear();
     if (autosave)
         autosave();
@@ -1118,6 +1123,7 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
 
     if (const Car* c = sim.playerCar())
         m_lastCar = c->id;
+    buildShot(sim, dt);
     if (m_mission < 0) {
         freeRoam(sim, story);
         return;
@@ -1154,6 +1160,190 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
     if (checkFailures(sim))
         return;
     run(sim, story, in, dt);
+}
+
+void MissionSystem::endShots()
+{
+    m_shotStep = -1;
+    m_autoShots = false;
+    m_inCutscene = false;
+    m_autoA.clear();
+}
+
+sandbox::cam::Subject MissionSystem::subjectFor(const Simulation& sim, const std::string& name) const
+{
+    sandbox::cam::Subject out;
+    if (name.empty())
+        return out;
+    auto fromCar = [&](const Car& c) {
+        out.valid = true;
+        out.car = true;
+        out.feet = c.current.position - glm::vec3(0.0f, 0.5f, 0.0f);
+        const glm::vec3 f = c.current.rotation * glm::vec3(0, 0, 1);
+        out.yaw = std::atan2(f.x, f.z);
+        out.eye = 1.15f;
+        out.velocity = c.vehicle ? c.vehicle->state().velocity : glm::vec3(0.0f);
+    };
+    if (name == "teo") {
+        if (const Car* c = sim.playerCar()) {
+            fromCar(*c);
+        } else {
+            out.valid = true;
+            out.feet = sim.player().feet();
+            out.yaw = sim.player().yaw();
+            out.velocity = sim.player().velocity();
+        }
+        return out;
+    }
+    if (const auto it = m_actors.find(name); it != m_actors.end()) {
+        const Actor& a = *it->second;
+        if (a.state == Actor::State::InCar)
+            if (const Car* c = findCar(const_cast<Simulation&>(sim), carId(a.car))) {
+                fromCar(*c);
+                return out;
+            }
+        if (const Pedestrian* p = sim.pedestrians().find(a.ped)) {
+            out.valid = true;
+            out.feet = p->position;
+            out.yaw = p->yaw;
+        }
+        return out;
+    }
+    if (const auto it = m_cars.find(name); it != m_cars.end()) {
+        if (const Car* c = findCar(const_cast<Simulation&>(sim), it->second))
+            fromCar(*c);
+        return out;
+    }
+    if (const Mission* m = current())
+        if (const Marker* k = m->marker(name)) {
+            out.valid = true;
+            out.feet = {k->at.x, std::max(m_world.groundHeight(k->at), 0.0f), k->at.y};
+            out.yaw = k->hasKerb ? k->kerbYaw : 0.0f;
+            out.eye = 1.6f;
+        }
+    return out;
+}
+
+void MissionSystem::buildShot(const Simulation& sim, float dt)
+{
+    using namespace sandbox::cam;
+    m_haveShot = false;
+    const Mission* m = current();
+    if (!m || m_failed) {
+        m_playPending = false;
+        return;
+    }
+    m_shotAge += dt;
+    ShotFrame& f = m_shotFrame;
+    std::string a, b, look, focus, from;
+    if (m_shotStep >= 0 && m_shotStep < int(m->steps.size()) && m->steps[size_t(m_shotStep)].op == Op::Shot) {
+        const Step& s = m->steps[size_t(m_shotStep)];
+        f.spec = s.shot;
+        a = s.a, b = s.b, look = s.text, focus = s.d, from = s.c;
+    } else if (m_autoShots && m_inCutscene) {
+        // Coverage, as a crew would shoot it: an establishing wide, then the
+        // speaker over the listener's shoulder (handheld, 50 or 65 mm), a
+        // two-shot now and then, all on one side of the line.
+        auto near = [&](const std::string& who) {
+            const Subject me = subjectFor(sim, who);
+            std::string best;
+            float bestD = 9.0f;
+            auto consider = [&](const std::string& other) {
+                if (other == who)
+                    return;
+                const Subject o = subjectFor(sim, other);
+                if (!o.valid || !me.valid)
+                    return;
+                const float d = glm::length(glm::vec2(o.feet.x - me.feet.x, o.feet.z - me.feet.z));
+                if (d < bestD && d > 0.3f) {
+                    bestD = d;
+                    best = other;
+                }
+            };
+            consider("teo");
+            for (const auto& [name, actor] : m_actors)
+                consider(name);
+            return best;
+        };
+        const SpokenLine* l = line();
+        if (m_autoA.empty()) {
+            // Establishing: a slow rise on whoever's with Teo.
+            m_autoSpec = ShotSpec{};
+            m_autoSpec.kind = ShotKind::Wide;
+            m_autoSpec.rig = Rig::Crane;
+            m_autoSpec.mm = 24.0f;
+            m_autoSpec.rise = 0.8f;
+            m_autoSpec.length = 5.0f;
+            m_autoA = "teo";
+            m_autoB = near("teo");
+            ++m_shotSerial;
+            m_shotAge = 0.0f;
+        } else if (l && l->serial != m_autoLine) {
+            m_autoLine = l->serial;
+            const std::string speaker = l->phone || !subjectFor(sim, l->cast).valid ? std::string("teo") : l->cast;
+            const std::string listener = l->phone ? std::string() : near(speaker);
+            const bool sameShot = speaker == m_autoA && m_autoSpec.kind == ShotKind::Single;
+            ++m_autoCount;
+            m_autoSpec = ShotSpec{};
+            if (!listener.empty() && m_autoCount % 4 == 3) {
+                m_autoSpec.kind = ShotKind::Two;
+                m_autoSpec.mm = 32.0f;
+                m_autoA = speaker;
+                m_autoB = listener;
+            } else {
+                m_autoSpec.kind = ShotKind::Single;
+                m_autoSpec.mm = (m_autoCount % 2) ? 50.0f : 65.0f;
+                m_autoA = speaker;
+                m_autoB = listener;
+            }
+            m_autoSpec.rig = Rig::Handheld;
+            if (!sameShot || m_autoSpec.kind != ShotKind::Single) {
+                ++m_shotSerial;
+                m_shotAge = 0.0f;
+            }
+        }
+        f.spec = m_autoSpec;
+        a = m_autoA;
+        b = m_autoSpec.kind == ShotKind::Wide ? std::string() : m_autoB;
+        if (m_autoSpec.kind == ShotKind::Wide && !m_autoB.empty()) {
+            // Look between Teo and whoever's with him.
+            look.clear();
+        }
+    } else {
+        if (m_playPending) {
+            // `shot play`: one frame saying so, so the camera blends back.
+            m_playPending = false;
+            f = ShotFrame{};
+            f.spec.kind = ShotKind::Play;
+            f.spec.blend = m_playBlend;
+            f.serial = m_shotSerial;
+            f.scene = m_scene;
+            f.cutscene = m_letterboxTarget > 0.5f;
+            m_haveShot = true;
+        }
+        return;
+    }
+    m_playPending = false;
+    f.serial = m_shotSerial;
+    f.scene = m_scene;
+    f.age = m_shotAge;
+    f.cutscene = m_letterboxTarget > 0.5f;
+    f.a = subjectFor(sim, a);
+    f.b = subjectFor(sim, b);
+    f.look = subjectFor(sim, look);
+    f.focus = subjectFor(sim, focus);
+    f.hasFrom = false;
+    if (!from.empty())
+        if (const Marker* k = m->marker(from)) {
+            f.from = {k->at.x, std::max(m_world.groundHeight(k->at), 0.0f) + (f.spec.kind == ShotKind::Long ? 2.0f : 1.7f), k->at.y};
+            f.hasFrom = true;
+        }
+    if (f.spec.kind == ShotKind::Wide && !f.look.valid && f.a.valid && f.b.valid && !f.hasFrom) {
+        // An establishing wide on two people: aim between them.
+        f.look = f.a;
+        f.look.feet = (f.a.feet + f.b.feet) * 0.5f;
+    }
+    m_haveShot = f.a.valid || f.look.valid || f.hasFrom;
 }
 
 void MissionSystem::dropTails(Simulation& sim)
@@ -1337,10 +1527,35 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_letterboxTarget = 1.0f;
         m_cutsceneTitle = s.text;
         m_cutsceneAge = 0.0f;
+        endShots();
+        m_inCutscene = true;
+        m_autoShots = true; // until a `shot` step says otherwise
+        ++m_scene;
+        m_autoLine = m_lineSerial;
+        m_autoCount = 0;
+        m_autoA.clear();
+        return true;
+    case Op::Shot:
+        // Shots cut as lines start: wait for what's been said to finish.
+        if (!m_talk.empty() || m_lineActive)
+            return false;
+        m_autoShots = false;
+        if (s.shot.kind == sandbox::cam::ShotKind::Play) {
+            m_shotStep = -1;
+            m_playPending = true;
+            m_playBlend = s.shot.blend;
+        } else {
+            if (!m_inCutscene && m_shotStep < 0)
+                ++m_scene; // a shot outside a cutscene starts its own scene
+            m_shotStep = m_pc;
+            ++m_shotSerial;
+            m_shotAge = 0.0f;
+        }
         return true;
     case Op::CutsceneEnd:
         m_letterboxTarget = 0.0f;
         m_cutsceneTitle.clear();
+        endShots();
         return true;
     case Op::FadeOut:
         m_fadeTarget = 1.0f;
