@@ -337,6 +337,35 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     spawnPlayer(glm::vec3(eye.x, m_world->settings().kerbHeight + 0.05f, eye.z), std::atan2(d.x, d.z));
 }
 
+void Simulation::resetAfterStressTest()
+{
+    glm::vec3 feet = m_player->feet();
+    if (m_playerCar)
+        feet = m_playerCar->current.position + glm::vec3(0.0f, 0.5f, 0.0f);
+    const float yaw = m_player->yaw();
+    for (const Prop& p : m_props)
+        m_physics->removeAndDestroy(p.body);
+    m_props.clear();
+    m_playerCar = nullptr;
+    m_cars->playerCarId = 0;
+    m_combat->clear();
+    m_services->clear(*m_traffic, *m_peds);
+    m_health = 100.0f;
+    m_wastedTimer = m_bustedTimer = 0.0f;
+    m_peds->clear();
+    m_wildlife->clear();
+    m_traffic->clear();
+    m_cars->clear();
+    m_disturbances.clear();
+    m_weaponShown = false;
+    m_stealth->clear(*m_physics);
+    m_fight->clear();
+    m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
+                           m_grid.get());
+    dropPlayerAt(feet.x, feet.z, yaw, feet.y + 2.0f);
+}
+
 void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 {
     if (m_playerCar) {

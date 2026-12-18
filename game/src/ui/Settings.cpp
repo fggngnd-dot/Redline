@@ -112,6 +112,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.anti_aliasing", &s.antiAliasing);
     add("graphics.temporal_aa", &s.temporalAA);
     add("graphics.film_grain", &s.filmGrain);
+    add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
     add("audio.effects", &s.effectsVolume);

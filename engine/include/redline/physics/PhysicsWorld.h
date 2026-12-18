@@ -85,6 +85,8 @@ public:
     const JPH::PhysicsSystem& system() const { return *m_system; }
     JPH::BodyInterface& bodies() { return m_system->GetBodyInterface(); }
     JPH::TempAllocator& tempAllocator() { return *m_tempAllocator; }
+    size_t bodyCount() const;       // every body in the world
+    size_t activeBodyCount() const; // awake (moving) rigid bodies
     glm::vec3 gravity() const { return toGlm(m_system->GetGravity()); }
 
     // Helpers for the common cases. Bodies made here are added to the world.

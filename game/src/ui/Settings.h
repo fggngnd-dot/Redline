@@ -33,6 +33,7 @@ struct GameSettings {
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
+    bool liveStats = true;  // bin/logs/live-stats.csv: a line of performance stats a second (stress tests)
 
     // --- Audio ---
     float masterVolume = 0.8f;

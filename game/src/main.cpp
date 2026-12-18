@@ -81,6 +81,7 @@
 #include "HairSim.h"
 #include "Occluders.h"
 #include "Bench.h"
+#include "LiveStats.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
@@ -272,6 +273,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
+//   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
@@ -399,6 +401,7 @@ struct Options {
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
+    bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
@@ -506,7 +509,7 @@ Options parseOptions(int argc, char** argv)
 {
     Options o;
     for (int i = 1; i < argc; ++i) {
-        bool handled = true;
+        bool matched = true;
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
             o.hasCamera = true;
@@ -579,6 +582,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-live-stats")) {
+            o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
@@ -593,7 +598,14 @@ Options parseOptions(int argc, char** argv)
             o.benchLabel = argv[++i];
         } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
             o.warmup = std::strtol(argv[++i], nullptr, 10);
-        } else if (!std::strcmp(argv[i], "--lineup") && i + 1 < argc) {
+        } else {
+            matched = false;
+        }
+        // Split into a few chains: MSVC allows at most 128 nested blocks (C1061), and every "else if" nests one.
+        if (matched)
+            continue;
+        matched = true;
+        if (!std::strcmp(argv[i], "--lineup") && i + 1 < argc) {
             for (const char* c = argv[++i]; *c;) {
                 char* end = nullptr;
                 o.lineup.push_back(int(std::strtol(c, &end, 10)));
@@ -656,13 +668,7 @@ Options parseOptions(int argc, char** argv)
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
                 v = std::strtof(argv[++i], nullptr);
-        } else {
-            handled = false;
-        }
-        if (handled)
-            continue;
-        // Split in two chains: MSVC stops at ~128 nested else-ifs (C1061).
-        if (!std::strcmp(argv[i], "--hud-demo")) {
+        } else if (!std::strcmp(argv[i], "--hud-demo")) {
             o.hudDemo = true;
         } else if (!std::strcmp(argv[i], "--minimap-3d")) {
             o.minimap3d = true;
@@ -715,7 +721,14 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--scene") && i + 2 < argc) {
             o.sceneKind = int(std::strtol(argv[++i], nullptr, 10));
             o.sceneAt = std::strtol(argv[++i], nullptr, 10);
-        } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
+        } else {
+            matched = false;
+        }
+        // Split into a few chains: MSVC allows at most 128 nested blocks (C1061), and every "else if" nests one.
+        if (matched)
+            continue;
+        matched = true;
+        if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
@@ -1004,6 +1017,17 @@ int run(int argc, char** argv)
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
+    // Live stress-test data (bin/logs/live-stats.csv, a line a second; see LiveStats.h).
+    sandbox::LiveStats liveStats;
+    std::string stressName;   // the dev menu's stress test running (empty = none)
+    double stressStart = 0.0; // when it started (window time)
+    struct StressSaved {
+        bool valid = false; // set by the first test; "Stop and reset" puts these back
+        int timeOfDay = 0;
+        bool wet = false, traffic = true, people = true;
+    } stressSaved;
+    if (opt.liveStats && settings.liveStats)
+        liveStats.open(sandbox::liveStatsFolder(), apiName, renderer.deviceName());
     if (opt.requireD3D12 && renderer.api() != redline::GraphicsApi::Direct3D12) {
         redline::log::error("--require-d3d12: Direct3D 12 did not start (see above), quitting");
         return 3;
@@ -1812,6 +1836,13 @@ int run(int argc, char** argv)
         // Stress tests: each one turns the stats on so you can watch the frame time.
         {
             auto stress = [&](const std::string& name) {
+                if (!stressSaved.valid)
+                    stressSaved = {true, timeOfDay, wet, sim.trafficEnabled, sim.pedestriansEnabled};
+                if (!stressName.empty())
+                    liveStats.mark(window.time(), "stress stop: " + stressName);
+                stressName = name;
+                stressStart = window.time();
+                liveStats.mark(window.time(), "stress start: " + name);
                 frontEnd.dev().showStats = true;
                 frontEnd.dev().notify(name + ": watch the frame time");
                 frontEnd.dev().setOpen(false);
@@ -1903,13 +1934,56 @@ int run(int argc, char** argv)
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
+            dev.addToggle("STRESS TESTS", "Live stats file", "A line of stats a second (frame times, GPU passes, draws, people, cars, where you are) to bin/logs/live-stats.csv, readable while the game runs.",
+                          [&] { return liveStats.isOpen(); }, [&](bool v) {
+                              if (v && !liveStats.isOpen())
+                                  liveStats.open(sandbox::liveStatsFolder(), apiName, renderer.deviceName());
+                              else if (!v)
+                                  liveStats.close();
+                          });
             dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
                           [&] { return sim.pedestrians().animationLod; }, [&](bool v) { sim.pedestrians().animationLod = v; });
-            dev.addButton("STRESS TESTS", "Clear test debris", "Removes the dummies (props and cars are cleaned up as you leave).", [&] {
-                sim.combat().dummies().clear();
+            // Undoing what the tests (or anything else) left: wrecks, fires, bodies, blood, props, the police.
+            auto clearWorld = [&](const char* what) {
+                sim.resetAfterStressTest();
+                if (places)
+                    places->forgetStaff();
+                if (bodyShops)
+                    bodyShops->forgetStaff();
+                goreView.clear();
+                if (sim.pedestriansEnabled && !crowd.loaded())
+                    crowd.load(sim.pedestrians());
+                liveStats.mark(window.time(), what);
+            };
+            dev.addHeader("STRESS TESTS", "RESET");
+            dev.addButton("STRESS TESTS", "Stop and reset stress test",
+                          "Stops the test running (and the benchmark), puts the time, weather, traffic and people back as they were before it, and clears the world.", [&] {
+                const std::string was = stressName.empty() ? std::string("none running") : stressName;
                 devSchedule.clear();
                 infiniteAmmo = false;
-                frontEnd.dev().notify("Cleared");
+                if (bench.running) {
+                    bench.running = false;
+                    flying = false;
+                }
+                if (stressSaved.valid) {
+                    timeOfDay = stressSaved.timeOfDay;
+                    wet = stressSaved.wet;
+                    applyEnvironment();
+                    sim.trafficEnabled = stressSaved.traffic;
+                    sim.pedestriansEnabled = stressSaved.people;
+                    stressSaved.valid = false;
+                }
+                if (!stressName.empty())
+                    liveStats.mark(window.time(), "stress stop: " + stressName);
+                stressName.clear();
+                clearWorld("reset: stress test stopped and world cleared");
+                frontEnd.dev().notify("Stress test stopped (" + was + "), world cleared");
+            });
+            dev.addButton("STRESS TESTS", "Clear world",
+                          "Removes spawned cars, wrecks and fires, props, bodies and blood, test dummies, police and the wanted level; power comes back on; traffic and crowds refill. You stand up healthy where you are.", [&] {
+                devSchedule.clear();
+                clearWorld("reset: world cleared");
+                frontEnd.dev().notify("World cleared");
             });
         }
         dev.statsLines = [&] {
@@ -2134,6 +2208,7 @@ int run(int argc, char** argv)
     float waveClock = 0.0f; // seconds, for the waves
     float worstFrameMs = 0.0f;
     sandbox::Bench benchReport;
+    glm::vec3 liveCamera{0.0f}, liveForward{0.0f, 0.0f, -1.0f}; // this frame's view, for the live stats
     if (!opt.benchPath.empty())
         benchReport.start(opt.benchPath, opt.benchLabel.empty() ? std::string("unnamed scene") : opt.benchLabel);
     long slowFrames = 0;
@@ -2245,6 +2320,9 @@ int run(int argc, char** argv)
                 redline::log::info(msg);
                 frontEnd.dev().notify(msg);
                 frontEnd.toast(msg);
+                liveStats.mark(window.time(), std::string("stress stop: ") + msg);
+                if (stressName == "Benchmark")
+                    stressName.clear();
                 if (opt.benchFlythrough)
                     window.close();
             }
@@ -2935,6 +3013,8 @@ int run(int argc, char** argv)
         const bool freeCamera = flying || shotCam || titleShot;
         const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
         const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        liveCamera = viewPos;
+        liveForward = viewFwd;
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         {
@@ -3586,6 +3666,28 @@ int run(int argc, char** argv)
             window.endFrame();
         }
         frontEnd.dev().recordFrame(rawDt * 1000.0f);
+        liveStats.frame(rawDt * 1000.0f);
+        if (liveStats.due(now)) {
+            sandbox::LiveWorldStats w;
+            const redline::StreamerStats st = streamer.stats();
+            const sandbox::TrafficStats ts = sim.traffic().stats();
+            w.chunks = st.chunksLoaded;
+            w.chunkMegabytes = float(st.gpuMegabytes);
+            w.people = int(sim.pedestrians().people().size());
+            w.cars = ts.physics + ts.ghosts;
+            w.carsPhysics = ts.physics;
+            w.bodies = sim.physics().bodyCount();
+            w.activeBodies = sim.physics().activeBodyCount();
+            w.inCar = sim.playerCar() != nullptr;
+            w.player = w.inCar ? sim.playerCar()->current.position : sim.player().feet();
+            w.camera = liveCamera;
+            w.headingDeg = glm::degrees(std::atan2(liveForward.x, -liveForward.z));
+            if (w.headingDeg < 0.0f)
+                w.headingDeg += 360.0f;
+            w.stressTest = stressName;
+            w.stressSeconds = stressName.empty() ? 0.0f : float(now - stressStart);
+            liveStats.write(now, renderer.stats(), w);
+        }
         // Frame rate limit (settings).
         if (settings.frameCap > 0 && opt.frames < 0 && opt.benchPath.empty()) {
             const double until = now + 1.0 / double(settings.frameCap);

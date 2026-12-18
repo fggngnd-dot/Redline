@@ -335,4 +335,14 @@ float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float
     return collector.HadHit() ? std::clamp(collector.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }
 
+size_t PhysicsWorld::bodyCount() const
+{
+    return size_t(m_system->GetNumBodies());
+}
+
+size_t PhysicsWorld::activeBodyCount() const
+{
+    return size_t(m_system->GetNumActiveBodies(JPH::EBodyType::RigidBody));
+}
+
 } // namespace redline::physics

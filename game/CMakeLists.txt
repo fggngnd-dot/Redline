@@ -79,6 +79,7 @@ add_library(RedlineGame STATIC
     src/Foliage.cpp
     src/Grass.cpp
     src/Bench.cpp
+    src/LiveStats.cpp
     src/Occluders.cpp
     src/Bench.h
     src/PowerLines.cpp
