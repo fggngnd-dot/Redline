@@ -154,6 +154,61 @@ CityView::CityView()
         mb.cylinder({0.0f, 0.0f, 0.0f}, 0.016f, 1.0f, {0.72f, 0.73f, 0.75f}, Material::Metal, 8);
         m_pole = upload(mb.data());
     }
+    {
+        // The line truck's turret: a white housing that turns on the pedestal (origin at its base).
+        MeshBuilder mb;
+        const glm::vec3 white{0.94f, 0.94f, 0.93f}, dark{0.12f, 0.12f, 0.13f};
+        mb.box({-0.42f, 0.0f, -0.42f}, {0.42f, 0.45f, 0.42f}, white, Material::Paint);
+        mb.box({-0.30f, 0.45f, -0.20f}, {0.30f, 0.75f, 0.30f}, white, Material::Paint);
+        mb.box({-0.32f, 0.30f, 0.30f}, {0.32f, 0.70f, 0.38f}, dark, Material::Plain); // the boom's hinge pins
+        m_turret = upload(mb.data());
+        // Booms: unit length along +Z. The lower is steel, painted white; the upper is the
+        // insulating fibreglass section (it reaches the live wires), with a yellow band.
+        MeshBuilder lower;
+        lower.box({-0.15f, -0.17f, 0.0f}, {0.15f, 0.17f, 1.0f}, white, Material::Paint);
+        m_boomLower = upload(lower.data());
+        MeshBuilder upper;
+        upper.box({-0.11f, -0.13f, 0.0f}, {0.11f, 0.13f, 1.0f}, {0.88f, 0.88f, 0.86f}, Material::Plain);
+        upper.box({-0.115f, -0.135f, 0.42f}, {0.115f, 0.135f, 0.5f}, {0.95f, 0.75f, 0.08f}, Material::Plain);
+        m_boomUpper = upload(upper.data());
+        // The bucket: a fibreglass basket (origin: the middle of its floor; +Z the way the boom faces).
+        MeshBuilder bucket;
+        const glm::vec3 glass{0.93f, 0.92f, 0.86f};
+        bucket.box({-0.36f, 0.0f, -0.36f}, {0.36f, 1.05f, 0.36f}, glass, Material::Plain);
+        bucket.box({-0.39f, 0.98f, -0.39f}, {0.39f, 1.08f, 0.39f}, dark, Material::Plain); // its rim
+        bucket.box({-0.12f, 1.0f, -0.48f}, {0.12f, 1.3f, -0.36f}, dark, Material::Plain);   // the control head
+        m_bucket = upload(bucket.data());
+        // An outrigger: a steel leg (unit height, scaled) and its pad.
+        MeshBuilder leg;
+        leg.box({-0.09f, 0.0f, -0.09f}, {0.09f, 1.0f, 0.09f}, {0.08f, 0.08f, 0.09f}, Material::Metal);
+        m_outrigger = upload(leg.data());
+    }
+    {
+        // A Norway rat: brown-grey, a blunt nose, round ears, a long bare pinkish tail (+Z its front).
+        MeshBuilder mb;
+        const glm::vec3 fur{0.24f, 0.20f, 0.16f}, belly{0.36f, 0.32f, 0.27f}, tail{0.55f, 0.42f, 0.40f};
+        mb.ellipsoid({0.0f, 0.055f, 0.0f}, {0.045f, 0.045f, 0.1f}, fur, Material::Plain, 10, 6);
+        mb.ellipsoid({0.0f, 0.042f, 0.01f}, {0.038f, 0.03f, 0.08f}, belly, Material::Plain, 8, 5);
+        mb.ellipsoid({0.0f, 0.06f, 0.11f}, {0.026f, 0.026f, 0.045f}, fur, Material::Plain, 8, 5);
+        for (float sx : {-1.0f, 1.0f})
+            mb.ellipsoid({sx * 0.02f, 0.088f, 0.095f}, {0.011f, 0.013f, 0.004f}, tail, Material::Plain, 6, 4);
+        mb.box({-0.006f, 0.04f, -0.29f}, {0.006f, 0.05f, -0.09f}, tail, Material::Plain);
+        m_rat = upload(mb.data());
+        // A burrow: a dark hole in the dirt with the spoil kicked out of it.
+        MeshBuilder hole;
+        hole.cylinder({0.0f, 0.0f, 0.0f}, 0.17f, 0.012f, {0.22f, 0.17f, 0.12f}, Material::Plain, 10);
+        hole.cylinder({0.0f, 0.012f, 0.0f}, 0.06f, 0.003f, {0.015f, 0.012f, 0.01f}, Material::Plain, 10);
+        m_burrow = upload(hole.data());
+        // Stamped shut, a few blue-green bait pellets spilled beside it.
+        MeshBuilder bait;
+        bait.cylinder({0.0f, 0.0f, 0.0f}, 0.15f, 0.015f, {0.3f, 0.23f, 0.16f}, Material::Plain, 10);
+        for (int k = 0; k < 5; ++k) {
+            const float a = float(k) * 1.3f;
+            bait.box({std::cos(a) * 0.2f - 0.012f, 0.0f, std::sin(a) * 0.2f - 0.008f}, {std::cos(a) * 0.2f + 0.012f, 0.012f, std::sin(a) * 0.2f + 0.008f},
+                     {0.15f, 0.45f, 0.42f}, Material::Plain);
+        }
+        m_bait = upload(bait.data());
+    }
 }
 
 CityView::~CityView() = default;
@@ -315,6 +370,93 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
             const glm::vec3 side = std::abs(up.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::normalize(glm::cross(up, glm::vec3(0, 1, 0)));
             const glm::vec3 fwd = glm::cross(side, up);
             out.push_back({m_pole.get(), glm::mat3(side, up * len, fwd), from});
+        }
+    }
+
+    // ComEdy line trucks: the turret, booms and bucket (wherever the truck is, crew or not), the
+    // outriggers down on the road, the cones.
+    {
+        const BoomShape shape;
+        for (const auto& ag : sim.traffic().agents()) {
+            if (ag->model < 0 || carCatalogue()[size_t(ag->model)].livery != Livery::Utility)
+                continue;
+            glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
+            glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
+            if (ag->car) {
+                pos = glm::mix(ag->car->previous.position, ag->car->current.position, blend);
+                rot = glm::slerp(ag->car->previous.rotation, ag->car->current.rotation, blend);
+            }
+            if (glm::length(pos - viewPos) > 220.0f)
+                continue;
+            BoomPose pose = boomStowed();
+            float legs = 0.0f;
+            for (const auto& c : cs.crews())
+                if (c->kind == CrewKind::LineCrew && c->agent == ag->id) {
+                    pose = c->boom;
+                    legs = c->outriggers;
+                }
+            const glm::mat3 r = glm::mat3_cast(rot);
+            auto at = [&](const glm::vec3& local) { return pos + rot * local; };
+            const glm::vec3 t = boomTurret(shape);
+            out.push_back({m_turret.get(), r * yawMat(pose.yaw), at(t - glm::vec3(0.0f, 0.55f, 0.0f))});
+            glm::vec3 knuckle, tip;
+            boomJoints(shape, pose, knuckle, tip);
+            auto segment = [&](const Mesh* m, glm::vec3 a, glm::vec3 b) {
+                const glm::vec3 d = b - a;
+                const float len = glm::length(d);
+                if (len < 1e-3f)
+                    return;
+                const glm::vec3 dir = d / len;
+                glm::vec3 side = glm::cross(glm::vec3(0, 1, 0), dir);
+                side = glm::length(side) < 1e-3f ? glm::vec3(1, 0, 0) : glm::normalize(side);
+                const glm::vec3 up = glm::cross(dir, side);
+                out.push_back({m, r * glm::mat3(side, up, dir * len), at(a)});
+            };
+            segment(m_boomLower.get(), t, knuckle);
+            segment(m_boomUpper.get(), knuckle, tip);
+            // The bucket hangs level beside the tip, on a short arm.
+            const glm::vec3 floor = boomBucketFloor(shape, pose);
+            segment(m_boomUpper.get(), tip, tip + boomSide(pose) * (shape.bucketSide - 0.36f));
+            out.push_back({m_bucket.get(), r * yawMat(pose.yaw), at(floor)});
+            // Outriggers: legs out of the housing under the back, down onto pads on the road.
+            if (legs > 0.0f) {
+                const CarDesign& d = carCatalogue()[size_t(ag->model)];
+                const float zBack = -d.length * 0.5f + 0.55f, hw = d.width * 0.5f;
+                for (float sx : {-1.0f, 1.0f}) {
+                    const float x = sx * (hw + 0.25f + 0.35f * legs);
+                    const float top = 0.6f, bottom = 0.6f - 0.6f * legs + 0.02f;
+                    out.push_back({m_outrigger.get(), r * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, top - bottom, 0), glm::vec3(0, 0, 1)),
+                                   at({x, bottom, zBack})});
+                }
+            }
+        }
+        for (const auto& c : cs.crews())
+            if (c->kind == CrewKind::LineCrew)
+                for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
+                    const glm::vec2 p = c->coneSpots[size_t(i)];
+                    if (glm::length(p - eye) < 150.0f)
+                        out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
+                }
+    }
+
+    // Rats, their burrows, and the baiter's bait.
+    {
+        const float burrowDistance = 45.0f;
+        for (int bz = w.blockZ(eye.y - burrowDistance); bz <= w.blockZ(eye.y + burrowDistance); ++bz)
+            for (int bx = w.blockX(eye.x - burrowDistance); bx <= w.blockX(eye.x + burrowDistance); ++bx)
+                for (const glm::vec2& b : cs.ratBurrows(w, bx, bz)) {
+                    if (glm::length(b - eye) > burrowDistance)
+                        continue;
+                    const float y = std::max(0.0f, w.groundHeight(b)) + 0.003f;
+                    out.push_back({cs.burrowBaited(b) ? m_bait.get() : m_burrow.get(), yawMat(b.x * 1.7f), glm::vec3(b.x, y, b.y)});
+                }
+        for (const Rat& rt : cs.rats()) {
+            if (rt.state == Rat::State::Hidden || glm::length(rt.position - eye) > 40.0f)
+                continue;
+            // Running: a quick bounding bob.
+            const float bob = rt.speed > 0.2f ? 0.012f * std::abs(std::sin(rt.stride)) : 0.0f;
+            const float y = std::max(0.0f, w.groundHeight(rt.position)) + bob;
+            out.push_back({m_rat.get(), yawMat(rt.yaw), glm::vec3(rt.position.x, y, rt.position.y)});
         }
     }
 

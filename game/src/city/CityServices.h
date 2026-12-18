@@ -19,13 +19,16 @@
 //
 // Pure simulation: nothing in here draws (CityView does) or plays sound.
 
+#include "Boom.h"
 #include "CitySchedule.h"
 
 #include "../CarModels.h"
 #include "../Cars.h"
 #include "../Pedestrians.h"
+#include "../PowerLines.h"
 #include "../Traffic.h"
 
+#include <cmath>
 #include <cstdint>
 #include <glm/vec3.hpp>
 #include <memory>
@@ -43,6 +46,8 @@ enum class CrewKind : uint8_t {
     Tow,         // Untied Road Towing's rollback, after one car
     Pothole,     // Dept. of Transportation: a hot-patch truck and two workers, cones and a flagger
     AnimalControl, // Animal Scare & Control: a kennel van and an officer, for a dog left on its own
+    LineCrew,    // ComEdy Electric: a bucket truck, a lineman up the pole and a groundman
+    Rodent,      // Bureau of Rodent Relations: a pickup and a baiter, for a block with rats
     Count
 };
 const char* crewName(CrewKind k);
@@ -120,6 +125,32 @@ struct Crew {
     // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.
     uint32_t dogOwner = 0;
     bool dogAboard = false;
+
+    // Line crew: the pole, the bucket's place up there (world), how far the boom's up
+    // (0 stowed .. 1 at the pole), its pose now (truck-local, for CityView), and the
+    // outriggers (0 stowed .. 1 down on the road).
+    PoleSite pole;
+    uint64_t poleJobKey = 0;
+    glm::vec3 bucketAt{0.0f};
+    BoomPose boomUp, boom = boomStowed();
+    float lift = 0.0f, outriggers = 0.0f;
+    bool boomSet = false; // boomUp worked out (once the truck's parked)
+
+    // Rodent crew: the burrows on the block, and how many are baited.
+    std::vector<glm::vec2> burrows;
+    int burrowsDone = 0;
+};
+
+// A rat (Norway rat: the city's), out foraging near the garbage carts or running for its burrow.
+struct Rat {
+    enum class State : uint8_t { Forage, Pause, Run, Hidden };
+    uint32_t id = 0;
+    uint64_t block = 0;      // blockKey of the block it lives on
+    int bx = 0, bz = 0;
+    glm::vec2 position{0.0f}, goal{0.0f}, burrow{0.0f};
+    float yaw = 0.0f, speed = 0.0f, timer = 0.0f;
+    State state = State::Forage;
+    float stride = 0.0f;     // run cycle (radians)
 };
 
 // A car of yours in the city impound.
@@ -232,6 +263,38 @@ public:
     // The kennel van for the dog of `ownerId` (its owner dead or down). False if it can't come.
     bool sendAnimalControl(const World& world, TrafficSystem& traffic, PedestrianSystem& people, uint32_t ownerId);
     int dogsTaken() const { return m_dogsTaken; }
+    // ---- ComEdy line crews ----
+    // A block's street poles (cached).
+    const std::vector<PoleSite>& poles(const World& w, int bx, int bz) const;
+    // Does this pole have line work booked today, and has it been done?
+    bool poleJobToday(const PoleSite& p, float* hour = nullptr) const;
+    bool poleJobDone(const PoleSite& p) const;
+    // A line crew to the nearest street pole to `near` (booked or not). False if none in reach.
+    bool sendLineCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    int lineJobsDone() const { return m_lineJobsDone; }
+    // ---- Rats and the Bureau of Rodent Relations ----
+    // The rat burrows on a block (beside its garbage carts) and how ratty it is (0..1).
+    const std::vector<glm::vec2>& ratBurrows(const World& w, int bx, int bz) const;
+    float rattiness(const World& w, int bx, int bz) const;
+    // Baited in the last three weeks (the rats are dying off)? Burrows baited on this visit.
+    bool blockBaited(int bx, int bz) const;
+    bool burrowBaited(glm::vec2 burrow) const { return m_burrowsBaited.count(burrowKey(burrow)) != 0; }
+    // The rats out now (near the player), and how many have squeaked (CityAudio).
+    const std::vector<Rat>& rats() const { return m_rats; }
+    int ratSqueaks() const { return m_ratSqueaks; }
+    glm::vec2 lastSqueak() const { return m_squeakAt[(m_ratSqueaks + kSqueakRing - 1) % kSqueakRing]; }
+    // Squeak number n (counting from 0), while it is still among the last kSqueakRing.
+    static constexpr int kSqueakRing = 16;
+    glm::vec2 squeakAt(int n) const { return m_squeakAt[n % kSqueakRing]; }
+    // A baiter to the rattiest block near `near` that has burrows. False if none.
+    bool sendRodentCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    int burrowsBaitedTotal() const { return m_burrowsBaitedTotal; }
+    // Pretend it's been `days` since the block was baited (tests).
+    void ageBaiting(int days)
+    {
+        for (auto& b : m_blockBaited)
+            b.second -= days;
+    }
     // Empties every pending block now (dev menu).
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -242,6 +305,7 @@ public:
     bool enabled = true;
     float crewRange = 220.0f;   // crews are acted out within this of the player
     float noticeRange = 180.0f; // blocks this close count as "watched": their work waits for a real truck
+    float ratRange = 50.0f;     // rats are out within this of the player
     // The parking filter (Cars.h): on sweeping day only scofflaws' cars stay parked.
     static bool parkingFilter(const void* context, const ParkedSlot& slot);
     void setWorld(const World* world) { m_world = world; }
@@ -263,6 +327,14 @@ private:
     void roadDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     void animalDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     bool startPotholeCrew(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const Pothole& hole);
+    void stepLine(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void lineDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startLineCrew(const World& w, TrafficSystem& traffic, const PoleSite& pole);
+    void stepRodent(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void rodentDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startRodentCrew(const World& w, TrafficSystem& traffic, int bx, int bz);
+    void stepRats(const World& w, const CityInput& in, const PedestrianSystem* people, const TrafficSystem* traffic, float dt);
+    static uint64_t burrowKey(glm::vec2 b) { return (uint64_t(uint32_t(int32_t(std::floor(b.x * 4.0f)))) << 32) | uint32_t(int32_t(std::floor(b.y * 4.0f))); }
     // Crew members scared off or hurt: drop them, bring the calm ones back. Returns how many are on the job.
     size_t tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base);
     void impoundRecord(const World& w, CarSystem& cars, const Car& car, const std::string& what);
@@ -273,7 +345,7 @@ private:
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
 
     const std::vector<CarModelData>& m_models;
-    int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1;
+    int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     const World* m_world = nullptr;
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
@@ -319,6 +391,18 @@ private:
     std::unordered_set<uint32_t> m_dogsClaimed;
     std::unordered_map<uint32_t, float> m_dogAlone; // owner id -> seconds their dog's been on its own
     int m_dogsTaken = 0;
+    // Line crews: poles per block (cached), jobs done (by pole id and day).
+    mutable std::unordered_map<uint64_t, std::vector<PoleSite>> m_poleCache;
+    std::unordered_set<uint64_t> m_poleJobsDone, m_poleJobsClaimed;
+    int m_lineJobsDone = 0;
+    // Rats: burrows per block (cached), the rats out, blocks baited (day), burrows baited (this visit).
+    mutable std::unordered_map<uint64_t, std::vector<glm::vec2>> m_burrowCache;
+    std::vector<Rat> m_rats;
+    uint32_t m_nextRat = 1;
+    std::unordered_map<uint64_t, int> m_blockBaited;
+    std::unordered_set<uint64_t> m_burrowsBaited, m_ratBlocksClaimed;
+    int m_burrowsBaitedTotal = 0, m_ratSqueaks = 0;
+    glm::vec2 m_squeakAt[kSqueakRing]{};
 };
 
 } // namespace sandbox::city

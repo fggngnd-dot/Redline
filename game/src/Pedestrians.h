@@ -223,6 +223,7 @@ struct Pedestrian {
     uint32_t unit = 0;    // the unit (car and crew) they belong to
     bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
     bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
+    float raised = 0.0f;  // standing on something above the ground (a line truck's bucket), metres
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 

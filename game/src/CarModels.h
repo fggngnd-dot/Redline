@@ -32,12 +32,13 @@ enum class Livery {
     TowTruck,   // Untied Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
     RoadCrew,   // Dept. of Transportation pothole truck: white cab, orange band, orange dump body with an asphalt hot box
     AnimalControl, // Animal Scare & Control: a white box van with a green band and kennel doors down the sides
+    Utility,    // ComEdy Electric's bucket truck: white, a navy band, utility body, boom turret at the back
 };
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
-           l == Livery::AnimalControl;
+           l == Livery::AnimalControl || l == Livery::Utility;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l); }

@@ -1686,7 +1686,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
-        const float ground = p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z});
+        const float ground = (p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z})) + p.raised;
         p.position.y += (ground - p.position.y) * std::min(1.0f, dt * 14.0f); // step up a kerb over a moment
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)
