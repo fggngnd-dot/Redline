@@ -151,6 +151,9 @@ struct RoadFrame {
 
 // Set while a chunk is built for physics: undergrowth you walk through is left out.
 thread_local bool g_buildingCollision = false;
+// Building the middle detail level (LayerMid): buildings use their far shapes.
+thread_local bool g_midDetail = false;
+
 
 void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
 {
@@ -609,17 +612,32 @@ void windowOpening(MeshBuilder& mb, const Side& s, float u0, float u1, float v0,
 
     if (!detailed)
         return;
-    // Frame and a sash bar (the classic double-hung window).
-    const float fw = 0.06f, fd = -depth + 0.05f;
+    // Frame and a sash bar (the classic double-hung window). Only the faces
+    // that can be seen: the frame's front and its inner lip (its outer sides
+    // sit against the reveals and its back against the glass), the bars' front,
+    // top and bottom. A third of the triangles of whole boxes.
+    const float fw = 0.06f, fd = -depth + 0.05f, gd = -depth;
     mb.texture = -1;
-    s.box(mb, u0, u1, v0, v0 + fw, -depth, fd, f.frame, Material::Plain);
-    s.box(mb, u0, u1, v1 - fw, v1, -depth, fd, f.frame, Material::Plain);
-    s.box(mb, u0, u0 + fw, v0, v1, -depth, fd, f.frame, Material::Plain);
-    s.box(mb, u1 - fw, u1, v0, v1, -depth, fd, f.frame, Material::Plain);
-    const float mid = v0 + (v1 - v0) * 0.52f;
-    s.box(mb, u0, u1, mid - fw * 0.5f, mid + fw * 0.5f, -depth, fd, f.frame, Material::Plain);
-    if (u1 - u0 > 1.45f)
-        s.box(mb, (u0 + u1) * 0.5f - fw * 0.5f, (u0 + u1) * 0.5f + fw * 0.5f, v0, v1, -depth, fd, f.frame, Material::Plain);
+    const glm::vec3 fc = f.frame;
+    s.rect(mb, u0, u1, v0, v0 + fw, fd, fc, Material::Plain);
+    s.rect(mb, u0, u1, v1 - fw, v1, fd, fc, Material::Plain);
+    s.rect(mb, u0, u0 + fw, v0 + fw, v1 - fw, fd, fc, Material::Plain);
+    s.rect(mb, u1 - fw, u1, v0 + fw, v1 - fw, fd, fc, Material::Plain);
+    const float iu0 = u0 + fw, iu1 = u1 - fw, iv0 = v0 + fw, iv1 = v1 - fw;
+    quadFacing(mb, s.at(iu0, iv0, fd), s.at(iu1, iv0, fd), s.at(iu1, iv0, gd), s.at(iu0, iv0, gd), glm::vec3(0, 1, 0), fc, Material::Plain);
+    quadFacing(mb, s.at(iu0, iv1, fd), s.at(iu1, iv1, fd), s.at(iu1, iv1, gd), s.at(iu0, iv1, gd), glm::vec3(0, -1, 0), fc * 0.9f, Material::Plain);
+    quadFacing(mb, s.at(iu0, iv0, fd), s.at(iu0, iv1, fd), s.at(iu0, iv1, gd), s.at(iu0, iv0, gd), s.t, fc, Material::Plain);
+    quadFacing(mb, s.at(iu1, iv0, fd), s.at(iu1, iv1, fd), s.at(iu1, iv1, gd), s.at(iu1, iv0, gd), -s.t, fc, Material::Plain);
+    const float mid = v0 + (v1 - v0) * 0.52f, m0 = mid - fw * 0.5f, m1 = mid + fw * 0.5f;
+    s.rect(mb, iu0, iu1, m0, m1, fd, fc, Material::Plain);
+    quadFacing(mb, s.at(iu0, m1, fd), s.at(iu1, m1, fd), s.at(iu1, m1, gd), s.at(iu0, m1, gd), glm::vec3(0, 1, 0), fc, Material::Plain);
+    quadFacing(mb, s.at(iu0, m0, fd), s.at(iu1, m0, fd), s.at(iu1, m0, gd), s.at(iu0, m0, gd), glm::vec3(0, -1, 0), fc * 0.9f, Material::Plain);
+    if (u1 - u0 > 1.45f) {
+        const float c0 = (u0 + u1) * 0.5f - fw * 0.5f, c1 = (u0 + u1) * 0.5f + fw * 0.5f;
+        s.rect(mb, c0, c1, iv0, iv1, fd, fc, Material::Plain);
+        quadFacing(mb, s.at(c0, iv0, fd), s.at(c0, iv1, fd), s.at(c0, iv1, gd), s.at(c0, iv0, gd), -s.t, fc, Material::Plain);
+        quadFacing(mb, s.at(c1, iv0, fd), s.at(c1, iv1, fd), s.at(c1, iv1, gd), s.at(c1, iv0, gd), s.t, fc, Material::Plain);
+    }
 
     // Stone sill (sticks out, sloped look from a thin top) and lintel.
     mb.texture = f.trim;
@@ -1199,6 +1217,7 @@ void farRoofAndCornices(MeshBuilder& mb, const Massing& m, const glm::vec3& tint
 
 void building(MeshBuilder& mb, const Lot& lot, const BlockPlan& block, float baseY, float density, bool far)
 {
+    far = far || g_midDetail; // a few blocks away the window geometry is a few pixels: the shader paints it
     const Massing m = massingFor(lot, baseY, density);
     FacadeLook f = lookFor(lot, density);
     const bool highRise = m.floors >= 10;
@@ -1517,6 +1536,10 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
     MeshBuilder mb;
     const int per = world.settings().blocksPerChunk;
     const bool far = layer == LayerFar;
+    g_midDetail = layer == LayerMid;
+    struct ResetMid {
+        ~ResetMid() { g_midDetail = false; }
+    } resetMid;
     for (int dz = 0; dz < per; ++dz)
         for (int dx = 0; dx < per; ++dx) {
             const int bx = chunkX * per + dx, bz = chunkZ * per + dz;

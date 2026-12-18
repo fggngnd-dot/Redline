@@ -263,6 +263,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
@@ -378,6 +379,7 @@ struct Options {
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
+    float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
     long flyAt = -1;
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
@@ -529,6 +531,8 @@ Options parseOptions(int argc, char** argv)
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
+        } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
+            o.worldDetail = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cpu-skinning")) {
             o.gpuSkinning = false;
         } else if (!std::strcmp(argv[i], "--no-anim-lod")) {
@@ -828,6 +832,8 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 
 // How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
 constexpr float kFarDetailRange = 2000.0f;
+// Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
+constexpr float kCarDetailDistance = 32.0f;
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
@@ -839,7 +845,9 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     s.origin = w.origin();
     s.minChunk = {0, 0};
     s.maxChunk = {w.settings().chunksPerSide - 1, w.settings().chunksPerSide - 1};
-    s.lodRanges = {450.0f, kFarDetailRange}; // full detail up close, simple shapes further out; the horizon mesh beyond
+    // Full detail up close (World detail setting, 110-260 m), then the streets with simple
+    // buildings, then simple shapes; the horizon mesh beyond.
+    s.lodRanges = {200.0f, 450.0f, kFarDetailRange};
     s.extraLayerRanges = {150.0f};   // shop interiors
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
@@ -1228,6 +1236,7 @@ int run(int argc, char** argv)
         look.invertPadY = settings.invertPadY;
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
+        streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.shadowsEnabled = settings.shadows > 0;
         renderer.shadowDistance = shadowDistanceFor(settings.shadows);
         renderer.shadowRadius = shadowRadiusFor(settings.shadows);
@@ -1634,8 +1643,8 @@ int run(int argc, char** argv)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             char a[160], b[160], c[160];
             std::snprintf(a, sizeof a, "%s on %s", apiName, renderer.deviceName().c_str());
-            std::snprintf(b, sizeof b, "%zu draws (%zu instanced), %.0fk tris, %zu culled", rs.drawCalls, rs.batches,
-                          double(rs.triangles) / 1000.0, rs.meshesCulled);
+            std::snprintf(b, sizeof b, "%zu draws (%zu instanced), %.0fk tris (+%.0fk shadows), %zu culled", rs.drawCalls,
+                          rs.batches, double(rs.triangles) / 1000.0, double(rs.shadowTriangles) / 1000.0, rs.meshesCulled);
             std::snprintf(c, sizeof c, "%zu chunks (%.0f MB), %d cars, %zu people, %zu dummies", st.chunksLoaded, double(st.gpuMegabytes),
                           ts.physics + ts.ghosts, sim.pedestrians().people().size(), sim.combat().dummies().dummies().size());
             std::vector<std::string> out = {a, b, c};
@@ -2661,7 +2670,7 @@ int run(int argc, char** argv)
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
             const float dist = glm::length(pos - viewPos);
-            const bool near = dist < 55.0f;
+            const bool near = dist < kCarDetailDistance;
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
@@ -2745,7 +2754,7 @@ int run(int argc, char** argv)
             }
             if (c->crash) {
                 const float dist = glm::length(pos - viewPos);
-                bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < 55.0f, viewPos, float(sim.time()), instances);
+                bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
                 continue;
             }
@@ -2761,7 +2770,7 @@ int run(int argc, char** argv)
                         dm.mesh->updateVertices(dm.data.vertices, dm.data.bounds);
                     dm.version = c->damageVersion;
                 }
-                if (glm::length(pos - viewPos) < 55.0f)
+                if (glm::length(pos - viewPos) < kCarDetailDistance)
                     body = dm.mesh.get();
             }
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);

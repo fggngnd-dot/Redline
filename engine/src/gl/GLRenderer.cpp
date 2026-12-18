@@ -453,6 +453,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
     }
     const size_t sceneBegin = m_batches.size();
+    for (size_t b = 0; b < sceneBegin; ++b)
+        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
@@ -472,6 +474,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             }
             m_picked.push_back(i);
         }
+        if (!screenshotPath.empty() && std::getenv("REDLINE_TRI_REPORT"))
+            logHeaviestDraws(m_picked, camera.position);
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
     }
     const size_t glassBegin = m_batches.size();

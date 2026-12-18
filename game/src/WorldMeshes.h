@@ -7,8 +7,10 @@ namespace sandbox {
 // Streaming layers for each chunk of the world.
 enum ChunkLayer : int {
     LayerDetailed = 0,  // close up: everything (road markings, lamps, shop fronts)
-    LayerFar = 1,       // far away: just the big shapes
-    LayerInteriors = 2, // shop furniture and fittings, only when you're near
+    LayerMid = 1,       // a few blocks off: the streets as close up, buildings as their simple shapes
+                        // (the shader paints their windows), a fraction of the triangles
+    LayerFar = 2,       // far away: just the big shapes
+    LayerInteriors = 3, // shop furniture and fittings, only when you're near
 };
 
 // Builds one layer of one chunk. Safe to call from several threads at once.

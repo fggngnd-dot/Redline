@@ -141,6 +141,7 @@ struct RenderStats {
     size_t drawCalls = 0;
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
+    size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
@@ -315,6 +316,9 @@ protected:
     // calls and batches in m_stats.
     void batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera, const glm::vec3& relativeTo,
                     std::vector<InstanceRecord>& records, std::vector<DrawBatch>& batches);
+    // Debugging (env REDLINE_TRI_REPORT=1, on screenshot frames): logs the draws
+    // with the most triangles in view, where they are and how big.
+    void logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const;
     // The record for one draw.
     static InstanceRecord instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo);
 

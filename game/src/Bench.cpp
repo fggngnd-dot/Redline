@@ -25,6 +25,7 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
         return;
     m_draws += double(stats.drawCalls);
     m_triangles += double(stats.triangles);
+    m_shadowTriangles += double(stats.shadowTriangles);
     m_culled += double(stats.meshesCulled);
     m_drawn += double(stats.meshesDrawn);
     m_batches += double(stats.batches);
@@ -63,8 +64,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     out += line;
     std::snprintf(line, sizeof line,
                   "Per frame: %.0f things submitted, %.0f drawn, %.0f culled, %.0f draw calls (%.0f of them instanced batches), "
-                  "%.0fk triangles\n",
-                  m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s, m_triangles / s / 1000.0);
+                  "%.0fk triangles (+ %.0fk in the shadow maps)\n",
+                  m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s, m_triangles / s / 1000.0,
+                  m_shadowTriangles / s / 1000.0);
     out += line;
     if (m_vram > 0.0f) {
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));

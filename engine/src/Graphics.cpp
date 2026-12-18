@@ -116,6 +116,28 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
     }
 }
 
+void Renderer::logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const
+{
+    std::vector<uint32_t> v = visible;
+    std::sort(v.begin(), v.end(), [&](uint32_t a, uint32_t b) {
+        return m_draws[a].mesh->triangleCount() > m_draws[b].mesh->triangleCount();
+    });
+    size_t total = 0;
+    for (uint32_t i : visible)
+        total += m_draws[i].mesh->triangleCount();
+    log::info("Heaviest draws in view (" + std::to_string(total / 1000) + "k triangles in " + std::to_string(visible.size()) + " draws):");
+    for (size_t k = 0; k < v.size() && k < 25; ++k) {
+        const DrawEntry& d = m_draws[v[k]];
+        const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f;
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        char line[200];
+        std::snprintf(line, sizeof line, "  %6zuk tris  %5.0f m away  box %.0f x %.0f x %.0f m  at (%.0f, %.0f)  flags %.0f",
+                      d.mesh->triangleCount() / 1000, double(glm::length(c - camera)), double(size.x), double(size.y),
+                      double(size.z), double(c.x), double(c.z), double(d.params.w));
+        log::info(line);
+    }
+}
+
 void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)
 {
     const std::string path = screenshotPath;

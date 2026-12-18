@@ -1416,12 +1416,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
-                m_picked.push_back(i);
+            if (isHorizonDraw(d.params) || isGlassDraw(d.params) || !lightFrustum.intersects(d.bounds, true))
+                continue;
+            // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
+            const glm::vec3 size = d.bounds.max - d.bounds.min;
+            if (c > 0 && std::max({size.x, size.y, size.z}) < cascadeTexel[c] * 3.0f)
+                continue;
+            m_picked.push_back(i);
         }
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
     }
     cascadeBatches[kCascades] = m_batches.size();
+    for (size_t b = 0; b < m_batches.size(); ++b)
+        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
     const size_t sceneBegin = m_batches.size();
     std::vector<std::pair<float, uint32_t>> glass;
     {
