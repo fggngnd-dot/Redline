@@ -242,7 +242,7 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
         const bool felony = m_stopRequest == 2;
         m_stopRequest = 0;
         const glm::vec3 fwd = player.car->current.rotation * glm::vec3(0, 0, 1);
-        const glm::vec2 behind = xz(player.feet - fwd * 28.0f);
+        const glm::vec2 behind = xz(player.feet - fwd * 15.0f);
         auto fresh = std::make_unique<ServiceUnit>();
         fresh->id = m_nextUnit++;
         fresh->kind = UnitKind::Police;
@@ -665,7 +665,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
         a->orders.chase = true;
         a->orders.destination = xz(st.carAt - carFwd * 5.0f);
         a->orders.targetVelocity = {0.0f, 0.0f};
-        if ((a->speed < 0.8f && st.phaseTime > 1.0f && flatDistance(me, st.carAt) < 16.0f) || st.phaseTime > 10.0f) {
+        if ((a->speed < 0.8f && st.phaseTime > 1.0f && flatDistance(me, st.carAt) < 12.0f) || st.phaseTime > 14.0f) {
             a->hold = true;
             a->orders.chase = false;
             u.phase = ServiceUnit::Phase::OnScene;

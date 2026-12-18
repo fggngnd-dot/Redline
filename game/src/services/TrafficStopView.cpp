@@ -69,11 +69,11 @@ bool TrafficStopView::camera(const Simulation& sim, float blend, glm::vec3& posi
         rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
     }
     // On the dash behind the windscreen, a little right of the middle (where the mount goes).
-    position = pos + rot * glm::vec3(-0.15f, 1.22f, 0.45f);
+    position = pos + rot * glm::vec3(-0.15f, 1.48f, 0.75f); // top of the windscreen
     const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
     // Fixed to the car: straight ahead, turned a touch toward the stopped car if it's off to the side.
     const TrafficStop& st = sim.services().trafficStop();
-    glm::vec3 look = position + fwd * 12.0f + glm::vec3(0.0f, -0.6f, 0.0f);
+    glm::vec3 look = position + fwd * 12.0f + glm::vec3(0.0f, -0.9f, 0.0f);
     const glm::vec3 toCar = st.carAt + glm::vec3(0.0f, 0.7f, 0.0f) - position;
     if (glm::length(toCar) > 1.0f && glm::dot(glm::normalize(toCar), fwd) > 0.5f)
         look = position + glm::normalize(glm::mix(fwd, glm::normalize(toCar), 0.4f)) * 12.0f;

@@ -3685,7 +3685,7 @@ int run(int argc, char** argv)
             }
             missionVoice.update(float(dt));
         }
-        combatView.drawHud(renderer, size, sim, flying || warming || hideHud,
+        combatView.drawHud(renderer, size, sim, flying || warming || hideHud || dashNow,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         for (const std::string& m : sim.takeMessages()) {
             serviceView.message(m, float(sim.time()));
@@ -3780,13 +3780,13 @@ int run(int argc, char** argv)
             }
         }
         dispatchRadio.update(float(dt));
-        placesView->drawHud(*places, renderer, size, flying || warming || hideHud);
+        placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
-        bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud);
-        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud);
+        bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
+        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow);
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
-                            (flying && !shotCam) || warming || hideHud || !sim.stealthEnabled);
+                            (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         if (dashNow)
             stopView.screenEffects(renderer.screenEffects,
@@ -3794,7 +3794,7 @@ int run(int argc, char** argv)
         huntingView.besideMinimap = mapUi->minimapShown();
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f,
-                            flying || warming || shotCam || hideHud);
+                            flying || warming || shotCam || hideHud || dashNow);
         // Sounds you can see: captions and direction marks for gunfire, horns, crashes, blasts; and the gamepad's rumble.
         std::vector<sandbox::HornEvent> horns = sim.takeHorns();
         std::vector<sandbox::CrashEvent> crashes = sim.cars().takeCrashes();
