@@ -1291,6 +1291,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
         bonePalette.clear();
+        occluders.clear();
         return;
     }
 
@@ -1466,6 +1467,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
+        const bool occlusion = prepareOcclusion(camera);
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
@@ -1473,6 +1475,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 ++m_stats.meshesCulled;
                 continue;
             }
+            if (occlusion && hiddenByOccluders(d))
+                continue;
             ++m_stats.meshesDrawn;
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {

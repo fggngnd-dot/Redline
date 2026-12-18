@@ -1,5 +1,6 @@
 #include "redline/Graphics.h"
 #include "redline/Log.h"
+#include "redline/Profiler.h"
 
 #include "gl/GLRenderer.h"
 #if defined(REDLINE_HAS_D3D12)
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <exception>
 #include <glm/common.hpp>
@@ -114,6 +116,41 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         if (batch.count > 1)
             ++m_stats.batches;
     }
+}
+
+bool Renderer::prepareOcclusion(const CameraView& camera)
+{
+    m_stats.occluders = 0;
+    if (!occlusionCulling || occluders.empty()) {
+        occluders.clear();
+        return false;
+    }
+    profile::Scope scope("occlusion");
+    m_occlusion.begin(camera.projection * camera.view, camera.position);
+    for (const OccluderBox& b : occluders)
+        m_occlusion.addBox(b);
+    m_stats.occluders = occluders.size();
+    occluders.clear();
+    m_occlusion.finish();
+    if (!screenshotPath.empty() && std::getenv("REDLINE_OCCLUSION_DUMP")) {
+        // Debugging: the occlusion buffer as a greyscale picture next to the screenshot.
+        const std::vector<uint8_t> img = m_occlusion.debugImage();
+        if (std::FILE* f = std::fopen((screenshotPath + ".occlusion.pgm").c_str(), "wb")) {
+            std::fprintf(f, "P5 %d %d 255\n", OcclusionBuffer::kWidth, OcclusionBuffer::kHeight);
+            std::fwrite(img.data(), 1, img.size(), f);
+            std::fclose(f);
+        }
+    }
+    return true;
+}
+
+bool Renderer::hiddenByOccluders(const DrawEntry& d)
+{
+    if (!m_occlusion.occluded(d.bounds))
+        return false;
+    ++m_stats.meshesOccluded;
+    m_stats.trianglesOccluded += d.mesh->triangleCount();
+    return true;
 }
 
 void Renderer::logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const

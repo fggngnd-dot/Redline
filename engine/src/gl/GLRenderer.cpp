@@ -428,6 +428,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_stats = {};
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
+        occluders.clear();
         return; // minimised
     }
     gatherDraws(meshes, instances);
@@ -458,6 +459,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
+        const bool occlusion = prepareOcclusion(camera);
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
@@ -465,6 +467,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 ++m_stats.meshesCulled;
                 continue;
             }
+            if (occlusion && hiddenByOccluders(d))
+                continue;
             ++m_stats.meshesDrawn;
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {

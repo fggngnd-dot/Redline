@@ -29,6 +29,9 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_culled += double(stats.meshesCulled);
     m_drawn += double(stats.meshesDrawn);
     m_batches += double(stats.batches);
+    m_occluded += double(stats.meshesOccluded);
+    m_occludedTriangles += double(stats.trianglesOccluded);
+    m_occluders += double(stats.occluders);
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
     ++m_samples;
@@ -78,6 +81,9 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
                   "%.0fk triangles (+ %.0fk in the shadow maps)\n",
                   m_submitted / s, m_drawn / s, m_culled / s, m_draws / s, m_batches / s, m_triangles / s / 1000.0,
                   m_shadowTriangles / s / 1000.0);
+    out += line;
+    std::snprintf(line, sizeof line, "Occlusion culling: %.0f buildings as occluders, %.0f meshes hidden (%.0fk triangles not drawn)\n",
+                  m_occluders / s, m_occluded / s, m_occludedTriangles / s / 1000.0);
     out += line;
     if (m_vram > 0.0f) {
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));

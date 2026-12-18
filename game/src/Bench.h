@@ -25,7 +25,7 @@ private:
     std::string m_path, m_label;
     bool m_measuring = false;
     std::vector<float> m_frameMs;
-    double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0;
+    double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0, m_occluded = 0, m_occludedTriangles = 0, m_occluders = 0;
     size_t m_samples = 0;
     float m_vram = 0.0f;
     // GPU pass times (Direct3D 12): sum and worst per pass, in first-seen order.

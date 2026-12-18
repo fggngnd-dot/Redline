@@ -34,7 +34,15 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
 struct BuildingBox {
     glm::vec2 min{0.0f}, max{0.0f};
     float y0 = 0.0f, y1 = 0.0f;
+    bool farSide = false; // occluders: only its far walls hide things (see into it, not through it)
 };
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
+
+// Boxes that are solid all through, inside the block's buildings, for
+// occlusion culling (heights above street level, kerb included). Smaller
+// than the walls (set back behind glass lobbies), so they never hide
+// anything you could see; a shop's ground floor, which you can see into,
+// only hides what's beyond its far walls. Only city blocks.
+void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<BuildingBox>& out);
 
 } // namespace sandbox
