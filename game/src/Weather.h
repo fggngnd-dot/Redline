@@ -18,6 +18,7 @@ struct SkyHere {
     float cloudCover = 0.45f; // 0 clear .. 1 overcast
     float cloudDensity = 1.0f;
     float aurora = 0.0f;      // 0 .. 1 (only shows at night)
+    float haze = 0.5f;        // 0 crisp .. 1 a warm, milky summer haze (softer sun, paler distance)
 };
 
 // The sky at a point of the island (world metres; north is -Z) at a given

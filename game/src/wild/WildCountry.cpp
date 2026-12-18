@@ -1,4 +1,5 @@
 #include "WildCountry.h"
+#include "Foliage.h"
 
 #include "GroundMeshes.h"
 #include "Random.h"
@@ -784,32 +785,50 @@ void buildDen(MeshBuilder& mb, const World& w, const Poi& poi, bool far)
 
 void bush(MeshBuilder& mb, glm::vec3 p, Random& rng)
 {
-    const glm::vec3 green = glm::vec3(0.2f, 0.33f, 0.13f) * rng.range(0.75f, 1.15f) + glm::vec3(rng.range(0.0f, 0.06f), 0.0f, 0.0f);
+    // A leafy shrub of leaf cards (the same leaves as the trees'), a few
+    // overlapping clumps of it.
     const float size = rng.range(0.45f, 1.0f);
-    const int clumps = rng.range(3, 5);
+    const int clumps = rng.range(1, 3);
     for (int i = 0; i < clumps; ++i) {
-        const float a = rng.range(0.0f, 2.0f * kPi), d = rng.range(0.0f, 0.6f) * size;
-        const float r = size * rng.range(0.45f, 0.75f);
-        mb.ellipsoid(p + glm::vec3(std::cos(a) * d, r * 0.65f, std::sin(a) * d), glm::vec3(r, r * 0.8f, r),
-                     green * rng.range(0.85f, 1.12f), Material::Foliage, 8, 5);
+        const float a = rng.range(0.0f, 2.0f * kPi), d = rng.range(0.0f, 0.5f) * size;
+        sandbox::bush(mb, p + glm::vec3(std::cos(a) * d, 0.0f, std::sin(a) * d), size * rng.range(0.6f, 0.9f), rng.next());
     }
 }
 
 void fern(MeshBuilder& mb, glm::vec3 p, Random& rng)
 {
-    // A rosette of drooping fronds.
-    const glm::vec3 green(0.24f, 0.42f, 0.14f);
-    const int fronds = 7;
-    const float len = rng.range(0.5f, 0.9f), turn = rng.range(0.0f, 1.0f);
+    // A rosette of arching fronds, each a stem with pairs of leaflets that
+    // shrink toward the tip.
+    const glm::vec3 green = glm::vec3(0.13f, 0.27f, 0.06f) * rng.range(0.85f, 1.15f);
+    const int fronds = rng.range(6, 9);
+    const float len = rng.range(0.55f, 1.0f), turn = rng.range(0.0f, 1.0f);
+    const int pairs = 11;
     for (int i = 0; i < fronds; ++i) {
-        const float a = turn + 2.0f * kPi * float(i) / float(fronds);
+        const float a = turn + 2.0f * kPi * (float(i) + rng.range(-0.2f, 0.2f)) / float(fronds);
         const glm::vec3 d(std::cos(a), 0.0f, std::sin(a)), s(-d.z, 0.0f, d.x);
-        const glm::vec3 mid = p + d * (len * 0.5f) + glm::vec3(0, len * 0.45f, 0), tip = p + d * len + glm::vec3(0, len * 0.15f, 0);
-        const glm::vec3 c = green * rng.range(0.8f, 1.15f);
-        mb.triangle(p, mid + s * (len * 0.16f), mid - s * (len * 0.16f), c, Material::Foliage);
-        mb.triangle(p, mid - s * (len * 0.16f), mid + s * (len * 0.16f), c, Material::Foliage);
-        mb.triangle(mid - s * (len * 0.16f), mid + s * (len * 0.16f), tip, c, Material::Foliage);
-        mb.triangle(mid + s * (len * 0.16f), mid - s * (len * 0.16f), tip, c, Material::Foliage);
+        const float rise = rng.range(0.7f, 1.1f), l = len * rng.range(0.8f, 1.1f);
+        auto at = [&](float t) { return p + d * (l * t) + glm::vec3(0, l * rise * (t * (1.0f - t) * 1.6f + 0.05f), 0); };
+        const glm::vec3 c = green * rng.range(0.85f, 1.15f);
+        for (int k = 1; k <= pairs; ++k) {
+            const float t = float(k) / float(pairs + 1);
+            const glm::vec3 base = at(t), next = at(std::min(t + 0.6f / float(pairs), 1.0f));
+            const glm::vec3 along = glm::normalize(next - base);
+            const float leaf = l * 0.22f * std::sin(kPi * std::pow(t, 0.7f)) + 0.015f;
+            const glm::vec3 tone = c * (0.8f + 0.3f * t);
+            for (float side : {-1.0f, 1.0f}) {
+                const glm::vec3 tip = base + (s * side * 0.9f + along * 0.45f - glm::vec3(0, 0.25f, 0)) * leaf;
+                const glm::vec3 w = along * (leaf * 0.16f);
+                mb.triangle(base - w, base + w, tip, tone, Material::Foliage);
+                mb.triangle(base + w, base - w, tip, tone, Material::Foliage);
+            }
+        }
+        // The stem.
+        for (int k = 0; k < 4; ++k) {
+            const glm::vec3 q0 = at(float(k) / 4.0f), q1 = at(float(k + 1) / 4.0f);
+            const glm::vec3 w = s * 0.006f;
+            mb.quad(q0 - w, q0 + w, q1 + w, q1 - w, c * 0.7f, Material::Foliage);
+            mb.quad(q0 + w, q0 - w, q1 - w, q1 + w, c * 0.7f, Material::Foliage);
+        }
     }
 }
 

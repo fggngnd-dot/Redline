@@ -1,4 +1,6 @@
 #include "WorldMeshes.h"
+#include "PowerLines.h"
+#include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
 #include "GroundMeshes.h"
@@ -1403,6 +1405,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             continue; // hand-built (places/, power/), added elsewhere
         if (lot.house)
             house(mb, lot, k, far);
+        else if (isYardLot(b, lot))
+            industrialYard(mb, b, lot, k, far, g_buildingCollision);
         else
             building(mb, lot, b, k, b.density, far);
     }
@@ -1527,6 +1531,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
+            powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             switch (plan.kind) {
             case BlockKind::Urban:
             case BlockKind::Park:
