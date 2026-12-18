@@ -625,8 +625,15 @@ recording (only the police radio's voices are text-to-speech):
   bugling in Colorado, wild hogs grunting and squealing, a black bear's growl
   when it's had enough of you, red foxes screaming at night. Calls carry as far
   as they do outdoors, late and dulled with distance.
+- **Where a shot rings**: each gunshot gets the reflections of the space it's
+  fired in, made from real impulse responses (a clap between five-storey
+  blocks, a clap in an alley, a balloon in a big room and in a concrete
+  stairwell); out in parks and fields, far-off gunfire rolls back instead.
+- **Explosions and fire**: real blasts (land mines going off, a controlled
+  blast in a railway cutting, black powder in fog; a granite quarry blast
+  heard from 800 m for far ones), and burning cars that crackle and then roar.
 
-They are FLAC files in `assets/sounds` (about 38 MB, copied next to the game
+They are FLAC files in `assets/sounds` (about 40 MB, copied next to the game
 on configure), cut from Freesound recordings under CC0 or CC BY (never NC) by
 `tools/sounds/build_sounds.py`, which also writes the credits in
 `assets/sounds/CREDITS.md`. `RedlineSoundChecks` fails if any `Voice` in the

@@ -4,6 +4,7 @@
 #include "Player.h"
 #include "Simulation.h"
 #include "World.h"
+#include "services/Services.h"
 #include "wildlife/Wildlife.h"
 
 #include <redline/Audio.h>
@@ -147,6 +148,28 @@ const char* ambienceName(AmbienceBed b)
     }
 }
 
+const char* gunTailAt(const World& world, const glm::vec3& at)
+{
+    for (const PlaceSite& s : world.placeSites())
+        if (s.valid() && at.x > s.x0 && at.x < s.x1 && at.z > s.z0 && at.z < s.z1 && at.y < 12.0f) {
+            const float area = (s.x1 - s.x0) * (s.z1 - s.z0);
+            return area > 900.0f ? "guns/tail_stairwell" : "guns/tail_room"; // big halls ring long
+        }
+    const glm::vec2 p(at.x, at.z);
+    if (world.density(p) < 0.15f)
+        return nullptr;
+    const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+    const BlockKind kind = world.blockKind(bx, bz);
+    if (kind != BlockKind::Urban && kind != BlockKind::Landmark)
+        return nullptr; // parks and the lakefront: open
+    // Deep inside a block, between the buildings: an alley. On the street or
+    // its pavement: the street's walls.
+    const glm::vec2 lo = world.blockMin(bx, bz);
+    const float size = world.settings().blockSize;
+    const float inside = std::min(std::min(p.x - lo.x, lo.x + size - p.x), std::min(p.y - lo.y, lo.y + size - p.y));
+    return inside > 7.0f ? "guns/tail_alley" : "guns/tail_street";
+}
+
 AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar)
 {
     AmbienceMix m;
@@ -199,6 +222,14 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
                 bank.takes(std::string("steps/") + stepSurfaceName(StepSurface(s)) + (r ? "_run" : "_walk"));
         }
     m_el = bank.takes("amb/el_train");
+    m_bang = bank.takes("fire/explosion");
+    m_bangFar = bank.takes("fire/explosion_far");
+    for (FireVoice& f : m_fires) {
+        f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
+        f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 7.0f);
+        m_device.add(f.crackle);
+        m_device.add(f.roar);
+    }
     m_calls.resize(size_t(wildlife::kSpeciesCount));
     for (int s = 0; s < wildlife::kSpeciesCount; ++s)
         if (const char* name = callName(wildlife::SpeciesId(s)))
@@ -210,6 +241,21 @@ WorldAudio::~WorldAudio()
     for (auto& b : m_beds)
         if (b)
             m_device.remove(b.get());
+    for (FireVoice& f : m_fires) {
+        m_device.remove(f.crackle.get());
+        m_device.remove(f.roar.get());
+    }
+}
+
+void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right)
+{
+    for (const Blast& b : blasts) {
+        const float size = std::clamp(b.radius * b.strength / 140.0f, 0.15f, 1.2f); // a car's tank ~1
+        const float dist = glm::length(b.position - listener);
+        const bool far = dist > 280.0f;
+        const auto& takes = far && !m_bangFar.empty() ? m_bangFar : m_bang;
+        oneShot(takes, b.position, (far ? 2.2f : 1.3f) * size, 1.05f - 0.15f * size, listener, right, 3000.0f);
+    }
 }
 
 void WorldAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
@@ -260,6 +306,36 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             continue;
         m_beds[size_t(i)]->gain = mix.gain[size_t(i)] * (0.35f + 0.65f * mix.muffle) * 0.9f;
         m_beds[size_t(i)]->cutoffHz = mix.muffle < 1.0f ? 600.0f + 4000.0f * mix.muffle : 20000.0f;
+    }
+
+    // Burning cars: the nearest two crackle, and roar once they're well alight.
+    {
+        std::vector<std::pair<float, const CarFire*>> burning;
+        for (const CarFire& f : sim.services().fires())
+            if (!f.out && f.smoulder <= 0.0f && f.burning > 0.0f) {
+                const float d = glm::length(f.position - listener);
+                if (d < 160.0f)
+                    burning.emplace_back(d, &f);
+            }
+        std::sort(burning.begin(), burning.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < 2; ++i) {
+            FireVoice& v = m_fires[i];
+            if (i >= burning.size()) {
+                v.crackle->gain = 0.0f;
+                v.roar->gain = 0.0f;
+                continue;
+            }
+            const auto& [d, f] = burning[i];
+            const glm::vec3 off = f->position - listener;
+            const float near01 = 1.0f / (1.0f + (d / 8.0f) * (d / 8.0f));
+            const float pan = d > 0.5f ? glm::dot(off / d, listenerRight) * 0.7f : 0.0f;
+            const float muffle = 0.4f + 0.6f * mix.muffle;
+            v.crackle->gain = std::min(1.0f, 0.3f + f->intensity) * near01 * 1.2f * muffle;
+            v.roar->gain = smooth(0.4f, 1.0f, f->intensity) * near01 * 1.4f * muffle;
+            v.crackle->pan = pan;
+            v.roar->pan = pan;
+            v.crackle->cutoffHz = v.roar->cutoffHz = 16000.0f / (1.0f + d / 60.0f);
+        }
     }
 
     // The El: a train every minute or two when you're near its tracks.
@@ -458,6 +534,50 @@ bool renderWorldAudioDemo(const std::string& path)
             p.gain = 0.8f;
             mixer.add(std::make_shared<OneShotVoice>(c, p));
             run(std::min(c->seconds(), 9.0f) + 0.4f);
+        }
+    }
+    if (beds.size() > size_t(AmbienceBed::Night))
+        beds[size_t(AmbienceBed::Night)]->gain = 0.0f;
+    // A pistol shot in the open, then in a street, an alley, a room and a stairwell.
+    const auto pistol = bank.takes("guns/pistol");
+    for (const char* space : {"", "guns/tail_street", "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"}) {
+        if (pistol.empty())
+            break;
+        OneShotVoice::Params p;
+        p.gain = 0.7f;
+        mixer.add(std::make_shared<OneShotVoice>(pistol[0], p));
+        for (const ClipPtr& c : *space ? bank.takes(space) : bank.takes("guns/distant")) {
+            OneShotVoice::Params t;
+            t.gain = *space ? 0.45f : 0.2f;
+            t.delay = *space ? 0.004f : 0.045f;
+            mixer.add(std::make_shared<OneShotVoice>(c, t));
+            break;
+        }
+        run(2.5f);
+    }
+    // A car fire taking hold, then going up; a blast far off.
+    {
+        auto crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
+        auto roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"));
+        mixer.add(crackle);
+        mixer.add(roar);
+        crackle->gain = 0.6f;
+        run(4.0f);
+        roar->gain = 0.8f;
+        run(4.0f);
+        for (const ClipPtr& c : bank.takes("fire/explosion")) {
+            OneShotVoice::Params p;
+            p.gain = 0.9f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(std::min(c->seconds(), 6.0f));
+        }
+        crackle->gain = 0.0f;
+        roar->gain = 0.0f;
+        for (const ClipPtr& c : bank.takes("fire/explosion_far")) {
+            OneShotVoice::Params p;
+            p.gain = 0.9f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(c->seconds());
         }
     }
     run(1.0f);

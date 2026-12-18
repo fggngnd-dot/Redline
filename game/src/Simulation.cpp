@@ -585,6 +585,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
 {
+    if (m_explosions.size() < 64)
+        m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -1188,6 +1190,13 @@ std::vector<std::string> Simulation::takeMessages()
     return out;
 }
 
+std::vector<Simulation::Explosion> Simulation::takeExplosions()
+{
+    std::vector<Explosion> out;
+    out.swap(m_explosions);
+    return out;
+}
+
 std::vector<glm::vec3> Simulation::takeServiceShots()
 {
     std::vector<glm::vec3> out;
@@ -1310,8 +1319,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         d.kind = Disturbance::Kind::Gunshot;
         d.position = at;
         d.radius = 120.0f;
-        m_serviceDisturbances.push_back(d);
-        m_serviceShots.push_back(at); // a bang
+        m_serviceDisturbances.push_back(d); // (the bang itself: takeExplosions)
     }
     for (RadioLine& m : ev.radio)
         m_radio.push_back(std::move(m));
@@ -1687,8 +1695,7 @@ void Simulation::stepPower(const SimInput& input)
             break;
         case K::Explosion: {
             // A transformer going up: a bang heard blocks away, a shock wave, and fire.
-            m_powerSparks.push_back({e.position, m_time});
-            m_serviceShots.push_back(e.position);
+            m_powerSparks.push_back({e.position, m_time}); // its bang: blastAt below (takeExplosions)
             Disturbance d;
             d.kind = Disturbance::Kind::Gunshot;
             d.position = e.position;

@@ -58,6 +58,12 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | fight/punch | [Face Punch, Body Impact, 4x](https://freesound.org/people/Kinoton/sounds/503277/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/whoosh | [Whoosh](https://freesound.org/people/qubodup/sounds/60013/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fight/whoosh | [swosh-22.flac](https://freesound.org/people/qubodup/sounds/60009/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/car_fire | [Fire Auto - car on fire](https://freesound.org/people/florianreichelt/sounds/563765/) | florianreichelt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/explosion | [Explosion with debris - authentic. 4kg TNT](https://freesound.org/people/sidohzen/sounds/165808/) | sidohzen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/explosion | [Blast.wav](https://freesound.org/people/Benboncan/sounds/73005/) | Benboncan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/explosion | [USAT BOMB.wav](https://freesound.org/people/sandyrb/sounds/35643/) | sandyrb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/explosion_far | [Quarry blasting.wav](https://freesound.org/people/juskiddink/sounds/82682/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/large_fire | [R27-25-Large Fire Burning.wav](https://freesound.org/people/craigsmith/sounds/483318/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/casing | [Brass bullet shell casing drop onto concrete, multiple takes](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Distant gun shots with wind noise.wav](https://freesound.org/people/moosegravy/sounds/435407/) | moosegravy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Gunshot, Distant, A.wav](https://freesound.org/people/InspectorJ/sounds/417345/) | InspectorJ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -71,7 +77,7 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | guns/impact_metal | [HeavyBulletPing.mp3](https://freesound.org/people/wilhellboy/sounds/351371/) | wilhellboy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/impact_metal | [bullet hits the car](https://freesound.org/people/BorekPL/sounds/399550/) | BorekPL | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/mag_in, guns/mag_out | [A Glock handgun having its magazine removed and re-inserted // 3 takes](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/854460/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/pistol | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol, guns/tail_alley, guns/tail_room, guns/tail_stairwell, guns/tail_street | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pistol, guns/smg | [Glock 19X](https://freesound.org/people/areniporgen/sounds/828786/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pump | [Pump Action Shotgun](https://freesound.org/people/awrmacd/sounds/387190/) | awrmacd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -86,6 +92,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/tail_stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/tail_street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | radio/key_up | [Radio Buzz / Squelch 1](https://freesound.org/people/magnuswaker/sounds/522164/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

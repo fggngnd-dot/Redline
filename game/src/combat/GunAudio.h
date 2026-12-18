@@ -16,6 +16,7 @@
 #include <redline/SoundBank.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,6 +31,11 @@ class GunAudio {
 public:
     explicit GunAudio(redline::audio::AudioDevice& device);
     ~GunAudio();
+
+    // Where a shot is fired decides how it rings: the recording of the space's
+    // reflections ("guns/tail_street", "guns/tail_room"...), or nullptr out in
+    // the open (then far-off gunfire rolls back off the hills). Set by the game.
+    std::function<const char*(const glm::vec3&)> tailAt;
 
     // Once per frame, with what the combat system did since the last frame.
     void update(const std::vector<ShotEvent>& shots, const std::vector<ImpactEvent>& impacts, const Combat& combat,

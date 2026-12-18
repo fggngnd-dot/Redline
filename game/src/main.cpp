@@ -1267,6 +1267,9 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
+    // Gunshots ring with the space they're fired in (WorldAudio.h: gunTailAt).
+    combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
+    carAudio.tailAt = combatView.audio().tailAt;
     combatView.loadHud(renderer);
     // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
     sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
@@ -3825,6 +3828,10 @@ int run(int argc, char** argv)
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            std::vector<sandbox::WorldAudio::Blast> blasts;
+            for (const auto& e : sim.takeExplosions())
+                blasts.push_back({e.position, e.radius, e.strength});
+            worldAudio.explosions(blasts, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
