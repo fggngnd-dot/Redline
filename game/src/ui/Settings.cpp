@@ -124,6 +124,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("controls.vibration", &s.vibration);
     add("controls.vibration_strength", &s.vibrationStrength);
     add("gameplay.hud", &s.hud);
+    add("gameplay.minimap3d", &s.minimap3d);
     f["gameplay.units"] = {[&s] { return std::string(s.units == Units::Metric ? "metric" : "imperial"); },
                            [&s](const std::string& x) { s.units = x == "metric" ? Units::Metric : Units::Imperial; }};
     add("gameplay.camera_shake", &s.cameraShake);

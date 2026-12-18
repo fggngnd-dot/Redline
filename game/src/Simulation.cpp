@@ -711,6 +711,10 @@ void Simulation::stepWildlife(const SimInput& input)
         if (godMode)
             continue;
         m_hunting->playerHurt(a.damage, a.species);
+        for (const auto& animal : m_wildlife->animals())
+            if (animal->id == a.animal)
+                noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
+                            0x40000000u | a.animal});
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
@@ -1133,6 +1137,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             if (bodyEnabled)
                 m_body->hurt(body::Body::Cause::Gunshot, h.damage, zone);
             changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
+            noteAttack({h.from, hud::AttackKind::Gun, h.damage, h.shooter});
         }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
         // Health comes back faster on a full stomach (the health core).

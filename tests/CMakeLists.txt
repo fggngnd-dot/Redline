@@ -42,3 +42,8 @@ target_link_libraries(RedlineStealthChecks PRIVATE RedlineGame)
 # on the island (people go down, crawl, stagger off clutching wounds).
 add_executable(RedlineGoreChecks GoreChecks.cpp)
 target_link_libraries(RedlineGoreChecks PRIVATE RedlineGame)
+
+# The HUD's sums: which way threats are on screen, the edge glow for police
+# and callers, damage arrows refreshing and fading, the 3D minimap's buildings.
+add_executable(RedlineHudChecks HudChecks.cpp)
+target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)

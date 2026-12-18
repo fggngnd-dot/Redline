@@ -339,52 +339,20 @@ void BodyView::drawHud(const Simulation& sim, const BodyShops& shops, int cash, 
     m_hud.append(renderer.overlay);
     const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
 
-    // --- The cores: three rings, bottom left. Outer ring = the bar, the disc inside = the core.
-    if (sim.bodyEnabled) {
-        const Effects e = body.effects();
-        struct Ring {
-            const char* label;
-            float bar, core;
-            Rgba colour;
-        };
-        const Ring rings[3] = {
-            {"HEALTH", sim.health() / 100.0f, body.core(Core::Health) / 100.0f, {0.92f, 0.25f, 0.25f, 1.0f}},
-            {"STAMINA", body.stamina() / std::max(e.staminaMax, 1.0f), body.core(Core::Stamina) / 100.0f, {0.98f, 0.82f, 0.3f, 1.0f}},
-            {"FOCUS", body.focus() / 100.0f, body.core(Core::Focus) / 100.0f, {0.4f, 0.75f, 1.0f, 1.0f}},
-        };
-        const float r = 30.0f * u, gap = 84.0f * u;
-        const glm::vec2 first(ringsX * u, H - 150.0f * u); // above the weapons' key help
-        for (int i = 0; i < 3; ++i) {
-            const Ring& ring = rings[i];
-            const glm::vec2 c = first + glm::vec2(gap * float(i), 0.0f);
-            m_hud.disc(c, r + 5.0f * u, Rgba::black(0.45f));
-            m_hud.ring(c, r, 5.0f * u, Rgba::white(0.18f));
-            const float bar = std::clamp(ring.bar, 0.0f, 1.0f);
-            if (bar > 0.002f)
-                m_hud.arc(c, r - 2.5f * u, r + 2.5f * u, -kPi * 0.5f, -kPi * 0.5f + 2.0f * kPi * bar, ring.colour);
-            // The core: a pie filling the middle, blinking when nearly empty.
-            const float core = std::clamp(ring.core, 0.0f, 1.0f);
-            const bool low = core < 0.15f && std::fmod(m_time, 1.0f) < 0.5f;
-            m_hud.disc(c, r * 0.68f, Rgba::black(0.4f));
-            if (core > 0.002f)
-                m_hud.arc(c, 0.0f, r * 0.66f, -kPi * 0.5f, -kPi * 0.5f + 2.0f * kPi * core,
-                          low ? Rgba{1.0f, 0.3f, 0.3f, 0.95f} : ring.colour.withAlpha(0.75f));
-            m_hud.shadowedText(ring.label, {c.x, c.y + r + 24.0f * u}, 17.0f * u, Rgba::white(0.85f), TextAlign::Center);
-        }
-        // Status lines above the rings, worst first.
+    // --- The cores are bars on the main HUD (hud/Hud.h, top left). Under them:
+    // status lines ("Drunk", "Broken leg"), worst first, and the clock.
+    if (sim.bodyEnabled && shops.openVendor() < 0) {
         const std::vector<Status> statuses = body.statuses();
-        float y = first.y - r - 20.0f * u;
+        const float x = 44.0f * u;
+        float y = statusTop * u;
         int shown = 0;
-        const int maxShown = shops.openVendor() >= 0 ? 3 : 6; // leave room for a shop's menu
         for (const Status& s : statuses) {
-            if (shown++ >= maxShown)
+            if (shown++ >= 5)
                 break;
-            m_hud.shadowedText(s.text, {first.x - r, y}, 22.0f * u, severityColour(s.severity));
-            y -= 26.0f * u;
+            m_hud.shadowedText(s.text, {x, y}, 22.0f * u, severityColour(s.severity));
+            y += 25.0f * u;
         }
-        // The clock.
-        if (shops.openVendor() < 0)
-            m_hud.shadowedText(body.clockText(), {first.x - r, y - 4.0f * u}, 20.0f * u, Rgba::white(0.7f));
+        m_hud.shadowedText(body.clockText(), {x, y + 2.0f * u}, 19.0f * u, Rgba::white(0.7f));
     }
 
     // --- Toasts: what just happened to your body (bottom middle, above the prompts).
@@ -409,7 +377,7 @@ void BodyView::drawHud(const Simulation& sim, const BodyShops& shops, int cash, 
         const float x = 60.0f * u, w = 560.0f * u, rowH = 38.0f * u;
         const int rows = std::min(int(menu.size()), 8);
         const int first = std::clamp(shops.selected() - rows / 2, 0, std::max(0, int(menu.size()) - rows));
-        float y = 110.0f * u;
+        float y = (statusTop + 20.0f) * u;
         const float panelH = 70.0f * u + rowH * float(rows) + 80.0f * u;
         m_hud.rect({x, y}, {w, panelH}, Rgba::black(0.62f));
         m_hud.rect({x, y}, {w, 6.0f * u}, {0.95f, 0.78f, 0.25f, 1.0f});

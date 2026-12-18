@@ -15,6 +15,7 @@
 #include "combat/Combat.h"
 #include "damage/Scene.h"
 #include "hunting/Hunting.h"
+#include "hud/HudLogic.h"
 #include "power/PowerGrid.h"
 #include "stealth/Stealth.h"
 #include "services/Services.h"
@@ -134,6 +135,14 @@ public:
 
     // The player's health (0..100), and what happens when it runs out or the police catch you.
     float health() const { return m_health; }
+    // Hits on the player since the last call, and where they came from (the HUD's damage arrows).
+    std::vector<hud::Attack> takeAttacks() { return std::move(m_attacks); }
+    // Tells the HUD about a hit (the game's own attacks call it; the dev menu's tests too).
+    void noteAttack(const hud::Attack& a)
+    {
+        if (m_attacks.size() < 64)
+            m_attacks.push_back(a);
+    }
     bool wasted() const { return m_wastedTimer > 0.0f; }
     bool busted() const { return m_bustedTimer > 0.0f; }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
@@ -225,6 +234,7 @@ private:
     std::vector<glm::vec3> m_serviceShots;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
     float m_health = 100.0f;
+    std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
     float m_time = 0.0f;

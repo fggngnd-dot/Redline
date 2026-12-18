@@ -286,38 +286,16 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
     const WantedLevel& wanted = sim.services().wanted();
     const float simTime = sim.time();
 
-    // Wanted stars, top right.
+    // The stars and cash are the main HUD's (hud/Hud.h); what the police know goes under them.
     if (!flying) {
-        const float r = 21.0f * s;
-        const float gap = 50.0f * s;
-        const glm::vec2 first(float(size.x) - 48.0f * s - gap * 4.0f, 60.0f * s);
-        const bool blink = wanted.searching(simTime) && std::fmod(time, 0.9f) < 0.45f;
-        for (int i = 0; i < 5; ++i) {
-            const glm::vec2 c = first + glm::vec2(gap * float(i), 0.0f);
-            const bool lit = i < wanted.stars();
-            Rgba col = lit ? Rgba{1.0f, 0.82f, 0.25f, blink ? 0.45f : 1.0f} : Rgba::black(0.35f);
-            glm::vec2 pts[10];
-            for (int k = 0; k < 10; ++k) {
-                const float a = -kPi * 0.5f + float(k) * kPi / 5.0f;
-                const float rr = (k % 2 == 0) ? r : r * 0.45f;
-                pts[k] = c + glm::vec2(std::cos(a), std::sin(a)) * rr;
-            }
-            for (int k = 0; k < 10; ++k) {
-                // A dark rim first, then the star.
-                hud.triangle(c, pts[k] * 1.0f + (pts[k] - c) * 0.18f, pts[(k + 1) % 10] + (pts[(k + 1) % 10] - c) * 0.18f,
-                             Rgba::black(lit ? 0.55f : 0.25f));
-            }
-            for (int k = 0; k < 10; ++k)
-                hud.triangle(c, pts[k], pts[(k + 1) % 10], col);
-        }
         if (wanted.active()) {
             std::string line = wanted.hot(simTime) ? "POLICE HAVE EYES ON YOU" : "SEARCHING THE AREA";
-            hud.shadowedText(line, {float(size.x) - 40.0f * s, 112.0f * s}, 26.0f * s,
+            hud.shadowedText(line, {float(size.x) - 42.0f * s, 152.0f * s}, 24.0f * s,
                              wanted.hot(simTime) ? Rgba{1.0f, 0.35f, 0.3f, 1.0f} : Rgba::white(0.9f), TextAlign::Right);
         }
         if (wanted.active() && subtitles) {
             // What they're going on: who, what car, and how fresh it is.
-            float y = 142.0f * s;
+            float y = 180.0f * s;
             const SuspectDescription& d = wanted.description();
             const std::string who = d.person(simTime), car = d.vehicle(simTime);
             if (!who.empty()) {
@@ -334,7 +312,7 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
                           wanted.crimes() == 1 ? "" : "s", double(wanted.heat()));
             hud.shadowedText(line2, {float(size.x) - 40.0f * s, y}, 19.0f * s, Rgba::white(0.6f), TextAlign::Right);
         }
-        // Health, bottom left (only once hurt), unless the body's rings show it.
+        // Health, bottom left (only once hurt), when the main HUD's bars aren't up.
         if (healthBar && sim.health() < 99.5f && !sim.bodyEnabled) {
             const glm::vec2 at(40.0f * s, float(size.y) - 56.0f * s), barSize(260.0f * s, 12.0f * s);
             hud.rect(at - glm::vec2(3.0f * s), barSize + glm::vec2(6.0f * s), Rgba::black(0.5f));
@@ -377,8 +355,8 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
         }
     }
 
-    // Radio chatter, top left: each line fades after a while.
-    float y = 54.0f * s;
+    // Radio chatter, left, under the health bars and body statuses: each line fades after a while.
+    float y = 330.0f * s;
     for (const Line& l : m_lines) {
         if (!subtitles)
             break;

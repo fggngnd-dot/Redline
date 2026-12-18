@@ -1686,4 +1686,18 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
     return out;
 }
 
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
+{
+    if (lot.utility || lot.place != PlaceId::None)
+        return;
+    if (lot.house) {
+        const float inset = 1.5f;
+        out.push_back({{lot.x0 + inset, lot.z0 + inset}, {lot.x1 - inset, lot.z1 - inset}, 0.0f, 7.0f});
+        return;
+    }
+    const Massing m = massingFor(lot, 0.0f, density);
+    for (const Massing::Tier& t : m.tiers)
+        out.push_back({t.min, t.max, t.y0, t.y1});
+}
+
 } // namespace sandbox
