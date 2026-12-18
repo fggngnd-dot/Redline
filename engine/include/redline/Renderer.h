@@ -84,6 +84,8 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
+    glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
 
     // Ready-made times of day.
@@ -252,6 +254,12 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Upscaling (look step 1b): the world is drawn at renderScale x the
+    // window's size in each direction (0.5..1), temporal AA gathers the
+    // missing detail over frames, then a sharpening upscaler (Catmull-Rom +
+    // contrast-adaptive sharpening) fills the window. 1 = native.
+    float renderScale = 1.0f;
+    float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
@@ -261,6 +269,9 @@ public:
     // holding the masks (set by the game; -1 = none), grime its strength.
     int grimeLayer = -1;
     float grime = 1.0f;
+    // The wild grass cards' texture layer (set by the game): grass bends from
+    // its roots in the wind where other leaves sway whole. -1 = none.
+    int grassLayer = -1;
     // Volumetric light: sun shafts through the haze (shadowed by buildings
     // and trees) and halos round lamps, headlights and signs. 0 = off.
     float volumetricSun = 4.0f;
