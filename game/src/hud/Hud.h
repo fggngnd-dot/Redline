@@ -57,6 +57,10 @@ struct HudFrame {
     std::vector<Threat> threats;
     std::vector<CompassMark> marks;
     bool metric = false;                    // distances on the compass
+    // Radiation (nuclear/): the dosimeter shows when the dose rate is above
+    // background or the player has taken a dose. Sv/h and Sv.
+    float doseRate = 0.0f, dose = 0.0f;
+    bool dosimeter = false;
 };
 
 // Fills in the threats round the player: officers and patrol cars, people
@@ -91,6 +95,7 @@ private:
     void drawBars(const HudFrame& f, float u, float t);
     void drawTopRight(const HudFrame& f, float W, float u, float t);
     void drawCompass(const HudFrame& f, float W, float u);
+    void drawDosimeter(const HudFrame& f, float u, float t);
     void drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t);
     void drawDamage(const HudFrame& f, float W, float H, float u, float now);
     void icon(int which, glm::vec2 c, float r, redline::Rgba col);

@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "Weather.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "vehicles/softbody/CrashSystem.h"
@@ -14,6 +15,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <iterator>
 #include <cstdio>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -374,6 +376,7 @@ Simulation::~Simulation()
     m_services.reset();
     m_destruction.reset();
     m_fuel.reset();
+    m_reactor.reset();
     m_wildlife.reset();
     m_peds.reset();
     m_traffic.reset();
@@ -409,6 +412,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_fight->clear();
     m_fuel.reset(); // it looks at the old world
     m_fuelEvents.clear();
+    m_reactor.reset();
+    m_reactorScene.reset();
+    m_reactorRig = 0.0f;
+    m_reactorEvents.clear();
+    m_dose = m_doseRate = 0.0f;
+    m_doseStage = 0;
     m_world = std::move(world);
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
@@ -452,6 +461,11 @@ void Simulation::resetAfterStressTest()
     m_destruction->clear(true); // every building stands again
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
+    m_reactor->clear();        // and Unit 0 sealed again, the fallout gone
+    m_reactorRig = 0.0f;
+    m_reactorEvents.clear();
+    m_dose = m_doseRate = 0.0f;
+    m_doseStage = 0;
     forwardChunkRebuilds();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -696,6 +710,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     }
     if (m_fuel)
         m_fuel->blast(centre, radius, strength);
+    if (m_reactor)
+        m_reactor->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
     for (const Prop& p : m_props) {
         const glm::vec3 pos = toGlm(bi.GetPosition(p.body));
@@ -1223,6 +1239,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     m_cars->updateParked(*m_world, m_player->feet());
     stepDestruction();
+    stepReactor(input);
 
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
     // care if one of them sees it (services/TrafficStops.cpp).
@@ -1639,10 +1656,24 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             for (const auto& [shortId, lot] : m_structureFireIds)
                 if (shortId == h.fire)
                     m_destruction->hose(lot, h.at, h.seconds);
-    for (const HoseLine& h : ev.hoses)
+    for (const HoseLine& h : ev.hoses) {
         for (const auto& [shortId, station] : m_fuelFireIds)
             if (shortId == h.fire)
                 m_fuel->hose(station, h.at, h.seconds);
+    }
+    // Crews at Unit 0 rig their pumps to the lake and feed water in, as at
+    // Fukushima, where it took far longer: hose from the shore, a way into
+    // the fire-protection line, and the reactor vented down to a pressure a
+    // fire pump can beat. ~2 h 45 min of the reactor's time on scene, so
+    // they win only if they're called early and nothing holds them up.
+    if (std::any_of(ev.hoses.begin(), ev.hoses.end(), [&](const HoseLine& h) { return h.fire == m_reactorFireId; }) &&
+        !m_reactor->injecting()) {
+        if (m_reactorRig <= 0.0f)
+            m_messages.push_back("Firefighters at Unit 0 are laying hose from the lake and venting the reactor: hours yet before any water gets in.");
+        m_reactorRig += kStep * m_reactor->timeScale;
+        if (m_reactorRig >= kReactorRigSeconds)
+            m_reactor->inject(2);
+    }
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
     m_serviceDisturbances = std::move(ev.disturbances);
@@ -1742,6 +1773,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 void Simulation::makeDestruction()
 {
     m_fuel = std::make_unique<fuel::FuelSystem>(*m_world);
+    m_reactor = std::make_unique<nuclear::Reactor>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
@@ -1799,6 +1831,45 @@ void Simulation::shareStructureFires()
             fires.push_back(s);
             m_fuelFireIds.push_back({s.id, f.station});
         }
+    // Unit 0 without cooling: the plant calls the fire department for its pumps (Site Area Emergency on).
+    if (m_reactor && int(m_reactor->ecl()) >= int(nuclear::Ecl::SiteAreaEmergency) && !m_reactor->injecting() &&
+        m_reactor->phase() != nuclear::Phase::Stabilised) {
+        const nuclear::PlantLayout& pl = m_reactor->plant();
+        StructureFire s;
+        s.id = m_reactorFireId;
+        // The engines draw up in the nearest street to Unit 0 (lake water by hose from there).
+        if (!m_reactorScene) {
+            const World& w = *m_world;
+            const float rw = w.roadWidth(), pitch = w.pitch();
+            const glm::vec2 u = pl.unit0, rel = u - w.origin() - glm::vec2(rw * 0.5f);
+            const int gx = int(std::round(rel.x / pitch)), gz = int(std::round(rel.y / pitch));
+            float best = 1e30f;
+            glm::vec2 at = u + glm::vec2(0.0f, pl.unit0FenceHalf.y + 6.0f);
+            for (int k = -1; k <= 1; ++k) {
+                const float zLine = w.origin().y + rw * 0.5f + float(gz + k) * pitch; // a road along X
+                if (w.roadAlongX(w.blockX(u.x), gz + k) && std::abs(zLine - u.y) < best) {
+                    best = std::abs(zLine - u.y);
+                    at = {u.x, zLine};
+                }
+                const float xLine = w.origin().x + rw * 0.5f + float(gx + k) * pitch; // a road along Z
+                if (w.roadAlongZ(gx + k, w.blockZ(u.y)) && std::abs(xLine - u.x) < best) {
+                    best = std::abs(xLine - u.x);
+                    at = {xLine, u.y};
+                }
+            }
+            m_reactorScene = at;
+        }
+        s.position = {m_reactorScene->x, pl.ground, m_reactorScene->y};
+        s.hottest = {pl.unit0Annex.x, pl.ground + 1.0f, pl.unit0Annex.y + pl.unit0AnnexHalf.y};
+        s.halfSize = pl.unit0FenceHalf;
+        s.alarm = 3; // a 2-11: the plant phones it in itself, no witness needed, and wants every pump it can get
+        s.roomsAlight = 1;
+        s.burning = true;
+        s.house = false;
+        s.smokeAlarm = true;
+        s.place = "Kaskaw Point Unit 0";
+        fires.push_back(s);
+    }
     m_services->setStructureFires(std::move(fires));
 }
 
@@ -1953,6 +2024,100 @@ void Simulation::stepFuel(const std::vector<CrashEvent>& crashes)
                 m_peds->injure(*p, away, std::min(1.0f, h / 120.0f));
             }
         }
+    }
+}
+
+std::vector<nuclear::ReactorEvent> Simulation::takeReactorEvents()
+{
+    std::vector<nuclear::ReactorEvent> out;
+    out.swap(m_reactorEvents);
+    return out;
+}
+
+std::string Simulation::reactorPrompt() const
+{
+    using P = nuclear::Phase;
+    const P ph = m_reactor->phase();
+    if (m_playerCar || m_reactor->injecting() || (ph != P::StationBlackout && ph != P::CoreUncovering && ph != P::CoreDamage))
+        return {};
+    const nuclear::PlantLayout& pl = m_reactor->plant();
+    const glm::vec2 door{pl.unit0Annex.x, pl.unit0Annex.y + pl.unit0AnnexHalf.y + 0.8f};
+    const glm::vec3 f = m_player->feet();
+    if (glm::length(glm::vec2(f.x, f.z) - door) > 2.5f)
+        return {};
+    return "E: open Unit 0's emergency cooling valve";
+}
+
+void Simulation::stepReactor(const SimInput& input)
+{
+    const glm::vec3 u0 = m_reactor->unit0Position();
+    m_reactor->step(kStep, windAt(u0 + glm::vec3(0.0f, 30.0f, 0.0f), m_time));
+    if (input.reactorValve && !reactorPrompt().empty())
+        m_reactor->inject(1);
+    for (nuclear::ReactorEvent& e : m_reactor->takeEvents()) {
+        using K = nuclear::ReactorEvent::Kind;
+        if (!e.text.empty() && e.kind != K::PhoneAlert) {
+            redline::log::info("Kaskaw Point: " + e.text);
+            m_messages.push_back(e.text);
+        }
+        if (e.kind == K::Classification && servicesEnabled) {
+            RadioLine line;
+            line.who = "Dispatch";
+            line.text = std::string("All units, Kaskaw Point has declared a ") + nuclear::eclName(nuclear::Ecl(e.value)) + " at Unit 0." +
+                        (e.value >= int(nuclear::Ecl::GeneralEmergency) ? " Evacuation ordered two miles out and five miles downwind. Set up traffic control on the outbound routes."
+                         : e.value >= int(nuclear::Ecl::SiteAreaEmergency) ? " Fire units respond to the plant to assist with cooling."
+                                                                            : " Stand by.");
+            m_services->radioLine(line, 3.0f);
+        }
+        if (e.kind == K::HydrogenExplosion) {
+            blastAt(e.position, 45.0f, 16.0f);
+            Disturbance d;
+            d.kind = Disturbance::Kind::Panic;
+            d.position = e.position;
+            d.radius = 1500.0f;
+            d.what = "an explosion at the nuclear plant";
+            m_disturbances.push_back(d);
+        }
+        if (m_reactorEvents.size() < 128)
+            m_reactorEvents.push_back(std::move(e));
+    }
+    // Evacuation: people in the zone (and plenty outside it: the "shadow
+    // evacuation" every real one sees) head away from the plant.
+    m_evacuateTimer -= kStep;
+    if (m_evacuateTimer <= 0.0f && m_reactor->ecl() == nuclear::Ecl::GeneralEmergency && pedestriansEnabled) {
+        m_evacuateTimer = 8.0f;
+        Disturbance d;
+        d.kind = Disturbance::Kind::Panic;
+        d.position = u0;
+        d.radius = m_reactor->evacuationDownwind() * 1.1f;
+        d.what = "the nuclear evacuation";
+        m_disturbances.push_back(d);
+    }
+    // The player's dose: a car's body stops a little of it, not much.
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position + glm::vec3(0.0f, 1.0f, 0.0f) : m_player->feet() + glm::vec3(0.0f, 1.0f, 0.0f);
+    m_doseRate = m_reactor->doseRate(me) * (m_playerCar ? 0.7f : 1.0f);
+    if (m_wastedTimer > 0.0f || godMode)
+        return;
+    m_dose += m_doseRate * kStep / 3600.0f;
+    // Acute radiation syndrome by dose (ICRP / IAEA): 1 Sv nausea within hours, 2-6 Sv
+    // severe (sped up here: it shows within minutes), past ~6 Sv lethal without care.
+    static const struct {
+        float sv;
+        const char* text;
+    } stages[] = {
+        {0.02f, "Your dosimeter has passed 20 mSv: a nuclear worker's yearly limit."},
+        {0.1f, "100 mSv: the dose where the cancer risk starts to show. Get out of the plume."},
+        {1.0f, "1 Sv: radiation sickness. Nausea is coming."},
+        {3.0f, "3 Sv: severe radiation sickness. Without a hospital, this can kill."},
+        {6.0f, "6 Sv: a lethal dose."},
+    };
+    while (m_doseStage < int(std::size(stages)) && m_dose >= stages[m_doseStage].sv) {
+        m_messages.push_back(stages[m_doseStage].text);
+        ++m_doseStage;
+    }
+    if (m_dose > 1.0f) {
+        const float drain = m_dose > 6.0f ? 2.0f : m_dose > 3.0f ? 0.25f : 0.03f; // health per second
+        changeHealth(-drain * kStep);
     }
 }
 
@@ -2288,6 +2453,7 @@ void Simulation::stepPower(const SimInput& input)
         case K::Unit0Unsealed:
             redline::log::info(e.text);
             m_messages.push_back(e.text);
+            m_reactor->unseal();
             break;
         }
     }

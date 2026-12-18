@@ -86,6 +86,8 @@ World::World(const WorldSettings& s) : m_s(s)
     flat.push_back({shytown::toWorld({-20, -20}, m_origin), shytown::toWorld({1020, 1420}, m_origin), 700.0f});
     for (const TownDef& t : kTowns)
         flat.push_back({t.centre - glm::vec2(t.radius * 1.05f), t.centre + glm::vec2(t.radius * 1.05f), 500.0f});
+    // Kaskaw Point: the nuclear plant's site is graded flat (Plant.h).
+    flat.push_back({shytown::toWorld({1715, 820}, m_origin), shytown::toWorld({1865, 940}, m_origin), 250.0f});
     m_island = std::make_unique<Island>(s.seed, m_origin, size, std::move(flat));
 
     // Landmarks claim the blocks under them.
