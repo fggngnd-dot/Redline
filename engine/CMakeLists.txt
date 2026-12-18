@@ -73,6 +73,13 @@ if(WIN32 AND REDLINE_D3D12)
     )
     target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)
+    # Shader Model 6: DXC fetched from NuGet (see cmake/Dxc.cmake); FXC / 5.0 without it.
+    include(${CMAKE_SOURCE_DIR}/cmake/Dxc.cmake)
+    if(REDLINE_DXC_FOUND)
+        target_sources(RedlineEngine PRIVATE src/d3d12/DxcCompiler.cpp src/d3d12/DxcCompiler.h)
+        target_include_directories(RedlineEngine PRIVATE ${REDLINE_DXC_INCLUDE})
+        target_compile_definitions(RedlineEngine PRIVATE REDLINE_HAS_DXC)
+    endif()
 endif()
 
 if(WIN32)

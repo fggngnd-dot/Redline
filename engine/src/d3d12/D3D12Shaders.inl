@@ -2308,4 +2308,57 @@ float4 OverlayPS(OverlayOut i) : SV_Target
 }
 )HLSL";
 
+// ---------------------------------------------------------------------------
+// Ray tracing (look step 15). Joined after kCommon + kPost and compiled only
+// as Shader Model 6.5 by DXC, when the card has DXR 1.1: FXC never sees it.
+constexpr const char* kRayTracing = R"HLSL(
+RaytracingAccelerationStructure gScene : register(t18); // nearby world, camera-relative (root SRV)
+
+// Ray-traced ambient occlusion: a few short rays over the cosine-weighted
+// hemisphere against the real geometry (so things off screen or hidden
+// behind others still shade), same output and blur as SsaoPS.
+// t1 = depth, t2 = surface normal.
+float4 RtaoPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float depth = tSrc1.Load(px).r;
+    if (depth <= 0.0) return 1.0;
+    float viewDist = gNearPlane / depth;
+    if (viewDist > 140.0) return 1.0;
+    float3 P = relFromDepth(i.uv, depth);
+    float3 N = normalize(tSrc2.Load(px).xyz);
+    float radius = clamp(1.0 + viewDist * 0.02, 1.0, 3.5);
+    // Lift off the surface by more as depth precision falls with distance.
+    float3 origin = P + N * (0.02 + viewDist * 0.0015);
+    float3 T = normalize(abs(N.y) < 0.95 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
+    float3 B = cross(N, T);
+    float noise = hash12(i.pos.xy + frac(gTime * 7.31) * 113.0);
+    float noise2 = hash12(i.pos.yx * 1.7 + 19.3);
+    const int kRays = 6;
+    float occlusion = 0.0;
+    [loop] for (int r = 0; r < kRays; ++r) {
+        // Cosine-weighted directions on a spun golden-angle spiral.
+        float u = (r + noise) / kRays;
+        float phi = (r * 2.39996323 + noise2 * 6.2831853);
+        float sinT = sqrt(u), cosT = sqrt(1.0 - u);
+        float3 dir = normalize(T * (cos(phi) * sinT) + B * (sin(phi) * sinT) + N * cosT);
+        RayDesc ray;
+        ray.Origin = origin;
+        ray.Direction = dir;
+        ray.TMin = 0.0;
+        ray.TMax = radius;
+        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+        q.TraceRayInline(gScene, RAY_FLAG_NONE, 0xFF, ray);
+        q.Proceed();
+        if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+            float t = q.CommittedRayT() / radius;
+            occlusion += 1.0 - t * t; // near hits shade more
+        }
+    }
+    float ao = pow(saturate(1.0 - occlusion / kRays), 1.3);
+    ao = lerp(ao, 1.0, smoothstep(90.0, 140.0, viewDist));
+    return float4(ao, ao, ao, 1.0);
+}
+)HLSL";
+
 } // namespace redline::d3d12shaders

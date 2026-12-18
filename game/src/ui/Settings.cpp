@@ -117,6 +117,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.depth_of_field", &s.depthOfField);
     add("graphics.lens_effects", &s.lensEffects);
     add("graphics.volumetric_light", &s.volumetricLight);
+    add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
     add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
