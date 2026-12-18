@@ -83,11 +83,17 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_starsOnAir = 0;
     m_detailsOnAir = 0;
     m_complyOnAir = false;
+    m_stop = {};
+    m_fledActive = false;
+    m_plateChecked.clear();
 }
 
 void EmergencyServices::standDown()
 {
     m_wanted.clear();
+    m_fledActive = false;
+    if (m_stop.active())
+        endStop(nullptr, m_time);
     m_complyTimer = m_arrestTimer = 0.0f;
     for (Incident& i : m_incidents)
         if (i.type == Incident::Type::Crime)
@@ -294,7 +300,7 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
         if (!i.closed && glm::length(i.position - c.position) < 25.0f && time - i.time < 60.0f &&
             (i.type == Incident::Type::Crime) == c.crime) {
             if (c.crime)
-                m_wanted.crime(starsFor(c), c.position, time, described, false);
+                crime(starsFor(c), c.position, time, described, false);
             return;
         }
     Incident inc;
@@ -305,7 +311,7 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
     inc.time = time;
     m_incidents.push_back(inc);
     if (c.crime) {
-        m_wanted.crime(starsFor(c), c.position, time, described, false);
+        crime(starsFor(c), c.position, time, described, false);
         m_nextPoliceAt = std::min(m_nextPoliceAt, time); // send someone now
     } else {
         // An accident: one car to take the report (no siren), and the
@@ -536,6 +542,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         u = m_units.back().get();
     }
     u->incident = incidentId;
+    u->patrol = false;
     u->scene = scene;
     u->siren = siren;
     u->lights = true;
@@ -768,7 +775,7 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
             if (!heard && (glm::dot(to, e.facing) < -0.2f || !canSee(physics, e.at, d.position + glm::vec3(0, 0.5f, 0))))
                 continue;
             const int stars = d.kind == Disturbance::Kind::Gunshot ? 3 : d.kind == Disturbance::Kind::WeaponShown ? 2 : 2;
-            m_wanted.crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
+            crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
             break;
         }
     }
@@ -846,6 +853,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const bool wasActive = m_wanted.active();
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
+    enforceTraffic(w, traffic, people, physics, player, time, dt, out);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;
@@ -879,6 +887,12 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         m_starsOnAir = s;
     }
     if (!m_wanted.active() && wasActive) {
+        if (m_fledActive) {
+            // He got away from a traffic stop: the plate's on file, so it's a warrant.
+            m_record.addWarrant("fleeing and eluding");
+            m_fledActive = false;
+            say(out, "A warrant is out for you: fleeing and eluding");
+        }
         say(out, "Police lost you: the search is called off");
         dispatchSays(time, radio::pick(m_radioSeed++, {"All units, code four. Suspect not located, the search is called off. Resume patrol.",
                                                        "All units, code four. Clear from the search, resume normal patrol."}));
@@ -1039,6 +1053,8 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         case UnitKind::Police:
             if (u.k9)
                 k9Unit(w, traffic, people, player, u, time, dt, out);
+            else if (u.patrol)
+                patrolUnit(w, traffic, people, player, u, time, dt, out);
             else
                 police(w, traffic, people, physics, player, u, time, dt, out);
             break;
@@ -1274,7 +1290,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                                  glm::dot(glm::normalize(glm::vec2(toOfficer.x, toOfficer.z)),
                                           glm::normalize(glm::vec2(player.aimDirection.x, player.aimDirection.z) + glm::vec2(1e-4f))) > 0.9f;
             if (aimedAt && m_wanted.stars() < 3) {
-                m_wanted.crime(3, player.feet, time, player.description, true);
+                crime(3, player.feet, time, player.description, true);
                 say(out, "Officer: \"Drop the weapon!\" (you aimed at police: 3 stars)");
             }
             if ((dangerous && (armed || m_wanted.stars() >= 4)) || aimedAt) {
@@ -1336,7 +1352,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     }
                     if (m_complyTimer > 7.0f) {
                         m_complyTimer = 0.0f;
-                        m_wanted.crime(3, player.feet, time, player.description, true);
+                        crime(3, player.feet, time, player.description, true);
                         say(out, "Officer: \"Shots, shots!\" (you didn't drop it: 3 stars)");
                     } else if (m_complyTimer < dt * 1.5f) {
                         say(out, "Officer: \"Police! Drop the gun!\"");

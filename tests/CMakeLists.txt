@@ -87,3 +87,9 @@ target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
+
+# Police traffic stops: Kaskaw's traffic law and fines, the record ramping the
+# wanted level, the driving watch on real streets, and stops in the simulation
+# (pull over for a warning or ticket, flee for stars, felony stop -> booked).
+add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
+target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)

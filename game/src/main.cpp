@@ -102,6 +102,7 @@
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
+#include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
@@ -321,7 +322,11 @@ bool writeRadioDemo(const std::string& path)
 //   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
 //                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
 //                              5 firefighter, 6 police dog) from D m away, A degrees round from its front, H m up
-//   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted
+//   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted;
+//                              also no patrol cars on the streets
+//   --traffic-stop F           at frame F a patrol car pulls in behind the player's car and lights it up (drive first: --drive)
+//   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
+//   --no-dash-cam              stay on the normal camera when pulled over
 //   --noservices               no police, ambulances or fire engines
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
@@ -478,6 +483,9 @@ struct Options {
     long serviceCam = -1;
     int serviceCamWho = 0;
     bool noPatrols = false;
+    long trafficStopAt = -1;
+    bool felonyStop = false;
+    bool dashCam = true;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
     bool wildlife = true;
@@ -781,6 +789,13 @@ Options parseOptions(int argc, char** argv)
             o.serviceCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-patrols")) {
             o.noPatrols = true;
+        } else if (!std::strcmp(argv[i], "--traffic-stop") && i + 1 < argc) {
+            o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--felony-stop") && i + 1 < argc) {
+            o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
+            o.felonyStop = true;
+        } else if (!std::strcmp(argv[i], "--no-dash-cam")) {
+            o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -1297,8 +1312,11 @@ int run(int argc, char** argv)
         places->saveExtra = [&sim](std::ostream& f) {
             sim.body().save(f);
             sim.grid().save(f); // the Blackout Sequence's progress
+            sim.services().record().save(f); // fines owed, warrants
         };
         places->loadExtra = [&sim](const std::string& line) {
+            if (sim.services().record().loadLine(line))
+                return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
         };
@@ -1373,6 +1391,13 @@ int run(int argc, char** argv)
     };
     hookMissions();
     sandbox::ServiceView serviceView;
+    // Traffic stops: the dash cam, the prompt, the citation (services/TrafficStopView.h).
+    sandbox::TrafficStopView stopView;
+    stopView.dashCamAuto = opt.dashCam;
+    redline::FlyCamera dashCamera;
+    dashCamera.fovY = 78.0f; // a wide in-car lens
+    dashCamera.nearPlane = 0.08f;
+    bool patrolsOn = true;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
     std::vector<const redline::Mesh*> debrisWheels;
@@ -1789,6 +1814,16 @@ int run(int argc, char** argv)
                           [&](int v) { timeOfDay = v; applyEnvironment(); });
             dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
             dev.addHeader("WORLD", "LIFE");
+            dev.addToggle("WORLD", "Patrol cars", "Police cruisers drive around near you and pull you over for what they see (speeding, red lights, the wrong side, the sidewalk, crashes, no lights at night).",
+                          [&] { return patrolsOn; }, [&](bool v) { patrolsOn = v; });
+            dev.addButton("WORLD", "Get pulled over", "In a car: a patrol car pulls in behind and lights you up. Stop for the ticket, or floor it.",
+                          [&] { sim.services().requestTrafficStop(false); });
+            dev.addButton("WORLD", "Felony stop (stolen car)", "In a car: it comes back stolen. Guns out behind the doors, commands over the PA.",
+                          [&] { sim.services().requestTrafficStop(true); });
+            dev.addToggle("WORLD", "Dash cam at stops", "Cut to the patrol car's dash cam when you're pulled over (C switches during a stop).",
+                          [&] { return stopView.dashCamAuto; }, [&](bool v) { stopView.dashCamAuto = v; });
+            dev.addButton("WORLD", "Clear my record", "No warrants, no fines owed, no stolen cars on the hot sheet, a clean slate.",
+                          [&] { sim.services().record().clear(); sim.services().wanted().notoriety = 0.0f; });
             dev.addToggle("WORLD", "Traffic", "", [&] { return sim.trafficEnabled; }, [&](bool v) { sim.trafficEnabled = v; });
             dev.addToggle("WORLD", "Pedestrians", "", [&] { return sim.pedestriansEnabled; }, [&](bool v) {
                 sim.pedestriansEnabled = v;
@@ -2819,6 +2854,10 @@ int run(int argc, char** argv)
             sim.services().scent().wet = wet; // rain washes a trail out faster
             if (frame == 2 && opt.noPatrols)
                 sim.services().maxPolice = 0;
+            // Patrol cars on the streets (three in town), unless switched off.
+            sim.services().patrolCars = opt.noPatrols || !patrolsOn ? 0 : 3;
+            if (frame == opt.trafficStopAt)
+                sim.services().requestTrafficStop(opt.felonyStop);
             if (frame == 2 && opt.wanted > 0)
                 sim.reportPlayer(opt.wanted);
         }
@@ -3036,9 +3075,18 @@ int run(int argc, char** argv)
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
         const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
+        // Pulled over: the patrol car's dash cam (C switches back to the normal camera).
+        stopView.update(sim, !flying && !paused && window.wasKeyPressed(redline::Key::C) && sim.services().trafficStop().active());
+        bool dashNow = !flying && !shotCam && !titleShot && stopView.showing(sim);
+        if (dashNow) {
+            glm::vec3 dashPos, dashAt;
+            dashNow = stopView.camera(sim, sim.blend(), dashPos, dashAt);
+            dashCamera.position = dashPos;
+            dashCamera.lookAt(dashAt);
+        }
         const bool freeCamera = flying || shotCam || titleShot;
-        const glm::vec3 viewPos = freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 viewFwd = freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const glm::vec3 viewPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 viewFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         liveCamera = viewPos;
         liveForward = viewFwd;
 
@@ -3063,7 +3111,8 @@ int run(int argc, char** argv)
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
-        const redline::CameraView view = freeCamera
+        const redline::CameraView view = dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
+            : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
                       : redline::CameraView{follow.view(), follow.projection(aspect), follow.position()};
@@ -3563,10 +3612,28 @@ int run(int argc, char** argv)
             const float realTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
                 mainHud.addDemo(hf, float(sim.time()));
-            mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+            mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud || dashNow);
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        {
+            // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
+            if (const int due = sim.takeTickets(); due > 0) {
+                const int pay = std::min(due, places->cash());
+                places->spend(pay);
+                sim.services().record().paid(pay);
+                if (pay < due)
+                    serviceView.message("Couldn't pay it all: $" + std::to_string(sim.services().record().owed()) + " in fines owed", float(sim.time()));
+            }
+            if (const int bail = sim.takeBail(); bail > 0) {
+                const int pay = std::min(bail, places->cash());
+                places->spend(pay);
+                serviceView.message("Bail and fines: $" + std::to_string(pay), float(sim.time()));
+            }
+            const float realNow = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
+            stopView.drawHud(combatView.hud(), size, sim, realNow, peopleHour(), int(sim.body().clock() / 24.0),
+                             (flying && !shotCam) || warming || hideHud);
+        }
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
             if (!warming && frontEnd.playing()) {
@@ -3583,6 +3650,9 @@ int run(int argc, char** argv)
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (dashNow)
+            stopView.screenEffects(renderer.screenEffects,
+                                   std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count());
         huntingView.besideMinimap = mapUi->minimapShown();
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),
                             view.projection * view.view, !flying && !chasing && follow.scope > 0.85f,
@@ -3686,7 +3756,7 @@ int run(int argc, char** argv)
                 mapIn.clearKey = window.rawPressed(key(Key::Backspace));
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
-            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud);
+            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow);
         }
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();

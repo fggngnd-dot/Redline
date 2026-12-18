@@ -121,6 +121,11 @@ add_library(RedlineGame STATIC
     src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
+    src/services/TrafficLaw.cpp
+    src/services/TrafficLaw.h
+    src/services/TrafficStops.cpp
+    src/services/TrafficStopView.cpp
+    src/services/TrafficStopView.h
     src/services/Stations.cpp
     src/services/Stations.h
     src/services/Wanted.cpp

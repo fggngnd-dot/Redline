@@ -488,9 +488,12 @@ void Simulation::getInOrOut()
         seen.set(Trait::VehicleState, "stolen", 1.0f, m_time);
         seen.set(Trait::Plate, plateOf(car->id), 1.0f, m_time);
         m_incidentDescriptions[incident] = seen;
+        m_services->record().reportStolen(car->id, m_time); // the driver's on the phone already
         redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
                            carCatalogue()[size_t(car->model)].model);
     }
+    else if (car->slot != 0 && !car->keep)
+        m_services->record().reportStolen(car->id, m_time + 240.0f); // somebody's parked car: reported once they notice it's gone
     m_player->enterCar();
     m_playerCar = car;
     m_cars->playerCarId = car->id;
@@ -956,6 +959,46 @@ void Simulation::step(const SimInput& rawInput)
     }
     m_cars->updateParked(*m_world, m_player->feet());
 
+    // Traffic law: how the player is driving (TrafficLaw.h). The police only
+    // care if one of them sees it (services/TrafficStops.cpp).
+    if (m_playerCar) {
+        law::DrivingSample ds;
+        ds.position = m_playerCar->current.position;
+        ds.velocity = m_playerCar->vehicle->state().velocity;
+        ds.forward = m_playerCar->current.rotation * glm::vec3(0, 0, 1);
+        ds.time = m_time;
+        ds.dt = kStep;
+        ds.night = m_daylight < 0.25f;
+        ds.headlights = m_playerCar->headlights;
+        ds.damage = m_playerCar->damage;
+        for (const CrashEvent& e : m_cars->stepCrashes()) {
+            if (!e.involvesPlayer || e.speed < 3.0f)
+                continue;
+            const uint32_t other = e.carA == m_playerCar->id ? e.carB : e.carA;
+            if (other == 0)
+                continue;
+            bool police = false;
+            for (const auto& car : m_cars->cars())
+                if (car->id == other)
+                    if (const TrafficAgent* a = m_traffic->agentFor(car.get()))
+                        if (const ServiceUnit* u = m_services->unitForAgent(a->id))
+                            police = u->kind == UnitKind::Police;
+            if (police && m_time - m_lastRam > 2.0f) {
+                m_offences.push_back({law::Offence::RamPolice, 0, 0});
+                m_lastRam = m_time;
+            } else if (!police && m_time - m_lastCarHit > 1.5f) {
+                ++ds.carHits;
+                m_lastCarHit = m_time;
+            }
+        }
+        for (const law::Happened& h : m_drivingWatch.step(*m_world, ds))
+            m_offences.push_back(h);
+        if (m_offences.size() > 32)
+            m_offences.erase(m_offences.begin(), m_offences.begin() + 16);
+    } else {
+        m_drivingWatch.reset();
+    }
+
     // What people will react to next step: crashes, people knocked down.
     for (const CrashEvent& e : m_cars->stepCrashes()) {
         if (e.speed > 19.0f)
@@ -1287,10 +1330,25 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
     ps.hidden = m_player->state() == Player::State::Hidden;
+    // Traffic law: what the driving broke, and what an officer at the window would find.
+    ps.offences = std::move(m_offences);
+    m_offences.clear();
+    if (inCar) {
+        ps.carOwned = m_playerCar->slot == 0 && !m_playerCar->keep && !m_services->record().stolen(m_playerCar->id, 1e30f);
+        ps.darkCar = m_daylight < 0.25f && !m_playerCar->headlights;
+        ps.gunInCar = noise.drawn != combat::WeaponClass::None && noise.drawn != combat::WeaponClass::Melee;
+    }
+    if (bodyEnabled) {
+        using body::Substance;
+        const float drunk = m_body->level(Substance::Alcohol) * (1.0f - 0.5f * m_body->dependence(Substance::Alcohol));
+        ps.intoxication = std::clamp(std::max({drunk / 5.0f, m_body->level(Substance::Rush) / 2.0f, m_body->level(Substance::Haze) / 2.0f}), 0.0f, 1.0f);
+        ps.drugs = m_body->pocketCount(body::ItemId::Rush) > 0 || m_body->pocketCount(body::ItemId::Haze) > 0 ||
+                   m_body->pocketCount(body::ItemId::Vial9) > 0;
+    }
 
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
-        m_services->wanted().crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
+        m_services->crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
         m_services->officerRadio(m_officersHit >= 2 ? "officer down! Officer down! " + services::radioPlace(*m_world, ps.feet) + ". Shots fired, we need help now!"
                                                     : "shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + "! Requesting immediate backup!",
                                  true);
@@ -1313,6 +1371,10 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     for (RadioLine& m : ev.radio)
         m_radio.push_back(std::move(m));
+    if (ev.ticket > 0)
+        m_ticketsDue += ev.ticket;
+    if (ev.bail > 0)
+        m_bailDue += ev.bail;
     for (std::string& m : ev.messages) {
         redline::log::info(m);
         m_messages.push_back(std::move(m));
@@ -1456,7 +1518,7 @@ void Simulation::reportPlayer(int stars)
     if (m_services->dispatchMode() == DispatchMode::Down)
         return; // nobody picked up: it waits with the other calls
     for (int i = 0; i < 6 && m_services->wanted().stars() < stars; ++i)
-        m_services->wanted().crime(stars, call.position, m_time, d, false);
+        m_services->crime(stars, call.position, m_time, d, false);
 }
 
 
@@ -1558,7 +1620,7 @@ void Simulation::stepStealth(const SimInput& /*input*/)
                 break;
             if (p->role == Pedestrian::Role::Officer) {
                 if (a.kind != K::FoundBody && servicesEnabled)
-                    m_services->wanted().crime(1, in.feet, m_time, describePlayer(), true);
+                    m_services->crime(1, in.feet, m_time, describePlayer(), true);
                 break;
             }
             if (a.kind == K::FoundBody && servicesEnabled) {
