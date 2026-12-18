@@ -131,6 +131,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 #include <unordered_map>
 
 namespace {
@@ -228,6 +230,9 @@ bool writeRadioDemo(const std::string& path)
 //   --seed N                   world seed
 //   --autopilot S              fly straight ahead at S metres per second
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
+//   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
+//   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
+//   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
 //   --novsync                  don't wait for the monitor (shows the real FPS)
@@ -330,6 +335,8 @@ struct Options {
     uint64_t seed = 1987;
     float autopilot = 0.0f;
     redline::GraphicsApi api = redline::GraphicsApi::Auto;
+    bool requireD3D12 = false;                             // --require-d3d12
+    std::vector<std::pair<long, std::string>> screenshots; // --screenshot-at N FILE
     int timeOfDay = 0;
     bool wet = false;
     bool vsync = true;
@@ -456,6 +463,12 @@ Options parseOptions(int argc, char** argv)
             o.api = redline::GraphicsApi::OpenGL;
         } else if (!std::strcmp(argv[i], "--d3d12")) {
             o.api = redline::GraphicsApi::Direct3D12;
+        } else if (!std::strcmp(argv[i], "--require-d3d12")) {
+            o.api = redline::GraphicsApi::Direct3D12;
+            o.requireD3D12 = true;
+        } else if (!std::strcmp(argv[i], "--screenshot-at") && i + 2 < argc) {
+            const long at = std::strtol(argv[++i], nullptr, 10);
+            o.screenshots.emplace_back(at, argv[++i]);
         } else if (!std::strcmp(argv[i], "--time") && i + 1 < argc) {
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--wet")) {
@@ -867,6 +880,10 @@ int run(int argc, char** argv)
     redline::Window& window = *graphics.window;
     redline::Renderer& renderer = *graphics.renderer;
     const char* apiName = redline::graphicsApiName(renderer.api());
+    if (opt.requireD3D12 && renderer.api() != redline::GraphicsApi::Direct3D12) {
+        redline::log::error("--require-d3d12: Direct3D 12 did not start (see above), quitting");
+        return 3;
+    }
 
     using TimeOfDay = redline::Environment::TimeOfDay;
     int timeOfDay = std::clamp(opt.timeOfDay, 0, int(TimeOfDay::Count) - 1);
@@ -2961,6 +2978,9 @@ int run(int argc, char** argv)
             sandbox::applyRegionalSky(viewPos, frameEnv);
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
+            for (const auto& [at, file] : opt.screenshots)
+                if (at == frame)
+                    renderer.screenshotPath = file;
             renderer.render(drawList, instances, view, frameEnv, size);
         }
         renderer.shadowsEnabled = shadows;
