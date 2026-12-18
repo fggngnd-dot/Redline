@@ -34,6 +34,24 @@ glm::vec3 windAt(const glm::vec3& position, float timeSeconds);
 // Also grades the picture for it (gradeForWeather).
 void applyRegionalSky(const glm::vec3& camera, redline::Environment& env);
 
+// Fog that follows the clouds (perf/look step 8, like RDR2's fog and clouds
+// sharing one weather): call after the final cloud cover and rain are set.
+//   - Overcast skies thicken and grey the haze and let it reach higher;
+//     rain thickens it more.
+//   - The cloud base comes down as the sky closes in (from ~1.5 km to a few
+//     hundred metres in a downpour): up in the Ironback Mountains, or on a
+//     tall roof, the camera ends up inside the cloud, in thick grey fog.
+//   - Mist lies in the low ground at night and at dawn or dusk, most after
+//     rain: thick near the ground, gone a few tens of metres up.
+struct FogHere {
+    float cloudBase = 1500.0f; // metres
+    float inCloud = 0.0f;      // 0 .. 1: the camera is inside the cloud
+    float mist = 0.0f;         // 0 .. 1: ground mist
+};
+FogHere fogAt(const glm::vec3& camera, const redline::Environment& env);
+// Applies fogAt to the environment's fog (density, height falloff, colour, sun).
+FogHere applyCloudFog(const glm::vec3& camera, redline::Environment& env);
+
 // Adjusts the time of day's colour grade (Environment::grade) for the sky
 // here and for wet streets: flatter and cooler under cloud and after rain,
 // softer and warmer in haze, colder toward the north coast.

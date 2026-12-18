@@ -81,6 +81,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
+#include "Clutter.h"
 #include "Grass.h"
 #include "HairSim.h"
 #include "Occluders.h"
@@ -425,6 +426,7 @@ struct Options {
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool probe = true;                 // --no-probe: reflections of the sky only
+    bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
@@ -627,6 +629,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-clutter")) {
+            o.clutter = false;
         } else if (!std::strcmp(argv[i], "--no-probe")) {
             o.probe = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
@@ -1213,6 +1217,7 @@ int run(int argc, char** argv)
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
+    sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -2642,6 +2647,7 @@ int run(int argc, char** argv)
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             grass.clear();
+            clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
             hookMissions();
@@ -3779,6 +3785,16 @@ int run(int argc, char** argv)
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         grass.draw(instances, viewPos);
+        if (opt.clutter) {
+            redline::profile::Scope scope("clutter");
+            clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
+            const size_t before = instances.size();
+            clutter.draw(instances, viewPos);
+            static const bool clutterLog = std::getenv("REDLINE_CLUTTER_LOG") != nullptr;
+            if (clutterLog && frame % 10 == 0)
+                std::printf("clutter: frame %d, %zu cells, %zu loose, %zu drawn, view %.0f %.0f %.0f\n", frame, clutter.cellCount(),
+                            clutter.looseCount(), instances.size() - before, double(viewPos.x), double(viewPos.y), double(viewPos.z));
+        }
         if (warming) {
             // Fast-forward: skip the expensive part, and load the
             // surroundings properly on the last skipped frame.
@@ -4060,6 +4076,8 @@ int run(int argc, char** argv)
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
+            if (!titleShot)
+                sandbox::applyCloudFog(viewPos, frameEnv); // fog follows the clouds: grey skies, low cloud, ground mist
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;

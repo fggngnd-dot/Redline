@@ -12,12 +12,16 @@
 //
 // Run RedlineLookChecks; non-zero exit if any check failed.
 
+#include "Clutter.h"
+#include "Streets.h"
 #include "Weather.h"
+#include "World.h"
 #include "redline/Renderer.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <glm/gtc/matrix_transform.hpp>
 #include <random>
@@ -196,6 +200,112 @@ int main()
             nearKept += glm::length(glm::vec3(asFloat(row.x), asFloat(row.y), asFloat(row.z))) < 600.0f ? 1 : 0;
         }
         check(grid.lights == Renderer::kMaxLocalLights && nearKept == 2000, "over the limit, the nearest are kept", nearKept);
+    }
+
+    std::printf("Fog that follows the clouds (step 8)\n");
+    {
+        Environment noon = Environment::preset(Environment::TimeOfDay::Noon);
+        noon.cloudCover = 0.3f;
+        const sandbox::FogHere clear = sandbox::fogAt({0.0f, 2.0f, 0.0f}, noon);
+        Environment grey = noon;
+        grey.cloudCover = 0.97f;
+        grey.rain = 0.6f;
+        const sandbox::FogHere peak = sandbox::fogAt({-4500.0f, 720.0f, 0.0f}, grey);
+        const sandbox::FogHere street = sandbox::fogAt({0.0f, 2.0f, 0.0f}, grey);
+        std::printf("  cloud base: %.0f m on a fair day, %.0f m in heavy rain\n", double(clear.cloudBase), double(peak.cloudBase));
+        check(clear.inCloud == 0.0f && clear.mist < 0.05f, "a fair noon: no cloud at the ground, no mist", clear.mist);
+        check(peak.cloudBase < 700.0f && peak.inCloud > 0.8f, "a downpour: a mountain top at 720 m is inside the cloud", peak.inCloud);
+        check(street.inCloud == 0.0f, "...while the street below isn't", street.inCloud);
+        Environment applied = grey, plain = grey;
+        sandbox::applyCloudFog({-4500.0f, 720.0f, 0.0f}, applied);
+        check(applied.fogDensity > plain.fogDensity * 5.0f && applied.fogHeightFalloff < 0.001f,
+              "in the cloud the fog is thick and the same at every height", applied.fogDensity);
+        Environment night = Environment::preset(Environment::TimeOfDay::Night);
+        night.wetness = 1.0f;
+        float mist = 0.0f;
+        for (int i = 0; i < 8; ++i) // its banks drift: the most of a few places
+            mist = std::max(mist, sandbox::fogAt({float(i) * 900.0f, 2.0f, 300.0f}, night).mist);
+        const sandbox::FogHere upHigh = sandbox::fogAt({0.0f, 400.0f, 300.0f}, night);
+        check(mist > 0.35f, "a wet night: mist lies in the low ground", mist);
+        check(upHigh.mist < 0.05f, "...but not up on a 400 m ridge", upHigh.mist);
+        Environment overcast = noon;
+        overcast.cloudCover = 0.9f;
+        Environment fair = noon;
+        sandbox::applyCloudFog({0.0f, 2.0f, 0.0f}, overcast);
+        sandbox::applyCloudFog({0.0f, 2.0f, 0.0f}, fair);
+        check(overcast.fogDensity > fair.fogDensity * 1.5f, "an overcast sky thickens the haze", overcast.fogDensity / fair.fogDensity);
+    }
+
+    std::printf("Street clutter (step 8)\n");
+    {
+        const sandbox::World world{sandbox::WorldSettings{}};
+        glm::vec3 spawn, look;
+        world.findSpawn(spawn, look);
+        const glm::vec2 o = world.origin();
+        int pieces = 0, cells = 0, littered = 0, rural = 0;
+        size_t firstVerts = 0;
+        // A few blocks of city around the spawn point.
+        const int cx0 = int(std::floor((spawn.x - o.x) / sandbox::ClutterField::kCell));
+        const int cz0 = int(std::floor((spawn.z - o.y) / sandbox::ClutterField::kCell));
+        float worstFloat = 0.0f;
+        for (int dz = -12; dz <= 12; ++dz)
+            for (int dx = -12; dx <= 12; ++dx) {
+                int n = 0;
+                const redline::MeshData d = sandbox::clutterCell(world, cx0 + dx, cz0 + dz, &n);
+                if (dx == 0 && dz == 0)
+                    firstVerts = d.vertices.size();
+                pieces += n;
+                littered += n > 0 ? 1 : 0;
+                ++cells;
+                // Everything lies on the street or the sidewalk, never floating or sunk.
+                for (const redline::Vertex& v : d.vertices) {
+                    const glm::vec2 p(v.position.x, v.position.z);
+                    const float road = sandbox::streets::roadHeight(world, p);
+                    const float lift = std::min(std::abs(v.position.y - road), std::abs(v.position.y - road - world.settings().kerbHeight));
+                    worstFloat = std::max(worstFloat, lift);
+                }
+            }
+        if (std::getenv("REDLINE_CLUTTER_AT")) {
+            float x = 0, z = 0;
+            std::sscanf(std::getenv("REDLINE_CLUTTER_AT"), "%f,%f", &x, &z);
+            int n = 0, total = 0;
+            for (int dz = -3; dz <= 3; ++dz)
+                for (int dx = -3; dx <= 3; ++dx) {
+                    sandbox::clutterCell(world, int(std::floor((x - o.x) / 8.0f)) + dx, int(std::floor((z - o.y) / 8.0f)) + dz, &n);
+                    total += n;
+                }
+            std::printf("  around %.0f,%.0f: %d pieces, litter %.2f, block kind %d\n", double(x), double(z), total,
+                        double(sandbox::litterAmount(world, {x, z})), int(world.blockKind(world.blockX(x), world.blockZ(z))));
+        }
+        int again = 0;
+        const redline::MeshData d2 = sandbox::clutterCell(world, cx0, cz0, &again);
+        std::printf("  %d pieces in %d of %d cells around the spawn point (city, %.0f %.0f)\n", pieces, littered, cells,
+                    double(spawn.x), double(spawn.z));
+        check(pieces > 60, "city streets have litter in the gutters", pieces);
+        check(worstFloat < 0.2f, "every piece lies on the street or the sidewalk", worstFloat);
+        check(d2.vertices.size() == firstVerts, "a cell comes out the same every time", double(d2.vertices.size()));
+        // Out in the country: nothing.
+        for (int k = 0; k < 40; ++k) {
+            int n = 0;
+            sandbox::clutterCell(world, 40 + k * 17, 1500 - k * 3, &n);
+            rural += n;
+        }
+        check(rural == 0, "none out on the open country (no kerbs)", rural);
+        check(sandbox::litterAmount(world, glm::vec2(spawn.x, spawn.z)) > 0.1f, "the city counts as littered", 0.0);
+
+        // Wind-blown paper: over a minute of gusts it moves, and stays on the ground.
+        sandbox::ClutterField field(false);
+        float time = 0.0f, worstY = 0.0f;
+        for (int i = 0; i < 60 * 60; ++i, time += 1.0f / 60.0f) {
+            field.update(world, spawn, time, 1.0f / 60.0f, i == 0 ? 1000 : 2);
+            for (const glm::vec3& p : field.loosePositions())
+                worstY = std::max(worstY, std::abs(p.y - spawn.y));
+        }
+        std::printf("  a minute of wind: %zu loose pieces, %.1f m blown in all, cells %zu\n", field.looseCount(),
+                    double(field.looseTravel()), field.cellCount());
+        check(field.cellCount() > 40, "cells built all round the camera", double(field.cellCount()));
+        check(field.looseTravel() > 2.0f, "the wind blows loose paper and cups along", field.looseTravel());
+        check(worstY < 3.0f, "loose pieces stay at street level", worstY);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);

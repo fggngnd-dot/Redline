@@ -80,6 +80,7 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/Clutter.cpp
     src/Decals.cpp
     src/Rain.cpp
     src/Rain.h

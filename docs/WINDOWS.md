@@ -178,6 +178,11 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Hit a wall nose first at about 60 km/h, then drive on: steam, "Radiator's split", and after a couple of minutes "Engine's overheating" and less pull.
 - [ ] Clip a front corner hard in a front-wheel-drive car: "A drive shaft snapped", and the engine revs without moving.
 
+**Street clutter and weather fog (perf step 8).** City gutters now have litter (paper, cups, cans, bottles, bags, takeaway boxes, cigarette butts, drifts of leaves), with a little on the sidewalks. There's more downtown and in the industrial south, and less in the bungalow streets. When the wind picks up, loose sheets of paper and cups blow along the street. The fog follows the sky: grey days are hazier, rain thickens the haze, and low cloud comes down onto the Ironback Mountains in a downpour. At night or dusk, and most after rain, mist lies in the low ground. `--no-clutter` turns the litter off.
+
+- [ ] Walk a downtown street: litter along the kerbs, nothing floating or sunk into the road, and paper skittering in a gust.
+- [ ] `--time 3 --wet`: a low mist in the streets with halos round the lamps.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on
