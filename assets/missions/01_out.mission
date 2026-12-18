@@ -46,7 +46,9 @@ marker home near garage 9 0      # Teo's car, parked by the garages
 time 1
 teleport gate 0
 cutscene "Crook County Jail. Four years later."
+shot wide crane 18 at jail look teo rise 2 hold 6
 say teo "Four years. Same sky. Smells worse."
+shot single handheld 50 on teo late
 say ozzie phone "Teodoro. You're out. Good. Don't say anything, just listen."
 say ozzie phone "Your car's where you left it. Mill Avenue garages. Nobody touched it, I made sure."
 say ozzie phone "I've got a job tonight that needs a driver. A real one. Get the car, then come get us at Kowalski's."

@@ -142,6 +142,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
+    add("gameplay.action_cameras", &s.actionCameras);
     add("accessibility.subtitles", &s.subtitles);
     add("accessibility.subtitle_size", &s.subtitleSize);
     add("accessibility.subtitle_background", &s.subtitleBackground);
@@ -216,6 +217,7 @@ void clampAll(GameSettings& s)
     s.subtitleSize = std::clamp(s.subtitleSize, 0, 3);
     s.colorblind = std::clamp(s.colorblind, 0, 3);
     s.goreLevel = std::clamp(s.goreLevel, 0, 2);
+    s.actionCameras = std::clamp(s.actionCameras, 0, 2);
     s.uiScale = std::clamp(s.uiScale, 0.75f, 1.5f);
     s.narrationRate = std::clamp(s.narrationRate, -5, 5);
 }

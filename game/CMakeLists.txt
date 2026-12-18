@@ -4,6 +4,16 @@ add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/HumanBody.h
     # Story: missions from data files, the story's flags, saving and loading
+    # Cinematic camera: a virtual operator on a real rig with a real lens
+    src/camera/ActionBeats.cpp
+    src/camera/ActionBeats.h
+    src/camera/CinematicCamera.cpp
+    src/camera/CinematicCamera.h
+    src/camera/CinematicDriving.cpp
+    src/camera/CinematicDriving.h
+    src/camera/Shot.h
+    src/camera/Trauma.cpp
+    src/camera/Trauma.h
     src/story/MissionScript.cpp
     src/story/MissionScript.h
     src/story/Missions.cpp

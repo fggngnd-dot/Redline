@@ -111,3 +111,8 @@ target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
 # floor does; blasts, demolition, the 200-body budget, rubble, saved ruins.
 add_executable(RedlineDestructionChecks DestructionChecks.cpp)
 target_link_libraries(RedlineDestructionChecks PRIVATE RedlineGame)
+
+# The cinematic camera: lenses, the operator's springs at any frame rate,
+# cuts and blends, the 180-degree line, riding on fast cars, walls, `shot` steps.
+add_executable(RedlineCameraChecks CameraChecks.cpp)
+target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)

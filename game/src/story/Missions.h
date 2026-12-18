@@ -61,6 +61,7 @@ struct MissionBlip {
 // A line being said right now.
 struct SpokenLine {
     std::string who;   // subtitle name
+    std::string cast;  // who says it (cast id; the camera cuts to them)
     std::string text;
     int voice = 0;
     bool phone = false;
@@ -122,6 +123,9 @@ public:
     const std::string& objective() const { return m_objective; }
     float objectiveAge() const { return m_objectiveAge; }
     const SpokenLine* line() const { return m_lineActive ? &m_line : nullptr; }
+    // The camera shot this frame (`shot` steps, or cutscenes covered
+    // automatically), or null: the playable camera. camera/CinematicCamera.h.
+    const sandbox::cam::ShotFrame* shot() const { return m_haveShot ? &m_shotFrame : nullptr; }
     const ChoiceView& choice() const { return m_choice; }
     const std::vector<MissionBlip>& blips() const { return m_blips; }
     // 0..1 each: the screen going black; the cutscene bars.
@@ -251,6 +255,22 @@ private:
     std::string m_banner, m_bannerSub;
     float m_bannerAge = 100.0f;
     bool m_bannerGood = true;
+    // Camera shots (camera/Shot.h).
+    void endShots();
+    void buildShot(const Simulation& sim, float dt);
+    sandbox::cam::Subject subjectFor(const Simulation& sim, const std::string& name) const;
+    int m_shotStep = -1;          // the `shot` step on screen (-1: none)
+    bool m_autoShots = false;     // this cutscene has no `shot` steps (yet): cover it automatically
+    bool m_inCutscene = false;
+    bool m_playPending = false;   // `shot play`: the next frame hands the camera back
+    float m_playBlend = 0.0f;
+    uint32_t m_shotSerial = 0, m_scene = 0, m_autoLine = 0;
+    int m_autoCount = 0;
+    std::string m_autoA, m_autoB; // the automatic shot's people
+    sandbox::cam::ShotSpec m_autoSpec;
+    float m_shotAge = 0.0f;
+    sandbox::cam::ShotFrame m_shotFrame;
+    bool m_haveShot = false;
     std::map<int, bool> m_armed; // free roam: a start marker is armed once you've been away from it
     float m_runTime = 0.0f;
 };

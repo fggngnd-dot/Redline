@@ -42,6 +42,16 @@
 //   wait_talk                         waits: until every line said so far has been spoken
 //   wait 4                            waits: seconds
 //   cutscene "Shy Town. 6:10 AM."     letterbox + a title card; `cutscene end` takes the bars away
+//   shot single on pop over teo       a camera shot (camera/CinematicCamera.h; research doc "Redline
+//                                     cinematic camera"): kind wide|single|two|follow|mount|long|pov|play,
+//                                     then any of: rig handheld|steadicam|dolly|crane|tripod, a lens (50 or
+//                                     50mm), on <who> [<who>] (two-shot), over <who>, at|from <marker>,
+//                                     look <who>, focus <who>, rise/push/pull <m>, hold <s> (the move's
+//                                     length), blend <s> (glide, not cut), side left|right (follow a car),
+//                                     f/2.8, late (the operator finds the subject a beat late);
+//                                     shot mount hood|door|bumper on <car>; `shot play [blend S]` hands
+//                                     back the playable camera. <who> = cast (teo too), a car or a marker.
+//                                     A cutscene with `say` lines and no shots is covered automatically.
 //   fade out / fade in                to and from black (1 s)
 //   time 0..3                         sets the time of day (noon, golden hour, dusk, night)
 //   teleport jail 90                  puts Teo at a marker, facing a heading (degrees, 0 = north)
@@ -92,6 +102,7 @@
 //   pass                              mission passed (marks done.<id>, autosaves)
 //   fail "reason"                     mission failed
 
+#include "camera/Shot.h"
 #include <glm/vec2.hpp>
 
 #include <map>
@@ -131,7 +142,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Shot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,
@@ -143,6 +154,8 @@ struct Step {
     Op op = Op::Nop;
     int line = 0;          // in the file (for errors)
     std::string a, b, c;   // names / text
+    std::string d;         // shot: who's in focus
+    sandbox::cam::ShotSpec shot; // shot
     std::string text;      // quoted text
     float x = 0.0f, y = 0.0f; // numbers (radius, seconds, heading...)
     int n = 0, m = 0;      // whole numbers (model, look, stars, option...)
