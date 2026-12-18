@@ -1,0 +1,13 @@
+@echo off
+rem Performance benchmark: 40 s fly-through of Shy Town, then a report saved
+rem next to the game as benchmark.txt (average and 1%% low FPS, draw calls,
+rem where the CPU time goes). Paste the report into the chat.
+rem Double-click to run (build x64 Release in Visual Studio first).
+call "%~dp0run.bat" --skip-menu --novsync --bench benchmark.txt --bench-label "fly-through" --bench-flythrough
+set "BIN=%~dp0..\..\out\build\x64-release\bin"
+if exist "%BIN%\benchmark.txt" (
+  type "%BIN%\benchmark.txt"
+  echo.
+  echo Saved as %BIN%\benchmark.txt
+)
+pause

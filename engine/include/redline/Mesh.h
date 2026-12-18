@@ -52,6 +52,14 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 52, "the renderers' vertex layouts assume 52 bytes");
 
+// Which bones move a vertex of a skinned mesh, and how much (GPU skinning).
+// Weights are 0..255 and add up to 255. 8 bytes.
+struct SkinVertex {
+    uint8_t bone[4] = {0, 0, 0, 0};
+    uint8_t weight[4] = {255, 0, 0, 0};
+};
+static_assert(sizeof(SkinVertex) == 8, "the renderers' skin layouts assume 8 bytes");
+
 struct Bounds {
     glm::vec3 min{1e30f};
     glm::vec3 max{-1e30f};
@@ -69,6 +77,9 @@ struct MeshData {
     std::vector<uint32_t> indices;
     Bounds bounds;
     glm::vec3 origin{0.0f};
+    // Optional, one per vertex: a skinned mesh (people, animals), bent by
+    // bones on the GPU. Draw it with MeshInstance::bones set.
+    std::vector<SkinVertex> skin;
 
     // Re-expresses every vertex relative to a new origin (same world positions).
     void rebase(const glm::vec3& newOrigin);
@@ -115,6 +126,7 @@ public:
     const glm::vec3& origin() const { return m_origin; }
     size_t vertexCount() const { return m_vertexCount; }
     size_t triangleCount() const { return m_indexCount / 3; }
+    bool skinned() const { return m_skinned; }
 
 private:
     std::unique_ptr<GpuMesh> m_gpu;
@@ -122,6 +134,7 @@ private:
     size_t m_vertexCount = 0;
     Bounds m_bounds;
     glm::vec3 m_origin{0.0f};
+    bool m_skinned = false;
 };
 
 } // namespace redline

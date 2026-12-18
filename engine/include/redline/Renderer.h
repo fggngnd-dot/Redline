@@ -72,6 +72,12 @@ struct MeshInstance {
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
     // Zero for everything else.
     glm::vec4 params{0.0f};
+    // Skinned meshes (MeshData::skin): where this copy's bones start in
+    // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
+    int32_t bones = -1;
+    // If valid: the world box the instance fills (skinned meshes, whose pose
+    // the mesh's own bounds don't know). Otherwise taken from the mesh.
+    Bounds bounds;
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -133,9 +139,19 @@ struct DisplayAdjust {
 
 struct RenderStats {
     size_t drawCalls = 0;
+    size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
+    size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
+    // How long each pass took on the graphics card (Direct3D 12, a few frames
+    // late: measured with GPU timestamps). Empty where it isn't measured.
+    struct GpuPass {
+        const char* name = "";
+        float ms = 0.0f;
+    };
+    std::vector<GpuPass> gpuPasses;
+    float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
 };
@@ -176,6 +192,10 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
+    // cars...) in one instanced draw call. Off = one call per copy (for
+    // measuring the difference).
+    bool instancing = true;
     DisplayAdjust display;          // brightness, gamma, film grain, colour-blind filter
     ScreenEffects screenEffects;    // drunk / hurt / high (set every frame; all zero = none)
 
@@ -198,6 +218,11 @@ public:
     // Contact shadows under cars, nearest first (at most kMaxGroundOccluders are used).
     static constexpr size_t kMaxGroundOccluders = 24;
     std::vector<GroundOccluder> groundOccluders;
+    // Bones of this frame's skinned instances (GPU skinning): three vec4s per
+    // bone, the rows of a 3x4 matrix taking the mesh's bind pose to where it
+    // is drawn (relative to the instance's position). MeshInstance::bones
+    // indexes bones, not vec4s. Fill it every frame; render() empties it.
+    std::vector<glm::vec4> bonePalette;
     // Street lamps, headlights: the nearest kMaxLocalLights are used.
     static constexpr size_t kMaxLocalLights = 32;
     std::vector<LocalLight> localLights;
@@ -252,6 +277,23 @@ public:
     // (the Windows build check saves Direct3D 12 frames this way).
     std::string screenshotPath;
 
+    // One copy of a mesh as the vertex shader gets it (per-instance vertex
+    // data, 64 bytes): the rotation's rows, with the position of the mesh's
+    // (0,0,0) in their w (relative to a point the renderer picks), then params.
+    struct InstanceRecord {
+        glm::vec4 rows[3];
+        glm::vec4 params;
+        glm::vec4 extra; // x: first bone in the bone palette (skinned meshes)
+    };
+    static_assert(sizeof(InstanceRecord) == 80, "the shaders' instance layout assumes 80 bytes");
+    // `count` copies of one mesh, records [first, first + count): one draw call.
+    struct DrawBatch {
+        const Mesh* mesh = nullptr;
+        uint32_t first = 0;
+        uint32_t count = 0;
+        bool skinned = false; // bent by bones on the GPU (the skinned pipeline)
+    };
+
 protected:
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
@@ -264,6 +306,7 @@ protected:
         glm::vec3 origin{0.0f}; // world position of the mesh's local (0,0,0)
         Bounds bounds;          // world space
         glm::vec4 params{0.0f}; // MeshInstance::params
+        int32_t bones = -1;     // MeshInstance::bones
     };
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
     static bool isHorizonDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16) != 0; }
@@ -272,6 +315,20 @@ protected:
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
+
+    // Turns the picked draws (indices into m_draws) into batches, one per mesh
+    // (or one per draw with instancing off), appending their records. Batches
+    // are ordered nearest first (fewer hidden pixels shaded), all unskinned
+    // batches before the skinned ones (one pipeline switch). `relativeTo` is
+    // subtracted from positions (camera-relative renderers). Counts the draw
+    // calls and batches in m_stats.
+    void batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera, const glm::vec3& relativeTo,
+                    std::vector<InstanceRecord>& records, std::vector<DrawBatch>& batches);
+    // Debugging (env REDLINE_TRI_REPORT=1, on screenshot frames): logs the draws
+    // with the most triangles in view, where they are and how big.
+    void logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const;
+    // The record for one draw.
+    static InstanceRecord instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo);
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;

@@ -26,6 +26,7 @@ struct GameSettings {
     int preset = 3;               // 0 low .. 3 ultra, 4 custom
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
+    int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
     bool ambientOcclusion = true;
     bool reflections = true;
     bool bloom = true;
@@ -95,5 +96,8 @@ int textureSizeFor(int quality);
 // How far sun shadows reach for a shadow setting (Direct3D 12 cascades, OpenGL's single map).
 float shadowDistanceFor(int shadows);
 float shadowRadiusFor(int shadows);
+// How far (metres) the city keeps full building detail, beyond which buildings
+// use their simple shapes with painted windows.
+float worldDetailDistanceFor(int worldDetail);
 
 } // namespace sandbox::ui

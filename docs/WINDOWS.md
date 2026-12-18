@@ -62,6 +62,7 @@ File Explorer and double-click one of these:
 | `6-wild-grass.bat` | Wild country: grass, wildflowers, every animal posing in a row |
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
+| `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
 of flags is at the top of `game/src/main.cpp`.
@@ -105,6 +106,8 @@ and copy the console text into the chat.
 **Speed**
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
+- [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
+- [ ] F12 → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 

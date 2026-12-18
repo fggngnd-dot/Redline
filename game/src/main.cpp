@@ -77,6 +77,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Grass.h"
+#include "Bench.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
@@ -105,6 +106,7 @@
 #include <redline/Audio.h>
 #include <redline/FlyCamera.h>
 #include <redline/Frustum.h>
+#include <redline/Profiler.h>
 #include <redline/MeshBuilder.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <redline/Graphics.h>
@@ -257,6 +259,13 @@ bool writeRadioDemo(const std::string& path)
 //   --enter-at N               press F at frame N (get into the nearest car / out)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
+//   --bench FILE               benchmark: after the warm-up, time every frame and write a report to FILE
+//   --bench-label TEXT         ... naming the scene in the report
+//   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
+//   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
+//   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
+//   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
 //   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
@@ -365,6 +374,12 @@ struct Options {
     long handbrakeAt = -1;
     long enterAt = -1;
     long warmup = 0;
+    std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
+    bool benchFlythrough = false;      // --bench-flythrough
+    bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
+    bool animationLod = true;          // --no-anim-lod: work out every pose every step
+    float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
     long flyAt = -1;
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
@@ -514,6 +529,20 @@ Options parseOptions(int argc, char** argv)
             o.enterAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fly-at") && i + 1 < argc) {
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
+            o.benchPath = argv[++i];
+        } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
+            o.worldDetail = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--cpu-skinning")) {
+            o.gpuSkinning = false;
+        } else if (!std::strcmp(argv[i], "--no-anim-lod")) {
+            o.animationLod = false;
+        } else if (!std::strcmp(argv[i], "--no-instancing")) {
+            o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
+            o.benchFlythrough = true;
+        } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
+            o.benchLabel = argv[++i];
         } else if (!std::strcmp(argv[i], "--warmup") && i + 1 < argc) {
             o.warmup = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--lineup") && i + 1 < argc) {
@@ -803,6 +832,8 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 
 // How far the streamed chunks reach (their simple far layer). The horizon mesh takes over beyond.
 constexpr float kFarDetailRange = 2000.0f;
+// Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
+constexpr float kCarDetailDistance = 32.0f;
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
@@ -814,7 +845,9 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     s.origin = w.origin();
     s.minChunk = {0, 0};
     s.maxChunk = {w.settings().chunksPerSide - 1, w.settings().chunksPerSide - 1};
-    s.lodRanges = {450.0f, kFarDetailRange}; // full detail up close, simple shapes further out; the horizon mesh beyond
+    // Full detail up close (World detail setting, 110-260 m), then the streets with simple
+    // buildings, then simple shapes; the horizon mesh beyond.
+    s.lodRanges = {200.0f, 450.0f, kFarDetailRange};
     s.extraLayerRanges = {150.0f};   // shop interiors
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
@@ -977,6 +1010,9 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     crowd.gore = &goreView.bodies();
+    crowd.bonePalette = &renderer.bonePalette; // GPU skinning
+    crowd.gpuSkinning = opt.gpuSkinning;
+    sim.pedestrians().animationLod = opt.animationLod;
     sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
@@ -1093,6 +1129,7 @@ int run(int argc, char** argv)
     sandbox::hud::Hud mainHud;
     mainHud.loadFont();
     mainHud.demo = opt.hudDemo;
+    renderer.instancing = opt.instancing;
     if (opt.minimap3d)
         settings.minimap3d = true;
     int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
@@ -1199,6 +1236,7 @@ int run(int argc, char** argv)
         look.invertPadY = settings.invertPadY;
         look.padDeadzone = settings.padDeadzone;
         window.setLook(look);
+        streamer.setLodRange(sandbox::LayerDetailed, opt.worldDetail >= 0 ? opt.worldDetail : worldDetailDistanceFor(settings.worldDetail));
         renderer.shadowsEnabled = settings.shadows > 0;
         renderer.shadowDistance = shadowDistanceFor(settings.shadows);
         renderer.shadowRadius = shadowRadiusFor(settings.shadows);
@@ -1586,6 +1624,12 @@ int run(int argc, char** argv)
                 benchPath.restart();
                 flying = true;
             });
+            dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
+                          [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
+                          [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
+            dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
+                          [&] { return sim.pedestrians().animationLod; }, [&](bool v) { sim.pedestrians().animationLod = v; });
             dev.addButton("STRESS TESTS", "Clear test debris", "Removes the dummies (props and cars are cleaned up as you leave).", [&] {
                 sim.combat().dummies().clear();
                 devSchedule.clear();
@@ -1599,7 +1643,8 @@ int run(int argc, char** argv)
             const sandbox::TrafficStats ts = sim.traffic().stats();
             char a[160], b[160], c[160];
             std::snprintf(a, sizeof a, "%s on %s", apiName, renderer.deviceName().c_str());
-            std::snprintf(b, sizeof b, "%zu draws, %.0fk tris, %zu culled", rs.drawCalls, double(rs.triangles) / 1000.0, rs.meshesCulled);
+            std::snprintf(b, sizeof b, "%zu draws (%zu instanced), %.0fk tris (+%.0fk shadows), %zu culled", rs.drawCalls,
+                          rs.batches, double(rs.triangles) / 1000.0, double(rs.shadowTriangles) / 1000.0, rs.meshesCulled);
             std::snprintf(c, sizeof c, "%zu chunks (%.0f MB), %d cars, %zu people, %zu dummies", st.chunksLoaded, double(st.gpuMegabytes),
                           ts.physics + ts.ghosts, sim.pedestrians().people().size(), sim.combat().dummies().dummies().size());
             std::vector<std::string> out = {a, b, c};
@@ -1612,6 +1657,25 @@ int run(int argc, char** argv)
                 char v[64];
                 std::snprintf(v, sizeof v, "Benchmark: %.0f / 40 s", double(bench.time));
                 out.push_back(v);
+            }
+            // Where the main thread's time goes (CPU), averaged over half a second.
+            std::string cpu = "CPU ms:";
+            for (const redline::profile::Section& sec : redline::profile::averages()) {
+                char v[48];
+                std::snprintf(v, sizeof v, " %s %.1f", sec.name, double(sec.ms));
+                cpu += v;
+            }
+            out.push_back(cpu);
+            // Where the graphics card's time goes (Direct3D 12 timestamps, a couple of frames late).
+            if (!rs.gpuPasses.empty()) {
+                char v[64];
+                std::snprintf(v, sizeof v, "GPU ms: %.1f =", double(rs.gpuFrameMs));
+                std::string gpu = v;
+                for (const redline::RenderStats::GpuPass& p : rs.gpuPasses) {
+                    std::snprintf(v, sizeof v, " %s %.1f", p.name, double(p.ms));
+                    gpu += v;
+                }
+                out.push_back(gpu);
             }
             return out;
         };
@@ -1788,6 +1852,9 @@ int run(int argc, char** argv)
     size_t nextTown = 1;
     float waveClock = 0.0f; // seconds, for the waves
     float worstFrameMs = 0.0f;
+    sandbox::Bench benchReport;
+    if (!opt.benchPath.empty())
+        benchReport.start(opt.benchPath, opt.benchLabel.empty() ? std::string("unnamed scene") : opt.benchLabel);
     long slowFrames = 0;
     std::vector<const redline::Mesh*> drawList;
     std::vector<redline::MeshInstance> instances;
@@ -1800,6 +1867,7 @@ int run(int argc, char** argv)
     }
 
     while (window.isOpen()) {
+        redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
         // Test runs (--frames) step exactly 1/60 s per frame, so they play
@@ -1807,6 +1875,14 @@ int run(int argc, char** argv)
         const float dt = opt.frames >= 0 ? sandbox::Simulation::kStep : std::min(rawDt, 0.1f);
         const bool warming = frame < opt.warmup;
         lastTime = now;
+        benchReport.frameTime(rawDt * 1000.0f, opt.benchFlythrough ? (bench.running && bench.time > 1.0f) : frame > std::max(2L, opt.warmup + 2));
+        if (opt.benchFlythrough && frame == std::max(3L, opt.warmup)) {
+            // --bench-flythrough: the dev menu's 40-second fly-through, then quit with the report.
+            bench = Benchmark{};
+            bench.running = true;
+            benchPath.restart();
+            flying = true;
+        }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
@@ -1888,6 +1964,8 @@ int run(int argc, char** argv)
                 redline::log::info(msg);
                 frontEnd.dev().notify(msg);
                 frontEnd.toast(msg);
+                if (opt.benchFlythrough)
+                    window.close();
             }
         }
 
@@ -2444,6 +2522,7 @@ int run(int argc, char** argv)
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
             }
+            redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
@@ -2535,8 +2614,11 @@ int run(int argc, char** argv)
         }
 
         // --- Streaming: load what's near, drop what's far ---
-        if (!streamingFrozen)
+        if (!streamingFrozen) {
+            redline::profile::Scope streamScope("streaming");
             streamer.update(viewPos, viewFwd);
+        }
+        const auto drawListStart = redline::profile::Clock::now();
 
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
@@ -2602,7 +2684,7 @@ int run(int argc, char** argv)
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
             const float dist = glm::length(pos - viewPos);
-            const bool near = dist < 55.0f;
+            const bool near = dist < kCarDetailDistance;
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
@@ -2686,7 +2768,7 @@ int run(int argc, char** argv)
             }
             if (c->crash) {
                 const float dist = glm::length(pos - viewPos);
-                bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < 55.0f, viewPos, float(sim.time()), instances);
+                bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
                 continue;
             }
@@ -2702,7 +2784,7 @@ int run(int argc, char** argv)
                         dm.mesh->updateVertices(dm.data.vertices, dm.data.bounds);
                     dm.version = c->damageVersion;
                 }
-                if (glm::length(pos - viewPos) < 55.0f)
+                if (glm::length(pos - viewPos) < kCarDetailDistance)
                     body = dm.mesh.get();
             }
             drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
@@ -2726,6 +2808,7 @@ int run(int argc, char** argv)
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
         // People.
+        sim.pedestrians().setViewPoint(viewPos);
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
@@ -3070,7 +3153,10 @@ int run(int argc, char** argv)
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;
+            redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
+            redline::profile::Scope renderScope("render");
             renderer.render(drawList, instances, view, frameEnv, size);
+            benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }
         renderer.shadowsEnabled = shadows;
 
@@ -3091,10 +3177,13 @@ int run(int argc, char** argv)
                 redline::log::info(policeMessage);
         }
 
-        window.endFrame();
+        {
+            redline::profile::Scope presentScope("present");
+            window.endFrame();
+        }
         frontEnd.dev().recordFrame(rawDt * 1000.0f);
         // Frame rate limit (settings).
-        if (settings.frameCap > 0 && opt.frames < 0) {
+        if (settings.frameCap > 0 && opt.frames < 0 && opt.benchPath.empty()) {
             const double until = now + 1.0 / double(settings.frameCap);
             while (window.time() < until - 0.0015)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -3173,6 +3262,7 @@ int run(int argc, char** argv)
     }
 
     places->shutdown(sim);
+    benchReport.finish(apiName, renderer.deviceName());
     const redline::StreamerStats st = streamer.stats();
     char report[256];
     std::snprintf(report, sizeof report,
