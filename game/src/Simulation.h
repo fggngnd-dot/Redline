@@ -42,6 +42,7 @@ struct SimInput : PlayerInput {
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
     fight::FightInput fight;             // hand to hand: strike, kick, guard, slip, style (grab comes from enterExit)
     bool enterHeld = false;              // the enter / grab key (F) is held down
+    bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -147,6 +148,18 @@ public:
             m_attacks.push_back(a);
     }
     bool wasted() const { return m_wastedTimer > 0.0f; }
+    // Wasted: the world goes on and the camera stays on the body for as long as you like
+    // (holdWhenWasted, set by the game; tests leave it off and wake up after 6 s).
+    bool holdWhenWasted = false;
+    bool wastedWaiting() const { return m_wastedTimer > 0.0f && m_wastedTimer <= kWakeFade && !m_waking && holdWhenWasted; }
+    // 0..1: how black the screen is going out (wasted) and coming back (at the hospital).
+    float wastedFade() const
+    {
+        if (m_wastedTimer > 0.0f && m_wastedTimer < kWakeFade && (m_waking || !holdWhenWasted))
+            return 1.0f - m_wastedTimer / kWakeFade;
+        const float since = float(m_time) - m_wokeAt;
+        return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
+    }
     bool busted() const { return m_bustedTimer > 0.0f; }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
@@ -256,6 +269,9 @@ private:
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
+    static constexpr float kWakeFade = 1.5f;
+    bool m_waking = false, m_wakePressed = false;
+    float m_wokeAt = -100.0f;
     float m_time = 0.0f;
     uint32_t m_incident = 0;
     uint32_t m_weaponIncident = 0, m_shotIncident = 0;

@@ -962,6 +962,7 @@ int run(int argc, char** argv)
 
     // --- The simulation: physics, the player, props ---
     sandbox::Simulation sim(world.world);
+    sim.holdWhenWasted = true; // wasted: watch the aftermath until Space
     if (opt.props)
         sim.spawnPlayground();
     if (opt.fall > 0.0f)
@@ -2210,6 +2211,7 @@ int run(int argc, char** argv)
             in.fight.kick = !flying && !driving && window.wasKeyPressed(redline::Key::Z) && !places->interactKeyTaken();
             in.fight.nextStyle = !flying && window.wasKeyPressed(redline::Key::Num0);
             in.enterHeld = !flying && window.isKeyDown(redline::Key::F);
+            in.wakeUp = window.wasKeyPressed(redline::Key::Space) || window.wasKeyPressed(redline::Key::Enter);
             auto scripted = [&](long at, long len, long every) {
                 return at >= 0 && frame >= at && frame < at + std::max(len, 1L) && (frame - at) % every == 0;
             };
@@ -2876,6 +2878,12 @@ int run(int argc, char** argv)
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         for (const std::string& m : sim.takeMessages()) {
             serviceView.message(m, float(sim.time()));
+            if (m.rfind("Wasted: taken to", 0) == 0 && places->cash() > 0) {
+                // Waking up at the hospital costs: a tenth of the wallet, $100 to $1,500.
+                const int bill = std::min(places->cash(), std::clamp(places->cash() / 10, 100, 1500));
+                places->spend(bill);
+                serviceView.message("Hospital bill: $" + std::to_string(bill), float(sim.time()));
+            }
             char stamp[64];
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
@@ -3040,6 +3048,7 @@ int run(int argc, char** argv)
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud);
         }
+        fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
         renderer.shadowsEnabled = shadows && !warming;

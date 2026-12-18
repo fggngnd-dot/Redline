@@ -175,6 +175,7 @@ struct Pedestrian {
     bool willCall = false;
     bool called = false;
     float calmIn = 0.0f;
+    float sinceScare = 0.0f; // seconds since the last thing that scared them (they calm down ~15 s after)
 
     // Knocked down.
     // Staff at a counter (places/PlaceSystem): they keep to their post, never

@@ -523,6 +523,7 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         // Already running: keep running, from the newest danger.
         p.threat = d.position;
         p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
         return;
     }
     if (p.reactIn >= 0.0f)
@@ -963,6 +964,7 @@ void PedestrianSystem::recover(Pedestrian& p)
         p.state = S::Fleeing; // hurt or already scared: run from it
         p.fear = std::max(p.fear, 0.8f);
         p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
     } else {
         p.state = S::Startled; // shoved: turn and stare
     }
@@ -1088,6 +1090,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.threat = d.position;
                 p.stateTime = 0.0f;
                 p.calmIn = 6.0f;
+        p.sinceScare = 0.0f;
                 switch (d.kind) {
                 case K::WeaponShown:
                     p.fear = 1.0f;
@@ -1168,7 +1171,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             want = d / len * speed;
             if (fleeing) {
                 const float far = glm::length(p.position - p.threat);
-                if (far > 55.0f && p.stateTime > 6.0f) {
+                // Far enough away, or nothing new for a while (~15 s after the last shot): it's over.
+                p.sinceScare += dt;
+                const bool quiet = p.sinceScare > 14.0f + float(p.seed % 5);
+                if (quiet)
+                    p.calmIn = 0.0f;
+                if ((far > 55.0f && p.stateTime > 6.0f) || quiet) {
                     p.calmIn -= dt;
                     if (p.calmIn <= 0.0f) {
                         p.fear = 0.35f;
@@ -1231,7 +1239,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.stateTime = 0.0f;
                 p.fear = 0.4f;
                 p.state = (p.willCall && !p.called) ? S::CallingPolice : S::Idle;
-            } else if (!p.stationed && p.stateTime > 5.0f + float(p.seed % 4)) {
+            } else if (!p.stationed && (p.sinceScare += dt, p.stateTime > 5.0f + float(p.seed % 4))) {
                 p.state = S::Fleeing;
                 p.stateTime = 0.0f;
                 chooseNext(w, p, &p.threat);
