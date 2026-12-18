@@ -123,7 +123,9 @@ The game runs Piper as a separate program; nothing of it is linked into the game
 
 ## Motion capture
 
-The clips in `assets/motion/*.rmc` (walks, runs, idles, talking, get-ups) were retargeted by `tools/mocap/` from the
+The clips in `assets/motion/*.rmc` (walks and walk styles, runs, idles, talking, get-ups, and the street-life
+activities: sitting, phones, drinking, eating, smoking, arguing, laughing, waiting, chores, busking, dancing, playing
+catch; the source take of each is listed in `tools/mocap/clips.py`) were retargeted by `tools/mocap/` from the
 CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne ([meshula/cmu-mocap](https://github.com/meshula/cmu-mocap)).
 The database's own terms allow use in research and commercial projects.
 Acknowledgment: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.

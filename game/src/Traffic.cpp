@@ -849,7 +849,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             a.speed = 0.0f;
             glm::vec2 tan{0.0f, 1.0f};
             const glm::vec2 p = pointAt(a, a.s, &tan) + rightOf(tan) * a.swerve;
-            if (std::isfinite(p.x) && std::isfinite(p.y)) {
+            if (a.path.size() >= 2 && std::isfinite(p.x) && std::isfinite(p.y)) {
                 a.position = {p.x, streets::roadHeight(w, p), p.y};
                 a.yaw = yawOf(tan);
             } else if (std::getenv("TRAFFIC_DEBUG")) {

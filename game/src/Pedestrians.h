@@ -21,6 +21,7 @@
 #include "Animation.h"
 #include "CharacterMeshes.h"
 #include "motion/ActiveRagdoll.h"
+#include "motion/Activities.h"
 #include "motion/GetUp.h"
 #include "Streets.h"
 #include "Traffic.h"
@@ -231,6 +232,33 @@ struct Pedestrian {
     float crawlBlend = 0.0f;       // 0..1 from the pose they lay in to the crawl
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> crawlFrom{};
 
+    // Everyday life (Ambient.cpp): what they're doing besides getting somewhere.
+    // Standing or sitting at something (state Idle, for activityFor seconds),
+    // or something in their hands as they walk (a phone, a coffee, a smoke).
+    motion::Activity activity = motion::Activity::None;
+    float activityTime = 0.0f;   // seconds into it
+    float activityFor = 0.0f;    // Idle: seconds until they finish and move on (0: a short pause)
+    float activityBlend = 0.0f;  // how far it's faded in (walking: the arms; standing: from the walk)
+    motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
+    motion::Gait style = motion::Gait::Normal; // their walk when nothing's wrong (cool, relaxed, sad...)
+    bool jogger = false;
+    uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)
+    uint32_t follow = 0;         // walking along beside this person (friends, a couple)
+    float followSide = 0.75f;    // metres to the side of them (+ = their right)
+    float seatHeight = -1.0f;    // sitting: the seat's top above their feet (< 0: not sitting)
+    float sitBlend = 0.0f;       // 0 standing .. 1 down on the seat
+    float rising = 0.0f;         // seconds left of getting up from a seat
+    glm::vec2 faceTo{0.0f};      // Idle in a scene: the point they face
+    bool facePoint = false;
+    glm::vec3 lookPoint{0.0f};   // where their eyes are (a speaker, the player, a commotion)
+    float lookWeight = 0.0f;     // 0..1, eased
+    float lookWant = 0.0f;       // what lookWeight eases toward
+    // A dog on a lead (drawn by AmbientView from these).
+    bool dog = false;
+    int dogBuild = 0;
+    glm::vec3 dogPos{0.0f};
+    float dogYaw = 0.0f, dogPhase = 0.0f, dogSpeed = 0.0f, dogSniff = 0.0f;
+
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{}, blendFrom{};
 };
@@ -326,6 +354,33 @@ public:
                damage::Organ forceOrgan = damage::Organ::None, int forceReaction = -1);
     // An explosion: everyone within `radius` thrown, burnt, torn apart near the middle.
     void blast(const glm::vec3& centre, float radius, float strength);
+    // Everyday life (Ambient.cpp). `hour` (0..24) changes what people get up
+    // to: coffee and dog walks in the morning, lunch at noon, beers, smokes
+    // and arguments at night. `ambient` off: people only walk (the old crowd).
+    float hour = 12.5f;
+    bool ambient = true;
+    // Something dropped when its owner ran or was knocked over (a coffee, a phone...).
+    struct DroppedProp {
+        motion::Prop prop = motion::Prop::None;
+        glm::vec3 position{0.0f}, velocity{0.0f};
+        float yaw = 0.0f, tilt = 0.0f, age = 0.0f;
+        bool resting = false;
+    };
+    const std::vector<DroppedProp>& dropped() const { return m_dropped; }
+    // What someone is holding, and the scene kinds (for tests and the HUD).
+    static motion::Prop heldProp(const Pedestrian& p);
+    static bool onFootCarry(const Pedestrian& p);
+    struct AmbientStats {
+        int scenes = 0, busy = 0, sitting = 0, withProps = 0, pairs = 0, dogs = 0, groups = 0, buskers = 0, workers = 0;
+        int activities[int(motion::Activity::Count)] = {};
+    };
+    AmbientStats ambientStats() const;
+    struct Scene; // a little scene of everyday life (AmbientScene.h)
+    // Screenshot / test helper: starts a scene of `kind` (see Ambient.cpp:
+    // 0 bench, 1 group, 2 loner, 3 worker, 4 argument, 5 busker, 6 play,
+    // 7 grass, 8 window washer) on the block nearest `near`. Returns its id or 0.
+    uint32_t spawnSceneAt(const World& world, int kind, const glm::vec3& near);
+
     // Blood that just flew (for the gore drawing), since the last call.
     std::vector<damage::BloodEvent> takeBloodEvents();
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
@@ -342,6 +397,23 @@ private:
     void hitByCar(Pedestrian& p, const glm::vec3& carVelocity, const glm::vec2& side, float carSpeed);
     void recover(Pedestrian& p);
     void pose(Pedestrian& p, float dt);
+    // Everyday life (Ambient.cpp).
+    bool dressWalker(const World& world, Pedestrian& p, uint64_t seed); // true: add a friend walking along
+    void addCompanion(const World& world, Pedestrian& leader);
+    void spawnScenes(const World& world, glm::vec2 centre, bool initial);
+    uint32_t makeScene(const World& world, int kind, int bx, int bz, uint64_t seed, glm::vec2 centre);
+    void stepAmbient(const World& world, float dt);
+    void stepDog(const World& world, Pedestrian& p, float dt);
+    void endActivity(Pedestrian& p, bool drop);
+    void pickPause(Pedestrian& p);
+    bool followLeader(Pedestrian& p, glm::vec2& want, float& faceYaw, bool& faceSet);
+    void ambientPose(Pedestrian& p, redline::physics::HumanoidPose& pose, float dt);
+    Pedestrian& addPerson(const World& world, glm::vec2 at, float yaw, int look, uint64_t seed);
+    std::vector<std::unique_ptr<Scene>> m_scenes;
+    std::vector<DroppedProp> m_dropped;
+    uint32_t m_nextScene = 1;
+    float m_nextSceneTry = 0.0f;
+    glm::vec3 m_player{0.0f};
     glm::vec2 target(const World& world, const Pedestrian& p) const;
     float groundY(const World& world, glm::vec2 p) const;
 

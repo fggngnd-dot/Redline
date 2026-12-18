@@ -63,11 +63,12 @@ const Ladders& ladders()
                     out.push_back(r);
             std::sort(out.begin(), out.end(), [](const Rung& a, const Rung& b) { return a.speed < b.speed; });
             if (out.size() == 1) {
-                // A lone style walk also covers a quicker pace (longer, quicker
-                // steps) before it hands over to the everyday walk.
+                // A lone style walk also covers a quicker pace (quicker steps)
+                // before it hands over to the everyday walk.
                 Rung quick = out.back();
-                quick.speed *= 1.6f;
-                quick.stride *= 1.3f;
+                // Same stride, quicker cadence: a longer stride than the clip's own
+                // would leave the planted foot skating along the ground.
+                quick.speed *= 1.35f;
                 out.push_back(quick);
                 if (Rung w = rung("walk"); w.clip && w.speed > quick.speed + 0.2f)
                     out.push_back(w);
@@ -94,6 +95,14 @@ const Ladders& ladders()
         both(Gait::HurtLegLeft, {"walk_hurt_leg_m"}, {"walk_hurt_leg_m"});
         both(Gait::HurtBelly, {"walk_hurt_belly"}, {"walk_hurt_belly"});
         both(Gait::Scared, {"walk_scared"}, {"walk_scared"});
+        both(Gait::Cool, {"walk_cool"}, {"walk_cool"});
+        both(Gait::Relaxed, {"walk_relaxed"}, {"walk_relaxed"});
+        both(Gait::Sad, {"walk_sad"}, {"walk_sad"});
+        both(Gait::Happy, {"walk_happy"}, {"walk_happy"});
+        both(Gait::Confident, {"walk_confident"}, {"walk_confident"});
+        both(Gait::Talk, {"walk_talk"}, {"walk_talk"});
+        both(Gait::Carry, {"walk_carry"}, {"walk_carry"});
+        both(Gait::Suitcase, {"walk_suitcase"}, {"walk_suitcase"});
         // Crouched: no breaking into a run.
         for (int v = 0; v < 2; ++v) {
             for (Gait g : {Gait::Crouch, Gait::Sneak}) {
