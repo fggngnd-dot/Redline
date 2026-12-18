@@ -64,6 +64,7 @@ const char* placeShortName(PlaceId id)
     case PlaceId::ChasedBankHQ: return "Chased Bank";
     case PlaceId::MillAveTwoFlat: return "the Mill Ave flat";
     case PlaceId::LorranceBungalow: return "the Lorrance Ave bungalow";
+    case PlaceId::PoliceHQ: return "the 1st District";
     default: return "here";
     }
 }
@@ -81,6 +82,7 @@ PlaceSystem::PlaceSystem(const World& world) : m_world(world)
         p.design = designPlace(world, site);
         p.doors.resize(p.design.doors.size());
         p.spotUsed.assign(p.design.spots.size(), 0);
+        p.staffOutAt.assign(p.design.staff.size(), -1.0f);
         char line[260];
         std::snprintf(line, sizeof line,
                       "Place %d %s: plot x %.1f..%.1f z %.1f..%.1f facing %d, front door (%.1f, %.1f, %.1f), inside (%.1f, %.1f, %.1f)",
@@ -105,7 +107,8 @@ void PlaceSystem::shutdown(Simulation& sim)
             physics.removeAndDestroy(b);
         p.furnitureBodies.clear();
         for (uint32_t id : p.staffIds)
-            sim.pedestrians().removeStaff(id);
+            if (id)
+                sim.pedestrians().removeStaff(id);
         p.staffIds.clear();
         p.staffHere = false;
     }
@@ -182,17 +185,73 @@ void PlaceSystem::update(Simulation& sim, const PlaceInput& in, float dt)
 void PlaceSystem::updateStaff(Simulation& sim, PlaceState& p, float distance)
 {
     PedestrianSystem& peds = sim.pedestrians();
+    const float now = sim.time();
+    // Anyone taken down or killed stays out (their post empty) until the next shift.
+    for (size_t s = 0; s < p.staffIds.size() && s < p.staffOutAt.size(); ++s) {
+        if (p.staffOutAt[s] >= 0.0f || !p.staffIds[s])
+            continue;
+        const Pedestrian* who = peds.find(p.staffIds[s]);
+        if (!who || who->state == Pedestrian::State::Down || (who->state == Pedestrian::State::Ragdoll && who->injury > 0.3f))
+            p.staffOutAt[s] = now;
+    }
+    // A relief shift (and a radio tech) come in while you're away from the building.
+    if (distance > 120.0f) {
+        for (float& out : p.staffOutAt)
+            if (out >= 0.0f && now - out > reliefAfter) {
+                out = -1.0f;
+                if (p.staffHere) { // the ones lying there go with the coroner; a fresh face at the post next time
+                    for (uint32_t id : p.staffIds)
+                        if (id)
+                            peds.removeStaff(id);
+                    p.staffIds.clear();
+                    p.staffHere = false;
+                }
+            }
+        if (p.rackWreckedAt >= 0.0f && now - p.rackWreckedAt > reliefAfter)
+            p.rackWreckedAt = -1.0f;
+    }
     if (!p.staffHere && distance < 90.0f && sim.pedestriansEnabled) {
         p.staffIds.clear();
-        for (const StaffPost& s : p.design.staff)
-            p.staffIds.push_back(peds.spawnStaff(s.feet, s.yaw, s.look));
+        for (size_t s = 0; s < p.design.staff.size(); ++s) {
+            const StaffPost& post = p.design.staff[s];
+            const bool out = s < p.staffOutAt.size() && p.staffOutAt[s] >= 0.0f;
+            p.staffIds.push_back(out ? 0u : peds.spawnStaff(post.feet, post.yaw, post.look));
+        }
         p.staffHere = true;
     } else if (p.staffHere && distance > 140.0f) {
         for (uint32_t id : p.staffIds)
-            peds.removeStaff(id);
+            if (id)
+                peds.removeStaff(id);
         p.staffIds.clear();
         p.staffHere = false;
     }
+}
+
+DispatchDesk PlaceSystem::dispatchDesk(Simulation& sim) const
+{
+    DispatchDesk desk;
+    const PlaceState& p = m_places[size_t(int(PlaceId::PoliceHQ))];
+    if (p.design.id != PlaceId::PoliceHQ)
+        return desk; // no HQ in this world: dispatch just works
+    desk.known = true;
+    desk.radio = p.rackWreckedAt < 0.0f;
+    desk.dispatchers = 0;
+    for (size_t s = 0; s < p.design.staff.size(); ++s) {
+        const StaffPost& post = p.design.staff[s];
+        if (post.duty != 1 || (s < p.staffOutAt.size() && p.staffOutAt[s] >= 0.0f))
+            continue;
+        if (!p.staffHere || s >= p.staffIds.size()) {
+            ++desk.dispatchers; // nobody's bothering them
+            continue;
+        }
+        // Here: at the console and working, not hands up, hiding or run off.
+        const Pedestrian* who = sim.pedestrians().find(p.staffIds[s]);
+        using S = Pedestrian::State;
+        if (who && flatDistance(who->position, post.feet) < 4.0f &&
+            (who->state == S::Idle || who->state == S::Startled || who->state == S::Investigating || who->state == S::CallingPolice))
+            ++desk.dispatchers;
+    }
+    return desk;
 }
 
 bool PlaceSystem::guardComplies(Simulation& sim, const PlaceState& p, int guards) const
@@ -460,6 +519,15 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
         }
         break;
     case SpotKind::GarageBay: break;
+    case SpotKind::RadioRack:
+        if (p.rackWreckedAt >= 0.0f) {
+            m_prompt = "The radio racks are dead: Shy Town dispatch is off the air";
+            prompted = true;
+        } else if (hold("rip out the radio equipment (dispatch goes off the air)", 5.0f)) {
+            p.rackWreckedAt = sim.time();
+            say("Cables out, racks dark. The city's 911 room just went off the air. County dispatch will pick it up in a few minutes.");
+        }
+        break;
     }
 }
 

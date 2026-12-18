@@ -17,6 +17,8 @@ const PlaceInfo kPlaces[kPlaceCount] = {
      12.0f, 19.0f, 25.0f, 36.0f, 0, 68000, 1},
     {PlaceId::LorranceBungalow, "Lorrance Ave Bungalow", "kowal", PlaceKind::Home, {276, 120},
      13.5f, 21.0f, 27.0f, 38.0f, 0, 245000, 2},
+    {PlaceId::PoliceHQ, "Shy Town P.D. 1st District", "ring", PlaceKind::Business, {669.5f, 718.4f},
+     22.0f, 40.0f, 22.0f, 40.0f, 0, 0, 0},
 };
 
 } // namespace

@@ -8,6 +8,7 @@
 // Nothing here draws: PlacesView turns this into meshes and the HUD.
 
 #include "places/PlaceDesign.h"
+#include "services/Services.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyID.h>
@@ -64,6 +65,10 @@ struct PlaceState {
     std::vector<StoredCar> cars;    // homes: kept cars
     std::vector<JPH::BodyID> furnitureBodies;
     bool furnitureDirty = true;
+    // Staff who were taken down or killed (per post: game time, -1 fine). They
+    // stay gone until a relief shift comes in while you're away.
+    std::vector<float> staffOutAt;
+    float rackWreckedAt = -1.0f;    // the police HQ's radio equipment was ripped out
 };
 
 class PlaceSystem {
@@ -79,6 +84,10 @@ public:
     bool interactKeyTaken() const { return !m_prompt.empty() || m_decorating; }
 
     const std::vector<PlaceState>& places() const { return m_places; }
+    // The 911 room in the police HQ: who's working the consoles, and is the radio in one piece?
+    DispatchDesk dispatchDesk(Simulation& sim) const;
+    // How long a relief shift takes to come in (seconds, while you're away from the building).
+    float reliefAfter = 480.0f;
     int cash() const { return m_cash; }
     // Pays out of the wallet: false (and nothing paid) if there isn't enough.
     bool spend(int dollars)

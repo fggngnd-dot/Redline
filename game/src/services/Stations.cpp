@@ -113,11 +113,47 @@ bool place(const World& w, StationKind kind, const std::string& name, glm::vec2 
     return false;
 }
 
+// The 1st District is the hand-built police HQ (places/): its front door and the lane outside.
+bool placeAtHQ(const World& w, const std::string& name, std::vector<Station>& out)
+{
+    const PlaceSite& site = w.placeSite(PlaceId::PoliceHQ);
+    if (!site.valid())
+        return false;
+    const float width = std::min(site.facing <= 1 ? site.x1 - site.x0 : site.z1 - site.z0, 34.0f); // as the design
+    glm::vec2 door, n;
+    switch (site.facing) {
+    case 0: door = {site.x0 + width * 0.5f, site.z0}; n = {0, -1}; break;
+    case 1: door = {site.x1 - width * 0.5f, site.z1}; n = {0, 1}; break;
+    case 2: door = {site.x0, site.z1 - width * 0.5f}; n = {-1, 0}; break;
+    default: door = {site.x1, site.z0 + width * 0.5f}; n = {1, 0}; break;
+    }
+    const RoadKind road = site.facing == 0 ? w.roadX(site.bx, site.bz) : site.facing == 1 ? w.roadX(site.bx, site.bz + 1)
+                        : site.facing == 2 ? w.roadZ(site.bx, site.bz) : w.roadZ(site.bx + 1, site.bz);
+    if (road != RoadKind::Street)
+        return false;
+    const float size = w.settings().blockSize;
+    const glm::vec2 edge = w.blockMin(site.bx, site.bz) + glm::vec2(size * 0.5f) + n * (size * 0.5f);
+    const float kerbToLane = w.roadWidth() * 0.5f - streets::laneOffset(w);
+    Station s;
+    s.kind = StationKind::Police;
+    s.name = name;
+    s.bx = site.bx;
+    s.bz = site.bz;
+    s.door = door - n * 1.5f; // just inside the glass doors
+    s.bay = door + n * (glm::dot(edge - door, n) + kerbToLane);
+    const glm::vec2 drive{-n.y, n.x};
+    s.yaw = std::atan2(n.x, n.y);
+    s.headingYaw = std::atan2(drive.x, drive.y);
+    out.push_back(s);
+    return true;
+}
+
 std::vector<Station> build(const World& w)
 {
     std::vector<Station> out;
     for (const Planned& p : shyTownStations())
-        place(w, p.kind, p.name, shytown::toWorld(p.map, w.origin()), out);
+        if (p.name != std::string("Shy Town P.D. 1st District") || !placeAtHQ(w, p.name, out))
+            place(w, p.kind, p.name, shytown::toWorld(p.map, w.origin()), out);
     // The other towns: a sheriff's office and a firehouse each, and a hospital in each county seat.
     const auto& counties = w.counties();
     std::map<int, int> perCounty;

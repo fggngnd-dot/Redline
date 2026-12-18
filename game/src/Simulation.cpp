@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "StreetProps.h"
 #include "vehicles/softbody/CrashSystem.h"
 #include "CharacterMeshes.h"
 #include "WorldMeshes.h"
@@ -624,6 +625,7 @@ void Simulation::lookAround(const SimInput& input)
     // meters fill (stealth/), and only they react (Disturbance::onlyFor).
     if (stealthEnabled)
         stepStealth(input);
+    stepPayphone(input);
     double newest = m_heardUpTo;
     for (const combat::Gunshot& g : noise.recent) {
         if (g.time <= m_heardUpTo)
@@ -1281,10 +1283,55 @@ void Simulation::reportPlayer(int stars)
     call.kind = stars >= 3 ? Disturbance::Kind::Gunshot : Disturbance::Kind::WeaponShown;
     const SuspectDescription d = describePlayer();
     m_services->call(*m_world, call, d, m_time);
+    if (m_services->dispatchMode() == DispatchMode::Down)
+        return; // nobody picked up: it waits with the other calls
     for (int i = 0; i < 6 && m_services->wanted().stars() < stars; ++i)
         m_services->wanted().crime(stars, call.position, m_time, d, false);
 }
 
+
+// ---- Payphones: a fake 911 call to pull the police somewhere else ----------------------
+
+void Simulation::stepPayphone(const SimInput& input)
+{
+    m_payphonePrompt.clear();
+    if (!m_services || m_playerCar || m_player->state() != Player::State::OnFoot) {
+        m_payphoneNear = false;
+        return;
+    }
+    m_payphoneScan -= kStep;
+    if (m_payphoneScan <= 0.0f) {
+        m_payphoneScan = 0.25f;
+        m_payphoneNear = false;
+        const glm::vec3 f = m_player->feet();
+        const int bx = m_world->blockX(f.x), bz = m_world->blockZ(f.z);
+        std::vector<StreetProp> props;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                streetPropsForBlock(*m_world, bx + dx, bz + dz, props);
+        float best = 1.6f;
+        for (const StreetProp& p : props)
+            if (p.kind == StreetPropKind::Payphone) {
+                const float d = glm::length(glm::vec2(p.position.x - f.x, p.position.z - f.z));
+                if (d < best) {
+                    best = d;
+                    m_payphoneNear = true;
+                    m_payphoneAt = p.position;
+                }
+            }
+    }
+    if (!m_payphoneNear)
+        return;
+    if (m_time < m_payphoneBusyUntil) {
+        m_payphonePrompt = "(you just hung up)";
+        return;
+    }
+    m_payphonePrompt = "E: call 911 and report shots fired here (pulls police cars to this corner)";
+    if (input.payphone) {
+        m_messages.push_back(m_services->hoaxCall(*m_world, m_payphoneAt, m_time));
+        m_payphoneBusyUntil = m_time + 6.0f;
+    }
+}
 
 // ---- Stealth and power ---------------------------------------------------------------
 

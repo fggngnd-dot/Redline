@@ -291,6 +291,8 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
         prompt = sim.grid().prompt().text;
         progress = sim.grid().prompt().progress;
     }
+    if (prompt.empty())
+        prompt = sim.payphonePrompt();
     if (!prompt.empty()) {
         const float th = 26.0f * u;
         const float tw = m_hud.textWidth(prompt, th);

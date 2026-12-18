@@ -39,6 +39,7 @@ struct SimInput : PlayerInput {
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
+    bool payphone = false;               // E at a payphone: call in a fake shots-fired
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -71,6 +72,8 @@ public:
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
     void blastAt(const glm::vec3& centre, float radius, float strength);
 
+    // A payphone in reach: its prompt ("E: call 911..."), or empty.
+    const std::string& payphonePrompt() const { return m_payphonePrompt; }
     Player& player() { return *m_player; }
     const Player& player() const { return *m_player; }
     const std::array<Moving, redline::physics::BoneCount>& playerBones() const { return m_playerBones; }
@@ -201,6 +204,11 @@ private:
     void goDown(const std::string& why); // health ran out: WASTED
     void stepBody(const SimInput& input);
     void stepStealth(const SimInput& input);
+    void stepPayphone(const SimInput& input);
+    std::string m_payphonePrompt;
+    glm::vec3 m_payphoneAt{0.0f};
+    bool m_payphoneNear = false;
+    float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
     std::unique_ptr<power::PowerGrid> m_grid;
     std::unique_ptr<stealth::Stealth> m_stealth;
