@@ -358,8 +358,9 @@ struct VoiceModel {
     float noiseW;      // how much the rhythm varies (ljspeech ships at 0.333: flat, like reading aloud)
 };
 // More variation than the voices ship with, so they sound like people talking
-// rather than reading (checked with a speech recogniser: still word-perfect).
-constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.92f, 0.9f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
+// rather than reading (checked with a speech recogniser: still word-perfect). Dispatch
+// keeps its rhythm varied but its tone steadier and a touch slower: sharper words.
+constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.95f, 0.75f, 1.0f}, {"en_US-kristin-medium", 0.95f, 0.7f, 1.0f}};
 constexpr VoiceModel kUnits[] = {
     {"en_US-john-medium", 0.92f, 0.8f, 1.0f}, {"en_US-bryce-medium", 0.92f, 0.8f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
 
@@ -649,15 +650,18 @@ std::vector<float> radioTransmission(const std::vector<float>& speech, float rat
     for (size_t i = 0; i < at(0.07f); ++i)
         out.push_back(noise() * (field ? 0.13f : 0.08f) * (1.0f - float(i) / float(at(0.07f))));
 
-    // The radio: the band speech is understood in (well up to 3.5-4 kHz, so
-    // consonants stay crisp), a lift where they live, gentle compression,
-    // and faint static under the voice. Nothing that covers words.
-    const float low = field ? 280.0f : 220.0f, high = std::min(field ? 3600.0f : 4000.0f, rate * 0.45f);
+    // The radio: the band speech is understood in, opened up to where consonants
+    // live (s, t, k, f sit at 3-7 kHz; dispatch's console line is cleaner than a car
+    // radio), the boxy low-mids cut so vowels don't smear, a lift for presence,
+    // gentle compression, and faint static under the voice. Nothing that covers words.
+    const float low = field ? 260.0f : 190.0f, high = std::min(field ? 4400.0f : 6000.0f, rate * 0.45f);
     Biquad hp1 = Biquad::highPass(low, rate), hp2 = Biquad::highPass(low, rate);
     Biquad lp1 = Biquad::lowPass(high, rate), lp2 = Biquad::lowPass(high, rate);
-    Biquad presence = Biquad::peak(2300.0f, rate, field ? 3.0f : 2.0f, 0.9f);
+    Biquad mud = Biquad::peak(380.0f, rate, field ? -4.0f : -5.0f, 0.8f);
+    Biquad presence = Biquad::peak(2900.0f, rate, field ? 4.0f : 4.5f, 0.8f);
+    Biquad air = Biquad::peak(field ? 3900.0f : 5200.0f, rate, field ? 1.5f : 2.0f, 1.0f);
     Biquad hiss = Biquad::highPass(1500.0f, rate);
-    const float drive = field ? 1.6f : 1.3f, norm = std::tanh(drive);
+    const float drive = field ? 1.5f : 1.15f, norm = std::tanh(drive);
     float crackle = 0.0f;
     for (size_t i = 0; i < out.size(); ++i) {
         float s = out[i];
@@ -669,7 +673,7 @@ std::vector<float> radioTransmission(const std::vector<float>& speech, float rat
             s += crackle * noise();
             crackle *= 0.95f;
         }
-        s = presence(lp2(lp1(hp2(hp1(s)))));
+        s = air(presence(mud(lp2(lp1(hp2(hp1(s)))))));
         out[i] = std::clamp(s, -0.98f, 0.98f);
     }
     return out;
