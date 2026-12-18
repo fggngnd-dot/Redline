@@ -47,6 +47,25 @@ Season seasonOf(SpeciesId s)
     case SpeciesId::BlackBear: return {258, 304, "Sep 15 - Oct 31"};
     case SpeciesId::Cottontail: return {244, 59, "Sep 1 - Feb 28"};
     case SpeciesId::Wolf: return {0, 0, "protected"};
+    case SpeciesId::MuleDeer: return {274, 15, "Oct 1 - Jan 15"};
+    case SpeciesId::Moose: return {258, 304, "Sep 15 - Oct 31"};
+    case SpeciesId::Pronghorn: return {274, 304, "Oct 1 - Oct 31"};
+    case SpeciesId::Bison: return {274, 334, "Oct 1 - Nov 30"};
+    case SpeciesId::Bighorn: return {244, 304, "Sep 1 - Oct 31"};
+    case SpeciesId::MountainGoat: return {244, 304, "Sep 1 - Oct 31"};
+    case SpeciesId::Grizzly:
+    case SpeciesId::Cougar:
+    case SpeciesId::Lynx:
+    case SpeciesId::Wolverine:
+    case SpeciesId::Otter:
+    case SpeciesId::Alligator: return {0, 0, "protected"};
+    case SpeciesId::Bobcat: return {305, 46, "Nov 1 - Feb 15"};
+    case SpeciesId::Raccoon:
+    case SpeciesId::GrayFox:
+    case SpeciesId::Opossum:
+    case SpeciesId::Skunk:
+    case SpeciesId::Beaver:
+    case SpeciesId::Badger: return {305, 46, "Nov 1 - Feb 15"}; // the trapping season
     default: return {1, 365, "all year"};
     }
 }
@@ -68,14 +87,8 @@ std::string lower(std::string s)
     return s;
 }
 
-int birdValue(wildlife::BirdKind k)
-{
-    switch (k) {
-    case wildlife::BirdKind::Goose: return 9;  // a fat goose for someone's oven
-    case wildlife::BirdKind::Hawk: return 30; // feathers on the black market
-    default: return 2;                        // crow feathers for fly-tying
-    }
-}
+// A goose for someone's oven, hawk feathers on the black market, crow feathers for fly-tying.
+int birdValue(wildlife::BirdKind k) { return wildlife::birdInfo(k).value; }
 
 } // namespace
 
@@ -91,7 +104,9 @@ const char* qualityName(PeltQuality q)
 std::string Pelt::name() const
 {
     if (bird)
-        return std::string(wildlife::birdName(birdKind)) + (birdKind == wildlife::BirdKind::Goose ? " (dressed)" : " feathers");
+        return std::string(wildlife::birdName(birdKind)) + (wildlife::birdInfo(birdKind).food ? " (dressed)" : " feathers");
+    if (snake)
+        return std::string(wildlife::snakeName(snakeKind)) + " skin";
     if (legendary >= 0)
         return std::string(wildlife::legendary(legendary).name) + " pelt";
     return std::string(wildlife::species(species).peltName) + " (" + qualityName(quality) + ")";
@@ -187,13 +202,17 @@ void Hunting::say(const std::string& text, bool important)
         m_messages.pop_front();
 }
 
-void Hunting::playerHurt(float damage, SpeciesId by)
+void Hunting::playerHurt(float damage, SpeciesId by, const char* what)
 {
     m_health = std::max(0.0f, m_health - damage);
     m_sinceHurt = 0.0f;
     if (m_health <= 0.0f)
         mauled();
-    else if (damage >= 20.0f)
+    else if (what && damage >= 2.5f)
+        say(std::string("The ") + lower(what) + " bit you!" +
+                (std::string(what) != "Black rat snake" && std::string(what) != "Burmese python" ? " Venom is in your blood." : ""),
+            true);
+    else if (!what && damage >= 20.0f)
         say(std::string("The ") + lower(wildlife::species(by).name) + " tore into you!", true);
 }
 
@@ -247,8 +266,8 @@ void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vecto
 
     // What the player killed: the law, and the legends.
     for (const wildlife::AnimalDeath& d : deaths) {
-        if (!d.byPlayer)
-            continue;
+        if (!d.byPlayer || (d.animal & (wildlife::WildlifeSystem::kBirdBit | wildlife::WildlifeSystem::kSnakeBit)))
+            continue; // birds and snakes: judged when picked up
         m_kills[size_t(d.species)]++;
         if (d.legendary >= 0) {
             m_legendaryTaken[size_t(d.legendary)] = true;
@@ -367,13 +386,34 @@ void Hunting::skinning(const HuntingInput& in, const HuntingContext& ctx, float 
             p.bird = true;
             p.birdKind = b.kind;
             p.value = birdValue(b.kind);
-            // Hawks are protected; geese have a season; crows are fair game all year.
+            // Hawks, eagles, owls and herons are protected; geese, ducks, turkeys and pheasants have a season;
+            // crows, parakeets and Big Ernie's escapees are fair game all year.
             const int day = date().dayOfYear;
-            p.poached = b.kind == wildlife::BirdKind::Hawk ||
-                        (b.kind == wildlife::BirdKind::Goose && !(between(day, 274, 365) && m_licence));
+            const wildlife::BirdInfo& bi = wildlife::birdInfo(b.kind);
+            p.poached = bi.protectedBird || (bi.seasonFrom != 0 && !(between(day, bi.seasonFrom, bi.seasonTo) && m_licence));
             m_pelts.push_back(p);
             say("Picked up: " + p.name() + (p.poached ? " (not legal to take)" : ""));
             ctx.wildlife->removeBird(b.id);
+        }
+        return;
+    }
+    // A dead snake: its skin.
+    for (const wildlife::Snake& sn : ctx.wildlife->snakes()) {
+        if (sn.state != wildlife::SnakeState::Dead || glm::distance(sn.points[size_t(wildlife::kSnakePoints / 2)], ctx.player) > 2.4f)
+            continue;
+        if (int(m_pelts.size()) >= kMaxPelts) {
+            m_prompt = "You can't carry any more";
+            return;
+        }
+        m_prompt = std::string("Press E to skin the ") + lower(wildlife::snakeName(sn.kind));
+        if (in.interact) {
+            Pelt p;
+            p.snake = true;
+            p.snakeKind = sn.kind;
+            p.value = wildlife::snakeInfo(sn.kind).value;
+            m_pelts.push_back(p);
+            say("Skinned: " + p.name() + ", worth $" + std::to_string(p.value));
+            ctx.wildlife->removeSnake(sn.id);
         }
         return;
     }
