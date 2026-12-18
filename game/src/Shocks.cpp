@@ -108,8 +108,9 @@ void PedestrianSystem::stepShocks(const World& w, float dt)
         return;
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
-        if (p.role != Pedestrian::Role::Civilian || p.hidden || p.stationed || !onFootCalm(p.state) || p.fear > 0.5f)
-            continue;
+        if (p.role != Pedestrian::Role::Civilian || p.hidden || p.stationed || !onFootCalm(p.state) || p.fear > 0.5f ||
+            p.injury > 0.05f || p.wounds.severity() > 0.05f || p.keep)
+            continue; // (hurt themselves, or kept by a scripted scene: their own trouble comes first)
         // The most important event they can notice that they haven't already reacted to.
         const ShockingEvent* best = nullptr;
         float bestDist = 0.0f;
