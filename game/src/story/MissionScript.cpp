@@ -372,6 +372,15 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                     error("roll: how many sides (2 or more)");
             }
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
+        else if (w == "shoot") { s.op = Op::Shoot; if (need(2)) s.a = arg(1); }
+        else if (w == "burn") {
+            s.op = Op::Burn;
+            s.x = 40.0f;
+            if (need(2))
+                s.a = arg(1);
+            if (!arg(2).empty() && !number(arg(2), s.x))
+                error("burn: a reach in metres");
+        }
         else if (w == "flee" || w == "fight" || w == "catch") {
             s.op = w == "flee" ? Op::Flee : w == "fight" ? Op::Fight : Op::Catch;
             if (need(2))
@@ -589,7 +598,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         case Op::Reach: needMarker(s.a); break;
         case Op::Timer: if (s.a == "route") needMarker(s.b); break;
         case Op::Actor: needCast(s.a); needMarker(s.b); break;
-        case Op::Pickup: case Op::Board: case Op::Flee: case Op::Fight: case Op::Catch: needCast(s.a); break;
+        case Op::Pickup: case Op::Board: case Op::Flee: case Op::Fight: case Op::Catch: case Op::Shoot: needCast(s.a); break;
+        case Op::Burn: needMarker(s.a); break;
         case Op::Drop: needCast(s.a); needMarker(s.c); break;
         case Op::Choice:
             if (s.options.size() < 2)

@@ -351,6 +351,73 @@ pass
         }
     }
 
+    // --- Act 2 "The Climb": both sides of "Lantern Night" ---
+    for (int side = 1; side <= 2; ++side) {
+        std::printf("Act 2, %s path\n", side == 1 ? "Combine" : "Lantern Quarter");
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(20 + side);
+        StoryState story;
+        story.set("done.out", 1);
+        story.set("done.calle26", 1);
+        story.set("done.loose_ends_ally", 1); // (an old save: no done.loose_ends yet)
+        story.set("loyalty.roz", 50);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        ms.update(sim, story, MissionInput{}, 1.0f / 60.0f); // free roam fills in done.loose_ends
+        check(story.get("done.loose_ends") == 1, "an old save's Loose Ends counts for the beat");
+        // Combine: lean on the owner, keep the Plan, burn the hall, kill the shooter.
+        // Lantern: tip the owner off, sell the Plan, warn Auntie Mei, get Pop out.
+        const int answers[2][3] = {{1, 1, 1}, {3, 2, 2}};
+        const char* chain[] = {"the_regulars", "paper_trail", "lantern_night"};
+        bool ok = true;
+        for (int k = 0; k < 3 && ok; ++k) {
+            bool offered = false;
+            for (int i : ms.available(story))
+                offered = offered || ms.missions()[size_t(i)].id == chain[k];
+            check(offered, std::string(chain[k]) + " is offered");
+            ms.start(sim, story, chain[k]);
+            PlayResult r = play(sim, ms, story, answers[side - 1][k], 60 * 60 * 15, chain[k]);
+            if (!r.stuckAt.empty())
+                std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+            check(r.passed, std::string(chain[k]) + " passed", r.frames / 60.0);
+            ok = r.passed;
+            if (k == 2 && side == 1) {
+                check(!sim.destruction().fireSites().empty(), "lantern_night: the hall is burning");
+                check(r.sawPolice, "lantern_night: the police came after the fire");
+            }
+        }
+        if (!ok)
+            continue;
+        check(story.get("path.act2") == side, "Lantern Night set the Act 2 path", story.get("path.act2"));
+        if (side == 1)
+            check(story.get("standing.combine") > 0 && story.get("standing.lantern") < 0, "Combine path: the Combine likes Teo, the Quarter doesn't");
+        else
+            check(story.get("standing.combine") < 0 && story.get("standing.lantern") > 0 && story.get("plan.sold") == 1,
+                  "Lantern path: standings flipped (and the Plan was sold)");
+        std::vector<std::string> fallout;
+        for (int i : ms.available(story))
+            if (ms.missions()[size_t(i)].variantOf == "fallout")
+                fallout.push_back(ms.missions()[size_t(i)].id);
+        const std::string want = side == 1 ? "fallout_combine" : "fallout_lantern";
+        check(fallout.size() == 1 && fallout[0] == want, "one Fallout offered: " + want, double(fallout.size()));
+        if (fallout.size() != 1)
+            continue;
+        ms.start(sim, story, fallout[0]);
+        PlayResult r = play(sim, ms, story, 1, 60 * 60 * 15, fallout[0]);
+        if (!r.stuckAt.empty())
+            std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+        check(r.passed, fallout[0] + " passed", r.frames / 60.0);
+        if (side == 1)
+            check(story.get("alive.roz") == 0 && !story.alive("roz") && story.alive("chuy"), "Combine path: Roz is dead, Chuy lives");
+        else
+            check(story.get("alive.chuy") == 0 && !story.alive("chuy") && story.alive("roz"), "Lantern path: Chuy is dead, Roz lives");
+        check(story.get("done.fallout") == 1, "the Fallout beat is done");
+    }
+
     // --- Side jobs: gig apps, the bounty house, a stranger ---
     const char* jobs[] = {"dash_food", "lyft_ride", "bail_skip", "mabel"};
     for (const char* job : jobs) {

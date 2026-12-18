@@ -1,0 +1,73 @@
+# Redline, Act 2, mission 4 (Combine path, the hall burned): "Fallout"
+#
+# Roz can't live with the fire. She's taking the Plan to Lena Shaw, and she
+# asks Teo to meet her first. The Combine told Unit 9, and Unit 9 got there
+# before him. Roz dies here on this path.
+#   choice.fallout_combine.shooter   1 kill him   2 let him run
+#   alive.roz 0
+
+mission fallout_combine
+title "Fallout"
+kind story
+act 2
+giver "Roz Kincaid"
+blurb "Roz wants to talk. Somebody else wants her quiet."
+variant_of fallout
+requires done.lantern_night and path.act2 == 1
+start garage 5
+
+cast teo "Teo" voice 1
+cast roz "Roz" voice 2
+cast shooter "Unit 9 man" voice 0
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker rec place "Bronze Hill Rec Center" kerb
+marker rozspot near rec 0 5
+marker shooterspot near rec 10 6
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+say roz phone "Bronze Hill Rec Center. Come alone, Teo. I'm done with all of it."
+wait_talk
+objective "Meet Roz at the Bronze Hill Rec Center"
+enter any
+checkpoint meet
+timer route rec 1.2 "Get to Roz"
+reach rec in_car 14 stop
+timer stop
+actor roz 7 at rozspot 180
+say roz "Lena Shaw gets the Plan tonight. All of it. The fire, the Combine, Unit 9."
+say teo "Roz, they'll kill you."
+say roz "They framed me once, Teo. I'm not going to sit and wait for the second time."
+wait_talk
+actor shooter 2 at shooterspot 270
+shoot roz
+say teo "ROZ!"
+flee shooter
+objective "Catch the shooter"
+catch shooter
+if caught.shooter == alive
+  say shooter "Hagan said she was a loose end. It's nothing personal, it's just Unit 9 business."
+  choice shooter "Roz is dead." 15 1
+    option kill "Make him pay"
+    option go "Let him run back to Hagan"
+  if choice.shooter == kill
+    shoot shooter
+    add standing.unit9 -30
+    wanted 3
+    objective "Lose the cops"
+    lose_cops
+    log "Fallout: Roz was killed by Unit 9; Teo killed the shooter"
+  else
+    say teo "Run. Tell Hagan I'm coming for him."
+    flee shooter
+    add standing.unit9 -10
+    log "Fallout: Roz was killed by Unit 9; Teo let the shooter go"
+  end
+else
+  add standing.unit9 -30
+  log "Fallout: Roz was killed by Unit 9; the shooter died in the street"
+end
+set alive.roz 0
+wait_talk
+pass

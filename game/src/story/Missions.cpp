@@ -3,12 +3,15 @@
 #include "Simulation.h"
 #include "World.h"
 #include "map/MapPlaces.h"
+#include "damage/Wounds.h"
+#include "destruction/DestructionSystem.h"
 
 #include <redline/Log.h>
 
 #include <algorithm>
 #include <glm/gtc/quaternion.hpp>
 #include <cctype>
+#include <cstdio>
 #include <cmath>
 #include <sstream>
 
@@ -872,6 +875,8 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
 {
     const Mission& m = m_missions[size_t(m_mission)];
     story.set("done." + m.id, 1);
+    if (!m.variantOf.empty())
+        story.set("done." + m.variantOf, 1); // later missions ask for the beat, whichever version it was
     if (m.repeatable)
         story.add("jobs." + m.id, 1); // how many times (the phone's job list shows it)
     std::string sub;
@@ -1105,6 +1110,10 @@ void MissionSystem::freeRoam(Simulation& sim, StoryState& story)
     m_blips.clear();
     if (m_failed)
         m_failed = false;
+    // Saves from before beats set done.<beat>: a version done means the beat is.
+    for (const Mission& v : m_missions)
+        if (!v.variantOf.empty() && story.get("done." + v.id) && !story.get("done." + v.variantOf))
+            story.set("done." + v.variantOf, 1);
     const glm::vec3 at = playerAt(sim);
     const float speed = sim.playerCar() ? carSpeed(*sim.playerCar()) : glm::length(sim.player().velocity());
     for (int i : available(story)) {
@@ -1475,6 +1484,35 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         else if (sim.playerCar() && d < 25.0f)
             m_hint = "Get out and grab " + name;
         return false;
+    }
+    case Op::Burn: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const glm::vec3 p{at.x, std::max(m_world.groundHeight(at), 0.0f) + 1.0f, at.y};
+        const int b = sim.destruction().igniteNear(p, s.x, true);
+        char line[160];
+        std::snprintf(line, sizeof line, "Mission %s: burn %s -> building %d", m.id.c_str(), s.a.c_str(), b);
+        redline::log::info(line);
+        return true;
+    }
+    case Op::Shoot: {
+        story.set("alive." + s.a, 0);
+        auto it = m_actors.find(s.a);
+        Pedestrian* p = it == m_actors.end() || !it->second->ped ? nullptr : sim.pedestrians().find(it->second->ped);
+        if (!p)
+            return true; // off screen: they're just gone
+        if (p->wounds.dead)
+            return true;
+        p->inFight = false;
+        p->held = false;
+        const int chest = redline::physics::Chest;
+        const glm::vec3 point = p->bones[size_t(chest)].position;
+        const glm::vec3 push = glm::vec3(std::sin(p->yaw), 0.0f, std::cos(p->yaw)) * -60.0f;
+        sim.pedestrians().wound(*p, chest, damage::Cause::Bullet, 6.0f, push, point, damage::Organ::Heart);
+        it->second->state = Actor::State::Gone; // the body stays where it fell
+        p->keep = false;
+        it->second->ped = 0;
+        redline::log::info("Mission " + m.id + ": " + castName(s.a) + " was shot");
+        return true;
     }
     case Op::Scrap: {
         Car* c = jobCar(sim, s.a);

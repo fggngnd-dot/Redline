@@ -1,0 +1,91 @@
+# Redline, Act 2, mission 3: "Lantern Night", the big choice of Act 2.
+#
+# The Merchants' Association won't sell the Lantern Quarter, so Gus wants
+# their hall burned tonight, with Nicky from the Combine riding along to make
+# sure. Teo can do it, or warn Auntie Mei Lun and deal with Nicky.
+#   choice.lantern_night.hall   1 burn (Combine path)   2 warn (Lantern Quarter path)
+#   path.act2 1 | 2, standing.combine, standing.lantern
+
+mission lantern_night
+title "Lantern Night"
+kind story
+act 2
+giver "Gus Varrano"
+blurb "Gus wants the Lantern Quarter to understand. Tonight."
+requires done.paper_trail and !done.lantern_night
+start club 6
+
+cast teo "Teo" voice 1
+cast gus "Gus Varrano" voice 0
+cast nicky "Nicky" voice 4
+cast mei "Auntie Mei Lun" voice 6
+
+marker club place "11th Ward Regulars Club" kerb
+marker gusspot near club 0 5
+marker nickyspot near club 2 5
+marker hall place "Merchants' Association Hall" kerb
+marker hallfront near hall 0 5
+marker meispot near hall 2 5
+marker lot place "Lantern Square Lot" kerb
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+time 3
+cutscene "Bridgehill. Midnight."
+actor gus 17 at gusspot 180
+actor nicky 2 at nickyspot 200
+say gus "The Merchants' Association. Old ladies and their old hall. They think a vote at City Hall is going to save them."
+say gus "Nicky's got the gas. You drive, you light it, you leave. Nobody inside this time of night."
+if plan.sold == 1
+  say gus "And thanks for the paperwork, kid. Shows you know which side the bread's buttered."
+end
+say nicky "Let's go, wheelman."
+wait_talk
+cutscene end
+objective "Get a car"
+enter any
+pickup nicky any
+checkpoint drive
+objective "Drive to the Merchants' Association Hall"
+reach lot in_car 60
+say nicky "There it is. Pull up out front, I'll hand you the can."
+choice hall "The hall's lights are still on upstairs." 20 1
+  option burn "Burn it for the Combine"
+  option warn "Warn Auntie Mei Lun"
+reach hall in_car 16 stop
+if choice.hall == burn
+  drop nicky any at hallfront
+  say teo "Give me the can."
+  wait 3
+  burn hall 45
+  say nicky "Beautiful. Now drive!"
+  pickup nicky any
+  wanted 3
+  checkpoint escape
+  objective "Lose the cops"
+  lose_cops
+  say gus phone "I can see it from the club. You're Combine now, Teo. Don't ever forget it."
+  set path.act2 1
+  add standing.combine 25
+  add standing.lantern -50
+  add loyalty.roz -20
+  cash 4000
+  log "Lantern Night: Teo burned the Merchants' Association Hall for the Combine"
+else
+  drop nicky any at hallfront
+  actor mei 23 at meispot 180
+  say teo "Auntie Mei! Get everybody out the back. Now."
+  say mei "You came here with the Combine's gasoline, and now you warn me?"
+  say nicky "What are you doing? Varrano's gonna bury you!"
+  fight nicky
+  objective "Stop Nicky"
+  catch nicky
+  say mei "The Association remembers who stood at its door. So will Varrano."
+  set path.act2 2
+  add standing.combine -40
+  add standing.lantern 30
+  add loyalty.roz 15
+  log "Lantern Night: Teo warned Auntie Mei Lun and turned on the Combine"
+end
+wait_talk
+pass

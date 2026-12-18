@@ -72,6 +72,8 @@
 //   catch skip                        waits: Teo gets hold of them (on foot, close), or they're down;
 //                                     caught.skip is then alive or dead
 //   scrap getaway                     the car's gone for good (crushed, burned): Teo steps out beside it
+//   burn hall 40                      sets the breakable building nearest a marker (within 40 m) alight
+//   shoot roz                         a cast member is shot dead (story deaths; alive.<cast> = 0)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
@@ -118,7 +120,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

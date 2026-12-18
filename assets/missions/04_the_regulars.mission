@@ -1,0 +1,90 @@
+# Redline, Act 2 "The Climb", mission 1: "The Regulars"
+#
+# Gus Varrano runs the Combine out of the 11th Ward Regulars Club in
+# Bridgehill. He heard what Teo did in Act 1 and has work: lean on a shop
+# owner who won't sell his building. Teo doesn't know it yet, but the
+# building sits inside the Redline Plan.
+#   choice.the_regulars.owner   1 lean on him   2 buy him out   3 tip him off
+#   standing.combine, loyalty.roz, owner.tipped
+
+mission the_regulars
+title "The Regulars"
+kind story
+act 2
+giver "Gus Varrano"
+blurb "The Combine has work for a driver who keeps his mouth shut."
+requires done.loose_ends and !done.the_regulars
+start club 6
+
+cast teo "Teo" voice 1
+cast gus "Gus Varrano" voice 0
+cast roz "Roz" voice 2
+cast owner random voice random
+
+marker club place "11th Ward Regulars Club" kerb
+marker gusspot near club 0 5
+marker store random shop from club within 500 1500 kerb
+marker counter near store 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+cutscene "Bridgehill. The 11th Ward Regulars Club."
+actor gus 17 at gusspot 180
+say gus "Teo Marisol. Four years, never said a name. In this ward we call that character."
+say teo "And what do you call this?"
+say gus "A job interview. There's a fella on {store} who won't sell his building. Nice offer, fair offer."
+say gus "Go change his mind. However you like. The Combine pays its people."
+wait_talk
+cutscene end
+objective "Drive to {store}"
+enter any
+checkpoint drive
+reach store in_car 14 stop
+actor owner random at counter 180
+say owner "We're closed. Unless you're another one of those suits."
+say teo "No suit. Just a message from the ward."
+say owner "Then tell the ward my father opened this place in sixty-one. It's not for sale."
+wait_talk
+choice owner "The owner won't sell." 15 1
+  option lean "Lean on him"
+  option buy "Pay him to go, your own money"
+  option tip "Tell him to hold out"
+if choice.owner == lean
+  say teo "Wrong answer."
+  fight owner
+  objective "Teach {owner} a lesson"
+  catch owner
+  if caught.owner == dead
+    say gus phone "Dead? I said change his mind, not end it. That's heat, kid."
+    add standing.combine -5
+    wanted 2
+    objective "Lose the cops"
+    lose_cops
+  else
+    say owner "Okay! Okay, I'll sign. Just go."
+    add standing.combine 15
+  end
+  add loyalty.roz -10
+  log "The Regulars: Teo leaned on the shop owner for the Combine"
+elif choice.owner == buy
+  say teo "Here. Take it and go somewhere warm. They won't ask twice."
+  say owner "You're paying me to leave? Who are you people?"
+  cash -1500
+  add standing.combine 10
+  log "The Regulars: Teo paid the owner off himself"
+else
+  say teo "Listen. Don't sign anything. Get a lawyer, and get the papers out of the shop."
+  say owner "Why are you helping me?"
+  say teo "I'm not. I was never here."
+  set owner.tipped 1
+  add standing.combine -10
+  add loyalty.roz 10
+  log "The Regulars: Teo tipped the owner off"
+end
+wait_talk
+say roz phone "Teo. Ozzie says you're running errands for Gus Varrano now."
+say teo phone "Word gets around."
+say roz phone "Then here's some more. That shop is on a list. Same list as your dad's block. Come see me tomorrow."
+wait_talk
+cash 2000
+pass

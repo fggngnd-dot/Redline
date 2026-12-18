@@ -73,6 +73,7 @@ File Explorer and double-click one of these:
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
 | `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
+| `13-act-two.bat` | Act 2 "The Climb" (as if Act 1 were done): "The Regulars" starts at Gus Varrano's club; then "Paper Trail", "Lantern Night" and "Fallout" follow from the "R", "G" and "P" blips |
 | `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
@@ -159,6 +160,12 @@ and copy the console text into the chat.
 - [ ] Then the "Loose Ends" blip at the Mill Ave garages: a phone call from the teller (if you ran), Ozzie warning about Unit 9 (if you shot), or reporter Lena Shaw (if you took a hostage). The getaway car ends in the crusher.
 - [ ] Gamepad: the d-pad picks a choice (left 1, up 2, right 3, down 4); after MISSION FAILED, A retries and Y gives up.
 - [ ] Voices: Chuy, Pop and the teller sound different from Ozzie, Teo and Roz (they're pitched versions of the same voices).
+
+**Act 2, "The Climb"** (`13-act-two.bat`)
+- [ ] "The Regulars": Gus Varrano at the 11th Ward Regulars Club sends you to a shop (a different one each run). Lean on the owner, pay him off yourself, or tip him off. Roz calls after.
+- [ ] "Paper Trail": Roz goes into the Rivermark Grand Hotel while a countdown runs; sometimes hotel security comes to the car. She comes out with the Redline Plan and the cops on you. Keep it or sell it to Gus.
+- [ ] "Lantern Night" (at night): drive Nicky to the Merchants' Association Hall. Burn it (a building nearby should catch fire and the fire dept come) or warn Auntie Mei Lun and fight Nicky.
+- [ ] "Fallout": if you burned it, Roz is shot at the Bronze Hill Rec Center and you chase the shooter; if you warned Mei, Chuy is shot at Ashby Scrap and you fight two Combine men.
 
 **Side jobs** (`11-side-jobs.bat`)
 - [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.
