@@ -70,6 +70,7 @@
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
 #include "Decals.h"
+#include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
@@ -251,6 +252,9 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
+//   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles)
+//   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
+//   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
@@ -422,6 +426,10 @@ struct Options {
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
     bool volumetrics = true;           // --no-volumetrics
+    bool grime = true;                 // --no-grime
+    float rain = 0.0f;                 // --rain R (0..1)
+    float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -627,6 +635,15 @@ Options parseOptions(int argc, char** argv)
             o.lens = false;
         } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
             o.volumetrics = false;
+        } else if (!std::strcmp(argv[i], "--no-grime")) {
+            o.grime = false;
+        } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
+            o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
+            o.rain = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+            o.wet = o.rain > 0.0f;
+        } else if (!std::strcmp(argv[i], "--grime") && i + 1 < argc) {
+            o.grimeStrength = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
             o.dofFocus = std::strtof(argv[++i], nullptr);
             o.dofAperture = std::strtof(argv[++i], nullptr);
@@ -1115,6 +1132,7 @@ int run(int argc, char** argv)
     using TimeOfDay = redline::Environment::TimeOfDay;
     int timeOfDay = std::clamp(opt.timeOfDay, 0, int(TimeOfDay::Count) - 1);
     bool wet = opt.wet;
+    float rain = opt.rain; // how hard it rains (look step 12): 0 = dry
     redline::Environment environment;
     auto applyEnvironment = [&] {
         environment = redline::Environment::preset(TimeOfDay(timeOfDay));
@@ -1131,6 +1149,14 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    // Weathering masks (look step 10): only if the file is there, since a
+    // missing file's stand-in would read as dirt everywhere.
+    renderer.grimeLayer = opt.grime && redline::fileExists(redline::assetPath("textures/grime/grime_masks.png"))
+                              ? sandbox::surfaces().grime : -1;
+    renderer.grassLayer = sandbox::surfaces().grassCards; // grass bends from its roots in the wind
+    const auto rainDrops = std::make_unique<redline::Mesh>(sandbox::rainMesh(9000));
+    const auto wavePatch = std::make_unique<redline::Mesh>(sandbox::buildWavePatch());
+    renderer.grime = opt.grimeStrength;
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
@@ -1538,6 +1564,7 @@ int run(int argc, char** argv)
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
+        renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -1933,6 +1960,13 @@ int run(int argc, char** argv)
             dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night"}, [&] { return timeOfDay; },
                           [&](int v) { timeOfDay = v; applyEnvironment(); });
             dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
+            dev.addChoice("WORLD", "Rain", "Falling rain, ripples in the puddles (wets the streets).", {"None", "Light", "Steady", "Downpour"},
+                          [&] { return rain <= 0.0f ? 0 : rain < 0.5f ? 1 : rain < 0.9f ? 2 : 3; },
+                          [&](int v) {
+                              rain = v == 0 ? 0.0f : v == 1 ? 0.3f : v == 2 ? 0.65f : 1.0f;
+                              if (rain > 0.0f) wet = true;
+                              applyEnvironment();
+                          });
             dev.addHeader("WORLD", "LIFE");
             dev.addToggle("WORLD", "Traffic", "", [&] { return sim.trafficEnabled; }, [&](bool v) { sim.trafficEnabled = v; });
             dev.addToggle("WORLD", "Pedestrians", "", [&] { return sim.pedestriansEnabled; }, [&](bool v) {
@@ -3260,6 +3294,11 @@ int run(int argc, char** argv)
         instances.clear();
         instances.push_back({world.horizon.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kFarDetailRange - 150.0f, 0.0f, 0.0f, 16.0f)});
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
+        // The moving lake round the camera (look step 13), snapped to a 4 m grid so it doesn't swim.
+        if (viewPos.y < sandbox::kWaterLevel + 400.0f)
+            instances.push_back({wavePatch.get(), glm::mat3(1.0f),
+                                 glm::vec3(std::round(viewPos.x / 4.0f) * 4.0f, sandbox::kWaterLevel, std::round(viewPos.z / 4.0f) * 4.0f),
+                                 glm::vec4(0.0f, 0.0f, 0.0f, 16.0f + 512.0f)});
         // The skyline beyond the streamed chunks (tiles wholly inside them are skipped).
         for (const auto& tile : world.skyline) {
             const redline::Bounds& b = tile->bounds();
@@ -3930,6 +3969,18 @@ int run(int argc, char** argv)
                 frameEnv.time = environment.time;
             }
             sandbox::applyRegionalSky(viewPos, frameEnv);
+            {
+                // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
+                // the rain; while it rains, a box of falling drops goes with the camera.
+                const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
+                frameEnv.wind = {wv.x, wv.z};
+                frameEnv.rain = titleShot ? 0.0f : rain;
+                if (frameEnv.rain > 0.0f) {
+                    frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
+                    instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
+                                         glm::vec4(0.22f + 0.2f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
+                }
+            }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
             if (!opt.grade) frameEnv.grade = redline::ColorGrade{};

@@ -144,7 +144,8 @@ private:
     void createDevice();
     void createSwapChain(Window& window);
     void createRootSignatureAndPipelines();
-    void createSizeDependentTargets(uint32_t width, uint32_t height);
+    // The window's size (back buffers) and the size the scene is drawn at (render scale < 1 = upscaled).
+    void createSizeDependentTargets(uint32_t width, uint32_t height, uint32_t renderWidth, uint32_t renderHeight);
     void writeSizeDependentViews();
     void createShadowMaps();
     void createProbe();
@@ -199,7 +200,7 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
+        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
@@ -237,7 +238,8 @@ private:
     ComPtr<ID3D12PipelineState> m_overlayPso;
     ComPtr<ID3D12Resource> m_overlayTexture;
     int m_allocatedShadowSize = 0;
-    uint32_t m_width = 0, m_height = 0;
+    uint32_t m_width = 0, m_height = 0;               // render size (every scene target)
+    uint32_t m_displayW = 0, m_displayH = 0;          // window size (back buffers)
 
     struct Retired {
         uint64_t fenceValue;
