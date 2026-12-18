@@ -8,7 +8,7 @@ namespace redline::profile {
 
 // A light CPU profiler for the main thread: named sections of each frame
 // ("simulation", "streaming", "render submit"...). Times are averaged over
-// half a second so the dev menu (F12) and benchmark runs can show where a
+// half a second so the dev menu (` key) and benchmark runs can show where a
 // frame's time goes. Sections may nest; each is timed on its own (a parent
 // includes its children).
 //

@@ -39,9 +39,19 @@ git pull
    - If it stops with a download error: **Project → Delete Cache and Reconfigure**.
 3. Toolbar: configuration **x64 Release**, startup item **RedlineSandbox.exe**.
 4. **Build → Build All** (Ctrl+Shift+B). The first build takes several minutes.
-5. Press **F5** to play.
+5. Press **Ctrl+F5** (*Debug → Start Without Debugging*) to play.
 
-After a `git pull`, just press F5 again; Visual Studio rebuilds what changed.
+After a `git pull`, just press Ctrl+F5 again; Visual Studio rebuilds what changed.
+
+> **Play with Ctrl+F5, not F5.** Plain F5 attaches the debugger. Then any
+> stop in the debugger (a breakpoint, an error, or pressing **F12**, which
+> Windows always turns into "break into the debugger") freezes the game
+> window. Use plain F5 only when you are hunting a crash.
+>
+> If the game ever seems stuck: press **Alt+Tab** or **Ctrl+Alt+Del** (the
+> game lets go of the mouse as soon as it loses focus, and its full-screen
+> window is never "always on top", so Task Manager comes in front). If
+> Visual Studio shows *Break mode*, press **Shift+F5** to stop the game.
 
 ## 4. Jump straight to a feature
 
@@ -67,11 +77,13 @@ File Explorer and double-click one of these:
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
 of flags is at the top of `game/src/main.cpp`.
 
-### B. The dev menu (F12, in game)
+### B. The dev menu (~ key, in game)
 
-Press **F12** while playing (on a gamepad: hold **Back** and press **Start**).
+Press the **~** key (also marked **`**, top left, under Esc) while playing
+(on a gamepad: hold **Back** and press **Start**).
 **Q / E** switch tabs, arrows or mouse pick, Enter to press, **R** resets a
-value, F12 closes it.
+value, ~ or Esc closes it. (It used to be F12, which clashes with the
+debugger; F12 now does nothing in the game.)
 
 | Tab | Useful things in it |
 | --- | --- |
@@ -107,10 +119,10 @@ and copy the console text into the chat.
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
-- [ ] F12 → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
+- [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
 - [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
-- [ ] F12 → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
+- [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 

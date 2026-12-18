@@ -1295,7 +1295,7 @@ int run(int argc, char** argv)
     };
     applySettings();
 
-    // --- The dev menu (F12 in game): quick tools for playtesting ---
+    // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
     bool infiniteAmmo = false;
     struct Scheduled {
@@ -1922,7 +1922,7 @@ int run(int argc, char** argv)
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
         }
 
-        // --- Menus (they take the input while open; Esc opens the pause menu, F12 the dev menu) ---
+        // --- Menus (they take the input while open; Esc opens the pause menu, ` the dev menu) ---
         frontEnd.update(rawDt > 0.0f ? std::min(rawDt, 0.1f) : dt);
         if (frontEnd.quitRequested())
             window.close();

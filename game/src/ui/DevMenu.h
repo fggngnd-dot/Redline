@@ -1,5 +1,5 @@
 #pragma once
-// The dev menu (F12 in game): a panel of quick tools for playtesting.
+// The dev menu (` in game, the key under Esc): a panel of quick tools for playtesting.
 // The game adds the entries (see addDevTools in main.cpp); any system can add
 // its own, and each category becomes a tab:
 //   dev.addButton("World", "Jump to Navel Pier", "", [&] { ... });
