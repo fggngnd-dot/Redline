@@ -137,7 +137,9 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
     RadioLine l;
     l.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
     l.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
-    l.text = text;
+    l.text = radio::withoutAck(text); // she relays the units herself: no "Copy, Squad 12."
+    if (l.text.empty())
+        return;
     l.urgent = urgent;
     l.overlap = overlap;
     m_lastRadioAt = std::max(m_lastRadioAt, when);
@@ -146,19 +148,11 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
 
 void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
 {
-    // vvslov's playtest: only police traffic on the scanner. Paramedics and fire crews
-    // work on their own channel, so the player never hears them.
+    // vvslov's playtest: one voice on the scanner, the dispatcher's. Paramedics and
+    // fire crews work their own channel; police units are retold by her.
     if (u.kind != UnitKind::Police)
         return;
-    RadioLine l;
-    l.voice = u.kind == UnitKind::Police ? RadioVoice::Officer : u.kind == UnitKind::Ambulance ? RadioVoice::Medic : RadioVoice::Fire;
-    l.speaker = u.id;
-    l.who = callsign(u);
-    l.text = text;
-    l.urgent = urgent;
-    l.overlap = overlap;
-    m_lastRadioAt = std::max(m_lastRadioAt, when);
-    m_pendingRadio.push_back({when, l});
+    dispatchSays(when, radio::relayed(callsign(u), text), urgent, overlap);
 }
 
 void EmergencyServices::crewDispatch(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
@@ -246,48 +240,31 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
     // Somewhere else in the district.
     const float a = float(seed % 360u) * 0.01745f, r = 250.0f + float((seed >> 8) % 500u);
     const std::string place = services::radioPlace(w, player.feet + glm::vec3(std::cos(a) * r, 0.0f, std::sin(a) * r));
+    // Only the dispatcher talks: other units' business is her side of it.
+    if (m_mode == DispatchMode::Down)
+        return; // nobody to say it
     RadioLine l;
-    l.voice = RadioVoice::Chatter;
+    l.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
+    l.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
     l.speaker = uint32_t(beat);
-    l.who = "Unit " + unit;
     l.overlap = true;
-    RadioLine reply;
-    reply.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
-    reply.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
-    reply.overlap = true;
+    const std::string u = "Unit " + unit;
     switch ((seed >> 4) % 6u) {
-    case 0:
-        l.text = unit + ", show me out on a traffic stop, " + place + ".";
-        reply.text = "Copy, " + unit + ".";
-        break;
+    case 0: l.text = u + ", copy, you're out on a traffic stop, " + place + "."; break;
     case 1: {
         const std::string plate = plateOf(seed);
-        l.text = unit + ", can you run a plate for me? " + radio::phoneticPlate(plate) + ".";
-        reply.text = unit + ", " + radio::pick(seed, {"that plate comes back clear, no wants.", "plate comes back to a rental, no wants or warrants.",
-                                                "that's an expired registration, no wants."});
+        l.text = u + ", your plate, " + radio::phoneticPlate(plate) + ", " +
+                 radio::pick(seed, {"comes back clear, no wants.", "comes back to a rental, no wants or warrants.", "is an expired registration, no wants."});
         break;
     }
-    case 2:
-        l.text = unit + ", ten-eight, back in service.";
-        reply.text = "Ten-four, " + unit + ".";
-        break;
-    case 3:
-        l.text = unit + ", I'll be out at " + place + " on a noise complaint.";
-        reply.text = "Copy, " + unit + ", out on a noise complaint.";
-        break;
-    case 4:
-        l.text = unit + ", show me code six, " + place + ". Checking on a disabled vehicle.";
-        reply.text = "Copy, " + unit + ".";
-        break;
+    case 2: l.text = u + " is back in service. Ten-four."; break;
+    case 3: l.text = u + ", copy, out at " + place + " on a noise complaint."; break;
+    case 4: l.text = u + ", copy, code six, " + place + ", disabled vehicle."; break;
     default:
-        l.text = std::string("Dispatch, ") + unit + ", " + radio::pick(seed, {"can I get a time check?", "I'll be on a meal break.",
-                                                                       "show me at the station for paperwork."});
-        reply.text = unit + ", copy.";
+        l.text = u + radio::pick(seed, {", copy, you're on a meal break.", ", copy, you're at the station for paperwork.", ", copy, you're clear."});
         break;
     }
     m_pendingRadio.push_back({time, l});
-    if (m_mode != DispatchMode::Down) // nobody to answer
-        m_pendingRadio.push_back({time + 0.3f, reply});
 }
 
 bool EmergencyServices::sceneSafe(glm::vec2 where, float time) const
@@ -1614,7 +1591,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
             unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", I've got my partner behind the car. Need EMS forthwith!",
                                                                           ", partner's in cover, I'm putting pressure on it. Get me a medic!"}),
                      true);
-            dispatchSays(time + 2.5f, "Copy, " + callsign(u) + ". EMS is rolling to you, code three.", true);
+            dispatchSays(time + 2.5f, "EMS is rolling to " + callsign(u) + ", code three.", true);
         }
         break;
     }
