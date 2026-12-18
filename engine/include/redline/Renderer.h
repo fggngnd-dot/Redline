@@ -247,6 +247,10 @@ public:
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
     // Volumetric light: sun shafts through the haze (shadowed by buildings
     // and trees) and halos round lamps, headlights and signs. 0 = off.
+    // Bounce light (screen-space GI): lit surfaces light what faces them
+    // (sunlit walls warm the street, a lamp-lit wall glows onto the
+    // pavement). 0 = off.
+    float bounceLight = 1.0f;
     float volumetricSun = 4.0f;
     float volumetricLamps = 30.0f;
     float volumetricReach = 160.0f;  // metres marched along each ray
