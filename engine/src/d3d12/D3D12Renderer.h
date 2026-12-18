@@ -111,6 +111,9 @@ private:
         ComPtr<ID3D12Resource> bones;                // upload heap, mapped: this frame's bone palette
         uint8_t* bonesPtr = nullptr;
         size_t boneBytes = 0;
+        ComPtr<ID3D12Resource> lightGrid;            // upload heap, mapped: this frame's clustered lights
+        uint8_t* lightGridPtr = nullptr;
+        size_t lightGridBytes = 0;
     };
     // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
     static constexpr uint32_t kMaxTimestamps = 16;
