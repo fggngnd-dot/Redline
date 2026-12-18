@@ -1176,12 +1176,26 @@ void CityServices::stepTow(const World& w, const CityInput& in, Crew& c, Traffic
     Pedestrian* p = c.people.empty() ? nullptr : people.find(c.people.front());
     if (!c.loaded) {
         if (!working(p)) {
-            if (p)
-                p->keep = false;
-            c.people.clear();
-            c.phase = Crew::Phase::Leaving; // scared off
+            // Scared off or knocked down: they come back once they've calmed down (a street
+            // fight down the block isn't the end of the job); after 45 s the truck gives up.
+            const bool lost = !p || p->wounds.dead || p->state == Pedestrian::State::Carried;
+            if (!lost && (p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle ||
+                          p->state == Pedestrian::State::WaitingToCross || p->state == Pedestrian::State::Crossing) &&
+                p->sinceScare > 6.0f) {
+                p->state = Pedestrian::State::Responding;
+                p->orders = {};
+                p->keep = true;
+            }
+            c.lostCrew += dt;
+            if (lost || c.lostCrew > 45.0f) {
+                if (p)
+                    p->keep = false;
+                c.people.clear();
+                c.phase = Crew::Phase::Leaving; // scared off for good
+            }
             return;
         }
+        c.lostCrew = 0.0f;
         const glm::quat r = car->current.rotation;
         const glm::vec3 nose = car->current.position + r * glm::vec3(0.0f, 0.0f, m_models[size_t(car->model)].halfExtents.z + 0.55f);
         goTo(*p, flat(nose), 1.6f, 0.45f);

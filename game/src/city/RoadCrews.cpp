@@ -265,7 +265,8 @@ size_t CityServices::tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base)
     size_t onJob = 0;
     for (size_t i = 0; i < c.people.size();) {
         Pedestrian* p = people.find(c.people[i]);
-        const bool gone = !p || p->wounds.dead || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried ||
+        // (Knocked down isn't gone: they get up, calm down and come back to the job.)
+        const bool gone = !p || p->wounds.dead || p->state == Pedestrian::State::Carried || (p->state == Pedestrian::State::Down && p->injury > 0.5f) ||
                           glm::length(flat(p->position) - base) > 150.0f;
         if (gone) {
             if (p)
@@ -317,7 +318,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     }
     const FaceGeometry g = faceGeometry(w, c.face);
     if (c.phase == Crew::Phase::Driving) {
-        if (!a->arrived)
+        // (Boxed in near the spot, or shunted in a crash on the way: they get out where they are.)
+        c.phaseTime += dt;
+        if (!a->arrived && !(c.phaseTime > 150.0f && a->speed < 0.5f && glm::length(flat(a->position) - c.holeAt) < 40.0f))
             return;
         a->hold = true;
         c.phase = Crew::Phase::Working;
@@ -363,6 +366,11 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     for (size_t i = 0; i < c.people.size(); ++i)
         if (c.jobs[i].stage == PatchBoard || c.jobs[i].stage == PatchDone)
             patchDone = true;
+    // Someone's on the cones (setting them, flagging or picking them up) and able to work.
+    bool coneWorker = false;
+    for (size_t i = 0; i < c.people.size(); ++i)
+        if ((c.jobs[i].stage == SetCones || c.jobs[i].stage == Flag || c.jobs[i].stage == PickUp) && working(people.find(c.people[i])))
+            coneWorker = true;
     bool allAboard = true;
     for (size_t i = 0; i < c.people.size(); ++i) {
         Pedestrian* p = people.find(c.people[i]);
@@ -430,7 +438,7 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, hotBox - g.out * 1.0f, 1.4f, 0.5f);
             faceTo(*p, c.holeAt);
             doing(*p, Pedestrian::Action::None);
-            if (c.conesOut >= 2) {
+            if (c.conesOut >= 2 || (j.time > 30.0f && !coneWorker)) {
                 j.stage = ToHotBox;
                 j.time = 0.0f;
             }
@@ -491,6 +499,12 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             }
             break;
         case PatchBoard:
+            if (c.conesOut > 0 && !coneWorker) {
+                // Their partner's not on the job (knocked down, run off): they pick the cones up.
+                j.stage = PickUp;
+                j.time = 0.0f;
+                break;
+            }
             doing(*p, Pedestrian::Action::None);
             p->orders.hasFace = false;
             goTo(*p, door, 1.5f, 0.5f);
@@ -514,12 +528,13 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
         c.phase = Crew::Phase::Leaving;
         a->hold = false;
     }
-    // The lane's closed from the first cone to just past the hole.
-    if (c.conesOut > 0) {
-        const glm::vec2 first = c.coneSpots.front();
+    // The lane's closed from the flagger to just past the hole, from the moment the crew's out
+    // of the cab (they walk the taper in the lane setting cones).
+    if (c.phase == Crew::Phase::Working && !c.people.empty()) {
         const glm::vec2 last = c.holeAt + g.drive * 2.0f;
         WorkZone z;
-        const float a0 = glm::dot(first - g.from, g.drive), a1 = glm::dot(last - g.from, g.drive);
+        const float a0 = std::min(glm::dot(c.coneSpots.front() - g.from, g.drive), glm::dot(c.flagSpot - g.from, g.drive)) - 1.0f;
+        const float a1 = glm::dot(last - g.from, g.drive);
         z.forward = g.drive;
         z.centre = g.lane(0.5f * (a0 + a1));
         z.halfLength = 0.5f * std::max(2.0f, a1 - a0);
@@ -627,10 +642,13 @@ void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, P
         }
     }
     if (c.phase == Crew::Phase::Driving) {
-        if (!a->arrived)
+        // (As the pothole crew: stuck close by for a long while, the officer walks from there.)
+        c.phaseTime += dt;
+        if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && owner && glm::length(flat(a->position) - flat(owner->position)) < 50.0f))
             return;
         a->hold = true;
         c.phase = Crew::Phase::Working;
+        c.phaseTime = 0.0f;
         const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
         const glm::vec2 at = flat(a->position) + f * (a->halfLength - 1.3f) + right * (a->halfWidth + 0.5f);
         if (Pedestrian* p = people.spawnResponder(w, Pedestrian::Role::Civilian, responderLook(ResponderLook::AnimalControl),
