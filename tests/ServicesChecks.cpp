@@ -19,6 +19,7 @@
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -372,21 +373,35 @@ int main()
             // A round through the thigh: down, bleeding, alive.
             sim.pedestrians().wound(*officer, redline::physics::ThighR, sandbox::damage::Cause::Bullet, 1.0f, glm::vec3(0.0f), officer->bones[redline::physics::ThighR].position,
                                     sandbox::damage::Organ::Femoral, 3);
+            sim.services().arrests = false; // an arrest now would send the player (and the scene) away mid-drag
             glm::vec3 from{0.0f};
             bool down = false;
+            float coverGap = 1e9f;
             took = run(sim, 60.0f, [&] {
                 const Pedestrian* o = sim.pedestrians().find(shot);
                 if (o && !down && o->state == Pedestrian::State::Down) {
                     down = true;
                     from = o->bones[redline::physics::Pelvis].position;
+                    // Where cover is (the far side of their car from the player, as the rescue works it
+                    // out): an officer who fell right there needs no pulling.
+                    for (const auto& u : sim.services().units())
+                        if (std::find(u->crew.begin(), u->crew.end(), shot) != u->crew.end())
+                            for (const auto& a : sim.traffic().agents())
+                                if (a->id == u->agent) {
+                                    const glm::vec3 car = a->car ? a->car->current.position : a->position;
+                                    glm::vec2 away = glm::vec2(car.x, car.z) - glm::vec2(sim.player().feet().x, sim.player().feet().z);
+                                    away = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec2(0.0f, 1.0f);
+                                    coverGap = glm::length(glm::vec2(car.x, car.z) + away * 3.4f - glm::vec2(from.x, from.z));
+                                }
                 }
                 return heard("behind the car") || heard("partner's in cover");
             });
             const Pedestrian* o = sim.pedestrians().find(shot);
             const float moved = o && down ? glm::length(glm::vec2(o->bones[redline::physics::Pelvis].position.x - from.x, o->bones[redline::physics::Pelvis].position.z - from.z)) : 0.0f;
             check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
-            check(heard("behind the car") || heard("partner's in cover"), "and dragged them to cover behind the car", moved);
-            check(moved > 1.0f, "the wounded officer was pulled across the ground", moved);
+            std::printf("    (fell %.1f m from cover, pulled %.1f m)\n", double(coverGap), double(moved));
+            check(heard("behind the car") || heard("partner's in cover") || coverGap < 1.2f, "and dragged them to cover behind the car (unless they fell in cover)", moved);
+            check(moved > 1.0f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
             run(sim, 10.0f);
             o = sim.pedestrians().find(shot);
             bool treated = false;
@@ -394,6 +409,7 @@ int main()
                 for (const auto& wd : o->wounds.wounds)
                     treated |= wd.treated;
             check(treated, "their partner put pressure on the wound", o ? o->wounds.bleedRate() : 0.0);
+            sim.services().arrests = true;
         }
         run(sim, 10.0f);
     }

@@ -217,6 +217,7 @@ public:
     DispatchMode dispatchMode() const { return m_mode; }
     // How long dispatch is dark before the county takes over (seconds).
     float backupAfter = 150.0f;
+    bool arrests = true;               // false: officers never cuff the player (checks that need the scene to play out)
     int heldCalls() const { return int(m_held.size()); }
     // Police dogs and the scent they follow.
     const std::vector<K9Dog>& dogs() const { return m_dogs; }

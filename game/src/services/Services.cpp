@@ -1363,7 +1363,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                                           compassName(player.velocity.x, player.velocity.z) +
                                           (st.street.empty() ? std::string("") : " on " + st.street) + "!", true);
                 }
-                if (cs.task == Task::Arrest && (glm::length(xz(player.velocity)) < 2.2f || player.down)) {
+                if (cs.task == Task::Arrest && arrests && (glm::length(xz(player.velocity)) < 2.2f || player.down)) {
                     m_arrestTimer += dt;
                     if (m_arrestTimer > 2.2f) {
                         m_arrestTimer = 0.0f;
