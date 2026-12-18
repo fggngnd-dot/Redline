@@ -4,6 +4,7 @@
 #include "Player.h"
 #include "Simulation.h"
 #include "World.h"
+#include "places/PlaceSystem.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
 
@@ -225,6 +226,8 @@ const char* ambienceName(AmbienceBed b)
     case AmbienceBed::Night: return "amb/night";
     case AmbienceBed::Wind: return "amb/wind";
     case AmbienceBed::Lake: return "amb/lake";
+    case AmbienceBed::Stream: return "amb/stream";
+    case AmbienceBed::River: return "amb/river";
     default: return "";
     }
 }
@@ -249,6 +252,21 @@ const char* gunTailAt(const World& world, const glm::vec3& at)
     const float size = world.settings().blockSize;
     const float inside = std::min(std::min(p.x - lo.x, lo.x + size - p.x), std::min(p.y - lo.y, lo.y + size - p.y));
     return inside > 7.0f ? "guns/tail_alley" : "guns/tail_street";
+}
+
+float streamDistance(const Island& island, const glm::vec2& p)
+{
+    float best = 1e9f;
+    for (const Island::Stream& s : island.streams()) {
+        if (p.x < s.min.x - 60.0f || p.x > s.max.x + 60.0f || p.y < s.min.y - 60.0f || p.y > s.max.y + 60.0f)
+            continue;
+        for (size_t i = 1; i < s.points.size(); ++i) {
+            const glm::vec2 a = s.points[i - 1], ab = s.points[i] - a;
+            const float t = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-4f), 0.0f, 1.0f);
+            best = std::min(best, glm::length(p - (a + ab * t)) - s.halfWidth);
+        }
+    }
+    return std::max(best, 0.0f);
 }
 
 AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar)
@@ -276,6 +294,12 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
     g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
     g[size_t(AmbienceBed::Wind)] = std::clamp(mountain * rural + high * 0.7f + shore * 0.15f, 0.0f, 1.0f);
     g[size_t(AmbienceBed::Lake)] = shore;
+    // Running water: a mountain stream heard from 40 m; the river over its
+    // natural banks from 70 m (between the city's concrete walls it runs quiet).
+    g[size_t(AmbienceBed::Stream)] = smooth(40.0f, 4.0f, streamDistance(island, p));
+    const RiverInfo river = island.river(p);
+    if (river.distance < 1e8f && !river.walled)
+        g[size_t(AmbienceBed::River)] = smooth(70.0f, 8.0f, river.distance - river.halfWidth) * (1.0f - 0.7f * high);
     for (float& x : g)
         x = std::clamp(x, 0.0f, 1.0f);
     if (indoors)
@@ -305,6 +329,18 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_el = bank.takes("amb/el_train");
     m_bang = bank.takes("fire/explosion");
     m_bangFar = bank.takes("fire/explosion_far");
+    m_bodyFall = bank.takes("people/body_fall");
+    m_scream = bank.takes("people/scream");
+    m_crowdPanic = bank.takes("people/crowd_panic");
+    m_doorOpen = bank.takes("doors/open");
+    m_doorClose = bank.takes("doors/close");
+    m_shopBell = bank.takes("doors/shop_bell");
+    m_spark = bank.takes("power/spark");
+    if (ClipPtr hum = bank.get("power/hum")) {
+        m_hum = std::make_shared<LoopVoice>(hum);
+        m_hum->gain = 0.0f;
+        m_device.add(m_hum);
+    }
     for (FireVoice& f : m_fires) {
         f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
         f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 7.0f);
@@ -328,6 +364,8 @@ WorldAudio::~WorldAudio()
     for (auto& b : m_beds)
         if (b)
             m_device.remove(b.get());
+    if (m_hum)
+        m_device.remove(m_hum.get());
     for (FireVoice& f : m_fires) {
         m_device.remove(f.crackle.get());
         m_device.remove(f.roar.get());
@@ -625,6 +663,135 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
         m_lastState.clear();
         m_nextCall.clear();
     }
+
+    people(sim, listener, listenerRight, dt);
+    powerGear(sim, listener, listenerRight);
+}
+
+float WorldAudio::humGain() const
+{
+    return m_hum ? m_hum->gain.load() : 0.0f;
+}
+
+// People falling, screaming and running.
+void WorldAudio::people(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float dt)
+{
+    using State = Pedestrian::State;
+    m_screamWait -= dt;
+    m_panicWait -= dt;
+    // Bodies on their way down land a moment after they go limp.
+    for (auto it = m_falls.begin(); it != m_falls.end();) {
+        it->in -= dt;
+        if (it->in > 0.0f) {
+            ++it;
+            continue;
+        }
+        oneShot(m_bodyFall, it->at, it->gain, 0.92f + 0.16f * unit(m_seed), listener, right, 45.0f);
+        ++m_bodyFalls;
+        it = m_falls.erase(it);
+    }
+    auto fall = [&](const glm::vec3& at, float gain) {
+        if (glm::length(at - listener) < 45.0f && m_falls.size() < 8)
+            m_falls.push_back({at, 0.45f + 0.35f * unit(m_seed), gain});
+    };
+    // You.
+    {
+        const int state = int(sim.player().state());
+        const auto it = m_pedState.find(0);
+        if (it != m_pedState.end() && it->second != state && sim.player().state() == Player::State::Ragdoll)
+            fall(sim.player().feet(), 0.9f);
+        m_pedState[0] = state;
+    }
+    for (const auto& p : sim.pedestrians().people()) {
+        const int state = int(p->state);
+        const auto it = m_pedState.find(p->id + 1);
+        const int last = it == m_pedState.end() ? -1 : it->second;
+        m_pedState[p->id + 1] = state;
+        if (last < 0 || last == state)
+            continue;
+        const float d = glm::length(p->position - listener);
+        if (p->state == State::Ragdoll && State(last) != State::Carried)
+            fall(p->position, 0.75f);
+        if (p->state == State::Fleeing && State(last) != State::Fleeing && State(last) != State::Cowering) {
+            m_flights.push_back({m_time, p->position});
+            // Not everyone screams; one at a time, so it never turns into a chorus.
+            if (d < 70.0f && m_screamWait <= 0.0f && unit(m_seed) < 0.45f) {
+                oneShot(m_scream, p->position + glm::vec3(0, 1.6f, 0), 0.8f, 0.94f + 0.12f * unit(m_seed), listener, right, 90.0f);
+                ++m_screams;
+                m_screamWait = 1.2f + 1.5f * unit(m_seed);
+            }
+        }
+    }
+    // A crowd breaking and running together: five or more within a few seconds.
+    m_flights.erase(std::remove_if(m_flights.begin(), m_flights.end(), [&](const auto& f) { return m_time - f.first > 3.0f; }),
+                    m_flights.end());
+    if (m_flights.size() >= 5 && m_panicWait <= 0.0f) {
+        glm::vec3 centre(0.0f);
+        for (const auto& f : m_flights)
+            centre += f.second;
+        centre /= float(m_flights.size());
+        if (glm::length(centre - listener) < 90.0f) {
+            oneShot(m_crowdPanic, centre, 0.7f, 1.0f, listener, right, 120.0f);
+            ++m_crowdPanics;
+            m_panicWait = 25.0f;
+            m_flights.clear();
+        }
+    }
+    if (m_pedState.size() > 1500) // forget people long gone
+        m_pedState.clear();
+}
+
+// Sparks off broken power gear; the transformers' hum near a working substation.
+void WorldAudio::powerGear(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right)
+{
+    float newest = m_lastSpark;
+    for (const auto& [at, t] : sim.powerSparks()) {
+        if (t <= m_lastSpark)
+            continue;
+        newest = std::max(newest, t);
+        if (glm::length(at - listener) < 80.0f) {
+            oneShot(m_spark, at, 0.8f, 0.9f + 0.2f * unit(m_seed), listener, right, 80.0f);
+            ++m_sparks;
+        }
+    }
+    m_lastSpark = newest;
+    if (!m_hum)
+        return;
+    float hum = 0.0f;
+    for (const power::Substation& st : sim.grid().substations()) {
+        if (!st.site || st.state != power::Substation::State::Online || st.tripped)
+            continue;
+        const float d = glm::length(glm::vec2(listener.x, listener.z) - st.site->centre);
+        hum = std::max(hum, smooth(55.0f, 8.0f, d));
+    }
+    m_hum->gain = hum * 0.55f;
+}
+
+void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& right)
+{
+    const auto& all = places.places();
+    for (size_t pi = 0; pi < all.size(); ++pi) {
+        const PlaceState& place = all[pi];
+        const auto& specs = place.design.doors;
+        for (size_t di = 0; di < place.doors.size() && di < specs.size() && di < 64; ++di) {
+            const DoorSpec& spec = specs[di];
+            if (spec.style != DoorSpec::Style::Swing)
+                continue; // roller and vault doors: no recording yet
+            const uint32_t key = uint32_t(pi * 64 + di);
+            const bool open = place.doors[di].open > 0.08f;
+            const auto it = m_doorOpenNow.find(key);
+            m_doorOpenNow[key] = open;
+            if (it == m_doorOpenNow.end() || it->second == open)
+                continue;
+            const glm::vec3 at = spec.hinge + spec.along * (spec.width * 0.5f) + glm::vec3(0, 1.0f, 0);
+            if (glm::length(at - listener) > 35.0f)
+                continue;
+            oneShot(open ? m_doorOpen : m_doorClose, at, spec.glass ? 0.5f : 0.7f, 0.95f + 0.1f * unit(m_seed), listener, right, 35.0f);
+            ++m_doorSounds;
+            if (open && spec.glass && spec.autoOpen && !m_shopBell.empty())
+                oneShot(m_shopBell, at + glm::vec3(0, 1.0f, 0), 0.45f, 1.0f, listener, right, 30.0f);
+        }
+    }
 }
 
 bool renderWorldAudioDemo(const std::string& path)
@@ -754,6 +921,34 @@ bool renderWorldAudioDemo(const std::string& path)
             mixer.add(std::make_shared<OneShotVoice>(c, p));
             run(c->seconds());
         }
+    }
+    // People and things: doors (and a shop bell), a body falling, screams, a
+    // crowd breaking and running; a substation humming and sparking.
+    {
+        auto play = [&](const char* name, float gain, float after) {
+            for (const ClipPtr& c : bank.takes(name)) {
+                OneShotVoice::Params p;
+                p.gain = gain;
+                mixer.add(std::make_shared<OneShotVoice>(c, p));
+                run(after > 0.0f ? after : c->seconds() + 0.3f);
+            }
+        };
+        if (!beds.empty())
+            beds[0]->gain = 0.25f;
+        play("doors/open", 0.8f, 0.0f);
+        play("doors/close", 0.8f, 0.0f);
+        play("doors/shop_bell", 0.6f, 2.5f);
+        play("people/body_fall", 0.9f, 0.0f);
+        play("people/scream", 0.8f, 0.0f);
+        play("people/crowd_panic", 0.8f, 6.0f);
+        if (!beds.empty())
+            beds[0]->gain = 0.0f;
+        auto hum = std::make_shared<LoopVoice>(bank.get("power/hum"));
+        mixer.add(hum);
+        hum->gain = 0.6f;
+        run(3.0f);
+        play("power/spark", 0.8f, 0.0f);
+        hum->gain = 0.0f;
     }
     run(1.0f);
     return redline::audio::writeWav(path, all, sr);

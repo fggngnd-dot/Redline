@@ -14,6 +14,8 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | amb/lake | [LakeWavesOct25th2015.WAV](https://freesound.org/people/kvgarlic/sounds/326097/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/night | [Night Crickets Back Porch.aiff](https://freesound.org/people/hdfreema/sounds/333221/) | hdfreema | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/park | [Spring Birds Loop with Low-Cut (New Jersey)](https://freesound.org/people/hargissssound/sounds/345852/) | hargissssound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/river | [Water flowing in a small river of the High Atlas in Morocco.](https://freesound.org/people/felix.blume/sounds/156014/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/stream | [small stream forest](https://freesound.org/people/Yuval/sounds/197023/) | Yuval | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/wind | [Wind singing in the mountain, some night cricket in background](https://freesound.org/people/felix.blume/sounds/165526/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/woods | [Hot summer woods hawk Deer snort Little Grassy RTR Trail July 2 2025](https://freesound.org/people/kvgarlic/sounds/816601/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | animals/alligator | [Female alligator bellow and juveniles answer, SMNWR](https://freesound.org/people/KevinSonger/sounds/689966/) | KevinSonger | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -92,6 +94,9 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | cars/siren_fire | [Fire Truck w-Siren & Air Horn.mp3](https://freesound.org/people/mrrap4food/sounds/619087/) | mrrap4food | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/siren_police | [MISC_Police_Siren_Wailer_Static_001.wav](https://freesound.org/people/conleec/sounds/159753/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -152,6 +157,18 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | guns/tail_street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 4](https://freesound.org/people/JakLocke/sounds/261292/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body fall in grass CLOSE.mp3](https://freesound.org/people/J.Zazvurek/sounds/73583/) | J.Zazvurek | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/crowd_panic | [Crowd in panic](https://freesound.org/people/IENBA/sounds/491405/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people/scream | [screaming_woman_horrorIII.mp3](https://freesound.org/people/GabrielaUPF/sounds/220301/) | GabrielaUPF | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| people/scream | [screaming_woman_horrorII.mp3](https://freesound.org/people/GabrielaUPF/sounds/220300/) | GabrielaUPF | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| people/scream | [Man Scream1.wav](https://freesound.org/people/Yu_De/sounds/445008/) | Yu_De | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people/scream | [Man Scream2.wav](https://freesound.org/people/Yu_De/sounds/445007/) | Yu_De | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/hum | [transformer at night.wav](https://freesound.org/people/ideaph/sounds/641208/) | ideaph | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/spark | [etincelle-spark.wav](https://freesound.org/people/therover/sounds/549878/) | therover | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/spark | [G32-16-Steady Sparks.wav](https://freesound.org/people/craigsmith/sounds/438500/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | radio/key_up | [Radio Buzz / Squelch 1](https://freesound.org/people/magnuswaker/sounds/522164/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | radio/squelch_tail | [Walkie-talkie end of transmission](https://freesound.org/people/LukaCafuka/sounds/760245/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | radio/squelch_tail | [End radio transmission](https://freesound.org/people/ReadeOnly/sounds/47646/) | ReadeOnly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

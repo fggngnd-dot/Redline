@@ -125,6 +125,22 @@ SOUNDS = [
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
     ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
     ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
+    # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
+    ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),
+    ('amb/river', 'amb', [T(156014, 10.0, 40.0)]),
+    # People: a body hitting wood, carpet and grass; real screams; a crowd
+    # recorded panicking (students staging a panic, CC0)
+    ('people/body_fall', 'hit', [T(261294, 0.2, 1.5), T(261297, 0.4, 1.3), T(261292, 0.2, 1.2), T(73583, 1.6, 2.8)]),
+    ('people/scream', 'hit', [T(220301, 0.0, 3.1), T(220300, 0.0, 1.8), T(445008, 0.0, 2.0), T(445007, 0.0, 2.4)]),
+    ('people/crowd_panic', 'pass', [T(491405, 0.2, 11.0), T(491405, 13.2, 22.3), T(491405, 24.3, 35.5)]),
+    # Doors: a metal and a wooden door opening and closing; a shop door bell
+    ('doors/open', 'hit', [T(457358, 0.35, 1.6), T(457356, 0.75, 1.6)]),
+    ('doors/close', 'hit', [T(457358, 6.1, 7.3), T(457356, 7.6, 8.8)]),
+    ('doors/shop_bell', 'hit', [T(57743, 0.0, 5.5)]),
+    # Power: a real high-voltage discharge, a broken device sparking, and a
+    # pedestal transformer humming at night
+    ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
+    ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
     ('animals/grizzly', 'calls', [T(519599), T(519596)]),
     ('animals/bison', 'calls', [T(640977)]),
