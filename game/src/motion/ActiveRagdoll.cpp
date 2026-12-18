@@ -123,7 +123,7 @@ void ActiveRagdoll::hit(const Hit& impact)
     // jolt of someone on their feet is mostly their own flinch, so the
     // physical shove on a balancing body is kept small and the balance loss
     // below does the rest. (Down or dead, the body still jerks with it.)
-    const float shove = impact.kind == K::Bullet && m_mode == Mode::Balancing && !impact.fatal ? 0.4f : 1.0f;
+    const float shove = impact.kind == K::Bullet && m_mode == Mode::Balancing && !impact.fatal ? 0.25f : 1.0f;
     if (glm::length(impact.impulse) > 1e-4f)
         m_ragdoll.addImpulseAt(bone, impact.impulse * shove, point);
 

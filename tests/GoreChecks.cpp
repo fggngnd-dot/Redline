@@ -390,18 +390,23 @@ int main()
     }
     {
         // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once.
-        const std::vector<uint32_t> ids = lineUp(160.0f, 6);
-        for (int k = 0; k < 2; ++k) {
-            for (size_t i = 0; i < ids.size(); ++i)
-                fireAt(ids[i], k == 0 ? Chest : Spine, {0.05f * float(int(i) - 2), 0.08f, 0.12f}, 1.0f, 22.0f);
-            stepFor(0.3f);
+        const glm::vec3 first[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
+                                   {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
+        int up = 0, total = 0;
+        for (int g = 0; g < 2; ++g) {
+            const std::vector<uint32_t> ids = lineUp(160.0f + 30.0f * float(g), 6);
+            for (int k = 0; k < 2; ++k) {
+                for (size_t i = 0; i < ids.size(); ++i)
+                    fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
+                stepFor(0.3f);
+            }
+            stepFor(0.7f);
+            for (uint32_t id : ids)
+                up += isUp(id) ? 1 : 0;
+            total += int(ids.size());
         }
-        stepFor(0.7f);
-        int up = 0;
-        for (uint32_t id : ids)
-            up += isUp(id) ? 1 : 0;
-        std::printf("    double tap: %d of %zu still on their feet a second later\n", up, ids.size());
-        check(up >= 1 && up <= 5, "a double tap drops some and leaves others reeling", up);
+        std::printf("    double tap: %d of %d still on their feet a second later\n", up, total);
+        check(up >= 2 && up <= total - 3, "a double tap drops some and leaves others reeling", up);
     }
     {
         // Three rounds in a second: most go down.
