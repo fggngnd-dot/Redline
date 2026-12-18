@@ -1,0 +1,399 @@
+// Headless checks of missions, the story's flags and saving (no window).
+//
+//   * the mission file format: branches, choices named by option, labels,
+//     errors for mistakes;
+//   * story conditions (and, or, comparisons, missing flags);
+//   * every .mission in assets/missions reads cleanly and its places are on
+//     the island, at a street's kerb where asked, with a GPS route between them;
+//   * the opening mission ("Out") played start to finish three times on the
+//     real island, once for each answer to the teller choice: the crew gets in
+//     and out, the police come and go, the right flags, loyalty and reward;
+//   * failing (the getaway car wrecked) and retrying from the checkpoint;
+//   * a save written and read back (money, homes, story flags, weapons, where you were).
+//
+// Run RedlineMissionChecks; non-zero exit if any check failed.
+
+#include "Simulation.h"
+#include "World.h"
+#include "map/MapRoute.h"
+#include "places/PlaceSystem.h"
+#include "story/Missions.h"
+#include "story/SaveGame.h"
+#include "story/StoryState.h"
+
+#include <redline/Textures.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <glm/geometric.hpp>
+#include <memory>
+#include <sstream>
+#include <string>
+
+using namespace sandbox;
+using namespace sandbox::story;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value = 0.0)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+Car* findCar(Simulation& sim, uint32_t id)
+{
+    for (const auto& c : sim.cars().cars())
+        if (c->id == id)
+            return c.get();
+    return nullptr;
+}
+
+void stepFrames(Simulation& sim, MissionSystem& ms, StoryState& story, MissionInput in, int frames)
+{
+    for (int i = 0; i < frames; ++i) {
+        sim.update(SimInput{}, Simulation::kStep);
+        ms.update(sim, story, in, Simulation::kStep);
+        in = MissionInput{};
+        sim.takeMessages();
+        sim.takeRadio();
+    }
+}
+
+struct PlayResult {
+    bool passed = false;
+    int frames = 0;
+    int linesSaid = 0;
+    bool sawPolice = false;
+    bool crewBoarded = false;
+    std::string stuckAt;
+};
+
+// Plays the mission in progress like a (very fast) player: teleports the car
+// where the objective is, answers the choice, loses the cops.
+PlayResult play(Simulation& sim, MissionSystem& ms, StoryState& story, int answer, int maxFrames = 60 * 60 * 20)
+{
+    PlayResult r;
+    int lastLine = -1, sameFor = 0;
+    for (int f = 0; f < maxFrames; ++f) {
+        r.frames = f;
+        if (!ms.active())
+            break;
+        if (ms.failed()) {
+            r.stuckAt = "failed: " + ms.failReason();
+            break;
+        }
+        const Mission& m = *ms.current();
+        MissionInput in;
+        if (ms.step() < int(m.steps.size())) {
+            const Step& s = m.steps[size_t(ms.step())];
+            ms.autopilot(sim, in, answer);
+            if (s.op == Op::LoseCops && sim.services().wanted().stars() > 0)
+                r.sawPolice = true;
+            if (ms.step() == lastLine) {
+                if (++sameFor > 60 * 90) {
+                    r.stuckAt = "stuck on line " + std::to_string(s.line);
+                    break;
+                }
+            } else {
+                sameFor = 0;
+                lastLine = ms.step();
+            }
+        }
+        sim.update(SimInput{}, Simulation::kStep);
+        ms.update(sim, story, in, Simulation::kStep);
+        r.linesSaid += int(ms.takeLines().size());
+        if (ms.actorInCar("roz"))
+            r.crewBoarded = true;
+        sim.takeMessages();
+        sim.takeRadio();
+    }
+    r.passed = !ms.active() && story.get("done.out") == 1;
+    return r;
+}
+
+} // namespace
+
+int main()
+{
+    const std::string missionDir = redline::assetPath("missions");
+
+    // --- The file format ---
+    std::printf("Mission file format\n");
+    {
+        const char* text = R"(
+mission demo
+title "Demo"
+kind stranger
+requires done.out and loyalty.roz >= 40
+cast a "Ann" voice 2
+marker here at 10 20
+marker there near here 5 0
+say a "Hello"   # a comment
+choice pick "Which?" 5 2
+  option left "Go left"
+  option right "Go right"
+if choice.pick == right
+  set went.right 1
+elif loyalty.roz < 10
+  set went.nowhere 1
+else
+  set went.left 1
+end
+label again
+jump done
+set never 1
+label done
+pass
+)";
+        Mission m;
+        std::vector<std::string> errors;
+        const bool ok = parseMission(text, "demo.mission", m, errors);
+        check(ok && errors.empty(), "a well-written mission reads with no errors", double(errors.size()));
+        for (const std::string& e : errors)
+            std::printf("      %s\n", e.c_str());
+        check(m.kind == MissionKind::Stranger && m.title == "Demo", "header: kind and title");
+        check(m.marker("there") && m.marker("there")->near == "here", "markers: near another one");
+        int ifStep = -1;
+        for (size_t i = 0; i < m.steps.size(); ++i)
+            if (m.steps[i].op == Op::JumpIfNot && ifStep < 0)
+                ifStep = int(i);
+        check(ifStep >= 0 && m.steps[size_t(ifStep)].text == "choice.demo.pick == 2", "choice options by name become numbers");
+        bool jumpsOk = true;
+        for (const Step& s : m.steps)
+            if ((s.op == Op::Jump || s.op == Op::JumpIfNot) && (s.target < 0 || s.target > int(m.steps.size())))
+                jumpsOk = false;
+        check(jumpsOk, "every branch and jump lands inside the mission");
+
+        Mission bad;
+        std::vector<std::string> badErrors;
+        parseMission("mission bad\nsay nobody \"hi\"\nif done.x\nfly away\nreach nowhere\n", "bad.mission", bad, badErrors);
+        check(badErrors.size() >= 4, "mistakes are reported (unknown cast, step, marker, missing end)", double(badErrors.size()));
+    }
+
+    // --- Conditions ---
+    std::printf("Story conditions\n");
+    {
+        StoryState s;
+        s.set("done.out", 1);
+        s.add("loyalty.roz", 150); // clamps to 100
+        s.set("standing.combine", -20);
+        check(s.get("loyalty.roz") == 100, "loyalty stays within 0..100", s.get("loyalty.roz"));
+        check(s.test("done.out"), "a set flag is true");
+        check(s.test("!done.chase"), "a missing flag is false");
+        check(s.test("loyalty.roz >= 60 and standing.combine < 0"), "and + comparisons");
+        check(s.test("done.chase or done.out"), "or");
+        check(!s.test("done.out and done.chase"), "and is false if either is");
+        check(s.alive("roz") && s.test("alive.roz"), "companions are alive unless a flag says not");
+        std::stringstream io;
+        s.log("Out: left the money and ran.");
+        s.save(io);
+        StoryState t;
+        std::string line;
+        while (std::getline(io, line))
+            t.loadLine(line);
+        check(t.get("standing.combine") == -20 && t.history().size() == 1, "flags and the run log save and load");
+    }
+
+    // --- The mission files ---
+    std::printf("Mission files in %s\n", missionDir.c_str());
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    {
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        for (const std::string& e : ms.errors())
+            std::printf("      %s\n", e.c_str());
+        check(ms.errors().empty(), "every mission file reads cleanly", double(ms.errors().size()));
+        check(ms.find("out") >= 0, "the opening mission is there", double(ms.missions().size()));
+        const float half = float(world->blocksPerSide()) * world->pitch() * 0.5f;
+        for (const Mission& m : ms.missions()) {
+            bool inside = true;
+            for (const Marker& k : m.markers) {
+                const glm::vec2 c = world->origin() + glm::vec2(half);
+                if (!k.resolved || std::abs(k.at.x - c.x) > half || std::abs(k.at.y - c.y) > half)
+                    inside = false;
+            }
+            check(inside, m.id + ": every marker is on the island");
+        }
+        if (const int i = ms.find("out"); i >= 0) {
+            const Mission& m = ms.missions()[size_t(i)];
+            std::vector<glm::vec2> route;
+            const bool r1 = map::GpsRoute::plan(*world, ms.markerPosition(m, "jail"), ms.markerPosition(m, "garage"), route);
+            check(r1 && route.size() > 2, "out: a road route from the jail to the garages", double(route.size()));
+            const bool r2 = map::GpsRoute::plan(*world, ms.markerPosition(m, "market"), ms.markerPosition(m, "bank"), route);
+            check(r2, "out: a road route from Kowalski's to the bank", double(route.size()));
+            const Marker* bank = m.marker("bank");
+            check(bank && bank->hasKerb, "out: the bank's marker is at a kerb");
+            StoryState fresh;
+            const std::vector<int> offered = ms.available(fresh);
+            check(offered.size() == 1 && ms.missions()[size_t(offered[0])].id == "out", "a new story offers only the opening mission",
+                  double(offered.size()));
+            fresh.set("done.out", 1);
+            bool outGone = true;
+            for (int k : ms.available(fresh))
+                if (ms.missions()[size_t(k)].id == "out")
+                    outGone = false;
+            check(outGone, "once it's done it's not offered again");
+        }
+    }
+
+    // --- Playing "Out", once per answer ---
+    Simulation::deterministic = true;
+    const char* answers[] = {"", "shoot", "hostage", "run"};
+    for (int answer = 1; answer <= 3; ++answer) {
+        std::printf("Playing \"Out\" (answer: %s)\n", answers[answer]);
+        Simulation sim(world);
+        sim.godMode = true; // the police shoot back: this checks the mission, not Teo's aim
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        StoryState story;
+        int cash = 0, autosaves = 0, timeSet = -1;
+        ms.giveCash = [&](int d) { cash += d; };
+        ms.autosave = [&] { ++autosaves; };
+        ms.setTimeOfDay = [&](int t) { timeSet = t; };
+        check(ms.start(sim, story, "out"), "started");
+        const PlayResult r = play(sim, ms, story, answer);
+        if (!r.stuckAt.empty())
+            std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+        check(r.passed, "passed", r.frames / 60.0);
+        check(r.crewBoarded, "Roz got in the car");
+        check(r.sawPolice, "the police came after the job");
+        check(r.linesSaid >= 20, "the dialogue was said", r.linesSaid);
+        check(story.get("choice.out.teller") == answer, "the choice was kept", story.get("choice.out.teller"));
+        check(autosaves == 1, "the game autosaved after it", autosaves);
+        check(timeSet == 1, "the morning light was set (golden hour)", timeSet);
+        if (answer == 1) {
+            check(story.get("teller.alive", 1) == 0 && story.get("loyalty.roz") == 30, "shoot: teller dead, Roz's loyalty down",
+                  story.get("loyalty.roz"));
+            check(cash == 6000, "shoot: paid $6,000", cash);
+        } else if (answer == 2) {
+            check(story.get("teller.released") == 1 && story.get("loyalty.roz") == 45, "hostage: let go, Roz a bit put off",
+                  story.get("loyalty.roz"));
+            check(cash == 6000, "hostage: paid $6,000", cash);
+        } else {
+            check(story.get("teller.ally") == 1 && story.get("loyalty.roz") == 60, "run: teller an ally later, Roz likes it",
+                  story.get("loyalty.roz"));
+            check(cash == 500, "run: only gas money", cash);
+        }
+        check(story.get("done.out") == 1 && !story.has("reward.pending"), "done.out set, nothing left pending");
+        check(!story.history().empty(), "the run log has the choice", double(story.history().size()));
+    }
+
+    // --- Failing and retrying ---
+    std::printf("Failing \"Out\" and retrying\n");
+    {
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        StoryState story;
+        story.set("before", 7);
+        ms.start(sim, story, "out");
+        // Play up to the escape checkpoint, then wreck the car.
+        int frames = 0;
+        while (ms.active() && !ms.failed() && frames < 60 * 600) {
+            const Mission& m = *ms.current();
+            const Step& s = m.steps[size_t(ms.step())];
+            if (s.op == Op::LoseCops)
+                break;
+            play(sim, ms, story, 3, 1);
+            ++frames;
+        }
+        const uint32_t getaway = ms.carId("getaway");
+        Car* car = findCar(sim, getaway);
+        check(car != nullptr, "got as far as the escape with the getaway car");
+        if (car) {
+            car->damage = 1.0f;
+            stepFrames(sim, ms, story, {}, 3);
+            check(ms.failed(), "a wrecked getaway car fails the mission");
+            check(ms.failReason().find("wrecked") != std::string::npos, "and says why", 0);
+            MissionInput retry;
+            retry.retry = true;
+            stepFrames(sim, ms, story, retry, 2);
+            check(ms.active() && !ms.failed(), "Enter retries");
+            Car* again = findCar(sim, ms.carId("getaway"));
+            check(again && again != car && again->damage < 0.5f && sim.playerCar() == again,
+                  "from the checkpoint: a fresh car, Teo at the wheel");
+            check(ms.actorInCar("roz"), "with the crew aboard");
+            check(story.get("choice.out.teller") == 3, "and the choice made before it", story.get("choice.out.teller"));
+            // Give up: the story goes back to before the mission.
+            ms.current();
+            Car* again2 = findCar(sim, ms.carId("getaway"));
+            if (again2)
+                again2->damage = 1.0f;
+            stepFrames(sim, ms, story, {}, 2);
+            MissionInput giveUp;
+            giveUp.giveUp = true;
+            stepFrames(sim, ms, story, giveUp, 2);
+            check(!ms.active(), "Backspace gives up");
+            check(story.get("before") == 7 && !story.has("choice.out.teller") && !story.has("done.out"),
+                  "giving up puts the story back how it was");
+        }
+    }
+
+    // --- Saving and loading ---
+    std::printf("Saving and loading\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "redline-save-checks";
+        fs::remove_all(dir);
+#if defined(_WIN32)
+        _putenv_s("REDLINE_SAVE_DIR", dir.string().c_str());
+#else
+        setenv("REDLINE_SAVE_DIR", dir.string().c_str(), 1);
+#endif
+        Simulation sim(world);
+        sim.fight().ambient = false;
+        PlaceSystem places(*world);
+        StoryState story;
+        stepFrames(sim, *std::make_unique<MissionSystem>(*world), story, {}, 30);
+        places.addCash(1234);
+        const int cashBefore = places.cash();
+        story.set("done.out", 1);
+        story.set("loyalty.roz", 60);
+        sim.combat().give(combat::WeaponId::Pistol, 40);
+        const glm::vec3 where = sim.player().feet();
+        SaveExtras extras;
+        extras.timeOfDay = 2;
+        extras.playSeconds = 4000.0f;
+        extras.place = "Kowal Park";
+        extras.progress = "Story: Out (Act 1)";
+        check(writeSave(slotPath(2), sim, places, story, extras), "wrote slot 2", 0);
+        const SlotSummary sum = readSummary(2);
+        check(sum.exists && sum.place == "Kowal Park" && sum.cash == cashBefore, "the load screen can read its header", sum.cash);
+        check(newestSlot() == 2, "it's the newest save", newestSlot());
+        check(playTimeText(4000.0f) == "1 h 6 min", "play time reads well");
+
+        // Change everything, then load.
+        places.spend(1000);
+        story.set("done.out", 0);
+        story.set("junk", 3);
+        sim.combat().take(combat::WeaponId::Pistol);
+        sim.dropPlayerAt(where.x + 200.0f, where.z + 200.0f, 0.0f);
+        SaveExtras back;
+        check(readSave(slotPath(2), sim, places, story, back), "read slot 2 back");
+        check(places.cash() == cashBefore, "money back", places.cash());
+        check(story.get("done.out") == 1 && story.get("loyalty.roz") == 60 && !story.has("junk"), "story flags back exactly");
+        check(sim.combat().owned(combat::WeaponId::Pistol), "the pistol back");
+        const float off = glm::length(glm::vec2(sim.player().feet().x - where.x, sim.player().feet().z - where.z));
+        check(off < 3.0f, "Teo back where he saved (m off)", off);
+        check(back.timeOfDay == 2 && back.playSeconds > 3999.0f, "time of day and play time back", back.timeOfDay);
+        check(!readSave(slotPath(4), sim, places, story, back), "an empty slot doesn't load");
+        check(places.cash() == cashBefore, "and changes nothing", places.cash());
+        fs::remove_all(dir);
+    }
+
+    if (g_failures)
+        std::printf("\n%d check(s) FAILED\n", g_failures);
+    else
+        std::printf("\nAll mission checks passed\n");
+    return g_failures ? 1 : 0;
+}

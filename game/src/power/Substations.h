@@ -16,7 +16,7 @@ namespace sandbox::power {
 
 struct SubstationDef {
     const char* name;      // "Substation 04"
-    const char* district;  // the area it feeds, as people say it ("Garfield Flats")
+    const char* district;  // the area it feeds, as people say it ("the West Side")
     glm::vec2 map;         // where the map draft puts it (Shy Town map units)
     glm::vec2 areaMin, areaMax; // the area it feeds (map units, a box round the district)
     bool county;           // feeds a whole county (out in the country) rather than a city district

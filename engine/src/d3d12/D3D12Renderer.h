@@ -196,7 +196,8 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso;
+        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
+        m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
@@ -215,6 +216,8 @@ private:
     Texture m_luminance;    // auto exposure: log2 brightness of 32x16 patches of the screen
     Texture m_exposure;     // auto exposure: 1x1, this frame's exposure (eased over time)
     float m_exposureClock = 0.0f; // Environment::time at the last exposure update
+    Texture m_motion;       // screen motion since last frame (motion blur; later upscaling)
+    Texture m_cameraFx;     // depth of field / motion blur result before it is copied back into m_composite
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade

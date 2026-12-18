@@ -33,6 +33,7 @@ constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
 constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
+constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
 constexpr size_t kConstantBufferBytes = 64 * 1024;
 constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for the GPU to take them
 
@@ -40,8 +41,9 @@ constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for
 enum RtvSlot : uint32_t {
     RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, // 6 bloom levels
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
-    RTV_PROBE0 = 20, // + face * kProbeMips + mip
-    RTV_COUNT = 20 + 6 * Renderer::kProbeMips
+    RTV_MOTION, RTV_CAMERA_FX,
+    RTV_PROBE0 = 22, // + face * kProbeMips + mip
+    RTV_COUNT = 22 + 6 * Renderer::kProbeMips
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
 enum Table : uint32_t {
@@ -58,8 +60,10 @@ enum Table : uint32_t {
     T_TAA0 = 19,       // temporal AA writing history image 0 (+1 for image 1): composite, depth, the other image
     T_LUMINANCE = 21,  // composite (auto exposure, 1)
     T_EXPOSURE = 22,   // 32x16 patch brightness (auto exposure, 2)
-    T_PROBE_DOWN = 23, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
-    T_COUNT = 23 + 6 * (Renderer::kProbeMips - 1),
+    T_DOF = 23,        // depth of field: composite, depth
+    T_MOTION_BLUR = 24, // composite, depth, motion vectors
+    T_PROBE_DOWN = 25, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
+    T_COUNT = 25 + 6 * (Renderer::kProbeMips - 1),
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
@@ -86,6 +90,9 @@ struct FrameConstants {
     glm::vec4 gradeBalance;    // rgb white balance, w saturation
     glm::vec4 gradeShadows;    // rgb tint at black, w S-curve
     glm::vec4 gradeHighlights; // rgb tint at white, w auto exposure on
+    glm::mat4 viewProjNoJitter;  // motion vectors
+    glm::vec4 cameraFx;        // motion blur strength, max length (px), reprojection valid, lens effects
+    glm::vec4 focus;           // depth of field: focus distance, aperture, near scale, on
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -233,6 +240,7 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 80, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
 };
 // Skinned meshes add slot 2: which bones bend each vertex, and how much (SkinVertex).
 const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
@@ -248,6 +256,7 @@ const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
     {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 80, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"BONES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"WEIGHTS", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 4, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
@@ -687,6 +696,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto tonemapPS = compileShader(post, "TonemapPS", "ps_5_0");
     const auto luminancePS = compileShader(post, "LuminancePS", "ps_5_0");
     const auto exposurePS = compileShader(post, "ExposurePS", "ps_5_0");
+    const auto dofPS = compileShader(post, "DofPS", "ps_5_0");
+    const auto motionBlurPS = compileShader(post, "MotionBlurPS", "ps_5_0");
     const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
     const auto taaPS = compileShader(post, "TaaPS", "ps_5_0");
     const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
@@ -728,10 +739,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
         d.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER;
         d.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-        d.NumRenderTargets = 3;
+        d.NumRenderTargets = 4;
         d.RTVFormats[0] = kHdrFormat;
         d.RTVFormats[1] = kSurfaceFormat;
         d.RTVFormats[2] = kAmbientFormat;
+        d.RTVFormats[3] = kMotionFormat;
         make(d, m_litPso, "Scene pipeline");
         {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC sd = d;
@@ -745,7 +757,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
             pd.VS = bytecode(probeVS);
             pd.PS = bytecode(probePS);
             pd.NumRenderTargets = 1;
-            pd.RTVFormats[1] = pd.RTVFormats[2] = DXGI_FORMAT_UNKNOWN;
+            pd.RTVFormats[1] = pd.RTVFormats[2] = pd.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
             make(pd, m_probePso, "Scene probe pipeline");
         }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
@@ -768,6 +780,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].BlendEnable = FALSE;
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
+        d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
         if (FAILED(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_glassPso))))
             m_glassPso.Reset(); // glass is then simply not drawn
     }
@@ -797,6 +810,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(luminancePS, kLuminanceFormat, false, m_luminancePso, "Auto exposure pipeline");
     fullscreen(probeSkyPS, kHdrFormat, false, m_probeSkyPso, "Scene probe sky pipeline");
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
+    fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
+    fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
     {
         // Blended over last frame's exposure by the blend factor (set per frame: adaptation).
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
@@ -1150,6 +1165,8 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
     colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
+    colorTarget(m_motion, kMotionFormat, m_width, m_height, RTV_MOTION);
+    colorTarget(m_cameraFx, kHdrFormat, m_width, m_height, RTV_CAMERA_FX);
     {
         const float one[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         createTexture(m_exposure, kExposureFormat, 1, 1, 1, false, one);
@@ -1197,6 +1214,11 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_TONEMAP, 2, m_exposure.resource.Get(), kExposureFormat);
     writeSrv(T_LUMINANCE, 0, m_composite.resource.Get(), kHdrFormat);
     writeSrv(T_EXPOSURE, 0, m_luminance.resource.Get(), kLuminanceFormat);
+    writeSrv(T_DOF, 0, m_composite.resource.Get(), kHdrFormat);
+    writeSrv(T_DOF, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    writeSrv(T_MOTION_BLUR, 0, m_composite.resource.Get(), kHdrFormat);
+    writeSrv(T_MOTION_BLUR, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+    writeSrv(T_MOTION_BLUR, 2, m_motion.resource.Get(), kMotionFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
     writeTaaTables();
     writeProbeViews();
@@ -1234,6 +1256,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_taaImages[1] = {};
     m_luminance = {};
     m_exposure = {};
+    m_motion = {};
+    m_cameraFx = {};
     m_depth = {};
     for (Texture& b : m_bloom)
         b = {};
@@ -1453,6 +1477,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 {
     m_stats = {};
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
+    stepClock(env.time);
     gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
@@ -1544,6 +1569,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // Temporal AA: last frame's (unjittered) view-projection, taking this frame's camera-relative positions.
     fc.prevViewProj = m_prevWorldViewProj * toAbsolute;
     const glm::mat4 worldViewProj = reversedInfiniteProjection(unjittered.projection, nearPlane) * unjittered.view;
+    fc.viewProjNoJitter = worldViewProj * toAbsolute;
     for (uint32_t c = 0; c < kCascades; ++c)
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
@@ -1583,6 +1609,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.gradeBalance = glm::vec4(g.whiteBalance, g.saturation);
         fc.gradeShadows = glm::vec4(g.shadows, g.sCurve);
         fc.gradeHighlights = glm::vec4(g.highlights, autoExposure ? 1.0f : 0.0f);
+        // Motion blur: the shutter as a fraction of a 60 fps frame, so it looks alike at any frame rate.
+        const float perFrame = m_frameDt > 0.0f ? (1.0f / 60.0f) / m_frameDt : 1.0f;
+        fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
+                       48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
+        const DepthOfField& dof = depthOfField;
+        fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {
         const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
@@ -1885,15 +1917,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    transition(cl, m_motion, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
         const float black[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         cl->ClearRenderTargetView(m_sceneColor.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_surface.rtv, black, 0, nullptr);
         cl->ClearRenderTargetView(m_ambient.rtv, black, 0, nullptr);
+        cl->ClearRenderTargetView(m_motion.rtv, black, 0, nullptr);
         cl->ClearDepthStencilView(m_depth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
-        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_sceneColor.rtv, m_surface.rtv, m_ambient.rtv};
-        cl->OMSetRenderTargets(3, rtvs, FALSE, &m_depth.rtv);
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[] = {m_sceneColor.rtv, m_surface.rtv, m_ambient.rtv, m_motion.rtv};
+        cl->OMSetRenderTargets(4, rtvs, FALSE, &m_depth.rtv);
         const D3D12_VIEWPORT vp{0.0f, 0.0f, float(m_width), float(m_height), 0.0f, 1.0f};
         const D3D12_RECT sc{0, 0, LONG(m_width), LONG(m_height)};
         cl->RSSetViewports(1, &vp);
@@ -1911,6 +1945,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(cl, m_motion, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     stamp("scene");
@@ -1941,6 +1976,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     m_prevWorldViewProj = worldViewProj;
     stamp("sky+reflect");
+    // 4c) The camera: depth of field, then motion blur, each into m_cameraFx and copied back.
+    auto cameraPass = [&](ID3D12PipelineState* pso, uint32_t table) {
+        drawFullscreen(cl, pso, m_cameraFx, table);
+        transition(cl, m_cameraFx, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_COPY_DEST);
+        cl->CopyResource(m_composite.resource.Get(), m_cameraFx.resource.Get());
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    };
+    if (fc.focus.w > 0.0f && fc.focus.y > 0.0f)
+        cameraPass(m_dofPso.Get(), T_DOF);
+    if (fc.cameraFx.x > 0.0f && fc.cameraFx.z > 0.0f)
+        cameraPass(m_motionBlurPso.Get(), T_MOTION_BLUR);
+    stamp("DOF+motion blur");
     // 4) Bloom: shrink step by step, then grow back adding each level.
     if (fc.bloomStrength > 0.0f) {
         for (uint32_t i = 0; i < m_bloomCount; ++i) {

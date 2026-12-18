@@ -415,7 +415,7 @@ void BodyShops::buy(Simulation& sim, PlaceSystem& places, const Vendor& v, const
         line += " The nurse recognised you from the news. The police are on their way.";
     }
     say(line);
-    places.save(places.savePath);
+    places.persist();
 }
 
 void BodyShops::teleport(Simulation& sim, int index)

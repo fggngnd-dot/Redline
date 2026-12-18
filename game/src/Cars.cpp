@@ -237,7 +237,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
-        if (!c.driven && !c.traffic && c.id != playerCarId && (d > kDespawnRange || lost)) {
+        if (!c.driven && !c.traffic && !c.keep && c.id != playerCarId && (d > kDespawnRange || lost)) {
             if (c.slot) {
                 m_slotCar.erase(c.slot);
                 // Untouched: the spot shows its parked car again. Moved or dented: it stays empty.

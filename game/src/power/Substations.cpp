@@ -8,9 +8,9 @@ const std::vector<SubstationDef>& substationDefs()
     // spot where the draft marks its substation.
     static const std::vector<SubstationDef> defs = {
         {"Substation 01", "Kowal Park", {280, 120}, {150, 0}, {430, 240}, false},
-        {"Substation 02", "Edgemere", {620, 80}, {430, 0}, {1000, 170}, false},
+        {"Substation 02", "the far North Side", {620, 80}, {430, 0}, {1000, 170}, false},
         {"Substation 03", "Logan Fields", {340, 330}, {250, 240}, {430, 400}, false},
-        {"Substation 04", "Garfield Flats", {300, 630}, {200, 560}, {430, 690}, false},
+        {"Substation 04", "the West Side", {300, 630}, {200, 560}, {430, 690}, false},
         {"Substation 05", "The Ring", {700, 600}, {565, 560}, {1000, 690}, false},
         {"Substation 06", "the Stockyards", {330, 930}, {250, 840}, {400, 1030}, false},
         {"Substation 07", "Midway Park", {800, 1050}, {640, 980}, {1000, 1110}, false},

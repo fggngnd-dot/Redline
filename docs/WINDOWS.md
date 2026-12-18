@@ -72,6 +72,7 @@ File Explorer and double-click one of these:
 | `6-wild-grass.bat` | Wild country: grass, wildflowers, every animal posing in a row |
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
+| `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
@@ -90,6 +91,7 @@ debugger; F12 now does nothing in the game.)
 | **TELEPORT** | Pick a town, landmark or wild-country place and go there; *Back to the start*; *Fly camera here* |
 | **SPAWN** | A car (and *Put me in it, on the road*), an animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
 | **PLAYER** | *God mode*, *Infinite stamina*, *No injuries*, *No addiction or sickness*, *Max cores*, *All of the above*, *Heal me*, *HUD test pattern*, *Minimap 3D buildings*, test hits (*punched from the left*, *shot from behind*) |
+| **STORY** | Start any mission, *Start a new story*, *Give up this mission*, *Autoplay the mission* (teleports through each objective), *Reload mission files*, *Forget every story flag*, *Autosave now* |
 | **WORLD** | *Time of day*, *Time scale*, *Wet streets*, traffic / pedestrians / wildlife on or off, *Detection meters*, *Go to the nearest substation*, *Black out this district*, *Blow up its substation*, *Restore all power*, *Freeze streaming* |
 | **STRESS TESTS** | *Fly-through benchmark*, *Heavy shootout*, *Car pile-up*, *Body pile-up*, *Explosion chain*, *Night rain, every light on*, *Stop and reset stress test* (stops the test, puts time/weather/traffic back, clears the world), *Clear world* (wrecks, fires, props, bodies, blood, police and wanted level gone; power back on), *Live stats file* |
 | **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, *Performance stats* |
@@ -137,6 +139,15 @@ and copy the console text into the chat.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
 - [ ] Sound: footsteps, car engines, gunshots, crashes (all through your speakers/headset).
 - [ ] Gamepad: driving and on foot, rumble.
+
+**Story, missions and saving**
+- [ ] Main menu → **STORY MODE**: "Out" starts at Crook County Jail with cutscene bars, a title card and Ozzie's phone call (voiced, subtitles).
+- [ ] The objective shows along the bottom, a gold route on the minimap, a gold ring and light on the ground where you're going.
+- [ ] Steal any car, drive to the Mill Ave garages, get in Teo's own car, pick up Ozzie and Roz (blue arrows over them; they walk to the car and get in).
+- [ ] At the bank: wait, then the choice (press **1**, **2** or **3** before the bar runs out). The police come; lose them; drop the crew off; **MISSION PASSED** and the money.
+- [ ] Wreck the car or get killed mid-mission: **MISSION FAILED**, **Enter** retries from the last checkpoint, **Backspace** gives up.
+- [ ] Pause → **SAVE GAME** to a slot, then **LOAD GAME** it back: same place, money, weapons. (Saving is refused during a mission or while wanted.)
+- [ ] Quit and restart: the main menu shows **CONTINUE**, which loads the newest save. Saves live in `%APPDATA%\Redline\saves`.
 
 ## 6. The automatic Windows check
 
