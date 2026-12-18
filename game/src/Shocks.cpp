@@ -1,0 +1,410 @@
+// Shocking events and greet/antagonize (perf/feel step 10): PedestrianSystem's
+// side of ShockingEvents.h. People notice what happens around them and react
+// in their own way; the player can greet or needle the person in front.
+
+#include "AmbientScene.h"
+#include "Pedestrians.h"
+#include "Random.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+
+namespace sandbox {
+
+using motion::Activity;
+
+namespace {
+
+float yawToward(glm::vec2 d) { return std::atan2(d.x, d.y); }
+glm::vec2 flat(const glm::vec3& v) { return {v.x, v.z}; }
+
+bool onFootCalm(Pedestrian::State s)
+{
+    using S = Pedestrian::State;
+    return s == S::Walking || s == S::Crossing || s == S::WaitingToCross || s == S::Idle;
+}
+
+// What sort of person they are, from their seed (fixed for life).
+bool nervous(const Pedestrian& p) { return (p.seed >> 13) % 5u == 0u; }
+bool nosy(const Pedestrian& p) { return (p.seed >> 17) % 4u == 0u; }
+// The same split as FightSystem::temper: 0 coward, 1 average, 2 hothead, 3 trained.
+int temperOf(const Pedestrian& p)
+{
+    const uint32_t r = uint32_t((p.seed >> 11) % 100u);
+    return r < 38 ? 0 : r < 70 ? 1 : r < 91 ? 2 : 3;
+}
+
+const char* pickLine(const char* const* lines, int count, Random& rng)
+{
+    int n = 0;
+    while (n < count && lines[n])
+        ++n;
+    return n ? lines[rng.range(0, n - 1)] : nullptr;
+}
+
+} // namespace
+
+uint32_t PedestrianSystem::shock(Shock kind, const glm::vec3& at, uint32_t source, bool byPlayer)
+{
+    const ShockInfo& info = shockInfo(kind);
+    for (ShockingEvent& e : m_shocks)
+        if (e.kind == kind && (source ? e.source == source : glm::length(e.position - at) < 4.0f)) {
+            e.position = at;
+            e.until = m_time + info.life;
+            e.byPlayer = e.byPlayer || byPlayer;
+            return e.id;
+        }
+    if (m_shocks.size() >= 32) {
+        // Full: the least important (then oldest) makes way.
+        auto worst = std::min_element(m_shocks.begin(), m_shocks.end(), [](const ShockingEvent& a, const ShockingEvent& b) {
+            const uint8_t pa = shockInfo(a.kind).priority, pb = shockInfo(b.kind).priority;
+            return pa != pb ? pa < pb : a.born < b.born;
+        });
+        m_shocks.erase(worst);
+    }
+    ShockingEvent e;
+    e.id = m_nextShock++;
+    e.kind = kind;
+    e.position = at;
+    e.born = m_time;
+    e.until = m_time + info.life;
+    e.source = source;
+    e.byPlayer = byPlayer;
+    m_shocks.push_back(e);
+    return e.id;
+}
+
+void PedestrianSystem::say(Pedestrian& p, const std::string& line, bool force)
+{
+    // Not everyone at once, and not the same person over and over.
+    if (!force && (m_time - m_lastBarkAny < 2.5f || m_time - p.lastBark < 20.0f))
+        return;
+    p.lastBark = m_time;
+    m_lastBarkAny = m_time;
+    m_barks.push_back({p.id, line, m_time});
+}
+
+void PedestrianSystem::stepShocks(const World& w, float dt)
+{
+    (void)dt;
+    using S = Pedestrian::State;
+    // What people themselves are a sight of: someone down, a fight.
+    if (m_time >= m_nextShockScan) {
+        m_nextShockScan = m_time + 1.0f;
+        for (const auto& pp : m_people) {
+            const Pedestrian& p = *pp;
+            if (p.hidden)
+                continue;
+            if (p.state == S::Down || (p.state == S::Ragdoll && p.stateTime > 2.0f))
+                shock(p.wounds.dead ? Shock::DeadBody : Shock::Injured, p.position, p.id);
+            else if (p.state == S::Fighting)
+                shock(Shock::Fight, p.position); // one event for the brawl (merged within a few metres)
+        }
+    }
+    m_shocks.erase(std::remove_if(m_shocks.begin(), m_shocks.end(), [&](const ShockingEvent& e) { return m_time > e.until; }),
+                   m_shocks.end());
+    if (m_shocks.empty())
+        return;
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (p.role != Pedestrian::Role::Civilian || p.hidden || p.stationed || !onFootCalm(p.state) || p.fear > 0.5f ||
+            p.injury > 0.05f || p.wounds.severity() > 0.05f || p.keep)
+            continue; // (hurt themselves, or kept by a scripted scene: their own trouble comes first)
+        // The most important event they can notice that they haven't already reacted to.
+        const ShockingEvent* best = nullptr;
+        float bestDist = 0.0f;
+        for (const ShockingEvent& e : m_shocks) {
+            if (e.source == p.id || std::find(p.shocksSeen.begin(), p.shocksSeen.end(), e.id) != p.shocksSeen.end())
+                continue;
+            const ShockInfo& info = shockInfo(e.kind);
+            if (m_time < p.shockUntil && info.priority <= p.shockPriority)
+                continue; // busy with something as big
+            const float dist = glm::length(p.position - e.position);
+            if (dist > info.radius || std::abs(p.position.y - e.position.y) > 6.0f)
+                continue;
+            // Seen (in front, or close), or loud enough to turn round for.
+            const bool loud = e.kind == Shock::Crash || e.kind == Shock::Siren || e.kind == Shock::Horn ||
+                              e.kind == Shock::CarFire || e.kind == Shock::Fight || e.kind == Shock::CarOnSidewalk;
+            const glm::vec2 to = flat(e.position) - flat(p.position);
+            const glm::vec2 facing{std::sin(p.yaw), std::cos(p.yaw)};
+            if (!loud && dist > 7.0f && glm::dot(to / std::max(dist, 1e-3f), facing) < -0.2f)
+                continue;
+            if (!best || info.priority > shockInfo(best->kind).priority ||
+                (info.priority == shockInfo(best->kind).priority && dist < bestDist)) {
+                best = &e;
+                bestDist = dist;
+            }
+        }
+        if (best)
+            reactToShock(w, p, *best, bestDist);
+    }
+}
+
+void PedestrianSystem::reactToShock(const World& w, Pedestrian& p, const ShockingEvent& e, float dist)
+{
+    using S = Pedestrian::State;
+    using R = ShockReaction;
+    const ShockInfo& info = shockInfo(e.kind);
+    Random rng(hashOf(p.seed, e.id, 0x5A0C));
+    // Their own mix: nervous people back off, nosy ones stop and film, older people rarely film.
+    float weight[size_t(R::Count)];
+    for (size_t i = 0; i < size_t(R::Count); ++i)
+        weight[i] = info.weights[i];
+    if (nervous(p)) {
+        weight[size_t(R::BackAway)] *= 2.5f;
+        weight[size_t(R::Flee)] *= 2.0f;
+        weight[size_t(R::Film)] *= 0.4f;
+        weight[size_t(R::Approach)] *= 0.4f;
+    }
+    if (nosy(p)) {
+        weight[size_t(R::Watch)] *= 1.8f;
+        weight[size_t(R::Film)] *= 1.8f;
+        weight[size_t(R::Approach)] *= 1.5f;
+    }
+    if (pedLooks()[size_t(p.look)].older)
+        weight[size_t(R::Film)] *= 0.3f;
+    if (e.byPlayer && p.playerMood < -0.4f)
+        weight[size_t(R::Comment)] *= 2.0f; // they've had words with you before
+    // In a scene (a bench, a group): a look or a remark, no more.
+    const bool settled = p.scene != 0 || p.seatHeight >= 0.0f || p.follow != 0;
+    if (settled)
+        for (size_t i = 0; i < size_t(R::Count); ++i)
+            if (R(i) != R::Ignore && R(i) != R::Glance && R(i) != R::Comment)
+                weight[i] = 0.0f;
+    if (dist < 2.5f || dist > 14.0f)
+        weight[size_t(R::Approach)] = 0.0f; // right there already, or too far to walk over
+    float total = 0.0f;
+    for (float x : weight)
+        total += x;
+    R reaction = R::Ignore;
+    float r = rng.range(0.0f, total);
+    for (size_t i = 0; i < size_t(R::Count); ++i) {
+        if (r < weight[i]) {
+            reaction = R(i);
+            break;
+        }
+        r -= weight[i];
+    }
+
+    p.shockId = e.id;
+    std::rotate(p.shocksSeen.rbegin(), p.shocksSeen.rbegin() + 1, p.shocksSeen.rend());
+    p.shocksSeen[0] = e.id;
+    p.shockPriority = info.priority;
+    p.shockReaction = reaction;
+    ++m_shockReactions[size_t(reaction)];
+    float busy = 3.0f;
+    const glm::vec2 at = flat(e.position), pos = flat(p.position);
+    auto look = [&](float seconds) {
+        p.lookPoint = e.position + glm::vec3(0.0f, 1.2f, 0.0f);
+        p.lookWant = 1.0f + seconds; // > 1: held for a few seconds
+    };
+    auto stopAndFace = [&](Activity act, float seconds) {
+        if (p.pointKey)
+            p.toPoint = false, p.pointKey = 0;
+        p.state = S::Idle;
+        p.stateTime = 0.0f;
+        p.facePoint = true;
+        p.faceTo = at;
+        p.activity = act;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = seconds;
+    };
+    switch (reaction) {
+    case R::Ignore:
+        busy = 0.0f;
+        break;
+    case R::Glance:
+        look(rng.range(1.0f, 2.5f));
+        break;
+    case R::Comment:
+        look(2.0f);
+        if (const char* line = pickLine(info.lines, 4, rng))
+            say(p, line);
+        break;
+    case R::Watch:
+        busy = rng.range(8.0f, 20.0f);
+        stopAndFace(rng.chance(0.5f) ? Activity::Listen : Activity::Wait, busy);
+        look(busy);
+        break;
+    case R::Film:
+        busy = rng.range(10.0f, 25.0f);
+        stopAndFace(Activity::PhoneText, busy); // phone held up, filming
+        look(busy);
+        break;
+    case R::Approach: {
+        // Over for a closer look (or to help: someone hurt gets a call for an ambulance).
+        const glm::vec2 from = dist > 1e-3f ? (pos - at) / dist : glm::vec2(0.0f, 1.0f);
+        p.state = S::Walking;
+        p.stateTime = 0.0f;
+        p.toPoint = true;
+        p.pointKey = 0x80000000u | e.id;
+        p.pointAt = at + from * 1.6f;
+        p.pointYaw = yawToward(at - p.pointAt);
+        p.pointSeat = -1.0f;
+        p.pointStay = rng.range(8.0f, 16.0f);
+        p.pointAct = (e.kind == Shock::Injured || e.kind == Shock::DeadBody) ? Activity::PhoneCall : Activity::Listen;
+        busy = p.pointStay + dist / std::max(p.walkSpeed, 0.5f);
+        if (e.kind == Shock::Injured || e.kind == Shock::Strange)
+            if (const char* line = pickLine(info.lines, 4, rng))
+                say(p, line);
+        break;
+    }
+    case R::BackAway:
+        // Turn round and walk off the other way, with a look back.
+        endActivity(p, false);
+        p.state = S::Walking;
+        p.stateTime = 0.0f;
+        chooseNext(w, p, &e.position);
+        look(1.5f);
+        busy = 6.0f;
+        break;
+    case R::Flee:
+        endActivity(p, false);
+        p.threat = e.position;
+        p.fear = std::max(p.fear, 0.6f);
+        p.sinceScare = 0.0f;
+        p.calmIn = 4.0f;
+        p.state = S::Fleeing;
+        p.stateTime = 0.0f;
+        chooseNext(w, p, &p.threat);
+        busy = 8.0f;
+        break;
+    default:
+        break;
+    }
+    p.shockUntil = m_time + busy;
+}
+
+PedestrianSystem::Exchange PedestrianSystem::playerSpeaks(const World& w, const glm::vec3& feet, glm::vec2 facing,
+                                                          bool antagonize, bool armed)
+{
+    using S = Pedestrian::State;
+    using O = Exchange::Outcome;
+    Exchange out;
+    // Who: the nearest calm person in front, within a few steps.
+    Pedestrian* best = nullptr;
+    float bestScore = 1e30f;
+    if (glm::length(facing) > 1e-3f)
+        facing = glm::normalize(facing);
+    for (auto& pp : m_people) {
+        Pedestrian& p = *pp;
+        if (p.role != Pedestrian::Role::Civilian || p.hidden || p.stationed ||
+            !(onFootCalm(p.state) || p.state == S::Watching || p.state == S::Startled))
+            continue;
+        const glm::vec2 to = flat(p.position) - flat(feet);
+        const float d = glm::length(to);
+        if (d > 6.5f || d < 0.2f || std::abs(p.position.y - feet.y) > 1.5f)
+            continue;
+        const float ahead = glm::dot(to / d, facing);
+        if (ahead < 0.25f)
+            continue;
+        const float score = d - ahead * 2.0f;
+        if (score < bestScore) {
+            bestScore = score;
+            best = &p;
+        }
+    }
+    Random rng(hashOf(uint64_t(m_time * 10.0f), best ? best->id : 0u, antagonize ? 0xA9u : 0x6Eu));
+    const int part = (hour >= 5.0f && hour < 12.0f) ? 0 : (hour >= 12.0f && hour < 18.0f) ? 1 : 2;
+    static const char* const kGreet[3][3] = {{"Morning.", "Hey, how's it going?", "Hey there."},
+                                             {"Afternoon.", "Hey, how's it going?", "How you doing?"},
+                                             {"Evening.", "Hey.", "Night, huh?"}};
+    static const char* const kNeedle[] = {"What are you looking at?", "Keep walking, pal.", "Nice outfit. You lose a bet?",
+                                          "You got a problem?"};
+    out.said = antagonize ? kNeedle[rng.range(0, 3)] : kGreet[part][rng.range(0, 2)];
+    m_barks.push_back({0, out.said, m_time});
+    if (!best)
+        return out;
+    Pedestrian& p = *best;
+    out.who = p.id;
+    const bool older = pedLooks()[size_t(p.look)].older;
+    const int temper = older ? 0 : temperOf(p);
+    // They look at you, and stop for a moment if they were only walking along.
+    p.lookPoint = feet + glm::vec3(0.0f, 1.6f, 0.0f);
+    p.lookWant = 3.5f;
+    auto pause = [&](Activity act, float seconds) {
+        if (p.scene || p.seatHeight >= 0.0f || p.follow)
+            return; // they answer from where they are
+        if (p.pointKey)
+            p.toPoint = false, p.pointKey = 0;
+        p.state = S::Idle;
+        p.stateTime = 0.0f;
+        p.facePoint = true;
+        p.faceTo = flat(feet);
+        p.activity = act;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+        p.activityFor = seconds;
+    };
+    auto walkOff = [&]() {
+        if (p.scene || p.seatHeight >= 0.0f)
+            return;
+        endActivity(p, false);
+        p.state = S::Walking;
+        p.stateTime = 0.0f;
+        chooseNext(w, p, &feet);
+    };
+    if (armed) {
+        // A gun in your hand: nobody wants to chat.
+        out.reply = antagonize ? "Please, I don't want any trouble!" : "Whoa, okay... okay.";
+        out.outcome = O::Scared;
+        p.playerMood -= 0.3f;
+        p.fear = std::max(p.fear, 0.5f);
+        walkOff();
+    } else if (!antagonize) {
+        static const char* const kFriendly[] = {"Hey.", "Hi there!", "Doing good, you?", "Hey, how's it going.", "Not bad, not bad."};
+        static const char* const kCold[] = {"Yeah. Whatever.", "Don't talk to me.", "Oh, it's you again."};
+        if (p.playerMood < -0.4f) {
+            out.reply = kCold[rng.range(0, 2)];
+            out.outcome = O::Cold;
+        } else if (temper == 0 && nervous(p) && rng.chance(0.5f)) {
+            out.reply = "Uh... hi.";
+            out.outcome = O::Shrugged;
+        } else {
+            out.reply = older ? (part == 0 ? "Good morning to you." : "Hello there.") : kFriendly[rng.range(0, 4)];
+            out.outcome = O::Friendly;
+            pause(Activity::Wave, 2.2f);
+        }
+        p.playerMood = std::min(1.0f, p.playerMood + 0.3f);
+    } else {
+        // Needled: how it goes depends on who they are and how often you've done it.
+        p.insults = uint8_t(m_time - p.lastInsult < 40.0f ? std::min(p.insults + 1, 9) : 1);
+        p.lastInsult = m_time;
+        p.playerMood = std::max(-1.0f, p.playerMood - 0.5f);
+        if (older) {
+            out.reply = rng.chance(0.5f) ? "Kids these days." : "Have some respect.";
+            out.outcome = O::Shrugged;
+            walkOff();
+        } else if (temper == 0) {
+            out.reply = rng.chance(0.5f) ? "Leave me alone, man." : "Okay, okay, I'm going.";
+            out.outcome = O::BackedOff;
+            walkOff();
+        } else if (temper == 1) {
+            if (p.insults >= 2) {
+                out.reply = "Back off. I mean it.";
+                out.outcome = O::BackedOff;
+                walkOff();
+            } else {
+                out.reply = rng.chance(0.5f) ? "Excuse me?" : "Wow. Okay.";
+                out.outcome = O::InsultedBack;
+                pause(Activity::Argue, 2.5f);
+            }
+        } else {
+            // Hotheads (and people who can fight) square up the second time.
+            if (p.insults >= 2) {
+                out.reply = rng.chance(0.5f) ? "That's it." : "You want some? Come on!";
+                out.outcome = O::SquaresUp; // Simulation starts the fight
+            } else {
+                out.reply = rng.chance(0.5f) ? "Say that again." : "You talking to me?";
+                out.outcome = O::InsultedBack;
+                pause(Activity::Argue, 4.0f);
+            }
+        }
+    }
+    say(p, out.reply, true);
+    return out;
+}
+
+} // namespace sandbox

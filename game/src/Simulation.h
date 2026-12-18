@@ -37,6 +37,8 @@ namespace sandbox {
 
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
+    bool greet = false;      // on foot: say hello to the person in front (H)
+    bool antagonize = false; // on foot: needle them instead (Shift+H)
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
@@ -145,7 +147,11 @@ public:
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
     // Since the last call: horns, and calls to the police.
-    std::vector<HornEvent> takeHorns() { return m_traffic->takeHorns(); }
+    // Horns honked since the last call (each one is also a shocking event for the people near it).
+    std::vector<HornEvent> takeHorns();
+    // The player greets (or, `antagonize`, needles) the person in front of them;
+    // a hothead needled twice squares up for a fight (shocking events, step 10).
+    PedestrianSystem::Exchange playerSpeaks(bool antagonize);
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
     const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
@@ -378,6 +384,8 @@ private:
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
+    void postShocks();       // sirens, car fires and what the player is up to, as shocking events
+    float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;
     uint32_t m_propCounter = 0;
 };

@@ -554,6 +554,8 @@ struct Options {
     std::string settingsFile;
     std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
     std::string writePopulation; // --write-population FILE: the built-in population table as a file, then quit
+    int greetAt = -1;            // --greet-at N: say hello to the person in front at frame N (screenshots)
+    bool greetNeedle = false;    // --needle-at N: needle them instead
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
 };
@@ -947,6 +949,11 @@ Options parseOptions(int argc, char** argv)
             o.writeHandling = argv[++i];
         } else if (!std::strcmp(argv[i], "--write-population") && i + 1 < argc) {
             o.writePopulation = argv[++i];
+        } else if (!std::strcmp(argv[i], "--greet-at") && i + 1 < argc) {
+            o.greetAt = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--needle-at") && i + 1 < argc) {
+            o.greetAt = std::atoi(argv[++i]);
+            o.greetNeedle = true;
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
         }
@@ -3257,6 +3264,13 @@ int run(int argc, char** argv)
                 in.toggleRagdoll = true;
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
+        // On foot, the horn key says hello to the person in front (with Sprint held: needles them).
+        if (!flying && !driving && (window.wasKeyPressed(redline::Key::H) || frame == opt.greetAt)) {
+            if (window.isKeyDown(redline::Key::LeftShift) || opt.greetNeedle)
+                in.antagonize = true;
+            else
+                in.greet = true;
+        }
         if (!flying && !driving && window.wasKeyPressed(redline::Key::X)) {
             // Put the weapon away (fists), or take the last one out again.
             static sandbox::combat::WeaponId stowed = sandbox::combat::WeaponId::Pistol;
