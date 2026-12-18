@@ -77,6 +77,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Grass.h"
+#include "Occluders.h"
 #include "Bench.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
@@ -263,6 +264,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
@@ -377,6 +379,7 @@ struct Options {
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
@@ -539,6 +542,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-occlusion")) {
+            o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -849,6 +854,9 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     // buildings, then simple shapes; the horizon mesh beyond.
     s.lodRanges = {200.0f, 450.0f, kFarDetailRange};
     s.extraLayerRanges = {150.0f};   // shop interiors
+    // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
+    // off, so what's off screen or behind buildings is skipped in smaller bits.
+    s.layerSplit = {4, 2, 1, 4};
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
@@ -1131,6 +1139,8 @@ int run(int argc, char** argv)
     mainHud.loadFont();
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
+    renderer.occlusionCulling = opt.occlusion;
+    sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
         settings.minimap3d = true;
     int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
@@ -1627,6 +1637,8 @@ int run(int argc, char** argv)
             });
             dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
+                          [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
             dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
@@ -1649,6 +1661,12 @@ int run(int argc, char** argv)
             std::snprintf(c, sizeof c, "%zu chunks (%.0f MB), %d cars, %zu people, %zu dummies", st.chunksLoaded, double(st.gpuMegabytes),
                           ts.physics + ts.ghosts, sim.pedestrians().people().size(), sim.combat().dummies().dummies().size());
             std::vector<std::string> out = {a, b, c};
+            if (rs.occluders > 0) {
+                char v[128];
+                std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
+                              rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
             if (rs.gpuBudgetMB > 0.0f) {
                 char v[96];
                 std::snprintf(v, sizeof v, "VRAM %.0f / %.0f MB", double(rs.gpuMemoryMB), double(rs.gpuBudgetMB));
@@ -3164,6 +3182,8 @@ int run(int argc, char** argv)
                     renderer.screenshotPath = file;
             redline::profile::add("draw list", std::chrono::duration<double, std::milli>(redline::profile::Clock::now() - drawListStart).count());
             redline::profile::Scope renderScope("render");
+            if (renderer.occlusionCulling)
+                cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }
@@ -3280,6 +3300,14 @@ int run(int argc, char** argv)
                   frame, worstFrameMs, slowFrames, double(st.worstUpdateMs), st.chunksLoaded, double(st.gpuMegabytes),
                   placeName(*world.world, flying ? camera.position : sim.player().feet()).c_str());
     redline::log::info(report);
+    // How long the background threads spent building chunks (what baking them would save).
+    static const char* const kLayerNames[] = {"detailed", "mid", "far", "interiors"};
+    for (size_t l = 0; l < 4; ++l)
+        if (st.built[l] > 0) {
+            std::snprintf(report, sizeof report, "Chunk builds, %s: %zu, %.1f ms each on average, %.2f MB each", kLayerNames[l],
+                          st.built[l], st.buildMs[l] / double(st.built[l]), st.builtMegabytes[l] / double(st.built[l]));
+            redline::log::info(report);
+        }
     return 0;
 }
 

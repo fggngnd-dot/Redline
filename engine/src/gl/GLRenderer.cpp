@@ -49,24 +49,29 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
     glBindVertexArray(m_vao);
 
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.vertices.size() * sizeof(Vertex)), data.vertices.data(),
-                 usage == MeshUsage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+    {
+        std::vector<GpuVertex> packed(data.vertices.size());
+        packVertices(data.vertices.data(), data.vertices.size(), packed.data());
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(packed.size() * sizeof(GpuVertex)), packed.data(),
+                     usage == MeshUsage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+    }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(data.indices.size() * sizeof(uint32_t)), data.indices.data(), GL_STATIC_DRAW);
 
-    constexpr GLsizei stride = sizeof(Vertex);
+    // GpuVertex: packed, unpacked to floats for the shaders.
+    constexpr GLsizei stride = sizeof(GpuVertex);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, position)));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, position)));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, normal)));
+    glVertexAttribPointer(1, 3, GL_SHORT, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, normal)));
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, color)));
+    glVertexAttribPointer(2, 3, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, color)));
     glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, material)));
+    glVertexAttribPointer(3, 1, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, material)));
     glEnableVertexAttribArray(4);
-    glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, uv)));
+    glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, uv)));
     glEnableVertexAttribArray(5);
-    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, layer)));
+    glVertexAttribPointer(5, 1, GL_HALF_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(GpuVertex, layer)));
     for (GLuint k = 6; k <= 10; ++k) { // per instance (pointed at the frame's records when drawn)
         glEnableVertexAttribArray(k);
         glVertexAttribDivisor(k, 1);
@@ -96,8 +101,10 @@ GLMesh::~GLMesh()
 
 void GLMesh::updateVertices(const Vertex* vertices, size_t count)
 {
+    m_packed.resize(count);
+    packVertices(vertices, count, m_packed.data());
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(count * sizeof(Vertex)), vertices);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(count * sizeof(GpuVertex)), m_packed.data());
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
@@ -428,6 +435,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_stats = {};
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
+        occluders.clear();
         return; // minimised
     }
     gatherDraws(meshes, instances);
@@ -458,6 +466,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     std::vector<std::pair<float, uint32_t>> glass;
     {
         const Frustum cameraFrustum(camera.projection * camera.view);
+        const bool occlusion = prepareOcclusion(camera);
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
@@ -465,6 +474,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 ++m_stats.meshesCulled;
                 continue;
             }
+            if (occlusion && hiddenByOccluders(d))
+                continue;
             ++m_stats.meshesDrawn;
             m_stats.triangles += d.mesh->triangleCount();
             if (isGlassDraw(d.params)) {

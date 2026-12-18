@@ -1,5 +1,6 @@
 #pragma once
 #include "redline/Mesh.h"
+#include "redline/Occlusion.h"
 #include "redline/Textures.h"
 
 #include <cstdint>
@@ -144,6 +145,9 @@ struct RenderStats {
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
+    size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
+    size_t occluders = 0;      // boxes drawn into the occlusion buffer
+    size_t trianglesOccluded = 0; // triangles those skipped meshes would have drawn
     // How long each pass took on the graphics card (Direct3D 12, a few frames
     // late: measured with GPU timestamps). Empty where it isn't measured.
     struct GpuPass {
@@ -196,6 +200,12 @@ public:
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
     bool instancing = true;
+    // Skip meshes hidden behind `occluders` (buildings), tested on a small
+    // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
+    bool occlusionCulling = true;
+    // This frame's occluders, near the camera (render() empties it). Leave
+    // out any box the camera is in or close to.
+    std::vector<OccluderBox> occluders;
     DisplayAdjust display;          // brightness, gamma, film grain, colour-blind filter
     ScreenEffects screenEffects;    // drunk / hurt / high (set every frame; all zero = none)
 
@@ -329,6 +339,13 @@ protected:
     void logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const;
     // The record for one draw.
     static InstanceRecord instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo);
+
+    // Occlusion culling: draws `occluders` for this camera (and empties it);
+    // false if there is nothing to test against. Then hiddenByOccluders()
+    // per draw (it counts what it skips in m_stats).
+    bool prepareOcclusion(const CameraView& camera);
+    bool hiddenByOccluders(const DrawEntry& d);
+    OcclusionBuffer m_occlusion;
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;

@@ -27,6 +27,7 @@ add_library(RedlineEngine STATIC
     src/Model.cpp
     src/Overlay.cpp
     src/Profiler.cpp
+    src/Occlusion.cpp
     src/Skinning.cpp
     src/platform/Speech.cpp
     src/Textures.cpp
