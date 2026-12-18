@@ -86,6 +86,7 @@ struct CrashEvent {
     float speed = 0.0f;      // closing speed, m/s
     bool glass = false;      // a window broke
     bool involvesPlayer = false;
+    uint32_t carA = 0, carB = 0; // the cars in it (0: a wall, a pole, a person)
 };
 
 class CarSystem {
@@ -108,6 +109,7 @@ public:
     void bulletHit(Car& car, const glm::vec3& localPoint);
     softbody::CrashSystem& crashes() { return *m_crash; }
     void finishCrashes(); // waits for the crash jobs and applies them (tests)
+    void rebuildCrashStructures(); // the handling file changed the crash strengths
     const softbody::CrashSystem& crashes() const { return *m_crash; }
 
     // The nearest car within `reach` of `point` (for getting in).

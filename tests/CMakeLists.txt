@@ -3,8 +3,10 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h)
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+    ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
+target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Traffic and pedestrians on the real island: cars keep to their lanes and stop
 # at red lights, people walk and cross, panic spreads, witnesses call the police.
@@ -88,6 +90,11 @@ target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 
+# Police traffic stops: Kaskaw's traffic law and fines, the record ramping the
+# wanted level, the driving watch on real streets, and stops in the simulation
+# (pull over for a warning or ticket, flee for stars, felony stop -> booked).
+add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
+target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
 # Recorded sound: every recording the game names loads, engines cover the rev
 # range, the demos render cleanly, and no Voice in the code synthesises sound.
 add_executable(RedlineSoundChecks SoundChecks.cpp)

@@ -117,6 +117,9 @@ public:
     float searchLeft(float time) const;
     // Officers recognise someone: how well this person matches what they're looking for (0..1).
     float match(const SuspectDescription& now, float time) const;
+    // The record behind the suspect (law::Record::notoriety, 0..1): every crime's heat
+    // counts up to twice as much, and a known offender's manhunt starts a star higher.
+    float notoriety = 0.0f;
 
 private:
     void absorb(const SuspectDescription& report, float time);

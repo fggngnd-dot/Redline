@@ -520,6 +520,12 @@ int main()
     {
         g_heard.clear();
         sim.services().standDown();
+        // The officer-down scene's leftovers (a dropped gun, people still shooting or calling it in)
+        // would report a fresh last-known place mid-track: start from a quiet street.
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
+        sim.services().standDown();
+        g_heard.clear();
         run(sim, 30.0f, [&] {
             for (const auto& u : sim.services().units())
                 if (u->kind == UnitKind::Police && u->phase != ServiceUnit::Phase::Returning)
@@ -550,7 +556,7 @@ int main()
         // The dog can catch the scent so close to the hiding place that it
         // finds them in the same moment (no Tracking frame to see): the
         // handler's call still proves it picked the track up.
-        const bool calledTrack = heard("got a track") || heard("picked up the scent");
+        const bool calledTrack = heard("got a track") || heard("has a track") || heard("picked up the scent");
         const bool foundAtOnce = !tracked && calledTrack && metres <= 0.0f &&
                                  (dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding);
         if (foundAtOnce)
@@ -559,7 +565,9 @@ int main()
         check(metres > 40.0f || foundAtOnce || resighted, "and followed it", metres);
         check(dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding, "and found the suspect where they were hiding", took);
         run(sim, 10.0f); // let the handler finish talking
-        check(heard("got a track") || heard("picked up the scent"), "the handler called the track in on the radio", took);
+        // The handler's words, or the dispatcher retelling them ("K9 28 has a track").
+        check(heard("got a track") || heard("has a track") || heard("picked up the scent"), "the handler called the track in on the radio",
+              took);
         check(heard("located") || heard("found the suspect") || heard("got him"), "and the find", took);
         sim.services().maxPolice = keepPolice;
         sim.services().standDown();

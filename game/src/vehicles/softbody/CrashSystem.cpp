@@ -362,6 +362,10 @@ void CarCrash::updateParts(Result& out)
         const float angle = glm::angle(tilt);
         if (angle > glm::radians(22.0f))
             tilt = glm::slerp(glm::quat(1, 0, 0, 0), tilt, glm::radians(22.0f) / angle);
+        // Bent this far, a driveshaft or half-shaft on this corner snaps (or its joint pops out).
+        out.hubBent[size_t(w)] = glm::length(offset) > 0.12f || angle > glm::radians(12.0f);
+        if (w < 2)
+            out.frontHubsBack = std::max(out.frontHubsBack, -offset.z);
         if (glm::length(offset - wdmg.offset) > 0.002f || glm::angle(tilt * glm::inverse(wdmg.tilt)) > 0.002f) {
             wdmg.offset = offset;
             wdmg.tilt = tilt;
@@ -379,11 +383,24 @@ void CarCrash::updateParts(Result& out)
     }
     float health = 1.0f - std::clamp((intrusion - 0.08f) / (st.radiatorGap * 0.9f), 0.0f, 1.0f);
     const Node& eb = L.nodes[st.engineBack];
-    health -= std::max(0.0f, (eb.rest.z - eb.pos.z) - 0.04f) * 2.5f;
+    const float shove = std::max(0.0f, eb.rest.z - eb.pos.z);
+    health -= std::max(0.0f, shove - 0.04f) * 2.5f;
+    out.mountsBroken = 0;
     for (size_t b : st.engineMounts)
-        if (L.beams[b].broken)
+        if (L.beams[b].broken) {
             health -= 0.1f;
+            ++out.mountsBroken;
+        }
     out.engineHealth = std::clamp(health, 0.0f, 1.0f);
+    out.radiatorSplit = intrusion;
+    out.engineShove = shove;
+
+    // The safety cell: how far any of its nodes moved in (the lattice is lined up on the cabin floor).
+    float cabin = 0.0f;
+    for (uint16_t n : st.cabin)
+        if (!L.nodes[n].gone)
+            cabin = std::max(cabin, glm::length(L.nodes[n].pos - L.nodes[n].rest));
+    out.cabinIntrusion = cabin;
 
     // The tank: squashed, torn off its straps.
     for (size_t b : st.tankBeams) {
@@ -589,7 +606,7 @@ void CrashSystem::bullet(Car& car, const glm::vec3& p)
     if (std::abs(p.z - engine.z) < 0.7f && std::abs(p.x) < 0.7f && p.y < engine.y + 0.5f) {
         c.shotDamage = std::min(1.0f, c.shotDamage + 0.06f);
         c.engineHealth = std::min(c.engineHealth, 1.0f - c.shotDamage);
-        car.vehicle->setEnginePower(c.engineHealth < 0.06f ? 0.0f : 0.25f + 0.75f * c.engineHealth);
+        car.vehicle->setEnginePower(c.enginePower());
     }
 }
 
@@ -716,6 +733,28 @@ void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec
         for (const auto& s : swingers)
             motion.swing |= s.second == &car;
 
+        // Coolant running out of a split radiator, and the engine cooking without it.
+        if (c.coolantLeak > 0.0f && c.coolant > 0.0f)
+            c.coolant = std::max(0.0f, c.coolant - dt * c.coolantLeak / 45.0f); // a wide split empties in ~45 s
+        if (!c.seized && !c.exploded) {
+            const VehicleSettings& set = car.vehicle->settings();
+            const float load = std::clamp(vs.rpm / std::max(set.redlineRpm, 1000.0f), 0.0f, 1.0f) * (0.4f + 0.6f * vs.throttle);
+            const float dry = std::clamp(1.0f - c.coolant / 0.45f, 0.0f, 1.0f); // the pump moves enough until ~half is gone
+            const float before = c.heat;
+            if (car.vehicle->enginePower() <= 0.0f)
+                c.heat = std::max(0.0f, c.heat - dt * 0.01f);            // off: it slowly cools
+            else
+                c.heat = std::max(0.0f, c.heat + dt * (dry * (0.15f + 0.85f * load) / 50.0f - (1.0f - dry) * 0.01f));
+            if (c.heat >= CarCrash::kSeizeHeat) {
+                c.seized = true;
+                redline::log::info("Engine seized: it ran without coolant");
+            }
+            if (c.seized || (c.heat > 1.0f && std::abs(c.heat - before) > 0.0f))
+                car.vehicle->setEnginePower(c.enginePower());
+            else if (before > 1.0f && c.heat <= 1.0f)
+                car.vehicle->setEnginePower(c.enginePower());
+        }
+
         // Fuel dribbling out of a holed tank.
         if (c.leaking()) {
             c.fuel = std::max(0.0f, c.fuel - dt * 0.004f);
@@ -790,7 +829,7 @@ void CrashSystem::apply(Car& car, CarCrash& c)
     c.engineHealth = std::min(r.engineHealth, 1.0f - c.shotDamage);
     if (c.exploded)
         c.engineHealth = 0.0f;
-    v.setEnginePower(c.engineHealth < 0.06f ? 0.0f : 0.25f + 0.75f * c.engineHealth);
+    applyDrivetrain(car, c);
     if (r.tankRuptured && !c.tankHoled) {
         c.tankHoled = true;
         redline::log::info("Fuel tank ruptured in the crash: leaking");
@@ -819,6 +858,73 @@ void CrashSystem::apply(Car& car, CarCrash& c)
         e.involvesPlayer = car.driven;
         m_events.push_back(e);
     }
+}
+
+void CrashSystem::rebuildStructures(std::vector<std::unique_ptr<Car>>& cars)
+{
+    finish(cars); // no job may be reading a structure while it's replaced
+    const auto& catalogue = carCatalogue();
+    for (size_t i = 0; i < m_structures.size() && i < m_models.size(); ++i) {
+        CarStructure fresh = buildCarStructure(catalogue[std::min(i, catalogue.size() - 1)], m_models[i]);
+        // Same shape, only stiffer or softer: cars already carrying a lattice copy still match it.
+        if (fresh.lattice.nodes.size() == m_structures[i].lattice.nodes.size() &&
+            fresh.lattice.beams.size() == m_structures[i].lattice.beams.size())
+            m_structures[i] = std::move(fresh);
+    }
+}
+
+float CarCrash::enginePower() const
+{
+    if (seized || engineHealth < 0.06f)
+        return 0.0f;
+    float p = 0.25f + 0.75f * engineHealth;
+    // Overheating: the computer pulls timing, then it starts to knock and lose compression.
+    if (heat > 1.0f)
+        p *= std::max(0.2f, 1.0f - (heat - 1.0f) * 2.2f);
+    return p;
+}
+
+void CrashSystem::applyDrivetrain(Car& car, CarCrash& c)
+{
+    CarCrash::Result& r = c.m_result;
+    Vehicle& v = *car.vehicle;
+    const VehicleSettings& vs = v.settings();
+    const float leak0 = c.coolantLeak, box0 = c.gearbox;
+    const std::array<bool, 2> axles0 = c.axleBroken;
+    // Damage only gets worse (the lattice can spring back a little between jobs).
+    c.cabinIntrusion = std::max(c.cabinIntrusion, r.cabinIntrusion);
+    // A radiator pushed back onto the fan splits: coolant runs out, then the engine cooks. The bumper
+    // beam and its crush cans take the first ~10 cm (a parking knock or a nudge leaves it sealed).
+    if (r.radiatorSplit > 0.1f)
+        c.coolantLeak = std::max(c.coolantLeak, std::clamp((r.radiatorSplit - 0.1f) / 0.2f, 0.15f, 1.0f));
+    // The block shoved back into the gearbox, or torn off its mounts: gears strip, the clutch cooks.
+    const float box = 1.0f - std::clamp((r.engineShove - 0.06f) / 0.24f, 0.0f, 1.0f) - 0.15f * float(r.mountsBroken);
+    c.gearbox = std::min(c.gearbox, std::clamp(box, 0.0f, 1.0f));
+    // Drive shafts: a driven corner bent far out of line snaps its half-shaft. The block shoved
+    // far back takes the front axles (transaxle) on a front-driver, the prop shaft on the others.
+    for (int w = 0; w < 4; ++w)
+        if (r.hubBent[size_t(w)])
+            c.axleBroken[size_t(w / 2)] = true;
+    if (r.engineShove > 0.3f)
+        c.axleBroken[vs.drive == redline::physics::DriveLayout::FrontWheel ? 0 : 1] = true;
+    c.steering = std::min(c.steering, 1.0f - std::clamp((r.frontHubsBack - 0.05f) / 0.2f, 0.0f, 0.6f));
+
+    if (c.coolantLeak > leak0 || c.gearbox < box0 - 0.05f || c.axleBroken != axles0) {
+        char line[200];
+        std::snprintf(line, sizeof line, "Car %u (%s) drivetrain: radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f",
+                      car.id, m_structures[size_t(car.model)].model.c_str(), double(c.coolantLeak), double(c.gearbox),
+                      c.axleBroken[0] ? "F" : "-", c.axleBroken[1] ? "R" : "-", double(c.steering));
+        redline::log::info(line);
+    }
+    redline::physics::DrivetrainDamage d;
+    const int gears = int(vs.gearRatios.size());
+    if (c.gearbox < 0.85f)
+        d.topGear = std::max(1, int(std::ceil(float(gears) * c.gearbox)));
+    d.clutch = c.gearbox < 0.12f ? 0.15f : 1.0f - (1.0f - c.gearbox) * 0.45f;
+    d.axleBroken = c.axleBroken;
+    d.steering = c.steering;
+    v.setDrivetrainDamage(d);
+    v.setEnginePower(c.enginePower());
 }
 
 void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)

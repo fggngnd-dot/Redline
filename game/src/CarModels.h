@@ -103,6 +103,12 @@ struct CarModelData {
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
     redline::physics::VehicleSettings physics;
+    std::string tyre = "street";         // its tyres' name in the handling file (curves in physics)
+    // Crash structure (vehicles/softbody/CarStructure.h), as multipliers on the built-in beams:
+    // how hard the crumple zones are to fold, and how well the cabin (the safety cell: floor,
+    // pillars, sills, roof) holds its shape. Set in the handling file.
+    float crumpleStrength = 1.0f;
+    float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
