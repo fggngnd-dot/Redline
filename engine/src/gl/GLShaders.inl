@@ -65,7 +65,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     vec4 Pr = gridRow(li * 3);
     vec3 w = Pr.xyz - o;
     float tc = dot(w, dir);
-    float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
     float h = sqrt(h2);
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
@@ -1311,33 +1311,62 @@ void main()
     float dist = sd.w;
     if (dist <= 0.0 || dist > 250.0) { fragColor = vec4(1.0); return; }
     vec3 N = normalize(sd.xyz);
-    vec3 P = uCameraPos + rayDir(vUv) * dist;
+    vec3 dir = rayDir(vUv);
+    vec3 P = uCameraPos + dir * dist;
+    vec3 V = -dir;
     float radius = clamp(0.5 + dist * 0.035, 0.5, 3.5);
-    vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
-    vec3 B = cross(N, T);
-    float spin = hash12(gl_FragCoord.xy) * 6.2831853;
-    const int COUNT = 12;
-    float occlusion = 0.0;
-    for (int i = 0; i < COUNT; ++i) {
-        float f = (float(i) + 0.5) / float(COUNT);
-        float a = spin + float(i) * 2.39996;
-        float r = sqrt(f);
-        vec3 h = vec3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - r * r, 0.0)));
-        float scale = mix(0.12, 1.0, f * f);
-        vec3 S = P + (T * h.x + B * h.y + N * h.z) * radius * scale + N * 0.03;
-        vec4 c = uViewProj * vec4(S, 1.0);
-        if (c.w <= 0.05) continue;
-        vec2 uv = c.xy / c.w * 0.5 + 0.5;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
-        float sceneDist = texture(uSurface, uv).w;
-        if (sceneDist <= 0.0) continue;
-        float sampleDist = length(S - uCameraPos);
-        float inFront = sampleDist - sceneDist;
-        float range = smoothstep(0.0, 1.0, radius / max(abs(dist - sceneDist), 1e-3));
-        occlusion += step(0.02 + dist * 0.0015, inFront) * range;
+    // Ground-truth ambient occlusion (GTAO): in a few slices through the
+    // view direction, find the highest horizon on each side and integrate
+    // the cosine-weighted sky that the normal can still see between them.
+    vec2 screen = vec2(textureSize(uSurface, 0));
+    vec3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, vec3(0.0, 1.0, 0.0)) : cross(dir, vec3(1.0, 0.0, 0.0)));
+    vec4 c0 = uViewProj * vec4(P, 1.0), c1 = uViewProj * vec4(P + side * radius, 1.0);
+    float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * screen);
+    if (radiusPx < 1.0) { fragColor = vec4(1.0); return; }
+    radiusPx = min(radiusPx, 160.0);
+    float noise = hash12(gl_FragCoord.xy);
+    float spin = noise * 3.14159265;
+    const int kSlices = 2, kSteps = 6;
+    float visibility = 0.0;
+    for (int s = 0; s < kSlices; ++s) {
+        float phi = spin + float(s) * 3.14159265 / float(kSlices);
+        vec2 d = vec2(cos(phi), sin(phi));
+        // This slice's direction in the world, at right angles to the view.
+        vec4 cd = uViewProj * vec4(P, 1.0);
+        vec2 uvd = (cd.xy / cd.w * 0.5 + 0.5) + d * 4.0 / screen;
+        vec3 Pd = uCameraPos + rayDir(uvd) * dist;
+        vec3 dir3 = Pd - P;
+        dir3 = normalize(dir3 - V * dot(dir3, V) + vec3(1e-6));
+        vec3 axis = normalize(cross(dir3, V));
+        vec3 projN = N - axis * dot(N, axis);
+        float projLen = length(projN);
+        float cosN = clamp(dot(projN, V) / max(projLen, 1e-4), -1.0, 1.0);
+        float n = sign(dot(projN, dir3)) * acos(cosN);
+        float h[2];
+        for (int side2 = 0; side2 < 2; ++side2) {
+            vec2 sd2 = side2 == 0 ? d : -d;
+            float best = -1.0;
+            for (int k = 0; k < kSteps; ++k) {
+                float f = (float(k) + fract(noise * 7.0 + float(k) * 0.618)) / float(kSteps);
+                vec2 uv = vUv + sd2 * (f * f * radiusPx + 1.5) / screen;
+                if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+                float sdist = texture(uSurface, uv).w;
+                if (sdist <= 0.0) continue;
+                vec3 S = uCameraPos + rayDir(uv) * sdist - P;
+                float len = length(S);
+                float cosH = dot(S / max(len, 1e-4), V);
+                best = max(best, mix(cosH, -1.0, clamp(len / radius - 1.0, 0.0, 1.0)));
+            }
+            h[side2] = best;
+        }
+        float h0 = n + max(-acos(h[1]) - n, -1.5707963);
+        float h1 = n + min(acos(h[0]) - n, 1.5707963);
+        float a0 = (cosN + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
+        float a1 = (cosN + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
+        visibility += projLen * (a0 + a1);
     }
-    float ao = clamp(1.0 - 1.5 * occlusion / float(COUNT), 0.0, 1.0);
-    ao = mix(ao * ao, 1.0, smoothstep(120.0, 250.0, dist));
+    float ao = pow(clamp(visibility / float(kSlices), 0.0, 1.0), 1.3); // a little extra punch in the creases
+    ao = mix(ao, 1.0, smoothstep(120.0, 250.0, dist));
     fragColor = vec4(ao, ao, ao, 1.0);
 }
 )GLSL";
@@ -1385,6 +1414,9 @@ uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uTime;
 uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter (g)
+uniform mat4 uViewProj;
+uniform float uAmbientIntensity;
+uniform float uBounce; // screen-space bounce light strength (0 = off)
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -1435,13 +1467,100 @@ vec3 volumetricLight(vec3 dir, float reach)
     return sum;
 }
 
+// Contact shadows (look step 7): a short march toward the sun in screen
+// space catches the small shadows the shadow map is too coarse for (feet,
+// kerbs, props, window reveals). Only the direct light is darkened: the
+// colour minus its ambient part.
+vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
+{
+    vec3 L = normalize(uSunDir);
+    float sunUp = clamp(uSunIntensity, 0.0, 1.0) * smoothstep(-0.02, 0.1, L.y);
+    if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || uShadowsEnabled == 0)
+        return color;
+    float reach = min(0.4 + dist * 0.012, 1.2);
+    float jitter = hash12v(gl_FragCoord.xy + fract(uTime * 5.3) * 517.0);
+    vec3 start = P + N * (0.02 + dist * 0.001);
+    float hit = 0.0;
+    for (int k = 0; k < 8; ++k) {
+        vec3 S = start + L * reach * (float(k) + jitter) / 8.0;
+        vec4 c = uViewProj * vec4(S, 1.0);
+        if (c.w <= 0.05) break;
+        vec2 uv = c.xy / c.w * 0.5 + 0.5;
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+        float sceneDist = texture(uSurface, uv).w;
+        if (sceneDist <= 0.0) continue;
+        float behind = length(S - uCameraPos) - sceneDist;
+        if (behind > 0.02 && behind < 0.6) { hit = 1.0; break; }
+    }
+    float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * 0.85;
+    return color - max(color - ambient, vec3(0.0)) * shade;
+}
+
+// Bounce light (look step 8, screen-space GI): a few rays over the
+// hemisphere march the screen; where one hits a surface, that surface's lit
+// colour lights this one instead of the sky. The ambient target holds
+// albedo x sky light, so dividing by the sky light (the lit shader's same
+// hemisphere term) gives the albedo to tint the bounce with.
+vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
+{
+    if (dist > 90.0 || uBounce <= 0.0)
+        return vec3(0.0);
+    vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5) * uAmbientIntensity;
+    vec3 albedo = ambientRaw / max(hemi, vec3(1e-4));
+    if (dot(albedo, vec3(1.0)) <= 1e-4)
+        return vec3(0.0);
+    vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(N, T);
+    float n0 = hash12v(gl_FragCoord.xy + fract(uTime * 3.7) * 311.0);
+    float n1 = hash12v(gl_FragCoord.yx * 1.37 + fract(uTime * 2.3) * 191.0);
+    float reach = min(2.0 + dist * 0.05, 7.0);
+    vec3 start = P + N * (0.03 + dist * 0.002);
+    vec3 gathered = vec3(0.0);
+    const int kRays = 4, kSteps = 6;
+    for (int r = 0; r < kRays; ++r) {
+        // Cosine-weighted directions over the hemisphere.
+        float u = fract(n0 + float(r) * 0.25), v = fract(n1 + float(r) * 0.618);
+        float rr = sqrt(u), a = v * 6.2831853;
+        vec3 d = normalize(T * (rr * cos(a)) + B * (rr * sin(a)) + N * sqrt(max(1.0 - u, 0.0)));
+        for (int k = 0; k < kSteps; ++k) {
+            float t = reach * (float(k) + 0.5 + 0.5 * n1) / float(kSteps);
+            vec3 S = start + d * t * t / reach;
+            vec4 cs = uViewProj * vec4(S, 1.0);
+            if (cs.w <= 0.05) break;
+            vec2 uv = cs.xy / cs.w * 0.5 + 0.5;
+            if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+            float sceneDist = texture(uSurface, uv).w;
+            if (sceneDist <= 0.0) continue;
+            float behind = length(S - uCameraPos) - sceneDist;
+            if (behind > 0.05 && behind < 1.5) {
+                gathered += texture(uScene, uv).rgb;
+                break;
+            }
+        }
+    }
+    return albedo * gathered / float(kRays) * uBounce * (1.0 - smoothstep(60.0, 90.0, dist));
+}
+
 void main()
 {
     vec3 c = texture(uScene, vUv).rgb;
+    vec3 ambient = texture(uAmbient, vUv).rgb;
+    vec3 ambientRaw = ambient;
     if (uAoEnabled != 0) {
         float ao = texture(uAo, vUv).r;
-        c = max(c - texture(uAmbient, vUv).rgb * (1.0 - ao), vec3(0.0));
+        c = max(c - ambient * (1.0 - ao), vec3(0.0));
+        ambient *= ao;
         if (uAoEnabled == 2) c = vec3(ao * 0.6);
+    }
+    {
+        vec4 sd = texture(uSurface, vUv);
+        if (sd.w > 0.0 && uAoEnabled != 2) {
+            vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+            vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
+            vec3 P = uCameraPos + dir * sd.w;
+            c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
+            c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
+        }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {
         vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
