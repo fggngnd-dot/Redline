@@ -61,4 +61,11 @@ redline::MeshData buildHorizonTerrain(const World& world);
 // The sea, the lake and the rivers: one big sheet of water at sea level.
 redline::MeshData buildWaterPlane(const World& world);
 
+// The moving lake surface round the camera (look step 13): a disc 290 m
+// across of rings, fine near the middle and coarser outward, centred on
+// (0, 0, 0). Drawn at the camera on the water level with params.w flags
+// 16 + 512, the shaders move it with the wind's waves; at its edge it
+// settles to the flat water plane.
+redline::MeshData buildWavePatch();
+
 } // namespace sandbox

@@ -49,8 +49,9 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
-    float4 gBounce;          // x: bounce light strength (0 = off)
+    float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
+    float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -446,6 +447,85 @@ FullscreenOut FullscreenVS(uint id : SV_VertexID)
     o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
     return o;
 }
+
+// Leaves and grass move in the wind (look step 12): the whole card for tree
+// leaves, only the tips for grass (their roots stay put), a slow sway in the
+// gusts plus flutter. Works on world positions.
+float3 windSway(float3 worldPos, uint material, float layer, float2 uv, float time)
+{
+    float s = length(gWind.xy);
+    if (material != 18u || s < 0.05)
+        return worldPos;
+    bool grass = abs(layer - gWind.w) < 0.5;
+    float bend = grass ? saturate(1.0 - frac(uv.y * 2.0) * 1.1) : 1.0;
+    float ph = dot(worldPos.xz, float2(0.21, 0.17));
+    float gust = 0.55 + 0.45 * sin(time * 0.6 + dot(worldPos.xz, float2(0.031, 0.027)));
+    float2 dir = gWind.xy / s;
+    float sway = (grass ? 0.025 : 0.012) * s * gust * (0.7 + 0.3 * sin(time * 2.1 + ph));
+    float3 off = float3(dir.x, 0.0, dir.y) * sway;
+    off += float3(sin(time * 7.3 + ph * 3.1), 0.5 * sin(time * 6.1 + ph * 2.3), cos(time * 8.1 + ph * 2.7)) *
+           ((grass ? 0.008 : 0.02) * min(s / 6.0, 1.5));
+    return worldPos + off * bend;
+}
+
+// Rain on standing water: rings spreading from where drops land, one drop per
+// 0.6 m cell at a time, two staggered sets. Returns the slope (xz) they add.
+float2 rainRipples(float2 p, float time)
+{
+    float2 g = 0.0;
+    [unroll] for (int k = 0; k < 2; ++k) {
+        float2 q = p / 0.6 + float(k) * float2(0.37, 0.61);
+        float2 c = floor(q);
+        float h = hash12(c + float(k) * 17.0);
+        float2 centre = c + 0.3 + 0.4 * float2(h, frac(h * 23.7));
+        float phase = frac(time * 1.15 + h * 7.0);
+        float r = phase * 0.3;
+        float2 d = q - centre;
+        float len = length(d);
+        float x = (len - r) * 26.0;
+        float ring = sin(x * 3.1416) * exp(-x * x) * (1.0 - phase);
+        g += (len > 1e-4 ? d / len : float2(0.0, 0.0)) * ring;
+    }
+    return g;
+}
+
+// Lake waves (look step 13): six Gerstner waves fanned round the wind, long
+// swell to short chop, each moving at deep-water speed for its length; their
+// height grows with the wind. Returns how far a point on the still surface
+// moves (y never below the still level: the flat far water sits under it),
+// with the surface normal and how near a crest it is (0..1, for whitecaps).
+// `detail` fades the short waves with distance (they would shimmer).
+float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest)
+{
+    float s = length(gWind.xy);
+    float2 wd = s > 0.05 ? gWind.xy / s : float2(1.0, 0.0);
+    float A = 0.02 + 0.012 * min(s, 14.0);
+    const float angle[6] = {0.0, 0.5, -0.6, 1.1, -1.3, 0.25};
+    const float len[6] = {38.0, 23.0, 15.0, 9.5, 6.0, 3.7};
+    const float amp[6] = {1.0, 0.6, 0.4, 0.25, 0.15, 0.08};
+    float3 disp = 0.0;
+    float3 n = float3(0.0, 1.0, 0.0);
+    float total = 0.0, height = 0.0;
+    [unroll] for (int k = 0; k < 6; ++k) {
+        float c = cos(angle[k]), sn = sin(angle[k]);
+        float2 d = float2(wd.x * c - wd.y * sn, wd.x * sn + wd.y * c);
+        float w = 6.2832 / len[k];
+        float speed = sqrt(9.8 / w);
+        float a = A * amp[k] * (k >= 3 ? detail : 1.0);
+        float ph = w * (dot(d, xz) - speed * time) + float(k) * 1.7;
+        float q = 0.55; // steepness: sharper crests, wider troughs
+        disp.xz += q * a * d * cos(ph);
+        disp.y += a * sin(ph);
+        n.xz -= d * w * a * cos(ph);
+        n.y -= q * w * a * sin(ph);
+        total += a;
+        height += a * sin(ph);
+    }
+    disp.y += total;
+    normal = normalize(n);
+    crest = total > 1e-4 ? saturate(height / total) : 0.0;
+    return disp;
+}
 )HLSL";
 
 // ---------------------------------------------------------------------------
@@ -521,12 +601,13 @@ ShadowVSOut ShadowVS(VSIn i)
 #ifdef SKINNED
     skinVertex(i);
 #endif
-    o.pos = mul(gLightViewProj[gDrawIndex], float4(instancePlace(i, i.pos), 1.0));
-    o.uv = i.uv;
     uint m = (uint)(i.mat + 0.5);
+    float3 placed = windSway(instancePlace(i, i.pos) + gCameraPos, m, i.layer, i.uv, gTime) - gCameraPos;
+    o.pos = mul(gLightViewProj[gDrawIndex], float4(placed, 1.0));
+    o.uv = i.uv;
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
-    if (m == 22u)
-        o.pos = float4(2.0, 2.0, 2.0, 1.0); // decals cast no shadow
+    if (m == 22u || m == 23u)
+        o.pos = float4(2.0, 2.0, 2.0, 1.0); // decals and rain cast no shadow
     return o;
 }
 
@@ -562,7 +643,32 @@ LitVSOut LitVS(VSIn i)
 #endif
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm);
-    if ((uint)(i.mat + 0.5) == 21u) {
+    o.rel = windSway(o.rel + gCameraPos, (uint)(i.mat + 0.5), i.layer, i.uv, gTime) - gCameraPos;
+    if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
+        // The wave patch round the camera (params.w flag 512): the lake's surface moves,
+        // calming to the flat far water at its edge.
+        float edge = 1.0 - smoothstep(200.0, 290.0, length(o.rel.xz));
+        float3 wn;
+        float crest;
+        o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest) * edge;
+    }
+    if ((uint)(i.mat + 0.5) == 23u) {
+        // A raindrop: falls with the wind through a box round the camera
+        // (wrapping round it), drawn as a thin streak along its fall.
+        const float3 box = float3(36.0, 24.0, 36.0);
+        float3 vel = float3(gWind.x * 0.8, -9.5, gWind.y * 0.8);
+        float3 seed = i.pos / box + 0.5;
+        float3 p = (frac(seed + (vel * gTime - gCameraPos) / box) - 0.5) * box; // camera-relative
+        float3 dir = normalize(vel);
+        float d = max(length(p), 1e-3);
+        float3 toCam = -p / d;
+        float3 side = cross(dir, toCam);
+        side = length(side) > 1e-4 ? normalize(side) : float3(1.0, 0.0, 0.0);
+        o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
+        o.nrm = toCam;
+        if (i.col.r >= gWind.z)
+            o.rel = float3(0.0, -1000.0, 0.0); // not raining this hard: put away
+    } else if ((uint)(i.mat + 0.5) == 21u) {
         // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
         float d = max(length(o.rel), 1e-3);
         float3 toCam = -o.rel / d;
@@ -592,7 +698,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1083,12 +1189,26 @@ LitOut LitPS(LitVSOut i)
         float2 g = waveGrad(q * 0.045 + float2(gTime * 0.021, gTime * 0.013)) * 0.9
                  + waveGrad(q * 0.16 + float2(-gTime * 0.05, gTime * 0.034)) * 0.45
                  + waveGrad(q * 0.55 + float2(gTime * 0.09, -gTime * 0.07)) * 0.25 * fade;
-        N = normalize(float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade)));
+        float3 ripple = float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
+        // The wind's waves underneath (look step 13), the ripples riding on them.
+        float3 wn;
+        float crest;
+        lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest);
+        float waveFade = 1.0 - smoothstep(300.0, 1500.0, dist);
+        wn = normalize(lerp(float3(0.0, 1.0, 0.0), wn, waveFade));
+        N = normalize(wn + float3(ripple.x, 0.0, ripple.z));
         albedo = float3(0.010, 0.030, 0.040);
         roughness = 0.05;
         metal = 0.0;
         f0s = 0.02;
         mirror = 1.0;
+        // Whitecaps when it blows: foam on the crests, broken up, near enough to see.
+        float windy = smoothstep(6.0, 11.0, length(gWind.xy));
+        float foam = smoothstep(0.62, 0.95, crest) * windy * waveFade *
+                     smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + float2(gTime * 0.2, -gTime * 0.15)));
+        albedo = lerp(albedo, float3(0.75, 0.78, 0.78), foam);
+        roughness = lerp(roughness, 0.7, foam);
+        mirror *= 1.0 - foam;
         wet = 0.0;
         textured = false;
     } else if (i.mat == MAT_TERRAIN) {
@@ -1143,6 +1263,10 @@ LitOut LitPS(LitVSOut i)
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
+    } else if (i.mat == MAT_RAIN) {
+        albedo = float3(0.55, 0.58, 0.62);
+        roughness = 0.2;
+        textured = false;
     } else if (i.mat == MAT_CONCRETE) {
         if (!textured) {
             float2 tile = frac(P.xz / 2.0);
@@ -1239,6 +1363,11 @@ LitOut LitPS(LitVSOut i)
         } else if (!wall && (i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE)) {
             applyGrime(albedo, roughness, groundGrime(P));
         }
+    }
+    // While it rains, drops ring the water lying on flat ground (strongest in puddles).
+    if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
+        float2 rg = rainRipples(P.xz, gTime) * gWind.z * wet * (1.0 - smoothstep(10.0, 25.0, dist));
+        N = normalize(N + float3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     albedo *= lerp(1.0, 0.55, wet);
@@ -1354,6 +1483,8 @@ LitOut LitPS(LitVSOut i)
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
+        if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends
+            paneAlpha = saturate(drawParams.x) * (1.0 - abs(i.uv.x)) * sin(saturate(i.uv.y) * 3.1416);
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));

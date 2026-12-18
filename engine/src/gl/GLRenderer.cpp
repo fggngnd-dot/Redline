@@ -586,6 +586,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonOffset(2.0f, 4.0f);
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
+        m_depthShader->set("uTime", env.time);
+        m_depthShader->set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
         glActiveTexture(GL_TEXTURE0 + 3);
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[2]);
         m_depthShader->set("uArmMaps", 3);
@@ -648,6 +650,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
     m_litShader->set("uShadowMap", 0);
     m_litShader->set("uWetness", env.wetness);
+    m_litShader->set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
     m_litShader->set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
     m_litShader->set("uNightLights", env.nightLights);
     m_litShader->set("uTime", env.time);
