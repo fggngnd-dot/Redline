@@ -293,6 +293,7 @@ int main()
     auto world = std::make_shared<const World>(settings);
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+    const glm::vec3 home = sim.player().feet(); // (fixed places to send the player, whatever happened before)
     const auto t0 = std::chrono::steady_clock::now();
     run(sim, 8.0f);
 
@@ -711,8 +712,11 @@ int main()
     sim.services().standDown();
     sim.reportPlayer(2);
     const int startStars = sim.services().wanted().stars();
-    const glm::vec3 f = sim.player().feet();
-    sim.dropPlayerAt(f.x + 1400.0f, f.z - 900.0f, 0.0f);
+    // Somewhere quiet, a long way off, the same spot every run (not relative
+    // to wherever the earlier scenes left the player, which shifts with any
+    // change to how fights and chases play out).
+    std::printf("    (last seen at %.0f %.0f)\n", double(sim.player().feet().x), double(sim.player().feet().z));
+    sim.dropPlayerAt(home.x + 1400.0f, home.z - 900.0f, 0.0f);
     took = run(sim, 360.0f, [&] { return sim.services().wanted().stars() == 0; });
     check(startStars >= 2, "the call raised the wanted level", startStars);
     check(sim.services().wanted().stars() == 0, "the police lost them and the stars went", took);

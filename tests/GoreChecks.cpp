@@ -12,6 +12,7 @@
 //
 // Run RedlineGoreChecks; it prints what happened and returns non-zero if any check failed.
 
+#include "Player.h"
 #include "Simulation.h"
 #include "World.h"
 #include "damage/Scene.h"
@@ -20,11 +21,13 @@
 #include "gore/GoreSettings.h"
 #include "motion/ActiveRagdoll.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace sandbox;
 using namespace sandbox::damage;
@@ -293,6 +296,173 @@ int main()
             std::printf("    person %u: state %d, injury %.2f, %s\n", id, int(p->state), double(p->injury),
                         p->wounds.canStand() ? "can stand" : "can't stand");
     check(fled >= 2, "and ran (limping) from it", fled);
+
+    // vvslov's playtest: people shot with a handgun "died instantly, or at
+    // least crumpled instantly". Real people mostly don't: one round to the
+    // body rocks them, they clutch it and run; the bad ones drop a few
+    // seconds later; two or three quick hits put most of them down.
+    std::printf("Shot with a handgun:\n");
+    auto lineUp = [&](float dx, int count) {
+        sim.dropPlayerAt(sim.player().feet().x + dx, sim.player().feet().z + 40.0f, sim.player().yaw());
+        for (int i = 0; i < 60; ++i)
+            sim.update(idle, Simulation::kStep);
+        std::vector<uint32_t> ids;
+        PedestrianSystem& peds = sim.pedestrians();
+        const glm::vec3 feet = sim.player().feet();
+        const float yaw = sim.player().yaw();
+        const glm::vec3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)};
+        const glm::vec3 across{std::cos(yaw), 0.0f, -std::sin(yaw)};
+        for (int i = 0; i < count; ++i) {
+            glm::vec3 at = feet + fwd * 6.0f + across * ((float(i) - float(count - 1) * 0.5f) * 2.2f);
+            at.y = peds.groundHeight(sim.world(), {at.x, at.z});
+            const uint32_t id = peds.spawnStaff(at, yaw + 3.14159265f, 2 + i * 3);
+            if (Pedestrian* p = peds.find(id)) {
+                p->stationed = false;
+                p->keep = true;
+            }
+            ids.push_back(id);
+        }
+        for (int i = 0; i < 30; ++i)
+            sim.update(idle, Simulation::kStep);
+        return ids;
+    };
+    auto fireAt = [&](uint32_t id, int bone, glm::vec3 local, float energy, float push) {
+        PedestrianSystem& peds = sim.pedestrians();
+        Pedestrian* p = peds.find(id);
+        if (!p)
+            return;
+        const BoneTransform& t = p->bones[size_t(bone)];
+        const glm::vec3 at = t.position + t.rotation * local;
+        const glm::vec3 shooter = sim.player().feet() + glm::vec3(0.0f, 1.45f, 0.0f);
+        const glm::vec3 dir = glm::normalize(at - shooter);
+        peds.wound(*p, bone, Cause::Bullet, energy, dir * push, at);
+    };
+    auto isUp = [&](uint32_t id) {
+        const Pedestrian* p = sim.pedestrians().find(id);
+        if (!p || p->wounds.dead)
+            return false;
+        const bool reeling = p->state == Pedestrian::State::Ragdoll && p->active &&
+                             p->active->mode() == motion::ActiveRagdoll::Mode::Balancing;
+        return p->state != Pedestrian::State::Down && (p->state != Pedestrian::State::Ragdoll || reeling) &&
+               p->state != Pedestrian::State::GettingUp;
+    };
+    auto stepFor = [&](float seconds) {
+        for (int i = 0; i < int(seconds * 60.0f); ++i)
+            sim.update(idle, Simulation::kStep);
+    };
+    {
+        // One 9 mm round each, centre mass (chest and belly, a spread of points), 3 groups of 6.
+        int shot = 0, upAfterHalf = 0, upAfterTwo = 0, deadAtOnce = 0, fadingDown = 0, fading = 0;
+        const glm::vec3 points[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
+                                    {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
+        for (int g = 0; g < 3; ++g) {
+            const std::vector<uint32_t> ids = lineUp(70.0f + 40.0f * float(g), 6);
+            std::vector<bool> willFade(ids.size(), false);
+            for (size_t i = 0; i < ids.size(); ++i) {
+                fireAt(ids[i], (i + size_t(g)) % 3 == 2 ? Spine : Chest, points[(i + size_t(g) * 2) % 6], 1.0f, 22.0f);
+                if (const Pedestrian* p = sim.pedestrians().find(ids[i])) {
+                    ++shot;
+                    deadAtOnce += p->wounds.dead ? 1 : 0;
+                    willFade[i] = p->wounds.legsGiveIn > 0.0f;
+                }
+            }
+            stepFor(0.5f);
+            for (uint32_t id : ids)
+                upAfterHalf += isUp(id) ? 1 : 0;
+            stepFor(1.5f);
+            for (uint32_t id : ids)
+                upAfterTwo += isUp(id) ? 1 : 0;
+            stepFor(14.0f);
+            for (size_t i = 0; i < ids.size(); ++i)
+                if (willFade[i]) {
+                    ++fading;
+                    fadingDown += isUp(ids[i]) ? 0 : 1;
+                }
+        }
+        std::printf("    %d shot once: %d dead at once, %d on their feet after 0.5 s, %d after 2 s; %d of %d with a "
+                    "fatal-in-time wound went down within 16 s\n",
+                    shot, deadAtOnce, upAfterHalf, upAfterTwo, fadingDown, fading);
+        check(shot >= 15, "people lined up and shot once in the body", shot);
+        check(deadAtOnce == 0, "nobody shot once in the body died on the spot", deadAtOnce);
+        check(upAfterHalf * 10 >= shot * 6, "most stayed on their feet (reeling) half a second later", upAfterHalf);
+        check(upAfterTwo * 2 >= shot, "at least half were still up two seconds later", upAfterTwo);
+        check(fading >= 1 && fadingDown == fading, "the ones hit in the heart or lungs went down a few seconds later", fadingDown);
+    }
+    {
+        // A double tap (two rounds 0.3 s apart): plenty go down, but not everyone at once.
+        const glm::vec3 first[] = {{0.0f, 0.1f, 0.12f}, {0.05f, 0.12f, 0.12f}, {-0.08f, 0.08f, 0.12f},
+                                   {0.03f, 0.05f, 0.13f}, {-0.04f, 0.14f, 0.11f}, {0.09f, 0.03f, 0.12f}};
+        int up = 0, total = 0;
+        for (int g = 0; g < 2; ++g) {
+            const std::vector<uint32_t> ids = lineUp(160.0f + 30.0f * float(g), 6);
+            for (int k = 0; k < 2; ++k) {
+                for (size_t i = 0; i < ids.size(); ++i)
+                    fireAt(ids[i], k == 0 ? Chest : Spine, first[(i + size_t(g) * 3 + size_t(k)) % 6], 1.0f, 22.0f);
+                stepFor(0.3f);
+            }
+            stepFor(0.7f);
+            for (uint32_t id : ids)
+                up += isUp(id) ? 1 : 0;
+            total += int(ids.size());
+        }
+        std::printf("    double tap: %d of %d still on their feet a second later\n", up, total);
+        check(up >= 2 && up <= total - 3, "a double tap drops some and leaves others reeling", up);
+    }
+    {
+        // Three rounds in a second: most go down.
+        const std::vector<uint32_t> ids = lineUp(200.0f, 6);
+        for (int k = 0; k < 3; ++k) {
+            for (size_t i = 0; i < ids.size(); ++i)
+                fireAt(ids[i], Chest, {0.04f * float(int(i) - 2), 0.06f + 0.03f * float(k), 0.12f}, 1.0f, 22.0f);
+            stepFor(0.35f);
+        }
+        stepFor(1.5f);
+        int down = 0;
+        for (uint32_t id : ids)
+            down += isUp(id) ? 0 : 1;
+        check(down >= 4, "three quick rounds put most of them down", down);
+    }
+
+    // vvslov's playtest: "every shot kept staggering me and making me fall
+    // until i died". Teo under steady police fire (four officers' worth: a hit
+    // every 0.4 s, a third of them in the legs or head) must keep his feet
+    // most of the time and never be pinned on the ground.
+    std::printf("Teo under police fire:\n");
+    {
+        sim.dropPlayerAt(sim.player().feet().x - 300.0f, sim.player().feet().z - 120.0f, sim.player().yaw());
+        for (int i = 0; i < 90; ++i)
+            sim.update(idle, Simulation::kStep);
+        Player& teo = sim.player();
+        float onFeet = 0.0f, longestDown = 0.0f, downRun = 0.0f, t = 0.0f, nextShot = 0.0f;
+        int shots = 0, staggers = 0;
+        while (t < 12.0f) {
+            if (t >= nextShot) {
+                nextShot += 0.4f;
+                motion::Hit h;
+                h.kind = motion::Hit::Kind::Bullet;
+                const int zone = (shots * 7) % 10 < 1 ? 0 : (shots * 7) % 10 < 7 ? 1 : 3; // head, body, legs
+                h.bone = zone == 0 ? Head : zone == 1 ? Chest : ThighL;
+                const float yaw = teo.yaw();
+                h.impulse = glm::vec3(-std::sin(yaw), 0.0f, -std::cos(yaw)) * 15.0f;
+                h.severity = 0.15f;
+                staggers += teo.shot(h, zone != 1) ? 1 : 0;
+                ++shots;
+            }
+            sim.update(idle, Simulation::kStep);
+            t += Simulation::kStep;
+            const bool up = teo.state() == Player::State::OnFoot ||
+                            (teo.state() == Player::State::Ragdoll &&
+                             teo.activeRagdoll().mode() == motion::ActiveRagdoll::Mode::Balancing);
+            onFeet += up ? Simulation::kStep : 0.0f;
+            downRun = up ? 0.0f : downRun + Simulation::kStep;
+            longestDown = std::max(longestDown, downRun);
+        }
+        std::printf("    %d hits, %d staggers, on his feet %.0f%% of the time, longest on the ground %.1f s\n", shots, staggers,
+                    double(onFeet / t * 100.0f), double(longestDown));
+        check(staggers <= 6, "most hits only made him flinch", staggers);
+        check(onFeet / t > 0.75f, "he stayed on his feet (able to shoot back or run) most of the time", onFeet / t * 100.0f);
+        check(longestDown < 4.0f, "and was never pinned down by the hits", longestDown);
+    }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All checks passed");
     return g_failures ? 1 : 0;
