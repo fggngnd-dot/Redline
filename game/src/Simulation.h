@@ -55,6 +55,10 @@ class Simulation {
 public:
     static constexpr float kStep = 1.0f / 60.0f;
 
+    // Tests set this before making a Simulation: the world's collision is built
+    // in step with the game (not on background threads as it's ready), so every
+    // run plays out exactly the same.
+    static inline bool deterministic = false;
     explicit Simulation(std::shared_ptr<const World> world);
     ~Simulation();
 

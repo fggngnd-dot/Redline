@@ -35,16 +35,17 @@ void GameSettings::applyPreset(int p)
 {
     preset = p;
     switch (p) {
-    case 0: textureQuality = 0; shadows = 1; ambientOcclusion = false; reflections = false; bloom = false; antiAliasing = true; break;
-    case 1: textureQuality = 1; shadows = 2; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true; break;
-    case 2: textureQuality = 2; shadows = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
-    case 3: textureQuality = 2; shadows = 4; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
+    case 0: textureQuality = 0; shadows = 1; worldDetail = 0; ambientOcclusion = false; reflections = false; bloom = false; antiAliasing = true; break;
+    case 1: textureQuality = 1; shadows = 2; worldDetail = 1; ambientOcclusion = false; reflections = true; bloom = true; antiAliasing = true; break;
+    case 2: textureQuality = 2; shadows = 3; worldDetail = 2; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
+    case 3: textureQuality = 2; shadows = 4; worldDetail = 3; ambientOcclusion = true; reflections = true; bloom = true; antiAliasing = true; break;
     default: break;
     }
 }
 
 int textureSizeFor(int q) { return q <= 0 ? 512 : q == 1 ? 1024 : 2048; }
 float shadowDistanceFor(int s) { return s <= 1 ? 300.0f : s == 2 ? 600.0f : s == 3 ? 900.0f : 1400.0f; }
+float worldDetailDistanceFor(int d) { return d <= 0 ? 100.0f : d == 1 ? 130.0f : d == 2 ? 160.0f : 220.0f; }
 float shadowRadiusFor(int s) { return s <= 1 ? 120.0f : s == 2 ? 200.0f : s == 3 ? 260.0f : 340.0f; }
 
 std::string settingsPath()
@@ -104,6 +105,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.preset", &s.preset);
     add("graphics.textures", &s.textureQuality);
     add("graphics.shadows", &s.shadows);
+    add("graphics.world_detail", &s.worldDetail);
     add("graphics.ambient_occlusion", &s.ambientOcclusion);
     add("graphics.reflections", &s.reflections);
     add("graphics.bloom", &s.bloom);
@@ -192,6 +194,7 @@ void clampAll(GameSettings& s)
     s.preset = std::clamp(s.preset, 0, 4);
     s.textureQuality = std::clamp(s.textureQuality, 0, 2);
     s.shadows = std::clamp(s.shadows, 0, 4);
+    s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
                      &s.vibrationStrength, &s.subtitleBackground, &s.colorblindStrength, &s.cameraShake})

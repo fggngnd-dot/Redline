@@ -259,11 +259,37 @@ layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aMaterial;
 layout(location = 4) in vec2 aUV;
 layout(location = 5) in float aLayer;
+// Per instance: the rows of the copy's rotation, with where the mesh's (0,0,0)
+// sits in the world in their w; then its MeshInstance::params.
+layout(location = 6) in vec4 aInst0;
+layout(location = 7) in vec4 aInst1;
+layout(location = 8) in vec4 aInst2;
+layout(location = 9) in vec4 aInstParams;
+layout(location = 10) in vec4 aInstExtra; // x: first bone in the bone palette (skinned meshes)
+// GPU skinning: which bones bend this vertex and how much, and this frame's
+// bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
+layout(location = 11) in uvec4 aBones;
+layout(location = 12) in vec4 aWeights;
+uniform samplerBuffer uBones;
+uniform int uSkinned; // 1 while drawing skinned meshes
+void skinVertex(inout vec3 p, inout vec3 n)
+{
+    int base = int(aInstExtra.x + 0.5);
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        r0 += texelFetch(uBones, at) * aWeights[k];
+        r1 += texelFetch(uBones, at + 1) * aWeights[k];
+        r2 += texelFetch(uBones, at + 2) * aWeights[k];
+    }
+    vec4 q = vec4(p, 1.0);
+    p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+    vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+    n = length(m) > 1e-6 ? normalize(m) : n;
+}
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
-uniform vec3 uMeshOrigin;   // where the mesh's local (0,0,0) sits in the world
-uniform mat3 uMeshRotation; // how it is turned (identity for the static world)
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -274,11 +300,17 @@ out vec4 vLightSpacePos;
 flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
+flat out vec4 vDrawParams;
 
 void main()
 {
-    vec3 worldPos = uMeshRotation * aPosition + uMeshOrigin;
-    vec3 normal = uMeshRotation * aNormal;
+    mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
+    vec3 position = aPosition, modelNormal = aNormal;
+    if (uSkinned != 0)
+        skinVertex(position, modelNormal);
+    vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
+    vec3 normal = rotation * modelNormal;
+    vDrawParams = aInstParams;
     vWorldPos = worldPos;
     vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
@@ -339,7 +371,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
           MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
-uniform vec4 uDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
+flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 const float PI = 3.14159265;
 
 float sunShadow()
@@ -564,14 +596,14 @@ void main()
     vec3 L = normalize(uSunDir);
     vec3 P = vWorldPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
-    bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
-    if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
-    bool grassDraw = (int(max(uDrawParams.w, 0.0) + 0.5) & 128) != 0;
+    bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
+    if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    bool grassDraw = (int(max(vDrawParams.w, 0.0) + 0.5) & 128) != 0;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
         hash12(floor(gl_FragCoord.xy)) < smoothstep(40.0, 62.0, length(uCameraPos - P))) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
-    bool pane = (int(max(uDrawParams.w, 0.0) + 0.5) & 32) != 0;
+    bool pane = (int(max(vDrawParams.w, 0.0) + 0.5) & 32) != 0;
     float paneAlpha = 1.0;
 
     vec3 albedo = vAlbedo;
@@ -788,8 +820,8 @@ void main()
         roughness = 0.38;
         f0s = 0.046;
     } else if (vMaterial == MAT_PAINT) {
-        vec3 tint = any(greaterThan(uDrawParams.rgb, vec3(0.0))) ? uDrawParams.rgb : vec3(1.0);
-        float flake = (int(max(uDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
+        vec3 tint = any(greaterThan(vDrawParams.rgb, vec3(0.0))) ? vDrawParams.rgb : vec3(1.0);
+        float flake = (int(max(vDrawParams.w, 0.0) + 0.5) & 8) != 0 ? 1.0 : clamp(vUV.x, 0.0, 1.0);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = vAlbedo * tint;
         metal = flake * 0.6;
@@ -814,7 +846,7 @@ void main()
         mirror = 0.6;
         textured = false;
     } else if (vMaterial == MAT_LAMP) {
-        int bits = int(max(uDrawParams.w, 0.0) + 0.5);
+        int bits = int(max(vDrawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
         if (vUV.x < 0.5) {
@@ -847,7 +879,7 @@ void main()
 
     // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
     float grid = 1.0;
-    if ((int(max(uDrawParams.w, 0.0) + 0.5) & 64) != 0) {
+    if ((int(max(vDrawParams.w, 0.0) + 0.5) & 64) != 0) {
         grid = gridPower(P.xz);
         if (vMaterial == MAT_FACADE || vMaterial == MAT_WINDOW || vMaterial == MAT_GLASS || vMaterial == MAT_SIGN ||
             vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR)
@@ -931,11 +963,11 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
-    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 256) != 0;
+    bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
     if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
@@ -969,9 +1001,32 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 3) in float aMaterial;
 layout(location = 4) in vec2 aUV;
 layout(location = 5) in float aLayer;
+layout(location = 6) in vec4 aInst0; // per instance, as in the lit shader
+layout(location = 7) in vec4 aInst1;
+layout(location = 8) in vec4 aInst2;
+layout(location = 10) in vec4 aInstExtra;
+// GPU skinning: which bones bend this vertex and how much, and this frame's
+// bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
+layout(location = 11) in uvec4 aBones;
+layout(location = 12) in vec4 aWeights;
+uniform samplerBuffer uBones;
+uniform int uSkinned; // 1 while drawing skinned meshes
+void skinVertex(inout vec3 p, inout vec3 n)
+{
+    int base = int(aInstExtra.x + 0.5);
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        r0 += texelFetch(uBones, at) * aWeights[k];
+        r1 += texelFetch(uBones, at + 1) * aWeights[k];
+        r2 += texelFetch(uBones, at + 2) * aWeights[k];
+    }
+    vec4 q = vec4(p, 1.0);
+    p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+    vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+    n = length(m) > 1e-6 ? normalize(m) : n;
+}
 uniform mat4 uLightViewProj;
-uniform vec3 uMeshOrigin;
-uniform mat3 uMeshRotation;
 out vec2 vUV;
 flat out int vCutout; // texture layer whose outline cuts holes (leaves), or -1
 void main()
@@ -979,7 +1034,11 @@ void main()
     vUV = aUV;
     int m = int(aMaterial + 0.5);
     vCutout = (m == 18 || m == 19) ? int(floor(aLayer + 0.5)) : -1;
-    gl_Position = uLightViewProj * vec4(uMeshRotation * aPosition + uMeshOrigin, 1.0);
+    mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
+    vec3 position = aPosition, unusedNormal = vec3(0.0, 1.0, 0.0);
+    if (uSkinned != 0)
+        skinVertex(position, unusedNormal);
+    gl_Position = uLightViewProj * vec4(rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w), 1.0);
 }
 )GLSL";
 

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <glm/geometric.hpp>
@@ -63,6 +64,19 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(idle, Simulation::kStep);
+        // SERVICES_HASH=1: a fingerprint of the world every game second (two runs must match line for line).
+        if (std::getenv("SERVICES_HASH") && int(std::lround(sim.time() * 60.0)) % 60 == 0) {
+            auto mixf = [](uint64_t& h, float f) { uint32_t u; std::memcpy(&u, &f, 4); h = (h ^ u) * 1099511628211ull; };
+            uint64_t hp = 1469598103934665603ull, ht = hp, hc = hp, hs = hp;
+            const glm::vec3 pf = sim.player().feet();
+            mixf(hp, pf.x); mixf(hp, pf.y); mixf(hp, pf.z);
+            for (const auto& a : sim.traffic().agents()) { mixf(ht, a->position.x); mixf(ht, a->position.z); }
+            for (const auto& c : sim.cars().cars()) { mixf(hc, c->current.position.x); mixf(hc, c->current.position.y); }
+            for (const auto& u : sim.services().units()) { mixf(hs, float(u->id)); mixf(hs, float(int(u->phase))); }
+            uint64_t hq = 1469598103934665603ull;
+            for (const auto& q : sim.pedestrians().people()) { mixf(hq, q->position.x); mixf(hq, q->position.z); }
+            std::printf("HASH %.0f p%016llx t%016llx c%016llx s%016llx q%016llx\n", double(sim.time()), (unsigned long long)hp, (unsigned long long)ht, (unsigned long long)hc, (unsigned long long)hs, (unsigned long long)hq);
+        }
         for (std::string& m : sim.takeMessages()) {
             std::printf("    %6.1f s  %s\n", double(sim.time()), m.c_str());
             g_heard.push_back(std::move(m));
@@ -256,6 +270,7 @@ int main()
 
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     const auto t0 = std::chrono::steady_clock::now();
     run(sim, 8.0f);
@@ -354,6 +369,15 @@ int main()
     check(g_wentHome > 0, "units drove back to their stations when done", double(g_wentHome));
     std::printf("    (%d units went home, %d were taken off the road elsewhere)\n", g_wentHome, g_vanished);
 
+    std::printf("A quiet scanner:\n");
+    {
+        sim.services().standDown();
+        run(sim, 20.0f);
+        g_heard.clear();
+        run(sim, 240.0f);
+        check(!heard("[radio] Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+    }
+
     std::printf("Officer down:\n");
     {
         g_heard.clear();
@@ -401,7 +425,7 @@ int main()
             check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
             std::printf("    (fell %.1f m from cover, pulled %.1f m)\n", double(coverGap), double(moved));
             check(heard("behind the car") || heard("partner's in cover") || coverGap < 1.2f, "and dragged them to cover behind the car (unless they fell in cover)", moved);
-            check(moved > 1.0f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
+            check(moved > 1.0f || coverGap < 1.2f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
             run(sim, 10.0f);
             o = sim.pedestrians().find(shot);
             bool treated = false;

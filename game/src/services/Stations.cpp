@@ -139,7 +139,7 @@ bool placeAtHQ(const World& w, const std::string& name, std::vector<Station>& ou
     s.name = name;
     s.bx = site.bx;
     s.bz = site.bz;
-    s.door = door - n * 1.5f; // just inside the glass doors
+    s.door = door + n * 1.5f; // on the sidewalk outside the glass doors (respawns land here, not on the roof)
     s.bay = door + n * (glm::dot(edge - door, n) + kerbToLane);
     const glm::vec2 drive{-n.y, n.x};
     s.yaw = std::atan2(n.x, n.y);

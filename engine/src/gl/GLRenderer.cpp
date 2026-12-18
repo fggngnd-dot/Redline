@@ -67,6 +67,20 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
     glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, uv)));
     glEnableVertexAttribArray(5);
     glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vertex, layer)));
+    for (GLuint k = 6; k <= 10; ++k) { // per instance (pointed at the frame's records when drawn)
+        glEnableVertexAttribArray(k);
+        glVertexAttribDivisor(k, 1);
+    }
+    if (!data.skin.empty() && data.skin.size() == data.vertices.size()) {
+        // Skinned: which bones bend each vertex (11) and how much (12).
+        glGenBuffers(1, &m_skinVbo);
+        glBindBuffer(GL_ARRAY_BUFFER, m_skinVbo);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.skin.size() * sizeof(SkinVertex)), data.skin.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(11);
+        glVertexAttribIPointer(11, 4, GL_UNSIGNED_BYTE, GLsizei(sizeof(SkinVertex)), reinterpret_cast<void*>(offsetof(SkinVertex, bone)));
+        glEnableVertexAttribArray(12);
+        glVertexAttribPointer(12, 4, GL_UNSIGNED_BYTE, GL_TRUE, GLsizei(sizeof(SkinVertex)), reinterpret_cast<void*>(offsetof(SkinVertex, weight)));
+    }
 
     glBindVertexArray(0);
 }
@@ -75,6 +89,8 @@ GLMesh::~GLMesh()
 {
     glDeleteBuffers(1, &m_ibo);
     glDeleteBuffers(1, &m_vbo);
+    if (m_skinVbo)
+        glDeleteBuffers(1, &m_skinVbo);
     glDeleteVertexArrays(1, &m_vao);
 }
 
@@ -85,10 +101,15 @@ void GLMesh::updateVertices(const Vertex* vertices, size_t count)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void GLMesh::draw() const
+void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
 {
     glBindVertexArray(m_vao);
-    glDrawElements(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr);
+    // Point the per-instance attributes (6-9) at this batch's records (OpenGL 3.3 has no base instance).
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+    for (GLuint k = 0; k < 5; ++k)
+        glVertexAttribPointer(6 + k, 4, GL_FLOAT, GL_FALSE, GLsizei(sizeof(Renderer::InstanceRecord)),
+                              reinterpret_cast<void*>(size_t(first) * sizeof(Renderer::InstanceRecord) + k * 16));
+    glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
 }
 
 GLRenderer::GLRenderer(Window& window)
@@ -186,6 +207,9 @@ GLRenderer::~GLRenderer()
     glDeleteTextures(1, &m_overlayTexture);
     glDeleteBuffers(1, &m_overlayVbo);
     glDeleteVertexArrays(1, &m_overlayVao);
+    glDeleteBuffers(1, &m_instanceVbo);
+    glDeleteTextures(1, &m_boneTexture);
+    glDeleteBuffers(1, &m_boneBuffer);
 }
 
 void GLRenderer::setOverlayImage(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba)
@@ -402,8 +426,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                         const CameraView& camera, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
-    if (viewportSize.x <= 0 || viewportSize.y <= 0)
+    if (viewportSize.x <= 0 || viewportSize.y <= 0) {
+        bonePalette.clear();
         return; // minimised
+    }
     gatherDraws(meshes, instances);
 
     if (m_allocatedShadowSize != shadowMapSize)
@@ -411,6 +437,98 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
 
     const glm::mat4 lightViewProj = computeLightViewProj(env);
     const Frustum lightFrustum(lightViewProj);
+
+    // What to draw: per pass, the visible draws grouped into instanced batches,
+    // all of the frame's per-instance records uploaded in one go.
+    m_records.clear();
+    m_batches.clear();
+    if (shadowsEnabled) {
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            // Horizon meshes are far beyond the shadows' reach; glass is see-through.
+            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
+                m_picked.push_back(i);
+        }
+        batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+    }
+    const size_t sceneBegin = m_batches.size();
+    for (size_t b = 0; b < sceneBegin; ++b)
+        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+    std::vector<std::pair<float, uint32_t>> glass;
+    {
+        const Frustum cameraFrustum(camera.projection * camera.view);
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (!cameraFrustum.intersects(d.bounds)) {
+                ++m_stats.meshesCulled;
+                continue;
+            }
+            ++m_stats.meshesDrawn;
+            m_stats.triangles += d.mesh->triangleCount();
+            if (isGlassDraw(d.params)) {
+                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
+                glass.push_back({glm::dot(c, c), i});
+                continue;
+            }
+            m_picked.push_back(i);
+        }
+        if (!screenshotPath.empty() && std::getenv("REDLINE_TRI_REPORT"))
+            logHeaviestDraws(m_picked, camera.position);
+        batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+    }
+    const size_t glassBegin = m_batches.size();
+    // See-through glass: farthest first, one at a time (blending needs the order).
+    std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& g : glass) {
+        m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
+        m_records.push_back(instanceRecord(m_draws[g.second], glm::vec3(0.0f)));
+        ++m_stats.drawCalls;
+    }
+    if (!m_instanceVbo)
+        glGenBuffers(1, &m_instanceVbo);
+    glBindBuffer(GL_ARRAY_BUFFER, m_instanceVbo);
+    const size_t recordBytes = std::max<size_t>(m_records.size(), 1) * sizeof(InstanceRecord);
+    if (recordBytes > m_instanceCapacity)
+        m_instanceCapacity = std::max<size_t>(recordBytes * 3 / 2, 512 * 1024);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m_instanceCapacity), nullptr, GL_STREAM_DRAW); // a fresh buffer each frame
+    if (!m_records.empty())
+        glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(m_records.size() * sizeof(InstanceRecord)), m_records.data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    // The bone palette (GPU skinning), as a buffer texture on unit 8.
+    if (!m_boneBuffer) {
+        glGenBuffers(1, &m_boneBuffer);
+        glGenTextures(1, &m_boneTexture);
+    }
+    glBindBuffer(GL_TEXTURE_BUFFER, m_boneBuffer);
+    const size_t paletteBytes = std::max<size_t>(bonePalette.size(), 4) * sizeof(glm::vec4);
+    if (paletteBytes > m_boneCapacity)
+        m_boneCapacity = std::max<size_t>(paletteBytes * 3 / 2, 256 * 1024);
+    glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(m_boneCapacity), nullptr, GL_STREAM_DRAW);
+    if (!bonePalette.empty())
+        glBufferSubData(GL_TEXTURE_BUFFER, 0, GLsizeiptr(bonePalette.size() * sizeof(glm::vec4)), bonePalette.data());
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    bonePalette.clear();
+    glActiveTexture(GL_TEXTURE0 + 8);
+    glBindTexture(GL_TEXTURE_BUFFER, m_boneTexture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, m_boneBuffer);
+    glActiveTexture(GL_TEXTURE0);
+    // Draws batches [begin, end) with `shader` (bound); the skinned ones come last.
+    auto drawBatches = [&](size_t begin, size_t end, const Shader& shader) {
+        bool skinning = false;
+        shader.set("uBones", 8);
+        shader.set("uSkinned", 0);
+        for (size_t b = begin; b < end; ++b) {
+            if (m_batches[b].skinned != skinning) {
+                skinning = m_batches[b].skinned;
+                shader.set("uSkinned", skinning ? 1 : 0);
+            }
+            static_cast<const GLMesh*>(m_batches[b].mesh->gpu())->draw(m_instanceVbo, m_batches[b].first, m_batches[b].count);
+        }
+        if (skinning)
+            shader.set("uSkinned", 0);
+    };
 
     // 1) Shadow pass: render depth as seen from the sun.
     if (shadowsEnabled) {
@@ -433,18 +551,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         if (!m_layerParams.empty())
             glUniform4fv(m_depthShader->location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
         glActiveTexture(GL_TEXTURE0);
-        const GLint originLoc = m_depthShader->location("uMeshOrigin");
-        const GLint rotationLoc = m_depthShader->location("uMeshRotation");
-        for (const DrawEntry& d : m_draws) {
-            if (isHorizonDraw(d.params) || isGlassDraw(d.params))
-                continue; // far beyond the shadows' reach, or see-through
-            if (!lightFrustum.intersects(d.bounds, true))
-                continue;
-            Shader::set(originLoc, d.origin);
-            Shader::set(rotationLoc, d.rotation);
-            static_cast<const GLMesh*>(d.mesh->gpu())->draw();
-            ++m_stats.drawCalls;
-        }
+        drawBatches(0, sceneBegin, *m_depthShader);
         glDisable(GL_DEPTH_CLAMP);
         glDisable(GL_POLYGON_OFFSET_FILL);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -551,43 +658,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         }
     }
 
-    const Frustum cameraFrustum(viewProj);
-    const GLint originLoc = m_litShader->location("uMeshOrigin");
-    const GLint rotationLoc = m_litShader->location("uMeshRotation");
-    const GLint paramsLoc = m_litShader->location("uDrawParams");
-    std::vector<std::pair<float, const DrawEntry*>> glass;
-    auto drawOne = [&](const DrawEntry& d) {
-        Shader::set(originLoc, d.origin);
-        Shader::set(rotationLoc, d.rotation);
-        glUniform4fv(paramsLoc, 1, &d.params.x);
-        static_cast<const GLMesh*>(d.mesh->gpu())->draw();
-        ++m_stats.drawCalls;
-        ++m_stats.meshesDrawn;
-        m_stats.triangles += d.mesh->triangleCount();
-    };
-    for (const DrawEntry& d : m_draws) {
-        if (!cameraFrustum.intersects(d.bounds)) {
-            ++m_stats.meshesCulled;
-            continue;
-        }
-        if (isGlassDraw(d.params)) {
-            const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-            glass.push_back({glm::dot(c, c), &d});
-            continue;
-        }
-        drawOne(d);
-    }
+    drawBatches(sceneBegin, glassBegin, *m_litShader);
     // See-through glass last, farthest first, blended over the scene.
-    if (!glass.empty()) {
-        std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (glassBegin < m_batches.size()) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         // Colour only: the surface and ambient targets keep what's behind the glass.
         const GLenum colourOnly[3] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE};
         glDrawBuffers(3, colourOnly);
-        for (const auto& g : glass)
-            drawOne(*g.second);
+        drawBatches(glassBegin, m_batches.size(), *m_litShader);
         const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
         glDrawBuffers(3, all);
         glDepthMask(GL_TRUE);

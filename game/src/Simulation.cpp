@@ -36,6 +36,7 @@ CollisionStreamerSettings collisionSettings(const World& w)
     s.loadRange = 170.0f;
     s.unloadMargin = 60.0f;
     s.workerThreads = 2;
+    s.synchronous = Simulation::deterministic;
     return s;
 }
 

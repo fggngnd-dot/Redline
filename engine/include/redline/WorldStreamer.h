@@ -89,6 +89,12 @@ public:
 
     StreamerStats stats() const;
     const StreamerSettings& settings() const { return m_settings; }
+    // Changes how far one detail level reaches (takes effect as chunks are re-picked).
+    void setLodRange(int lod, float range)
+    {
+        if (lod >= 0 && size_t(lod) < m_settings.lodRanges.size())
+            m_settings.lodRanges[size_t(lod)] = range;
+    }
 
     ChunkCoord chunkAt(const glm::vec3& worldPos) const;
     // Distance from a point to the nearest point of a chunk's square (with height).

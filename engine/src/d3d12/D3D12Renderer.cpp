@@ -146,7 +146,8 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
     return d;
 }
 
-ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target)
+ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
+                               const D3D_SHADER_MACRO* defines = nullptr)
 {
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
@@ -155,7 +156,7 @@ ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, con
     flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
     ComPtr<ID3DBlob> code, errors;
-    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", nullptr, nullptr, entry, target,
+    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", defines, nullptr, entry, target,
                                   flags, 0, &code, &errors);
     if (FAILED(hr)) {
         std::string msg = std::string("Shader ") + entry + " did not compile";
@@ -211,6 +212,28 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    // Slot 1: one record per copy of the mesh (Renderer::InstanceRecord).
+    {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+};
+// Skinned meshes add slot 2: which bones bend each vertex, and how much (SkinVertex).
+const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
+    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"BONES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"WEIGHTS", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 4, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
 
 // The camera's projection, rebuilt for Direct3D with reversed depth and no
@@ -269,7 +292,10 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     const uint64_t vbBytes = data.vertices.size() * sizeof(Vertex);
     const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
     const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
-    const uint64_t total = ibOffset + ibBytes;
+    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    const uint64_t skinOffset = (ibOffset + ibBytes + 255) & ~uint64_t(255);
+    const uint64_t skinBytes = skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
+    const uint64_t total = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -291,6 +317,8 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
     std::memcpy(mapped, data.vertices.data(), size_t(vbBytes));
     std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
+    if (skinned)
+        std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -307,7 +335,14 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     ibv.SizeInBytes = UINT(ibBytes);
     ibv.Format = DXGI_FORMAT_R32_UINT;
 
+    D3D12_VERTEX_BUFFER_VIEW skinView{};
+    if (skinned) {
+        skinView.BufferLocation = buffer->GetGPUVirtualAddress() + skinOffset;
+        skinView.SizeInBytes = UINT(skinBytes);
+        skinView.StrideInBytes = sizeof(SkinVertex);
+    }
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
+    mesh->skinView = skinView;
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
         // One copy of the vertices per frame in flight, in CPU-writable memory.
         const uint64_t slot = (vbBytes + 255) & ~uint64_t(255);
@@ -362,6 +397,26 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].allocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
+    {
+        // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
+        D3D12_QUERY_HEAP_DESC qd{};
+        qd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        qd.Count = kFrames * kMaxTimestamps;
+        const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(uint64_t(qd.Count) * sizeof(uint64_t));
+        void* mapped = nullptr;
+        if (SUCCEEDED(m_queue->GetTimestampFrequency(&m_timestampFrequency)) && m_timestampFrequency > 0 &&
+            SUCCEEDED(m_device->CreateQueryHeap(&qd, IID_PPV_ARGS(&m_timestamps))) &&
+            SUCCEEDED(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                        nullptr, IID_PPV_ARGS(&m_timestampReadback))) &&
+            SUCCEEDED(m_timestampReadback->Map(0, nullptr, &mapped))) {
+            m_timestampData = static_cast<const uint64_t*>(mapped);
+        } else {
+            m_timestamps.Reset();
+            m_timestampReadback.Reset();
+            log::warn("GPU timestamps not available: no per-pass GPU timings");
+        }
+    }
     m_commandList->Close();
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].uploadAllocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_uploadList)),
@@ -517,7 +572,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     range.BaseShaderRegister = 0;
     range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER params[3]{};
+    D3D12_ROOT_PARAMETER params[4]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].Descriptor.ShaderRegister = 0;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -529,6 +584,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[2].DescriptorTable.NumDescriptorRanges = 1;
     params[2].DescriptorTable.pDescriptorRanges = &range;
     params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // 3: this frame's bone palette (t16, past the texture table) for GPU skinning.
+    params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[3].Descriptor.ShaderRegister = 16;
+    params[3].Descriptor.RegisterSpace = 0;
+    params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
     D3D12_STATIC_SAMPLER_DESC samplers[4]{};
     for (uint32_t i = 0; i < 4; ++i) {
@@ -552,7 +612,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     D3D12_ROOT_SIGNATURE_DESC rs{};
-    rs.NumParameters = 3;
+    rs.NumParameters = 4;
     rs.pParameters = params;
     rs.NumStaticSamplers = 4;
     rs.pStaticSamplers = samplers;
@@ -571,6 +631,9 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto shadowPS = compileShader(scene, "ShadowPS", "ps_5_0");
     const auto litVS = compileShader(scene, "LitVS", "vs_5_0");
     const auto litPS = compileShader(scene, "LitPS", "ps_5_0");
+    const D3D_SHADER_MACRO skinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
+    const auto shadowSkinnedVS = compileShader(scene, "ShadowVS", "vs_5_0", skinnedDefines);
+    const auto litSkinnedVS = compileShader(scene, "LitVS", "vs_5_0", skinnedDefines);
     const auto fullVS = compileShader(post, "FullscreenVS", "vs_5_0");
     const auto compositePS = compileShader(post, "CompositePS", "ps_5_0");
     const auto bloomDownPS = compileShader(post, "BloomDownPS", "ps_5_0");
@@ -601,6 +664,9 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         d.NumRenderTargets = 0;
         make(d, m_shadowPso, "Shadow pipeline");
+        d.VS = bytecode(shadowSkinnedVS);
+        d.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
+        make(d, m_shadowSkinnedPso, "Skinned shadow pipeline");
     }
     // Scene: reversed depth, so nearer = larger.
     {
@@ -618,6 +684,12 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.RTVFormats[1] = kSurfaceFormat;
         d.RTVFormats[2] = kAmbientFormat;
         make(d, m_litPso, "Scene pipeline");
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC sd = d;
+            sd.VS = bytecode(litSkinnedVS);
+            sd.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
+            make(sd, m_litSkinnedPso, "Skinned scene pipeline");
+        }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
         // See-through glass: same shaders, blended over the colour target, the
@@ -1218,6 +1290,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
+        bonePalette.clear();
         return;
     }
 
@@ -1238,6 +1311,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
 
     Frame& frame = m_frames[m_frameIndex];
+    // This frame slot's timestamps from kFrames ago are finished (its fence was waited on): turn them into pass times.
+    if (m_timestampData && m_timestampCount[m_frameIndex] > 1) {
+        const uint64_t* t = m_timestampData + size_t(m_frameIndex) * kMaxTimestamps;
+        m_lastGpuPasses.clear();
+        const double toMs = 1000.0 / double(m_timestampFrequency);
+        for (uint32_t k = 1; k < m_timestampCount[m_frameIndex]; ++k)
+            m_lastGpuPasses.push_back({m_timestampNames[m_frameIndex][k], t[k] >= t[k - 1] ? float(double(t[k] - t[k - 1]) * toMs) : 0.0f});
+        const uint64_t first = t[0], last = t[m_timestampCount[m_frameIndex] - 1];
+        m_lastGpuFrameMs = last >= first ? float(double(last - first) * toMs) : 0.0f;
+    }
+    m_stats.gpuPasses = m_lastGpuPasses;
+    m_stats.gpuFrameMs = m_lastGpuFrameMs;
+    m_timestampCount[m_frameIndex] = 0;
     const glm::vec3 camPos = camera.position;
     const glm::mat4& glProj = camera.projection;
     const float nearPlane = glProj[3][2] / (glProj[2][2] - 1.0f);
@@ -1351,20 +1437,139 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
     cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    auto drawMesh = [&](const DrawEntry& d, uint32_t index) {
-        const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
-        DrawConstants dc{};
-        dc.origin = d.origin - camPos;
-        dc.index = index;
-        dc.params = d.params;
-        for (int r = 0; r < 3; ++r) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
-            dc.rotationRows[r] = {d.rotation[0][r], d.rotation[1][r], d.rotation[2][r], 0.0f};
-        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-        cl->IASetVertexBuffers(0, 1, &gm->vbv);
-        cl->IASetIndexBuffer(&gm->ibv);
-        cl->DrawIndexedInstanced(gm->indexCount, 1, 0, 0, 0);
+    // --- What to draw: per pass, the visible draws grouped into instanced batches ---
+    m_records.clear();
+    m_batches.clear();
+    size_t cascadeBatches[kCascades + 1] = {};
+    for (uint32_t c = 0; c < kCascades; ++c) {
+        cascadeBatches[c] = m_batches.size();
+        if (!shadowsEnabled)
+            continue;
+        const Frustum lightFrustum(lightViewProj[c]);
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (isHorizonDraw(d.params) || isGlassDraw(d.params) || !lightFrustum.intersects(d.bounds, true))
+                continue;
+            // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
+            const glm::vec3 size = d.bounds.max - d.bounds.min;
+            if (c > 0 && std::max({size.x, size.y, size.z}) < cascadeTexel[c] * 3.0f)
+                continue;
+            m_picked.push_back(i);
+        }
+        batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+    }
+    cascadeBatches[kCascades] = m_batches.size();
+    for (size_t b = 0; b < m_batches.size(); ++b)
+        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+    const size_t sceneBegin = m_batches.size();
+    std::vector<std::pair<float, uint32_t>> glass;
+    {
+        const Frustum cameraFrustum(camera.projection * camera.view);
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (!cameraFrustum.intersects(d.bounds)) {
+                ++m_stats.meshesCulled;
+                continue;
+            }
+            ++m_stats.meshesDrawn;
+            m_stats.triangles += d.mesh->triangleCount();
+            if (isGlassDraw(d.params)) {
+                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
+                glass.push_back({glm::dot(c, c), i});
+                continue;
+            }
+            m_picked.push_back(i);
+        }
+        batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+    }
+    const size_t glassBegin = m_batches.size();
+    // See-through glass: farthest first, one at a time (blending needs the order).
+    std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& g : glass) {
+        m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
+        m_records.push_back(instanceRecord(m_draws[g.second], camPos));
         ++m_stats.drawCalls;
+    }
+    // Upload the records (grow this frame's buffer if needed: the GPU finished with this frame slot before render()).
+    const size_t recordBytes = std::max<size_t>(m_records.size(), 1) * sizeof(InstanceRecord);
+    if (recordBytes > frame.instanceBytes) {
+        if (frame.instances)
+            retire(std::move(frame.instances));
+        const size_t capacity = std::max<size_t>(recordBytes * 3 / 2, 512 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.instances)),
+              "Creating the instance buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.instances->Map(0, &noRead, reinterpret_cast<void**>(&frame.instancesPtr)), "Mapping the instance buffer");
+        frame.instanceBytes = capacity;
+    }
+    if (!m_records.empty())
+        std::memcpy(frame.instancesPtr, m_records.data(), m_records.size() * sizeof(InstanceRecord));
+    // The bone palette for skinned meshes (always bound: the root signature wants a buffer).
+    const size_t paletteBytes = std::max<size_t>(bonePalette.size(), 4) * sizeof(glm::vec4);
+    if (paletteBytes > frame.boneBytes) {
+        if (frame.bones)
+            retire(std::move(frame.bones));
+        const size_t capacity = std::max<size_t>(paletteBytes * 3 / 2, 256 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.bones)),
+              "Creating the bone buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.bones->Map(0, &noRead, reinterpret_cast<void**>(&frame.bonesPtr)), "Mapping the bone buffer");
+        frame.boneBytes = capacity;
+    }
+    if (!bonePalette.empty())
+        std::memcpy(frame.bonesPtr, bonePalette.data(), bonePalette.size() * sizeof(glm::vec4));
+    bonePalette.clear();
+    cl->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
+
+    D3D12_VERTEX_BUFFER_VIEW instanceView{};
+    instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();
+    instanceView.SizeInBytes = UINT(frame.instanceBytes);
+    instanceView.StrideInBytes = sizeof(InstanceRecord);
+
+    auto passConstants = [&](uint32_t index) {
+        DrawConstants dc{};
+        dc.index = index;
+        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+        cl->IASetVertexBuffers(1, 1, &instanceView);
     };
+    // Draws batches [begin, end); the skinned ones (after the rest) with the skinned pipeline.
+    auto drawBatches = [&](size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
+        bool skinning = false;
+        for (size_t b = begin; b < end; ++b) {
+            const DrawBatch& batch = m_batches[b];
+            const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
+            if (batch.skinned != skinning) {
+                if (!skinnedPso || !gm->skinView.SizeInBytes)
+                    continue;
+                skinning = true;
+                cl->SetPipelineState(skinnedPso);
+            }
+            if (skinning)
+                cl->IASetVertexBuffers(2, 1, &gm->skinView);
+            cl->IASetVertexBuffers(0, 1, &gm->vbv);
+            cl->IASetIndexBuffer(&gm->ibv);
+            cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+        }
+    };
+
+    // GPU timestamps: one after each pass (named for the pass it ends).
+    auto stamp = [&](const char* name) {
+        uint32_t& n = m_timestampCount[m_frameIndex];
+        if (!m_timestamps || n >= kMaxTimestamps)
+            return;
+        cl->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + n);
+        m_timestampNames[m_frameIndex][n] = name;
+        ++n;
+    };
+    stamp("start");
 
     // 1) Shadows.
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -1381,13 +1586,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (!shadowsEnabled)
                 continue;
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            const Frustum lightFrustum(lightViewProj[c]);
-            for (const DrawEntry& d : m_draws)
-                if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
-                    drawMesh(d, c);
+            cl->SetPipelineState(m_shadowPso.Get());
+            passConstants(c);
+            drawBatches(cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
         }
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    stamp("shadows");
 
     // 2) Scene.
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1408,32 +1613,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->RSSetScissorRects(1, &sc);
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
-
-        const Frustum cameraFrustum(camera.projection * camera.view);
-        std::vector<std::pair<float, const DrawEntry*>> glass;
-        for (const DrawEntry& d : m_draws) {
-            if (!cameraFrustum.intersects(d.bounds)) {
-                ++m_stats.meshesCulled;
-                continue;
-            }
-            if (isGlassDraw(d.params)) {
-                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), &d});
-                continue;
-            }
-            drawMesh(d, 0);
-            ++m_stats.meshesDrawn;
-            m_stats.triangles += d.mesh->triangleCount();
-        }
+        passConstants(0);
+        drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
         // See-through glass last, farthest first.
-        if (!glass.empty() && m_glassPso && !wireframe) {
-            std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        if (glassBegin < m_batches.size() && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            for (const auto& g : glass) {
-                drawMesh(*g.second, 0);
-                ++m_stats.meshesDrawn;
-                m_stats.triangles += g.second->mesh->triangleCount();
-            }
+            drawBatches(glassBegin, m_batches.size(), nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -1441,6 +1626,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("scene");
     // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
     if (ambientOcclusion) {
         drawFullscreen(cl, m_ssaoPso.Get(), m_ao, T_SSAO);
@@ -1449,10 +1635,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     transition(cl, m_aoBlur, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("ambient occl.");
     // 4) Sky + reflections.
     drawFullscreen(cl, m_compositePso.Get(), m_composite, T_COMPOSITE);
     transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("sky+reflect");
     // 4) Bloom: shrink step by step, then grow back adding each level.
     if (fc.bloomStrength > 0.0f) {
         for (uint32_t i = 0; i < m_bloomCount; ++i) {
@@ -1471,6 +1659,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (m_bloomCount > 0)
         transition(cl, m_bloom[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("bloom");
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
     // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
@@ -1485,7 +1674,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     } else {
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
+    stamp("tonemap+AA");
     drawOverlay(cl, back);
+    stamp("HUD");
+    if (m_timestamps && m_timestampCount[m_frameIndex] > 0)
+        cl->ResolveQueryData(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps,
+                             m_timestampCount[m_frameIndex], m_timestampReadback.Get(),
+                             uint64_t(m_frameIndex) * kMaxTimestamps * sizeof(uint64_t));
 
     // A screenshot asked for: copy the finished frame into a buffer the CPU can read.
     ComPtr<ID3D12Resource> screenshot;

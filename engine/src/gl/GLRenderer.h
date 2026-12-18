@@ -18,11 +18,12 @@ class GLMesh final : public GpuMesh {
 public:
     GLMesh(const MeshData& data, MeshUsage usage);
     ~GLMesh() override;
-    void draw() const;
+    // `count` copies, their records starting at `first` in the instance buffer.
+    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
 
 private:
-    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0;
+    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0, m_skinVbo = 0;
     GLsizei m_indexCount = 0;
 };
 
@@ -76,6 +77,14 @@ private:
     // The 2D overlay.
     std::unique_ptr<Shader> m_overlayShader;
     GLuint m_overlayVao = 0, m_overlayVbo = 0, m_overlayTexture = 0;
+    // Per-instance data for this frame's draws (Renderer::InstanceRecord), refilled every frame.
+    GLuint m_instanceVbo = 0;
+    GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture
+    size_t m_boneCapacity = 0;
+    size_t m_instanceCapacity = 0;
+    std::vector<InstanceRecord> m_records;
+    std::vector<DrawBatch> m_batches;
+    std::vector<uint32_t> m_picked;
 };
 
 } // namespace redline

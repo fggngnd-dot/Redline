@@ -375,7 +375,53 @@ struct VSIn
     float mat : MATERIAL;
     float2 uv : TEXCOORD;
     float layer : LAYER;
+    // Per instance (vertex buffer slot 1): where this copy of the mesh is.
+    // Rows of its rotation; their w = camera-relative position of the mesh's (0,0,0).
+    float4 inst0 : INSTANCE0;
+    float4 inst1 : INSTANCE1;
+    float4 inst2 : INSTANCE2;
+    float4 instParams : INSTANCE3; // MeshInstance::params
+    float4 instExtra : INSTANCE4;  // x: first bone in the bone palette (skinned meshes)
+#ifdef SKINNED
+    // Slot 2: which bones bend this vertex, and how much.
+    uint4 bones : BONES;
+    float4 weights : WEIGHTS;
+#endif
 };
+
+#ifdef SKINNED
+// This frame's bones: three float4 rows (a 3x4 matrix) per bone.
+StructuredBuffer<float4> gBones : register(t16); // root SRV (shader model 5.0 has no register spaces)
+
+// Bends the bind-pose vertex by its bones (GPU skinning).
+void skinVertex(inout VSIn i)
+{
+    uint base = (uint)(i.instExtra.x + 0.5);
+    float4 r0 = 0.0, r1 = 0.0, r2 = 0.0;
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        float w = i.weights[k];
+        uint at = (base + i.bones[k]) * 3u;
+        r0 += gBones[at] * w;
+        r1 += gBones[at + 1u] * w;
+        r2 += gBones[at + 2u] * w;
+    }
+    float4 p = float4(i.pos, 1.0);
+    i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
+    float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
+    float len = length(n);
+    i.nrm = len > 1e-6 ? n / len : i.nrm;
+}
+#endif
+
+float3 instanceRotate(VSIn i, float3 v)
+{
+    return float3(dot(i.inst0.xyz, v), dot(i.inst1.xyz, v), dot(i.inst2.xyz, v));
+}
+
+float3 instancePlace(VSIn i, float3 v)
+{
+    return instanceRotate(i, v) + float3(i.inst0.w, i.inst1.w, i.inst2.w);
+}
 
 struct ShadowVSOut
 {
@@ -387,7 +433,10 @@ struct ShadowVSOut
 ShadowVSOut ShadowVS(VSIn i)
 {
     ShadowVSOut o;
-    o.pos = mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
+#ifdef SKINNED
+    skinVertex(i);
+#endif
+    o.pos = mul(gLightViewProj[gDrawIndex], float4(instancePlace(i, i.pos), 1.0));
     o.uv = i.uv;
     uint m = (uint)(i.mat + 0.5);
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
@@ -412,13 +461,18 @@ struct LitVSOut
     float3 rawColor : COLOR1; // the vertex colour as stored (windows keep numbers in it)
     nointerpolation uint mat : MATERIAL;
     nointerpolation int layer : LAYER;
+    nointerpolation float4 params : DRAWPARAMS;
 };
 
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
-    o.rel = meshRotate(i.pos) + gMeshOrigin;
-    o.nrm = meshRotate(i.nrm);
+#ifdef SKINNED
+    skinVertex(i);
+#endif
+    o.rel = instancePlace(i, i.pos);
+    o.nrm = instanceRotate(i, i.nrm);
+    o.params = i.instParams;
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
     o.rawColor = i.col;
     o.uv = i.uv;
@@ -679,20 +733,21 @@ float3 indoorLight(float3 rel)
 
 LitOut LitPS(LitVSOut i)
 {
+    float4 drawParams = i.params; // this instance's MeshInstance::params
     float3 N = normalize(i.nrm);
     float dist = length(i.rel);
     float3 V = -i.rel / max(dist, 1e-4);
     float3 L = normalize(gSunDir);
     float3 P = i.rel + gCameraPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
-    bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
-    if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
-    bool grassDraw = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 128u) != 0u;
+    bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
+    if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    bool grassDraw = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 128u) != 0u;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
         hash12(floor(i.svPos.xy)) < smoothstep(40.0, 62.0, dist)) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
-    bool pane = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 32u) != 0u;
+    bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
 
     float3 albedo = i.albedo;
@@ -925,8 +980,8 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_PAINT) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
-        float3 tint = any(gDrawParams.rgb > 0.0) ? gDrawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = ((uint)(max(gDrawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        float3 tint = any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
@@ -951,7 +1006,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.7;
         textured = false;
     } else if (i.mat == MAT_LAMP) {
-        uint bits = (uint)(max(gDrawParams.w, 0.0) + 0.5);
+        uint bits = (uint)(max(drawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
         if (i.uv.x < 0.5) {        // headlight: a chrome reflector behind clear glass
@@ -985,7 +1040,7 @@ LitOut LitPS(LitVSOut i)
 
     // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
     float grid = 1.0;
-    if ((((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
         grid = gridPower(P.xz);
         if (i.mat == MAT_FACADE || i.mat == MAT_WINDOW || i.mat == MAT_GLASS || i.mat == MAT_SIGN ||
             i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR)
@@ -1079,11 +1134,11 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
-    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 256u) != 0u;
+    bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
-        paneAlpha = saturate(gDrawParams.x) * smoothstep(0.0, 0.7, nv);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
