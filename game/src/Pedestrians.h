@@ -57,6 +57,7 @@ struct Disturbance {
     bool crime = false;     // worth calling the police about
     uint32_t incident = 0;  // which incident (so several calls about one thing count as one)
     std::string what;       // for the police report, e.g. "a man waving a gun"
+    uint8_t hops = 0;       // panic passed on from runner to runner: how many times (it dies out after 2)
     uint32_t onlyFor = 0;   // non-zero: only this person noticed it (stealth/: their detection meter filled)
 };
 
@@ -175,6 +176,8 @@ struct Pedestrian {
     bool willCall = false;
     bool called = false;
     float calmIn = 0.0f;
+    uint8_t panicHops = 0;   // scared second hand: how far from the real thing (Disturbance::hops)
+    float sinceScare = 0.0f; // seconds since the last thing that scared them (they calm down ~15 s after)
 
     // Knocked down.
     // Staff at a counter (places/PlaceSystem): they keep to their post, never

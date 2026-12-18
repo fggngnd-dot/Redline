@@ -30,6 +30,9 @@ public:
     // Call once a frame (takes the sim's barks).
     void drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden);
 
+    // Wasted: "watch the aftermath" prompt, and the fade to black and back at the hospital. Draw it last.
+    void drawCurtain(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const std::string& wakeKey);
+
 private:
     struct Shout {
         uint32_t who = 0;
