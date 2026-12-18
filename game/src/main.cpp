@@ -75,6 +75,7 @@
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "Surfaces.h"
@@ -550,6 +551,7 @@ struct Options {
     std::string worldAudioDemo;
     std::string settingsFile;
     std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
+    std::string writePopulation; // --write-population FILE: the built-in population table as a file, then quit
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
 };
@@ -939,6 +941,8 @@ Options parseOptions(int argc, char** argv)
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--write-handling") && i + 1 < argc) {
             o.writeHandling = argv[++i];
+        } else if (!std::strcmp(argv[i], "--write-population") && i + 1 < argc) {
+            o.writePopulation = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
         }
@@ -1100,6 +1104,17 @@ int run(int argc, char** argv)
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
         std::printf("Wrote %s (%zu cars)\n", opt.writeHandling.c_str(), models.size());
+        return 0;
+    }
+    if (!opt.writePopulation.empty()) {
+        // The table built into Population.cpp, for assets/population/population.txt.
+        std::FILE* f = std::fopen(opt.writePopulation.c_str(), "wb");
+        if (!f)
+            return 1;
+        const std::string text = sandbox::writePopulation(sandbox::builtInPopulation());
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+        std::printf("Wrote %s\n", opt.writePopulation.c_str());
         return 0;
     }
     if (!opt.audioDemo.empty()) {
@@ -1584,6 +1599,29 @@ int run(int argc, char** argv)
         }
         redline::log::info("Handling reloaded from " + handlingWatch.path() + (report.empty() ? "" : ":\n" + report));
         frontEnd.toast(report.empty() ? "HANDLING RELOADED" : "HANDLING RELOADED, WITH PROBLEMS (SEE LOG)");
+    };
+    // The population table: reloaded when saved (or from the dev menu).
+    sandbox::HandlingWatch populationWatch(sandbox::populationPath());
+    auto reloadPopulationNow = [&] {
+        std::FILE* f = populationWatch.path().empty() ? nullptr : std::fopen(populationWatch.path().c_str(), "rb");
+        if (!f) {
+            frontEnd.toast("NO POPULATION FILE");
+            return;
+        }
+        std::string text, report;
+        char buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
+            text.append(buf, n);
+        std::fclose(f);
+        sandbox::PopulationTable table = sandbox::builtInPopulation();
+        if (!sandbox::applyPopulation(text, table, &report)) {
+            frontEnd.toast("POPULATION FILE UNREADABLE");
+            return;
+        }
+        sandbox::setPopulation(table);
+        redline::log::info("Population reloaded from " + populationWatch.path() + (report.empty() ? "" : ":\n" + report));
+        frontEnd.toast(report.empty() ? "POPULATION RELOADED" : "POPULATION RELOADED, WITH PROBLEMS (SEE LOG)");
     };
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
@@ -2077,6 +2115,9 @@ int run(int argc, char** argv)
             dev.addButton("WORLD", "Reload handling", "Reads the handling file again (assets/handling/handling.txt): every car's engine, gears, brakes, springs, grip and tyres. It also reloads by itself when the file is saved.", [&] {
                 reloadHandlingNow();
             });
+            dev.addButton("WORLD", "Reload population", "Reads the population table again (assets/population/population.txt): how busy the streets are, who is out and what they get up to, by district and hour. It also reloads by itself when the file is saved.", [&] {
+                reloadPopulationNow();
+            });
             dev.addButton("WORLD", "Black out this district", "Trips the substation that feeds where you stand; a repair crew drives out.", [&, nearestStation] {
                 const int n = nearestStation();
                 if (n >= 0) {
@@ -2531,6 +2572,8 @@ int run(int argc, char** argv)
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
             reloadHandlingNow();
+        if (populationWatch.changed(window.time()))
+            reloadPopulationNow();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);

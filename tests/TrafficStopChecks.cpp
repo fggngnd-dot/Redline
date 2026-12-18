@@ -24,6 +24,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
 #include <memory>
@@ -126,6 +127,11 @@ Street findStreet(const World& w, glm::vec2 near)
 
 int main()
 {
+#ifdef _WIN32
+    _putenv("REDLINE_HIT_LOG=1");
+#else
+    setenv("REDLINE_HIT_LOG", "1", 1);
+#endif
     std::printf("Traffic law:\n");
     {
         check(law::fineFor(Offence::Speeding, 12) == 120, "12 over is $120", law::fineFor(Offence::Speeding, 12));

@@ -1520,7 +1520,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         }
         if (!hurt)
             return 0;
-        float best = 30.0f;
+        float best = 60.0f; // a partner off chasing someone runs back for them
         for (uint32_t id : u.crew) {
             Pedestrian* p = people.find(id);
             if (p && !p->hidden && p->state == Pedestrian::State::Responding && p->id != hurt->id) {

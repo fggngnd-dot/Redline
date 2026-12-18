@@ -10,7 +10,7 @@
 namespace sandbox {
 
 struct PedestrianSystem::Scene {
-    enum class Kind : int { Bench, Group, Loner, Worker, Argument, Busker, Play, Grass, Washer, Count };
+    enum class Kind : int { Bench, Group, Loner, Worker, Argument, Busker, Play, Grass, Washer, Point, Count };
     uint32_t id = 0;
     Kind kind = Kind::Loner;
     glm::vec2 centre{0.0f};

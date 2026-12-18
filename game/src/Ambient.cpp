@@ -21,6 +21,7 @@
 
 #include "AmbientScene.h"
 #include "Pedestrians.h"
+#include "Population.h"
 #include "Random.h"
 #include "StreetProps.h"
 #include "Streets.h"
@@ -335,7 +336,7 @@ Pedestrian& PedestrianSystem::addPerson(const World& w, glm::vec2 at, float yaw,
     p.id = m_nextId++;
     p.seed = seed;
     const auto& looks = pedLooks();
-    p.look = look >= 0 ? std::min(look, int(looks.size()) - 1) : int(seed % uint64_t(kCivilianLooks));
+    p.look = look >= 0 ? std::min(look, int(looks.size()) - 1) : pickLook(populationAt(w, at), seed, kCivilianLooks);
     p.walkSpeed = looks[size_t(p.look)].walkSpeed;
     p.position = {at.x, groundY(w, at), at.y};
     p.yaw = yaw;
@@ -432,13 +433,13 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
     if (!initial && m_time < m_nextSceneTry)
         return;
     m_nextSceneTry = m_time + 0.75f;
-    const float busy = std::clamp(w.density(c) * 1.25f + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
-    const int budget = int(float(maxPeople) * busy * 0.42f);
+    const PopRow here = populationAt(w, c);
+    const float busy = std::clamp(w.density(c) * 1.25f * here.people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    const int budget = int(float(maxPeople) * busy * here.scenes);
     int inScenes = 0;
     for (const auto& p : m_people)
         if (p->scene)
             ++inScenes;
-    const int part = dayPart(hour);
     const int reach = int(range * 0.85f / w.pitch());
     const int cbx = w.blockX(c.x), cbz = w.blockZ(c.y);
     for (int attempt = 0; attempt < (initial ? 160 : 3) && inScenes < budget; ++attempt) {
@@ -446,31 +447,13 @@ void PedestrianSystem::spawnScenes(const World& w, glm::vec2 c, bool initial)
         const int bx = cbx + rng.range(-reach, reach), bz = cbz + rng.range(-reach, reach);
         if (!streets::hasSidewalk(w, bx, bz))
             continue;
-        const BlockKind bk = w.blockKind(bx, bz);
-        const bool green = bk == BlockKind::Park || bk == BlockKind::Shore;
-        const float density = w.density(glm::vec2(w.origin().x + (float(bx) + 0.5f) * w.pitch(),
-                                                  w.origin().y + (float(bz) + 0.5f) * w.pitch()));
-        // What kind of scene, by place and hour.
+        // What kind of scene, by place and hour (the population table).
+        const glm::vec2 mid(w.origin().x + (float(bx) + 0.5f) * w.pitch(), w.origin().y + (float(bz) + 0.5f) * w.pitch());
+        const PopRow row = populationAt(w, mid);
         float weight[int(Kind::Count)] = {};
-        const bool day = part < 3;
-        if (green) {
-            weight[int(Kind::Bench)] = 1.5f;
-            weight[int(Kind::Group)] = 2.0f;
-            weight[int(Kind::Loner)] = 1.0f;
-            weight[int(Kind::Play)] = day ? 3.0f : 0.2f;
-            weight[int(Kind::Grass)] = day ? 3.0f : 0.5f;
-            weight[int(Kind::Worker)] = part <= 1 ? 0.8f : 0.1f;
-            weight[int(Kind::Busker)] = day ? 0.8f : 0.2f;
-            weight[int(Kind::Argument)] = part == 3 ? 0.6f : 0.15f;
-        } else {
-            weight[int(Kind::Bench)] = 3.0f;
-            weight[int(Kind::Group)] = part >= 2 ? 5.0f : 3.0f;
-            weight[int(Kind::Loner)] = 4.0f;
-            weight[int(Kind::Worker)] = part == 0 ? 3.0f : part == 1 ? 1.5f : part == 2 ? 0.6f : 0.15f;
-            weight[int(Kind::Washer)] = (density > 0.4f && part <= 1) ? 1.0f : 0.0f;
-            weight[int(Kind::Argument)] = part == 3 ? 1.4f : 0.4f;
-            weight[int(Kind::Busker)] = density > 0.45f ? (day ? 1.3f : 0.4f) : 0.1f;
-        }
+        static_assert(int(Kind::Count) == int(PopScene::Count), "scene kinds and the population table's scene keys match");
+        for (int k = 0; k < int(Kind::Count); ++k)
+            weight[k] = row.scene[size_t(k)];
         float total = 0.0f;
         for (float x : weight)
             total += x;
@@ -508,7 +491,20 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
     bool shopDoor = false;
     std::vector<StreetProp> props;
     StreetProp bench{};
-    if (kind == Kind::Bench) {
+    ScenarioPoint point{};
+    if (kind == Kind::Point) {
+        // Someone already at one of the block's scenario points (open at this hour).
+        const PopDistrict pd = popDistrict(w, glm::vec2((b.x0 + b.x1) * 0.5f, (b.z0 + b.z1) * 0.5f));
+        std::vector<const ScenarioPoint*> open;
+        for (const ScenarioPoint& sp : blockPoints(w, bx, bz))
+            if (sp.kind != PointKind::Bench && pointOpen(sp.kind, hour, pd) && pointUsers(sp.key) == 0) // (benches: Kind::Bench)
+                open.push_back(&sp);
+        if (open.empty())
+            return 0;
+        point = *open[size_t(rng.range(0, int(open.size()) - 1))];
+        at = point.at;
+        out = point.face;
+    } else if (kind == Kind::Bench) {
         streetPropsForBlock(w, bx, bz, props);
         bool found = false;
         for (const StreetProp& sp : props)
@@ -633,6 +629,27 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
             Pedestrian& p = person(at + out * (hammer ? 0.0f : 0.6f), hammer ? inYaw : outYaw + rng.range(-1.2f, 1.2f));
             startActivity(p, hammer ? Activity::Hammer : Activity::Sweep, longTime);
         }
+        break;
+    }
+    case Kind::Point: {
+        const PointInfo& info = pointInfo(point.kind);
+        const int n = (info.capacity >= 2 && rng.chance(0.4f)) ? 2 : 1;
+        for (int i = 0; i < n; ++i) {
+            const float side = n == 2 ? (i == 0 ? -0.5f : 0.5f) * point.spread : 0.0f;
+            Pedestrian& p = person(at + along * side, outYaw);
+            p.pointKey = point.key;
+            if (info.seat >= 0.0f) {
+                p.seatHeight = info.seat;
+                p.sitBlend = 1.0f;
+            }
+            int acts = 0;
+            while (acts < 3 && info.acts[acts] != Activity::None)
+                ++acts;
+            startActivity(p, info.acts[rng.range(0, std::max(acts, 1) - 1)], longTime);
+            if (n == 2 && info.seat < 0.0f)
+                face(p, at + out * 1.5f); // a little toward each other
+        }
+        s.until = m_time + rng.range(info.stayMin, info.stayMax) * 1.3f;
         break;
     }
     case Kind::Washer: {
@@ -825,6 +842,21 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
 
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
+        // Done with their scenario point (or called away from it).
+        if (p.toPoint && p.state != S::Walking) {
+            p.toPoint = false;
+            p.pointKey = 0;
+        } else if (p.pointKey && !p.toPoint && p.state != S::Idle) {
+            p.pointKey = 0;
+        }
+        // Sitting down on a seat they walked up to.
+        if (p.state == S::Idle && p.seatHeight > 0.05f && p.sitBlend < 1.0f && p.rising <= 0.0f)
+            p.sitBlend = std::min(1.0f, p.sitBlend + dt / std::max(0.4f, motion::sitDownSeconds()));
+        // Walking by: now and then they stop at something on the way.
+        if (ambient && p.state == S::Walking && !p.pointKey && m_time >= p.nextPointLook) {
+            p.nextPointLook = m_time + 2.0f + float(p.id % 7u) * 0.15f;
+            lookForPoint(w, p);
+        }
         p.activityTime += dt;
         if (p.activity != Activity::None && calmState(p.state))
             p.activityBlend = std::min(1.0f, p.activityBlend + dt / 0.6f);
@@ -894,6 +926,99 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
             }
         }
         ++i;
+    }
+}
+
+// ---- Scenario points and the population table ------------------------------------
+
+PopRow PedestrianSystem::populationAt(const World& w, glm::vec2 at) const
+{
+    return population().at(popDistrict(w, at), hour);
+}
+
+const std::vector<ScenarioPoint>& PedestrianSystem::blockPoints(const World& w, int bx, int bz)
+{
+    const uint64_t key = (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz);
+    auto it = m_points.find(key);
+    if (it != m_points.end())
+        return it->second;
+    if (m_points.size() > 256) {
+        // Forget the blocks far from the player.
+        const int pbx = w.blockX(m_player.x), pbz = w.blockZ(m_player.z);
+        for (auto i = m_points.begin(); i != m_points.end();) {
+            const int kx = int(int32_t(uint32_t(i->first >> 32))), kz = int(int32_t(uint32_t(i->first)));
+            if (std::max(std::abs(kx - pbx), std::abs(kz - pbz)) > 4)
+                i = m_points.erase(i);
+            else
+                ++i;
+        }
+    }
+    std::vector<ScenarioPoint> points;
+    scenarioPointsForBlock(w, bx, bz, points);
+    return m_points.emplace(key, std::move(points)).first->second;
+}
+
+int PedestrianSystem::pointUsers(uint32_t key) const
+{
+    int n = 0;
+    for (const auto& p : m_people)
+        if (p->pointKey == key)
+            ++n;
+    return n;
+}
+
+int PedestrianSystem::peopleAtPoints() const
+{
+    int n = 0;
+    for (const auto& p : m_people)
+        if (p->pointKey && !p->toPoint && p->state == Pedestrian::State::Idle)
+            ++n;
+    return n;
+}
+
+void PedestrianSystem::lookForPoint(const World& w, Pedestrian& p)
+{
+    if (p.role != Pedestrian::Role::Civilian || p.follow || p.dog || p.jogger || p.scene || p.stationed || p.hidden ||
+        p.fear > 0.3f || p.injury > 0.1f || p.carry == Prop::Suitcase)
+        return;
+    for (const auto& o : m_people)
+        if (o->follow == p.id)
+            return; // a friend alongside: they keep walking together
+    const glm::vec2 pos = flat(p.position);
+    const PopRow row = populationAt(w, pos);
+    const PopDistrict pd = popDistrict(w, pos);
+    Random rng(hashOf(p.seed, uint64_t(m_time * 4.0f), 0x9017B));
+    const glm::vec2 ahead = heading(p.yaw);
+    for (const ScenarioPoint& sp : blockPoints(w, p.bx, p.bz)) {
+        const glm::vec2 to = sp.at - pos;
+        const float d = glm::length(to);
+        if (d < 1.2f || d > 10.0f || glm::dot(to / d, ahead) < 0.35f)
+            continue;
+        const PointInfo& info = pointInfo(sp.kind);
+        if (!pointOpen(sp.kind, hour, pd))
+            continue;
+        const int users = pointUsers(sp.key);
+        if (users >= int(info.capacity))
+            continue;
+        // Mostly on their own; a free seat beside someone is fine too.
+        if (!rng.chance(info.use * row.stops * (users ? 0.5f : 1.0f)))
+            continue;
+        const glm::vec2 along(sp.face.y, -sp.face.x);
+        p.pointKey = sp.key;
+        p.toPoint = true;
+        p.pointAt = sp.at + along * (users ? 0.5f * sp.spread : (info.capacity >= 2 ? -0.5f * sp.spread : 0.0f));
+        p.pointYaw = yawToward(sp.face);
+        p.pointSeat = info.seat;
+        p.pointStay = rng.range(info.stayMin, info.stayMax);
+        int acts = 0;
+        while (acts < 3 && info.acts[acts] != Activity::None)
+            ++acts;
+        p.pointAct = info.acts[rng.range(0, std::max(acts, 1) - 1)];
+        // Already busy with a coffee or the phone on a bench: they keep it.
+        if (info.seat >= 0.0f && p.activity != Activity::None && motion::activityInfo(p.activity).walkable)
+            p.pointAct = p.activity;
+        ++m_pointVisits;
+        return;
     }
 }
 
@@ -982,6 +1107,17 @@ void PedestrianSystem::ambientPose(Pedestrian& p, HumanoidPose& pose, float dt)
                 HumanoidPose seat;
                 motion::sitAt(Activity::Sit, seed, p.seatHeight, scale, seat);
                 act.pelvisOffset.y += seat.pelvisOffset.y * (1.0f - std::clamp(t * 1.6f, 0.0f, 1.0f));
+                pose = act;
+            }
+            return;
+        }
+        if (p.seatHeight > 0.05f && p.sitBlend < 1.0f) {
+            // Sitting down (on a bench they walked up to).
+            const float t = p.sitBlend;
+            if (motion::sitDownPose(t, act)) {
+                HumanoidPose seat;
+                motion::sitAt(Activity::Sit, seed, p.seatHeight, scale, seat);
+                act.pelvisOffset.y += seat.pelvisOffset.y * std::clamp((t - 0.375f) * 1.6f, 0.0f, 1.0f);
                 pose = act;
             }
             return;

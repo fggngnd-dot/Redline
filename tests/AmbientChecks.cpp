@@ -13,10 +13,17 @@
 //   * a shot sends everyone running: they stop what they're doing, get up off
 //     the benches and drop what they hold;
 //   * friends walking together stay side by side;
-//   * the cost per game second stays small.
+//   * the cost per game second stays small;
+//   * the population table (Population.h) reads back what it writes, blends
+//     between hours, picks office looks downtown in the morning and older
+//     people in the neighbourhoods, and empties the streets at night;
+//   * scenario points (ScenarioPoints.h) sit on the sidewalks, open by the
+//     hour, and people walking by stop to use them.
 //
 // Run RedlineAmbientChecks; it returns non-zero if any check failed.
 
+#include "Population.h"
+#include "ScenarioPoints.h"
 #include "Simulation.h"
 #include "World.h"
 #include "motion/Activities.h"
@@ -248,8 +255,140 @@ int main()
     check(beerNight > beerMorning, "more beers and smokes at night", beerNight - beerMorning);
     check(dogsSeen + best.dogs >= 1, "someone walking a dog", dogsSeen + best.dogs);
 
+    std::printf("Population table:\n");
+    {
+        const PopulationTable built = builtInPopulation();
+        PopulationTable back{};
+        std::string report;
+        const bool read = applyPopulation(writePopulation(built), back, &report);
+        float worst = 0.0f;
+        for (size_t d = 0; d < size_t(PopDistrict::Count); ++d)
+            for (int r = 0; r < kPopRows; ++r) {
+                const PopRow &a = built.rows[d][size_t(r)], &b = back.rows[d][size_t(r)];
+                worst = std::max({worst, std::abs(a.people - b.people), std::abs(a.scenes - b.scenes), std::abs(a.stops - b.stops)});
+                for (size_t k = 0; k < a.style.size(); ++k)
+                    worst = std::max(worst, std::abs(a.style[k] - b.style[k]));
+                for (size_t k = 0; k < a.scene.size(); ++k)
+                    worst = std::max(worst, std::abs(a.scene[k] - b.scene[k]));
+            }
+        check(read && report.empty() && worst < 1e-4f, "the written table reads back the same (worst difference)", worst);
+        PopulationTable edit = built;
+        applyPopulation("[downtown]\n08 people=2.5\n10 office=9 # people kept from 08\n[nowhere]\n12 people=1\n[park]\n14 bogus=3\n", edit,
+                        &report);
+        const auto& dt = edit.rows[size_t(PopDistrict::Downtown)];
+        check(dt[4].people == 2.5f && dt[5].people == 2.5f && dt[5].style[size_t(LookStyle::Office)] == 9.0f,
+              "a row left short keeps the values above it", dt[5].people);
+        check(report.find("nowhere") != std::string::npos && report.find("bogus") != std::string::npos,
+              "unknown districts and keys are reported", double(report.size()));
+        const float ten = built.at(PopDistrict::Downtown, 10.0f).people;
+        const float mid = 0.5f * (built.rows[0][4].people + built.rows[0][5].people);
+        check(std::abs(ten - mid) < 1e-4f && std::abs(built.at(PopDistrict::Downtown, 9.0f).people - built.rows[0][4].people) < 1e-4f,
+              "each row holds the middle of its two hours: 10 AM is half the 8 and half the 10 o'clock rows", ten);
+
+        int styles[int(LookStyle::Count)] = {};
+        for (int i = 0; i < kCivilianLooks; ++i)
+            ++styles[int(lookStyle(pedLooks()[size_t(i)]))];
+        std::printf("    looks: %d office, %d casual, %d sporty, %d older\n", styles[0], styles[1], styles[2], styles[3]);
+        check(styles[0] > 0 && styles[1] > 0 && styles[2] > 0 && styles[3] > 0, "every kind of look among the civilians",
+              std::min({styles[0], styles[1], styles[2], styles[3]}));
+        auto share = [&](PopDistrict d, float hour, LookStyle st) {
+            int n = 0;
+            const PopRow row = built.at(d, hour);
+            for (uint64_t seed = 0; seed < 3000; ++seed)
+                if (lookStyle(pedLooks()[size_t(pickLook(row, seed * 7919u + 13u, kCivilianLooks))]) == st)
+                    ++n;
+            return double(n) / 3000.0;
+        };
+        const double officeDowntown = share(PopDistrict::Downtown, 9.0f, LookStyle::Office);
+        const double officeNeighbour = share(PopDistrict::Neighbour, 13.0f, LookStyle::Office);
+        const double olderDowntown = share(PopDistrict::Downtown, 9.0f, LookStyle::Older);
+        const double olderNeighbour = share(PopDistrict::Neighbour, 13.0f, LookStyle::Older);
+        std::printf("    office looks: downtown 9 AM %.0f%%, neighbourhood 1 PM %.0f%%; older: %.0f%% vs %.0f%%\n",
+                    officeDowntown * 100.0, officeNeighbour * 100.0, olderDowntown * 100.0, olderNeighbour * 100.0);
+        check(officeDowntown > officeNeighbour * 1.5, "office workers downtown in the morning", officeDowntown);
+        check(olderNeighbour > olderDowntown * 1.5, "older people in the neighbourhoods by day", olderNeighbour);
+
+        // The same street at noon and at 3 AM.
+        int people[2] = {};
+        for (int k = 0; k < 2; ++k) {
+            Simulation sp(world);
+            sp.pedestrians().hour = k == 0 ? 12.5f : 3.0f;
+            run(sp, 20.0f);
+            people[k] = sp.pedestrians().stats().total;
+        }
+        const PopDistrict here = popDistrict(*world, glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        std::printf("    around the player (%s): %d people at noon, %d at 3 AM\n", popDistrictName(here), people[0], people[1]);
+        check(people[1] * 2 < people[0], "the streets empty out at night", double(people[1]) / std::max(people[0], 1));
+    }
+
+    std::printf("Scenario points:\n");
+    {
+        const glm::vec3 me = sim.player().feet();
+        const int cbx = world->blockX(me.x), cbz = world->blockZ(me.z);
+        int kinds[int(PointKind::Count)] = {};
+        int total = 0, offSidewalk = 0, inBuilding = 0;
+        std::vector<ScenarioPoint> pts;
+        for (int dz = -4; dz <= 4; ++dz)
+            for (int dx = -4; dx <= 4; ++dx) {
+                pts.clear();
+                scenarioPointsForBlock(*world, cbx + dx, cbz + dz, pts);
+                if (pts.empty())
+                    continue;
+                const BlockPlan b = world->planBlock(cbx + dx, cbz + dz);
+                for (const ScenarioPoint& sp : pts) {
+                    ++total;
+                    ++kinds[int(sp.kind)];
+                    if (sp.at.x < b.x0 + 0.1f || sp.at.x > b.x1 - 0.1f || sp.at.y < b.z0 + 0.1f || sp.at.y > b.z1 - 0.1f)
+                        ++offSidewalk;
+                    for (const Lot& lot : b.lots)
+                        if (!lot.utility && sp.at.x > lot.x0 + 0.05f && sp.at.x < lot.x1 - 0.05f && sp.at.y > lot.z0 + 0.05f &&
+                            sp.at.y < lot.z1 - 0.05f)
+                            ++inBuilding;
+                }
+            }
+        int kindsSeen = 0;
+        std::string list;
+        for (int k = 0; k < int(PointKind::Count); ++k)
+            if (kinds[k]) {
+                ++kindsSeen;
+                list += std::string(" ") + pointInfo(PointKind(k)).name + " " + std::to_string(kinds[k]) + ",";
+            }
+        std::printf("    %d points on 81 blocks:%s\n", total, list.c_str());
+        check(kindsSeen >= 6, "kinds of scenario point around the player", kindsSeen);
+        check(offSidewalk == 0, "points on the block's sidewalk, not in the road", offSidewalk);
+        check(inBuilding == 0, "no point inside a building", inBuilding);
+        check(!pointOpen(PointKind::SmokeBreak, 23.0f, PopDistrict::Downtown) && pointOpen(PointKind::NightDoor, 23.0f, PopDistrict::Downtown) &&
+                  !pointOpen(PointKind::NightDoor, 12.0f, PopDistrict::Downtown) && pointOpen(PointKind::NightDoor, 1.0f, PopDistrict::Midrise) &&
+                  !pointOpen(PointKind::LampPost, 23.0f, PopDistrict::Downtown) && pointOpen(PointKind::LampPost, 23.0f, PopDistrict::Neighbour),
+              "points keep their hours (smoke breaks by day, doorways and lamp posts at night)", 1);
+
+        // People walking by stop at them.
+        Simulation sv(world);
+        sv.pedestrians().hour = 12.5f;
+        int most = 0, seated = 0, placed = 0, checked = 0;
+        for (int i = 0; i < 120 * 2; ++i) {
+            run(sv, 0.5f);
+            most = std::max(most, sv.pedestrians().peopleAtPoints());
+            for (const auto& p : sv.pedestrians().people()) {
+                if (!p->pointKey || p->toPoint || p->state != Pedestrian::State::Idle || p->scene)
+                    continue;
+                if (p->seatHeight > 0.05f && p->sitBlend >= 1.0f)
+                    ++seated;
+                // Where they stand: on the point they walked to.
+                ++checked;
+                if (glm::length(glm::vec2(p->position.x, p->position.z) - p->pointAt) < 0.6f)
+                    ++placed;
+            }
+        }
+        std::printf("    2 minutes at noon: %d stops on the way, up to %d people at points at once, %d/%d samples on the spot, %d seated samples\n",
+                    sv.pedestrians().pointVisits(), most, placed, checked, seated);
+        check(sv.pedestrians().pointVisits() >= 4, "passers-by stopped at scenario points", sv.pedestrians().pointVisits());
+        check(most >= 2, "people at scenario points at once", most);
+        check(checked > 0 && placed * 10 >= checked * 9, "they stand where the point is", checked ? double(placed) / checked : 0.0);
+    }
+
     std::printf("Every kind of scene:\n");
-    static const char* names[] = {"bench", "group", "loner", "worker", "argument", "busker", "park game", "grass", "window washer"};
+    static const char* names[] = {"bench", "group", "loner", "worker", "argument", "busker", "park game", "grass", "window washer", "point"};
     // A park for the park scenes: the nearest Park block to the player.
     glm::vec3 park{0.0f};
     {
@@ -268,7 +407,7 @@ int main()
                 }
     }
     int made = 0;
-    for (int k = 0; k < 9; ++k) {
+    for (int k = 0; k < 10; ++k) {
         const bool inPark = k == 6 || k == 7;
         Simulation s3(world);
         if (inPark)
@@ -288,7 +427,7 @@ int main()
         if (id && still > 0)
             ++made;
     }
-    check(made == 9, "scene kinds set up and going", made);
+    check(made == 10, "scene kinds set up and going", made);
 
     std::printf("Arguments:\n");
     {
