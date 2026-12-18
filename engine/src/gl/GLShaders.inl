@@ -432,18 +432,33 @@ float V_SmithGGX(float NdotV, float NdotL, float a)
 
 vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 
-// Street lamps and headlights near the camera (see Renderer::localLights).
-uniform int uLocalCount;
-uniform vec4 uLocalPos[32];   // xyz position, w how far it reaches
-uniform vec4 uLocalColor[32]; // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
-uniform vec4 uLocalDir[32];   // xyz the way the cone points, w cos where it's at full brightness
+// Street lamps, headlights, signs... (Renderer::localLights), read from the
+// clustered light grid (Renderer::LightGrid): this pixel's cluster lists the
+// lights that can reach it.
+uniform usamplerBuffer uLightGrid; // rows of uvec4
+uniform vec4 uLightGridInfo;       // header row, index row, slice scale, 1 = any lights
+uniform vec3 uViewForward;
+uniform vec2 uScreenSize;
+
+vec4 gridRow(int row) { return uintBitsToFloat(texelFetch(uLightGrid, row)); }
+uint gridUint(int at, int base) { return texelFetch(uLightGrid, base + at / 4)[at % 4]; }
 
 vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
 {
     vec3 sum = vec3(0.0);
-    for (int k = 0; k < uLocalCount; ++k) {
-        vec3 Lv = uLocalPos[k].xyz - P;
-        float r = uLocalPos[k].w;
+    if (uLightGridInfo.w < 0.5)
+        return sum;
+    float depth = dot(P - uCameraPos, uViewForward);
+    int x = min(int(gl_FragCoord.x / uScreenSize.x * 16.0), 15);
+    int y = min(int(gl_FragCoord.y / uScreenSize.y * 9.0), 8);
+    int z = depth < 1.0 ? 0 : min(1 + int(floor(log(depth) * uLightGridInfo.z)), 23);
+    uint h = gridUint((z * 9 + y) * 16 + x, int(uLightGridInfo.x));
+    int first = int(h >> 12u), count = int(h & 4095u);
+    for (int k = 0; k < count; ++k) {
+        int li = int(gridUint(first + k, int(uLightGridInfo.y)));
+        vec4 Pr = gridRow(li * 3);
+        vec3 Lv = Pr.xyz - P;
+        float r = Pr.w;
         float d2 = dot(Lv, Lv);
         if (d2 >= r * r)
             continue;
@@ -453,9 +468,11 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
             continue;
         float fall = 1.0 - d2 / (r * r);
         float atten = fall * fall / (d2 + 0.5);
-        vec4 C = uLocalColor[k];
-        if (C.w > -1.5)
-            atten *= smoothstep(C.w, uLocalDir[k].w, dot(-L, uLocalDir[k].xyz));
+        vec4 C = gridRow(li * 3 + 1);
+        if (C.w > -1.5) {
+            vec4 D = gridRow(li * 3 + 2);
+            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+        }
         if (atten <= 0.0)
             continue;
         vec3 H = normalize(L + V);
