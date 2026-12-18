@@ -173,7 +173,7 @@ int main()
     auto clearRun = [&](const glm::vec3& at, const glm::vec2& dir) {
         const glm::vec3 d(dir.x, 0.0f, dir.y), side(-dir.y, 0.0f, dir.x);
         for (float lateral : {-1.0f, 0.0f, 1.0f})
-            for (float h : {0.4f, 1.0f}) {
+            for (float h : {0.1f, 0.4f, 1.0f}) { // (0.1: no kerb to climb on the way)
                 const glm::vec3 from = at - d * 11.5f + side * lateral + glm::vec3(0, h, 0);
                 if (sim.physics().castRay(from, from + d * 10.0f, false).hit)
                     return false;
@@ -183,11 +183,12 @@ int main()
     };
     // Someone idling or on the phone first: a person waiting at a crossing
     // walks off when the light changes and the car misses them. Up to three
-    // tries: traffic streams in on its own clock, and a crash nearby (a car
-    // the spawned one lands against) sends the person running before the car
-    // gets to them, which is right but not what's being checked here.
+    // tries, each somewhere else: the car can stall against something the
+    // rays don't see, or a crash nearby sends the person running before the
+    // car gets to them (right, but not what's being checked here).
     bool knocked = false, tried = false;
     std::vector<uint32_t> skip;
+    std::vector<glm::vec3> triedAt;
     for (int attempt = 0; attempt < 3 && !knocked; ++attempt) {
         const Pedestrian* victim = nullptr;
         float runYaw = 0.0f;
@@ -197,7 +198,9 @@ int main()
                 if (victim)
                     break;
                 // (Not someone sitting on a bench: there's street furniture in front of them.)
-                const bool free = p->seatHeight < 0.0f && std::find(skip.begin(), skip.end(), p->id) == skip.end();
+                bool free = p->seatHeight < 0.0f && std::find(skip.begin(), skip.end(), p->id) == skip.end();
+                for (const glm::vec3& t : triedAt) // somewhere else than last time
+                    free = free && glm::length(p->position - t) > 8.0f;
                 // Idle first; then someone on the phone to the police (they walk off
                 // when the call ends); then someone waiting at a crossing.
                 const bool still = free && (pass == 0 ? p->state == S::Idle
@@ -219,8 +222,9 @@ int main()
         const glm::vec3 at = victim->position;
         const uint32_t id = victim->id;
         skip.push_back(id);
+        triedAt.push_back(at);
         if (attempt > 0)
-            std::printf("    (they got out of the way; another try)\n");
+            std::printf("    (the car didn't get them; another try somewhere else)\n");
         sim.spawnPlayerInCar(0, at - glm::vec3(std::sin(runYaw), 0.0f, std::cos(runYaw)) * 9.0f, runYaw);
         SimInput drive;
         drive.drive.throttle = 1.0f;
