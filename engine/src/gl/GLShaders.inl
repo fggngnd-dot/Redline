@@ -2210,6 +2210,53 @@ void main()
 }
 )GLSL";
 
+// Upscaling (look step 1b): the tone-mapped picture, drawn at fewer pixels,
+// rebuilt at the window's size: a Catmull-Rom filter (sharper than bilinear,
+// 9 bilinear taps), then contrast-adaptive sharpening that lifts detail more
+// where the neighbourhood is flat and less on edges (no halos).
+constexpr const char* kUpscaleFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uImage;   // the low-resolution picture (bilinear filtered)
+uniform vec2 uSourceSize;   // its size in pixels
+uniform float uSharpness;   // 0 soft .. 1 crisp
+out vec4 fragColor;
+vec3 catmullRom(vec2 uv)
+{
+    vec2 pos = uv * uSourceSize;
+    vec2 t1 = floor(pos - 0.5) + 0.5;
+    vec2 f = pos - t1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = (t1 - 1.0) / uSourceSize, t3 = (t1 + 2.0) / uSourceSize, t12 = (t1 + w2 / w12) / uSourceSize;
+    vec3 c = vec3(0.0);
+    c += texture(uImage, vec2(t0.x, t0.y)).rgb * w0.x * w0.y;
+    c += texture(uImage, vec2(t12.x, t0.y)).rgb * w12.x * w0.y;
+    c += texture(uImage, vec2(t3.x, t0.y)).rgb * w3.x * w0.y;
+    c += texture(uImage, vec2(t0.x, t12.y)).rgb * w0.x * w12.y;
+    c += texture(uImage, vec2(t12.x, t12.y)).rgb * w12.x * w12.y;
+    c += texture(uImage, vec2(t3.x, t12.y)).rgb * w3.x * w12.y;
+    c += texture(uImage, vec2(t0.x, t3.y)).rgb * w0.x * w3.y;
+    c += texture(uImage, vec2(t12.x, t3.y)).rgb * w12.x * w3.y;
+    c += texture(uImage, vec2(t3.x, t3.y)).rgb * w3.x * w3.y;
+    return max(c, vec3(0.0));
+}
+void main()
+{
+    vec2 t = 1.0 / uSourceSize;
+    vec3 c = catmullRom(vUv);
+    vec3 n = texture(uImage, vUv + vec2(0.0, -t.y)).rgb, s = texture(uImage, vUv + vec2(0.0, t.y)).rgb;
+    vec3 e = texture(uImage, vUv + vec2(t.x, 0.0)).rgb, w = texture(uImage, vUv + vec2(-t.x, 0.0)).rgb;
+    vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
+    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+    vec3 wt = amp * (-1.0 / mix(8.0, 5.0, clamp(uSharpness, 0.0, 1.0)));
+    vec3 o = (c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt);
+    fragColor = vec4(clamp(o, 0.0, 1.0), 1.0);
+}
+)GLSL";
+
 // The 2D overlay (HUD): pixels in, straight to the screen, already in sRGB.
 constexpr const char* kOverlayVertex = R"GLSL(
 layout(location = 0) in vec2 aPos;

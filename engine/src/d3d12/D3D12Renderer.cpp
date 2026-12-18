@@ -496,7 +496,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
 
     DXGI_SWAP_CHAIN_DESC1 sd{};
     m_swapChain->GetDesc1(&sd);
-    createSizeDependentTargets(sd.Width, sd.Height);
+    createSizeDependentTargets(sd.Width, sd.Height, sd.Width, sd.Height);
 
     setMeshUploader(this);
 }
@@ -705,6 +705,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto dofPS = compileShader(post, "DofPS", "ps_5_0");
     const auto motionBlurPS = compileShader(post, "MotionBlurPS", "ps_5_0");
     const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
+    const auto upscalePS = compileShader(post, "UpscalePS", "ps_5_0");
     const auto taaPS = compileShader(post, "TaaPS", "ps_5_0");
     const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
     const auto ssaoBlurPS = compileShader(post, "SsaoBlurPS", "ps_5_0");
@@ -810,6 +811,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(bloomUpPS, kBloomFormat, true, m_bloomUpPso, "Bloom pipeline");
     fullscreen(tonemapPS, kLdrFormat, false, m_tonemapPso, "Tone mapping pipeline");
     fullscreen(fxaaPS, kBackBufferFormat, false, m_fxaaPso, "FXAA pipeline");
+    fullscreen(upscalePS, kBackBufferFormat, false, m_upscalePso, "Upscale pipeline");
     fullscreen(taaPS, kHdrFormat, false, m_taaPso, "Temporal AA pipeline");
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
@@ -1141,17 +1143,20 @@ void D3D12Renderer::writeProbeViews()
         }
 }
 
-void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
+void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, uint32_t renderWidth,
+                                               uint32_t renderHeight)
 {
-    m_width = std::max(width, 1u);
-    m_height = std::max(height, 1u);
+    m_displayW = std::max(width, 1u);
+    m_displayH = std::max(height, 1u);
+    m_width = std::clamp(renderWidth, 1u, m_displayW);
+    m_height = std::clamp(renderHeight, 1u, m_displayH);
 
     for (uint32_t i = 0; i < kFrames; ++i) {
         Texture& b = m_backBuffers[i];
         check(m_swapChain->GetBuffer(i, IID_PPV_ARGS(&b.resource)), "Getting a swap chain buffer");
         b.state = D3D12_RESOURCE_STATE_PRESENT;
-        b.width = m_width;
-        b.height = m_height;
+        b.width = m_displayW;
+        b.height = m_displayH;
         b.rtv = rtvHandle(RTV_BACK0 + i);
         m_device->CreateRenderTargetView(b.resource.Get(), nullptr, b.rtv);
     }
@@ -1485,6 +1490,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                            const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    // Upscaling: the scene is drawn at the render size, then upscaled into the window's back buffer.
+    const glm::ivec2 displaySize = viewportSize;
+    const float scale = std::clamp(renderScale, 0.5f, 1.0f);
+    if (scale < 0.999f)
+        viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
+    const bool upscale = viewportSize != displaySize && m_upscalePso;
+    if (!upscale)
+        viewportSize = displaySize;
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     stepClock(env.time);
     gatherDraws(meshes, instances);
@@ -1500,15 +1513,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         signalAndWait();
         createShadowMaps();
     }
-    if (uint32_t(viewportSize.x) != m_width || uint32_t(viewportSize.y) != m_height) {
+    if (uint32_t(viewportSize.x) != m_width || uint32_t(viewportSize.y) != m_height ||
+        uint32_t(displaySize.x) != m_displayW || uint32_t(displaySize.y) != m_displayH) {
         flushUploads();
         signalAndWait();
         releaseSizeDependentTargets();
-        check(m_swapChain->ResizeBuffers(kFrames, UINT(viewportSize.x), UINT(viewportSize.y), kBackBufferFormat,
+        check(m_swapChain->ResizeBuffers(kFrames, UINT(displaySize.x), UINT(displaySize.y), kBackBufferFormat,
                                          m_tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0),
               "Resizing the swap chain");
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
-        createSizeDependentTargets(uint32_t(viewportSize.x), uint32_t(viewportSize.y));
+        createSizeDependentTargets(uint32_t(displaySize.x), uint32_t(displaySize.y), uint32_t(viewportSize.x),
+                                   uint32_t(viewportSize.y));
     }
 
     Frame& frame = m_frames[m_frameIndex];
@@ -2068,7 +2083,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
                               fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
-    if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
+    if (upscale) { // tone map at the render size, then upscale + sharpen into the window
+        drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
+        transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float up[4] = {upscaleSharpness, 0.0f, 0.0f, 0.0f};
+        drawFullscreen(cl, m_upscalePso.Get(), back, T_FXAA, 0, up);
+    } else if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
         drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);

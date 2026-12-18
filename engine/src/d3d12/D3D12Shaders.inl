@@ -2202,6 +2202,46 @@ float4 TaaPS(FullscreenOut i) : SV_Target
     return float4(taaUnsquash(result), 1.0);
 }
 
+// Upscaling (look step 1b): the tone-mapped picture, drawn at fewer pixels,
+// rebuilt at the window's size: a Catmull-Rom filter (sharper than bilinear,
+// 9 bilinear taps), then contrast-adaptive sharpening that lifts detail more
+// where the neighbourhood is flat and less on edges (no halos).
+// t0 = the low-resolution picture; gInvScreenSize = its pixel size;
+// gDrawParams.x = sharpness (0 soft .. 1 crisp).
+float3 upscaleTap(float2 uv) { return tSrc0.SampleLevel(sLinear, uv, 0).rgb; }
+float4 UpscalePS(FullscreenOut i) : SV_Target
+{
+    float2 size = gScreenSize;
+    float2 t = gInvScreenSize;
+    float2 pos = i.uv * size;
+    float2 t1 = floor(pos - 0.5) + 0.5;
+    float2 f = pos - t1;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 t0 = (t1 - 1.0) * t, t3 = (t1 + 2.0) * t, t12 = (t1 + w2 / w12) * t;
+    float3 c = 0.0;
+    c += upscaleTap(float2(t0.x, t0.y)) * w0.x * w0.y;
+    c += upscaleTap(float2(t12.x, t0.y)) * w12.x * w0.y;
+    c += upscaleTap(float2(t3.x, t0.y)) * w3.x * w0.y;
+    c += upscaleTap(float2(t0.x, t12.y)) * w0.x * w12.y;
+    c += upscaleTap(float2(t12.x, t12.y)) * w12.x * w12.y;
+    c += upscaleTap(float2(t3.x, t12.y)) * w3.x * w12.y;
+    c += upscaleTap(float2(t0.x, t3.y)) * w0.x * w3.y;
+    c += upscaleTap(float2(t12.x, t3.y)) * w12.x * w3.y;
+    c += upscaleTap(float2(t3.x, t3.y)) * w3.x * w3.y;
+    c = max(c, 0.0);
+    float3 n = upscaleTap(i.uv + float2(0.0, -t.y)), s = upscaleTap(i.uv + float2(0.0, t.y));
+    float3 e = upscaleTap(i.uv + float2(t.x, 0.0)), w = upscaleTap(i.uv + float2(-t.x, 0.0));
+    float3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
+    float3 amp = sqrt(saturate(min(mn, 1.0 - mx) / max(mx, 1e-4)));
+    float3 wt = amp * (-1.0 / lerp(8.0, 5.0, saturate(gDrawParams.x)));
+    float3 o = (c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt);
+    return float4(saturate(o), 1.0);
+}
+
 // FXAA: finds jagged edges by their brightness and blends along them.
 float4 FxaaPS(FullscreenOut i) : SV_Target
 {
