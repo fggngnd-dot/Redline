@@ -63,11 +63,12 @@ const Ladders& ladders()
                     out.push_back(r);
             std::sort(out.begin(), out.end(), [](const Rung& a, const Rung& b) { return a.speed < b.speed; });
             if (out.size() == 1) {
-                // A lone style walk also covers a quicker pace (longer, quicker
-                // steps) before it hands over to the everyday walk.
+                // A lone style walk also covers a quicker pace (quicker steps)
+                // before it hands over to the everyday walk.
                 Rung quick = out.back();
-                quick.speed *= 1.6f;
-                quick.stride *= 1.3f;
+                // Same stride, quicker cadence: a longer stride than the clip's own
+                // would leave the planted foot skating along the ground.
+                quick.speed *= 1.35f;
                 out.push_back(quick);
                 if (Rung w = rung("walk"); w.clip && w.speed > quick.speed + 0.2f)
                     out.push_back(w);
@@ -106,9 +107,10 @@ const Ladders& ladders()
         for (int v = 0; v < 2; ++v) {
             for (Gait g : {Gait::Crouch, Gait::Sneak}) {
                 auto& out = l.gait[int(g)][v];
-                for (const char* s : g == Gait::Crouch ? std::initializer_list<const char*>{"walk_sneak", "walk_crouch"}
-                                                       : std::initializer_list<const char*>{"walk_sneak"})
-                    if (Rung r = rung(s); r.clip)
+                static const char* const crouch[] = {"walk_sneak", "walk_crouch"};
+                const int count = g == Gait::Crouch ? 2 : 1;
+                for (int i = 0; i < count; ++i)
+                    if (Rung r = rung(crouch[i]); r.clip)
                         out.push_back(r);
             }
         }

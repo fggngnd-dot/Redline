@@ -27,6 +27,8 @@
 #include <cstdio>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <cstdlib>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -153,6 +155,79 @@ int main()
     check(best.groups >= 1, "groups chatting", best.groups);
     check(pairSamples == 0 || pairGapMax < 2.5f, "friends stay side by side (largest gap, m)", pairGapMax);
     check(cost < 0.5, "simulation cost: seconds per game second", cost);
+
+    {
+        // How the walking looks: the foot carrying the weight should stay put on
+        // the ground (no skating), and no bone should snap from one step to the next.
+        std::printf("Walking quality, 20 s:\n");
+        using namespace redline::physics;
+        struct Track {
+            BoneTransform feet[2], pelvis, bones[BoneCount];
+            float yaw = 0.0f;
+            bool have = false;
+        };
+        std::map<uint32_t, Track> tracks;
+        double slip = 0.0, travel = 0.0, turnSlip = 0, turnTravel = 0, straightSlip = 0, straightTravel = 0;
+        double gaitSlip[int(motion::Gait::Count)] = {}, gaitTravel[int(motion::Gait::Count)] = {};
+        int samples = 0, pops = 0, poseSamples = 0;
+        float worstPop = 0.0f;
+        std::string worstWho;
+        for (int i = 0; i < 20 * 60; ++i) {
+            sim.update(idle, Simulation::kStep);
+            for (const auto& pp : sim.pedestrians().people()) {
+                const Pedestrian& p = *pp;
+                Track& t = tracks[p.id];
+                const bool walking = p.state == Pedestrian::State::Walking && p.loco.speed > 0.6f && p.stagger <= 0.0f;
+                if (t.have && walking) {
+                    // The foot moving least (the one carrying the weight; both, in double support).
+                    auto moved = [&](int f, int k) {
+                        const glm::vec3 d = p.bones[size_t(f)].position - t.feet[k].position;
+                        return glm::length(glm::vec2(d.x, d.z));
+                    };
+                    const double s1 = std::min(moved(FootL, 0), moved(FootR, 1));
+                    slip += s1;
+                    gaitSlip[int(p.loco.gait)] += s1;
+                    gaitTravel[int(p.loco.gait)] += p.loco.speed * Simulation::kStep;
+                    const float turn = std::abs(p.yaw - t.yaw);
+                    (turn > 0.01f ? turnSlip : straightSlip) += s1;
+                    (turn > 0.01f ? turnTravel : straightTravel) += p.loco.speed * Simulation::kStep;
+                    travel += p.loco.speed * Simulation::kStep;
+                    ++samples;
+                    const glm::quat inv = glm::inverse(p.bones[Pelvis].rotation), invWas = glm::inverse(t.pelvis.rotation);
+                    for (int b = 1; b < BoneCount; ++b) {
+                        const glm::quat a = invWas * t.bones[b].rotation, c = inv * p.bones[size_t(b)].rotation;
+                        const float d = 2.0f * std::acos(std::min(1.0f, std::abs(glm::dot(a, c))));
+                        ++poseSamples;
+                        if (d > 0.3f)
+                            ++pops;
+                        if (d > worstPop) {
+                            worstPop = d;
+                            worstWho = std::to_string(p.id) + " bone " + std::to_string(b) + " gait " + std::to_string(int(p.loco.gait)) +
+                                       " speed " + std::to_string(p.loco.speed);
+                        }
+                    }
+                }
+                t.feet[0] = p.bones[FootL];
+                t.feet[1] = p.bones[FootR];
+                t.pelvis = p.bones[Pelvis];
+                t.yaw = p.yaw;
+                for (int b = 0; b < BoneCount; ++b)
+                    t.bones[b] = p.bones[size_t(b)];
+                t.have = true;
+            }
+        }
+        const double ratio = travel > 0.0 ? slip / travel : 0.0;
+        std::printf("    %d walking samples; planted foot moves %.3f m per metre walked; %d snaps over 17 deg in a step (worst %.2f: %s)\n",
+                    samples, ratio, pops, worstPop, worstWho.c_str());
+        if (std::getenv("GAIT_DEBUG")) {
+            std::printf("    turning %.3f straight %.3f\n", turnSlip / std::max(turnTravel, 1e-6), straightSlip / std::max(straightTravel, 1e-6));
+            for (int g = 0; g < int(motion::Gait::Count); ++g)
+                if (gaitTravel[g] > 1.0)
+                    std::printf("    gait %d: %.3f over %.0f m\n", g, gaitSlip[g] / gaitTravel[g], gaitTravel[g]);
+        }
+        check(ratio < 0.25, "the planted foot stays put (m slid per m walked)", ratio);
+        check(pops <= poseSamples / 2000, "no bones snapping between steps", pops);
+    }
 
     std::printf("The hour changes the mix:\n");
     int coffeeMorning = 0, beerMorning = 0, coffeeNight = 0, beerNight = 0, dogsSeen = 0;

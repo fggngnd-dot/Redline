@@ -1629,7 +1629,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         float rel = yaw - p.yaw;
         while (rel > kPi) rel -= 2.0f * kPi;
         while (rel < -kPi) rel += 2.0f * kPi;
-        const float pitch = -std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z))));
+        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), -0.35f, 0.45f);
         if (std::abs(rel) < 2.0f)
             motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
     }

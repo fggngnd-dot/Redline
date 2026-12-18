@@ -855,7 +855,7 @@ void PedestrianSystem::stepAmbient(const World& w, float dt)
             const float dist = glm::length(to);
             const bool curious = (p.seed >> 11) % 3u != 0u;
             const float ahead = dist > 1e-3f ? glm::dot(to / dist, heading(p.yaw)) : 1.0f;
-            if (curious && dist < 7.0f && ahead > -0.2f) {
+            if (curious && dist < 7.0f && ahead > -0.2f && std::abs(m_player.y - p.position.y) < 2.0f) {
                 p.lookPoint = m_player + glm::vec3(0.0f, 1.55f, 0.0f);
                 p.lookWant = 0.85f * std::clamp((7.0f - dist) / 3.0f, 0.0f, 1.0f);
             } else if (!(p.follow || p.facePoint)) {

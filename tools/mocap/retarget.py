@@ -192,10 +192,34 @@ def retarget(bvh_path, start, end, mirror=False):
     return world, hips
 
 
-def to_clip(world, hips, mode):
+def heading(world):
+    """Smoothed facing (radians) of every frame of a take."""
+    fwd = world[:, 0] @ np.array([0, 0, 1.0])
+    return smooth(np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2])), int(OUT_FPS * 0.9) | 1)
+
+
+def cycle_clip(world, hips, a, b, lead):
+    """Frames [a - lead, b) of a walk or run as a cycle from strike a to strike b.
+    The root runs in a straight line at an even pace from the hips at a to the
+    hips at b (heading smoothed over the whole take, so the ends aren't bent by
+    the edges of the cut): the pelvis keeps the stride's own surge and sway, and
+    a foot on the ground stays where it is when the game moves the root evenly."""
+    end = min(b, len(hips) - 1)
+    smooth_yaw = heading(world)
+    idx0 = np.arange(a - lead, b)
+    yaw = smooth_yaw[a] + (idx0 - a) * (smooth_yaw[end] - smooth_yaw[a]) / max(end - a, 1)
+    step = (hips[end] - hips[a]) * np.array([1, 0, 1]) / max(end - a, 1)
+    idx = np.arange(a - lead, b)
+    root = hips[a] * np.array([1, 0, 1]) + np.outer(idx - a, step)
+    return to_clip(world[a - lead:b], hips[a - lead:b], 'move', yaw=yaw, root=root)
+
+
+def to_clip(world, hips, mode, yaw=None, root=None):
     n = len(world)
     fwd = world[:, 0] @ np.array([0, 0, 1.0])
-    if mode in ('fixed', 'first'):
+    if yaw is not None:
+        pass
+    elif mode in ('fixed', 'first'):
         # Heading and root from the last frame (getting up, sitting down...) or
         # the first (standing up from a seat: the seat stays where it was).
         k = -1 if mode == 'fixed' else 0
@@ -300,7 +324,7 @@ def half_cycle(world, hips):
     if not pairs:
         raise RuntimeError('no stride (left %s right %s)' % (ls, rs))
     r, l = pairs[0]
-    half = to_clip(world[r:l], hips[r:l], 'move')
+    half = cycle_clip(world, hips, r, l, 0)
     m = mirror_clip(half)
     clip = {k: np.concatenate([m[k], half[k]]) for k in half}
     # Soften the two seams.
@@ -357,7 +381,7 @@ def build(src_root, out_dir, only=None):
                     print('%-18s %-7s %4d frames %5.2f s  %5.2f m/s cycle (mirrored stride)' % (
                         name, file, len(clip['q']), len(clip['q']) / OUT_FPS, speed))
                     continue
-                clip = to_clip(world[a - fade:b], hips[a - fade:b], 'move')
+                clip = cycle_clip(world, hips, a, b, fade)
                 dist = float(np.linalg.norm(hips[b, [0, 2]] - hips[a, [0, 2]])) if b < len(hips) else \
                     float(np.linalg.norm(hips[b - 1, [0, 2]] - hips[a, [0, 2]])) * (b - a) / (b - 1 - a)
                 flags = 3
