@@ -2054,6 +2054,7 @@ int run(int argc, char** argv)
             }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
+            sim.services().scent().wet = wet; // rain washes a trail out faster
             if (frame == 2 && opt.noPatrols)
                 sim.services().maxPolice = 0;
             if (frame == 2 && opt.wanted > 0)
