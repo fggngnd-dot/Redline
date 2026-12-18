@@ -218,6 +218,8 @@ private:
     void writeSurfaceTextureViews();
     // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.
     void createOverlayPipeline();
+    void chooseShaderCompiler();          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
+    std::string shaderCompilerName() const;
     void writeOverlayView();
     void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target);
     ComPtr<ID3D12PipelineState> m_overlayPso;
