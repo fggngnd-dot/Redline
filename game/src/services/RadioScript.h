@@ -16,7 +16,7 @@
 namespace sandbox {
 
 // Who's talking (each has their own voice on the radio).
-enum class RadioVoice { Dispatcher, Officer, Medic, Fire, Chatter };
+enum class RadioVoice { Dispatcher, Officer, Medic, Fire, Chatter, County };
 
 struct RadioLine {
     RadioVoice voice = RadioVoice::Dispatcher;

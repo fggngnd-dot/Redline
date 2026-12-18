@@ -118,7 +118,7 @@ struct ServiceUnit {
 };
 
 struct Incident {
-    enum class Type { Crime, Accident, Medical, Fire };
+    enum class Type { Crime, Accident, Medical, Fire, Hoax }; // Hoax: a fake call (nothing there)
     uint32_t id = 0;
     Type type = Type::Crime;
     glm::vec3 position{0.0f};
@@ -142,6 +142,22 @@ struct ServiceEvents {
     std::vector<RadioLine> radio;        // what the dispatcher and units say out loud
     std::vector<glm::vec3> explosions;   // burning cars going up
     std::vector<Disturbance> disturbances;
+};
+
+// The city's 911 room (in the 1st District station, places/): who's at the
+// radio consoles and whether the radio still works.
+struct DispatchDesk {
+    bool known = false;   // false: no such room in this world (dispatch always works)
+    int dispatchers = 2;  // at their consoles and able to work
+    bool radio = true;    // the radio equipment is in one piece
+    bool ok() const { return !known || (dispatchers > 0 && radio); }
+};
+
+// How calls are getting through.
+enum class DispatchMode {
+    Normal, // Shy Town dispatch on the air
+    Down,   // nobody on the radio: 911 calls ring out, nobody new is sent
+    Backup, // the county's dispatchers have the city's traffic: slower, fewer details
 };
 
 class EmergencyServices {
@@ -193,6 +209,16 @@ public:
 
     int maxPolice = 7, maxAmbulances = 3, maxEngines = 2;
     bool k9Enabled = true;
+    // A fake 911 call from a payphone: shots fired right there. Ties up police
+    // cars for a few minutes (fewer for the same phone again). Returns what happened, for the screen.
+    std::string hoaxCall(const World& world, const glm::vec3& phone, float time);
+    // The 911 room, as the places see it (call every step).
+    void setDispatchDesk(const DispatchDesk& desk) { m_desk = desk; }
+    DispatchMode dispatchMode() const { return m_mode; }
+    // How long dispatch is dark before the county takes over (seconds).
+    float backupAfter = 150.0f;
+    bool arrests = true;               // false: officers never cuff the player (checks that need the scene to play out)
+    int heldCalls() const { return int(m_held.size()); }
     // Police dogs and the scent they follow.
     const std::vector<K9Dog>& dogs() const { return m_dogs; }
     const ScentTrail& scent() const { return m_scent; }
@@ -295,6 +321,23 @@ private:
     float m_nextK9At = 0.0f;
     bool m_playerWasInCar = false;
     float m_lastNoUnitsOnAir = -1e9f;
+    // Dispatch off the air.
+    struct HeldCall {
+        PoliceCall call;
+        SuspectDescription described;
+    };
+    void stepDispatchDesk(const World& w, float time);
+    DispatchDesk m_desk;
+    DispatchMode m_mode = DispatchMode::Normal;
+    float m_deskDownAt = -1.0f;
+    int m_radioCheck = 0;
+    std::vector<HeldCall> m_held;
+    struct PhoneCall {
+        glm::vec2 at;
+        float time;
+    };
+    std::vector<PhoneCall> m_phoneCalls;
+    float m_nextHeldAt = 0.0f;
     float m_time = 0.0f;
 };
 

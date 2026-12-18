@@ -419,12 +419,12 @@ bool sapiSpeak(SapiVoices& voices, const RadioLine& line, std::vector<float>& sa
     if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_ISpVoice, reinterpret_cast<void**>(&voice))) || !voice)
         return false;
     // Dispatch: a woman's voice; units: a man's mostly, by their number.
-    const bool dispatcher = line.voice == RadioVoice::Dispatcher;
+    const bool dispatcher = line.voice == RadioVoice::Dispatcher || line.voice == RadioVoice::County;
     const bool female = dispatcher || (line.speaker % 4u == 3u);
     const std::vector<ISpObjectToken*>& pool = female && !voices.female.empty() ? voices.female
                                              : !voices.male.empty() ? voices.male : voices.female;
     if (!pool.empty())
-        voice->SetVoice(pool[dispatcher ? 0 : line.speaker % pool.size()]);
+        voice->SetVoice(pool[dispatcher ? (line.voice == RadioVoice::County ? pool.size() - 1 : 0) : line.speaker % pool.size()]);
     voice->SetRate(dispatcher ? 0 : 1);
 
     IStream* memory = nullptr;
@@ -477,8 +477,8 @@ bool sapiSpeak(SapiVoices& voices, const RadioLine& line, std::vector<float>& sa
 bool espeakSpeak(const RadioLine& line, std::vector<float>& samples, float& rate)
 {
     static const char* kUnitVoices[] = {"en-us+m3", "en-us+m1", "en-us+m4", "en-us+f2"};
-    const bool dispatcher = line.voice == RadioVoice::Dispatcher;
-    const std::string voice = dispatcher ? "en-us+f3" : kUnitVoices[line.speaker % 4u];
+    const bool dispatcher = line.voice == RadioVoice::Dispatcher || line.voice == RadioVoice::County;
+    const std::string voice = line.voice == RadioVoice::County ? "en-us+f4" : dispatcher ? "en-us+f3" : kUnitVoices[line.speaker % 4u];
     const std::string command = "espeak-ng -v " + voice + " -s " + (dispatcher ? "155" : "165") + " --stdout '" +
                                 clean(line.text) + "' 2>/dev/null";
     FILE* pipe = popen(command.c_str(), "r");
@@ -577,12 +577,13 @@ bool SpeechEngine::speak(const RadioLine& line, std::vector<float>& samples, flo
     if (line.text.empty())
         return false;
     // Piper first.
-    const bool dispatcher = line.voice == RadioVoice::Dispatcher;
+    const bool dispatcher = line.voice == RadioVoice::Dispatcher || line.voice == RadioVoice::County;
     const std::vector<VoiceModel>& pool = dispatcher && !m->dispatcher.empty() ? m->dispatcher
                                         : !m->units.empty() ? m->units : m->dispatcher;
     if (!pool.empty()) {
         // Dispatch keeps her voice; each unit always gets the same one of the others.
-        const VoiceModel& v = dispatcher ? pool[0] : pool[line.speaker % pool.size()];
+        // The county's dispatcher is the other woman's voice.
+        const VoiceModel& v = dispatcher ? pool[line.voice == RadioVoice::County ? pool.size() - 1 : 0] : pool[line.speaker % pool.size()];
         if (PiperProcess* p = m->piperFor(v)) {
             const fs::path wav = m->scratch / ("line" + std::to_string(m->counter++ % 8u) + ".wav");
             std::vector<unsigned char> bytes;

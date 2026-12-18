@@ -842,8 +842,12 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             a.speed = 0.0f;
             glm::vec2 tan;
             const glm::vec2 p = pointAt(a, a.s, &tan) + rightOf(tan) * a.swerve;
-            a.position = {p.x, streets::roadHeight(w, p), p.y};
-            a.yaw = yawOf(tan);
+            if (std::isfinite(p.x) && std::isfinite(p.y)) {
+                a.position = {p.x, streets::roadHeight(w, p), p.y};
+                a.yaw = yawOf(tan);
+            } else if (std::getenv("TRAFFIC_DEBUG")) {
+                std::printf("TRAFFIC: held agent %u (unit %d) has no path: s %.1f, %zu points\n", a.id, int(a.unit), a.s, a.pathS.size());
+            }
         }
         return;
     }
@@ -1122,6 +1126,15 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     if (a.unit && a.car && heldUp && blocker && !blocker->player && !blocker->person && a.blockedTime > 30.0f) {
         a.squeeze = 4.0f;
         a.blockedTime = 0.0f;
+    }
+    // Lights and siren out of sight, creeping behind a car that's pulling over (or a line of
+    // them): it goes round them, as it would on the wrong side of the road.
+    const bool crawling = a.unit && !a.car && a.orders.siren && speed < 3.0f && blocker && !blocker->player && !blocker->person &&
+                          obstacleStop - front < 15.0f;
+    a.crawlTime = crawling ? a.crawlTime + dt : 0.0f;
+    if (a.crawlTime > 3.0f) {
+        a.squeeze = 6.0f;
+        a.crawlTime = 0.0f;
     }
     // An emergency vehicle out of sight, stuck in a jam: it gets through somehow.
     if (a.unit && !a.car && a.blockedTime > (a.orders.siren ? 2.5f : 10.0f)) {
