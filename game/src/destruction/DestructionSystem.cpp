@@ -120,7 +120,7 @@ void DestructionSystem::clear(bool rebuild)
         }
     }
     if (rebuild)
-        m_live.clear();
+        m_live.clear(), m_fireSince.clear();
     refreshZones();
 }
 
@@ -247,7 +247,66 @@ void DestructionSystem::blast(const glm::vec3& centre, float radius, float stren
         if (rectDistance(p, sp.lo, sp.hi) > radius)
             continue;
         s.structure->blast(centre, radius, strength);
+        // A big blast right against it sets the rooms it reaches alight.
+        if (strength >= 0.6f && rectDistance(p, sp.lo, sp.hi) < radius * 0.35f) {
+            if (!s.fire)
+                s.fire = std::make_unique<BuildingFire>(*s.structure);
+            s.fire->timeScale = fireTimeScale;
+            s.fire->ignite(centre, true);
+        }
     }
+}
+
+int DestructionSystem::igniteNear(const glm::vec3& point, float reach, bool accelerant)
+{
+    const int i = wakeNear(point, reach);
+    if (i < 0)
+        return -1;
+    LiveStructure& s = m_live[size_t(i)];
+    if (!s.fire)
+        s.fire = std::make_unique<BuildingFire>(*s.structure);
+    s.fire->timeScale = fireTimeScale;
+    if (!s.fire->ignite(point, accelerant)) {
+        // Outside it (a car burning against the wall): the nearest ground-floor room.
+        const StructureSpec& sp = s.structure->spec();
+        const glm::vec3 in{std::clamp(point.x, sp.lo.x + 1.5f, sp.hi.x - 1.5f), sp.baseY + 1.0f,
+                           std::clamp(point.z, sp.lo.y + 1.5f, sp.hi.y - 1.5f)};
+        s.fire->ignite(in, accelerant);
+    }
+    return i;
+}
+
+std::vector<FireSite> DestructionSystem::fireSites() const
+{
+    std::vector<FireSite> out;
+    for (size_t i = 0; i < m_live.size(); ++i) {
+        const LiveStructure& s = m_live[i];
+        if (!s.fire)
+            continue;
+        const StructureSpec& sp = s.structure->spec();
+        FireSite f;
+        f.id = sp.id;
+        f.centre = {(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f};
+        f.halfSize = (sp.hi - sp.lo) * 0.5f;
+        f.burning = s.fire->burning();
+        if (!s.fire->hottest(f.hottest))
+            f.hottest = f.centre + glm::vec3(0.0f, 2.0f, 0.0f);
+        f.alarm = s.fire->alarm();
+        f.house = sp.house;
+        f.floors = sp.floors;
+        f.roomsInvolved = s.fire->roomsInvolved();
+        f.heat = s.fire->heat();
+        f.since = i < m_fireSince.size() ? m_fireSince[i] : 0.0f;
+        out.push_back(f);
+    }
+    return out;
+}
+
+void DestructionSystem::hose(uint64_t id, const glm::vec3& point, float dt)
+{
+    for (LiveStructure& s : m_live)
+        if (s.fire && s.structure->spec().id == id)
+            s.fire->hose(point, dt);
 }
 
 void DestructionSystem::carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction)
@@ -524,6 +583,37 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
             else
                 continue;
         }
+        if (s.fire) {
+            if (m_fireSince.size() < m_live.size())
+                m_fireSince.resize(m_live.size(), 0.0f);
+            s.fire->timeScale = fireTimeScale;
+            s.fire->step(dt, *s.structure);
+            if (s.fire->burning()) {
+                m_fireSince[i] += dt;
+                // Blackening shows: redraw now and then.
+                s.charTimer += dt;
+                if (s.charTimer > 3.0f) {
+                    s.charTimer = 0.0f;
+                    s.version++;
+                }
+            }
+            const StructMat main = s.structure->spec().elements.empty() ? StructMat::Brick : s.structure->spec().elements[0].mat;
+            for (const FireEvent& e : s.fire->takeEvents()) {
+                using K = DestructionEvent::Kind;
+                const FireRoom& room = s.fire->rooms()[size_t(e.room)];
+                switch (e.kind) {
+                case FireEvent::Kind::Ignite: m_events.push_back({K::FireStart, e.position, 1.0f, main}); break;
+                case FireEvent::Kind::SmokeAlarm: m_events.push_back({K::SmokeAlarm, e.position, 1.0f, main}); break;
+                case FireEvent::Kind::Flashover: m_events.push_back({K::Flashover, e.position, 1.0f, main}); break;
+                case FireEvent::Kind::WindowOut:
+                    for (int k : room.openings)
+                        m_events.push_back({K::GlassOut, s.structure->spec().openings[size_t(k)].centre, 1.0f, main});
+                    break;
+                case FireEvent::Kind::Out: m_events.push_back({K::FireOut, e.position, 1.0f, main}); break;
+                default: break;
+                }
+            }
+        }
         s.structure->step(dt);
         handleEvents(int(i));
         if (s.standingDirty)
@@ -654,11 +744,31 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
 void DestructionSystem::save(std::ostream& f) const
 {
     for (const LiveStructure& s : m_live)
+    {
         f << "ruin " << s.bx << " " << s.bz << " " << s.lot << " " << s.structure->saveState() << "\n";
+        if (s.fire)
+            f << "burn " << s.bx << " " << s.bz << " " << s.lot << " " << s.fire->save() << "\n";
+    }
 }
 
 bool DestructionSystem::loadLine(const std::string& line)
 {
+    if (line.rfind("burn ", 0) == 0) {
+        std::istringstream in(line.substr(5));
+        int bx = 0, bz = 0, lot = 0;
+        std::string rooms;
+        if (!(in >> bx >> bz >> lot >> rooms))
+            return true;
+        for (LiveStructure& s : m_live)
+            if (s.bx == bx && s.bz == bz && s.lot == lot) {
+                s.fire = std::make_unique<BuildingFire>(*s.structure);
+                if (!s.fire->load(rooms, *s.structure))
+                    redline::log::warn("Destruction: saved fire doesn't match its building");
+                s.fire->takeEvents();
+                s.version++;
+            }
+        return true;
+    }
     if (line.rfind("ruin ", 0) != 0)
         return false;
     std::istringstream in(line.substr(5));

@@ -19,6 +19,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "WorldMeshes.h"
+#include "destruction/BuildingFire.h"
 #include "destruction/Convex.h"
 #include "destruction/DestructionSystem.h"
 #include "destruction/DestructionView.h"
@@ -192,16 +193,185 @@ void structureChecks(const char* name, const StructureSpec& spec, float groundHe
         std::sort(walls.begin(), walls.end(), [&](int a, int b) {
             return glm::length(half.chunks()[size_t(a)].centroid - corner) < glm::length(half.chunks()[size_t(b)].centroid - corner);
         });
-        for (size_t k = 0; k < walls.size() * 2 / 3; ++k)
+        // Two thirds by weight (small pieces round the windows don't count for much).
+        float total = 0.0f, gone = 0.0f;
+        for (int w : walls)
+            total += half.chunks()[size_t(w)].mass;
+        for (size_t k = 0; k < walls.size() && gone < total * 2.0f / 3.0f; ++k) {
+            gone += half.chunks()[size_t(walls[k])].mass;
             half.smash(walls[k]);
+        }
         half.settle();
-        run(half, 6.0f);
+        run(half, 12.0f); // it creaks and goes by stages, not all at once
         std::printf("    two thirds of the ground floor out from one corner: %.0f%% still standing\n", half.standingFraction() * 100.0f);
         check(half.standingFraction() < 0.9f, "losing most of a ground floor brings part of it down", half.standingFraction());
     }
 }
 
 } // namespace
+
+
+// Burns a building room by room (BuildingFire on a bare Structure). Returns the
+// seconds it took; `until` stops early.
+template <class F>
+float burn(Structure& s, BuildingFire& fire, float seconds, std::vector<FireEvent>* events, F until)
+{
+    const float dt = 0.25f;
+    float t = 0.0f;
+    for (; t < seconds; t += dt) {
+        fire.step(dt, s);
+        s.step(dt);
+        s.takeEvents();
+        for (const FireEvent& e : fire.takeEvents())
+            if (events)
+                events->push_back(e);
+        if (until())
+            break;
+    }
+    return t;
+}
+
+float standingOf(const Structure& s, const char* role)
+{
+    float total = 0.0f, standing = 0.0f;
+    for (const Chunk& c : s.chunks())
+        if (s.spec().elements[size_t(c.element)].role == role) {
+            total += c.mass;
+            standing += c.attached ? c.mass : 0.0f;
+        }
+    return total > 0.0f ? standing / total : 1.0f;
+}
+
+void fireChecks(const char* name, StructureSpec spec)
+{
+    std::printf("%s on fire:\n", name);
+    {
+        Structure s(spec);
+        BuildingFire fire(s);
+        const auto& rooms = fire.rooms();
+        int withWindows = 0, withCeiling = 0;
+        for (const FireRoom& r : rooms) {
+            withWindows += r.openings.empty() ? 0 : 1;
+            withCeiling += r.ceiling.empty() ? 0 : 1;
+        }
+        std::printf("    %zu rooms (%d with windows, %d with a ceiling), %zu openings, %s joists\n", rooms.size(), withWindows, withCeiling,
+                    spec.openings.size(), spec.engineered ? "engineered" : "sawn");
+        if (std::getenv("FIRE_DBG")) {
+            for (const FireRoom& r : rooms)
+                std::printf("      room y %.2f-%.2f x %.1f-%.1f z %.1f-%.1f win %zu walls %zu ceil %zu\n", r.lo.y, r.hi.y, r.lo.x, r.hi.x, r.lo.z, r.hi.z,
+                            r.openings.size(), r.walls.size(), r.ceiling.size());
+            for (const auto& o : spec.openings)
+                std::printf("      open %.1f %.2f %.1f\n", o.centre.x, o.centre.y, o.centre.z);
+        }
+        check(rooms.size() >= (spec.house ? 3u : 8u), "it has rooms", double(rooms.size()));
+        check(withWindows >= int(rooms.size()) - 1, "the rooms have windows (the attic may not)", withWindows);
+        check(withCeiling >= int(rooms.size()) - 1, "and something over them that can burn through", withCeiling);
+    }
+    // A modern room: smoke alarm, then flashover in about 3-5 minutes (UL).
+    int first = -1;
+    {
+        Structure s(spec);
+        BuildingFire fire(s);
+        for (size_t i = 0; i < fire.rooms().size(); ++i)
+            if (fire.rooms()[i].floor == 0 && fire.rooms()[i].growTime < 400.0f) {
+                first = int(i);
+                break;
+            }
+        check(first >= 0, "a ground-floor room with today's furniture", first);
+        if (first < 0)
+            return;
+        fire.igniteRoom(first, false);
+        std::vector<FireEvent> ev;
+        const float flashover = burn(s, fire, 900.0f, &ev, [&] { return fire.rooms()[size_t(first)].stage == FireStage::FullyDeveloped; });
+        bool alarm = false;
+        for (const FireEvent& e : ev)
+            alarm = alarm || (e.kind == FireEvent::Kind::SmokeAlarm && e.room == first);
+        std::printf("    flashover %.0f s after it caught\n", flashover);
+        check(alarm, "the smoke alarm goes off first", 1.0);
+        check(flashover > 180.0f && flashover < 360.0f, "flashover in 3-6 minutes (synthetic furniture)", flashover);
+        check(fire.alarm() >= 2, "a working fire: still and box", fire.alarm());
+
+        // Nobody comes: it spreads, the floors burn through, it burns out.
+        float t = flashover;
+        int spreadAt = -1;
+        float firstFall = -1.0f;
+        const float slabBefore = standingOf(s, spec.house ? "slab" : "slab");
+        while (t < 5400.0f) {
+            t += burn(s, fire, 30.0f, &ev, [] { return false; });
+            if (spreadAt < 0 && fire.roomsAlight() >= 2)
+                spreadAt = int(t);
+            if (firstFall < 0.0f && standingOf(s, "slab") < slabBefore - 0.02f)
+                firstFall = t - flashover;
+            if (!fire.burning())
+                break;
+        }
+        std::printf("    spread to a 2nd room at %d s; first floor gave way %.0f s after flashover; out after %.0f min; "
+                    "standing %.2f (walls %.2f, floors %.2f)\n",
+                    spreadAt, firstFall, t / 60.0f, s.standingFraction(), standingOf(s, "wall"), standingOf(s, "slab"));
+        check(spreadAt > 0 && spreadAt < flashover + 400.0f, "it spreads to the next room within minutes", spreadAt);
+        if (spec.house && spec.engineered)
+            check(firstFall > 120.0f && firstFall < 900.0f, "engineered floor over it gives way ~6 min after flashover", firstFall);
+        else
+            check(firstFall > 400.0f && firstFall < 2400.0f, "sawn-joist floor lasts ~15-25 min", firstFall);
+        check(!fire.burning(), "left alone, it burns itself out", t);
+        bool wood = false;
+        for (const Element& e : spec.elements)
+            wood = wood || (e.role == "wall" && e.mat == StructMat::WoodFrame);
+        if (wood)
+            check(s.standingFraction() < 0.35f, "a wood-frame house left to burn comes down", s.standingFraction());
+        else
+            check(standingOf(s, "wall") > 0.5f && standingOf(s, "slab") < 0.6f, "a brick walk-up: floors in, the shell stands",
+                  standingOf(s, "wall"));
+        float black = 0.0f;
+        int n = 0;
+        for (const Chunk& c : s.chunks())
+            if (c.attached) {
+                black += c.charred;
+                ++n;
+            }
+        check(n == 0 || black / float(n) > 0.4f, "what's left is blackened", n ? black / float(n) : 0.0);
+
+        // Saved and loaded: still a burnt-out shell.
+        const std::string saved = fire.save();
+        const std::string ruin = s.saveState();
+        Structure again(spec);
+        again.loadState(ruin);
+        BuildingFire fire2(again);
+        check(fire2.load(saved, again), "the burnt rooms load back", 1.0);
+        float black2 = 0.0f;
+        for (const Chunk& c : again.chunks())
+            if (c.attached)
+                black2 += c.charred;
+        check(n == 0 || std::abs(black2 - black) < 0.05f * float(n) + 0.5f, "as black as before", black2);
+        check(!fire2.burning(), "and not burning again", 1.0);
+    }
+    // Petrol: flashover in about a minute.
+    {
+        Structure s(spec);
+        BuildingFire fire(s);
+        fire.igniteRoom(first, true);
+        const float flashover = burn(s, fire, 600.0f, nullptr, [&] { return fire.rooms()[size_t(first)].stage == FireStage::FullyDeveloped; });
+        check(flashover < 100.0f, "with an accelerant: flashover in about a minute", flashover);
+    }
+    // Firefighters: three hose lines through the windows knock it down.
+    {
+        Structure s(spec);
+        BuildingFire fire(s);
+        fire.igniteRoom(first, false);
+        burn(s, fire, 900.0f, nullptr, [&] { return fire.rooms()[size_t(first)].stage == FireStage::FullyDeveloped; });
+        glm::vec3 at;
+        float t = 0.0f;
+        while (fire.burning() && t < 600.0f) {
+            if (fire.hottest(at))
+                for (int k = 0; k < 3; ++k)
+                    fire.hose(at, 0.25f);
+            t += burn(s, fire, 0.25f, nullptr, [] { return false; }) + 0.25f;
+        }
+        std::printf("    three hose lines: out %.0f s after flashover, standing %.3f\n", t, s.standingFraction());
+        check(!fire.burning() && t < 240.0f, "hoses put it out in a few minutes", t);
+        check(s.standingFraction() > 0.95f, "caught early, the building stands", s.standingFraction());
+    }
+}
 
 int main()
 {
@@ -242,6 +412,14 @@ int main()
         StructureSpec spec;
         breakableBuilding(house.plan, house.l, kerb, &spec);
         structureChecks("A house", spec, 2.6f);
+        fireChecks("A house", spec);
+        // The same house in wood frame with engineered (I-joist) floors.
+        StructureSpec wood = spec;
+        wood.engineered = true;
+        for (Element& e : wood.elements)
+            if (e.mat == StructMat::Brick && (e.role == "wall" || e.role == "partition"))
+                e.mat = StructMat::WoodFrame;
+        fireChecks("A wood-frame house, engineered floors", wood);
         const redline::MeshData mesh = DestructionView::chunkMesh(Structure(spec), {0, 1, 2}, {}, glm::quat(1, 0, 0, 0));
         check(!mesh.indices.empty(), "chunks make drawable geometry", double(mesh.indices.size() / 3));
     }
@@ -249,6 +427,7 @@ int main()
         StructureSpec spec;
         breakableBuilding(walkup.plan, walkup.l, kerb, &spec);
         structureChecks("A walk-up", spec, 3.8f);
+        fireChecks("A walk-up", spec);
         Structure cols(spec);
         for (int i : groundFloor(cols, 3.8f, "column"))
             cols.smash(i);

@@ -172,6 +172,8 @@ add_library(RedlineGame STATIC
     src/places/PlacesView.h
     # Wounds, blood and gore
     # Destruction: pre-fractured buildings held up by a bond graph, falling pieces, rubble and dust
+    src/destruction/BuildingFire.cpp
+    src/destruction/BuildingFire.h
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
