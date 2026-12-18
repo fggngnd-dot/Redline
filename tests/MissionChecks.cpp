@@ -386,6 +386,7 @@ pass
         sim.fight().ambient = false;
         MissionSystem ms(*world);
         ms.load(missionDir);
+        ms.seed(99);
         StoryState story;
         story.set("done.out", 1);
         ms.start(sim, story, "dash_food");
