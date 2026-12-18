@@ -20,6 +20,83 @@ uniform float uCloudCover;   // 0 clear .. 1 overcast
 uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
 
+// The clustered light grid (Renderer::LightGrid): street lamps, headlights,
+// signs... Each cluster lists the lights that can reach it.
+uniform usamplerBuffer uLightGrid; // rows of uvec4
+uniform vec4 uLightGridInfo;       // header row, index row, slice scale, 1 = any lights
+uniform vec3 uViewForward;
+uniform vec2 uScreenSize;
+
+vec4 gridRow(int row) { return uintBitsToFloat(texelFetch(uLightGrid, row)); }
+uint gridUint(int at, int base) { return texelFetch(uLightGrid, base + at / 4)[at % 4]; }
+// (first index, count) of the cluster at this pixel and distance along the view.
+ivec2 lightCluster(float depth, vec2 frag)
+{
+    int x = min(int(frag.x / uScreenSize.x * 16.0), 15);
+    int y = min(int(frag.y / uScreenSize.y * 9.0), 8);
+    int z = depth < 1.0 ? 0 : min(1 + int(floor(log(depth) * uLightGridInfo.z)), 23);
+    uint h = gridUint((z * 9 + y) * 16 + x, int(uLightGridInfo.x));
+    return ivec2(int(h >> 12u), int(h & 4095u));
+}
+// Light `li` arriving at P: colour x brightness (0 outside its reach or cone); L toward it.
+vec3 lightAt(int li, vec3 P, out vec3 L, out float d2)
+{
+    vec4 Pr = gridRow(li * 3);
+    vec3 Lv = Pr.xyz - P;
+    d2 = dot(Lv, Lv);
+    L = Lv * inversesqrt(max(d2, 1e-6));
+    if (d2 >= Pr.w * Pr.w)
+        return vec3(0.0);
+    float fall = 1.0 - d2 / (Pr.w * Pr.w);
+    float atten = fall * fall / (d2 + 0.5);
+    vec4 C = gridRow(li * 3 + 1);
+    if (C.w > -1.5) {
+        vec4 D = gridRow(li * 3 + 2);
+        atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+    }
+    return C.rgb * atten;
+}
+
+// Light `li` scattered toward the eye by the air along the ray o + dir * s,
+// a <= s <= b: the 1 / distance^2 integral in closed form (no noise), with
+// the light's reach and cone taken where the ray passes closest.
+vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
+{
+    vec4 Pr = gridRow(li * 3);
+    vec3 w = Pr.xyz - o;
+    float tc = dot(w, dir);
+    float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h = sqrt(h2);
+    float sc = clamp(tc, a, b);
+    vec3 Lv = Pr.xyz - (o + dir * sc);
+    float d2 = dot(Lv, Lv);
+    float r2 = Pr.w * Pr.w * 0.25; // the glow keeps to the inner half of the light's reach
+    if (d2 >= r2)
+        return vec3(0.0);
+    float fall = 1.0 - d2 / r2;
+    float k = fall * fall * (atan((b - tc) / h) - atan((a - tc) / h)) / h;
+    vec4 C = gridRow(li * 3 + 1);
+    if (C.w > -1.5) {
+        vec4 D = gridRow(li * 3 + 2);
+        k *= smoothstep(C.w, D.w, dot(-Lv * inversesqrt(max(d2, 1e-6)), D.xyz));
+    }
+    return C.rgb * k;
+}
+
+// The sky's shape from single scattering: air (Rayleigh, blue, even all
+// round) and haze (Mie, white, bright toward the sun). Relative to the same
+// height 90 degrees round from the sun, so the preset colours still set the
+// overall look (time of day, weather) and this adds the glow on the sun's
+// side, the deeper blue opposite and how it all shifts as the sun moves.
+vec3 skyScatter(float c)
+{
+    const vec3 tauR = vec3(0.0464, 0.108, 0.265);
+    const float tauM = 0.05, g = 0.76;
+    float pR = 0.0596831 * (1.0 + c * c);
+    float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
+    return tauR * pR + tauM * pM;
+}
+
 vec3 skyColor(vec3 dir)
 {
     float up = clamp(dir.y, 0.0, 1.0);
@@ -27,9 +104,12 @@ vec3 skyColor(vec3 dir)
     // Below the horizon, fade toward a hazy ground colour.
     float down = clamp(-dir.y * 4.0, 0.0, 1.0);
     sky = mix(sky, uSkyHorizon * 0.75 + uGroundBounce * 0.25, down);
-    // Warm haze around the sun.
-    float s = max(dot(dir, uSunDir), 0.0);
-    sky += uSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(uSunIntensity, 1.0); // the moon: a much smaller glow
+    // Brighter and warmer toward the sun, deeper opposite (less under cloud).
+    vec3 sd = normalize(uSunDir);
+    vec3 shape = pow(skyScatter(dot(dir, sd)) / skyScatter(max(dir.y, 0.0) * sd.y), vec3(0.35)) * 0.85;
+    sky *= mix(vec3(1.0), shape, (1.0 - 0.8 * uCloudCover) * clamp(uSunIntensity, 0.0, 1.0));
+    float s = max(dot(dir, sd), 0.0);
+    sky += uSunColor * pow(s, 64.0) * 0.4 * min(uSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -435,50 +515,25 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // Street lamps, headlights, signs... (Renderer::localLights), read from the
 // clustered light grid (Renderer::LightGrid): this pixel's cluster lists the
 // lights that can reach it.
-uniform usamplerBuffer uLightGrid; // rows of uvec4
-uniform vec4 uLightGridInfo;       // header row, index row, slice scale, 1 = any lights
-uniform vec3 uViewForward;
-uniform vec2 uScreenSize;
-
-vec4 gridRow(int row) { return uintBitsToFloat(texelFetch(uLightGrid, row)); }
-uint gridUint(int at, int base) { return texelFetch(uLightGrid, base + at / 4)[at % 4]; }
 
 vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
 {
     vec3 sum = vec3(0.0);
     if (uLightGridInfo.w < 0.5)
         return sum;
-    float depth = dot(P - uCameraPos, uViewForward);
-    int x = min(int(gl_FragCoord.x / uScreenSize.x * 16.0), 15);
-    int y = min(int(gl_FragCoord.y / uScreenSize.y * 9.0), 8);
-    int z = depth < 1.0 ? 0 : min(1 + int(floor(log(depth) * uLightGridInfo.z)), 23);
-    uint h = gridUint((z * 9 + y) * 16 + x, int(uLightGridInfo.x));
-    int first = int(h >> 12u), count = int(h & 4095u);
-    for (int k = 0; k < count; ++k) {
-        int li = int(gridUint(first + k, int(uLightGridInfo.y)));
-        vec4 Pr = gridRow(li * 3);
-        vec3 Lv = Pr.xyz - P;
-        float r = Pr.w;
-        float d2 = dot(Lv, Lv);
-        if (d2 >= r * r)
-            continue;
-        vec3 L = Lv * inversesqrt(max(d2, 1e-6));
+    ivec2 cl = lightCluster(dot(P - uCameraPos, uViewForward), gl_FragCoord.xy);
+    for (int k = 0; k < cl.y; ++k) {
+        int li = int(gridUint(cl.x + k, int(uLightGridInfo.y)));
+        vec3 L;
+        float d2;
+        vec3 radiance = lightAt(li, P, L, d2);
         float NdotL = dot(N, L);
-        if (NdotL <= 0.0)
-            continue;
-        float fall = 1.0 - d2 / (r * r);
-        float atten = fall * fall / (d2 + 0.5);
-        vec4 C = gridRow(li * 3 + 1);
-        if (C.w > -1.5) {
-            vec4 D = gridRow(li * 3 + 2);
-            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
-        }
-        if (atten <= 0.0)
+        if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
         vec3 H = normalize(L + V);
         vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F;
-        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
 }
@@ -1083,9 +1138,12 @@ void main()
     float amount = uFogDensity * exp(-k * max(uCameraPos.y, 0.0)) * dist;
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
-    float fog = 1.0 - exp(-amount);
-    if (uFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(uFogEnd * 0.72, uFogEnd, dist));
-    color = mix(color, skyColor(-V) * 0.95, fog);
+    // Aerial perspective: the air scatters blue more than red, so distance
+    // goes blue-grey and the far haze takes the sky's colour toward the sun.
+    vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
+    if (uFogEnd > 0.0 && !horizon) fog3 = max(fog3, vec3(smoothstep(uFogEnd * 0.72, uFogEnd, dist)));
+    float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(color, skyColor(-V) * 0.95, fog3);
 
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
@@ -1287,7 +1345,68 @@ uniform sampler2D uScene;
 uniform sampler2D uAmbient;
 uniform sampler2D uAo;
 uniform int uAoEnabled;
+// Volumetric light (look step 6): sun shafts through the haze and halos
+// round lamps, marched along each pixel's ray through the height fog.
+uniform sampler2D uSurface;       // w: distance to the surface (0 = sky)
+uniform sampler2DShadow uShadowMap;
+uniform mat4 uLightViewProj;
+uniform int uShadowsEnabled;
+uniform mat4 uInvViewProj;
+uniform vec3 uCameraPos;
+uniform float uFogDensity;
+uniform float uFogFalloff;
+uniform float uTime;
+uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter (g)
 out vec4 fragColor;
+
+float hash12v(vec2 p)
+{
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 volumetricLight(vec3 dir, float reach)
+{
+    float g = uVolume.w;
+    float cosS = dot(dir, normalize(uSunDir));
+    float hg = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosS, 1e-4), 1.5);
+    vec3 sun = uSunColor * uSunIntensity * smoothstep(-0.05, 0.1, uSunDir.y) * hg * uVolume.x;
+    float jitter = hash12v(gl_FragCoord.xy + vec2(fract(uTime * 7.31) * 913.0, fract(uTime * 3.17) * 577.0));
+    float fwd = dot(dir, uViewForward);
+    vec3 sum = vec3(0.0);
+    float T = 1.0, prev = 0.0;
+    const int kSteps = 12;
+    for (int i = 0; i < kSteps; ++i) {
+        float x = (float(i) + jitter) / float(kSteps);
+        float t = reach * x * x; // more steps near the camera
+        float dt = t - prev;
+        prev = t;
+        vec3 p = uCameraPos + dir * t;
+        float dens = uFogDensity * exp(-uFogFalloff * max(p.y, 0.0));
+        vec3 light = vec3(0.0);
+        if (uShadowsEnabled != 0) {
+            vec4 ls = uLightViewProj * vec4(p, 1.0);
+            vec3 q = ls.xyz / ls.w * 0.5 + 0.5;
+            float lit = (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) ? 1.0
+                      : texture(uShadowMap, vec3(q.xy, q.z - 0.0004));
+            light += sun * lit;
+        } else {
+            light += sun;
+        }
+        sum += T * dens * dt * light;
+        if (uLightGridInfo.w > 0.5 && uVolume.y > 0.0) {
+            ivec2 cl = lightCluster(t * fwd, gl_FragCoord.xy);
+            vec3 halo = vec3(0.0);
+            for (int k = 0; k < min(cl.y, 12); ++k)
+                halo += lightHalo(int(gridUint(cl.x + k, int(uLightGridInfo.y))), uCameraPos, dir, t - dt, t);
+            sum += T * dens * halo * (0.0795775 * uVolume.y);
+        }
+        T *= exp(-dens * dt);
+    }
+    return sum;
+}
+
 void main()
 {
     vec3 c = texture(uScene, vUv).rgb;
@@ -1295,6 +1414,12 @@ void main()
         float ao = texture(uAo, vUv).r;
         c = max(c - texture(uAmbient, vUv).rgb * (1.0 - ao), vec3(0.0));
         if (uAoEnabled == 2) c = vec3(ao * 0.6);
+    }
+    if (uVolume.x > 0.0 || uVolume.y > 0.0) {
+        vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+        vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
+        float dist = texture(uSurface, vUv).w;
+        c += volumetricLight(dir, dist > 0.0 ? min(dist, uVolume.z) : uVolume.z);
     }
     fragColor = vec4(c, 1.0);
 }

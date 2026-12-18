@@ -242,6 +242,12 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Volumetric light: sun shafts through the haze (shadowed by buildings
+    // and trees) and halos round lamps, headlights and signs. 0 = off.
+    float volumetricSun = 4.0f;
+    float volumetricLamps = 30.0f;
+    float volumetricReach = 160.0f;  // metres marched along each ray
+    float volumetricForward = 0.6f;  // haze forward scattering (glow toward the sun)
     // Auto exposure, like the eye or a camera: the picture brightens in a
     // tunnel or under an overpass and darkens looking at a bright sky,
     // adjusting over about exposureAdaptSeconds. It measures the scene's
