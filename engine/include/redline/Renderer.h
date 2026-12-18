@@ -106,6 +106,11 @@ struct MeshInstance {
     // Skinned meshes (MeshData::skin): where this copy's bones start in
     // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
     int32_t bones = -1;
+    // Dithered cross-fade between detail levels (screen-door, so no sorting):
+    // +t = fading in, drawn on a fraction t of the pixels; -t = fading out,
+    // drawn on the other 1 - t. A pair with the same t fills every pixel once.
+    // 0 = drawn normally. Fading-in copies cast no shadow (the other one does).
+    float fade = 0.0f;
     // If valid: the world box the instance fills (skinned meshes, whose pose
     // the mesh's own bounds don't know). Otherwise taken from the mesh.
     Bounds bounds;
@@ -366,7 +371,10 @@ protected:
         Bounds bounds;          // world space
         glm::vec4 params{0.0f}; // MeshInstance::params
         int32_t bones = -1;     // MeshInstance::bones
+        float fade = 0.0f;      // MeshInstance::fade
     };
+    // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
+    static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
     static bool isHorizonDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16) != 0; }
     // See-through glass (params.w flag 32): drawn after everything else, blended,

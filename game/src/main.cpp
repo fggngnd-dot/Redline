@@ -894,6 +894,7 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
     // off, so what's off screen or behind buildings is skipped in smaller bits.
     s.layerSplit = {4, 2, 1, 4};
+    s.lodFadeBand = 30.0f; // cross-fade over the last 30 m of each level's range
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
@@ -2749,7 +2750,17 @@ int run(int argc, char** argv)
                 continue;
             instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f + 64.0f)}); // horizon, on the grid
         }
-        streamer.collectMeshes(viewPos, drawList);
+        {
+            // Chunks between two detail levels cross-fade (dithered) instead of popping.
+            static std::vector<std::pair<const redline::Mesh*, float>> fading;
+            fading.clear();
+            streamer.collectMeshes(viewPos, drawList, &fading);
+            for (const auto& [mesh, fade] : fading) {
+                redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
+                mi.fade = fade;
+                instances.push_back(mi);
+            }
+        }
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();

@@ -1513,7 +1513,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (isHorizonDraw(d.params) || isGlassDraw(d.params) || !lightFrustum.intersects(d.bounds, true))
+            if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
                 continue;
             // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
             const glm::vec3 size = d.bounds.max - d.bounds.min;

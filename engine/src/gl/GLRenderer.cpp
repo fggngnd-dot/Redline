@@ -473,7 +473,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
+            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
@@ -622,6 +622,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_litShader->set("uViewProj", viewProj);
     m_litShader->set("uLightViewProj", lightViewProj);
     m_litShader->set("uCameraPos", camera.position);
+    m_litShader->set("uSpriteCamera", camera.position);
     m_litShader->set("uAmbientIntensity", env.ambientIntensity);
     m_litShader->set("uFogDensity", env.fogDensity);
     m_litShader->set("uFogFalloff", env.fogHeightFalloff);

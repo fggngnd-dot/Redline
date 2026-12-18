@@ -468,6 +468,7 @@ struct LitVSOut
     nointerpolation uint mat : MATERIAL;
     nointerpolation int layer : LAYER;
     nointerpolation float4 params : DRAWPARAMS;
+    nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
 };
 
 LitVSOut LitVS(VSIn i)
@@ -478,7 +479,17 @@ LitVSOut LitVS(VSIn i)
 #endif
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm);
+    if ((uint)(i.mat + 0.5) == 21u) {
+        // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
+        float d = max(length(o.rel), 1e-3);
+        float3 toCam = -o.rel / d;
+        float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam));
+        float3 up = cross(toCam, right);
+        o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025);
+        o.nrm = toCam;
+    }
     o.params = i.instParams;
+    o.fade = i.instExtra.y;
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
     o.rawColor = i.col;
     o.uv = i.uv;
@@ -492,7 +503,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -748,6 +759,13 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    if (i.fade != 0.0) {
+        // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
+        static const float kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+        uint2 q = uint2(i.svPos.xy) & 3u;
+        float b = (kBayer[q.y * 4u + q.x] + 0.5) / 16.0;
+        if (i.fade > 0.0 ? b >= i.fade : b < -i.fade) discard;
+    }
     bool grassDraw = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 128u) != 0u;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -972,6 +990,11 @@ LitOut LitPS(LitVSOut i)
         if (!textured) roughness = 0.7;
     } else if (i.mat == MAT_EMISSIVE) {
         emissive = i.albedo * lerp(4.0, 12.0, gNightLights);
+    } else if (i.mat == MAT_LIGHTSPRITE) {
+        float r = length(i.uv);
+        if (r > 1.0 || gNightLights < 0.02) discard;
+        emissive = i.albedo * (1.0 - r) * (1.0 - r) * 40.0 * gNightLights;
+        albedo = 0.0;
     } else if (i.mat == MAT_SKIN) {
         // Fine pores and blotchiness that a flat colour lacks.
         float pores = valueNoise(i.uv * 900.0) - 0.5;
@@ -1049,7 +1072,7 @@ LitOut LitPS(LitVSOut i)
     if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
         grid = gridPower(P.xz);
         if (i.mat == MAT_FACADE || i.mat == MAT_WINDOW || i.mat == MAT_GLASS || i.mat == MAT_SIGN ||
-            i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR)
+            i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR || i.mat == MAT_LIGHTSPRITE)
             emissive *= grid;
     }
     float3 color;
