@@ -508,6 +508,7 @@ int main()
         layTrail(start, {{0.0f, -50.0f}, {40.0f, 0.0f}}, 2.0f, false, true); // ends where they got into a car
         sim.dropPlayerAt(start.x - 400.0f, start.z + 300.0f, 0.0f);   // long gone
         took = run(sim, 300.0f, [&] { return heard("got into a vehicle") || dogState() == K9Dog::State::Lost; });
+        run(sim, 12.0f); // the handler's call can be queued behind other radio traffic
         check(heard("may have got into a vehicle"), "the dog followed the trail to where it ended at a car", took);
         if (!heard("may have got into a vehicle"))
             dogReport();
