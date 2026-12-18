@@ -89,6 +89,7 @@ struct FrameConstants {
     glm::mat4 viewProjNoJitter;  // motion vectors
     glm::vec4 cameraFx;        // motion blur strength, max length (px), reprojection valid, lens effects
     glm::vec4 focus;           // depth of field: focus distance, aperture, near scale, on
+    glm::vec4 bounce;          // x: bounce light strength
     glm::vec4 volume;          // volumetric light: sun strength, lamp strength, reach (m), haze forward scatter
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
@@ -1508,6 +1509,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
+        fc.bounce = {std::max(bounceLight, 0.0f), 0.0f, 0.0f, 0.0f};
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }

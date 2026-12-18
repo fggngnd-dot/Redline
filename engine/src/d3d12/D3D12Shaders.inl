@@ -49,6 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
+    float4 gBounce;          // x: bounce light strength (0 = off)
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
@@ -1314,6 +1315,49 @@ LitOut LitPS(LitVSOut i)
 // ---------------------------------------------------------------------------
 // Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
 constexpr const char* kPost = R"HLSL(
+// Bounce light (look step 8, screen-space GI; see the OpenGL resolve
+// pass): rays over the hemisphere march the screen and pick up the lit
+// colour of what they hit; the ambient target (t7 = albedo x sky light)
+// divided by the lit shader's hemisphere term gives the albedo.
+float3 bounceLight(float3 rel, float3 N, float2 pixel, float3 ambientRaw)
+{
+    float dist = length(rel);
+    if (dist > 90.0 || gBounce.x <= 0.0)
+        return 0.0;
+    float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5) * gAmbientIntensity;
+    float3 albedo = ambientRaw / max(hemi, 1e-4);
+    if (dot(albedo, 1.0) <= 1e-4)
+        return 0.0;
+    float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
+    float3 B = cross(N, T);
+    float n0 = hash12(pixel + frac(gTime * 3.7) * 311.0);
+    float n1 = hash12(pixel.yx * 1.37 + frac(gTime * 2.3) * 191.0);
+    float reach = min(2.0 + dist * 0.05, 7.0);
+    float3 start = rel + N * (0.03 + dist * 0.002);
+    float3 gathered = 0.0;
+    [loop] for (int r = 0; r < 4; ++r) {
+        float u = frac(n0 + r * 0.25), v = frac(n1 + r * 0.618);
+        float rr = sqrt(u), a = v * 6.2831853;
+        float3 d = normalize(T * (rr * cos(a)) + B * (rr * sin(a)) + N * sqrt(max(1.0 - u, 0.0)));
+        [loop] for (int k = 0; k < 6; ++k) {
+            float t = reach * (k + 0.5 + 0.5 * n1) / 6.0;
+            float3 S = start + d * t * t / reach;
+            float4 c = mul(gViewProj, float4(S, 1.0));
+            if (c.w <= gNearPlane) break;
+            float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
+            if (any(uv < 0.0) || any(uv > 1.0)) break;
+            float dd = tSrc1.SampleLevel(sPoint, uv, 0).r;
+            if (dd <= 0.0) continue;
+            float behind = c.w - gNearPlane / dd;
+            if (behind > 0.05 && behind < 1.5) {
+                gathered += tSrc0.SampleLevel(sPoint, uv, 0).rgb;
+                break;
+            }
+        }
+    }
+    return albedo * gathered * 0.25 * gBounce.x * (1.0 - smoothstep(60.0, 90.0, dist));
+}
+
 // Contact shadows (look step 7): a short march toward the sun in screen
 // space catches the small shadows the shadow map is too coarse for (feet,
 // kerbs, props, window reveals). Only the direct light is darkened:
@@ -1360,8 +1404,13 @@ float4 CompositeScene(FullscreenOut i)
     float3 color = tSrc0.Load(px).rgb;
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
-    color = applyContactShadow(color, tSrc3.Load(px).rgb, relFromDepth(i.uv, depth),
-                               normalize(tSrc2.Load(px).xyz), i.pos.xy);
+    {
+        float3 rel = relFromDepth(i.uv, depth);
+        float3 Nc = normalize(tSrc2.Load(px).xyz);
+        float3 ambientRaw = tSrc3.Load(px).rgb;
+        color = applyContactShadow(color, ambientRaw, rel, Nc, i.pos.xy);
+        color += bounceLight(rel, Nc, i.pos.xy, ambientRaw);
+    }
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;
     if (weight > 0.002) {

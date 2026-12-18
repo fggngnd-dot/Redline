@@ -786,6 +786,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uLightViewProj", lightViewProj);
     m_resolveShader->set("uInvViewProj", glm::inverse(viewProj));
     m_resolveShader->set("uViewProj", viewProj);
+    m_resolveShader->set("uAmbientIntensity", env.ambientIntensity);
+    m_resolveShader->set("uBounce", std::max(bounceLight, 0.0f));
     m_resolveShader->set("uCameraPos", camera.position);
     m_resolveShader->set("uFogDensity", env.fogDensity);
     m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);

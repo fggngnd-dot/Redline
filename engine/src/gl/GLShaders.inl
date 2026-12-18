@@ -1387,6 +1387,8 @@ uniform float uFogFalloff;
 uniform float uTime;
 uniform vec4 uVolume; // x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter (g)
 uniform mat4 uViewProj;
+uniform float uAmbientIntensity;
+uniform float uBounce; // screen-space bounce light strength (0 = off)
 out vec4 fragColor;
 
 float hash12v(vec2 p)
@@ -1466,10 +1468,56 @@ vec3 applyContactShadow(vec3 color, vec3 ambient, vec3 P, vec3 N, float dist)
     return color - max(color - ambient, vec3(0.0)) * shade;
 }
 
+// Bounce light (look step 8, screen-space GI): a few rays over the
+// hemisphere march the screen; where one hits a surface, that surface's lit
+// colour lights this one instead of the sky. The ambient target holds
+// albedo x sky light, so dividing by the sky light (the lit shader's same
+// hemisphere term) gives the albedo to tint the bounce with.
+vec3 bounceLight(vec3 P, vec3 N, float dist, vec3 ambientRaw)
+{
+    if (dist > 90.0 || uBounce <= 0.0)
+        return vec3(0.0);
+    vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5) * uAmbientIntensity;
+    vec3 albedo = ambientRaw / max(hemi, vec3(1e-4));
+    if (dot(albedo, vec3(1.0)) <= 1e-4)
+        return vec3(0.0);
+    vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
+    vec3 B = cross(N, T);
+    float n0 = hash12v(gl_FragCoord.xy + fract(uTime * 3.7) * 311.0);
+    float n1 = hash12v(gl_FragCoord.yx * 1.37 + fract(uTime * 2.3) * 191.0);
+    float reach = min(2.0 + dist * 0.05, 7.0);
+    vec3 start = P + N * (0.03 + dist * 0.002);
+    vec3 gathered = vec3(0.0);
+    const int kRays = 4, kSteps = 6;
+    for (int r = 0; r < kRays; ++r) {
+        // Cosine-weighted directions over the hemisphere.
+        float u = fract(n0 + float(r) * 0.25), v = fract(n1 + float(r) * 0.618);
+        float rr = sqrt(u), a = v * 6.2831853;
+        vec3 d = normalize(T * (rr * cos(a)) + B * (rr * sin(a)) + N * sqrt(max(1.0 - u, 0.0)));
+        for (int k = 0; k < kSteps; ++k) {
+            float t = reach * (float(k) + 0.5 + 0.5 * n1) / float(kSteps);
+            vec3 S = start + d * t * t / reach;
+            vec4 cs = uViewProj * vec4(S, 1.0);
+            if (cs.w <= 0.05) break;
+            vec2 uv = cs.xy / cs.w * 0.5 + 0.5;
+            if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+            float sceneDist = texture(uSurface, uv).w;
+            if (sceneDist <= 0.0) continue;
+            float behind = length(S - uCameraPos) - sceneDist;
+            if (behind > 0.05 && behind < 1.5) {
+                gathered += texture(uScene, uv).rgb;
+                break;
+            }
+        }
+    }
+    return albedo * gathered / float(kRays) * uBounce * (1.0 - smoothstep(60.0, 90.0, dist));
+}
+
 void main()
 {
     vec3 c = texture(uScene, vUv).rgb;
     vec3 ambient = texture(uAmbient, vUv).rgb;
+    vec3 ambientRaw = ambient;
     if (uAoEnabled != 0) {
         float ao = texture(uAo, vUv).r;
         c = max(c - ambient * (1.0 - ao), vec3(0.0));
@@ -1481,7 +1529,9 @@ void main()
         if (sd.w > 0.0 && uAoEnabled != 2) {
             vec4 farPoint = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
             vec3 dir = normalize(farPoint.xyz / farPoint.w - uCameraPos);
-            c = applyContactShadow(c, ambient, uCameraPos + dir * sd.w, normalize(sd.xyz), sd.w);
+            vec3 P = uCameraPos + dir * sd.w;
+            c = applyContactShadow(c, ambient, P, normalize(sd.xyz), sd.w);
+            c += bounceLight(P, normalize(sd.xyz), sd.w, ambientRaw);
         }
     }
     if (uVolume.x > 0.0 || uVolume.y > 0.0) {
