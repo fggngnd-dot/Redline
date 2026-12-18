@@ -95,6 +95,7 @@
 #include "stealth/StealthView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
+#include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
 #include "gore/GoreView.h"
@@ -103,6 +104,7 @@
 #include <redline/FlyCamera.h>
 #include <redline/Frustum.h>
 #include <redline/MeshBuilder.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <redline/Graphics.h>
 #include <redline/Log.h>
 #include <redline/Renderer.h>
@@ -248,6 +250,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fly-at N                 test runs: switch to the fly camera (placed by --camera) at frame N
 //   --warmup N                 test runs: simulate the first N frames without drawing them
 //   --showroom                 line every car model up along the street by the start
+//   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
+//                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --mute                     no sound
@@ -382,6 +386,7 @@ struct Options {
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
     int wanted = 0;
     long carFireAt = -1;
+    long crashDemo = -1;
     long injureAt = -1;
     int goreLevel = -1; // --gore: overrides the menu setting
     int goreDemo = 0;
@@ -500,6 +505,8 @@ Options parseOptions(int argc, char** argv)
             o.cloudCover = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--showroom")) {
             o.showroom = true;
+        } else if (!std::strcmp(argv[i], "--crash-demo") && i + 1 < argc) {
+            o.crashDemo = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--mute")) {
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
@@ -831,7 +838,7 @@ int run(int argc, char** argv)
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
     const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
-                         opt.pedCam >= 0 || opt.poi >= 0 || opt.showroom;
+                         opt.pedCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
@@ -1061,6 +1068,11 @@ int run(int argc, char** argv)
     };
     makePlaces();
     sandbox::ServiceView serviceView;
+    // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
+    sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
+    std::vector<const redline::Mesh*> debrisWheels;
+    for (const CarMeshes& cm : carMeshes)
+        debrisWheels.push_back(cm.wheel.get());
     // The police radio: the dispatcher's voice (Windows' own speech engine, or espeak-ng elsewhere).
     sandbox::DispatchRadio dispatchRadio(opt.radio && !opt.mute ? audio.get() : nullptr);
     serviceView.subtitles = opt.subtitles;
@@ -1579,6 +1591,61 @@ int run(int argc, char** argv)
                            std::to_string(start.x - 22.0f) + " to " + std::to_string(x) + ", z=" + std::to_string(kerb));
     }
 
+    // Crash test scene: a concrete barrier across the street, and cars lined up to hit it, each other, and the road.
+    struct CrashRun {
+        sandbox::Car* car = nullptr;
+        glm::vec3 velocity{0.0f}, spin{0.0f};
+    };
+    std::vector<CrashRun> crashRuns;
+    std::unique_ptr<redline::Mesh> barrierMesh;
+    glm::vec3 barrierAt{0.0f};
+    if (opt.crashDemo >= 0) {
+        float yaw = 0.0f;
+        const glm::vec3 start = roadStartNear(*world.world, sim.player().feet(), yaw);
+        const sandbox::World& w = *world.world;
+        const float lane = start.z - w.settings().laneWidth * 0.5f;
+        sim.physics().optimizeBroadPhase();
+        auto ground = [&](float x, float z) {
+            const redline::physics::RayHit hit = sim.physics().castRay({x, 3.0f, z}, {x, -1.0f, z});
+            return hit.hit ? hit.point.y : 0.0f;
+        };
+        // A jersey barrier: 3.6 m of concrete across the lane.
+        barrierAt = {start.x + 34.0f, ground(start.x + 34.0f, lane), lane};
+        {
+            JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(JPH::Vec3(0.35f, 0.55f, 1.8f));
+            sim.physics().addStatic(box.GetPtr(), barrierAt + glm::vec3(0.0f, 0.55f, 0.0f));
+            redline::MeshBuilder mb;
+            mb.box({-0.35f, 0.0f, -1.8f}, {0.35f, 1.1f, 1.8f}, {0.62f, 0.61f, 0.58f}, redline::Material::Concrete);
+            mb.box({-0.36f, 0.62f, -1.81f}, {0.36f, 0.7f, 1.81f}, {0.85f, 0.62f, 0.1f}, redline::Material::Plain);
+            barrierMesh = std::make_unique<redline::Mesh>(mb.data());
+        }
+        auto add = [&](int model, uint32_t paint, float x, float z, float carYaw, glm::vec3 v, glm::vec3 spin = glm::vec3(0.0f)) {
+            sandbox::Car* c = sim.cars().spawn(model, paint, {x, ground(x, z) + 0.03f, z}, carYaw);
+            if (c) {
+                c->aiDriving = true; // rolling, no handbrake
+                c->traffic = true;   // never tidied away
+                crashRuns.push_back({c, v, spin});
+            }
+        };
+        const float east = 1.5707963f, west = -1.5707963f;
+        // Into the barrier at 80 km/h.
+        add(0, 4, barrierAt.x - 18.0f, lane, east, {80.0f / 3.6f, 0, 0});
+        // Offset head-on, 55 km/h each, in the other lane.
+        const float other = start.z + w.settings().laneWidth * 0.5f;
+        add(3, 7, start.x + 2.0f, other + 0.4f, east, {55.0f / 3.6f, 0, 0});
+        add(6, 2, start.x + 28.0f, other - 0.4f, west, {-55.0f / 3.6f, 0, 0});
+        // A rollover: launched sideways off a ramp that isn't there.
+        add(1, 9, start.x - 22.0f, lane, east, {14.0f, 5.5f, 0.0f}, {7.5f, 0.0f, 0.0f});
+        if (!opt.hasCamera) {
+            flying = true;
+            camera.position = {start.x + 12.0f, 3.2f, start.z - 13.0f};
+            camera.yaw = 75.0f;
+            camera.pitch = -9.0f;
+        }
+        redline::log::info("Crash demo: barrier at x=" + std::to_string(barrierAt.x) + " z=" + std::to_string(barrierAt.z) +
+                           ", street from x=" + std::to_string(start.x) + "; impacts from frame " + std::to_string(opt.crashDemo));
+    }
+
     glm::vec3 lineupStart{0.0f};
     float lineupYaw = 0.0f;
     const float lineupSpacing = 0.85f;
@@ -2064,6 +2131,18 @@ int run(int argc, char** argv)
             if (opt.vendorPick > 0 && frame == 6)
                 shopIn.browse = opt.vendorPick;
         }
+        if (opt.crashDemo >= 0 && frame > opt.crashDemo && (frame - opt.crashDemo) % 30 == 0)
+            for (const CrashRun& run : crashRuns) {
+                const glm::vec3 p = run.car->current.position;
+                redline::log::info("Crash demo frame " + std::to_string(frame) + ": model " + std::to_string(run.car->model) +
+                                   " at " + std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z));
+            }
+        if (frame == opt.crashDemo)
+            for (const CrashRun& run : crashRuns) {
+                JPH::BodyInterface& bi = sim.physics().bodies();
+                bi.SetLinearAndAngularVelocity(run.car->vehicle->body(), redline::physics::toJolt(run.velocity),
+                                               redline::physics::toJolt(run.spin));
+            }
         // Emergency services test keys: J sets the nearest car on fire, K makes someone collapse.
         {
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
@@ -2341,6 +2420,8 @@ int run(int argc, char** argv)
                 instances.push_back({bodyMeshes[size_t(b)].get(), glm::mat3_cast(t.rotation), t.position});
             }
         }
+        if (barrierMesh)
+            instances.push_back({barrierMesh.get(), glm::mat3(1.0f), barrierAt});
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
@@ -2351,6 +2432,7 @@ int run(int argc, char** argv)
         auto carParams = [](const sandbox::CarPaint& paint, int lights) {
             return glm::vec4(paint.linear, float(lights + (paint.metallic ? 8 : 0)));
         };
+        bool bodyDrawn = false; // the damage view already drew this car's (crashed) body
         auto drawCar = [&](int model, const redline::Mesh* bodyOverride, const glm::vec3& pos, const glm::quat& rot,
                            const glm::vec4& params, const std::array<redline::physics::WheelState, 4>* wheels,
                            const std::array<redline::physics::WheelState, 4>* previousWheels) {
@@ -2358,9 +2440,12 @@ int run(int argc, char** argv)
             const bool near = dist < 55.0f;
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
-            instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
-            if (near && cm.glass)
-                instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
+            if (!bodyDrawn) {
+                instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+                if (near && cm.glass)
+                    instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
+            }
+            bodyDrawn = false;
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
@@ -2387,6 +2472,8 @@ int run(int argc, char** argv)
                 renderer.groundOccluders.push_back(o);
             }
             for (int i = 0; i < 4; ++i) {
+                if (wheels && (*wheels)[size_t(i)].detached)
+                    continue; // torn off in a crash: it's lying in the road
                 const bool left = (i % 2) == 0;
                 glm::vec3 wp;
                 glm::quat steering;
@@ -2422,6 +2509,22 @@ int run(int argc, char** argv)
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
             const redline::Mesh* body = nullptr;
+            // Burning or burnt out: the paint chars.
+            float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;
+            for (const sandbox::CarFire& f : sim.services().fires())
+                if (f.carId == c->id)
+                    burnt = std::max(burnt, std::clamp(f.burning / 50.0f, 0.0f, 1.0f));
+            glm::vec4 params = carParams(c->paint, lights);
+            if (burnt > 0.0f) {
+                params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
+                                   burnt > 0.5f ? float(lights) : params.w);
+            }
+            if (c->crash) {
+                const float dist = glm::length(pos - viewPos);
+                bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < 55.0f, viewPos, float(sim.time()), instances);
+                drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);
+                continue;
+            }
             if (!c->dents.empty()) {
                 DentedMesh& dm = dentedMeshes[c->id];
                 dm.seen = true;
@@ -2437,10 +2540,13 @@ int run(int argc, char** argv)
                 if (glm::length(pos - viewPos) < 55.0f)
                     body = dm.mesh.get();
             }
-            drawCar(c->model, body, pos, rot, carParams(c->paint, lights), &c->wheels, &c->previousWheels);
+            drawCar(c->model, body, pos, rot, params, &c->wheels, &c->previousWheels);
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
+        // Panels, wheels and fuel left in the road; then forget cars no longer drawn.
+        damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
+        damageView.endFrame();
         // Traffic further out: "ghost" cars moved along their lanes (no physics there).
         for (const auto& a : sim.traffic().agents()) {
             if (a->car)

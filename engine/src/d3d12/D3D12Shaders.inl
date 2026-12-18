@@ -1073,7 +1073,13 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
-    if (pane) {
+    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 64u) != 0u;
+    if (pane && haze) {
+        // Smoke and steam (flags 32 + 64): lit like a matte surface, soft at the edges, params.x = opacity.
+        float nv = saturate(abs(dot(N, V)));
+        paneAlpha = saturate(gDrawParams.x) * nv * nv;
+        reflectWeight = 0.0;
+    } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
         float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
         color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));

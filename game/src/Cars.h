@@ -23,6 +23,11 @@
 
 namespace sandbox {
 
+namespace softbody {
+class CarCrash;
+class CrashSystem;
+} // namespace softbody
+
 // A spot where a car is parked when nobody has touched it. Worked out from
 // the world plan, so the same street always has the same cars.
 struct ParkedSlot {
@@ -65,6 +70,8 @@ struct Car {
     bool traffic = false;       // owned by the traffic system (not tidied away as a parked car)
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
+    // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
+    std::shared_ptr<softbody::CarCrash> crash;
 };
 
 // A car's Kaskaw licence plate, made up from its id (seven characters, no
@@ -93,8 +100,13 @@ public:
 
     // Before the physics step.
     void beforePhysics(Car* driven, const redline::physics::DriverInput& input, float dt);
-    // After it: positions, wheels, crashes and dents.
-    void afterPhysics();
+    // After it: positions, wheels, crashes and dents (and the soft-body crash simulation).
+    void afterPhysics(float dt = 1.0f / 60.0f);
+    // A bullet into a car's bodywork (car frame): engine and fuel tank damage.
+    void bulletHit(Car& car, const glm::vec3& localPoint);
+    softbody::CrashSystem& crashes() { return *m_crash; }
+    void finishCrashes(); // waits for the crash jobs and applies them (tests)
+    const softbody::CrashSystem& crashes() const { return *m_crash; }
 
     // The nearest car within `reach` of `point` (for getting in).
     Car* nearest(const glm::vec3& point, float reach);
@@ -118,6 +130,8 @@ private:
 
     redline::physics::PhysicsWorld& m_physics;
     const std::vector<CarModelData>& m_models;
+    std::unique_ptr<softbody::CrashSystem> m_crash;
+    glm::vec3 m_focus{0.0f};
     std::vector<std::unique_ptr<Car>> m_cars;
     std::unordered_set<uint64_t> m_slots;          // spawned, or driven away
     std::unordered_map<uint64_t, uint32_t> m_slotCar; // slot -> car id while spawned

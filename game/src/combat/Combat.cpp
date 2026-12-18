@@ -452,6 +452,8 @@ void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w,
                     ev.surface = Surface::CarGlass;
             }
             car.damage = std::min(1.0f, car.damage + (melee ? 0.01f : 0.004f));
+            if (!melee)
+                m_cars.bulletHit(car, ev.carPoint); // engine and fuel tank
             if (ev.surface == Surface::World)
                 ev.surface = Surface::CarBody;
         }

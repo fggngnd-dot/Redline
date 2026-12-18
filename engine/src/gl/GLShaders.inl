@@ -925,7 +925,12 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
-    if (pane) {
+    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 64) != 0;
+    if (pane && haze) {
+        // Smoke and steam (flags 32 + 64): lit like a matte surface, soft at the edges, params.x = opacity.
+        float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * nv * nv;
+    } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
         color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
