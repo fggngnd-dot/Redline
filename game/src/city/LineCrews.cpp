@@ -633,7 +633,7 @@ void CityServices::stepRats(const World& w, const CityInput& in, const Pedestria
         if (scared && rt.state != Rat::State::Run && rt.state != Rat::State::Hidden) {
             rt.state = Rat::State::Run;
             rt.goal = rt.burrow;
-            if (rng.chance(0.5f)) {
+            if (rng.chance(0.5f) || glm::length(rt.position - me) < 8.0f) { // (always, when it's you that made it bolt)
                 ++m_ratSqueaks;
                 m_lastSqueak = rt.position;
             }
