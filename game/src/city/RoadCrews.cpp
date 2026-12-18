@@ -18,6 +18,7 @@
 
 #include "../Random.h"
 
+#include <cstdio>
 #include <algorithm>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -269,6 +270,8 @@ size_t CityServices::tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base)
         const bool gone = !p || p->wounds.dead || p->state == Pedestrian::State::Carried || (p->state == Pedestrian::State::Down && p->injury > 0.5f) ||
                           glm::length(flat(p->position) - base) > 150.0f;
         if (gone) {
+            std::printf("[city] %s crew %u lost a worker: %s\n", c.kind == CrewKind::Pothole ? "Pothole" : "Animal control", c.id,
+                        !p ? "gone" : p->wounds.dead ? "dead" : p->state == Pedestrian::State::Carried ? "carried off" : p->state == Pedestrian::State::Down ? "badly hurt" : "too far off");
             if (p)
                 p->keep = false, p->riding = false;
             c.people.erase(c.people.begin() + std::ptrdiff_t(i));
@@ -375,6 +378,12 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     for (size_t i = 0; i < c.people.size(); ++i) {
         Pedestrian* p = people.find(c.people[i]);
         Crew::Job& j = c.jobs[i];
+        if (p && j.stage == PatchDone && c.conesOut > 0 && !coneWorker) {
+            // Back in the cab, but the cones are still out and their partner's gone: out again.
+            p->hidden = false;
+            j.stage = PickUp;
+            j.time = 0.0f;
+        }
         if (p && (j.stage == ConeDone || j.stage == PatchDone)) {
             p->hidden = true; // in the cab
             continue;
@@ -396,15 +405,22 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, spot, 1.6f, 0.6f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::None);
-            if (near(*p, spot, 0.7f))
+            // (A spot they can't quite get to, a parked car or a hydrant in the way: set it down
+            // close by after a while; they don't stand there for ever.)
+            if (near(*p, spot, 0.7f) || (j.time > 15.0f && near(*p, spot, 3.0f)) || j.time > 40.0f) {
                 ++c.conesOut;
+                j.time = 0.0f;
+            }
             break;
         }
         case Flag:
             goTo(*p, c.flagSpot, 1.5f, 0.4f);
             faceTo(*p, c.flagFace);
-            doing(*p, near(*p, c.flagSpot, 0.6f) ? Pedestrian::Action::Work : Pedestrian::Action::None,
-                  near(*p, c.flagSpot, 0.6f) ? motion::Activity::DirectTraffic : motion::Activity::None);
+            {
+                const bool there = near(*p, c.flagSpot, 0.6f) || (j.time > 20.0f && near(*p, c.flagSpot, 3.0f));
+                doing(*p, there ? Pedestrian::Action::Work : Pedestrian::Action::None,
+                      there ? motion::Activity::DirectTraffic : motion::Activity::None);
+            }
             if (patchDone) {
                 j.stage = PickUp;
                 j.time = 0.0f;
@@ -415,18 +431,21 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             p->orders.hasFace = false;
             if (c.conesOut <= 0) {
                 j.stage = ConeBoard;
+                j.time = 0.0f;
                 break;
             }
             // Last down, first up: from the hole back along the taper.
             const glm::vec2 spot = c.coneSpots[size_t(c.conesOut - 1)];
             goTo(*p, spot, 1.6f, 0.6f);
-            if (near(*p, spot, 0.7f))
+            if (near(*p, spot, 0.7f) || (j.time > 15.0f && near(*p, spot, 3.0f)) || j.time > 40.0f) {
                 --c.conesOut;
+                j.time = 0.0f;
+            }
             break;
         }
         case ConeBoard:
             goTo(*p, door, 1.6f, 0.5f);
-            if (near(*p, door, 0.7f)) {
+            if (near(*p, door, 0.7f) || j.time > 40.0f) {
                 p->hidden = true;
                 j.stage = ConeDone;
             }
