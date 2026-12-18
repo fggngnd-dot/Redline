@@ -6,6 +6,7 @@
 #include "d3d12/D3D12Renderer.h"
 #endif
 
+#include <cstdio>
 #include <exception>
 #include <glm/geometric.hpp>
 #include <string>
@@ -44,6 +45,55 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params});
+}
+
+void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)
+{
+    const std::string path = screenshotPath;
+    screenshotPath.clear();
+    if (!rgba || width == 0 || height == 0)
+        return;
+    // 24-bit BMP: rows of BGR padded to 4 bytes, bottom row first.
+    const uint32_t row = (width * 3u + 3u) & ~3u;
+    const uint32_t imageBytes = row * height;
+    uint8_t header[54] = {};
+    auto put32 = [&](int at, uint32_t v) {
+        for (int i = 0; i < 4; ++i)
+            header[at + i] = uint8_t(v >> (8 * i));
+    };
+    header[0] = 'B';
+    header[1] = 'M';
+    put32(2, 54u + imageBytes);
+    put32(10, 54u);
+    put32(14, 40u);
+    put32(18, width);
+    put32(22, height);
+    header[26] = 1;  // planes
+    header[28] = 24; // bits per pixel
+    put32(34, imageBytes);
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) {
+        log::error("Could not write the screenshot " + path);
+        return;
+    }
+    std::fwrite(header, 1, sizeof header, f);
+    std::vector<uint8_t> line(row, 0);
+    for (uint32_t y = 0; y < height; ++y) {
+        // BMP wants the bottom row first.
+        const uint32_t src = bottomUp ? y : height - 1 - y;
+        const uint8_t* p = rgba + size_t(src) * rowPitch;
+        for (uint32_t x = 0; x < width; ++x) {
+            line[x * 3 + 0] = p[x * 4 + 2];
+            line[x * 3 + 1] = p[x * 4 + 1];
+            line[x * 3 + 2] = p[x * 4 + 0];
+        }
+        std::fwrite(line.data(), 1, row, f);
+    }
+    const bool ok = std::fclose(f) == 0;
+    if (ok)
+        log::info("Screenshot saved: " + path + " (" + std::to_string(width) + "x" + std::to_string(height) + ")");
+    else
+        log::error("Could not finish the screenshot " + path);
 }
 
 Environment Environment::preset(TimeOfDay time)

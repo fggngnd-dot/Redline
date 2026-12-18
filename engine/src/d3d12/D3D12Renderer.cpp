@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <glm/glm.hpp>
@@ -429,7 +430,11 @@ void D3D12Renderer::createDevice()
 
     // Prefer the fastest graphics card (on laptops: the NVIDIA/AMD one, not
     // the one built into the CPU).
+    const char* warpEnv = std::getenv("REDLINE_D3D12_WARP");
+    const bool useWarp = warpEnv && *warpEnv && std::strcmp(warpEnv, "0") != 0;
     auto tryAdapter = [&](ComPtr<IDXGIAdapter1> adapter) {
+        if (useWarp)
+            return false; // straight to WARP below
         DXGI_ADAPTER_DESC1 desc{};
         adapter->GetDesc1(&desc);
         if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
@@ -455,6 +460,19 @@ void D3D12Renderer::createDevice()
         ComPtr<IDXGIAdapter1> a;
         for (UINT i = 0; m_factory->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND && !m_device; ++i)
             tryAdapter(a);
+    }
+    if (!m_device && useWarp) {
+        // Microsoft's software renderer (WARP): slow, but runs anywhere, even on
+        // a build server with no graphics card. Only when asked for (REDLINE_D3D12_WARP=1).
+        ComPtr<IDXGIAdapter1> warp;
+        if (SUCCEEDED(m_factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))) &&
+            SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device)))) {
+            DXGI_ADAPTER_DESC1 desc{};
+            warp->GetDesc1(&desc);
+            m_adapter = warp;
+            m_deviceName = toUtf8(desc.Description);
+            log::info("Graphics card: " + m_deviceName + " (software, WARP)");
+        }
     }
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
@@ -1468,6 +1486,35 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
     drawOverlay(cl, back);
+
+    // A screenshot asked for: copy the finished frame into a buffer the CPU can read.
+    ComPtr<ID3D12Resource> screenshot;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT shotFootprint{};
+    if (!screenshotPath.empty()) {
+        const D3D12_RESOURCE_DESC bd = back.resource->GetDesc();
+        UINT rows = 0;
+        UINT64 rowBytes = 0, total = 0;
+        m_device->GetCopyableFootprints(&bd, 0, 1, 0, &shotFootprint, &rows, &rowBytes, &total);
+        const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+        const D3D12_RESOURCE_DESC sd = bufferDesc(total);
+        if (SUCCEEDED(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &sd, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                        nullptr, IID_PPV_ARGS(&screenshot)))) {
+            transition(cl, back, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            D3D12_TEXTURE_COPY_LOCATION dst{};
+            dst.pResource = screenshot.Get();
+            dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            dst.PlacedFootprint = shotFootprint;
+            D3D12_TEXTURE_COPY_LOCATION src{};
+            src.pResource = back.resource.Get();
+            src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            src.SubresourceIndex = 0;
+            cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        } else {
+            log::error("Could not make the screenshot buffer");
+            screenshotPath.clear();
+        }
+    }
+
     transition(cl, back, D3D12_RESOURCE_STATE_PRESENT);
     check(cl->Close(), "Closing the frame command list");
 
@@ -1493,6 +1540,21 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     frame.fenceValue = ++m_lastSignaled;
     check(m_queue->Signal(m_fence.Get(), frame.fenceValue), "Signal");
+
+    if (screenshot) {
+        waitForFence(frame.fenceValue);
+        uint8_t* mapped = nullptr;
+        const D3D12_RANGE all{0, SIZE_T(shotFootprint.Footprint.RowPitch) * shotFootprint.Footprint.Height};
+        if (SUCCEEDED(screenshot->Map(0, &all, reinterpret_cast<void**>(&mapped)))) {
+            saveScreenshot(mapped + shotFootprint.Offset, shotFootprint.Footprint.Width, shotFootprint.Footprint.Height,
+                           shotFootprint.Footprint.RowPitch, false);
+            const D3D12_RANGE noWrite{0, 0};
+            screenshot->Unmap(0, &noWrite);
+        } else {
+            log::error("Could not read the screenshot back");
+            screenshotPath.clear();
+        }
+    }
 
     // Move to the next back buffer, waiting only if the GPU is a whole
     // kFrames behind.

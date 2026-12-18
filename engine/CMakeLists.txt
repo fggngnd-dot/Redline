@@ -72,6 +72,9 @@ endif()
 
 if(WIN32)
     target_link_libraries(RedlineEngine PRIVATE ole32) # menu narration (Windows speech, SAPI)
+    # <windows.h> (also pulled in by GLFW's native header) otherwise defines
+    # min/max macros that break std::min / std::max everywhere.
+    target_compile_definitions(RedlineEngine PUBLIC NOMINMAX)
 endif()
 
 target_include_directories(RedlineEngine PUBLIC include)

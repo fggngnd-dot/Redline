@@ -1,0 +1,159 @@
+# Builds Redline the way Visual Studio does on vvslov's PC (fresh clone,
+# CMakePresets x64-release, MSVC + Ninja), runs every headless check, and
+# draws a few frames through Direct3D 12 with Windows' software renderer
+# (WARP), saving them as screenshots. Catches Windows breakage before anyone
+# opens Visual Studio. A Linux job builds and runs the same checks with GCC.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (MSVC, Direct3D 12 WARP)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Visual Studio developer environment (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # The free textures/models and the radio voices are downloaded at
+      # configure time; keep them between runs (they only change when their
+      # lists do).
+      - name: Cache downloaded assets
+        uses: actions/cache@v4
+        with:
+          path: out/build/x64-release/bin/assets
+          key: assets-win-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
+          restore-keys: assets-win-
+
+      - name: Configure (CMakePresets x64-release, as in Visual Studio)
+        run: cmake --preset x64-release
+
+      - name: Build
+        id: build
+        # -k 0: keep going after an error, so one run shows every broken file.
+        run: cmake --build out/build/x64-release -- -k 0
+
+      - name: Headless checks
+        shell: pwsh
+        run: |
+          $bin = "out/build/x64-release/bin"
+          $failed = @()
+          Push-Location $bin
+          foreach ($t in Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name) {
+            Write-Host "::group::$($t.Name)"
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $t.FullName 2>&1 | Tee-Object -FilePath "$($t.BaseName).log"
+            $code = $LASTEXITCODE
+            Write-Host "::endgroup::"
+            Write-Host ("{0}: exit {1} in {2:n0} s" -f $t.Name, $code, $sw.Elapsed.TotalSeconds)
+            if ($code -ne 0) { $failed += $t.Name; Write-Host "::error::$($t.Name) failed (exit $code)" }
+          }
+          Pop-Location
+          if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Direct3D 12 frames (WARP software renderer)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          REDLINE_D3D12_WARP: "1"
+        run: |
+          $bin = Resolve-Path "out/build/x64-release/bin"
+          $shots = New-Item -ItemType Directory -Force -Path "ci-shots"
+          $runs = @(
+            @{ name = "on-foot-noon";  args = "" },
+            @{ name = "golden-hour";   args = "--time 1" },
+            @{ name = "night-wet";     args = "--time 3 --wet" },
+            @{ name = "crash-demo";    args = "--crash-demo 70 --camera 1012 3.5 -530 -61 -12" }
+          )
+          $failed = @()
+          Push-Location $bin
+          foreach ($r in $runs) {
+            $file = Join-Path $shots "$($r.name).bmp"
+            $all = "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 130 --screenshot-at 120 `"$file`" $($r.args)"
+            Write-Host "::group::$($r.name): RedlineSandbox $all"
+            $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
+                 -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
+            if (-not $p.WaitForExit(900000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
+            Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Write-Host "::endgroup::"
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
+              $failed += $r.name
+              Write-Host "::error::$($r.name): exit $($p.ExitCode), screenshot $(if (Test-Path $file) {'saved'} else {'missing'})"
+            }
+          }
+          Pop-Location
+          # Smaller PNGs for the artifact.
+          Add-Type -AssemblyName System.Drawing
+          foreach ($b in Get-ChildItem $shots -Filter *.bmp) {
+            $img = [System.Drawing.Image]::FromFile($b.FullName)
+            $img.Save([IO.Path]::ChangeExtension($b.FullName, ".png"), [System.Drawing.Imaging.ImageFormat]::Png)
+            $img.Dispose(); Remove-Item $b.FullName
+          }
+          if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Upload screenshots and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-d3d12-frames
+          path: |
+            ci-shots/
+            out/build/x64-release/bin/*.log
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux (GCC, OpenGL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libgl-dev libxkbcommon-dev xvfb mesa-utils libgl1-mesa-dri espeak-ng
+      - name: Cache downloaded assets
+        uses: actions/cache@v4
+        with:
+          path: out/build/unix-release/bin/assets
+          key: assets-linux-${{ hashFiles('assets/assets.txt', 'cmake/Assets.cmake', 'cmake/Voices.cmake') }}
+          restore-keys: assets-linux-
+      - name: Configure
+        run: cmake --preset unix-release -DREDLINE_DOWNLOAD_VOICES=OFF
+      - name: Build
+        run: cmake --build out/build/unix-release
+      - name: Headless checks
+        run: |
+          cd out/build/unix-release/bin
+          failed=""
+          for t in $(ls Redline*Checks | sort); do
+            echo "::group::$t"
+            start=$(date +%s)
+            code=0
+            ./$t < /dev/null > $t.log 2>&1 || code=$?
+            tail -40 $t.log
+            echo "::endgroup::"
+            echo "$t: exit $code in $(( $(date +%s) - start )) s"
+            if [ $code -ne 0 ]; then failed="$failed $t"; echo "::error::$t failed (exit $code)"; fi
+          done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-logs
+          path: out/build/unix-release/bin/*.log
+          if-no-files-found: ignore
