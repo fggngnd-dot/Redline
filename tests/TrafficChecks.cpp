@@ -172,24 +172,27 @@ int main()
     // Someone standing still, with a clear run-up for a car (no post, tree or parked car in the way).
     auto clearRun = [&](const glm::vec3& at, const glm::vec2& dir) {
         const glm::vec3 d(dir.x, 0.0f, dir.y), side(-dir.y, 0.0f, dir.x);
-        for (float lateral : {-1.0f, 0.0f, 1.0f})
+        // All the way up to them (a prop right next to someone idling, like a
+        // payphone or a city trash can, stopped the car a metre short), and as
+        // wide as the car.
+        for (float lateral : {-1.1f, -0.55f, 0.0f, 0.55f, 1.1f})
             for (float h : {0.1f, 0.4f, 1.0f}) { // (0.1: no kerb to climb on the way)
                 const glm::vec3 from = at - d * 11.5f + side * lateral + glm::vec3(0, h, 0);
-                if (sim.physics().castRay(from, from + d * 10.0f, false).hit)
+                if (sim.physics().castRay(from, from + d * (11.5f - 0.45f), false).hit)
                     return false;
             }
         const glm::vec3 start = at - d * 9.0f;
         return sim.physics().castRay(start + glm::vec3(0, 2, 0), start - glm::vec3(0, 2, 0)).hit;
     };
     // Someone idling or on the phone first: a person waiting at a crossing
-    // walks off when the light changes and the car misses them. Up to three
+    // walks off when the light changes and the car misses them. Up to five
     // tries, each somewhere else: the car can stall against something the
     // rays don't see, or a crash nearby sends the person running before the
     // car gets to them (right, but not what's being checked here).
     bool knocked = false, tried = false;
     std::vector<uint32_t> skip;
     std::vector<glm::vec3> triedAt;
-    for (int attempt = 0; attempt < 3 && !knocked; ++attempt) {
+    for (int attempt = 0; attempt < 5 && !knocked; ++attempt) {
         const Pedestrian* victim = nullptr;
         float runYaw = 0.0f;
         for (int pass = 0; pass < 3 && !victim; ++pass)
