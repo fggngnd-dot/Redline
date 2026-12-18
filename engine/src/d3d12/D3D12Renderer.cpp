@@ -1,4 +1,5 @@
 #include "D3D12Renderer.h"
+#include "redline/Profiler.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
 #include "redline/Window.h"
@@ -40,9 +41,11 @@ constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for
 enum RtvSlot : uint32_t {
     RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, // 6 bloom levels
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
-    RTV_MOTION, RTV_CAMERA_FX, RTV_COUNT = 22
+    RTV_MOTION, RTV_CAMERA_FX,
+    RTV_PROBE0 = 22, // + face * kProbeMips + mip
+    RTV_COUNT = 22 + 6 * Renderer::kProbeMips
 };
-enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_COUNT = 8 };
+enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
 enum Table : uint32_t {
     T_LIT = 0,       // slot 3: shadow cascades
     T_COMPOSITE = 1, // scene colour, depth, surface; slot 7 ambient light, 8 ambient occlusion
@@ -59,7 +62,8 @@ enum Table : uint32_t {
     T_EXPOSURE = 22,   // 32x16 patch brightness (auto exposure, 2)
     T_DOF = 23,        // depth of field: composite, depth
     T_MOTION_BLUR = 24, // composite, depth, motion vectors
-    T_COUNT = 25,
+    T_PROBE_DOWN = 25, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
+    T_COUNT = 25 + 6 * (Renderer::kProbeMips - 1),
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
@@ -81,7 +85,7 @@ struct FrameConstants {
     float shadowsEnabled, shadowTexel, wetness, nightLights;
     float nearPlane, reflections, bloomStrength, aoEnabled;
     glm::vec4 displayAdjust; // gamma, film grain, colour-blind filter, its strength
-    float cloudCover, cloudDensity, aurora, weatherPad;
+    float cloudCover, cloudDensity, aurora, probeOn;
     glm::vec4 gradeCurve;      // contrast, shoulder, b, c
     glm::vec4 gradeBalance;    // rgb white balance, w saturation
     glm::vec4 gradeShadows;    // rgb tint at black, w S-curve
@@ -282,9 +286,12 @@ D3D12Mesh::D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const 
 
 D3D12Mesh::~D3D12Mesh()
 {
-    if (dynamicVertices)
+    if (dynamicVertices) {
         dynamicVertices->Unmap(0, nullptr);
+        m_owner.forgetDynamic(this);
+    }
     m_owner.retire(std::move(dynamicVertices));
+    m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
 }
 
@@ -295,7 +302,19 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
     const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
     packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
-    vbv.BufferLocation = dynamicVertices->GetGPUVirtualAddress() + offset;
+    dirtySlot = m_owner.frameSlot();
+    m_owner.markDirty(this);
+}
+
+void D3D12Renderer::markDirty(D3D12Mesh* mesh)
+{
+    if (std::find(m_dirtyMeshes.begin(), m_dirtyMeshes.end(), mesh) == m_dirtyMeshes.end())
+        m_dirtyMeshes.push_back(mesh);
+}
+
+void D3D12Renderer::forgetDynamic(D3D12Mesh* mesh)
+{
+    m_dirtyMeshes.erase(std::remove(m_dirtyMeshes.begin(), m_dirtyMeshes.end(), mesh), m_dirtyMeshes.end());
 }
 
 void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
@@ -373,9 +392,18 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
         check(mesh->dynamicVertices->Map(0, &noRead, reinterpret_cast<void**>(&mesh->dynamicMapped)),
               "Mapping a dynamic vertex buffer");
         mesh->dynamicSlotBytes = slot;
+        mesh->vertexBytes = vbBytes;
         for (uint32_t f = 0; f < kFrames; ++f)
             packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped + f * slot));
-        mesh->vbv.BufferLocation = mesh->dynamicVertices->GetGPUVirtualAddress() + uint64_t(m_frameIndex) * slot;
+        // Drawn from video memory: copied there from the frame's slot whenever it changes.
+        const D3D12_RESOURCE_DESC vDesc = bufferDesc(vbBytes);
+        check(m_device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &vDesc,
+                                                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, nullptr,
+                                                IID_PPV_ARGS(&mesh->gpuVertices)),
+              "Creating a dynamic mesh's video-memory vertices");
+        mesh->vbv.BufferLocation = mesh->gpuVertices->GetGPUVirtualAddress();
+        mesh->dirtySlot = m_frameIndex;
+        markDirty(mesh.get());
     }
     if (m_pendingUploadBytes > kMaxPendingUploadBytes)
         flushUploads(); // e.g. while preloading a whole area at once
@@ -461,6 +489,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     createRootSignatureAndPipelines();
     createSwapChain(window);
     createShadowMaps();
+    createProbe();
 
     DXGI_SWAP_CHAIN_DESC1 sd{};
     m_swapChain->GetDesc1(&sd);
@@ -658,6 +687,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const D3D_SHADER_MACRO skinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
     const auto shadowSkinnedVS = compileShader(scene, "ShadowVS", "vs_5_0", skinnedDefines);
     const auto litSkinnedVS = compileShader(scene, "LitVS", "vs_5_0", skinnedDefines);
+    const D3D_SHADER_MACRO probeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
+    const auto probeVS = compileShader(scene, "LitVS", "vs_5_0", probeDefines);
+    const auto probePS = compileShader(scene, "LitPS", "ps_5_0", probeDefines);
+    const auto probeSkyPS = compileShader(post, "ProbeSkyPS", "ps_5_0");
+    const auto probeDownPS = compileShader(post, "ProbeDownPS", "ps_5_0");
     const auto fullVS = compileShader(post, "FullscreenVS", "vs_5_0");
     const auto compositePS = compileShader(post, "CompositePS", "ps_5_0");
     const auto bloomDownPS = compileShader(post, "BloomDownPS", "ps_5_0");
@@ -720,6 +754,15 @@ void D3D12Renderer::createRootSignatureAndPipelines()
             sd.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
             make(sd, m_litSkinnedPso, "Skinned scene pipeline");
         }
+        {
+            // Scene probe faces: the same scene, colour only.
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = d;
+            pd.VS = bytecode(probeVS);
+            pd.PS = bytecode(probePS);
+            pd.NumRenderTargets = 1;
+            pd.RTVFormats[1] = pd.RTVFormats[2] = pd.RTVFormats[3] = DXGI_FORMAT_UNKNOWN;
+            make(pd, m_probePso, "Scene probe pipeline");
+        }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
         // See-through glass: same shaders, blended over the colour target, the
@@ -768,6 +811,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
     fullscreen(luminancePS, kLuminanceFormat, false, m_luminancePso, "Auto exposure pipeline");
+    fullscreen(probeSkyPS, kHdrFormat, false, m_probeSkyPso, "Scene probe sky pipeline");
+    fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
     {
@@ -977,7 +1022,7 @@ void D3D12Renderer::fillTablesWithNulls()
     // textures than the table has is still fine.
     for (uint32_t t = 0; t < T_COUNT; ++t)
         for (uint32_t s = 0; s < kTableSize; ++s)
-            writeSrv(t, s, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, (s >= 3 && s <= 6) ? kCascades : 0);
+            writeSrv(t, s, nullptr, DXGI_FORMAT_R8G8B8A8_UNORM, ((s >= 3 && s <= 6) || s == 9) ? kCascades : 0);
 }
 
 void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
@@ -1026,6 +1071,70 @@ void D3D12Renderer::createShadowMaps()
     }
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
     m_allocatedShadowSize = shadowMapSize;
+}
+
+void D3D12Renderer::createProbe()
+{
+    D3D12_RESOURCE_DESC d{};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = kProbeSize;
+    d.Height = kProbeSize;
+    d.DepthOrArraySize = 6;
+    d.MipLevels = kProbeMips;
+    d.Format = kHdrFormat;
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = kHdrFormat;
+    m_probeImage = {};
+    m_probeImage.state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, m_probeImage.state, &clear, IID_PPV_ARGS(&m_probeImage.resource)),
+          "Creating the scene probe");
+    m_probeImage.width = m_probeImage.height = kProbeSize;
+    for (uint32_t f = 0; f < 6; ++f)
+        for (uint32_t m = 0; m < uint32_t(kProbeMips); ++m) {
+            D3D12_RENDER_TARGET_VIEW_DESC rv{};
+            rv.Format = kHdrFormat;
+            rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+            rv.Texture2DArray.MipSlice = m;
+            rv.Texture2DArray.FirstArraySlice = f;
+            rv.Texture2DArray.ArraySize = 1;
+            m_device->CreateRenderTargetView(m_probeImage.resource.Get(), &rv, rtvHandle(RTV_PROBE0 + f * kProbeMips + m));
+        }
+    const float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    m_probeDepth = {};
+    createTexture(m_probeDepth, DXGI_FORMAT_R32_TYPELESS, kProbeSize, kProbeSize, 1, true, zero);
+    m_probeDepth.rtv = dsvHandle(DSV_PROBE);
+    D3D12_DEPTH_STENCIL_VIEW_DESC dv{};
+    dv.Format = DXGI_FORMAT_D32_FLOAT;
+    dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    m_device->CreateDepthStencilView(m_probeDepth.resource.Get(), &dv, m_probeDepth.rtv);
+    writeProbeViews();
+}
+
+// The probe for the lit and composite passes (slot 9), and one face's mip per probe-down table.
+void D3D12Renderer::writeProbeViews()
+{
+    if (!m_probeImage.resource)
+        return;
+    writeSrv(T_LIT, 9, m_probeImage.resource.Get(), kHdrFormat, 6);
+    writeSrv(T_COMPOSITE, 9, m_probeImage.resource.Get(), kHdrFormat, 6);
+    for (uint32_t f = 0; f < 6; ++f)
+        for (uint32_t m = 1; m < uint32_t(kProbeMips); ++m) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC v{};
+            v.Format = kHdrFormat;
+            v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+            v.Texture2DArray.MostDetailedMip = m - 1;
+            v.Texture2DArray.MipLevels = 1;
+            v.Texture2DArray.FirstArraySlice = f;
+            v.Texture2DArray.ArraySize = 1;
+            D3D12_CPU_DESCRIPTOR_HANDLE h = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+            h.ptr += (size_t(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1) * kTableSize + 9) * m_srvSize;
+            m_device->CreateShaderResourceView(m_probeImage.resource.Get(), &v, h);
+        }
 }
 
 void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
@@ -1115,6 +1224,7 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_MOTION_BLUR, 2, m_motion.resource.Get(), kMotionFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
     writeTaaTables();
+    writeProbeViews();
     for (uint32_t i = 0; i < m_bloomCount; ++i) {
         if (i == 0)
             writeSrv(T_BLOOM_DOWN, 0, m_composite.resource.Get(), kHdrFormat);
@@ -1159,6 +1269,7 @@ void D3D12Renderer::releaseSizeDependentTargets()
     writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
     writeSurfaceTextureViews();
+    writeProbeViews();
 }
 
 // ---------------------------------------------------------------------------
@@ -1189,6 +1300,8 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
     if (m_width > 0) // the size-dependent tables were wiped too
         writeSizeDependentViews();
+    else
+        writeProbeViews();
     if (tex.empty())
         return;
 
@@ -1492,7 +1605,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.cloudCover = env.cloudCover;
     fc.cloudDensity = env.cloudDensity;
     fc.aurora = env.aurora;
-    fc.weatherPad = 0.0f;
+    fc.probeOn = m_probe.valid ? 1.0f : 0.0f;
     {
         const ColorGrade& g = env.grade;
         fc.gradeCurve = g.curve();
@@ -1547,9 +1660,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (!shadowsEnabled)
             continue;
         const Frustum lightFrustum(lightViewProj[c]);
+        // Past the detailed LOD's reach, receivers are simple shapes: so may the casters be.
+        const bool coarse = coarseCastersFrom > 0.0f && c > 0 && splits[c - 1] >= coarseCastersFrom && !m_coarseHidden.empty();
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
+                continue;
             if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
                 continue;
             // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
@@ -1571,6 +1688,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly)
+                continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;
@@ -1595,6 +1714,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
         m_records.push_back(instanceRecord(m_draws[g.second], camPos));
         ++m_stats.drawCalls;
+    }
+    // Scene probe faces (reflections): each face's draws, batched like the main pass.
+    const size_t probeBegin = m_batches.size();
+    std::vector<int> probeFaces;
+    planProbeFaces(camPos, probeFaces);
+    if (wireframe)
+        probeFaces.clear();
+    std::vector<size_t> probeEnds;
+    for (int f : probeFaces) {
+        m_picked.clear();
+        pickProbeDraws(f, camPos, m_picked);
+        batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        probeEnds.push_back(m_batches.size());
     }
     // Upload the records (grow this frame's buffer if needed: the GPU finished with this frame slot before render()).
     const size_t recordBytes = std::max<size_t>(m_records.size(), 1) * sizeof(InstanceRecord);
@@ -1694,6 +1826,28 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     };
     stamp("start");
 
+    // Dynamic meshes changed since last frame: into video memory, once, before any pass reads them.
+    if (!m_dirtyMeshes.empty()) {
+        std::vector<D3D12_RESOURCE_BARRIER> barriers(m_dirtyMeshes.size());
+        for (size_t k = 0; k < m_dirtyMeshes.size(); ++k) {
+            D3D12_RESOURCE_BARRIER& b = barriers[k];
+            b = {};
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource = m_dirtyMeshes[k]->gpuVertices.Get();
+            b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+            b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        }
+        cl->ResourceBarrier(UINT(barriers.size()), barriers.data());
+        for (D3D12Mesh* m : m_dirtyMeshes)
+            cl->CopyBufferRegion(m->gpuVertices.Get(), 0, m->dynamicVertices.Get(), uint64_t(m->dirtySlot) * m->dynamicSlotBytes,
+                                 m->vertexBytes);
+        for (D3D12_RESOURCE_BARRIER& b : barriers)
+            std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+        cl->ResourceBarrier(UINT(barriers.size()), barriers.data());
+        m_dirtyMeshes.clear();
+    }
+
     // 1) Shadows.
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
@@ -1716,6 +1870,72 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     stamp("shadows");
+
+    // 1b) Scene probe faces (reflections): sky, the scene, then the face's mips.
+    if (!probeFaces.empty()) {
+        auto probeBarrier = [&](uint32_t face, uint32_t mip, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource = m_probeImage.resource.Get();
+            b.Transition.Subresource = mip + face * uint32_t(kProbeMips);
+            b.Transition.StateBefore = from;
+            b.Transition.StateAfter = to;
+            cl->ResourceBarrier(1, &b);
+        };
+        const glm::mat4 probeProj = reversedInfiniteProjection(probeProjection(), 0.3f);
+        transition(cl, m_probeDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        for (size_t k = 0; k < probeFaces.size(); ++k) {
+            const uint32_t f = uint32_t(probeFaces[k]);
+            for (uint32_t m = 0; m < uint32_t(kProbeMips); ++m)
+                probeBarrier(f, m, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtvHandle(RTV_PROBE0 + f * kProbeMips);
+            cl->ClearDepthStencilView(m_probeDepth.rtv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0, 0, nullptr);
+            const D3D12_VIEWPORT vp{0.0f, 0.0f, float(kProbeSize), float(kProbeSize), 0.0f, 1.0f};
+            const D3D12_RECT sc{0, 0, LONG(kProbeSize), LONG(kProbeSize)};
+            cl->RSSetViewports(1, &vp);
+            cl->RSSetScissorRects(1, &sc);
+            cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
+            // The sky.
+            cl->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+            cl->SetPipelineState(m_probeSkyPso.Get());
+            DrawConstants dc{};
+            dc.params = glm::vec4(kProbeFaces[f].forward, 0.0f);
+            dc.rotationRows[0] = glm::vec4(kProbeFaces[f].up, 0.0f);
+            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            cl->DrawInstanced(3, 1, 0, 0);
+            // The scene: the face's view-projection (camera-relative), row by row, in the draw constants.
+            const glm::mat4 vpm = probeProj * probeView(int(f));
+            glm::vec4 rows[4];
+            for (int r = 0; r < 4; ++r)
+                rows[r] = {vpm[0][r], vpm[1][r], vpm[2][r], vpm[3][r]};
+            dc = {};
+            dc.params = rows[0];
+            dc.rotationRows[0] = rows[1];
+            dc.rotationRows[1] = rows[2];
+            dc.rotationRows[2] = rows[3];
+            cl->OMSetRenderTargets(1, &rtv, FALSE, &m_probeDepth.rtv);
+            cl->SetPipelineState(m_probePso.Get());
+            cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+            cl->IASetVertexBuffers(1, 1, &instanceView);
+            drawBatches(k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], nullptr);
+            // Mips: each level from the one above.
+            cl->SetPipelineState(m_probeDownPso.Get());
+            for (uint32_t m = 1; m < uint32_t(kProbeMips); ++m) {
+                probeBarrier(f, m - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                const uint32_t size = uint32_t(kProbeSize) >> m;
+                const D3D12_VIEWPORT mvp{0.0f, 0.0f, float(size), float(size), 0.0f, 1.0f};
+                const D3D12_RECT msc{0, 0, LONG(size), LONG(size)};
+                cl->RSSetViewports(1, &mvp);
+                cl->RSSetScissorRects(1, &msc);
+                const D3D12_CPU_DESCRIPTOR_HANDLE mrtv = rtvHandle(RTV_PROBE0 + f * kProbeMips + m);
+                cl->OMSetRenderTargets(1, &mrtv, FALSE, nullptr);
+                cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_PROBE_DOWN + f * (kProbeMips - 1) + m - 1));
+                cl->DrawInstanced(3, 1, 0, 0);
+            }
+            probeBarrier(f, uint32_t(kProbeMips) - 1, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
+        stamp("reflection probe");
+    }
 
     // 2) Scene.
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1899,7 +2119,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (m_window)
         m_vsync = m_window->vsync();
     const bool tear = !m_vsync && m_tearingSupported;
-    const HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    HRESULT hr;
+    {
+        profile::Scope wait("gpu wait"); // Present blocks for vsync / a full queue: not CPU work
+        hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    }
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
                                  hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver.");
@@ -1929,7 +2153,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // kFrames behind.
     finishTaaFrame();
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
-    waitForFence(m_frames[m_frameIndex].fenceValue);
+    {
+        profile::Scope wait("gpu wait"); // the GPU is a whole kFrames behind
+        waitForFence(m_frames[m_frameIndex].fenceValue);
+    }
     m_frames[m_frameIndex].staging.clear();
     releaseCompleted();
 

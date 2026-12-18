@@ -102,6 +102,14 @@ public:
     void collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out,
                        std::vector<std::pair<const Mesh*, float>>* fading = nullptr) const;
 
+    // A cheaper picture of the same world (the renderer's reflection probe):
+    // per chunk, the LOD the camera would get but never finer than `minLod`
+    // (and the coarsest one past `coarsestBeyond` metres), no extra layers,
+    // no cross-fades. `replaced` gets the finer LODs' meshes
+    // that the coarse ones stand in for (to leave them out of the probe).
+    void collectCoarse(const glm::vec3& cameraPos, int minLod, float coarsestBeyond, std::vector<const Mesh*>& out,
+                       std::vector<const Mesh*>& replaced) const;
+
     // Throws everything away and starts again with a new generator (e.g. a new seed).
     void reset(ChunkGenerator generator);
 

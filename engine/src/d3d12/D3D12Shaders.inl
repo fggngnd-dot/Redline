@@ -41,7 +41,7 @@ cbuffer FrameConstants : register(b0)
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
     float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
-    float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
+    float gCloudCover; float gCloudDensity; float gAurora; float gProbeOn; // gProbeOn: the scene probe holds the world (1) or nothing yet (0)
     float4 gGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
     float4 gGradeBalance;    // rgb white balance, w saturation
     float4 gGradeShadows;    // rgb tint at black, w S-curve amount
@@ -85,6 +85,7 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
+Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
@@ -150,6 +151,21 @@ float3 skyWithClouds(float3 dir)
     cloud += gSunColor * gSunIntensity * pow(s, 12.0) * (1.0 - cover) * 0.6 * cover * 4.0; // silver lining
     float fade = smoothstep(0.0, 0.22, dir.y);
     return lerp(sky, lerp(cloud, sky, 1.0 - fade), cover * fade * 0.92);
+}
+
+// The scene probe (Renderer::sceneProbe): six square faces of the world
+// around the camera, with mips for rough surfaces. Face f looks along
+// kProbeFwd[f] with kProbeUp[f] up (Renderer::kProbeFaces). Rows run top
+// down here (v = 0 is the face's top), the other way round from OpenGL.
+static const float3 kProbeFwd[6] = {float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1)};
+static const float3 kProbeUp[6] = {float3(0, 1, 0), float3(0, 1, 0), float3(0, 0, 1), float3(0, 0, -1), float3(0, 1, 0), float3(0, 1, 0)};
+float3 probeLookup(float3 d, float lod)
+{
+    float3 a = abs(d);
+    int f = (a.x >= a.y && a.x >= a.z) ? (d.x > 0.0 ? 0 : 1) : (a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5));
+    float3 F = kProbeFwd[f], U = kProbeUp[f];
+    float2 ndc = float2(dot(d, cross(F, U)), dot(d, U)) / max(dot(d, F), 1e-4);
+    return tProbe.SampleLevel(sLinear, float3(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, float(f)), lod).rgb;
 }
 
 // What a mirror sees in direction R when the screen doesn't show it.
@@ -499,7 +515,13 @@ LitVSOut LitVS(VSIn i)
     o.uv = i.uv;
     o.mat = (uint)(i.mat + 0.5);
     o.layer = (int)floor(i.layer + 0.5);
+#ifdef PROBE
+    // A scene probe face: its view-projection's rows come in the draw constants.
+    float4 p = float4(o.rel, 1.0);
+    o.svPos = float4(dot(gDrawParams, p), dot(gMeshRot0, p), dot(gMeshRot1, p), dot(gMeshRot2, p));
+#else
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
+#endif
     o.curClip = mul(gViewProjNoJitter, float4(o.rel, 1.0));
     o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz, 1.0));
     return o;
@@ -710,8 +732,10 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
 struct LitOut
 {
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
+#ifndef PROBE // a scene probe face has only the colour
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
+#endif
     float2 motion : SV_Target3;  // screen motion since last frame (uv units)
 };
 
@@ -742,10 +766,15 @@ float groundOcclusion(float3 rel, float3 N)
 StructuredBuffer<uint4> gLights : register(t17);
 uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
 
+#ifdef PROBE
+static const bool kNoLocalLights = true; // the grid's cells are the main camera's screen tiles
+#else
+static const bool kNoLocalLights = false;
+#endif
 float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
-    if (gLightGrid.w < 0.5)
+    if (kNoLocalLights || gLightGrid.w < 0.5)
         return sum;
     float depth = dot(rel, gCameraForward);
     uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
@@ -1215,9 +1244,16 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
+#ifdef PROBE
+    bool deferReflection = false; // no composite pass after a probe face
+    bool probeOn = false;
+#else
     bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
+    bool probeOn = gProbeOn > 0.5;
+#endif
     if (!deferReflection) {
-        float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
+        float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
+                               : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
     } else {
@@ -1233,7 +1269,7 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
-        float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
+        float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
         color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
@@ -1249,8 +1285,10 @@ LitOut LitPS(LitVSOut i)
 
     LitOut o;
     o.color = float4(color, paneAlpha);
+#ifndef PROBE
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+#endif
     o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
     return o;
 }
@@ -1284,7 +1322,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = skyReflection(R);
+        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -1326,6 +1364,25 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         color += refl * weight;
     }
     return float4(color, 1.0);
+}
+
+// Scene probe face, before the scene: the sky. gDrawParams.xyz = the face's
+// forward direction, gMeshRot0.xyz its up (Renderer::kProbeFaces).
+float4 ProbeSkyPS(FullscreenOut i) : SV_Target
+{
+    float3 F = gDrawParams.xyz, U = gMeshRot0.xyz;
+    float2 ndc = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
+    float3 dir = normalize(F + cross(F, U) * ndc.x + U * ndc.y);
+    float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy);
+    float s = dot(dir, normalize(gSunDir));
+    c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
+    return float4(c, 1.0);
+}
+
+// Scene probe mips: the next level of one face, half the size (t9 = that face's level above).
+float4 ProbeDownPS(FullscreenOut i) : SV_Target
+{
+    return float4(tProbe.SampleLevel(sLinear, float3(i.uv, 0.0), 0).rgb, 1.0);
 }
 
 // Bloom, going down: each level is half the size of the one before.
