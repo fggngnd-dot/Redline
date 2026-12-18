@@ -78,6 +78,14 @@ public:
 
     void update(Simulation& sim, const PlaceInput& in, float dt);
     // Removes every physics body and person the places own (before the simulation goes).
+    // People were all cleared (dev menu reset): staff come back as you approach.
+    void forgetStaff()
+    {
+        for (PlaceState& p : m_places) {
+            p.staffIds.clear();
+            p.staffHere = false;
+        }
+    }
     void shutdown(Simulation& sim);
 
     // Is E taken by the places this frame (a prompt, or furniture mode)?

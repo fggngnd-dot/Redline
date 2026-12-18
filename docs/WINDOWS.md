@@ -91,7 +91,7 @@ debugger; F12 now does nothing in the game.)
 | **SPAWN** | A car (and *Put me in it, on the road*), an animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
 | **PLAYER** | *God mode*, *Infinite stamina*, *No injuries*, *No addiction or sickness*, *Max cores*, *All of the above*, *Heal me*, *HUD test pattern*, *Minimap 3D buildings*, test hits (*punched from the left*, *shot from behind*) |
 | **WORLD** | *Time of day*, *Time scale*, *Wet streets*, traffic / pedestrians / wildlife on or off, *Detection meters*, *Go to the nearest substation*, *Black out this district*, *Blow up its substation*, *Restore all power*, *Freeze streaming* |
-| **STRESS TESTS** | *Fly-through benchmark*, *Heavy shootout*, *Car pile-up*, *Body pile-up*, *Explosion chain*, *Night rain, every light on*, *Clear test debris* |
+| **STRESS TESTS** | *Fly-through benchmark*, *Heavy shootout*, *Car pile-up*, *Body pile-up*, *Explosion chain*, *Night rain, every light on*, *Stop and reset stress test* (stops the test, puts time/weather/traffic back, clears the world), *Clear world* (wrecks, fires, props, bodies, blood, police and wanted level gone; power back on), *Live stats file* |
 | **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, *Performance stats* |
 
 Handy keys any time: **F5** next town/landmark, **F7** next time of day,
@@ -118,6 +118,7 @@ and copy the console text into the chat.
 **Speed**
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
+- [ ] While playing, `out\build\x64-release\bin\logs\live-stats.csv` gets one line a second (FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, physics bodies, position, heading, stress test). Last session's copy: `live-stats-previous.csv`. Turn off with `--no-live-stats` or the dev menu.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
