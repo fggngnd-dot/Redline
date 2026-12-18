@@ -61,6 +61,7 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
         {"QUIT TO TITLE", "", true, [this] { confirm("QUIT TO THE TITLE SCREEN?", "The world keeps its state until you quit the game.", [this] { quitToTitle(); }); }},
         {"QUIT TO DESKTOP", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
     };
+    m_pauseOnFocusLoss = showMenus;
     if (!showMenus) {
         m_inGame = true;
         m_screen = Screen::Playing;
@@ -614,9 +615,19 @@ void FrontEnd::update(float dt)
     m_sound.setMusic(music, muffled);
     applyAudio();
 
-    // The dev menu (in game): F12 or pad Back + Start.
+    // Left the window (Alt+Tab, Ctrl+Alt+Del...) mid-game: pause, so nothing
+    // happens to Teo while the player is away. Test runs (no menus) keep going.
+    if (m_pauseOnFocusLoss && m_window.focusLost() && m_screen == Screen::Playing && m_inGame && !m_dev.isOpen() &&
+        !m_gameOverlay) {
+        go(Screen::Pause);
+        return;
+    }
+
+    // The dev menu (in game): ` (the key under Esc) or pad Back + Start. Not
+    // F12: Windows turns F12 into a debugger break when Visual Studio runs the
+    // game, which froze the whole screen once.
     if (m_screen == Screen::Playing &&
-        (m_window.rawPressed(in::key(Key::F12)) || (m_window.rawDown(in::pad(in::PadBack)) && m_window.rawPressed(in::pad(in::PadStart))))) {
+        (m_window.rawPressed(in::key(Key::GraveAccent)) || (m_window.rawDown(in::pad(in::PadBack)) && m_window.rawPressed(in::pad(in::PadStart))))) {
         m_dev.setOpen(!m_dev.isOpen());
         m_window.setInputSuspended(m_dev.isOpen());
         m_window.setCursorCaptured(!m_dev.isOpen());
@@ -1196,7 +1207,7 @@ void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
     if (m_in.usingPad)
         drawFooter(c, size, s, {{"A", "Select"}, {"B", "Resume"}});
     else
-        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"F12", "Dev menu (in game)"}});
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"~", "Dev menu (in game)"}});
 }
 
 void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn)

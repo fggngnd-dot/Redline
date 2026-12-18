@@ -127,6 +127,7 @@ private:
     Screen m_screen = Screen::Intro;
     Screen m_settingsReturn = Screen::MainMenu, m_confirmReturn = Screen::MainMenu;
     bool m_inGame = false;
+    bool m_pauseOnFocusLoss = true;
     float m_time = 0.0f;       // seconds on this screen
     float m_clock = 0.0f;      // seconds since the start
     float m_fade = 0.0f;       // black over everything

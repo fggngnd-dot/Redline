@@ -11,7 +11,7 @@ namespace redline {
 enum class Key : int {
     Space = 32, A = 65, B = 66, C = 67, D = 68, E = 69, F = 70, G = 71, H = 72, I = 73, J = 74, K = 75, L = 76,
     M = 77, N = 78, O = 79, P = 80, Q = 81, R = 82, S = 83, T = 84, U = 85, V = 86, W = 87, X = 88, Y = 89, Z = 90,
-    Comma = 44, Num0 = 48, Num1 = 49, Num2 = 50, Num3 = 51, Num4 = 52, Num5 = 53, Num6 = 54, Num7 = 55, Num8 = 56, Num9 = 57,
+    Comma = 44, GraveAccent = 96, Num0 = 48, Num1 = 49, Num2 = 50, Num3 = 51, Num4 = 52, Num5 = 53, Num6 = 54, Num7 = 55, Num8 = 56, Num9 = 57,
     Escape = 256, Enter = 257, Tab = 258, Backspace = 259, Insert = 260, Delete = 261, Right = 262, Left = 263,
     Down = 264, Up = 265, PageUp = 266, PageDown = 267, Home = 268, End = 269, F1 = 290, F2 = 291, F3 = 292, F4 = 293, F5 = 294, F6 = 295, F7 = 296, F8 = 297, F9 = 298,
     F10 = 299, F11 = 300, F12 = 301, LeftShift = 340, LeftControl = 341, LeftAlt = 342, RightShift = 344,
@@ -150,15 +150,23 @@ public:
     // for `seconds`. Windows (XInput pads) only; does nothing elsewhere.
     void rumble(float low, float high, float seconds);
 
-    // Hides the cursor and locks it to the window, for mouse-look.
+    // Hides the cursor and locks it to the window, for mouse-look. Let go of
+    // by itself whenever the window loses focus (Alt+Tab, Ctrl+Alt+Del, a
+    // debugger break), so the game can never hold the mouse hostage.
     void setCursorCaptured(bool captured);
     bool isCursorCaptured() const { return m_cursorCaptured; }
+
+    // Whether the window has the keyboard. focusLost() is true for one frame
+    // after it lost it (the menus pause the game then).
+    bool isFocused() const { return m_focused; }
+    bool focusLost() const { return m_focusLost; }
 
     // Seconds since the window opened.
     double time() const;
 
 private:
     static void onScroll(GLFWwindow* w, double dx, double dy);
+    static void onFocus(GLFWwindow* w, int focused);
     void pollInput();
 
     void updateBindings();
@@ -185,6 +193,8 @@ private:
     bool m_vsync = true;
     bool m_openGL = true;
     bool m_cursorCaptured = false;
+    bool m_focused = true;
+    bool m_focusLost = false, m_focusLostAccum = false;
     glm::dvec2 m_lastCursor{0.0};
     bool m_hasLastCursor = false;
     glm::vec2 m_mouseDelta{0.0f};

@@ -203,6 +203,8 @@ Window::Window(const WindowSettings& settings) : m_vsync(settings.vsync), m_open
     ++g_windowCount;
     glfwSetWindowUserPointer(m_window, this);
     glfwSetScrollCallback(m_window, &Window::onScroll);
+    glfwSetWindowFocusCallback(m_window, &Window::onFocus);
+    m_focused = glfwGetWindowAttrib(m_window, GLFW_FOCUSED) == GLFW_TRUE;
 
     if (!m_openGL) {
         pollInput();
@@ -266,8 +268,24 @@ void Window::onScroll(GLFWwindow* w, double, double dy)
     self->m_scrollAccum += float(dy);
 }
 
+void Window::onFocus(GLFWwindow* w, int focused)
+{
+    auto* self = static_cast<Window*>(glfwGetWindowUserPointer(w));
+    self->m_focused = focused == GLFW_TRUE;
+    if (!self->m_focused) {
+        self->m_focusLostAccum = true;
+        // Hand the mouse back to Windows straight away: never keep it hidden
+        // and clipped to a window the player has left. A click in the game
+        // takes it again.
+        if (self->m_cursorCaptured)
+            self->setCursorCaptured(false);
+    }
+}
+
 void Window::pollInput()
 {
+    m_focusLost = m_focusLostAccum;
+    m_focusLostAccum = false;
     std::copy(std::begin(m_raw), std::end(m_raw), std::begin(m_prevRaw));
     std::copy(std::begin(m_logical), std::end(m_logical), std::begin(m_prevLogical));
     const double now = glfwGetTime();
@@ -478,23 +496,46 @@ std::vector<DisplayMode> Window::displayModes() const
 void Window::setWindowMode(WindowMode mode, int width, int height)
 {
     GLFWmonitor* current = glfwGetWindowMonitor(m_window);
-    if (!current) {
+    if (!current && m_mode == WindowMode::Windowed) {
         // Remember where the window was, to go back there.
         glfwGetWindowPos(m_window, &m_windowedPos.x, &m_windowedPos.y);
         glfwGetWindowSize(m_window, &m_windowedSize.x, &m_windowedSize.y);
     }
+#if defined(_WIN32)
+    // Exclusive full screen makes an always-on-top window that owns the
+    // screen. If a debugger is attached and stops the game (a breakpoint, or
+    // F12, which Windows turns into a break), that frozen window covers
+    // Visual Studio and Task Manager. Never do that while debugging.
+    if (mode == WindowMode::Fullscreen && IsDebuggerPresent()) {
+        log::warn("A debugger is attached: using borderless full screen instead of exclusive full screen");
+        mode = WindowMode::Borderless;
+    }
+#endif
     GLFWmonitor* monitor = glfwGetPrimaryMonitor();
     const GLFWvidmode* desktop = monitor ? glfwGetVideoMode(monitor) : nullptr;
-    if (mode != WindowMode::Windowed && monitor && desktop) {
-        if (mode == WindowMode::Borderless)
-            // GLFW's "windowed full screen": the desktop's own mode, no mode switch.
-            glfwSetWindowMonitor(m_window, monitor, 0, 0, desktop->width, desktop->height, desktop->refreshRate);
-        else
-            glfwSetWindowMonitor(m_window, monitor, 0, 0, width > 0 ? width : desktop->width,
-                                 height > 0 ? height : desktop->height, GLFW_DONT_CARE);
+    if (mode == WindowMode::Fullscreen && monitor && desktop) {
+        glfwSetWindowAttrib(m_window, GLFW_AUTO_ICONIFY, GLFW_TRUE); // Alt+Tab minimises it
+        glfwSetWindowMonitor(m_window, monitor, 0, 0, width > 0 ? width : desktop->width,
+                             height > 0 ? height : desktop->height, GLFW_DONT_CARE);
+    } else if (mode == WindowMode::Borderless && monitor && desktop) {
+        // An ordinary window without a frame that covers the monitor. Unlike
+        // GLFW's monitor-attached "windowed full screen" it is not always on
+        // top, so Alt+Tab, Task Manager and a debugger can always come in
+        // front of it.
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(monitor, &mx, &my);
+        if (current)
+            glfwSetWindowMonitor(m_window, nullptr, mx, my, desktop->width, desktop->height, 0);
+        glfwSetWindowAttrib(m_window, GLFW_DECORATED, GLFW_FALSE);
+        glfwSetWindowAttrib(m_window, GLFW_FLOATING, GLFW_FALSE);
+        glfwSetWindowAttrib(m_window, GLFW_RESIZABLE, GLFW_FALSE);
+        glfwSetWindowMonitor(m_window, nullptr, mx, my, desktop->width, desktop->height, 0);
     } else {
         mode = WindowMode::Windowed;
         const int w = width > 0 ? width : m_windowedSize.x, h = height > 0 ? height : m_windowedSize.y;
+        glfwSetWindowAttrib(m_window, GLFW_DECORATED, GLFW_TRUE);
+        glfwSetWindowAttrib(m_window, GLFW_FLOATING, GLFW_FALSE);
+        glfwSetWindowAttrib(m_window, GLFW_RESIZABLE, GLFW_TRUE);
         glfwSetWindowMonitor(m_window, nullptr, m_windowedPos.x, m_windowedPos.y, w, h, 0);
     }
     m_mode = mode;
@@ -505,6 +546,9 @@ void Window::setWindowMode(WindowMode mode, int width, int height)
 
 void Window::setCursorCaptured(bool captured)
 {
+    // Only a window that has the keyboard may take the mouse.
+    if (captured && !glfwGetWindowAttrib(m_window, GLFW_FOCUSED))
+        captured = false;
     m_cursorCaptured = captured;
     glfwSetInputMode(m_window, GLFW_CURSOR, captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     if (captured && glfwRawMouseMotionSupported())
