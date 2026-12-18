@@ -33,6 +33,7 @@ const Rgba kCountry{0.470f, 0.445f, 0.380f, 1.0f};
 const Rgba kCasing{0.06f, 0.07f, 0.08f, 1.0f};
 const Rgba kRoute{0.70f, 0.42f, 1.0f, 1.0f};
 const Rgba kWaypoint{0.98f, 0.80f, 0.22f, 1.0f};
+const Rgba kMissionRoute{1.0f, 0.74f, 0.12f, 1.0f}; // a mission's route: deeper gold than the waypoint pin
 const Rgba kPanel{0.035f, 0.040f, 0.048f, 0.86f};
 const Rgba kOwned{0.38f, 0.84f, 0.52f, 1.0f};
 const Rgba kAccent{0.95f, 0.78f, 0.25f, 1.0f};
@@ -222,6 +223,20 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
         } else {
             m_route.update(world, live.player, m_waypoint, m_time);
         }
+    }
+
+    // The mission's route (to its first mark that wants one).
+    {
+        const MapBlip* target = nullptr;
+        for (const MapBlip& b : live.blips)
+            if (b.route) {
+                target = &b;
+                break;
+            }
+        if (target && glm::distance(live.player, target->at) > 12.0f)
+            m_missionRoute.update(world, live.player, target->at, m_time);
+        else
+            m_missionRoute.clear();
     }
 
     // The street you're on (looked up a few times a second).
@@ -453,10 +468,49 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
 
 void MapUi::drawRoute(MapPainter& p, float width)
 {
-    if (!m_hasWaypoint || !m_route.active())
-        return;
-    p.polylineWorld(m_route.points(), width + 3.0f, kCasing.withAlpha(0.9f));
-    p.polylineWorld(m_route.points(), width, kRoute);
+    if (m_hasWaypoint && m_route.active()) {
+        p.polylineWorld(m_route.points(), width + 3.0f, kCasing.withAlpha(0.9f));
+        p.polylineWorld(m_route.points(), width, kRoute);
+    }
+    if (m_missionRoute.active()) {
+        p.polylineWorld(m_missionRoute.points(), width + 3.0f, kCasing.withAlpha(0.9f));
+        p.polylineWorld(m_missionRoute.points(), width, kMissionRoute);
+    }
+}
+
+void MapUi::drawBlips(const MapPainter& p, const MapLive& live, float size, bool minimap, glm::vec2 frameMin, glm::vec2 frameMax)
+{
+    const MapView& v = p.view();
+    for (const MapBlip& b : live.blips) {
+        glm::vec2 s = v.toScreen(b.at);
+        if (minimap) {
+            const float inset = 12.0f * size / 9.0f;
+            const bool inside = s.x > frameMin.x + inset && s.x < frameMax.x - inset && s.y > frameMin.y + inset &&
+                                s.y < frameMax.y - inset;
+            if (!inside) {
+                if (!b.edge && !b.route)
+                    continue;
+                const glm::vec2 c = v.screenCentre, d = s - c;
+                float t = 1.0f;
+                if (d.x > 0.0f) t = std::min(t, (frameMax.x - inset - c.x) / d.x);
+                if (d.x < 0.0f) t = std::min(t, (frameMin.x + inset - c.x) / d.x);
+                if (d.y > 0.0f) t = std::min(t, (frameMax.y - inset - c.y) / d.y);
+                if (d.y < 0.0f) t = std::min(t, (frameMin.y + inset * 2.0f - c.y) / d.y);
+                s = c + d * t;
+            }
+        }
+        const Rgba dark{0.02f, 0.02f, 0.03f, 0.9f};
+        if (b.letter) {
+            m_canvas.disc(s, size * 1.05f + 1.6f, dark);
+            m_canvas.disc(s, size * 1.05f, b.colour);
+            const char text[2] = {b.letter, 0};
+            m_canvas.text(text, {s.x, s.y + m_canvas.capHeight(size * 1.5f) * 0.5f}, size * 1.5f, dark, TextAlign::Center);
+        } else {
+            m_canvas.disc(s, size * 0.8f + 1.8f, dark);
+            m_canvas.disc(s, size * 0.8f, b.colour);
+            m_canvas.disc(s, size * 0.3f, dark);
+        }
+    }
 }
 
 void MapUi::drawWanted(MapPainter& p, const MapLive& live)
@@ -835,6 +889,7 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
         drawBuildings3d(p, v.screenCentre + glm::vec2(0.0f, size.y * 0.95f), m_shown3d);
     m_labelBoxes.clear();
     drawPlaces(p, 8.5f * u, {}, false, -1, 1.0f);
+    drawBlips(p, live, 8.5f * u, true, frameMin, frameMax);
 
     // The waypoint: on the edge when it's off the map.
     if (m_hasWaypoint) {
@@ -1189,6 +1244,7 @@ void MapUi::drawFullMap(glm::ivec2 screen, const MapLive& live)
     const float r = (7.0f + 4.0f * smooth(0.06f, 0.6f, s)) * u;
     const bool overPanel = l.rowAt(m_cursor) >= 0 || m_cursor.y < l.top || m_cursor.y > l.H - l.bottom;
     m_hover = drawPlaces(p, r, m_cursor, !overPanel && !m_dragging, m_selected, s);
+    drawBlips(p, live, r * 1.2f, false, {}, {});
 
     // The waypoint, you.
     m_hoverWaypoint = false;

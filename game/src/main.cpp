@@ -121,6 +121,11 @@
 #include <redline/WorldStreamer.h>
 #include "map/MapUi.h"
 #include "hud/Hud.h"
+#include "story/MissionView.h"
+#include "story/MissionVoice.h"
+#include "story/Missions.h"
+#include "story/SaveGame.h"
+#include "story/StoryState.h"
 
 #include <algorithm>
 #include <atomic>
@@ -336,6 +341,9 @@ bool writeRadioDemo(const std::string& path)
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
+//   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
+//   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
+//   --choose N                 answer mission choices with option N (0: wait at the choice, for screenshots)
 //   --skip-menu                straight into the game (test runs with --frames, --pause-at, --camera... skip it anyway)
 //   --menu SCREEN              screenshots of the front end: intro, title, main, settings, pause, credits, dev
 //   --settings-tab N           with --menu settings: which tab (0 display .. 6 accessibility)
@@ -432,6 +440,10 @@ struct Options {
     bool dummies = false;
     int place = -1;         // --place N: start at a place's front door
     bool freshGame = false; // --fresh: don't load the saved game
+    std::string mission;    // --mission ID
+    bool newStory = false;  // --new-story
+    bool missionAutoplay = false;
+    int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
     std::string bodyCommands; // --body "drunk 6;break leg": body dev commands at frame 2
     int vendor = -1;          // --vendor N: stand at a body vendor's counter (frame 3)
@@ -687,6 +699,14 @@ Options parseOptions(int argc, char** argv)
             o.place = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--fresh")) {
             o.freshGame = true;
+        } else if (!std::strcmp(argv[i], "--mission") && i + 1 < argc) {
+            o.mission = argv[++i];
+        } else if (!std::strcmp(argv[i], "--new-story")) {
+            o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
+            o.missionAutoplay = true;
+        } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
+            o.missionAnswer = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--own-homes")) {
             o.ownHomes = true;
         } else if (!std::strcmp(argv[i], "--body") && i + 1 < argc) {
@@ -1250,6 +1270,15 @@ int run(int argc, char** argv)
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
         settings.minimap3d = true;
+    // The story: missions from assets/missions, their flags, the cast's voices, saving.
+    sandbox::story::StoryState story;
+    std::unique_ptr<sandbox::story::MissionSystem> missions;
+    sandbox::story::MissionView missionView;
+    missionView.loadFonts();
+    sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    float playSeconds = 0.0f;
+    std::string missionShown; // the mission whose lines were last made ahead of time
+    bool missionWasFailed = false;
     int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
     const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
@@ -1283,8 +1312,63 @@ int run(int argc, char** argv)
         mapUi->loadFont();
         if (opt.hasWaypoint)
             mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
+        if (missions)
+            missions->abandon(sim, story);
+        missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
+        missions->load(redline::assetPath("missions"));
     };
     makePlaces();
+    // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
+    auto storyProgress = [&]() -> std::string {
+        if (!missions)
+            return "Free roam";
+        std::string last;
+        int act = 0;
+        for (const sandbox::story::Mission& m : missions->missions())
+            if (m.kind == sandbox::story::MissionKind::Story && story.get("done." + m.id)) {
+                last = m.title;
+                act = m.act;
+            }
+        if (last.empty())
+            return story.flags().empty() ? "Free roam" : "Story: just started";
+        return "Story: " + last + (act > 0 ? " (Act " + std::to_string(act) + ")" : "") + " done";
+    };
+    auto saveExtras = [&] {
+        sandbox::story::SaveExtras e;
+        e.timeOfDay = timeOfDay;
+        e.playSeconds = playSeconds;
+        e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
+        e.progress = storyProgress();
+        return e;
+    };
+    auto saveToSlot = [&](int slot) {
+        return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
+    };
+    auto autosave = [&] {
+        if (opt.ownHomes || (missions && !missions->canSave()))
+            return false;
+        places->save(places->savePath); // (the free-roam file that's read at start-up)
+        const bool ok = saveToSlot(sandbox::story::kAutosaveSlot);
+        if (ok)
+            frontEnd.toast("AUTOSAVED");
+        return ok;
+    };
+    auto hookMissions = [&] {
+        places->onPersist = autosave;
+        missions->setTimeOfDay = [&](int t) {
+            timeOfDay = std::clamp(t, 0, int(TimeOfDay::Count) - 1);
+            applyEnvironment();
+        };
+        missions->giveCash = [&](int d) {
+            if (d >= 0)
+                places->addCash(d);
+            else
+                places->spend(std::min(-d, places->cash()));
+        };
+        missions->autosave = [&] { autosave(); };
+        missions->speaking = [&] { return missionVoice.speaking(); };
+    };
+    hookMissions();
     sandbox::ServiceView serviceView;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
@@ -1310,6 +1394,7 @@ int run(int argc, char** argv)
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
+    glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -1419,6 +1504,105 @@ int run(int argc, char** argv)
         streamer.preload(sim.player().focus(), 400.0f);
         frontEnd.dev().notify("Teleported to " + name);
     };
+    // Saving, loading and the story from the menus.
+    auto loadSlot = [&](int slot) {
+        missions->abandon(sim, story);
+        missionVoice.stop();
+        sandbox::story::SaveExtras e;
+        if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
+            return false;
+        playSeconds = e.playSeconds;
+        timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+        applyEnvironment();
+        flying = false;
+        faceCameraBehindPlayer();
+        streamer.preload(sim.player().focus(), 400.0f);
+        return true;
+    };
+    auto newStory = [&] {
+        missions->abandon(sim, story);
+        missionVoice.stop();
+        story.clear();
+        playSeconds = 0.0f;
+        flying = false;
+        if (!missions->start(sim, story, "out"))
+            frontEnd.toast("THE STORY'S MISSION FILES ARE MISSING");
+    };
+    {
+        sandbox::ui::GameHooks hooks;
+        hooks.slots = [] {
+            std::vector<sandbox::ui::SaveSlotView> out;
+            for (int i = 0; i < sandbox::story::kSaveSlots; ++i) {
+                const sandbox::story::SlotSummary sum = sandbox::story::readSummary(i);
+                sandbox::ui::SaveSlotView v;
+                v.title = i == sandbox::story::kAutosaveSlot ? "AUTOSAVE" : "SLOT " + std::to_string(i);
+                v.exists = sum.exists;
+                if (sum.exists) {
+                    std::string d = sum.place;
+                    for (const std::string& part : {sum.progress, sum.when, sandbox::story::playTimeText(sum.playSeconds)})
+                        if (!part.empty())
+                            d += (d.empty() ? "" : "  |  ") + part;
+                    for (char& ch : d)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    v.detail = d;
+                }
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.save = [&](int slot) { return saveToSlot(slot); };
+        hooks.load = [&](int slot) { return loadSlot(slot); };
+        hooks.saveBlocked = [&]() -> std::string {
+            if (missions && !missions->canSave())
+                return "CAN'T SAVE DURING A MISSION";
+            if (sim.services().wanted().stars() > 0)
+                return "CAN'T SAVE WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "CAN'T SAVE RIGHT NOW";
+            return "";
+        };
+        hooks.newStory = [&] { newStory(); };
+        hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        frontEnd.setGameHooks(std::move(hooks));
+    }
+    // Dev menu: the story.
+    int devMissionPick = 0, devMissionAnswer = 3;
+    bool devMissionAutoplay = false;
+    {
+        sandbox::ui::DevMenu& dev = frontEnd.dev();
+        std::vector<std::string> names;
+        for (const sandbox::story::Mission& m : missions->missions())
+            names.push_back(m.title + " (" + sandbox::story::kindName(m.kind) + ")");
+        if (names.empty())
+            names.push_back("(no mission files found)");
+        dev.addHeader("STORY", "MISSIONS");
+        dev.addChoice("STORY", "Mission", "Every mission in assets/missions.", names, [&] { return devMissionPick; },
+                      [&](int v) { devMissionPick = v; });
+        dev.addButton("STORY", "Start that mission", "Starts it right now, wherever you are.", [&] {
+            if (devMissionPick < int(missions->missions().size()))
+                missions->start(sim, story, missions->missions()[size_t(devMissionPick)].id);
+        });
+        dev.addButton("STORY", "Start a new story", "Clears every story flag and starts the opening mission.", [&] { newStory(); });
+        dev.addButton("STORY", "Give up this mission", "", [&] {
+            missions->abandon(sim, story);
+            missionVoice.stop();
+        });
+        dev.addToggle("STORY", "Autoplay the mission", "Plays it like a very fast player: teleports to each objective.",
+                      [&] { return devMissionAutoplay; }, [&](bool v) { devMissionAutoplay = v; });
+        dev.addChoice("STORY", "Autoplay answers", "Which option autoplay picks at a choice.", {"Wait", "Option 1", "Option 2", "Option 3"},
+                      [&] { return devMissionAnswer; }, [&](int v) { devMissionAnswer = v; });
+        dev.addButton("STORY", "Reload mission files", "Reads assets/missions again (edit a .mission, reload, replay).", [&] {
+            missions->abandon(sim, story);
+            missions->load(redline::assetPath("missions"));
+            frontEnd.dev().notify(std::to_string(missions->missions().size()) + " missions, " +
+                                  std::to_string(missions->errors().size()) + " problems (see the log)");
+        });
+        dev.addButton("STORY", "Forget every story flag", "Done missions, choices, loyalty: all gone.", [&] {
+            missions->abandon(sim, story);
+            story.clear();
+        });
+        dev.addButton("STORY", "Autosave now", "", [&] { autosave(); });
+    }
     {
         sandbox::ui::DevMenu& dev = frontEnd.dev();
         // World: places.
@@ -2207,6 +2391,7 @@ int run(int argc, char** argv)
             grass.clear();
             sim.setWorld(world.world);
             makePlaces();
+            hookMissions();
             if (opt.props)
                 sim.spawnPlayground();
             goToSpawn();
@@ -2713,6 +2898,29 @@ int run(int argc, char** argv)
                 in.combat.select = int(stowed);
             }
         }
+        // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
+        sandbox::story::MissionInput missionIn;
+        {
+            if (frame == 2 && opt.newStory)
+                newStory();
+            else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
+                redline::log::warn("No mission called " + opt.mission);
+            const sandbox::story::ChoiceView& choice = missions->choice();
+            if (choice.open) {
+                for (int k = 0; k < std::min(int(choice.options.size()), 9); ++k)
+                    if (window.wasKeyPressed(redline::Key(int(redline::Key::Num1) + k)))
+                        missionIn.choose = k + 1;
+                in.combat.select = -1;
+            }
+            if (missions->failed()) {
+                missionIn.retry = window.wasKeyPressed(redline::Key::Enter);
+                missionIn.giveUp = window.wasKeyPressed(redline::Key::Backspace);
+            }
+            if (missions->letterbox() > 0.5f)
+                missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);
+            if (opt.missionAutoplay || devMissionAutoplay)
+                missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
+        }
         in.cameraYaw = follow.yawRadians();
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
@@ -2742,6 +2950,8 @@ int run(int argc, char** argv)
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
             bodyShops->update(sim, *places, shopIn, step);
             bodyView.update(sim, pocketIn, dt * speed);
+            missions->update(sim, story, missionIn, step);
+            playSeconds += step;
         }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
@@ -2767,13 +2977,24 @@ int run(int argc, char** argv)
             const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
             const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
             const glm::quat rot = glm::slerp(car->previous.rotation, car->current.rotation, blend);
-            if (chaseCar != car->id) {
+            // Moved a long way at once (a mission checkpoint, a load): the camera jumps with it.
+            const bool jumped = glm::length(pos - lastFollowed) > 40.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 400.0f);
+            if (chaseCar != car->id || jumped) {
                 chase.snapBehind(pos, rot, {d.length, d.roofHeight});
                 chaseCar = car->id;
             }
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
         } else {
+            if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
+                // Moved a long way at once (a mission's teleport, a checkpoint, a load).
+                faceCameraBehindPlayer();
+                streamer.preload(sim.player().focus(), 400.0f);
+            }
+            lastFollowed = sim.player().feet();
             if (chaseCar != 0) {
                 // Just got out: carry on looking the same way.
                 follow.yaw = chase.yaw;
@@ -3198,7 +3419,27 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f;
+        // The cast's lines: out loud, in order (made ahead of time as a mission starts).
+        {
+            for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
+                redline::log::info("[" + l.who + (l.phone ? ", phone" : "") + "] " + l.text);
+                if (!warming)
+                    missionVoice.say(l);
+            }
+            if (missions->failed() && !missionWasFailed)
+                missionVoice.stop();
+            missionWasFailed = missions->failed();
+            const std::string id = missions->current() ? missions->current()->id : "";
+            if (id != missionShown) {
+                missionShown = id;
+                if (!id.empty() && !warming)
+                    missionVoice.prefetch(missions->allLines(id));
+                else
+                    missionVoice.stop();
+            }
+            missionVoice.update(float(dt));
+        }
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         for (const std::string& m : sim.takeMessages()) {
@@ -3258,6 +3499,9 @@ int run(int argc, char** argv)
             if (mapUi->hasWaypoint())
                 hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
             huntingView.compassMarks(sim, hf.marks);
+            for (const sandbox::story::MissionBlip& b : missions->blips())
+                if (b.route)
+                    hf.marks.push_back({b.at, redline::Rgba{1.0f, 0.74f, 0.12f, 1.0f}, b.label.empty() ? "MISSION" : b.label, 1e9f});
             const float realTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
                 mainHud.addDemo(hf, float(sim.time()));
@@ -3341,6 +3585,19 @@ int run(int argc, char** argv)
             live.showHealth = false; // (the main HUD's bars, top left)
             live.buildings3d = settings.minimap3d;
             live.time = sim.time();
+            for (const sandbox::story::MissionBlip& b : missions->blips()) {
+                sandbox::map::MapBlip mb;
+                mb.at = b.at;
+                mb.route = b.route;
+                mb.label = b.label;
+                if (b.kind == sandbox::story::MissionBlip::Kind::Start) {
+                    mb.letter = b.letter;
+                } else if (b.kind != sandbox::story::MissionBlip::Kind::Destination) {
+                    mb.colour = {0.35f, 0.75f, 1.0f, 1.0f};
+                    mb.edge = true;
+                }
+                live.blips.push_back(mb);
+            }
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();
             if (live.stars > 0) {
@@ -3372,6 +3629,11 @@ int run(int argc, char** argv)
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud);
+        }
+        {
+            const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
+            missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
+                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
         }
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);

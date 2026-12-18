@@ -128,6 +128,15 @@ public:
     // Saves and loads the game (cash, homes owned, their furniture and cars).
     bool save(const std::string& path) const;
     bool load(const std::string& path);
+    // The places' own save lines (cash, homes, furniture, kept cars), for a
+    // save file that holds the rest of the game too (story/SaveGame.h).
+    void writeLines(std::ostream& out) const;
+    void beginLoad();                       // forget homes, furniture and kept cars
+    bool readLine(const std::string& line); // one line; true if it was the places'
+    // Saves after something worth keeping (bought a home, slept, kept a car):
+    // through `onPersist` when the game sets it (the autosave slot), else to savePath.
+    bool persist() const { return onPersist ? onPersist() : save(savePath); }
+    std::function<bool()> onPersist;
     // Every home bought and furnished with its starter pieces (for screenshots).
     void ownAllHomes();
     std::string savePath = "redline_save.txt";
