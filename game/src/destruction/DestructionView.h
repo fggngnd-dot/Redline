@@ -1,0 +1,64 @@
+#pragma once
+// Draws breakable buildings: what still stands (one mesh per building,
+// rebuilt when it changes), the pieces falling (each its own mesh, moved by
+// its body), the rubble (one mesh per building) and the dust.
+//
+// Dust is soft see-through puffs (the smoke look: params 32 + 256) in each
+// material's colour: a puff for a crack, a burst for a chunk knocked out, a
+// cloud where a falling piece lands, and for a whole collapse a ring that
+// rolls out along the ground and hangs there (the collapse cloud).
+
+#include "destruction/DestructionSystem.h"
+
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace sandbox::destruction {
+
+class DestructionView {
+public:
+    DestructionView();
+    ~DestructionView();
+
+    // What happened this frame (from DestructionSystem::takeEvents): dust.
+    void addEvents(const std::vector<DestructionEvent>& events);
+    // Moves the dust on.
+    void update(float dt, const glm::vec3& wind);
+    void draw(const DestructionSystem& system, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+
+    size_t puffCount() const { return m_puffs.size(); }
+    static constexpr size_t kMaxPuffs = 260;
+
+    // The geometry of a set of chunks (for tests and the view): each chunk
+    // moved from its rest place by `rotation` about its centroid, then to `at`
+    // + its offset. Faces painted with their element's skins.
+    static redline::MeshData chunkMesh(const Structure& s, const std::vector<int>& chunks,
+                                       const std::vector<glm::vec3>& offsets, const glm::quat& rotation);
+
+private:
+    struct Built {
+        uint32_t version = 0;
+        std::unique_ptr<redline::Mesh> standing, rubble;
+        glm::vec3 origin{0.0f};
+    };
+    struct Puff {
+        glm::vec3 position{0.0f}, velocity{0.0f};
+        float size = 1.0f, growth = 0.5f;
+        float age = 0.0f, life = 6.0f;
+        float opacity = 0.5f;
+        int colour = 0;
+    };
+    void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat);
+
+    std::map<const Structure*, Built> m_built;
+    std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_pieceMeshes; // by body id
+    std::vector<Puff> m_puffs;
+    std::unique_ptr<redline::Mesh> m_dust[size_t(StructMat::Count)];
+    uint32_t m_seed = 1;
+};
+
+} // namespace sandbox::destruction

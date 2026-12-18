@@ -273,7 +273,10 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
-                           m_grid.get());    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
+                           m_grid.get());
+    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
+    clearRemovedLots();
+    makeDestruction();
 
     // A floor under the whole map, below the river beds and the shallow lake
     // floor, so nothing falls forever if it gets somewhere before that spot's
@@ -297,7 +300,9 @@ Simulation::~Simulation()
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
-    m_wildlife.reset();    m_peds.reset();
+    m_destruction.reset();
+    m_wildlife.reset();
+    m_peds.reset();
     m_traffic.reset();
     m_cars.reset();
     for (const Prop& p : m_props)
@@ -332,7 +337,11 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
+    m_destruction.reset();
+    clearRemovedLots();
+    m_chunkRebuilds.clear();
     m_collision->reset(collisionGenerator(m_world));
+    makeDestruction();
     glm::vec3 eye, look;
     m_world->findSpawn(eye, look);
     const glm::vec3 d = look - eye;
@@ -362,6 +371,8 @@ void Simulation::resetAfterStressTest()
     m_weaponShown = false;
     m_stealth->clear(*m_physics);
     m_fight->clear();
+    m_destruction->clear(true); // every building stands again
+    forwardChunkRebuilds();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
@@ -591,6 +602,10 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
+    if (m_destruction) {
+        m_destruction->blast(centre, radius, strength);
+        forwardChunkRebuilds();
+    }
     JPH::BodyInterface& bi = m_physics->bodies();
     for (const Prop& p : m_props) {
         const glm::vec3 pos = toGlm(bi.GetPosition(p.body));
@@ -962,6 +977,7 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->updateParked(*m_world, m_player->feet());
+    stepDestruction();
 
     // What people will react to next step: crashes, people knocked down.
     for (const CrashEvent& e : m_cars->stepCrashes()) {
@@ -1393,6 +1409,62 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_bustedTimer -= kStep;
         if (m_bustedTimer <= 0.0f)
             respawnAt(StationKind::Police, "Busted: released from");
+    }
+}
+
+void Simulation::makeDestruction()
+{
+    m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
+    // A woken building's pieces may only move once the baked walls' collision is gone.
+    m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
+        for (const glm::vec2 c : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
+            if (m_collision->rebuilding(m_collision->chunkOf({c.x, 0.0f, c.y})))
+                return false;
+        return true;
+    };
+}
+
+void Simulation::forwardChunkRebuilds()
+{
+    for (const redline::ChunkCoord& c : m_destruction->takeChunkRebuilds()) {
+        m_collision->rebuild(c);
+        if (std::find(m_chunkRebuilds.begin(), m_chunkRebuilds.end(), c) == m_chunkRebuilds.end())
+            m_chunkRebuilds.push_back(c);
+    }
+}
+
+void Simulation::stepDestruction()
+{
+    // Cars driven into breakable buildings.
+    for (const CrashEvent& e : m_cars->stepCrashes()) {
+        if (e.speed < 8.0f)
+            continue;
+        glm::vec3 dir(0.0f, 0.0f, 1.0f);
+        float mass = 1500.0f;
+        float best = 6.0f;
+        for (const auto& car : m_cars->cars()) {
+            const float d = glm::length(car->current.position - e.position);
+            if (d < best) {
+                best = d;
+                mass = car->vehicle->settings().mass;
+                const glm::vec3 v = car->vehicle->state().velocity;
+                dir = glm::length(v) > 0.5f ? glm::normalize(v) : car->current.rotation * glm::vec3(0, 0, 1);
+            }
+        }
+        m_destruction->carImpact(e.position, e.speed, mass, dir);
+    }
+    forwardChunkRebuilds();
+    float damage = 0.0f;
+    glm::vec3 push(0.0f);
+    m_destruction->step(kStep, m_peds.get(), m_playerCar ? m_playerCar->current.position : m_player->feet(), damage, push);
+    forwardChunkRebuilds();
+    if (damage > 0.0f && !godMode && m_wastedTimer <= 0.0f) {
+        // Hit by falling masonry.
+        if (bodyEnabled)
+            m_body->hurt(body::Body::Cause::Crash, damage * 0.5f);
+        changeHealth(-damage);
+        if (!m_playerCar && damage > 12.0f)
+            m_player->knockDown(push);
     }
 }
 

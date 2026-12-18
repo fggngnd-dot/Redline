@@ -93,3 +93,9 @@ target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 add_executable(RedlineSoundChecks SoundChecks.cpp)
 target_link_libraries(RedlineSoundChecks PRIVATE RedlineGame)
 target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups
+# that stand on their own, hold when one wall goes and fall when the ground
+# floor does; blasts, demolition, the 200-body budget, rubble, saved ruins.
+add_executable(RedlineDestructionChecks DestructionChecks.cpp)
+target_link_libraries(RedlineDestructionChecks PRIVATE RedlineGame)
