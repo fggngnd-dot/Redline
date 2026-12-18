@@ -332,8 +332,15 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
         out.push_back({m_engine.get(), r, pos + r * e});
     }
     // Steam from a split radiator, then smoke as the engine cooks.
-    if (crash.engineHealth < 0.6f && !crash.exploded && dist < 300.0f) {
-        const float h = crash.engineHealth;
+    // A split radiator steams as it drains; a cooking engine smokes like a wrecked one.
+    float h = crash.engineHealth;
+    if (crash.seized)
+        h = std::min(h, 0.2f);
+    else if (crash.heat > 0.8f)
+        h = std::min(h, 0.58f - (crash.heat - 0.8f) * 0.6f);
+    else if (crash.coolantLeak > 0.0f && crash.coolant > 0.0f)
+        h = std::min(h, 0.58f - 0.2f * crash.coolantLeak);
+    if (h < 0.6f && !crash.exploded && dist < 300.0f) {
         const bool smoke = h < 0.3f;
         const glm::vec3 top = snap.pos[st.engineFront] + glm::vec3(0.0f, 0.45f, 0.2f);
         const float seed = float(car.id) * 1.37f;

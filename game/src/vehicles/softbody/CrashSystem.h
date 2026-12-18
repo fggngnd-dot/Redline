@@ -56,6 +56,19 @@ public:
     float severity = 0.0f;     // 0..1: how wrecked it looks (for the game's own `damage`)
     float lastCrush = 0.0f;    // deepest fold of the last crash (m)
 
+    // What the crash did past the bodywork (see CrashSystem::apply):
+    float cabinIntrusion = 0.0f; // how far the safety cell was pushed in (m): footwell, pillars, roof
+    float coolant = 1.0f;        // left in the radiator (1 full .. 0 dry)
+    float coolantLeak = 0.0f;    // 0 sealed .. 1 split wide open
+    float heat = 0.0f;           // engine temperature: 0 normal, 1 overheating (power fades), kSeizeHeat seized
+    bool seized = false;         // cooked dry: dead for good
+    float gearbox = 1.0f;        // 1 as new .. 0 wrecked (gears strip, the clutch slips)
+    std::array<bool, 2> axleBroken{}; // front, rear drive shafts
+    float steering = 1.0f;       // steering lock left (bent rack)
+    static constexpr float kSeizeHeat = 1.35f;
+    // The engine's power fraction for the vehicle (crash, bullets and heat together).
+    float enginePower() const;
+
     // How much work the last job did (for the cost report).
     float lastJobMs = 0.0f;
     int lastSubsteps = 0;
@@ -93,6 +106,12 @@ private:
         std::array<WheelDamage, 4> wheels{};
         bool wheelsChanged = false;
         float engineHealth = 1.0f;
+        float radiatorSplit = 0.0f;          // radiator pushed back into the fan (m)
+        float engineShove = 0.0f;            // engine block pushed back toward the gearbox and tunnel (m)
+        int mountsBroken = 0;
+        float cabinIntrusion = 0.0f;
+        std::array<bool, 4> hubBent{};       // a wheel knocked far enough out of line to snap its shaft
+        float frontHubsBack = 0.0f;          // front hubs shoved back (m): the steering rack bends
         bool tankRuptured = false;
         float crashSpeed = 0.0f;
     };
@@ -169,6 +188,9 @@ public:
 
     const std::vector<Debris>& debris() const { return m_debris; }
     const CarStructure& structure(int model) const { return m_structures[size_t(model)]; }
+    // The models' crash strengths changed (handling file): rebuilds the structures for cars
+    // that crash from now on (a car already dented keeps the lattice it has).
+    void rebuildStructures(std::vector<std::unique_ptr<Car>>& cars);
 
     // Fires to start and explosions to hurry, for the emergency services (Simulation reads them).
     struct Ignition {
@@ -193,6 +215,7 @@ public:
 
 private:
     void apply(Car& car, CarCrash& crash);
+    void applyDrivetrain(Car& car, CarCrash& crash);
     void spawnPartDebris(Car& car, CarCrash& crash, int part);
     void spawnWheelDebris(Car& car, int wheel);
 

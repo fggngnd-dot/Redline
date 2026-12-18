@@ -59,6 +59,7 @@ struct CarStructure {
     std::vector<size_t> engineMounts, tankBeams;
     std::vector<uint16_t> radiator;  // the nose ring in front of the engine
     float radiatorGap = 0.5f;        // rest distance radiator -> engine (m)
+    std::vector<uint16_t> cabin;     // the safety cell's ring nodes (how far they move in = cabin intrusion)
     std::vector<uint16_t> core;      // cabin floor nodes: they define "the car" when lining the lattice up with the rigid body
     std::vector<uint16_t> skinBody;  // body nodes the body's mesh follows
     std::vector<std::vector<uint16_t>> neighbours; // per node: nodes it has beams to (same part / body)

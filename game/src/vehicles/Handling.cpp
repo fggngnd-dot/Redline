@@ -39,6 +39,15 @@ struct Field {
     const char* key;
     float VehicleSettings::*member;
 };
+// Numbers that live on the model rather than in VehicleSettings (crash structure).
+struct ModelField {
+    const char* key;
+    float CarModelData::*member;
+};
+const ModelField kModelFields[] = {
+    {"crumple_strength", &CarModelData::crumpleStrength},
+    {"cabin_strength", &CarModelData::cabinStrength},
+};
 const Field kFields[] = {
     {"mass", &VehicleSettings::mass},
     {"center_of_mass_height", &VehicleSettings::centerOfMassHeight},
@@ -248,11 +257,19 @@ bool applyHandling(const std::string& text, std::vector<CarModelData>& models, s
                 for (const Field& k : kFields)
                     if (key == k.key)
                         f = &k;
+                const ModelField* mf = nullptr;
+                for (const ModelField& k : kModelFields)
+                    if (key == k.key)
+                        mf = &k;
                 float v = 0.0f;
-                if (!f)
+                if (!f && !mf)
                     problem(lineNo, "unknown key '" + key + "'");
                 else if (!parseNumber(value, v))
                     problem(lineNo, "'" + value + "' isn't a number");
+                else if (mf && !(v > 0.05f && v < 20.0f))
+                    problem(lineNo, key + " is a multiplier: 1 = as built, between 0.05 and 20");
+                else if (mf)
+                    car->*(mf->member) = v;
                 else
                     s.*(f->member) = v;
             }
@@ -274,7 +291,10 @@ std::string writeHandling(const std::vector<CarModelData>& models)
         "# Tyres: grip against slip. longitudinal = slip ratio : grip (0 rolling, 1 locked or spinning);\n"
         "# lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.\n"
         "# Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1\n"
-        "# of critical, anti_roll N/m, frontal_area m2. drive = front, rear or all.\n\n";
+        "# of critical, anti_roll N/m, frontal_area m2. drive = front, rear or all.\n"
+        "# Crashes: crumple_strength (how hard the front and rear crumple zones are to fold) and\n"
+        "# cabin_strength (how well the cabin keeps its shape around the driver) multiply the built-in\n"
+        "# structure: 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.\n\n";
     char buf[160];
     for (const auto& [name, t] : builtInTyres()) {
         out += "[tyre " + name + "]\n";
@@ -289,6 +309,10 @@ std::string writeHandling(const std::vector<CarModelData>& models)
                (s.drive == DriveLayout::FrontWheel ? "front" : s.drive == DriveLayout::RearWheel ? "rear" : "all") + "\n";
         for (const Field& f : kFields) {
             std::snprintf(buf, sizeof buf, "%s = %g\n", f.key, double(s.*(f.member)));
+            out += buf;
+        }
+        for (const ModelField& f : kModelFields) {
+            std::snprintf(buf, sizeof buf, "%s = %g\n", f.key, double(models[i].*(f.member)));
             out += buf;
         }
         out += "gears =";

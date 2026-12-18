@@ -164,6 +164,18 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 
 - [ ] Edit `engine_torque` for the car you're driving, save: it pulls harder at once (a toast says HANDLING RELOADED).
 
+**Crash strength.** Each car also has `crumple_strength` (how hard its front and rear crumple zones are to fold) and `cabin_strength` (how well the cabin holds its shape around you). 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.
+
+**Crash damage that reaches the drivetrain.** A hard enough hit now does more than dent the car. A message tells you each one once:
+- a split radiator leaks coolant (steam from the bonnet); keep driving and after about two minutes the engine overheats and loses power, then seizes;
+- an engine shoved back into the gearbox strips the top gears and makes the clutch slip;
+- a wheel knocked far out of line snaps its drive shaft (a front-wheel-drive car with a front shaft gone just revs; an all-wheel-drive one limps on the other axle);
+- front wheels pushed back bend the steering (less lock);
+- the footwell or pillars pushed in hurt your legs (a broken leg is possible), on top of the usual crash bruises.
+
+- [ ] Hit a wall nose first at about 60 km/h, then drive on: steam, "Radiator's split", and after a couple of minutes "Engine's overheating" and less pull.
+- [ ] Clip a front corner hard in a front-wheel-drive car: "A drive shaft snapped", and the engine revs without moving.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on

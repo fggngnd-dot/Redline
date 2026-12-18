@@ -7,6 +7,9 @@
 # lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.
 # Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1
 # of critical, anti_roll N/m, frontal_area m2. drive = front, rear or all.
+# Crashes: crumple_strength (how hard the front and rear crumple zones are to fold) and
+# cabin_strength (how well the cabin keeps its shape around the driver) multiply the built-in
+# structure: 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.
 
 [tyre performance]
 longitudinal = 0:0  0.07:1.25  0.2:1.08  1:0.92
@@ -46,6 +49,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.32
 frontal_area = 2.2
+crumple_strength = 1
+cabin_strength = 1
 gears = 3.3 2.1 1.45 1.1 0.87 0.69
 
 [car Hondon't Civic Duty]
@@ -74,6 +79,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.32
 frontal_area = 2.1
+crumple_strength = 0.9
+cabin_strength = 1
 gears = 3.6 2.1 1.45 1.1 0.88 0.72
 
 [car Dodgy Chargeback]
@@ -102,6 +109,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.32
 frontal_area = 2.35
+crumple_strength = 1
+cabin_strength = 1
 gears = 4.7 3.13 2.1 1.67 1.29 1 0.84 0.67
 
 [car Fraud Exploiter]
@@ -130,6 +139,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.38
 frontal_area = 2.9
+crumple_strength = 1
+cabin_strength = 1.2
 gears = 4.7 2.99 2.15 1.77 1.52 1.28 1 0.85 0.69 0.64
 
 [car Fraud F-1500]
@@ -158,6 +169,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.42
 frontal_area = 3.2
+crumple_strength = 1.15
+cabin_strength = 1.2
 gears = 4.7 2.99 2.15 1.77 1.52 1.28 1 0.85 0.69 0.64
 
 [car Porch 912 Carrion]
@@ -186,6 +199,8 @@ shift_down_rpm = 3600
 shift_time = 0.22
 drag_coefficient = 0.3
 frontal_area = 2
+crumple_strength = 1
+cabin_strength = 1
 gears = 3.75 2.38 1.72 1.34 1.11 0.96 0.84
 
 [car BMV 5-Serious]
@@ -214,6 +229,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.27
 frontal_area = 2.25
+crumple_strength = 1
+cabin_strength = 1
 gears = 5 3.2 2.14 1.72 1.31 1 0.82 0.64
 
 [car Tezla Model Ex]
@@ -242,6 +259,8 @@ shift_down_rpm = 100
 shift_time = 0.22
 drag_coefficient = 0.23
 frontal_area = 2.2
+crumple_strength = 1
+cabin_strength = 1
 gears = 1
 
 [car Dodgy Chargeback Pursuit]
@@ -270,6 +289,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.32
 frontal_area = 2.35
+crumple_strength = 1
+cabin_strength = 1
 gears = 4.7 3.13 2.1 1.67 1.29 1 0.84 0.67
 
 [car Fraud Econo-Lie Ambulance]
@@ -298,6 +319,8 @@ shift_down_rpm = 2600
 shift_time = 0.22
 drag_coefficient = 0.48
 frontal_area = 5.4
+crumple_strength = 1
+cabin_strength = 1.2
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
 [car Pierced Arrogant XT Pumper]
@@ -326,5 +349,7 @@ shift_down_rpm = 1200
 shift_time = 0.22
 drag_coefficient = 0.7
 frontal_area = 7.5
+crumple_strength = 1.15
+cabin_strength = 1.2
 gears = 3.49 1.86 1.41 1 0.75 0.65
 

@@ -108,6 +108,7 @@ public:
     void bulletHit(Car& car, const glm::vec3& localPoint);
     softbody::CrashSystem& crashes() { return *m_crash; }
     void finishCrashes(); // waits for the crash jobs and applies them (tests)
+    void rebuildCrashStructures(); // the handling file changed the crash strengths
     const softbody::CrashSystem& crashes() const { return *m_crash; }
 
     // The nearest car within `reach` of `point` (for getting in).

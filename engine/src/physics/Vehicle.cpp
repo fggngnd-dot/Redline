@@ -206,6 +206,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
     m_baseTorque = s.engineTorque;
+    for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+        m_baseDifferentials.push_back(d);
     m_constraint->SetCombineFriction([](JPH::uint, float&, float&, const JPH::Body&, const JPH::SubShapeID&) {});
     m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
     m_constraint->SetVehicleCollisionTester(m_tester);
@@ -306,7 +308,70 @@ void Vehicle::retune(const VehicleSettings& in)
         m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
         setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
     }
+    applyDrivetrain();
     m_world.bodies().ActivateBody(m_body);
+}
+
+void Vehicle::setDrivetrainDamage(const DrivetrainDamage& damage)
+{
+    if (damage == m_drivetrain)
+        return;
+    m_drivetrain = damage;
+    applyDrivetrain();
+    m_world.bodies().ActivateBody(m_body);
+}
+
+bool Vehicle::driveLost() const
+{
+    if (m_drivetrain.clutch <= 0.02f)
+        return true;
+    for (const JPH::VehicleDifferentialSettings& d : m_baseDifferentials) {
+        const int axle = d.mLeftWheel < 2 ? 0 : 1;
+        if (!m_drivetrain.axleBroken[size_t(axle)])
+            return false;
+    }
+    return true;
+}
+
+// Puts the crash damage on top of the handling numbers (m_settings).
+void Vehicle::applyDrivetrain()
+{
+    const DrivetrainDamage& d = m_drivetrain;
+    JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    // Stripped gears: the box only finds the low ones.
+    const int gears = int(m_settings.gearRatios.size());
+    const int top = d.topGear > 0 ? std::min(d.topGear, gears) : gears;
+    t.mGearRatios.clear();
+    for (int i = 0; i < top; ++i)
+        t.mGearRatios.push_back(m_settings.gearRatios[size_t(i)]);
+    if (t.GetCurrentGear() > top)
+        t.Set(top, t.GetClutchFriction());
+    // A cooked clutch slips: the engine flares, the car barely pulls.
+    const bool noDrive = driveLost();
+    t.mClutchStrength = noDrive ? 0.001f : 12.0f * std::clamp(d.clutch, 0.05f, 1.0f);
+    // Broken shafts: only the axles still joined to the gearbox are driven
+    // (their shares of the torque scaled back up to the whole of it).
+    auto& diffs = m_controller->GetDifferentials();
+    diffs.clear();
+    float share = 0.0f;
+    for (const JPH::VehicleDifferentialSettings& base : m_baseDifferentials)
+        if (!d.axleBroken[base.mLeftWheel < 2 ? 0 : 1]) {
+            diffs.push_back(base);
+            share += base.mEngineTorqueRatio;
+        }
+    if (diffs.empty())
+        diffs.push_back(m_baseDifferentials.front()); // nothing joined: the clutch above is open, the engine just revs
+    else
+        for (JPH::VehicleDifferentialSettings& df : diffs) {
+            df.mDifferentialRatio = m_settings.finalDrive;
+            df.mEngineTorqueRatio /= std::max(share, 1e-3f);
+        }
+    if (diffs.size() == 1)
+        diffs.front().mEngineTorqueRatio = 1.0f;
+    // A bent rack: less lock either way.
+    for (int i = 0; i < 2; ++i)
+        if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
+            w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
 }
 
 void Vehicle::setEnginePower(float fraction)
