@@ -133,7 +133,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
 {
     float4 P = asfloat(gLights[li * 3u]);
     float tc = dot(P.xyz, dir);
-    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
     float h = sqrt(h2);
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;

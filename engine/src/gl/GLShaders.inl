@@ -65,7 +65,7 @@ vec3 lightHalo(int li, vec3 o, vec3 dir, float a, float b)
     vec4 Pr = gridRow(li * 3);
     vec3 w = Pr.xyz - o;
     float tc = dot(w, dir);
-    float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h2 = max(dot(w, w) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
     float h = sqrt(h2);
     float sc = clamp(tc, a, b);
     vec3 Lv = Pr.xyz - (o + dir * sc);
