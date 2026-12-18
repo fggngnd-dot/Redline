@@ -19,19 +19,39 @@ glm::vec3 transformPoint(const glm::mat4& m, const glm::vec3& p) { return glm::v
 
 } // namespace
 
-void restHair(const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices)
+int firstHairBone(const redline::SkinnedMeshData& skin)
 {
+    return skin.detailRig && skin.firstDetailBone >= 0 ? skin.firstDetailBone + redline::anim::DetailCount : kBones;
+}
+
+void restHair(const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices, const redline::anim::DetailPose* hands)
+{
+    namespace A = redline::anim;
     const size_t n = std::max(skin.inverseBind.size(), size_t(kBones));
     boneMatrices.resize(n);
-    for (size_t b = size_t(kBones); b < n; ++b)
+    const int hair = firstHairBone(skin);
+    if (hair > kBones && size_t(hair) <= n) {
+        std::array<redline::physics::BoneTransform, kBones> core;
+        for (int b = 0; b < kBones; ++b) {
+            const glm::mat4& m = boneMatrices[size_t(b)];
+            core[size_t(b)] = {glm::vec3(m[3]), glm::normalize(glm::quat_cast(glm::mat3(m)))};
+        }
+        static const A::DetailPose rest;
+        std::array<redline::physics::BoneTransform, A::DetailCount> detail;
+        A::detailTransforms(core, hands ? *hands : rest, *skin.detailRig, detail);
+        for (int d = 0; d < A::DetailCount; ++d)
+            boneMatrices[size_t(skin.firstDetailBone + d)] =
+                glm::translate(glm::mat4(1.0f), detail[size_t(d)].position) * glm::mat4_cast(detail[size_t(d)].rotation);
+    }
+    for (size_t b = size_t(std::max(hair, kBones)); b < n; ++b)
         boneMatrices[b] = boneMatrices[size_t(kHead)];
 }
 
 void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices,
-                const glm::vec3& anchor, float dt, const HairWeather& weather, uint64_t seed)
+                const glm::vec3& anchor, float dt, const HairWeather& weather, uint64_t seed, const redline::anim::DetailPose* hands)
 {
-    restHair(skin, boneMatrices);
-    const int first = kBones;
+    restHair(skin, boneMatrices, hands);
+    const int first = firstHairBone(skin);
     if (!rig.valid() || int(skin.inverseBind.size()) < first + rig.guides)
         return;
     dt = std::clamp(dt, 0.0f, 0.1f);

@@ -132,6 +132,17 @@ const DetailRig& defaultDetailRig()
     return rig;
 }
 
+int coreBoneOf(int b)
+{
+    if (b < 0)
+        return physics::Pelvis;
+    if (b >= kSkeletonBones)
+        return physics::Head;
+    while (b >= BoneCount)
+        b = kDetail[b - BoneCount].parent;
+    return b;
+}
+
 DetailRig DetailRig::fromInverseBind(const std::vector<glm::mat4>& inverseBind, int firstDetail, float scale)
 {
     DetailRig r = defaultDetailRig();

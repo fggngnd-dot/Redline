@@ -63,6 +63,10 @@ struct DetailBoneInfo {
 const DetailBoneInfo& detailBone(int d);
 // Name of any of the 52 bones (physics bones by their Mixamo names too).
 const char* skeletonBoneName(int b);
+// The physics bone a skeleton bone moves with (itself for the 14; a finger's
+// is its forearm, a toe's its foot). Anything past the skeleton (hair guide
+// bones on a skin) counts as the head.
+int coreBoneOf(int skeletonBone);
 
 // Where the detail bones sit at rest, relative to their parents, for one
 // body. Read from a skinned mesh's bind matrices (fromInverseBind) or the

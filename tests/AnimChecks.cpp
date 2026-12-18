@@ -2,6 +2,11 @@
 // toes and helpers on top of the 14 physics bones), hand grips, pose layers
 // with bone masks, additive poses, inertialization and two-bone IK.
 
+#include "CharacterMeshes.h"
+#include "HairSim.h"
+#include "HumanBody.h"
+
+#include <redline/Skinning.h>
 #include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
@@ -228,6 +233,77 @@ int main()
         check(angleBetween(partial.local[UpperArmL], glm::quat(1, 0, 0, 0)) > 0.05f &&
                   angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]) > 0.05f,
               "half-weight IK goes part way", angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]));
+    }
+
+    // --- The real body: hands and fingers skinned onto it ---
+    {
+        redline::SkinnedMeshData skin;
+        std::string error;
+        sandbox::CharacterLook look;
+        if (!sandbox::loadHumanBody(rig, look, skin, &error)) {
+            std::printf("[skip] the human body isn't there (%s)\n", error.c_str());
+        } else {
+            check(int(skin.inverseBind.size()) >= kSkeletonBones && skin.firstDetailBone == BoneCount && skin.detailRig,
+                  "the body is skinned to the 52-bone skeleton", double(skin.inverseBind.size()));
+            int onFingers = 0, onHelpers = 0;
+            for (const redline::SkinWeights& w : skin.weights)
+                for (int k = 0; k < 4; ++k)
+                    if (w.weight[size_t(k)] > 0.3f) {
+                        const int d = int(w.bone[size_t(k)]) - BoneCount;
+                        onFingers += (d >= ThumbL1 && d <= PinkyL3) || (d >= ThumbR1 && d <= PinkyR3) ? 1 : 0;
+                        onHelpers += d >= 0 && d < kHelperCount ? 1 : 0;
+                    }
+            check(onFingers > 200, "finger vertices follow finger bones", onFingers);
+            check(onHelpers > 200, "neck, shoulders and mid-back follow their helper bones", onHelpers);
+
+            // At rest the body is exactly where it was with 14 bones.
+            std::array<BoneTransform, BoneCount> core;
+            rig.poseToWorld(HumanoidPose{}, feet, facing, core);
+            const glm::vec3 anchor = core[Pelvis].position;
+            auto coreMatrices = [&](const std::array<BoneTransform, BoneCount>& c) {
+                std::vector<glm::mat4> m(BoneCount);
+                for (int b = 0; b < BoneCount; ++b)
+                    m[size_t(b)] = glm::translate(glm::mat4(1.0f), c[size_t(b)].position - anchor) * glm::mat4_cast(c[size_t(b)].rotation);
+                return m;
+            };
+            std::vector<glm::mat4> full = coreMatrices(core);
+            sandbox::restHair(skin, full);
+            std::vector<redline::Vertex> posed;
+            redline::Bounds bounds;
+            redline::skinVertices(skin, full, posed, bounds);
+            redline::SkinnedMeshData folded = skin;
+            for (redline::SkinWeights& w : folded.weights)
+                for (auto& b : w.bone)
+                    b = uint8_t(coreBoneOf(b));
+            std::vector<glm::mat4> justCore = coreMatrices(core);
+            std::vector<redline::Vertex> old;
+            redline::skinVertices(folded, justCore, old, bounds);
+            float worst = 0.0f;
+            for (size_t i = 0; i < posed.size(); ++i)
+                worst = std::max(worst, glm::length(posed[i].position - old[i].position));
+            check(worst < 1e-4f, "at rest the skin hasn't moved (m)", worst);
+
+            // A fist: the fingertips move, the forearm doesn't.
+            DetailPose fist;
+            fist.right = gripPose(Grip::Fist, Side::Right, *skin.detailRig);
+            std::vector<glm::mat4> clenched = coreMatrices(core);
+            sandbox::restHair(skin, clenched, &fist);
+            std::vector<redline::Vertex> fisted;
+            redline::skinVertices(skin, clenched, fisted, bounds);
+            float tipMoved = 0.0f, armMoved = 0.0f, leftMoved = 0.0f;
+            for (size_t i = 0; i < fisted.size(); ++i) {
+                const redline::SkinWeights& w = skin.weights[i];
+                const float moved = glm::length(fisted[i].position - posed[i].position);
+                if (w.weight[0] > 0.9f && w.bone[0] == BoneCount + IndexR3)
+                    tipMoved = std::max(tipMoved, moved);
+                if (w.weight[0] > 0.9f && w.bone[0] == ForeArmR)
+                    armMoved = std::max(armMoved, moved);
+                if (w.weight[0] > 0.9f && w.bone[0] == BoneCount + IndexL3)
+                    leftMoved = std::max(leftMoved, moved);
+            }
+            check(tipMoved > 0.04f, "a right fist curls the index fingertip in (m)", tipMoved);
+            check(armMoved < 1e-4f && leftMoved < 1e-4f, "and leaves the forearm and the left hand alone", armMoved + leftMoved);
+        }
     }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
