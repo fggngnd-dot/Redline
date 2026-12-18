@@ -7,7 +7,10 @@
 //   * the El rumbling overhead when you're near its tracks
 //   * footsteps, yours and the people's around you, on concrete, wood,
 //     gravel, grass and sand, walking or running
-//   * the animals: wolves howling, coyotes, bugling elk, hogs, bears, foxes
+//   * the animals: wolves howling, coyotes, bugling elk, hogs, bears, foxes,
+//     and the wider roster (grizzlies, bison, wild horses, burros, gators,
+//     the safari park's escaped lions, tigers, elephants...), birds calling
+//     from their flocks, rattlesnakes rattling and snakes hissing
 //   * explosions (real ones: land mines, a railway cutting, black powder; a
 //     quarry blast far off) and burning cars, crackling, then roaring
 //   * how a gunshot rings where it's fired: gunTailAt picks the recorded
@@ -56,6 +59,11 @@ AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour
 // the open (parks, fields, the mountains: far-off rolling gunfire instead).
 const char* gunTailAt(const World& world, const glm::vec3& at);
 
+// The recordings each animal and bird calls with (nullptr: it keeps quiet). Indexes
+// are wildlife::SpeciesId and wildlife::BirdKind.
+const char* animalCallRecording(int species);
+const char* birdCallRecording(int kind);
+
 class WorldAudio {
 public:
     explicit WorldAudio(redline::audio::AudioDevice& device);
@@ -92,6 +100,10 @@ private:
     std::array<std::array<std::vector<redline::audio::ClipPtr>, 2>, int(StepSurface::Count)> m_steps;
     std::vector<redline::audio::ClipPtr> m_el;
     std::vector<std::vector<redline::audio::ClipPtr>> m_calls; // per species
+    std::vector<std::vector<redline::audio::ClipPtr>> m_birdCalls; // per bird kind
+    std::vector<redline::audio::ClipPtr> m_rattle, m_hiss;
+    std::unordered_map<int, float> m_nextBirdCall;       // by flock
+    std::unordered_map<uint32_t, float> m_nextSnakeSound; // by snake id
     std::unordered_map<uint32_t, Feet> m_feet;                  // by person id (0: the player)
     std::unordered_map<uint32_t, float> m_nextCall;              // by animal id: seconds to its next call
     std::unordered_map<uint32_t, int> m_lastState;               // by animal id

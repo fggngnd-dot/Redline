@@ -34,7 +34,9 @@ class T:
 #       that fades in and out: a train going by), steps (the take is a run of
 #       footsteps: each step is found and cut out, see slice_steps), conv (a real
 #       impulse response recorded in a space: a close pistol shot is played
-#       through it and only the reflections kept, the tail a shot has there)
+#       through it and only the reflections kept, the tail a shot has there),
+#       calls (an animal recording: its loudest calls are found and cut out,
+#       see find_calls; up to 3 per take)
 SOUNDS = [
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
@@ -123,6 +125,41 @@ SOUNDS = [
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
     ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
     ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
+    # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
+    ('animals/grizzly', 'calls', [T(519599), T(519596)]),
+    ('animals/bison', 'calls', [T(640977)]),
+    ('animals/raccoon', 'calls', [T(828793), T(571212)]),
+    ('animals/squirrel', 'calls', [T(111393), T(195440)]),
+    ('animals/horse', 'calls', [T(828384), T(322445), T(439670)]),
+    ('animals/burro', 'calls', [T(157763), T(152938)]),
+    ('animals/alligator', 'calls', [T(689966), T(272408)]),
+    ('animals/tiger', 'calls', [T(263115), T(347258)]),
+    ('animals/lion', 'calls', [T(458902), T(458903)]),
+    ('animals/hippo', 'calls', [T(194870), T(176103)]),
+    ('animals/camel', 'calls', [T(437937), T(675449)]),
+    ('animals/elephant', 'calls', [T(819668)]),
+    ('animals/bobcat', 'calls', [T(69083)]),
+    ('animals/lynx', 'calls', [T(844316), T(243496)]),
+    ('animals/guanaco', 'calls', [T(134348)]),
+    ('animals/water_buffalo', 'calls', [T(844327)]),
+    ('animals/zebra', 'calls', [T(850661)]),
+    ('birds/crow', 'calls', [T(741366), T(741365)]),
+    ('birds/goose', 'calls', [T(808003), T(859152)]),
+    ('birds/hawk', 'calls', [T(616926)]),
+    ('birds/eagle', 'calls', [T(832476)]),
+    ('birds/mallard', 'calls', [T(792532), T(616827)]),
+    ('birds/crane', 'calls', [T(585685)]),
+    ('birds/turkey', 'calls', [T(684815), T(768391)]),
+    ('birds/pheasant', 'calls', [T(169185), T(273726)]),
+    ('birds/owl', 'calls', [T(546237), T(439548)]),
+    ('birds/gull', 'calls', [T(741991), T(32330)]),
+    ('birds/parakeet', 'calls', [T(845740)]),
+    ('birds/cardinal', 'calls', [T(737543), T(799265)]),
+    ('birds/macaw', 'calls', [T(875521), T(426274)]),
+    ('birds/flamingo', 'calls', [T(852645)]),
+    ('birds/peafowl', 'calls', [T(810711), T(397357)]),
+    ('snakes/rattle', 'calls', [T(855914), T(268580)]),
+    ('snakes/hiss', 'calls', [T(706981)]),
     # Animals
     ('animals/elk_bugle', 'hit', [T(250188), T(250190, 0.3, 4.6), T(250190, 17.8, 23.6), T(250190, 55.8, 64.6)]),
     ('animals/coyote', 'hit', [T(256533, 12.4, 17.6), T(256533, 31.0, 35.4), T(256533, 41.0, 46.2), T(69584, 27.4, 33.0)]),
@@ -304,6 +341,35 @@ def onsets(x, gap):
     return out
 
 
+def find_calls(x, count=3, min_len=0.25, max_len=6.0):
+    """The loudest separate calls in an animal recording: regions within 16 dB
+    of its loudest moment, joined across gaps under 0.35 s, that stand at
+    least 12 dB over the background."""
+    h = int(0.02 * SR); n = len(x) // h
+    if n < 4:
+        return [x]
+    e = 20 * np.log10(np.sqrt(np.mean(x[:n * h].reshape(n, h) ** 2, 1)) + 1e-9)
+    floor = np.percentile(e, 15)
+    on = e > max(e.max() - 16, floor + 12)
+    regions, i = [], 0
+    while i < n:
+        if not on[i]:
+            i += 1; continue
+        j = i
+        while j < n and (on[j] or (j + 17 < n and on[j:j + 17].any())):
+            j += 1
+        regions.append((i, j)); i = j
+    out = []
+    for a, b in regions:
+        if (b - a) * h < min_len * SR:
+            continue
+        b = min(b, a + int(max_len * SR / h))
+        a0 = max(0, a * h - int(0.06 * SR)); b0 = min(len(x), b * h + int(0.25 * SR))
+        out.append((e[a:b].max(), x[a0:b0]))
+    out.sort(key=lambda r: -r[0])
+    return [y for _, y in out[:count]]
+
+
 def slice_steps(x, running, count=8):
     """Cuts single footsteps out of a run of them, and keeps `count` of the most
     typical ones (loudness near the median), spread over the recording."""
@@ -349,6 +415,13 @@ def space_tail(t, cache):
 def build_sound(name, kind, takes, cache):
     stereo = kind in ('music', 'amb')
     outs = []
+    if kind == 'calls':
+        for t in takes:
+            for y in find_calls(cut(t, cache)):
+                y = highpass(y - np.mean(y), 60.0)
+                outs.append(f'{name}_{len(outs) + 1}')
+                write(outs[-1], level(fade(y, 0.02, 0.15), 'hit'))
+        return outs
     if kind == 'conv':
         for i, t in enumerate(takes):
             outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')

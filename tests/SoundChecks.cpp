@@ -14,6 +14,8 @@
 #include "CarModels.h"
 #include "World.h"
 #include "WorldAudio.h"
+#include "wildlife/Critters.h"
+#include "wildlife/Species.h"
 #include "combat/GunAudio.h"
 #include "ui/MenuAudio.h"
 
@@ -140,6 +142,19 @@ int main()
     }
     check(bank.takes("fire/explosion").size() >= 2 && !bank.takes("fire/explosion_far").empty(), "real explosions, near and far");
     check(bank.get("fire/car_fire") && bank.get("fire/large_fire"), "fire crackling and roaring");
+    int calling = 0, birdsCalling = 0;
+    for (int sp = 0; sp < sandbox::wildlife::kSpeciesCount; ++sp)
+        if (const char* name = sandbox::animalCallRecording(sp)) {
+            ++calling;
+            check(!bank.takes(name).empty(), std::string(name) + " recorded for its species");
+        }
+    for (int k = 0; k < sandbox::wildlife::kBirdKindCount; ++k)
+        if (const char* name = sandbox::birdCallRecording(k)) {
+            ++birdsCalling;
+            check(!bank.takes(name).empty(), std::string(name) + " recorded for its bird");
+        }
+    check(calling >= 20 && birdsCalling >= 12, "most of the roster has real calls", double(calling + birdsCalling));
+    check(!bank.takes("snakes/rattle").empty() && !bank.takes("snakes/hiss").empty(), "rattlesnakes rattle, snakes hiss");
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
 

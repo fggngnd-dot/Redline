@@ -56,10 +56,64 @@ bool insidePlace(const World& world, const glm::vec3& p)
     return false;
 }
 
+// The wider roster: when each calls. Angry-only animals (big cats, grizzlies)
+// keep quiet until you push them; the rest call every so often, some mostly at night.
+struct CallRule {
+    const char* name;
+    float reach;          // metres
+    float gapMin, gapMax; // seconds between calls
+    float night;          // 0 any hour .. 1 only at night (-1: only by day)
+    bool angryOnly;
+};
+const CallRule* rosterRule(wildlife::SpeciesId s)
+{
+    using wildlife::SpeciesId;
+    static const CallRule grizzly{"animals/grizzly", 150.0f, 5.0f, 9.0f, 0.0f, true};
+    static const CallRule bison{"animals/bison", 300.0f, 20.0f, 50.0f, 0.0f, false};
+    static const CallRule bobcat{"animals/bobcat", 120.0f, 4.0f, 8.0f, 0.0f, true};
+    static const CallRule lynx{"animals/lynx", 120.0f, 4.0f, 8.0f, 0.0f, true};
+    static const CallRule raccoon{"animals/raccoon", 60.0f, 20.0f, 60.0f, 0.8f, false};
+    static const CallRule squirrel{"animals/squirrel", 80.0f, 15.0f, 40.0f, -1.0f, false};
+    static const CallRule horse{"animals/horse", 400.0f, 30.0f, 80.0f, 0.0f, false};
+    static const CallRule burro{"animals/burro", 600.0f, 40.0f, 100.0f, 0.0f, false};
+    static const CallRule gator{"animals/alligator", 400.0f, 50.0f, 120.0f, 0.0f, false};
+    static const CallRule tiger{"animals/tiger", 1200.0f, 40.0f, 90.0f, 0.5f, false};
+    static const CallRule lion{"animals/lion", 2000.0f, 40.0f, 90.0f, 0.7f, false};
+    static const CallRule hippo{"animals/hippo", 400.0f, 30.0f, 70.0f, 0.0f, false};
+    static const CallRule camel{"animals/camel", 200.0f, 40.0f, 90.0f, 0.0f, false};
+    static const CallRule elephant{"animals/elephant", 1000.0f, 60.0f, 150.0f, 0.0f, false};
+    static const CallRule guanaco{"animals/guanaco", 400.0f, 40.0f, 90.0f, 0.0f, false};
+    static const CallRule buffalo{"animals/water_buffalo", 150.0f, 30.0f, 70.0f, 0.0f, false};
+    static const CallRule zebra{"animals/zebra", 400.0f, 30.0f, 80.0f, 0.0f, false};
+    switch (s) {
+    case SpeciesId::Grizzly: return &grizzly;
+    case SpeciesId::Bison: return &bison;
+    case SpeciesId::Bobcat: return &bobcat;
+    case SpeciesId::Lynx: return &lynx;
+    case SpeciesId::Raccoon: return &raccoon;
+    case SpeciesId::Squirrel: return &squirrel;
+    case SpeciesId::WildHorse: return &horse;
+    case SpeciesId::Burro: return &burro;
+    case SpeciesId::Alligator:
+    case SpeciesId::Crocodile: return &gator;
+    case SpeciesId::Tiger: return &tiger;
+    case SpeciesId::Lion: return &lion;
+    case SpeciesId::Hippo: return &hippo;
+    case SpeciesId::Camel: return &camel;
+    case SpeciesId::Elephant: return &elephant;
+    case SpeciesId::Llama: return &guanaco;
+    case SpeciesId::WaterBuffalo: return &buffalo;
+    case SpeciesId::Zebra: return &zebra;
+    default: return nullptr;
+    }
+}
+
 // Which species' calls, from assets/sounds/animals/.
 const char* callName(wildlife::SpeciesId s)
 {
     using wildlife::SpeciesId;
+    if (const CallRule* r = rosterRule(s))
+        return r->name;
     switch (s) {
     case SpeciesId::Elk: return "animals/elk_bugle";
     case SpeciesId::Wolf: return "animals/wolf_howl";
@@ -67,7 +121,31 @@ const char* callName(wildlife::SpeciesId s)
     case SpeciesId::BlackBear: return "animals/bear_growl";
     case SpeciesId::RedFox: return "animals/fox_scream";
     case SpeciesId::Boar: return "animals/boar_grunt";
-    default: return nullptr; // deer and rabbits keep quiet
+    default: return nullptr; // deer, rabbits and the quiet ones (no clean real recording yet)
+    }
+}
+
+// Birds' calls, from assets/sounds/birds/ (nullptr: a quiet bird, or no recording yet).
+const char* birdCallName(wildlife::BirdKind k)
+{
+    using wildlife::BirdKind;
+    switch (k) {
+    case BirdKind::Crow: return "birds/crow";
+    case BirdKind::Goose: return "birds/goose";
+    case BirdKind::Hawk: return "birds/hawk";
+    case BirdKind::BaldEagle: return "birds/eagle";
+    case BirdKind::Mallard: return "birds/mallard";
+    case BirdKind::Crane: return "birds/crane";
+    case BirdKind::Turkey: return "birds/turkey";
+    case BirdKind::Pheasant: return "birds/pheasant";
+    case BirdKind::Owl: return "birds/owl";
+    case BirdKind::Gull: return "birds/gull";
+    case BirdKind::Parakeet: return "birds/parakeet";
+    case BirdKind::Cardinal: return "birds/cardinal";
+    case BirdKind::Macaw: return "birds/macaw";
+    case BirdKind::Flamingo: return "birds/flamingo";
+    case BirdKind::Peafowl: return "birds/peafowl";
+    default: return nullptr; // vultures, herons, pelicans, condors, ostriches
     }
 }
 
@@ -83,11 +161,14 @@ float callReach(wildlife::SpeciesId s)
     case SpeciesId::BlackBear: return 120.0f;
     case SpeciesId::Whitetail: return 140.0f;
     case SpeciesId::Boar: return 90.0f;
-    default: return 0.0f;
+    default: return rosterRule(s) ? rosterRule(s)->reach : 0.0f;
     }
 }
 
 } // namespace
+
+const char* animalCallRecording(int species) { return callName(wildlife::SpeciesId(species)); }
+const char* birdCallRecording(int kind) { return birdCallName(wildlife::BirdKind(kind)); }
 
 const char* stepSurfaceName(StepSurface s)
 {
@@ -230,6 +311,12 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_device.add(f.crackle);
         m_device.add(f.roar);
     }
+    m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
+    for (int k = 0; k < wildlife::kBirdKindCount; ++k)
+        if (const char* name = birdCallName(wildlife::BirdKind(k)))
+            m_birdCalls[size_t(k)] = bank.takes(name);
+    m_rattle = bank.takes("snakes/rattle");
+    m_hiss = bank.takes("snakes/hiss");
     m_calls.resize(size_t(wildlife::kSpeciesCount));
     for (int s = 0; s < wildlife::kSpeciesCount; ++s)
         if (const char* name = callName(wildlife::SpeciesId(s)))
@@ -453,7 +540,19 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             call = (angry || (startled && a->threatIsPlayer)) && next <= 0.0f;
             if (call) next = 5.0f + 5.0f * unit(m_seed);
             break;
-        default: break;
+        default:
+            if (const CallRule* rule = rosterRule(sp)) {
+                if (rule->angryOnly) {
+                    call = (angry || (startled && a->threatIsPlayer)) && next <= 0.0f;
+                    if (call) next = rule->gapMin + (rule->gapMax - rule->gapMin) * unit(m_seed);
+                } else {
+                    const float when = rule->night >= 0.0f ? 1.0f - rule->night * (1.0f - night) : 1.0f - night;
+                    call = next <= 0.0f && (unit(m_seed) < when || angry);
+                    if (next <= 0.0f) next = rule->gapMin + (rule->gapMax - rule->gapMin) * unit(m_seed);
+                }
+                gain = angry ? 1.0f : 0.8f;
+            }
+            break;
         }
         if (!call)
             continue;
@@ -462,6 +561,66 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
                 listenerRight, reach);
         ++m_callsPlayed;
     }
+    // Birds: each flock near enough calls now and then (owls only at night,
+    // crows and parrots chattier), mostly while flying.
+    {
+        std::unordered_map<int, std::pair<float, const wildlife::Bird*>> nearest; // flock -> nearest live bird
+        for (const wildlife::Bird& b : sim.wildlife().birds()) {
+            if (b.dead)
+                continue;
+            const float d = glm::length(b.position - listener);
+            auto it = nearest.find(b.flock);
+            if (it == nearest.end() || d < it->second.first)
+                nearest[b.flock] = {d, &b};
+        }
+        for (const auto& [flock, nb] : nearest) {
+            const auto& [d, b] = nb;
+            const auto& takes = m_birdCalls[size_t(b->kind)];
+            using wildlife::BirdKind;
+            const bool loud = b->kind == BirdKind::Goose || b->kind == BirdKind::Crane || b->kind == BirdKind::Peafowl;
+            const float reach = loud ? 700.0f : 300.0f;
+            if (takes.empty() || d > reach)
+                continue;
+            float& next = m_nextBirdCall.try_emplace(flock, 2.0f + 10.0f * unit(m_seed)).first->second;
+            next -= dt;
+            if (next > 0.0f)
+                continue;
+            const bool chatty = b->kind == BirdKind::Crow || b->kind == BirdKind::Parakeet || b->kind == BirdKind::Macaw ||
+                                b->kind == BirdKind::Goose || b->kind == BirdKind::Gull || b->kind == BirdKind::Mallard;
+            next = (chatty ? 3.0f : 10.0f) + (chatty ? 8.0f : 25.0f) * unit(m_seed) + (b->landed ? 8.0f : 0.0f);
+            const bool owl = b->kind == BirdKind::Owl;
+            if ((owl && night < 0.5f) || (!owl && b->kind == BirdKind::Cardinal && night > 0.5f))
+                continue;
+            oneShot(takes, b->position, 0.7f * (0.4f + 0.6f * mix.muffle), 0.95f + 0.1f * unit(m_seed), listener, listenerRight,
+                    reach);
+            ++m_callsPlayed;
+        }
+        if (m_nextBirdCall.size() > 200)
+            m_nextBirdCall.clear();
+    }
+
+    // Snakes: a rattlesnake rattles while it's coiled and warning you; the others hiss.
+    for (const wildlife::Snake& sn : sim.wildlife().snakes()) {
+        if (sn.state == wildlife::SnakeState::Dead)
+            continue;
+        const glm::vec3 head = sn.points[0];
+        if (glm::length(head - listener) > 30.0f)
+            continue;
+        float& next = m_nextSnakeSound.try_emplace(sn.id, 0.0f).first->second;
+        next -= dt;
+        const bool warning = sn.state == wildlife::SnakeState::Coil || sn.state == wildlife::SnakeState::Strike || sn.rattle > 0.3f;
+        if (!warning || next > 0.0f)
+            continue;
+        const bool rattler = sn.kind == wildlife::SnakeKind::TimberRattler;
+        const auto& takes = rattler ? m_rattle : m_hiss;
+        if (takes.empty())
+            continue;
+        oneShot(takes, head, rattler ? 0.8f : 0.6f, 0.95f + 0.1f * unit(m_seed), listener, listenerRight, 40.0f);
+        next = rattler ? 1.2f : 2.5f + 2.0f * unit(m_seed);
+    }
+    if (m_nextSnakeSound.size() > 100)
+        m_nextSnakeSound.clear();
+
     if (m_lastState.size() > 2000) {
         m_lastState.clear();
         m_nextCall.clear();
@@ -536,6 +695,22 @@ bool renderWorldAudioDemo(const std::string& path)
             run(std::min(c->seconds(), 9.0f) + 0.4f);
         }
     }
+    for (int k = 0; k < wildlife::kBirdKindCount; ++k)
+        if (const char* name = birdCallName(wildlife::BirdKind(k)))
+            for (const ClipPtr& c : bank.takes(name)) {
+                OneShotVoice::Params p;
+                p.gain = 0.7f;
+                mixer.add(std::make_shared<OneShotVoice>(c, p));
+                run(std::min(c->seconds(), 4.0f) + 0.3f);
+                break; // one call each
+            }
+    for (const char* name : {"snakes/rattle", "snakes/hiss"})
+        for (const ClipPtr& c : bank.takes(name)) {
+            OneShotVoice::Params p;
+            p.gain = 0.7f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(std::min(c->seconds(), 4.0f) + 0.3f);
+        }
     if (beds.size() > size_t(AmbienceBed::Night))
         beds[size_t(AmbienceBed::Night)]->gain = 0.0f;
     // A pistol shot in the open, then in a street, an alley, a room and a stairwell.
