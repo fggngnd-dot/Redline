@@ -68,6 +68,7 @@ void forecourtColliders(const FuelSite& site, std::vector<redline::Bounds>& out)
 
 enum class ForecourtPart {
     Base,      // concrete, kiosk, canopy, islands, cage, vents, sign
+    Slab,      // only the concrete (a station being rebuilt: construction/ draws the rest)
     Lights,    // canopy lights, the kiosk's lit windows and the sign's panel (drawn when the power's on)
     Count
 };

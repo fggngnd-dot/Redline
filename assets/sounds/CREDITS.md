@@ -228,3 +228,7 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | nuclear/warning_siren | [t128.wav](https://freesound.org/people/guitarguy1985/sounds/51909/) | guitarguy1985 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | nuclear/geiger_click | [Geiger counter clicks (LOW)](https://freesound.org/people/cookies+policy/sounds/555919/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | nuclear/geiger_storm | [Geiger counter clicks (EXTREME)](https://freesound.org/people/cookies+policy/sounds/555921/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| construction/excavator | [Excavator work](https://freesound.org/people/alexdarek/sounds/698210/) | alexdarek | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| construction/framing | [hammering nail](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378684/) | 13FPanská_Tolar_David | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
