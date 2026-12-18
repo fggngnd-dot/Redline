@@ -36,6 +36,8 @@
 #include "fuel/Forecourt.h"
 #include "fuel/FuelSystem.h"
 #include "nuclear/Reactor.h"
+#include "construction/Construction.h"
+#include "construction/ConstructionView.h"
 
 #include <algorithm>
 #include <chrono>
@@ -552,6 +554,226 @@ void reactorChecks(const std::shared_ptr<const World>& world)
     }
 }
 
+// ---- Construction: wrecks rebuilt over in-game days (construction/) ------------
+void constructionChecks(const std::shared_ptr<const World>& world, const Found& house)
+{
+    using namespace sandbox::construction;
+    std::printf("\nConstruction\n");
+    const World& w = *world;
+    const float kerb = w.settings().kerbHeight;
+    using CS = ConstructionSystem;
+    check(std::abs(CS::workingHoursBetween(8.0, 10.0) - 2.0f) < 1e-4f, "8 to 10 AM: two working hours", CS::workingHoursBetween(8.0, 10.0));
+    check(std::abs(CS::workingHoursBetween(16.0, 32.0) - 2.0f) < 1e-4f, "4 PM to 8 AM next day: two (the night doesn't count)",
+          CS::workingHoursBetween(16.0, 32.0));
+    check(std::abs(CS::workingHoursBetween(0.0, 72.0) - 30.0f) < 1e-3f, "three whole days: 30", CS::workingHoursBetween(0.0, 72.0));
+
+    const glm::vec2 lo(house.l.x0, house.l.z0), hi(house.l.x1, house.l.z1);
+    // A two-storey house from its ruin, worked through on the clock alone.
+    {
+        CS cs(w);
+        cs.cityWork = false;
+        const uint32_t id = cs.addBuilding(house.l.seed, lo, hi, kerb, kerb + 6.5f, 2, true, false);
+        check(id != 0 && cs.sites().size() == 1 && cs.sites()[0].stage == Stage::Debris, "a destroyed house becomes a site: debris first", 1.0);
+        check(cs.addBuilding(house.l.seed, lo, hi, kerb, kerb + 6.5f, 2, true, false) == id && cs.sites().size() == 1, "only one site per lot",
+              double(cs.sites().size()));
+        std::vector<Stage> seen; // (the first event is the site opening at Debris)
+        double clock = 8.0, doneAt = -1.0;
+        cs.step(clock);
+        double nightCheck = -1.0;
+        float beforeNight = 0.0f;
+        while (clock < 24.0 * 40.0 && doneAt < 0.0) {
+            clock += 0.25;
+            if (nightCheck < 0.0 && std::fmod(clock, 24.0) == 18.0 && !cs.sites().empty()) {
+                nightCheck = clock, beforeNight = cs.sites()[0].hours + float(cs.sites()[0].stage) * 1000.0f;
+            }
+            cs.step(clock);
+            for (const ConstructionEvent& e : cs.takeEvents())
+                if (e.site == id) {
+                    seen.push_back(e.stage);
+                    if (e.stage == Stage::Done)
+                        doneAt = clock;
+                }
+            if (nightCheck > 0.0 && clock == nightCheck + 12.0 && !cs.sites().empty()) { // 6 AM next morning
+                const float now = cs.sites()[0].hours + float(cs.sites()[0].stage) * 1000.0f;
+                check(now == beforeNight, "no work done overnight", double(now - beforeNight));
+                nightCheck = 1e9;
+            }
+        }
+        bool ordered = seen.size() == 8;
+        for (size_t i = 0; ordered && i < seen.size(); ++i)
+            ordered = seen[i] == Stage(i);
+        std::string order;
+        for (Stage st : seen)
+            order += std::string(stageName(st)) + " ";
+        std::printf("    house rebuild: %s; open again on day %d at %02d:00\n", order.c_str(), int(doneAt / 24.0) + 1, int(std::fmod(doneAt, 24.0)));
+        check(ordered, "every stage, in order: debris, cleared, fenced, foundation, frame, enclosed, finishing, done", double(seen.size()));
+        const double days = (doneAt - 8.0) / 24.0;
+        check(days > 8.0 && days < 20.0, "a house takes about two working weeks of game time", days);
+        check(cs.sites().empty(), "a finished site is gone", double(cs.sites().size()));
+    }
+    // Damaged but standing: the short way, scaffolding.
+    {
+        CS cs(w);
+        cs.cityWork = false;
+        cs.addBuilding(house.l.seed, lo, hi, kerb, kerb + 6.5f, 2, true, true);
+        std::vector<Stage> seen;
+        for (double clock = 8.0; clock < 24.0 * 20.0 && !cs.sites().empty(); clock += 0.5) {
+            cs.step(clock);
+            for (const ConstructionEvent& e : cs.takeEvents())
+                seen.push_back(e.stage);
+        }
+        check(seen.size() == 4 && seen[0] == Stage::Fenced && seen[1] == Stage::Enclosed && seen[2] == Stage::Finishing && seen[3] == Stage::Done,
+              "a repair: fenced, scaffolding, finishing, done", double(seen.size()));
+    }
+    // Waiting on city services' crews.
+    {
+        CS cs(w);
+        cs.cityWork = false;
+        cs.selfServe = false;
+        const uint32_t id = cs.addBuilding(house.l.seed, lo, hi, kerb, kerb + 6.5f, 2, true, false);
+        cs.step(8.0);
+        cs.step(16.0);
+        check(cs.sites()[0].stage == Stage::Debris && cs.sites()[0].hours == 0.0f, "no crews, no progress", cs.sites()[0].hours);
+        const uint8_t needs = cs.sites()[0].needs;
+        check((needs & Haul) && (needs & Dig), "clearing debris wants dump trucks and an excavator", double(needs));
+        for (Need n : {Haul, Dig, Pour, Lift, Crew})
+            cs.markWorkDone(id, n);
+        cs.step(24.0 + 12.0);
+        check(cs.sites()[0].stage > Stage::Debris || cs.sites()[0].hours > 0.0f, "crews there: work goes on", cs.sites()[0].hours);
+        // Saved and loaded mid-job.
+        std::ostringstream os;
+        cs.save(os);
+        CS back(w);
+        std::istringstream in(os.str());
+        std::string line;
+        while (std::getline(in, line))
+            back.loadLine(line);
+        check(back.sites().size() == 1 && back.sites()[0].stage == cs.sites()[0].stage && std::abs(back.sites()[0].hours - cs.sites()[0].hours) < 0.01f,
+              "a site saves and loads with its stage and hours", back.sites().empty() ? -1.0 : double(back.sites()[0].hours));
+        std::printf("    save line: %s", os.str().c_str());
+    }
+    // The city's own work.
+    {
+        CS cs(w);
+        const glm::vec3 around(house.l.x0, kerb, house.l.z0);
+        cs.keepCityBusy(around, 8.0);
+        int reno = 0, fresh = 0, bridge = 0;
+        bool far = true;
+        for (const Site& s : cs.sites()) {
+            reno += s.kind == SiteKind::Renovation;
+            fresh += s.kind == SiteKind::NewBuild;
+            bridge += s.kind == SiteKind::Bridge;
+            const float d = glm::distance(s.centre, glm::vec2(around.x, around.z));
+            far = far && (s.kind == SiteKind::Bridge || (d > 250.0f && d < 1700.0f));
+        }
+        std::printf("    the city's own: %d renovations, %d new buildings, %d bridge repairs\n", reno, fresh, bridge);
+        check(reno >= 2, "renovations going on around town", reno);
+        check(fresh >= 1, "a new building going up", fresh);
+        check(far, "started out of sight, not on top of the player", 1.0);
+        int stages = 0;
+        bool drawable = true;
+        for (const Site& s : cs.sites()) {
+            Site t = s;
+            for (int st = int(Stage::Fenced); st <= int(Stage::Finishing); ++st) {
+                t.stage = Stage(st);
+                const redline::MeshData m = ConstructionView::siteMesh(t, w);
+                drawable = drawable && !m.indices.empty();
+                ++stages;
+            }
+        }
+        check(drawable, "every kind of site draws at every stage", stages);
+    }
+
+    // In the game: blow the house down, wait for the dust, and rebuild it.
+    {
+        Simulation::deterministic = true;
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        sim.construction().cityWork = false;
+        SimInput idle;
+        const glm::vec2 mid = (lo + hi) * 0.5f;
+        sim.dropPlayerAt(mid.x, house.l.z0 - 9.0f, 0.0f);
+        for (int i = 0; i < 30; ++i)
+            sim.update(idle, Simulation::kStep);
+        DestructionSystem& d = sim.destruction();
+        d.demolishNear({mid.x, kerb, mid.y}, 4.0f, 1.0f);
+        float siteAt = -1.0f;
+        for (int i = 0; i < 60 * 90 && siteAt < 0.0f; ++i) {
+            sim.update(idle, Simulation::kStep);
+            if (sim.construction().siteFor(house.l.seed, false))
+                siteAt = float(i) * Simulation::kStep;
+        }
+        std::printf("    the house came down; its site opened %.0f s later\n", siteAt);
+        check(siteAt > 30.0f, "once the dust settles the wreck becomes a site", siteAt);
+        const Site* s = sim.construction().siteFor(house.l.seed, false);
+        check(s && s->kind == SiteKind::Rebuild && s->stage == Stage::Debris, "a rebuild, starting with the debris", s ? int(s->stage) : -1);
+        sim.takeChunkRebuilds();
+        // Debris hauled away.
+        sim.finishNearestConstructionStage(40.0f);
+        check(d.structures().empty() && d.pieces().empty(), "cleared: the ruin and its rubble are gone", double(d.structures().size()));
+        check(lotRemoved(house.l.seed), "cleared: a bare lot", 1.0);
+        check(!sim.takeChunkRebuilds().empty(), "the chunks are rebuilt without it", 1.0);
+        // A load mid-job puts the bare lot back.
+        std::ostringstream os;
+        sim.construction().save(os);
+        for (int k = 0; k < 4; ++k)
+            sim.finishNearestConstructionStage(40.0f); // fenced, foundation, frame, enclosed
+        s = sim.construction().siteFor(house.l.seed, false);
+        check(s && s->stage == Stage::Enclosed && lotRemoved(house.l.seed), "framed and closed in: still not the old building", s ? int(s->stage) : -1);
+        sim.finishNearestConstructionStage(40.0f); // finishing
+        check(!lotRemoved(house.l.seed), "finishing: the house stands again (scaffolding on it)", 1.0);
+        check(d.structures().empty(), "and it's the plain building again, not a woken one", double(d.structures().size()));
+        sim.finishNearestConstructionStage(40.0f); // done
+        check(!sim.construction().siteFor(house.l.seed, false), "done: the site is gone, the house open", 1.0);
+        check(d.wakeNear({mid.x, kerb, mid.y}, 4.0f) >= 0, "and it can be broken again", double(d.structures().size()));
+        {
+            Simulation loaded(world);
+            loaded.construction().cityWork = false;
+            std::istringstream in(os.str());
+            std::string line;
+            while (std::getline(in, line))
+                loaded.construction().loadLine(line);
+            setLotRemoved(house.l.seed, false); // as a fresh start would have it
+            loaded.applyConstructionLots();
+            check(lotRemoved(house.l.seed), "loaded mid-rebuild: the lot is bare again", 1.0);
+            setLotRemoved(house.l.seed, false);
+        }
+    }
+
+    // A wrecked gas station: rebuilt from the slab up, then open as new.
+    {
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        sim.construction().cityWork = false;
+        const FuelSite& fs = w.fuelSites()[0];
+        sim.dropPlayerAt(fs.centre.x, fs.centre.y + fs.half.y + 12.0f, 0.0f);
+        SimInput idle;
+        for (int i = 0; i < 10; ++i)
+            sim.update(idle, Simulation::kStep);
+        sim.setNearestPumpOnFire(120.0f);
+        const uint32_t id = sim.startGasRebuildNear(120.0f, int(Stage::Foundation));
+        check(id != 0, "a gas station rebuild starts", double(id));
+        const Site* s = nullptr;
+        for (const Site& o : sim.construction().sites())
+            if (o.id == id)
+                s = &o;
+        const int station = s ? int(s->building) : -1;
+        check(station >= 0 && sim.fuel().rebuildStage(station) == int(Stage::Foundation), "the forecourt shows the rebuild's stage",
+              station >= 0 ? sim.fuel().rebuildStage(station) : -9);
+        for (int k = 0; k < 3; ++k)
+            sim.finishNearestConstructionStage(120.0f); // frame, (no enclosed), finishing, ...
+        bool stationGone = true;
+        for (const fuel::Station& st : sim.fuel().stations())
+            stationGone = stationGone && st.site != station;
+        check(stationGone, "finished: pumps, canopy and kiosk as new (the damage is gone)", 1.0);
+        while (!sim.construction().sites().empty())
+            sim.finishNearestConstructionStage(120.0f);
+        check(station >= 0 && sim.fuel().rebuildStage(station) == -1, "open again: no site left", station >= 0 ? sim.fuel().rebuildStage(station) : -9);
+    }
+}
+
 int main()
 {
     std::printf("Cutting:\n");
@@ -1024,6 +1246,7 @@ int main()
     }
 
     reactorChecks(world);
+    constructionChecks(world, house);
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll destruction checks passed\n", g_failures);
     return g_failures ? 1 : 0;

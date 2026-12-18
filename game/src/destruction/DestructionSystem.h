@@ -180,6 +180,24 @@ public:
     // unless `rebuild`: then every building stands again.
     void clear(bool rebuild);
 
+    // Construction (construction/): what's left of each woken building once
+    // it has stopped falling and burning.
+    struct Ruin {
+        uint64_t id = 0;            // the lot's seed
+        glm::vec2 lo{0.0f}, hi{0.0f};
+        float baseY = 0.0f, topY = 0.0f;
+        int floors = 1;
+        bool house = true;
+        float standing = 1.0f;      // fraction of it still up
+        float charred = 0.0f;       // fraction of what's up that's burnt
+        bool quiet = false;         // nothing falling, not burning
+        bool damaged = false;       // anything to repair at all
+    };
+    std::vector<Ruin> ruins() const;
+    // The site's been cleared: the ruin and its rubble go. With `restore` the
+    // city's baked building comes back too (the rebuild is finished).
+    void removeRuin(uint64_t id, bool restore);
+
     // Save lines: "ruin <bx> <bz> <lot> <hex>", then for a burnt one
     // "burn <bx> <bz> <lot> <rooms>" (BuildingFire::save).
     void save(std::ostream& f) const;

@@ -124,6 +124,72 @@ void DestructionSystem::clear(bool rebuild)
     refreshZones();
 }
 
+std::vector<DestructionSystem::Ruin> DestructionSystem::ruins() const
+{
+    std::vector<Ruin> out;
+    for (size_t i = 0; i < m_live.size(); ++i) {
+        const LiveStructure& ls = m_live[i];
+        const Structure& st = *ls.structure;
+        const StructureSpec& spec = st.spec();
+        Ruin r;
+        r.id = spec.id;
+        r.lo = spec.lo;
+        r.hi = spec.hi;
+        r.baseY = spec.baseY;
+        r.topY = spec.topY;
+        r.floors = spec.floors;
+        r.house = spec.house;
+        r.standing = st.standingFraction();
+        int up = 0, black = 0;
+        float hurt = 0.0f;
+        for (const Chunk& c : st.chunks())
+            if (c.attached) {
+                ++up;
+                black += c.charred > 0.3f ? 1 : 0;
+                hurt = std::max(hurt, c.damage);
+            }
+        r.charred = up ? float(black) / float(up) : 0.0f;
+        bool falling = false;
+        for (const Piece& p : m_pieces)
+            falling |= p.structure == int(i);
+        r.quiet = !falling && !(ls.fire && ls.fire->burning());
+        r.damaged = r.standing < 0.995f || r.charred > 0.02f || hurt > 0.5f;
+        out.push_back(r);
+    }
+    return out;
+}
+
+void DestructionSystem::removeRuin(uint64_t id, bool restore)
+{
+    for (size_t i = 0; i < m_live.size(); ++i) {
+        if (m_live[i].structure->spec().id != id)
+            continue;
+        // Its falling pieces (none, if it was quiet) go with it; later structures' indices shift down.
+        for (size_t k = 0; k < m_pieces.size();) {
+            if (m_pieces[k].structure == int(i)) {
+                removeBody(m_pieces[k].body);
+                m_pieces.erase(m_pieces.begin() + std::ptrdiff_t(k));
+                continue;
+            }
+            if (m_pieces[k].structure > int(i))
+                --m_pieces[k].structure;
+            ++k;
+        }
+        LiveStructure& s = m_live[i];
+        removeBody(s.standing);
+        removeBody(s.rubbleBody);
+        setLotRemoved(id, !restore);
+        requestRebuild(s);
+        m_live.erase(m_live.begin() + std::ptrdiff_t(i));
+        if (i < m_fireSince.size())
+            m_fireSince.erase(m_fireSince.begin() + std::ptrdiff_t(i));
+        refreshZones();
+        return;
+    }
+    // Not woken (a loaded site, say): just the baked building.
+    setLotRemoved(id, !restore);
+}
+
 bool DestructionSystem::owns(JPH::BodyID body) const
 {
     for (const LiveStructure& s : m_live)

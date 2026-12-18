@@ -17,6 +17,7 @@
 #include "destruction/DestructionSystem.h"
 #include "fuel/FuelSystem.h"
 #include "nuclear/Reactor.h"
+#include "construction/Construction.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -294,6 +295,19 @@ public:
     float radiationRate() const { return m_doseRate; }
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
+    // Rebuilding what was wrecked + the city's own building work (construction/).
+    construction::ConstructionSystem& construction() { return *m_construction; }
+    const construction::ConstructionSystem& construction() const { return *m_construction; }
+    std::vector<construction::ConstructionEvent> takeConstructionEvents() { return std::exchange(m_constructionEvents, {}); }
+    // After a load: lots that are mid-rebuild come off the map again.
+    void applyConstructionLots();
+    // Dev menu / tests: the nearest site within `reach` m jumps to its next stage. False if none.
+    bool finishNearestConstructionStage(float reach);
+    // Dev / --rebuild / tests: wreck the nearest breakable building (within
+    // `reach` m) and start its rebuild at `stage` (construction::Stage). Site id or 0.
+    uint32_t startRebuildNear(float reach, int stage);
+    // Same for the nearest gas station (within `reach` m of its forecourt). Site id or 0.
+    uint32_t startGasRebuildNear(float reach, int stage);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
     power::PowerGrid& grid() { return *m_grid; }
@@ -353,6 +367,14 @@ private:
     std::vector<uint32_t> m_fuelCarsLit;                 // cars a burning spill already set alight
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
+    std::unique_ptr<construction::ConstructionSystem> m_construction;
+    std::vector<construction::ConstructionEvent> m_constructionEvents;
+    std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)
+    float m_constructionScan = 0.0f;
+    bool m_constructionQuiet = false; // dev jumps: no messages
+    void stepConstruction();
+    void clearConstruction();
+    void rebuildChunksAround(glm::vec2 lo, glm::vec2 hi);
     std::vector<nuclear::ReactorEvent> m_reactorEvents;
     float m_dose = 0.0f, m_doseRate = 0.0f;
     std::optional<glm::vec2> m_reactorScene;
