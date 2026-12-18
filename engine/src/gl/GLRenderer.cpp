@@ -134,6 +134,7 @@ GLRenderer::GLRenderer(Window& window)
     m_bloomUpShader = makeShader(shaders::kPostVertex, shaders::kBloomUpFragment, "bloom up");
     m_tonemapShader = makeShader(shaders::kPostVertex, shaders::kTonemapFragment, "tone mapping");
     m_fxaaShader = makeShader(shaders::kPostVertex, shaders::kFxaaFragment, "FXAA");
+    m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     glGenVertexArrays(1, &m_overlayVao);
@@ -310,6 +311,8 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_aoBlur, GL_R8, GL_RED, GL_UNSIGNED_BYTE, w, h);
     target(m_hdr, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_ldr, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, w, h);
+    target(m_taaTargets[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+    target(m_taaTargets[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     m_bloomCount = 0;
     for (int i = 0; i < kBloomLevels; ++i) {
         const int bw = w >> (i + 1), bh = h >> (i + 1);
@@ -341,6 +344,8 @@ void GLRenderer::releaseTargets()
     drop(m_aoBlur);
     drop(m_hdr);
     drop(m_ldr);
+    drop(m_taaTargets[0]);
+    drop(m_taaTargets[1]);
     for (Target& b : m_bloom)
         drop(b);
     m_bloomCount = 0;
@@ -430,9 +435,10 @@ glm::mat4 GLRenderer::computeLightViewProj(const Environment& env) const
 }
 
 void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
-                        const CameraView& camera, const Environment& env, glm::ivec2 viewportSize)
+                        const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
         occluders.clear();
@@ -727,13 +733,34 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uAoEnabled", ambientOcclusion ? (showAo ? 2 : 1) : 0);
     drawFullscreen();
 
+    // 3b) Temporal AA: blend with last frame's result, moved to where it is now.
+    const Target* scene = &m_hdr;
+    if (m_taa.active) {
+        const Target& out = m_taaTargets[m_taa.history ^ 1];
+        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+        m_taaShader->bind();
+        bindTexture(0, m_hdr.texture);
+        bindTexture(1, m_taaTargets[m_taa.history].texture);
+        bindTexture(2, m_sceneSurface);
+        m_taaShader->set("uCurrent", 0);
+        m_taaShader->set("uHistory", 1);
+        m_taaShader->set("uSurface", 2);
+        m_taaShader->set("uInvViewProj", glm::inverse(viewProj));
+        m_taaShader->set("uPrevViewProj", m_taa.prevViewProj);
+        m_taaShader->set("uCameraPos", camera.position);
+        m_taaShader->set("uTexel", texel);
+        m_taaShader->set("uHistoryValid", m_taa.historyValid ? 1.0f : 0.0f);
+        drawFullscreen();
+        scene = &out;
+    }
+
     // 4) Bloom: shrink step by step, then grow back adding each level.
     const bool bloom = bloomEnabled && m_bloomCount > 0;
     if (bloom) {
         m_bloomDownShader->bind();
         m_bloomDownShader->set("uSource", 0);
         for (int i = 0; i < m_bloomCount; ++i) {
-            const Target& src = i == 0 ? m_hdr : m_bloom[i - 1];
+            const Target& src = i == 0 ? *scene : m_bloom[i - 1];
             glBindFramebuffer(GL_FRAMEBUFFER, m_bloom[i].fbo);
             glViewport(0, 0, m_bloom[i].width, m_bloom[i].height);
             bindTexture(0, src.texture);
@@ -758,11 +785,12 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
 
     // 5) Tone mapping, 6) anti-aliasing, into the window.
-    glBindFramebuffer(GL_FRAMEBUFFER, antiAliasing ? m_ldr.fbo : 0);
+    const bool fxaa = antiAliasing && !m_taa.active; // TAA replaces FXAA
+    glBindFramebuffer(GL_FRAMEBUFFER, fxaa ? m_ldr.fbo : 0);
     m_tonemapShader->bind();
     applyEnvironment(*m_tonemapShader, env);
-    bindTexture(0, m_hdr.texture);
-    bindTexture(1, bloom ? m_bloom[0].texture : m_hdr.texture);
+    bindTexture(0, scene->texture);
+    bindTexture(1, bloom ? m_bloom[0].texture : scene->texture);
     m_tonemapShader->set("uScene", 0);
     m_tonemapShader->set("uBloom", 1);
     m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
@@ -777,7 +805,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_tonemapShader->set("uFxD", glm::vec4(fx.time, 0.0f, 0.0f, 0.0f));
     }
     drawFullscreen();
-    if (antiAliasing) {
+    if (fxaa) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         m_fxaaShader->bind();
         bindTexture(0, m_ldr.texture);
@@ -800,6 +828,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         saveScreenshot(pixels.data(), uint32_t(viewportSize.x), uint32_t(viewportSize.y), size_t(viewportSize.x) * 4,
                        true); // OpenGL reads the bottom row first
     }
+    finishTaaFrame();
 }
 
 } // namespace redline
