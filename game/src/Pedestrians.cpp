@@ -564,7 +564,10 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
     }
     if (p.state == S::Fleeing) {
-        // Already running: keep running, from the newest danger.
+        // Already running: keep running, from the newest danger. Others' panic doesn't start
+        // their clock again (two people running past each other would keep each other going).
+        if (d.kind == K::Panic)
+            return;
         p.threat = d.position;
         p.calmIn = 6.0f;
         p.sinceScare = 0.0f;
@@ -1047,7 +1050,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     // What everyone noticed this step (plus panic spreading from runners).
     std::vector<Disturbance> all = disturbances;
     for (const auto& p : m_people)
-        if (p->state == S::Fleeing && p->sinceScare < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
+        if (p->state == S::Fleeing && p->stateTime < 8.0f && p->sinceScare < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
             // (Only so far from the real thing, and only for the first seconds after their own fright:
             // someone who cowered and only now gets up to run doesn't start a fresh wave.)
             Disturbance d;
