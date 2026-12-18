@@ -133,7 +133,7 @@ float3 lightHalo(uint li, float3 dir, float a, float b)
 {
     float4 P = asfloat(gLights[li * 3u]);
     float tc = dot(P.xyz, dir);
-    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
     float h = sqrt(h2);
     float sc = clamp(tc, a, b);
     float3 Lv = P.xyz - dir * sc;
@@ -1352,6 +1352,36 @@ LitOut LitPS(LitVSOut i)
 // ---------------------------------------------------------------------------
 // Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
 constexpr const char* kPost = R"HLSL(
+// Contact shadows (look step 7): a short march toward the sun in screen
+// space catches the small shadows the shadow map is too coarse for (feet,
+// kerbs, props, window reveals). Only the direct light is darkened:
+// colour minus the ambient part (t7).
+float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, float2 pixel)
+{
+    float3 L = normalize(gSunDir);
+    float sunUp = saturate(gSunIntensity) * smoothstep(-0.02, 0.1, L.y);
+    float dist = length(rel);
+    if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
+        return color;
+    float reach = min(0.4 + dist * 0.012, 1.2);
+    float jitter = hash12(pixel + frac(gTime * 5.3) * 517.0);
+    float3 start = rel + N * (0.02 + dist * 0.001);
+    float hit = 0.0;
+    [loop] for (int k = 0; k < 8; ++k) {
+        float3 S = start + L * reach * (k + jitter) / 8.0;
+        float4 c = mul(gViewProj, float4(S, 1.0));
+        if (c.w <= gNearPlane) break;
+        float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
+        if (any(uv < 0.0) || any(uv > 1.0)) break;
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        if (d <= 0.0) continue;
+        float behind = c.w - gNearPlane / d;
+        if (behind > 0.02 && behind < 0.6) { hit = 1.0; break; }
+    }
+    float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * 0.85;
+    return color - max(color - ambient, 0.0) * shade;
+}
+
 float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
@@ -1368,6 +1398,8 @@ float4 CompositeScene(FullscreenOut i)
     float3 color = tSrc0.Load(px).rgb;
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
+    color = applyContactShadow(color, tSrc3.Load(px).rgb, relFromDepth(i.uv, depth),
+                               normalize(tSrc2.Load(px).xyz), i.pos.xy);
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;
     if (weight > 0.002) {
@@ -1766,41 +1798,74 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
 // depth around it on screen (corners, the foot of a wall, under a car are
 // darker). Samples a hemisphere over the surface and checks each sample
 // against what the screen shows there. t1 = depth, t2 = surface (normal).
+float3 relAt(float2 uv, out bool sky)
+{
+    float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+    sky = d <= 0.0;
+    return relFromDepth(uv, max(d, 1e-7));
+}
+
+// Ground-truth ambient occlusion (GTAO; see the OpenGL kSsaoFragment): in a
+// few slices through the view direction, find the highest horizon on each
+// side and integrate the cosine-weighted sky the normal can still see.
 float4 SsaoPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float depth = tSrc1.Load(px).r;
     if (depth <= 0.0) return 1.0;
-    float3 rel = relFromDepth(i.uv, depth);
+    float3 P = relFromDepth(i.uv, depth);
     float viewDist = gNearPlane / depth; // along the view axis
     if (viewDist > 250.0) return 1.0;
+    float dist = length(P);
+    float3 dir = P / dist;
+    float3 V = -dir;
     float3 N = normalize(tSrc2.Load(px).xyz);
     float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
-    float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
-    float3 B = cross(N, T);
-    float spin = hash12(i.pos.xy) * 6.2831853;
-    const int COUNT = 12;
-    float occlusion = 0.0;
-    [loop] for (int k = 0; k < COUNT; ++k) {
-        float f = (k + 0.5) / COUNT;
-        float a = spin + k * 2.39996;
-        float r = sqrt(f);
-        float3 h = float3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - r * r, 0.0)));
-        float scale = lerp(0.12, 1.0, f * f);
-        float3 S = rel + (T * h.x + B * h.y + N * h.z) * radius * scale + N * 0.03;
-        float4 c = mul(gViewProj, float4(S, 1.0));
-        if (c.w <= gNearPlane) continue;
-        float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
-        if (any(uv < 0.0) || any(uv > 1.0)) continue;
-        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
-        if (d <= 0.0) continue;
-        float sceneDist = gNearPlane / d;
-        float inFront = c.w - sceneDist;
-        float range = smoothstep(0.0, 1.0, radius / max(abs(viewDist - sceneDist), 1e-3));
-        occlusion += step(0.02 + viewDist * 0.0015, inFront) * range;
+    float3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));
+    float4 c0 = mul(gViewProj, float4(P, 1.0)), c1 = mul(gViewProj, float4(P + side * radius, 1.0));
+    float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
+    if (radiusPx < 1.0) return 1.0;
+    radiusPx = min(radiusPx, 160.0);
+    float noise = hash12(i.pos.xy);
+    float spin = noise * 3.14159265;
+    float visibility = 0.0;
+    [unroll] for (int s = 0; s < 2; ++s) {
+        float phi = spin + s * 1.5707963;
+        float2 d = float2(cos(phi), sin(phi));
+        bool skyD;
+        float3 Pd = relAt(i.uv + d * 4.0 * gInvScreenSize, skyD);
+        float3 dir3 = normalize(Pd) * dist - P;
+        dir3 = normalize(dir3 - V * dot(dir3, V) + 1e-6);
+        float3 axis = normalize(cross(dir3, V));
+        float3 projN = N - axis * dot(N, axis);
+        float projLen = length(projN);
+        float cosN = clamp(dot(projN, V) / max(projLen, 1e-4), -1.0, 1.0);
+        float n = sign(dot(projN, dir3)) * acos(cosN);
+        float h[2];
+        [unroll] for (int side2 = 0; side2 < 2; ++side2) {
+            float2 sd2 = side2 == 0 ? d : -d;
+            float best = -1.0;
+            [loop] for (int k = 0; k < 6; ++k) {
+                float f = (k + frac(noise * 7.0 + k * 0.618)) / 6.0;
+                float2 uv = i.uv + sd2 * (f * f * radiusPx + 1.5) * gInvScreenSize;
+                if (any(uv < 0.0) || any(uv > 1.0)) break;
+                bool sky;
+                float3 S = relAt(uv, sky) - P;
+                if (sky) continue;
+                float len = length(S);
+                float cosH = dot(S / max(len, 1e-4), V);
+                best = max(best, lerp(cosH, -1.0, saturate(len / radius - 1.0)));
+            }
+            h[side2] = best;
+        }
+        float h0 = n + max(-acos(h[1]) - n, -1.5707963);
+        float h1 = n + min(acos(h[0]) - n, 1.5707963);
+        float a0 = (cosN + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
+        float a1 = (cosN + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
+        visibility += projLen * (a0 + a1);
     }
-    float ao = saturate(1.0 - 1.5 * occlusion / COUNT);
-    ao = lerp(ao * ao, 1.0, smoothstep(120.0, 250.0, viewDist));
+    float ao = pow(saturate(visibility * 0.5), 1.3); // a little extra punch in the creases
+    ao = lerp(ao, 1.0, smoothstep(120.0, 250.0, viewDist));
     return float4(ao, ao, ao, 1.0);
 }
 
