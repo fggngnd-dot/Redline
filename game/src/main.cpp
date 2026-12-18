@@ -279,6 +279,9 @@ bool writeRadioDemo(const std::string& path)
 //   --showroom                 line every car model up along the street by the start
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car (city/CityServices.h)
+//   --go X Z                   put the player on foot at X Z (world metres) at frame 2
+//   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
+//                              first worker; D metres away, A degrees round from its front, H metres up
 //   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
@@ -454,6 +457,11 @@ struct Options {
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car
     long cityCrewAt = -1;
+    bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
+    float goX = 0.0f, goZ = 0.0f;
+    long cityCam = -1;   // --city-cam F WHO D A H: from frame F, frame the newest city crew (WHO 0 its truck, 1 its first worker)
+    int cityCamWho = 0;
+    float cityCamDistance = 9.0f, cityCamAngle = 30.0f, cityCamHeight = 2.5f;
     long injureAt = -1;
     int goreLevel = -1; // --gore: overrides the menu setting
     int goreDemo = 0;
@@ -713,7 +721,17 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         matched = true;
-        if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
+        if (!std::strcmp(argv[i], "--go") && i + 2 < argc) {
+            o.goX = std::strtof(argv[++i], nullptr);
+            o.goZ = std::strtof(argv[++i], nullptr);
+            o.hasGo = true;
+        } else if (!std::strcmp(argv[i], "--city-cam") && i + 5 < argc) {
+            o.cityCam = std::strtol(argv[++i], nullptr, 10);
+            o.cityCamWho = int(std::strtol(argv[++i], nullptr, 10));
+            o.cityCamDistance = std::strtof(argv[++i], nullptr);
+            o.cityCamAngle = std::strtof(argv[++i], nullptr);
+            o.cityCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
@@ -2425,6 +2443,40 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.cityCam >= 0 && frame >= opt.cityCam && !sim.city().crews().empty()) {
+            // Screenshot helper: frame the newest city crew's truck or worker.
+            const auto& crew = *sim.city().crews().back();
+            glm::vec3 subject{0.0f};
+            float facing = 0.0f, lookUp = 1.2f;
+            bool have = false;
+            if (opt.cityCamWho == 1)
+                for (uint32_t id : crew.people)
+                    if (const sandbox::Pedestrian* p = sim.pedestrians().find(id); p && !p->hidden && !have) {
+                        subject = p->position;
+                        facing = p->yaw;
+                        lookUp = 1.0f;
+                        have = true;
+                    }
+            if (!have)
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == crew.agent) {
+                        subject = a->car ? a->car->current.position : a->position;
+                        facing = a->yaw;
+                        if (a->car) {
+                            const glm::vec3 f = a->car->current.rotation * glm::vec3(0, 0, 1);
+                            facing = std::atan2(f.x, f.z);
+                        }
+                        have = true;
+                    }
+            if (have) {
+                const float a = facing + glm::radians(opt.cityCamAngle), dist = opt.cityCamDistance;
+                camera.position = subject + glm::vec3(std::sin(a) * dist, opt.cityCamHeight, std::cos(a) * dist);
+                const glm::vec3 d = subject + glm::vec3(0.0f, lookUp, 0.0f) - camera.position;
+                camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                shotCam = true;
+            }
+        }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -2582,6 +2634,8 @@ int run(int argc, char** argv)
             if (opt.vendorPick > 0 && frame == 6)
                 shopIn.browse = opt.vendorPick;
         }
+        if (opt.hasGo && frame == 2)
+            sim.dropPlayerAt(opt.goX, opt.goZ, sim.player().yaw());
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, 3)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
