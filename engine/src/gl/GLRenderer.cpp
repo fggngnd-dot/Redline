@@ -267,6 +267,8 @@ GLRenderer::~GLRenderer()
     glDeleteVertexArrays(1, &m_overlayVao);
     glDeleteBuffers(1, &m_instanceVbo);
     glDeleteTextures(1, &m_boneTexture);
+    glDeleteTextures(1, &m_lightGridTexture);
+    glDeleteBuffers(1, &m_lightGridBuffer);
     glDeleteBuffers(1, &m_boneBuffer);
 }
 
@@ -658,6 +660,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
 
     // The lit shader's uniforms (main pass, or a probe face with its own view-projection).
+    bool lightGridBuilt = false;
     auto setupLit = [&](const Shader& sh, const glm::mat4& vp) {
         sh.bind();
         applyEnvironment(sh, env);
@@ -705,14 +708,37 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                 ob[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
             }
             {
-                glm::vec4 lp[kMaxLocalLights], lc[kMaxLocalLights], ld[kMaxLocalLights];
-                const size_t nl = packLocalLights(camera.position, glm::vec3(0.0f), lp, lc, ld);
-                sh.set("uLocalCount", int(nl));
-                if (nl > 0) {
-                    glUniform4fv(sh.location("uLocalPos"), GLsizei(nl), &lp[0].x);
-                    glUniform4fv(sh.location("uLocalColor"), GLsizei(nl), &lc[0].x);
-                    glUniform4fv(sh.location("uLocalDir"), GLsizei(nl), &ld[0].x);
+                // Clustered lights: a buffer texture of uvec4 rows on unit 9, built
+                // once a frame for the main camera. A probe face sees none (the
+                // grid's cells are the main camera's screen tiles).
+                if (!lightGridBuilt) {
+                    lightGridBuilt = true;
+                    buildLightGrid(localLights, unjittered, viewportSize, glm::vec3(0.0f), m_lightGrid);
+                    if (!m_lightGridBuffer) {
+                        glGenBuffers(1, &m_lightGridBuffer);
+                        glGenTextures(1, &m_lightGridTexture);
+                    }
+                    glBindBuffer(GL_TEXTURE_BUFFER, m_lightGridBuffer);
+                    const size_t gridBytes = std::max<size_t>(m_lightGrid.rows.size(), 4) * sizeof(glm::uvec4);
+                    if (gridBytes > m_lightGridCapacity)
+                        m_lightGridCapacity = std::max<size_t>(gridBytes * 3 / 2, 256 * 1024);
+                    glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(m_lightGridCapacity), nullptr, GL_STREAM_DRAW);
+                    if (!m_lightGrid.rows.empty())
+                        glBufferSubData(GL_TEXTURE_BUFFER, 0, GLsizeiptr(m_lightGrid.rows.size() * sizeof(glm::uvec4)),
+                                        m_lightGrid.rows.data());
+                    glBindBuffer(GL_TEXTURE_BUFFER, 0);
                 }
+                const bool probeFace = &sh == m_probeShader.get();
+                glActiveTexture(GL_TEXTURE0 + 9);
+                glBindTexture(GL_TEXTURE_BUFFER, m_lightGridTexture);
+                glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, m_lightGridBuffer);
+                glActiveTexture(GL_TEXTURE0);
+                sh.set("uLightGrid", 9);
+                sh.set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
+                                                   LightGrid::sliceScale(),
+                                                   m_lightGrid.lights > 0 && !probeFace ? 1.0f : 0.0f));
+                sh.set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
+                sh.set("uScreenSize", glm::vec2(viewportSize));
             }
             {
                 glm::vec4 bz[kMaxBlackouts], bl[kMaxBlackouts / 4];
@@ -732,9 +758,10 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
             }
         }
 
-        glActiveTexture(GL_TEXTURE0 + 9);
+        glActiveTexture(GL_TEXTURE0 + 10);
         glBindTexture(GL_TEXTURE_2D_ARRAY, &sh == m_probeShader.get() ? 0 : m_probeTexture); // not while drawing into it
-        sh.set("uProbe", 9);
+        glActiveTexture(GL_TEXTURE0);
+        sh.set("uProbe", 10);
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
         glActiveTexture(GL_TEXTURE0);
     };

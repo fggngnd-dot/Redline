@@ -336,8 +336,12 @@ public:
     // is drawn (relative to the instance's position). MeshInstance::bones
     // indexes bones, not vec4s. Fill it every frame; render() empties it.
     std::vector<glm::vec4> bonePalette;
-    // Street lamps, headlights: the nearest kMaxLocalLights are used.
-    static constexpr size_t kMaxLocalLights = 32;
+    // Street lamps, headlights, shop signs, tail lights...: thousands are
+    // fine. Each frame the nearest kMaxLocalLights (counting from the edge of
+    // each one's reach) are sorted into a grid of screen tiles x depth slices
+    // (clustered shading), so every pixel only tests the few lights that can
+    // reach it.
+    static constexpr size_t kMaxLocalLights = 2048;
     std::vector<LocalLight> localLights;
     // Districts with no power (a blacked-out grid): lit windows, signs, glows
     // and room lights of the static world (params.w flag 64) go dark in them.
@@ -346,12 +350,32 @@ public:
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
     void packBlackouts(glm::vec4* areas, float* levels) const;
 
-    // The lights the shaders get: the nearest kMaxLocalLights (counting from
-    // the edge of each one's reach), packed as three vec4s each:
-    // (position, radius), (colour, cosOuter), (direction, cosInner).
-    // `origin` is subtracted from positions (camera-relative renderers).
-    size_t packLocalLights(const glm::vec3& camera, const glm::vec3& origin, glm::vec4* pos, glm::vec4* color,
-                           glm::vec4* dir) const;
+    // The light grid the shaders read, as one array of 16-byte rows (uvec4;
+    // light rows hold float bits):
+    //   rows [0, 3 * lights): per light (position - origin, radius),
+    //       (colour, cosOuter), (direction, cosInner);
+    //   rows [headerRow, ...): one uint per cluster, 4 per row: first index
+    //       (high 20 bits) and count (low 12 bits) into the index list;
+    //   rows [indexRow, ...): light numbers, 4 per row.
+    // Cluster (x, y, z): x across in kTilesX tiles, y up from the bottom in
+    // kTilesY tiles, z by distance along the view direction: slice 0 below
+    // kNear metres, then kSlices - 1 slices spaced logarithmically to kFar
+    // (everything farther lands in the last one).
+    struct LightGrid {
+        static constexpr int kTilesX = 16, kTilesY = 9, kSlices = 24;
+        static constexpr int kClusters = kTilesX * kTilesY * kSlices;
+        static constexpr float kNear = 1.0f, kFar = 800.0f;
+        std::vector<glm::uvec4> rows;
+        uint32_t lights = 0, headerRow = 0, indexRow = 0, indices = 0;
+        // The shader's slice from a distance: 1 + floor(log(d) * sliceScale) for d >= kNear.
+        static float sliceScale() { return float(kSlices - 1) / 6.684612f; } // log(kFar / kNear)
+    };
+    // Builds `grid` for this camera (unjittered) and picture size.
+    // Positions in it are relative to `origin`.
+    static void buildLightGrid(const std::vector<LocalLight>& lights, const CameraView& camera, glm::ivec2 size,
+                               const glm::vec3& origin, LightGrid& grid);
+    // This frame's grid (both renderers fill it before the lit pass).
+    LightGrid m_lightGrid;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.

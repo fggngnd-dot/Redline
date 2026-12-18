@@ -117,7 +117,7 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
 }
 
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
-                       std::vector<MeshInstance>& out)
+                       std::vector<MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
     // Police dogs out of their cars.
     {
@@ -199,6 +199,17 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         }
         out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
         out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
+        if (lights && (left || right) && glm::length(pos - viewPos) < 260.0f) {
+            // The flash washes the street, the walls and the cars around it.
+            const CarModelData& md = sim.carModels()[size_t(a->model)];
+            const bool police = carCatalogue()[size_t(a->model)].livery == Livery::Police;
+            const glm::vec3 red{1.0f, 0.05f, 0.03f}, blue{0.06f, 0.22f, 1.0f};
+            redline::LocalLight glow;
+            glow.radius = 24.0f;
+            glow.position = pos + r * (md.lightBar + glm::vec3(left ? md.lightBarHalfWidth * 0.5f : -md.lightBarHalfWidth * 0.5f, 0.25f, 0.0f));
+            glow.color = (left ? red : (police ? blue : red)) * 60.0f;
+            lights->push_back(glow);
+        }
     }
 
     // Burning cars: flames from the engine bay, a column of smoke.

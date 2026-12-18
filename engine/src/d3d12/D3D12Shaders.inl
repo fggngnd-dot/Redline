@@ -55,9 +55,7 @@ cbuffer FrameConstants : register(b0)
     float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders, w: local lights
     float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
     float4 gOccluderB[24];   // xy half width and length, z strength
-    float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
-    float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
-    float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
+    float4 gLightGrid;       // clustered lights (Renderer::LightGrid): header row, index row, slice scale, 1 = any
     float4 gBlackout[8];     // districts without power: xy min corner, zw max corner (world X/Z)
     float4 gBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
     TextureLayerParams gLayers[128];
@@ -724,14 +722,33 @@ float groundOcclusion(float3 rel, float3 N)
     return occ;
 }
 
-// Street lamps and headlights near the camera.
-float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+// Street lamps, headlights, signs... (Renderer::localLights), read from the
+// clustered light grid (Renderer::LightGrid, root SRV t17): this pixel's
+// cluster lists the lights that can reach it. Light rows hold float bits.
+StructuredBuffer<uint4> gLights : register(t17);
+uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
+
+#ifdef PROBE
+static const bool kNoLocalLights = true; // the grid's cells are the main camera's screen tiles
+#else
+static const bool kNoLocalLights = false;
+#endif
+float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
-    uint n = (uint)gIndoorInfo.w;
-    for (uint k = 0; k < n; ++k) {
-        float3 Lv = gLocalPos[k].xyz - rel;
-        float r = gLocalPos[k].w;
+    if (kNoLocalLights || gLightGrid.w < 0.5)
+        return sum;
+    float depth = dot(rel, gCameraForward);
+    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
+    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
+    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
+    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
+    uint first = h >> 12, count = h & 4095u;
+    for (uint k = 0; k < count; ++k) {
+        uint li = gridUint(first + k, (uint)gLightGrid.y);
+        float4 P = asfloat(gLights[li * 3u]);
+        float3 Lv = P.xyz - rel;
+        float r = P.w;
         float d2 = dot(Lv, Lv);
         if (d2 >= r * r)
             continue;
@@ -741,9 +758,11 @@ float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f
             continue;
         float fall = 1.0 - d2 / (r * r);
         float atten = fall * fall / (d2 + 0.5);
-        float4 C = gLocalColor[k];
-        if (C.w > -1.5)
-            atten *= smoothstep(C.w, gLocalDir[k].w, dot(-L, gLocalDir[k].xyz));
+        float4 C = asfloat(gLights[li * 3u + 1u]);
+        if (C.w > -1.5) {
+            float4 D = asfloat(gLights[li * 3u + 2u]);
+            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+        }
         if (atten <= 0.0)
             continue;
         float3 H = normalize(L + V);
@@ -1173,7 +1192,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(i.rel, N, V, diffuseColor, f0, a, NdotV) * ao;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 
@@ -1194,7 +1213,7 @@ LitOut LitPS(LitVSOut i)
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
-        float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 0.0, 4.0))
+        float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
@@ -1264,7 +1283,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 0.0) : skyReflection(R); // where the screen has nothing
+        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
