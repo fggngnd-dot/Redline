@@ -195,8 +195,10 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             }
             Glow g;
             g.light.position = c + glm::vec3(0.0f, h * 0.35f, 0.0f);
-            g.light.radius = 14.0f + h * 4.0f;
-            g.light.color = glm::vec3(1.0f, 0.42f, 0.1f) * (120.0f + 40.0f * h) * (0.85f + 0.15f * std::sin(time * 9.0f + ps));
+            // As bright as a room fully involved at most (DestructionView): any more and
+            // the exposure drops and the whole forecourt goes dark around it.
+            g.light.radius = 12.0f + h * 3.0f;
+            g.light.color = glm::vec3(1.0f, 0.42f, 0.1f) * std::min(220.0f, 60.0f + 15.0f * h) * (0.85f + 0.15f * std::sin(time * 9.0f + ps));
             g.distance = glm::length(g.light.position - viewPos);
             glows.push_back(g);
         }
@@ -233,7 +235,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 Glow g;
                 g.light.position = stack + glm::vec3(0.0f, 4.0f, 0.0f);
                 g.light.radius = 40.0f;
-                g.light.color = glm::vec3(1.0f, 0.5f, 0.15f) * 260.0f;
+                g.light.color = glm::vec3(1.0f, 0.5f, 0.15f) * 180.0f;
                 g.distance = glm::length(g.light.position - viewPos);
                 glows.push_back(g);
             } else {
@@ -288,7 +290,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             Glow g;
             g.light.position = c;
             g.light.radius = f.radius * 5.0f;
-            g.light.color = glm::vec3(1.0f, 0.55f, 0.2f) * (600.0f * fade + 100.0f);
+            g.light.color = glm::vec3(1.0f, 0.55f, 0.2f) * (350.0f * fade + 60.0f);
             g.distance = 0.0f; // always the brightest light in the frame
             glows.push_back(g);
         }
