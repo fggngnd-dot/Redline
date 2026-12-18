@@ -493,6 +493,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
         occluders.clear();
+        coarseMeshes.clear();
+        coarseReplaced.clear();
         return; // minimised
     }
     gatherDraws(meshes, instances);
@@ -512,7 +514,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
@@ -527,6 +529,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly)
+                continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;

@@ -47,11 +47,18 @@ public:
     D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
 
-    // Dynamic meshes: vertices live in CPU-writable memory, one copy per
-    // frame in flight, so the CPU never overwrites what the GPU is reading.
+    // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
+    // vertices into shared memory, one copy per frame in flight, and each
+    // frame that changed them copies them into video memory once before
+    // drawing (gpuVertices). Drawn straight from shared memory, every pass
+    // (four shadow cascades, the scene, the probe) read them over PCIe:
+    // the explosion stress test spent ~28 ms in the shadow pass doing that.
     ComPtr<ID3D12Resource> dynamicVertices;
+    ComPtr<ID3D12Resource> gpuVertices;
     uint8_t* dynamicMapped = nullptr;
     uint64_t dynamicSlotBytes = 0;
+    uint64_t vertexBytes = 0;
+    uint32_t dirtySlot = 0; // the frame slot written last
 
 private:
     D3D12Renderer& m_owner;
@@ -79,6 +86,9 @@ public:
 
     // Called by D3D12Mesh: frees a GPU buffer once the GPU has finished with it.
     void retire(ComPtr<ID3D12Resource> resource);
+    // Called by D3D12Mesh: its vertices changed this frame (copied to video memory before drawing).
+    void markDirty(D3D12Mesh* mesh);
+    void forgetDynamic(D3D12Mesh* mesh);
 
 private:
 public:
@@ -228,6 +238,7 @@ private:
         ComPtr<ID3D12Resource> resource;
     };
     std::vector<Retired> m_retired;
+    std::vector<D3D12Mesh*> m_dirtyMeshes; // dynamic meshes changed since the last frame was recorded
 };
 
 } // namespace redline

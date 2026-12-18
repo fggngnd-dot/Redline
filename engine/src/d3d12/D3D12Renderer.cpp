@@ -1,4 +1,5 @@
 #include "D3D12Renderer.h"
+#include "redline/Profiler.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
 #include "redline/Window.h"
@@ -278,9 +279,12 @@ D3D12Mesh::D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const 
 
 D3D12Mesh::~D3D12Mesh()
 {
-    if (dynamicVertices)
+    if (dynamicVertices) {
         dynamicVertices->Unmap(0, nullptr);
+        m_owner.forgetDynamic(this);
+    }
     m_owner.retire(std::move(dynamicVertices));
+    m_owner.retire(std::move(gpuVertices));
     m_owner.retire(std::move(m_buffer));
 }
 
@@ -291,7 +295,19 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
     const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
     packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
-    vbv.BufferLocation = dynamicVertices->GetGPUVirtualAddress() + offset;
+    dirtySlot = m_owner.frameSlot();
+    m_owner.markDirty(this);
+}
+
+void D3D12Renderer::markDirty(D3D12Mesh* mesh)
+{
+    if (std::find(m_dirtyMeshes.begin(), m_dirtyMeshes.end(), mesh) == m_dirtyMeshes.end())
+        m_dirtyMeshes.push_back(mesh);
+}
+
+void D3D12Renderer::forgetDynamic(D3D12Mesh* mesh)
+{
+    m_dirtyMeshes.erase(std::remove(m_dirtyMeshes.begin(), m_dirtyMeshes.end(), mesh), m_dirtyMeshes.end());
 }
 
 void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
@@ -369,9 +385,18 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
         check(mesh->dynamicVertices->Map(0, &noRead, reinterpret_cast<void**>(&mesh->dynamicMapped)),
               "Mapping a dynamic vertex buffer");
         mesh->dynamicSlotBytes = slot;
+        mesh->vertexBytes = vbBytes;
         for (uint32_t f = 0; f < kFrames; ++f)
             packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped + f * slot));
-        mesh->vbv.BufferLocation = mesh->dynamicVertices->GetGPUVirtualAddress() + uint64_t(m_frameIndex) * slot;
+        // Drawn from video memory: copied there from the frame's slot whenever it changes.
+        const D3D12_RESOURCE_DESC vDesc = bufferDesc(vbBytes);
+        check(m_device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &vDesc,
+                                                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, nullptr,
+                                                IID_PPV_ARGS(&mesh->gpuVertices)),
+              "Creating a dynamic mesh's video-memory vertices");
+        mesh->vbv.BufferLocation = mesh->gpuVertices->GetGPUVirtualAddress();
+        mesh->dirtySlot = m_frameIndex;
+        markDirty(mesh.get());
     }
     if (m_pendingUploadBytes > kMaxPendingUploadBytes)
         flushUploads(); // e.g. while preloading a whole area at once
@@ -1598,9 +1623,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (!shadowsEnabled)
             continue;
         const Frustum lightFrustum(lightViewProj[c]);
+        // Past the detailed LOD's reach, receivers are simple shapes: so may the casters be.
+        const bool coarse = coarseCastersFrom > 0.0f && c > 0 && splits[c - 1] >= coarseCastersFrom && !m_coarseHidden.empty();
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
+                continue;
             if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
                 continue;
             // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
@@ -1622,6 +1651,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly)
+                continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;
@@ -1738,6 +1769,28 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         ++n;
     };
     stamp("start");
+
+    // Dynamic meshes changed since last frame: into video memory, once, before any pass reads them.
+    if (!m_dirtyMeshes.empty()) {
+        std::vector<D3D12_RESOURCE_BARRIER> barriers(m_dirtyMeshes.size());
+        for (size_t k = 0; k < m_dirtyMeshes.size(); ++k) {
+            D3D12_RESOURCE_BARRIER& b = barriers[k];
+            b = {};
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition.pResource = m_dirtyMeshes[k]->gpuVertices.Get();
+            b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            b.Transition.StateBefore = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+            b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+        }
+        cl->ResourceBarrier(UINT(barriers.size()), barriers.data());
+        for (D3D12Mesh* m : m_dirtyMeshes)
+            cl->CopyBufferRegion(m->gpuVertices.Get(), 0, m->dynamicVertices.Get(), uint64_t(m->dirtySlot) * m->dynamicSlotBytes,
+                                 m->vertexBytes);
+        for (D3D12_RESOURCE_BARRIER& b : barriers)
+            std::swap(b.Transition.StateBefore, b.Transition.StateAfter);
+        cl->ResourceBarrier(UINT(barriers.size()), barriers.data());
+        m_dirtyMeshes.clear();
+    }
 
     // 1) Shadows.
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -1994,7 +2047,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (m_window)
         m_vsync = m_window->vsync();
     const bool tear = !m_vsync && m_tearingSupported;
-    const HRESULT hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    HRESULT hr;
+    {
+        profile::Scope wait("gpu wait"); // Present blocks for vsync / a full queue: not CPU work
+        hr = m_swapChain->Present(m_vsync ? 1 : 0, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    }
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
                                  hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver.");
@@ -2024,7 +2081,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     // kFrames behind.
     finishTaaFrame();
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
-    waitForFence(m_frames[m_frameIndex].fenceValue);
+    {
+        profile::Scope wait("gpu wait"); // the GPU is a whole kFrames behind
+        waitForFence(m_frames[m_frameIndex].fenceValue);
+    }
     m_frames[m_frameIndex].staging.clear();
     releaseCompleted();
 

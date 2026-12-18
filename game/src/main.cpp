@@ -2854,6 +2854,11 @@ int run(int argc, char** argv)
             static std::vector<std::pair<const redline::Mesh*, float>> fading;
             fading.clear();
             streamer.collectMeshes(viewPos, drawList, &fading);
+            // A simpler copy for the reflection probe (128 px a face: no window frames needed) and for the
+            // far shadow cascades, whose receivers are all past the detailed level anyway.
+            const auto& ranges = streamer.settings().lodRanges;
+            streamer.collectCoarse(viewPos, sandbox::LayerMid, ranges[sandbox::LayerMid], renderer.coarseMeshes, renderer.coarseReplaced);
+            renderer.coarseCastersFrom = ranges[0] + streamer.settings().lodFadeBand;
             for (const auto& [mesh, fade] : fading) {
                 redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
                 mi.fade = fade;
@@ -3498,7 +3503,9 @@ int run(int argc, char** argv)
 
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
-            std::printf("[frame] %ld\n", long(frame));
+            const redline::RenderStats& rs = renderer.stats();
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
+                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)
