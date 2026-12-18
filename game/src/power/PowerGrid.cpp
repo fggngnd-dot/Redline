@@ -61,7 +61,7 @@ PowerGrid::~PowerGrid() = default;
 
 const std::array<int, 11>& PowerGrid::sequenceOrder()
 {
-    // Stockyards, Garfield Flats, Logan Fields, Kowal Park, Edgemere, The
+    // Stockyards, the West Side, Logan Fields, Kowal Park, the far North, The
     // Ring, Midway Park, Steel Harbor, then Lark, Ironwood and Saltmarsh
     // counties: round the city, then out to the plant.
     static const std::array<int, 11> order{5, 3, 2, 0, 1, 4, 6, 7, 8, 9, 10};
