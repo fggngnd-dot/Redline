@@ -348,6 +348,8 @@ void CarSystem::afterPhysics(float dt)
         e.speed = hit.speed;
         e.glass = hit.speed > 11.0f;
         e.involvesPlayer = (a && a->id == playerCarId) || (b && b->id == playerCarId);
+        e.carA = a ? a->id : 0;
+        e.carB = b ? b->id : 0;
         if (m_crashes.size() < 64)
             m_crashes.push_back(e);
         m_stepCrashes.push_back(e);

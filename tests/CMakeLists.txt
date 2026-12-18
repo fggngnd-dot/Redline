@@ -90,6 +90,11 @@ target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 
+# Police traffic stops: Kaskaw's traffic law and fines, the record ramping the
+# wanted level, the driving watch on real streets, and stops in the simulation
+# (pull over for a warning or ticket, flee for stars, felony stop -> booked).
+add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
+target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
 # Recorded sound: every recording the game names loads, engines cover the rev
 # range, the demos render cleanly, and no Voice in the code synthesises sound.
 add_executable(RedlineSoundChecks SoundChecks.cpp)

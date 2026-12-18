@@ -86,6 +86,7 @@ struct CrashEvent {
     float speed = 0.0f;      // closing speed, m/s
     bool glass = false;      // a window broke
     bool involvesPlayer = false;
+    uint32_t carA = 0, carB = 0; // the cars in it (0: a wall, a pole, a person)
 };
 
 class CarSystem {

@@ -28,6 +28,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace sandbox {
@@ -185,6 +186,13 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Traffic tickets written and bail set since the last call (dollars): the game takes
+    // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
+    int takeTickets() { return std::exchange(m_ticketsDue, 0); }
+    int takeBail() { return std::exchange(m_bailDue, 0); }
+    // How far over the limit the player is driving (mph), and the limit there (for the HUD).
+    int mphOver() const { return m_drivingWatch.mphOver(); }
+    int limitMph() const { return m_drivingWatch.limitMph(); }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
     // Lines for the police radio's voice since the last call.
@@ -301,6 +309,10 @@ private:
     std::vector<glm::vec3> m_serviceShots;
     std::vector<Explosion> m_explosions;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
+    law::DrivingWatch m_drivingWatch;
+    std::vector<law::Happened> m_offences; // traffic offences waiting for the services' next step
+    float m_lastRam = -100.0f, m_lastCarHit = -100.0f;
+    int m_ticketsDue = 0, m_bailDue = 0;
     float m_health = 100.0f;
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
