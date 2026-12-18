@@ -5,6 +5,9 @@
 #include "redline/Window.h"
 
 #include <d3dcompiler.h>
+#ifdef REDLINE_HAS_DXC
+#include "DxcCompiler.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -168,9 +171,21 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
     return d;
 }
 
+// Shader Model 6 through DXC when the card and the DLLs allow it (chooseShaderCompiler), else FXC / 5.0.
+bool g_useDxc = false;
+bool g_requireDxc = false; // REDLINE_REQUIRE_DXC=1: no quiet fallback (the Windows CI checks the DXC path)
+
 ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
                                const D3D_SHADER_MACRO* defines = nullptr)
 {
+#ifdef REDLINE_HAS_DXC
+    if (g_useDxc) {
+        std::string t = target; // the shaders are written once: vs_5_0 -> vs_6_0
+        if (const auto at = t.find("_5_0"); at != std::string::npos)
+            t.replace(at, 4, "_6_0");
+        return dxc::compile(source, entry, t.c_str(), defines);
+    }
+#endif
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
     flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
@@ -489,7 +504,19 @@ D3D12Renderer::D3D12Renderer(Window& window)
     m_srvSize = makeHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, T_COUNT * kTableSize, true, m_srvHeap);
     fillTablesWithNulls();
 
-    createRootSignatureAndPipelines();
+    chooseShaderCompiler();
+    try {
+        createRootSignatureAndPipelines();
+    } catch (const std::exception& e) {
+        if (!g_useDxc || g_requireDxc)
+            throw;
+        // A shader DXC won't take (or a driver that won't make the pipelines):
+        // build everything again the old way rather than not start.
+        log::warn(std::string("Shader Model 6 pipelines failed, falling back to Shader Model 5.0 (FXC): ") + e.what());
+        g_useDxc = false;
+        createRootSignatureAndPipelines();
+    }
+    log::info(g_useDxc ? "Shaders: Shader Model 6.0 (" + shaderCompilerName() + ")" : std::string("Shaders: Shader Model 5.0 (FXC)"));
     createSwapChain(window);
     createShadowMaps();
     createProbe();
@@ -840,6 +867,39 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     createOverlayPipeline();
 }
 
+std::string D3D12Renderer::shaderCompilerName() const
+{
+#ifdef REDLINE_HAS_DXC
+    if (g_useDxc)
+        return dxc::version();
+#endif
+    return "FXC";
+}
+
+void D3D12Renderer::chooseShaderCompiler()
+{
+    g_useDxc = false;
+    const char* require = std::getenv("REDLINE_REQUIRE_DXC");
+    g_requireDxc = require && require[0] == '1';
+    std::string why = "this build has no DXC (cmake option REDLINE_DXC, or its download failed)";
+#ifdef REDLINE_HAS_DXC
+    const char* pick = std::getenv("REDLINE_SHADER_COMPILER"); // "fxc" = stay on Shader Model 5.0
+    D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_0};
+    if (pick && (!std::strcmp(pick, "fxc") || !std::strcmp(pick, "FXC")))
+        why = "REDLINE_SHADER_COMPILER=fxc";
+    else if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)) ||
+             sm.HighestShaderModel < D3D_SHADER_MODEL_6_0)
+        why = "the graphics driver reports no Shader Model 6";
+    else if (dxc::load(why))
+        g_useDxc = true;
+#endif
+    if (!g_useDxc) {
+        if (g_requireDxc)
+            throw std::runtime_error("REDLINE_REQUIRE_DXC: Shader Model 6 unavailable: " + why);
+        log::info("Shader Model 6 off: " + why);
+    }
+}
+
 void D3D12Renderer::createOverlayPipeline()
 {
     try {
@@ -866,6 +926,15 @@ void D3D12Renderer::createOverlayPipeline()
         check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_overlayPso)), "Overlay pipeline");
     } catch (const std::exception& e) {
         m_overlayPso.Reset();
+        if (g_useDxc && !g_requireDxc) { // try this one pipeline the old way (FXC) before giving up the HUD
+            log::warn(std::string("HUD shaders failed with DXC, trying FXC: ") + e.what());
+            g_useDxc = false;
+            createOverlayPipeline();
+            g_useDxc = true;
+            return;
+        }
+        if (g_requireDxc)
+            throw;
         log::warn(std::string("The HUD overlay is switched off: ") + e.what());
     }
 }

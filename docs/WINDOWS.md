@@ -35,7 +35,7 @@ git pull
 1. Open Visual Studio → **Open a local folder** → pick the `Redline` folder.
 2. Wait for the **Output** window to say *CMake generation finished*. The
    first time it downloads libraries, about 175 MB of textures and about
-   330 MB of radio voices, so give it a few minutes.
+   330 MB of radio voices and the 53 MB shader compiler (DXC, for Shader Model 6), so give it a few minutes.
    - If it stops with a download error: **Project → Delete Cache and Reconfigure**.
 3. Toolbar: configuration **x64 Release**, startup item **RedlineSandbox.exe**.
 4. **Build → Build All** (Ctrl+Shift+B). The first build takes several minutes.
@@ -126,6 +126,7 @@ and copy the console text into the chat.
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
 - [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
+- [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
