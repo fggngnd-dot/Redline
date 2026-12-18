@@ -189,6 +189,7 @@ int main()
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     SimInput idle;
     for (int i = 0; i < 60 * 6; ++i)

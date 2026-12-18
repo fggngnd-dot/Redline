@@ -46,6 +46,7 @@ int main()
 {
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
 
     std::printf("Traffic and people downtown, 120 s of game time:\n");

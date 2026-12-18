@@ -30,6 +30,9 @@ struct CollisionStreamerSettings {
     float loadRange = 200.0f;      // load chunks within this distance of any focus point
     float unloadMargin = 60.0f;    // and keep them until this much further
     int workerThreads = 2;
+    // Every chunk asked for is built and added before update()/preload() return,
+    // in a fixed order: the physics world is the same on every run (tests).
+    bool synchronous = false;
 };
 
 // Makes the solid triangles of one chunk (positions relative to data.origin).
@@ -77,6 +80,7 @@ private:
     ChunkCoord chunkAt(const glm::vec3& p) const;
     float distanceToChunk(const glm::vec3& p, ChunkCoord c) const;
     void workerLoop();
+    void drain(); // synchronous mode: wait for every queued chunk
     void schedule(const std::vector<glm::vec3>& focus, float range);
     void collectFinished();
     void clearLoaded();
@@ -91,6 +95,7 @@ private:
     // Shared with workers; guarded by m_mutex.
     mutable std::mutex m_mutex;
     std::condition_variable m_wake;
+    std::condition_variable m_idle; // the queue ran dry and no worker is busy
     std::vector<ChunkCoord> m_queue;
     std::vector<Result> m_finished;
     std::shared_ptr<const CollisionGenerator> m_generator;

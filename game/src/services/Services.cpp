@@ -1569,9 +1569,14 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         break;
     }
     case T::Drag: {
-        // Backwards to cover, bent over, hauling them along the ground.
+        // Backwards to cover, bent over, hauling them along the ground: the rescuer
+        // backs up past the cover spot so it's the wounded officer who ends up in it.
         o.hasGoal = true;
-        o.goal = cover;
+        {
+            const glm::vec2 toCover = cover - xz(pelvis);
+            const float gap = glm::length(toCover);
+            o.goal = gap > 0.05f ? cover + toCover / gap * 1.5f : cover;
+        }
         o.speed = 1.3f;
         o.arriveWithin = 0.4f;
         o.action = A::Drag;
@@ -1589,7 +1594,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
                 b.position += d;
             hurt->position += glm::vec3(d.x, 0.0f, d.z);
         }
-        if (glm::length(xz(helper->position) - cover) < 0.6f || cs.timer > 20.0f) {
+        if (glm::length(xz(pelvis) - cover) < 0.8f || helper->atGoal() || cs.timer > 20.0f) {
             hurt->state = Pedestrian::State::Down;
             hurt->stateTime = 0.0f;
             m_crew[hurt->id].inCover = true;
