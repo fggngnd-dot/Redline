@@ -56,6 +56,9 @@ and look at.
 
 ## The police station, the 911 room and decoy calls
 
+![The 1st District station on the Ring: blue lamps, glass doors, the sign band](docs/screenshots/police-hq-outside.jpg)
+![The 911 room: consoles, dispatchers at work, the wall map](docs/screenshots/police-hq-911-room.jpg)
+
 The 1st District station of the Shy Town P.D. ("Shy Town Police", on the Ring)
 is a real building you can walk into. Police cars for that district leave from
 its own street bay. Inside is a lobby with a desk sergeant. Behind a staff door
