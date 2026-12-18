@@ -54,6 +54,37 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## The police station, the 911 room and decoy calls
+
+![The 1st District station on the Ring: blue lamps, glass doors, the sign band](docs/screenshots/police-hq-outside.jpg)
+![The 911 room: consoles, dispatchers at work, the wall map](docs/screenshots/police-hq-911-room.jpg)
+
+The 1st District station of the Shy Town P.D. ("Shy Town Police", on the Ring)
+is a real building you can walk into. Police cars for that district leave from
+its own street bay. Inside is a lobby with a desk sergeant. Behind a staff door
+is the 911 room: consoles with dispatchers and a call-taker, a supervisor desk,
+a wall map, and a radio room with the transmitter racks behind glass.
+
+- **Take dispatch off the air.** The dispatchers at the consoles are what keeps
+  the radio running. Sneak up and take them down with **F** (non-lethal) or shoot them (lethal), or hold
+  **E** at the radio rack for 5 seconds to rip it out. Once the desk is down:
+  - the radio goes quiet, with no dispatcher lines and no replies to the units;
+  - witness calls are held and nobody is sent;
+  - after about 2.5 minutes Crook County takes over as backup, in a different
+    voice. It works through the held calls slowly, and units come later than
+    usual;
+  - a relief shift comes on after 8 minutes, but only while you're more than
+    120 m from the station. Dispatch then says it is back on the air.
+- **Decoy calls from payphones.** About half the blocks have a payphone on the
+  corner. Press **E** at one to report shots fired there. The first call sends
+  3 cars with sirens to that corner. A second call from the same phone gets 1
+  car, and a third gets nobody ("dispatch isn't biting"). Every district has only
+  a few cars, so a couple of decoys before a bank job can roughly double the
+  time before the first car reaches the bank. Officers who find nothing radio
+  "code four, unfounded".
+
+Flags: `--place 5` starts you at the station.
+
 ## Soft-body car crashes
 
 ![Before: a head-on in the making and a car heading for a concrete barrier](docs/screenshots/crash-before.jpg)

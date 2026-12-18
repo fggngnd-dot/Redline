@@ -1,6 +1,7 @@
 #include "places/PlaceDesign.h"
 
 #include "GroundMeshes.h"
+#include "Pedestrians.h"
 #include "Random.h"
 #include "Signs.h"
 #include "Surfaces.h"
@@ -1575,6 +1576,178 @@ void designBungalow(Designer& g, const Finishes& f, uint64_t seed)
 
 } // namespace
 
+// ---- Shy Town P.D. 1st District (and the city's 911 dispatch room) ---------------
+void designPoliceHQ(Designer& g, const Finishes& f, uint64_t seed)
+{
+    const float W = std::min(g.W, 34.0f), D = std::min(g.D, 28.0f);
+    const float H = 4.0f, t = 0.35f, groundTop = 4.5f;
+    const float doorW = 2.2f, doorU = W * 0.5f - doorW * 0.5f;
+    Random rng(seed);
+    const Style stone = f.limestone;
+    const Style brick = tinted(f.brick, {0.85f, 0.8f, 0.78f});
+    const Style navy{-1, {0.05f, 0.09f, 0.18f}, Material::Plain};
+    const Style blueLamp{-1, {0.25f, 0.45f, 1.0f}, Material::Emissive};
+
+    // --- Outside: a limestone front, tall windows, glass doors under the sign, blue lamps either side.
+    std::vector<Opening> front;
+    std::vector<std::pair<float, float>> windows;
+    for (float wu = 1.2f; wu + 1.6f < doorU - 1.0f; wu += 2.6f)
+        windows.push_back({wu, wu + 1.6f});
+    for (float wu = doorU + doorW + 1.0f; wu + 1.6f < W - 1.0f; wu += 2.6f)
+        windows.push_back({wu, wu + 1.6f});
+    for (const auto& [a0, a1] : windows)
+        front.push_back({a0, a1, 1.0f, 3.2f});
+    front.push_back({doorU, doorU + doorW, 0.0f, 2.6f});
+    g.wall(g.shell, true, 0.0f, t, 0.0f, W, 0.0f, groundTop, front, stone, f.plaster);
+    for (size_t k = 0; k < windows.size(); ++k)
+        g.window(true, 0.0f, t, windows[k].first, windows[k].second, 1.0f, 3.2f, navy, stone, 1, true);
+    g.wall(g.shell, false, 0.0f, t, t, D, 0.0f, groundTop, {}, brick, f.plaster);
+    g.wall(g.shell, false, W - t, W, t, D, 0.0f, groundTop, {}, f.plaster, brick);
+    g.wall(g.shell, true, D - t, D, t, W - t, 0.0f, groundTop, {}, f.plaster, brick);
+    upperFloors(g, 0.0f, W, 0.0f, D, groundTop, 2, 3.4f, stone, tinted(f.white, {0.85f, 0.87f, 0.9f}), f, hashOf(seed, 5));
+    // A stone band and the sign over the doors.
+    g.box(g.shell, -0.15f, W + 0.15f, -0.2f, 0.0f, 3.45f, 3.7f, tinted(stone, {0.9f, 0.9f, 0.88f}));
+    if (const SignRef* sign = signNamed("SHY TOWN POLICE")) {
+        g.box(g.shell, doorU - 3.2f, doorU + doorW + 3.2f, -0.28f, -0.2f, 3.75f, 4.35f, navy);
+        wallSign(g.shell, g.P(W * 0.5f, -0.29f, 4.05f), g.dir(0, -1), 0.5f, *sign, doorW + 6.0f);
+    }
+    if (const SignRef* sign = signNamed("1st DISTRICT"))
+        wallSign(g.shell, g.P(W * 0.5f, -0.21f, 3.1f), g.dir(0, -1), 0.34f, *sign, doorW + 0.4f);
+    // The blue lamps that mark every police station in the city.
+    for (float side : {-1.0f, 1.0f}) {
+        const float lu = W * 0.5f + side * (doorW * 0.5f + 0.7f);
+        g.box(g.shell, lu - 0.04f, lu + 0.04f, -0.35f, 0.0f, 2.55f, 2.6f, f.blackMetal);
+        g.box(g.shell, lu - 0.14f, lu + 0.14f, -0.5f, -0.22f, 2.3f, 2.75f, blueLamp);
+        g.box(g.shell, lu - 0.16f, lu + 0.16f, -0.52f, -0.2f, 2.75f, 2.8f, f.blackMetal);
+    }
+    // Wide steps and a ramp.
+    g.box(g.shell, doorU - 1.0f, doorU + doorW + 1.0f, -1.2f, 0.0f, -0.02f, 0.02f, tinted(stone, {0.85f, 0.85f, 0.83f}));
+    g.door(true, doorU, t * 0.5f, 0.0f, doorW * 0.5f, 2.55f, 1.0f, DoorSpec::Lock::Never, {-1, {0.75f, 0.76f, 0.78f}, Material::Metal}, true);
+    g.door(true, doorU + doorW * 0.5f, t * 0.5f, 0.0f, doorW * 0.5f, 2.55f, 1.0f, DoorSpec::Lock::Never,
+           {-1, {0.75f, 0.76f, 0.78f}, Material::Metal}, true, true);
+
+    // --- The lobby: terrazzo floor, a high front desk behind glass, benches.
+    const float lobbyEnd = 9.0f;
+    const Style terrazzo = tinted(f.bigTile, {0.92f, 0.9f, 0.86f});
+    g.floor(g.shell, t, W - t, t, lobbyEnd, 0.02f, terrazzo);
+    g.ceiling(g.shell, t, W - t, t, D - t, H, f.white);
+    g.box(g.shell, t, W - t, t, D - t, H, groundTop - 0.02f, f.white);
+    g.room(t, W - t, t, lobbyEnd, 0.0f, H);
+    for (float lv = 2.0f; lv < lobbyEnd - 0.5f; lv += 3.0f)
+        for (float lu = 2.0f; lu < W - 1.0f; lu += 3.4f)
+            g.light(lu, lv, H, 0.3f, 1.25f);
+    const float du0 = W * 0.5f - 3.4f, du1 = W * 0.5f + 3.4f, dv0 = 5.6f, dv1 = 6.5f;
+    const Style deskFront = tinted(f.darkWood, {0.8f, 0.8f, 0.85f});
+    g.box(g.inner, du0, du1, dv0, dv1, 0.0f, 1.2f, deskFront);
+    g.box(g.inner, du0 - 0.05f, du1 + 0.05f, dv0 - 0.08f, dv1, 1.2f, 1.25f, f.granite);
+    g.pane(true, dv0 + 0.05f, du0, du1, 1.25f, 2.35f, {0.8f, 0.86f, 0.9f}); // the glass screen
+    g.box(g.inner, du0, du1, dv0 + 0.02f, dv0 + 0.08f, 2.35f, 2.45f, f.chrome);
+    g.box(g.inner, du0 + 0.5f, du0 + 0.9f, dv0 + 0.3f, dv0 + 0.6f, 1.25f, 1.55f, f.blackMetal); // a monitor
+    g.box(g.inner, du0 + 0.52f, du0 + 0.88f, dv0 + 0.29f, dv0 + 0.3f, 1.28f, 1.52f, {-1, {0.3f, 0.5f, 0.7f}, Material::Emissive});
+    g.box(g.inner, du0, du1, dv1 - 0.03f, dv1 + 0.6f, 0.75f, 0.8f, f.darkWood); // writing shelf behind
+    g.staff(W * 0.5f, dv1 + 0.9f, 0.0f, 0, -1, kCivilianLooks + int(ResponderLook::OfficerMale)); // the desk sergeant
+    if (const SignRef* sign = signNamed("1st DISTRICT"))
+        wallSign(g.inner, g.P(W * 0.5f, dv0 - 0.09f, 0.75f), g.dir(0, -1), 0.3f, *sign, 3.0f);
+    // Benches along both side walls, and a notice board.
+    for (float bu : {t + 0.25f, W - t - 0.25f}) {
+        const float s = bu < W * 0.5f ? 1.0f : -1.0f;
+        g.box(g.inner, std::min(bu, bu + s * 0.5f), std::max(bu, bu + s * 0.5f), 1.6f, 4.8f, 0.42f, 0.48f, f.darkWood);
+        for (float lv : {1.8f, 4.5f})
+            g.box(g.inner, std::min(bu, bu + s * 0.45f), std::max(bu, bu + s * 0.45f), lv, lv + 0.1f, 0.0f, 0.42f, f.blackMetal);
+    }
+    g.box(g.inner, t, t + 0.04f, 5.4f, 7.8f, 1.2f, 2.3f, {-1, {0.55f, 0.42f, 0.3f}, Material::Interior}); // cork board
+    for (int k = 0; k < 7; ++k) {
+        const float pv = 5.6f + float(k % 4) * 0.52f, py = 1.4f + float(k / 4) * 0.45f;
+        g.box(g.inner, t + 0.04f, t + 0.05f, pv, pv + 0.36f, py, py + 0.36f, {-1, glm::vec3(0.9f, 0.88f, 0.8f) * rng.range(0.8f, 1.0f), Material::Interior});
+    }
+    g.fit(FurnitureId::PlantFern, W - t - 0.6f, lobbyEnd - 0.8f, 0.0f, -1, 0);
+
+    // The wall behind the desk, with the door to the back (staff only, but nobody locks it in a busy station).
+    const float backDoorU = du1 + 0.8f;
+    g.wall(g.shell, true, lobbyEnd, lobbyEnd + 0.2f, t, W - t, 0.0f, H, {{backDoorU, backDoorU + 1.0f, 0.0f, 2.1f}}, f.plaster, f.plaster, false);
+    g.door(true, backDoorU, lobbyEnd + 0.1f, 0.0f, 1.0f, 2.05f, 1.0f, DoorSpec::Lock::Never, {-1, {0.35f, 0.38f, 0.45f}, Material::Plain});
+    g.art(g.inner, ArtId::StaffOnly, backDoorU + 0.5f, lobbyEnd - 0.01f, 2.3f, 0.2f, 0, -1);
+
+    // --- The 911 room: dim, carpeted, a row of radio consoles facing the big wall map.
+    const float rackW = 4.2f, commsU1 = W - t - rackW - 0.15f;
+    const float cv0 = lobbyEnd + 0.2f, cv1 = D - t;
+    g.floor(g.shell, t, W - t, cv0, cv1, 0.02f, tinted(f.fabric, {0.35f, 0.38f, 0.45f}));
+    g.room(t, commsU1, cv0, cv1, 0.0f, H);
+    for (float lu = 2.5f; lu < commsU1 - 1.0f; lu += 4.0f)
+        for (float lv = cv0 + 2.0f; lv < cv1 - 1.0f; lv += 4.0f)
+            g.light(lu, lv, H, 0.25f, 0.8f);
+    if (const SignRef* sign = signNamed("911 COMMUNICATIONS"))
+        wallSign(g.inner, g.P(commsU1 * 0.5f, cv0 + 0.01f, 3.3f), g.dir(0, 1), 0.36f, *sign, 5.0f);
+    // The wall map: a big lit screen of the city's streets, units as dots.
+    const float mapU0 = 1.5f, mapU1 = std::max(mapU0 + 4.0f, commsU1 - 1.5f);
+    g.box(g.inner, mapU0 - 0.1f, mapU1 + 0.1f, cv1 - 0.08f, cv1, 1.05f, 3.35f, f.blackMetal);
+    g.box(g.inner, mapU0, mapU1, cv1 - 0.09f, cv1 - 0.08f, 1.15f, 3.25f, {-1, {0.04f, 0.1f, 0.2f}, Material::Emissive});
+    for (float gu = mapU0 + 0.4f; gu < mapU1; gu += 0.55f)
+        g.box(g.inner, gu, gu + 0.025f, cv1 - 0.095f, cv1 - 0.09f, 1.15f, 3.25f, {-1, {0.15f, 0.35f, 0.55f}, Material::Emissive});
+    for (float gy = 1.4f; gy < 3.2f; gy += 0.4f)
+        g.box(g.inner, mapU0, mapU1, cv1 - 0.095f, cv1 - 0.09f, gy, gy + 0.025f, {-1, {0.15f, 0.35f, 0.55f}, Material::Emissive});
+    for (int k = 0; k < 12; ++k) {
+        const float pu = rng.range(mapU0 + 0.2f, mapU1 - 0.2f), py = rng.range(1.3f, 3.1f);
+        const glm::vec3 c = k < 3 ? glm::vec3(1.0f, 0.25f, 0.2f) : glm::vec3(0.3f, 0.9f, 0.4f);
+        g.box(g.inner, pu, pu + 0.07f, cv1 - 0.1f, cv1 - 0.095f, py, py + 0.07f, {-1, c, Material::Emissive});
+    }
+    // The consoles: a curved run of desks, three screens each, a radio panel and a headset.
+    const float consoleV = cv0 + 3.2f;
+    int console = 0;
+    for (float cu = 1.4f; cu + 2.0f < commsU1 - 0.6f && console < 4; cu += 2.4f, ++console) {
+        const float cu1 = cu + 2.0f;
+        g.box(g.inner, cu, cu1, consoleV, consoleV + 0.85f, 0.0f, 0.72f, {-1, {0.22f, 0.23f, 0.26f}, Material::Interior});
+        g.box(g.inner, cu - 0.03f, cu1 + 0.03f, consoleV - 0.05f, consoleV + 0.88f, 0.72f, 0.76f, {-1, {0.55f, 0.55f, 0.57f}, Material::Interior});
+        for (int m = 0; m < 3; ++m) {
+            const float mu = cu + 0.1f + float(m) * 0.62f;
+            g.box(g.inner, mu, mu + 0.56f, consoleV + 0.6f, consoleV + 0.66f, 0.95f, 1.32f, f.blackMetal);
+            g.box(g.inner, mu + 0.02f, mu + 0.54f, consoleV + 0.59f, consoleV + 0.6f, 0.97f, 1.3f,
+                  {-1, m == 1 ? glm::vec3(0.1f, 0.3f, 0.45f) : glm::vec3(0.2f, 0.35f, 0.3f), Material::Emissive});
+            g.box(g.inner, mu + 0.25f, mu + 0.31f, consoleV + 0.62f, consoleV + 0.68f, 0.76f, 0.95f, f.blackMetal);
+        }
+        g.box(g.inner, cu + 0.5f, cu + 1.5f, consoleV + 0.15f, consoleV + 0.4f, 0.76f, 0.79f, f.blackMetal); // keyboard and radio panel
+        for (int b = 0; b < 6; ++b)
+            g.box(g.inner, cu + 0.55f + float(b) * 0.15f, cu + 0.62f + float(b) * 0.15f, consoleV + 0.33f, consoleV + 0.38f, 0.79f, 0.8f,
+                  {-1, b == 0 ? glm::vec3(0.9f, 0.2f, 0.15f) : glm::vec3(0.2f, 0.8f, 0.3f), Material::Emissive});
+        g.fit(FurnitureId::WoodenChair, cu + 1.0f, consoleV - 0.75f, 0.0f, 0, 1);
+    }
+    // Two dispatchers on the radio, a call-taker beside them.
+    g.staff(1.4f + 1.0f, consoleV - 0.45f, 0.0f, 0, 1, 7);
+    g.d.staff.back().duty = 1;
+    if (console > 1) {
+        g.staff(1.4f + 2.4f + 1.0f, consoleV - 0.45f, 0.0f, 0, 1, 18);
+        g.d.staff.back().duty = 1;
+    }
+    if (console > 2)
+        g.staff(1.4f + 4.8f + 1.0f, consoleV - 0.45f, 0.0f, 0, 1, 12);
+    // A supervisor's desk at the back of the room.
+    g.fit(FurnitureId::OfficeDesk, 2.4f, cv0 + 1.1f, 0.0f, 0, 1);
+    g.fit(FurnitureId::DeskLamp, 2.0f, cv0 + 1.1f, 0.76f, 0, 1);
+
+    // --- The radio room: racks of equipment behind a glass wall.
+    const float ru0 = commsU1 + 0.15f;
+    g.wall(g.shell, false, commsU1, commsU1 + 0.15f, cv0, cv1, 0.0f, H, {{cv0 + 0.6f, cv0 + 1.6f, 0.0f, 2.1f}, {cv0 + 2.4f, cv1 - 0.8f, 1.0f, 2.4f}},
+           f.plaster, f.plaster, false);
+    g.pane(false, commsU1 + 0.075f, cv0 + 2.4f, cv1 - 0.8f, 1.0f, 2.4f);
+    g.door(false, cv0 + 0.6f, commsU1 + 0.075f, 0.0f, 1.0f, 2.05f, 1.0f, DoorSpec::Lock::Never, {-1, {0.35f, 0.38f, 0.45f}, Material::Plain});
+    g.floor(g.shell, ru0, W - t, cv0, cv1, 0.03f, f.linoleum);
+    g.room(ru0, W - t, cv0, cv1, 0.0f, H);
+    g.light(ru0 + rackW * 0.5f, (cv0 + cv1) * 0.5f, H, 0.3f, 1.25f);
+    const float rackU = W - t - 0.75f;
+    for (float rv = cv0 + 1.6f; rv + 0.65f < cv1 - 0.3f; rv += 0.7f) {
+        g.box(g.inner, rackU, W - t - 0.05f, rv, rv + 0.62f, 0.0f, 2.1f, f.blackMetal);
+        for (float ly = 0.3f; ly < 2.0f; ly += 0.18f)
+            g.box(g.inner, rackU - 0.01f, rackU, rv + 0.06f + rng.range(0.0f, 0.4f), rv + 0.1f + rng.range(0.05f, 0.1f) + 0.06f, ly, ly + 0.025f,
+                  {-1, rng.chance(0.75f) ? glm::vec3(0.2f, 1.0f, 0.3f) : glm::vec3(1.0f, 0.6f, 0.1f), Material::Emissive});
+    }
+    g.spot(SpotKind::RadioRack, rackU - 0.7f, (cv0 + cv1) * 0.5f + 0.6f, 0.0f, 1.6f, 0, 1, 0);
+
+    g.d.entrance = g.P(W * 0.5f, -2.4f, 0.0f);
+    g.d.entranceYaw = g.yawFacing(0, 1);
+    g.d.inside = g.P(W * 0.5f, 1.6f, 0.0f);
+    g.box(g.far, 0.0f, W, 0.0f, D, 0.0f, groundTop + 6.8f + 0.9f, stone);
+}
+
 void registerPlaceSurfaces(redline::TextureLibrary& lib)
 {
     auto add = [&](const char* name, float tileMetres, glm::vec3 flat, float flatRough) {
@@ -1618,6 +1791,7 @@ PlaceDesign designPlace(const World& world, const PlaceSite& site)
     case PlaceId::ChasedBankHQ: designBank(g, f, seed); break;
     case PlaceId::MillAveTwoFlat: designTwoFlat(g, f, seed); break;
     case PlaceId::LorranceBungalow: designBungalow(g, f, seed); break;
+    case PlaceId::PoliceHQ: designPoliceHQ(g, f, seed); break;
     default: break;
     }
     d.shell = std::move(g.shell.data());

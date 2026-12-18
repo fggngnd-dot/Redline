@@ -2436,6 +2436,11 @@ int run(int argc, char** argv)
             }
         }
         // A substation: E (held) cuts the padlock or trips the breakers while its prompt is up.
+        if (!flying && !driving && !sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
+            in.payphone = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+        }
         if (!flying && !driving && sim.grid().keysTaken()) {
             in.power.interact = placeIn.interact || window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             in.power.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
@@ -2496,6 +2501,7 @@ int run(int argc, char** argv)
             sim.pedestrians().hour = peopleHour();
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            sim.services().setDispatchDesk(places->dispatchDesk(sim));
             bodyShops->update(sim, *places, shopIn, step);
             bodyView.update(sim, pocketIn, dt * speed);
         }
