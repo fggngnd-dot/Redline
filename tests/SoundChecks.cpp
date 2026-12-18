@@ -134,6 +134,12 @@ int main()
               c ? double(c->seconds()) : 0.0);
     }
     check(!bank.takes("amb/el_train").empty(), "the El going by");
+    for (const char* t : {"guns/tail_street", "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"}) {
+        const ClipPtr c = bank.get(t);
+        check(c && c->channels == 2 && c->seconds() > 0.3f, std::string(t) + ": a space's reflections", c ? double(c->seconds()) : 0.0);
+    }
+    check(bank.takes("fire/explosion").size() >= 2 && !bank.takes("fire/explosion_far").empty(), "real explosions, near and far");
+    check(bank.get("fire/car_fire") && bank.get("fire/large_fire"), "fire crackling and roaring");
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
 
@@ -147,6 +153,8 @@ int main()
         world.findSpawn(spawn, look);
         check(sandbox::stepSurfaceAt(world, spawn, false) == sandbox::StepSurface::Concrete, "downtown pavement is concrete");
         check(sandbox::stepSurfaceAt(world, spawn, true) == sandbox::StepSurface::Wood, "indoors is a wooden floor");
+        const char* tail = sandbox::gunTailAt(world, spawn);
+        check(tail && std::string(tail) == "guns/tail_street", "a shot downtown rings off the street's walls");
         const auto noon = sandbox::ambienceAt(world, spawn, 12.5f, false, false);
         const auto midnight = sandbox::ambienceAt(world, spawn, 0.5f, false, false);
         check(gain(noon, AmbienceBed::CityDay) > 0.6f, "downtown at noon: the busy street", gain(noon, AmbienceBed::CityDay));
@@ -188,6 +196,7 @@ int main()
                   gain(day, AmbienceBed::Woods));
             check(gain(night, AmbienceBed::Night) > 0.6f && gain(night, AmbienceBed::Woods) < 0.05f, "crickets at night",
                   gain(night, AmbienceBed::Night));
+            check(sandbox::gunTailAt(world, country) == nullptr, "a shot in the fields rolls off the hills (open)");
             check(sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Grass ||
                       sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Concrete,
                   "fields are grass (or a country road)");

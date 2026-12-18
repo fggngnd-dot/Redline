@@ -16,6 +16,7 @@
 #include <redline/SoundBank.h>
 
 #include <glm/vec3.hpp>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,6 +60,8 @@ public:
     // listenerRight: the camera's right, for left/right panning.
     void update(const Car* car, const std::vector<CrashEvent>& crashes, const glm::vec3& listener,
                 const glm::vec3& listenerRight, bool horn, float dt);
+    // How a gunshot rings where it's fired (see GunAudio::tailAt); nullptr = out in the open.
+    std::function<const char*(const glm::vec3&)> tailAt;
     // Other drivers' horns and gunshots, placed around the listener.
     void events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
                 const glm::vec3& listenerRight);

@@ -8,6 +8,10 @@
 //   * footsteps, yours and the people's around you, on concrete, wood,
 //     gravel, grass and sand, walking or running
 //   * the animals: wolves howling, coyotes, bugling elk, hogs, bears, foxes
+//   * explosions (real ones: land mines, a railway cutting, black powder; a
+//     quarry blast far off) and burning cars, crackling, then roaring
+//   * how a gunshot rings where it's fired: gunTailAt picks the recorded
+//     reflections of a street, an alley, a room or a stairwell
 // Traffic engines are CarAudio's (CarAudio::traffic).
 
 #include <redline/SoundBank.h>
@@ -47,6 +51,11 @@ struct AmbienceMix {
 };
 AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar);
 
+// The recorded reflections a gunshot fired here rings with ("guns/tail_street",
+// "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"), or nullptr out in
+// the open (parks, fields, the mountains: far-off rolling gunfire instead).
+const char* gunTailAt(const World& world, const glm::vec3& at);
+
 class WorldAudio {
 public:
     explicit WorldAudio(redline::audio::AudioDevice& device);
@@ -55,6 +64,13 @@ public:
     // Once per frame. hour: 0..24 (the hour people live by).
     void update(const Simulation& sim, const World& world, const glm::vec3& listener, const glm::vec3& listenerRight,
                 float hour, bool paused, float dt);
+
+    // Blasts since last frame (Simulation::takeExplosions): position, radius, strength.
+    struct Blast {
+        glm::vec3 position{0.0f};
+        float radius = 0.0f, strength = 0.0f;
+    };
+    void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight);
 
     // Footsteps heard this frame (for the checks).
     int stepsPlayed() const { return m_stepsPlayed; }
@@ -79,6 +95,12 @@ private:
     std::unordered_map<uint32_t, Feet> m_feet;                  // by person id (0: the player)
     std::unordered_map<uint32_t, float> m_nextCall;              // by animal id: seconds to its next call
     std::unordered_map<uint32_t, int> m_lastState;               // by animal id
+    struct FireVoice {
+        std::shared_ptr<redline::audio::LoopVoice> crackle, roar;
+        uint32_t car = 0;
+    };
+    FireVoice m_fires[2];
+    std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
     float m_elTimer = 20.0f;
     float m_time = 0.0f;
     uint32_t m_seed = 0x5eed;

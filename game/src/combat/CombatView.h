@@ -66,6 +66,9 @@ public:
     // The HUD canvas (after drawHud, other views can add to it this frame).
     redline::OverlayCanvas& hud() { return m_hud; }
 
+    // Its gun sounds (the game sets GunAudio::tailAt).
+    GunAudio& audio() { return m_audio; }
+
 private:
     struct Particle {
         glm::vec3 position{0.0f}, velocity{0.0f};

@@ -90,15 +90,33 @@ void GunAudio::play(Sound sound, const glm::vec3& at, float gain, float delay)
     if (p.gain < 0.003f)
         return;
     m_device.add(std::make_shared<redline::audio::OneShotVoice>(takes[(r >> 8) % takes.size()], p));
-    // A gunshot's report comes back off the buildings and trees: a real
-    // recording of far gunfire, low and late, under the close one.
-    if (isShot(sound) && !m_tails.empty()) {
-        redline::audio::OneShotVoice::Params t = p;
-        t.gain = gain * (sound == Sound::ShotgunShot || sound == Sound::RifleShot ? 0.32f : 0.22f) / (1.0f + dist / 120.0f);
-        t.cutoffHz = 5000.0f / (1.0f + dist / 200.0f);
-        t.delay = p.delay + 0.045f;
-        t.pan = p.pan * 0.3f;
-        m_device.add(std::make_shared<redline::audio::OneShotVoice>(m_tails[(r >> 4) % m_tails.size()], t));
+    // A gunshot's report comes back off the buildings and trees: the
+    // reflections of the space it was fired in (real impulse responses: a
+    // street of five-storey blocks, an alley, a room, a stairwell), and out
+    // in the open a real recording of far gunfire, low and late.
+    if (isShot(sound)) {
+        const bool heavy = sound == Sound::ShotgunShot || sound == Sound::RifleShot;
+        const char* space = tailAt ? tailAt(at) : nullptr;
+        if (space) {
+            const auto ring = redline::audio::SoundBank::shared().takes(space);
+            if (!ring.empty()) {
+                redline::audio::OneShotVoice::Params t = p;
+                t.gain = gain * (heavy ? 0.75f : 0.6f) / (1.0f + dist / 40.0f);
+                t.cutoffHz = 12000.0f / (1.0f + dist / 150.0f);
+                t.delay = p.delay + 0.004f;
+                t.pan = p.pan * 0.5f;
+                t.pitch = heavy ? 0.9f : 1.0f;
+                m_device.add(std::make_shared<redline::audio::OneShotVoice>(ring[(r >> 6) % ring.size()], t));
+            }
+        }
+        if (!m_tails.empty()) {
+            redline::audio::OneShotVoice::Params t = p;
+            t.gain = gain * (heavy ? 0.32f : 0.22f) / (1.0f + dist / 120.0f) * (space ? 0.45f : 1.0f);
+            t.cutoffHz = 5000.0f / (1.0f + dist / 200.0f);
+            t.delay = p.delay + 0.045f;
+            t.pan = p.pan * 0.3f;
+            m_device.add(std::make_shared<redline::audio::OneShotVoice>(m_tails[(r >> 4) % m_tails.size()], t));
+        }
     }
 }
 

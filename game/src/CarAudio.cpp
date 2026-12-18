@@ -483,6 +483,9 @@ void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm
         const bool far = d > 70.0f;
         playOneShot(far ? m_shotsFar : m_shotsNear, (far ? 1.4f : 0.9f) / (1.0f + d / 25.0f), panOf(p), 0.97f + 0.06f * unit(m_seed),
                     18000.0f / (1.0f + d / 90.0f), d / 343.0f);
+        if (const char* space = tailAt ? tailAt(p) : nullptr; space && !far) // the street rings with it
+            playOneShot(m_bank.takes(space), 0.5f / (1.0f + d / 40.0f), panOf(p) * 0.5f, 1.0f, 12000.0f / (1.0f + d / 150.0f),
+                        d / 343.0f + 0.004f);
     }
 }
 

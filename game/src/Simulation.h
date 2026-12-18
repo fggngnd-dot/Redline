@@ -187,6 +187,12 @@ public:
     std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
     std::vector<glm::vec3> takeServiceShots();
+    // Every blast since the last call (blastAt: car tanks, transformers, the B key), for the sound.
+    struct Explosion {
+        glm::vec3 position{0.0f};
+        float radius = 0.0f, strength = 0.0f;
+    };
+    std::vector<Explosion> takeExplosions();
     // What a witness would say the player looks like right now.
     SuspectDescription describePlayer() const;
     // What the player looks like (clothes, hair), and what they have in their hands.
@@ -289,6 +295,7 @@ private:
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
+    std::vector<Explosion> m_explosions;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
     float m_health = 100.0f;
     std::vector<hud::Attack> m_attacks;

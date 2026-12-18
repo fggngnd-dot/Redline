@@ -32,7 +32,9 @@ class T:
 # kind: shot (gunshot: keep the whole tail), hit (one-shot), loop (seamless loop),
 #       music (stereo loop), amb (stereo loop, quieter), pass (a long one-shot
 #       that fades in and out: a train going by), steps (the take is a run of
-#       footsteps: each step is found and cut out, see slice_steps)
+#       footsteps: each step is found and cut out, see slice_steps), conv (a real
+#       impulse response recorded in a space: a close pistol shot is played
+#       through it and only the reflections kept, the tail a shot has there)
 SOUNDS = [
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
@@ -109,6 +111,18 @@ SOUNDS = [
     ('amb/woods', 'amb', [T(816601, 1.0, 32.0)]),
     ('amb/wind', 'amb', [T(165526, 150.0, 176.0)]),
     ('amb/lake', 'amb', [T(326097, 34.0, 60.0)]),
+    # How a gunshot rings in each kind of space: reflections from real impulse
+    # responses (a clap between five-storey blocks, a clap in an alley, a
+    # balloon in a big room, one in a concrete stairwell)
+    ('guns/tail_street', 'conv', [T(816877, 0.0, 3.4)]),
+    ('guns/tail_alley', 'conv', [T(579190, 0.0, 2.5)]),
+    ('guns/tail_room', 'conv', [T(164887, 0.0, 1.4)]),
+    ('guns/tail_stairwell', 'conv', [T(128089, 0.0, 6.0)]),
+    # Explosions (real ones: land mines, a railway cutting, black powder) and fire
+    ('fire/explosion', 'shot', [T(165808, 2.0, 12.0), T(73005, 0.08, 3.8), T(35643, 0.0, 5.6)]),
+    ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
+    ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
+    ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
     # Animals
     ('animals/elk_bugle', 'hit', [T(250188), T(250190, 0.3, 4.6), T(250190, 17.8, 23.6), T(250190, 55.8, 64.6)]),
     ('animals/coyote', 'hit', [T(256533, 12.4, 17.6), T(256533, 31.0, 35.4), T(256533, 41.0, 46.2), T(69584, 27.4, 33.0)]),
@@ -310,9 +324,36 @@ def slice_steps(x, running, count=8):
     return [y for _, y in pick]
 
 
+CONV_SOURCE = T(427592, 0.08, 0.30)  # the close pistol shot the space tails are made from
+
+
+def space_tail(t, cache):
+    """A gunshot's reflections in a recorded space (stereo)."""
+    ir = cut(t, cache, stereo=True)
+    ir = ir / (np.abs(ir).max() + 1e-12)
+    onset = int(np.argmax(np.abs(ir).max(1) > 0.5))
+    ir = ir[onset:]
+    keep = int(0.012 * SR)  # the clap itself is the direct sound: the shot already has it
+    ramp = np.linspace(0, 1, keep)[:, None]
+    ir = np.concatenate([np.zeros((keep, 2)), ir[keep:]]) * 1.0
+    ir[keep:2 * keep] *= ramp
+    src = cut(CONV_SOURCE, cache)
+    n = len(src) + len(ir) - 1
+    m = 1 << int(np.ceil(np.log2(n)))
+    S = np.fft.rfft(src, m)
+    y = np.stack([np.fft.irfft(S * np.fft.rfft(ir[:, c], m), m)[:n] for c in range(2)], 1)
+    y = trim_tail(fade(y, 0.0, 0.3), -60)
+    return y * (10 ** (-6 / 20) / (np.abs(y).max() + 1e-12))
+
+
 def build_sound(name, kind, takes, cache):
     stereo = kind in ('music', 'amb')
     outs = []
+    if kind == 'conv':
+        for i, t in enumerate(takes):
+            outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
+            write(outs[-1], space_tail(t, cache))
+        return outs
     if kind == 'steps':
         for t in takes:
             for y in slice_steps(cut(t, cache), name.endswith('_run')):
@@ -457,6 +498,8 @@ def main():
         files = build_sound(name, kind, takes, args.cache)
         for t in takes:
             used.setdefault(t.fs, set()).add(name)
+        if kind == 'conv':
+            used.setdefault(CONV_SOURCE.fs, set()).add(name)
         print(f'{name}: {len(files)} file(s)')
     for name, spec in ENGINES.items():
         if args.only and not ('engines/' + name).startswith(args.only):
