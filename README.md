@@ -59,6 +59,7 @@ and look at.
 ![Before: a head-on in the making and a car heading for a concrete barrier](docs/screenshots/crash-before.jpg)
 ![After the offset head-on at 55 km/h each: crushed noses, bumpers off, a hood torn loose](docs/screenshots/crash-head-on.jpg)
 ![Into the barrier at 80 km/h: the front end folds back, the cabin holds](docs/screenshots/crash-barrier.jpg)
+![A minute later: the wrecked engine smoulders (soft, see-through smoke)](docs/screenshots/crash-smoke.jpg)
 
 Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, and crashes bend it for real:
 

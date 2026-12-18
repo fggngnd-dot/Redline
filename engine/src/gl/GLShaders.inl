@@ -929,7 +929,7 @@ void main()
     if (pane && haze) {
         // Smoke and steam (flags 32 + 128): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * nv * nv;
+        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
