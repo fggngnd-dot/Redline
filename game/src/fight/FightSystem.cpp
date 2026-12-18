@@ -358,7 +358,7 @@ bool FightSystem::startStreetFight(PedestrianSystem& peds, const glm::vec3& near
         float bestD = 10.0f;
         for (auto& pp : peds.people()) {
             Pedestrian& b = *pp;
-            if (&b == a || !calmCivilian(b) || b.inFight)
+            if (&b == a || !calmCivilian(b) || b.inFight || temper(b) == Temper::Coward) // (a coward would just run)
                 continue;
             const float d = flatDist(a->position, b.position);
             if (d < bestD) {

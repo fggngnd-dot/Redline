@@ -24,6 +24,7 @@
 #include <cstring>
 #include <glm/geometric.hpp>
 #include <memory>
+#include <set>
 #include <string>
 
 using namespace sandbox;
@@ -49,7 +50,9 @@ void run(Simulation& sim, const SimInput& in, float seconds)
 }
 
 // Someone standing `dist` metres in front of the player, facing them.
-Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0)
+// With `fighter`, only someone with the temper to fight (a hothead or trained), so the
+// checks don't hang on who happens to walk by (it differs between builds).
+Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fighter = false)
 {
     const glm::vec3 feet = sim.player().feet();
     const float yaw = sim.player().yaw();
@@ -60,6 +63,8 @@ Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0)
         Pedestrian& p = *pp;
         if (p.id == skip || p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight ||
             p.state != Pedestrian::State::Walking || p.wounds.hurt())
+            continue;
+        if (fighter && sim.fight().temper(p) != Temper::Hothead && sim.fight().temper(p) != Temper::Trained)
             continue;
         const float d = glm::length(p.position - feet);
         if (d < bestD) {
@@ -228,7 +233,7 @@ int main()
         run(sim, idle, 1.0f);
         bool lost = false, struggled = false;
         for (int attempt = 0; attempt < 6 && !lost; ++attempt) {
-            Pedestrian* p = standInFront(sim, 1.0f);
+            Pedestrian* p = standInFront(sim, 1.0f, 0, true);
             if (!p)
                 break;
             sim.fight().engage(*p, 0, true, false);
@@ -244,6 +249,11 @@ int main()
 
     // --- A held person slammed into a car ---
     {
+        // Bare hands (if the gun was kept, F would not grab), and well away from the last fight.
+        sim.combat().select(combat::WeaponId::Fists);
+        sim.combat().take(combat::WeaponId::Pistol);
+        sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 40.0f, sim.player().yaw());
+        run(sim, idle, 2.0f);
         const Car* car = nullptr;
         float best = 1e9f;
         for (const auto& c : sim.cars().cars()) {
@@ -260,7 +270,7 @@ int main()
             const glm::vec3 meAt = c + side * 2.35f;
             sim.dropPlayerAt(meAt.x, meAt.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
             run(sim, idle, 0.5f);
-            Pedestrian* p = standInFront(sim, 0.75f);
+            Pedestrian* p = standInFront(sim, 0.75f, 0, false);
             const int dentsBefore = int(car->dents.size());
             if (p) {
                 p->position.y = sim.player().feet().y;
@@ -294,9 +304,10 @@ int main()
         sim.godMode = false;
         sim.dropPlayerAt(sim.player().feet().x + 70.0f, sim.player().feet().z - 50.0f, sim.player().yaw());
         run(sim, idle, 8.0f);
-        int hurtBefore = 0;
+        std::set<uint32_t> wasFighting;
         for (const auto& p : sim.pedestrians().people())
-            hurtBefore += (p->wounds.hurt() && !p->hurtByPlayer) ? 1 : 0;
+            if (p->inFight)
+                wasFighting.insert(p->id);
         bool started = false;
         for (int i = 0; i < 10 && !started; ++i) {
             started = sim.startStreetFight();
@@ -304,6 +315,10 @@ int main()
                 run(sim, idle, 2.0f);
         }
         check(started, "two strangers start a street fight", started);
+        std::vector<uint32_t> pair;
+        for (const auto& p : sim.pedestrians().people())
+            if (p->inFight && !wasFighting.count(p->id))
+                pair.push_back(p->id);
         int watching = 0, hurt = 0;
         for (int i = 0; i < 60 * 25; ++i) {
             sim.update(idle, Simulation::kStep);
@@ -314,9 +329,10 @@ int main()
                 watching = std::max(watching, w);
             }
         }
-        for (const auto& p : sim.pedestrians().people())
-            hurt += (p->wounds.hurt() && !p->hurtByPlayer) ? 1 : 0;
-        check(hurt > hurtBefore, "they land blows on each other", hurt - hurtBefore);
+        for (uint32_t id : pair)
+            if (const Pedestrian* q = sim.pedestrians().find(id))
+                hurt += q->wounds.hurt() ? 1 : 0;
+        check(hurt > 0, "they land blows on each other", hurt);
         check(watching > 0, "people stop to watch (and film)", watching);
     }
 
