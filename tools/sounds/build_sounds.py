@@ -133,6 +133,10 @@ SOUNDS = [
     # valve and a real gas leak), and its jet once lit (real propane burners)
     ('fire/relief_valve', 'loop', [T(493558, 2.0, 5.2), T(615668, 0.3, 7.5)]),
     ('fire/jet_fire', 'loop', [T(778358, 13.0, 19.5), T(243763, 4.0, 9.5)]),
+    # Kaskaw Point: outdoor warning sirens (real US rotating sirens) and a real Geiger counter.
+    ('nuclear/warning_siren', 'loop', [T(59864, 3.0, 63.0), T(51909, 1.5, 41.0)]),
+    ('nuclear/geiger_click', 'hit', [T(555919, t - 0.004, t + 0.07) for t in (0.456, 1.66, 3.055, 3.722, 4.687, 6.394)]),
+    ('nuclear/geiger_storm', 'loop', [T(555921, 20.0, 40.0)]),
     # Buildings coming apart (destruction/): real collapses, timber and brick
     ('collapse/house', 'shot', [T(675967, 0.3, 12.0), T(487142, 0.0, 8.0)]),
     ('collapse/masonry', 'shot', [T(342891, 0.3, 21.0), T(77086, 0.0, 2.8)]),

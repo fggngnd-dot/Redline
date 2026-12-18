@@ -88,6 +88,9 @@ const Brand kBrands[] = {
     {"TRIBULATION TOWER", SignKind::Landmark, 0xD8CFC0, 0x2B2B2B, Face::Serif},
     {"Constantly Tardy Authority", SignKind::Landmark, 0x1B4C8C, 0xFFFFFF, Face::Wide},
     {"THE NAVEL GAZER", SignKind::Landmark, 0x0E2D5C, 0xF6D04D, Face::Tall},
+    {"KASKAW POINT NUCLEAR GENERATING STATION", SignKind::Landmark, 0xF2F2EE, 0x1D3557, Face::Wide, 0xC8102E},
+    {"ComEdy Electric", SignKind::Landmark, 0x1D3557, 0xFFFFFF, Face::Bold},
+    {"PROTECTED AREA - AUTHORIZED PERSONNEL ONLY", SignKind::Landmark, 0xF4F1E8, 0xB00020, Face::Tall},
     // The wild country.
     {"BASS ACKWARDS OUTDOOR WORLD", SignKind::Landmark, 0x2E3B1F, 0xF2E3B3, Face::Wide, 0xC8102E},
     {"IRONBACK STATE FOREST", SignKind::Landmark, 0x5B3A1E, 0xF3E7C9, Face::Serif},

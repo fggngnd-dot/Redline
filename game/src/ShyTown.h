@@ -47,6 +47,7 @@ enum class LandmarkId {
     AddledPlanetarium,   // copper dome on the point
     WrigglyField,        // the ballpark: brick, ivy, the red marquee
     ShoulderField,       // football stadium: colonnades and a bowl
+    KaskawPoint,         // the nuclear plant: twin cooling towers, two domes, and Unit 0 (nuclear/Plant.h)
     Count
 };
 

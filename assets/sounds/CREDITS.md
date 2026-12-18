@@ -221,3 +221,7 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | fire/relief_valve | [FOL-gas-leak-01.wav](https://freesound.org/people/henrikcederblad/sounds/615668/) | henrikcederblad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/jet_fire | [Hot air balloon burner](https://freesound.org/people/YannSauvin/sounds/778358/) | YannSauvin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/jet_fire | [gas vuur dakwerken gasbrander luchtballon.wav](https://freesound.org/people/NickPeeters/sounds/243763/) | NickPeeters | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| nuclear/warning_siren | [attack2t22.wav](https://freesound.org/people/guitarguy1985/sounds/59864/) | guitarguy1985 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| nuclear/warning_siren | [t128.wav](https://freesound.org/people/guitarguy1985/sounds/51909/) | guitarguy1985 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| nuclear/geiger_click | [Geiger counter clicks (LOW)](https://freesound.org/people/cookies+policy/sounds/555919/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| nuclear/geiger_storm | [Geiger counter clicks (EXTREME)](https://freesound.org/people/cookies+policy/sounds/555921/) | cookies+policy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
