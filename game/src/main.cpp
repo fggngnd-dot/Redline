@@ -264,6 +264,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
@@ -379,6 +380,7 @@ struct Options {
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -544,6 +546,8 @@ Options parseOptions(int argc, char** argv)
             o.instancing = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-taa")) {
+            o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -1255,6 +1259,7 @@ int run(int argc, char** argv)
         renderer.reflectionsEnabled = settings.reflections;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
+        renderer.temporalAA = settings.temporalAA && opt.temporalAA;
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;

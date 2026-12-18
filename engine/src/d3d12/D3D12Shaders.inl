@@ -26,6 +26,7 @@ cbuffer FrameConstants : register(b0)
 {
     float4x4 gViewProj;        // camera-relative, reversed-Z
     float4x4 gInvViewProj;
+    float4x4 gPrevViewProj;    // temporal AA: last frame's view-projection, from this frame's camera-relative positions
     float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
     float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
     float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
@@ -1388,6 +1389,70 @@ float4 SsaoBlurPS(FullscreenOut i) : SV_Target
         }
     float ao = sum / max(weight, 1e-4);
     return float4(ao, ao, ao, 1.0);
+}
+
+// Temporal anti-aliasing (see the OpenGL kTaaFragment): t0 = this frame
+// (composite, HDR), t1 = depth, t2 = last frame's result. gPrevViewProj takes
+// this frame's camera-relative positions to last frame's screen.
+// gDrawParams.x: 1 when the history can be used.
+float3 taaYCoCg(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0.0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
+float3 taaRgb(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+float3 taaSquash(float3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+float3 taaUnsquash(float3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+
+float3 taaHistory(float2 uv)
+{
+    float2 size = gScreenSize;
+    float2 pos = uv * size;
+    float2 c = floor(pos - 0.5) + 0.5;
+    float2 f = pos - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 t0 = (c - 1.0) * gInvScreenSize, t3 = (c + 2.0) * gInvScreenSize, t12 = (c + w2 / w12) * gInvScreenSize;
+    float3 r = tSrc2.SampleLevel(sLinear, float2(t12.x, t0.y), 0).rgb * (w12.x * w0.y)
+             + tSrc2.SampleLevel(sLinear, float2(t0.x, t12.y), 0).rgb * (w0.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, t12, 0).rgb * (w12.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, 0.0);
+}
+
+float4 TaaPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float3 current = tSrc0.Load(px).rgb;
+    float3 m1 = 0.0, m2 = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float3 s = taaYCoCg(taaSquash(tSrc0.Load(px + int3(x, y, 0)).rgb));
+            m1 += s;
+            m2 += s * s;
+        }
+    float3 mean = m1 / 9.0;
+    float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
+    float3 hi = mean + 1.25 * sigma;
+
+    float depth = tSrc1.Load(px).r;
+    float4 prev = depth > 0.0 ? mul(gPrevViewProj, float4(relFromDepth(i.uv, depth), 1.0))
+                              : mul(gPrevViewProj, float4(normalize(relFromDepth(i.uv, 1.0)), 0.0));
+    float2 prevUv = float2(prev.x / prev.w * 0.5 + 0.5, 0.5 - prev.y / prev.w * 0.5);
+    if (gDrawParams.x < 0.5 || prev.w <= 0.0 || any(prevUv < 0.0) || any(prevUv > 1.0))
+        return float4(current, 1.0);
+    float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));
+    float3 d = history - mean;
+    float3 a = abs(d / max(hi - mean, 1e-5));
+    float m = max(a.x, max(a.y, a.z));
+    if (m > 1.0)
+        history = mean + d / m;
+    float motion = length((prevUv - i.uv) * gScreenSize);
+    float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
+    float3 result = lerp(taaSquash(current), taaRgb(history), keep);
+    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    return float4(taaUnsquash(result), 1.0);
 }
 
 // FXAA: finds jagged edges by their brightness and blends along them.

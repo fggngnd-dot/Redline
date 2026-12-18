@@ -36,7 +36,7 @@ constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for
 // Descriptor slots.
 enum RtvSlot : uint32_t {
     RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, // 6 bloom levels
-    RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_COUNT = 16
+    RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_COUNT = 18
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_COUNT = 8 };
 enum Table : uint32_t {
@@ -50,13 +50,15 @@ enum Table : uint32_t {
     T_SHADOW = 16,     // slots 4-6: surface textures (leaves cut their outline into the shadows)
     T_SSAO = 17,       // depth, surface
     T_SSAO_BLUR = 18,  // raw ambient occlusion, depth
-    T_COUNT = 19,
+    T_TAA0 = 19,       // temporal AA writing history image 0 (+1 for image 1): composite, depth, the other image
+    T_COUNT = 21,
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
 struct FrameConstants {
     glm::mat4 viewProj;
     glm::mat4 invViewProj;
+    glm::mat4 prevViewProj; // temporal AA
     glm::mat4 lightViewProj[4];
     glm::vec4 cascadeSplits;
     glm::vec4 cascadeTexel;
@@ -642,6 +644,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto bloomUpPS = compileShader(post, "BloomUpPS", "ps_5_0");
     const auto tonemapPS = compileShader(post, "TonemapPS", "ps_5_0");
     const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
+    const auto taaPS = compileShader(post, "TaaPS", "ps_5_0");
     const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
     const auto ssaoBlurPS = compileShader(post, "SsaoBlurPS", "ps_5_0");
 
@@ -735,6 +738,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(bloomUpPS, kBloomFormat, true, m_bloomUpPso, "Bloom pipeline");
     fullscreen(tonemapPS, kLdrFormat, false, m_tonemapPso, "Tone mapping pipeline");
     fullscreen(fxaaPS, kBackBufferFormat, false, m_fxaaPso, "FXAA pipeline");
+    fullscreen(taaPS, kHdrFormat, false, m_taaPso, "Temporal AA pipeline");
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
     createOverlayPipeline();
@@ -1006,6 +1010,8 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     colorTarget(m_aoBlur, kAoFormat, m_width, m_height, RTV_AO_BLUR);
     colorTarget(m_composite, kHdrFormat, m_width, m_height, RTV_COMPOSITE);
     colorTarget(m_ldr, kLdrFormat, m_width, m_height, RTV_LDR);
+    colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
+    colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
 
     const float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // reversed depth: 0 = infinitely far
     createTexture(m_depth, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
@@ -1038,6 +1044,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     if (m_bloomCount > 0)
         writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
+    writeTaaTables();
     for (uint32_t i = 0; i < m_bloomCount; ++i) {
         if (i == 0)
             writeSrv(T_BLOOM_DOWN, 0, m_composite.resource.Get(), kHdrFormat);
@@ -1045,6 +1052,15 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
             writeSrv(T_BLOOM_DOWN + i, 0, m_bloom[i - 1].resource.Get(), kBloomFormat);
         if (i + 1 < m_bloomCount)
             writeSrv(T_BLOOM_UP + i, 0, m_bloom[i + 1].resource.Get(), kBloomFormat);
+    }
+}
+
+void D3D12Renderer::writeTaaTables()
+{
+    for (uint32_t k = 0; k < 2; ++k) {
+        writeSrv(T_TAA0 + k, 0, m_composite.resource.Get(), kHdrFormat);
+        writeSrv(T_TAA0 + k, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+        writeSrv(T_TAA0 + k, 2, m_taaImages[k ^ 1].resource.Get(), kHdrFormat);
     }
 }
 
@@ -1059,6 +1075,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_aoBlur = {};
     m_composite = {};
     m_ldr = {};
+    m_taaImages[0] = {};
+    m_taaImages[1] = {};
     m_depth = {};
     for (Texture& b : m_bloom)
         b = {};
@@ -1103,6 +1121,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
         if (m_bloomCount > 0)
             writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
         writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
+        writeTaaTables();
         for (uint32_t i = 0; i < m_bloomCount; ++i) {
             if (i == 0)
                 writeSrv(T_BLOOM_DOWN, 0, m_composite.resource.Get(), kHdrFormat);
@@ -1286,9 +1305,10 @@ void D3D12Renderer::drawFullscreen(ID3D12GraphicsCommandList* cl, ID3D12Pipeline
 // The frame
 
 void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances,
-                           const CameraView& camera, const Environment& env, glm::ivec2 viewportSize)
+                           const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
@@ -1377,6 +1397,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     FrameConstants fc{};
     fc.viewProj = viewProjRel;
     fc.invViewProj = glm::inverse(viewProjRel);
+    // Temporal AA: last frame's (unjittered) view-projection, taking this frame's camera-relative positions.
+    fc.prevViewProj = m_prevWorldViewProj * toAbsolute;
+    const glm::mat4 worldViewProj = reversedInfiniteProjection(unjittered.projection, nearPlane) * unjittered.view;
     for (uint32_t c = 0; c < kCascades; ++c)
         fc.lightViewProj[c] = lightViewProj[c] * toAbsolute;
     fc.cascadeSplits = {splits[0], splits[1], splits[2], splits[3]};
@@ -1646,6 +1669,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     drawFullscreen(cl, m_compositePso.Get(), m_composite, T_COMPOSITE);
     transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    // 4b) Temporal AA: blend with last frame's result (moved to where it is now), then use it as the composite.
+    if (m_taa.active) {
+        Texture& out = m_taaImages[m_taa.history ^ 1];
+        const float p[4] = {m_taa.historyValid ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+        transition(cl, m_taaImages[m_taa.history], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        drawFullscreen(cl, m_taaPso.Get(), out, T_TAA0 + (m_taa.history ^ 1), 0, p);
+        transition(cl, out, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_COPY_DEST);
+        cl->CopyResource(m_composite.resource.Get(), out.resource.Get());
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(cl, out, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+    m_prevWorldViewProj = worldViewProj;
     stamp("sky+reflect");
     // 4) Bloom: shrink step by step, then grow back adding each level.
     if (fc.bloomStrength > 0.0f) {
@@ -1673,7 +1709,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const float fxA[4] = {fx.blur, fx.doubleVision, fx.wobble, fx.vignette};
     const float fxRows[12] = {fx.desaturate, fx.hueShift, fx.pulse, fx.blackout, fx.tint.r, fx.tint.g, fx.tint.b,
                               fx.tintAmount, fx.time, 0.0f, 0.0f, 0.0f};
-    if (antiAliasing) {
+    if (antiAliasing && !m_taa.active) { // temporal AA replaces FXAA
         drawFullscreen(cl, m_tonemapPso.Get(), m_ldr, T_TONEMAP, 0, fxA, fxRows);
         transition(cl, m_ldr, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_fxaaPso.Get(), back, T_FXAA);
@@ -1761,6 +1797,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     // Move to the next back buffer, waiting only if the GPU is a whole
     // kFrames behind.
+    finishTaaFrame();
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
     waitForFence(m_frames[m_frameIndex].fenceValue);
     m_frames[m_frameIndex].staging.clear();
