@@ -1,9 +1,11 @@
 #include "World.h"
 #include "Random.h"
+#include "power/Substations.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 namespace sandbox {
 
@@ -144,6 +146,74 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     return true;
 }
 
+PlaceSite World::bestPlot(glm::vec2 want, float minWidth, float maxWidth, float minDepth, float maxDepth,
+                          const std::vector<std::pair<int, int>>& used, bool allowIndustrial) const
+{
+    // Whole lots along one side of a block, facing a street, as close to
+    // `want` as possible and as snug a fit as possible.
+    const int cbx = blockX(want.x), cbz = blockZ(want.y);
+    PlaceSite best;
+    float bestScore = 1e30f;
+    for (int r = 0; r <= 8 && !best.valid(); ++r)
+        for (int bz = cbz - r; bz <= cbz + r; ++bz)
+            for (int bx = cbx - r; bx <= cbx + r; ++bx) {
+                if (std::max(std::abs(bx - cbx), std::abs(bz - cbz)) != r)
+                    continue;
+                if (std::find(used.begin(), used.end(), std::pair{bx, bz}) != used.end())
+                    continue;
+                std::vector<float> xs, zs;
+                bool houses = false, industrial = false;
+                if (!lotGrid(bx, bz, xs, zs, houses, industrial) || (industrial && !allowIndustrial))
+                    continue;
+                const int nx = int(xs.size()) - 1, nz = int(zs.size()) - 1;
+                const float lotGap = houses ? 2.5f : 0.25f;
+                for (int facing = 0; facing < 4; ++facing) {
+                    const bool street = facing == 0 ? roadX(bx, bz) == RoadKind::Street
+                                      : facing == 1 ? roadX(bx, bz + 1) == RoadKind::Street
+                                      : facing == 2 ? roadZ(bx, bz) == RoadKind::Street
+                                                    : roadZ(bx + 1, bz) == RoadKind::Street;
+                    if (!street)
+                        continue;
+                    // Along the street: cells a0..a1; back from it: the first `deep` cells.
+                    const bool alongX = facing <= 1;
+                    const int nAlong = alongX ? nx : nz, nDeep = alongX ? nz : nx;
+                    const auto& along = alongX ? xs : zs;
+                    const auto& deepCuts = alongX ? zs : xs;
+                    const bool fromLow = facing == 0 || facing == 2;
+                    for (int a0 = 0; a0 < nAlong; ++a0)
+                        for (int a1 = a0; a1 < nAlong; ++a1)
+                            for (int deep = 1; deep <= nDeep; ++deep) {
+                                const float w = along[size_t(a1 + 1)] - along[size_t(a0)] - 2.0f * lotGap;
+                                const int d0 = fromLow ? 0 : nDeep - deep, d1 = fromLow ? deep - 1 : nDeep - 1;
+                                const float d = deepCuts[size_t(d1 + 1)] - deepCuts[size_t(d0)] - 2.0f * lotGap;
+                                if (w < minWidth || w > maxWidth || d < minDepth || d > maxDepth)
+                                    continue;
+                                PlaceSite s;
+                                s.bx = bx;
+                                s.bz = bz;
+                                s.facing = facing;
+                                if (alongX) {
+                                    s.i0 = a0; s.i1 = a1; s.j0 = d0; s.j1 = d1;
+                                } else {
+                                    s.j0 = a0; s.j1 = a1; s.i0 = d0; s.i1 = d1;
+                                }
+                                s.x0 = xs[size_t(s.i0)] + lotGap;
+                                s.x1 = xs[size_t(s.i1 + 1)] - lotGap;
+                                s.z0 = zs[size_t(s.j0)] + lotGap;
+                                s.z1 = zs[size_t(s.j1 + 1)] - lotGap;
+                                const glm::vec2 mid{(s.x0 + s.x1) * 0.5f, (s.z0 + s.z1) * 0.5f};
+                                const float score = glm::length(mid - want) + 3.0f * ((w - minWidth) + (d - minDepth));
+                                if (score < bestScore) {
+                                    bestScore = score;
+                                    best = s;
+                                    best.id = PlaceId(0); // marks it found (the caller sets the real id)
+                                }
+                            }
+                }
+            }
+    return best;
+}
+
 void World::findPlaceSites()
 {
     // Each place goes on the plot nearest where the map draft puts it that
@@ -153,73 +223,76 @@ void World::findPlaceSites()
     std::vector<std::pair<int, int>> used;
     for (int k = 0; k < kPlaceCount; ++k) {
         const PlaceInfo& pi = placeCatalog()[k];
-        const glm::vec2 want = shytown::toWorld(pi.map, m_origin);
-        const int cbx = blockX(want.x), cbz = blockZ(want.y);
-        PlaceSite best;
-        float bestScore = 1e30f;
-        for (int r = 0; r <= 8 && !best.valid(); ++r)
-            for (int bz = cbz - r; bz <= cbz + r; ++bz)
-                for (int bx = cbx - r; bx <= cbx + r; ++bx) {
-                    if (std::max(std::abs(bx - cbx), std::abs(bz - cbz)) != r)
-                        continue;
-                    if (std::find(used.begin(), used.end(), std::pair{bx, bz}) != used.end())
-                        continue;
-                    std::vector<float> xs, zs;
-                    bool houses = false, industrial = false;
-                    if (!lotGrid(bx, bz, xs, zs, houses, industrial) || industrial)
-                        continue;
-                    const int nx = int(xs.size()) - 1, nz = int(zs.size()) - 1;
-                    const float lotGap = houses ? 2.5f : 0.25f;
-                    for (int facing = 0; facing < 4; ++facing) {
-                        const bool street = facing == 0 ? roadX(bx, bz) == RoadKind::Street
-                                          : facing == 1 ? roadX(bx, bz + 1) == RoadKind::Street
-                                          : facing == 2 ? roadZ(bx, bz) == RoadKind::Street
-                                                        : roadZ(bx + 1, bz) == RoadKind::Street;
-                        if (!street)
-                            continue;
-                        // Along the street: cells a0..a1; back from it: the first `deep` cells.
-                        const bool alongX = facing <= 1;
-                        const int nAlong = alongX ? nx : nz, nDeep = alongX ? nz : nx;
-                        const auto& along = alongX ? xs : zs;
-                        const auto& deepCuts = alongX ? zs : xs;
-                        const bool fromLow = facing == 0 || facing == 2;
-                        for (int a0 = 0; a0 < nAlong; ++a0)
-                            for (int a1 = a0; a1 < nAlong; ++a1)
-                                for (int deep = 1; deep <= nDeep; ++deep) {
-                                    const float w = along[size_t(a1 + 1)] - along[size_t(a0)] - 2.0f * lotGap;
-                                    const int d0 = fromLow ? 0 : nDeep - deep, d1 = fromLow ? deep - 1 : nDeep - 1;
-                                    const float d = deepCuts[size_t(d1 + 1)] - deepCuts[size_t(d0)] - 2.0f * lotGap;
-                                    if (w < pi.minWidth || w > pi.maxWidth || d < pi.minDepth || d > pi.maxDepth)
-                                        continue;
-                                    PlaceSite s;
-                                    s.id = pi.id;
-                                    s.bx = bx;
-                                    s.bz = bz;
-                                    s.facing = facing;
-                                    if (alongX) {
-                                        s.i0 = a0; s.i1 = a1; s.j0 = d0; s.j1 = d1;
-                                    } else {
-                                        s.j0 = a0; s.j1 = a1; s.i0 = d0; s.i1 = d1;
-                                    }
-                                    s.x0 = xs[size_t(s.i0)] + lotGap;
-                                    s.x1 = xs[size_t(s.i1 + 1)] - lotGap;
-                                    s.z0 = zs[size_t(s.j0)] + lotGap;
-                                    s.z1 = zs[size_t(s.j1 + 1)] - lotGap;
-                                    // Closest to the draft's spot, and as snug a fit as possible.
-                                    const glm::vec2 mid{(s.x0 + s.x1) * 0.5f, (s.z0 + s.z1) * 0.5f};
-                                    const float score = glm::length(mid - want) +
-                                                        3.0f * ((w - pi.minWidth) + (d - pi.minDepth));
-                                    if (score < bestScore) {
-                                        bestScore = score;
-                                        best = s;
-                                    }
-                                }
-                    }
-                }
+        PlaceSite best = bestPlot(shytown::toWorld(pi.map, m_origin), pi.minWidth, pi.maxWidth, pi.minDepth, pi.maxDepth,
+                                  used, false);
         if (best.valid()) {
+            best.id = pi.id;
             m_sites[size_t(k)] = best;
             used.push_back({best.bx, best.bz});
         }
+    }
+    // The power substations (power/Substations.h): a fenced yard each. In
+    // Shy Town they take a plot in a block (industrial ones too); out in the
+    // counties they stand on the flattest open ground near the map's spot.
+    for (const power::SubstationDef& def : power::substationDefs()) {
+        UtilitySite u;
+        u.want = shytown::toWorld(def.map, m_origin);
+        u.name = def.name;
+        const glm::vec2 half = power::kYardHalf;
+        const bool inCity = def.map.x >= 0.0f && def.map.y >= 0.0f && def.map.x <= shytown::kMapWidth &&
+                            def.map.y <= shytown::kMapHeight;
+        if (inCity) {
+            PlaceSite plot = bestPlot(u.want, half.x * 2.0f + 2.0f, 70.0f, half.y * 2.0f + 2.0f, 60.0f, used, true);
+            if (plot.valid()) {
+                plot.id = PlaceId::None;
+                u.plot = plot;
+                u.urban = true;
+                u.centre = {(plot.x0 + plot.x1) * 0.5f, (plot.z0 + plot.z1) * 0.5f};
+                // The yard's gate faces the street.
+                u.yaw = plot.facing == 0 ? glm::pi<float>() : plot.facing == 1 ? 0.0f : plot.facing == 2 ? -glm::half_pi<float>()
+                                                                                                    : glm::half_pi<float>();
+                used.push_back({plot.bx, plot.bz});
+            }
+        }
+        if (!u.urban) {
+            // Open country: the flattest dry spot within ~300 m, off the roads.
+            float bestScore = 1e30f;
+            for (int iz = -12; iz <= 12; ++iz)
+                for (int ix = -12; ix <= 12; ++ix) {
+                    const glm::vec2 c = u.want + glm::vec2(float(ix), float(iz)) * 25.0f;
+                    const int bx = blockX(c.x), bz = blockZ(c.y);
+                    const glm::vec2 lo = blockMin(bx, bz);
+                    const float r = std::max(half.x, half.y) + 3.0f;
+                    if (c.x - r < lo.x || c.y - r < lo.y || c.x + r > lo.x + m_s.blockSize || c.y + r > lo.y + m_s.blockSize)
+                        continue; // on or across a road
+                    const BlockKind k = blockKind(bx, bz);
+                    if (k == BlockKind::Water || k == BlockKind::River || k == BlockKind::Landmark || k == BlockKind::Urban)
+                        continue;
+                    float lo2 = 1e9f, hi2 = -1e9f;
+                    for (int s = 0; s < 9; ++s) {
+                        const glm::vec2 q = c + glm::vec2(float(s % 3 - 1) * half.x, float(s / 3 - 1) * half.y);
+                        const float h = groundHeight(q);
+                        lo2 = std::min(lo2, h);
+                        hi2 = std::max(hi2, h);
+                    }
+                    if (lo2 < kWaterLevel + 1.0f)
+                        continue;
+                    const float score = (hi2 - lo2) * 40.0f + glm::length(c - u.want) * 0.05f;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        u.centre = c;
+                    }
+                }
+            if (bestScore > 1e29f)
+                u.centre = u.want;
+            // Gate toward the nearest road (the block edge it's closest to).
+            const glm::vec2 lo = blockMin(blockX(u.centre.x), blockZ(u.centre.y));
+            const float dx0 = u.centre.x - lo.x, dx1 = lo.x + m_s.blockSize - u.centre.x;
+            const float dz0 = u.centre.y - lo.y, dz1 = lo.y + m_s.blockSize - u.centre.y;
+            const float m = std::min({dx0, dx1, dz0, dz1});
+            u.yaw = m == dz0 ? glm::pi<float>() : m == dz1 ? 0.0f : m == dx0 ? -glm::half_pi<float>() : glm::half_pi<float>();
+        }
+        m_utility.push_back(u);
     }
 }
 
@@ -593,9 +666,14 @@ BlockPlan World::planBlock(int bx, int bz) const
     for (const PlaceSite& ps : m_sites)
         if (ps.valid() && ps.bx == bx && ps.bz == bz)
             site = &ps;
+    if (!site)
+        for (const UtilitySite& u : m_utility)
+            if (u.urban && u.plot.bx == bx && u.plot.bz == bz)
+                site = &u.plot;
     if (site) {
         Lot lot{site->x0, site->z0, site->x1, site->z1, hashOf(b.seed, 77)};
         lot.place = site->id;
+        lot.utility = site->id == PlaceId::None; // a substation yard (power/), drawn by the game
         lot.facing = site->facing;
         b.lots.push_back(lot);
     }

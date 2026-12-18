@@ -3,6 +3,7 @@
 #include "CharacterMeshes.h"
 #include "WorldMeshes.h"
 #include "services/Places.h"
+#include "Streets.h"
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
 
@@ -113,6 +114,8 @@ public:
     bool hit(uint32_t who, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee) override
     {
         Pedestrian* p = m_peds.find(who);
+        if (p)
+            p->hurtByPlayer = true;
         if (!p)
             return false;
         damage::Cause cause;
@@ -261,7 +264,11 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_allTargets = std::make_unique<BothTargets>(*m_pedTargets, *m_animalTargets);
     m_combat->setTargets(m_allTargets.get());
     m_hunting = std::make_unique<hunting::Hunting>();
-    m_body = std::make_unique<body::Body>();    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
+    m_body = std::make_unique<body::Body>();
+    m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    m_stealth = std::make_unique<stealth::Stealth>();
+    streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
+                           m_grid.get());    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
     // A floor under the whole map, below the river beds and the shallow lake
     // floor, so nothing falls forever if it gets somewhere before that spot's
@@ -281,6 +288,8 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 Simulation::~Simulation()
 {
     m_playerCar = nullptr;
+    streets::setPowerQuery(nullptr, nullptr);
+    m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
     m_wildlife.reset();    m_peds.reset();
@@ -312,7 +321,11 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_disturbances.clear();
     m_weaponShown = false;
     m_heardUpTo = -1.0;
+    m_stealth->clear(*m_physics);
     m_world = std::move(world);
+    m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
+                           m_grid.get());
     m_collision->reset(collisionGenerator(m_world));
     glm::vec3 eye, look;
     m_world->findSpawn(eye, look);
@@ -513,6 +526,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
 {
+    if (m_grid)
+        m_grid->blast(centre, radius, strength, m_time);
     JPH::BodyInterface& bi = m_physics->bodies();
     for (const Prop& p : m_props) {
         const glm::vec3 pos = toGlm(bi.GetPosition(p.body));
@@ -571,7 +586,7 @@ std::vector<PoliceCall> Simulation::takePoliceCalls()
     return out;
 }
 
-void Simulation::lookAround(const SimInput& /*input*/)
+void Simulation::lookAround(const SimInput& input)
 {
     const bool onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
     const glm::vec3 centre = m_playerCar ? m_playerCar->current.position : m_player->feet();
@@ -581,11 +596,12 @@ void Simulation::lookAround(const SimInput& /*input*/)
     const combat::CombatNoise& noise = m_combat->noise();
     using combat::WeaponClass;
     const bool shown = onFoot && noise.drawn != WeaponClass::None;
-    if (shown) {
-        if (!m_weaponShown) {
-            m_weaponIncident = newIncident();
-            m_incidentDescriptions[m_weaponIncident] = describePlayer();
-        }
+    if (shown && !m_weaponShown) {
+        m_weaponIncident = newIncident();
+        m_incidentDescriptions[m_weaponIncident] = describePlayer();
+    }
+    if (shown && !stealthEnabled) {
+        // Without stealth: everyone near enough sees it at once (the old way).
         const bool gun = noise.drawn != WeaponClass::Melee;
         Disturbance d;
         d.kind = Disturbance::Kind::WeaponShown;
@@ -597,6 +613,10 @@ void Simulation::lookAround(const SimInput& /*input*/)
         m_disturbances.push_back(d);
     }
     m_weaponShown = shown;
+    // With stealth, people notice the weapon one by one as their detection
+    // meters fill (stealth/), and only they react (Disturbance::onlyFor).
+    if (stealthEnabled)
+        stepStealth(input);
     double newest = m_heardUpTo;
     for (const combat::Gunshot& g : noise.recent) {
         if (g.time <= m_heardUpTo)
@@ -729,9 +749,14 @@ void Simulation::step(const SimInput& rawInput)
     for (Prop& p : m_props)
         p.motion.previous = p.motion.current;
 
-    if (input.enterExit)
+    // F belongs to stealth (a takedown, a dumpster) when it has something to offer.
+    m_stealthAct = false;
+    if (stealthEnabled && input.enterExit && !m_playerCar && (m_stealth->keysTaken() || m_stealth->hidden()))
+        m_stealthAct = true; // handled in stepStealth
+    else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
     lookAround(input);
+    stepPower(input);
     stepWildlife(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     {
@@ -1082,6 +1107,8 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     ps.aimDirection = noise.aimDirection;
     ps.fired = !noise.recent.empty() && noise.recent.back().time > noise.now - 0.05;
     ps.description = describePlayer();
+    ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
+    ps.hidden = m_player->state() == Player::State::Hidden;
 
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
@@ -1220,6 +1247,219 @@ void Simulation::reportPlayer(int stars)
     m_services->call(*m_world, call, d, m_time);
     for (int i = 0; i < 6 && m_services->wanted().stars() < stars; ++i)
         m_services->wanted().crime(stars, call.position, m_time, d, false);
+}
+
+
+// ---- Stealth and power ---------------------------------------------------------------
+
+void Simulation::stepStealth(const SimInput& /*input*/)
+{
+    using combat::WeaponClass;
+    const combat::CombatNoise& noise = m_combat->noise();
+    const bool inCar = m_playerCar != nullptr;
+    stealth::StealthInputs in;
+    in.feet = inCar ? m_playerCar->current.position : m_player->feet();
+    in.chest = inCar ? in.feet + glm::vec3(0.0f, 1.1f, 0.0f) : m_player->bones()[Chest].position;
+    in.velocity = inCar ? m_playerCar->vehicle->state().velocity : m_player->velocity();
+    in.yaw = m_player->yaw();
+    in.inCar = inCar;
+    in.onFoot = !inCar && m_player->state() == Player::State::OnFoot;
+    in.crouched = m_player->crouched();
+    in.hidden = m_player->state() == Player::State::Hidden;
+    in.inTakedown = m_player->inTakedown();
+    in.drawn = in.onFoot ? noise.drawn : WeaponClass::None;
+    in.aiming = in.onFoot && noise.aiming;
+    in.trespassing = in.onFoot ? m_grid->yardAt(in.feet) : -1;
+    in.daylight = m_daylight;
+    in.act = m_stealthAct;
+    m_stealth->step(*m_world, m_grid.get(), *m_peds, *m_player, servicesEnabled ? m_services.get() : nullptr, *m_physics, in,
+                    m_time, kStep);
+    for (std::string& m : m_stealth->takeMessages())
+        m_messages.push_back(std::move(m));
+
+    for (const stealth::StealthAlert& a : m_stealth->takeAlerts()) {
+        using K = stealth::StealthAlert::Kind;
+        Pedestrian* p = m_peds->find(a.person);
+        switch (a.kind) {
+        case K::SawWeapon: {
+            // Their meter filled with a weapon in view: they react as anyone would (and only they do).
+            if (m_weaponIncident == 0) {
+                m_weaponIncident = newIncident();
+                m_incidentDescriptions[m_weaponIncident] = describePlayer();
+            }
+            Disturbance d;
+            d.kind = Disturbance::Kind::WeaponShown;
+            d.position = in.chest;
+            d.radius = 1.0e4f;
+            d.crime = true;
+            d.incident = m_weaponIncident;
+            d.what = a.what == "someone with a gun" ? "someone waving a gun around" : a.what;
+            d.onlyFor = a.person;
+            m_disturbances.push_back(d);
+            break;
+        }
+        case K::SawProwler:
+        case K::FoundBody:
+        case K::FoundHiding: {
+            if (!p)
+                break;
+            if (p->role == Pedestrian::Role::Officer) {
+                if (a.kind != K::FoundBody && servicesEnabled)
+                    m_services->wanted().crime(1, in.feet, m_time, describePlayer(), true);
+                break;
+            }
+            if (a.kind == K::FoundBody && servicesEnabled) {
+                // Already being dealt with (units on their way or there): no second call about the same scene.
+                bool handled = false;
+                for (const auto& u : m_services->units())
+                    handled = handled || glm::length(u->scene - glm::vec2(a.where.x, a.where.z)) < 60.0f;
+                if (handled)
+                    break;
+            }
+            uint32_t incident;
+            if (a.kind == K::FoundBody) {
+                incident = newIncident();
+                m_incidentDescriptions[incident] = SuspectDescription{}; // they saw a body, not who did it
+            } else {
+                if (m_time - m_prowlTime > 90.0f || m_prowlIncident == 0) {
+                    m_prowlIncident = newIncident();
+                    m_incidentDescriptions[m_prowlIncident] = describePlayer();
+                }
+                m_prowlTime = m_time;
+                incident = m_prowlIncident;
+            }
+            p->witnessed = incident;
+            p->witnessedWhat = a.what;
+            p->witnessedWhere = a.where;
+            p->witnessedFrom = glm::length(p->position - a.where);
+            p->witnessedSaw = a.kind != K::FoundBody;
+            p->witnessedKind = Disturbance::Kind::Panic;
+            p->witnessedCrime = true;
+            p->willCall = true;
+            p->called = false;
+            p->orders = {};
+            p->state = Pedestrian::State::CallingPolice;
+            p->stateTime = 0.0f;
+            if (a.kind == K::FoundHiding) {
+                // A fright: they back off before they call.
+                p->fear = 0.8f;
+                p->threat = a.where;
+            }
+            break;
+        }
+        case K::Camera: {
+            // A camera doesn't miss a thing: an exact description, straight to the police.
+            const uint32_t incident = newIncident();
+            const SuspectDescription d = describePlayer();
+            m_incidentDescriptions[incident] = d;
+            PoliceCall c;
+            c.incident = incident;
+            c.time = m_time;
+            c.position = a.where;
+            c.what = "caught on a security camera: " + a.what;
+            c.callers = 1;
+            c.crime = true;
+            c.kind = a.what.find("gun") != std::string::npos || a.what.find("weapon") != std::string::npos ? Disturbance::Kind::WeaponShown
+                                                                                                           : Disturbance::Kind::Panic;
+            c.distance = 5.0f;
+            c.saw = true;
+            m_policeLog.push_back(c);
+            m_newCalls.push_back(c);
+            if (servicesEnabled)
+                m_services->call(*m_world, c, d, m_time);
+            m_messages.push_back("Caught on a security camera");
+            break;
+        }
+        }
+    }
+}
+
+void Simulation::stepPower(const SimInput& input)
+{
+    using combat::WeaponClass;
+    const bool onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
+    // Bullets landing on a substation's transformers.
+    const combat::CombatNoise& noise = m_combat->noise();
+    double newest = m_powerShotsUpTo;
+    for (const combat::Gunshot& g : noise.recent) {
+        if (g.time <= m_powerShotsUpTo)
+            continue;
+        newest = std::max(newest, g.time);
+        float damage = 0.0f;
+        switch (g.weapon) {
+        case WeaponClass::Handgun: damage = 16.0f; break;
+        case WeaponClass::Smg: damage = 13.0f; break;
+        case WeaponClass::Rifle: damage = 28.0f; break;
+        case WeaponClass::Shotgun: damage = 30.0f; break;
+        case WeaponClass::Bow: damage = 6.0f; break;
+        default: break;
+        }
+        if (damage > 0.0f)
+            m_grid->bulletHit(g.hitPoint, damage, m_time);
+    }
+    m_powerShotsUpTo = newest;
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    m_grid->step(input.power, me, onFoot, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr,
+                 m_physics.get(), m_time, kStep);
+    for (auto it = m_powerSparks.begin(); it != m_powerSparks.end();)
+        it = m_time - it->second > 0.6f ? m_powerSparks.erase(it) : std::next(it);
+    for (const power::PowerEvent& e : m_grid->takeEvents()) {
+        using K = power::PowerEvent::Kind;
+        const power::Substation& st = m_grid->substations()[size_t(std::max(e.substation, 0))];
+        switch (e.kind) {
+        case K::Outage:
+            if (!e.text.empty()) {
+                redline::log::info(e.text);
+                m_messages.push_back(e.text);
+            }
+            if (e.value == 0 && servicesEnabled)
+            {
+                RadioLine line;
+                line.who = "Dispatch";
+                line.text = std::string("All units be advised, ComEdy reports a power failure in ") + st.def->district +
+                            ". Traffic signals are out in the area, use caution.";
+                m_services->radioLine(line, 3.0f);
+            }
+            break;
+        case K::Restored:
+            redline::log::info(e.text);
+            m_messages.push_back(e.text);
+            break;
+        case K::Spark:
+            m_powerSparks.push_back({e.position, m_time});
+            break;
+        case K::Explosion: {
+            // A transformer going up: a bang heard blocks away, a shock wave, and fire.
+            m_powerSparks.push_back({e.position, m_time});
+            m_serviceShots.push_back(e.position);
+            Disturbance d;
+            d.kind = Disturbance::Kind::Gunshot;
+            d.position = e.position;
+            d.radius = 110.0f;
+            d.crime = false;
+            m_disturbances.push_back(d);
+            blastAt(e.position + glm::vec3(0.0f, -1.0f, 0.0f), 7.0f, 9.0f);
+            m_messages.push_back(std::string("A transformer blew at ") + st.def->name);
+            break;
+        }
+        case K::Tripped:
+        case K::GateCut:
+            m_messages.push_back(e.text);
+            break;
+        case K::SequenceStep:
+            if (!e.text.empty())
+                m_messages.push_back(e.text);
+            redline::log::info("Blackout Sequence: step " + std::to_string(e.value) + " of 11");
+            break;
+        case K::SequenceReset:
+            redline::log::info("Blackout Sequence: reset");
+            break;
+        case K::Unit0Unsealed:
+            redline::log::info(e.text);
+            m_messages.push_back(e.text);
+            break;
+        }
+    }
 }
 
 } // namespace sandbox

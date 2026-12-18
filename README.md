@@ -276,6 +276,16 @@ comes is the nearest, from a real station, through real traffic.
   chase on foot or in the car, arrest you if you stop, and shoot back when
   you're armed and dangerous (3 stars with a gun out, 4+, or if you aim at
   them). Units go home after a bust or when the search is called off.
+- **Nobody appears out of thin air.** Every police car, ambulance and fire
+  engine pulls out of its own station and drives the whole way on the
+  streets, taking the quickest route (worked out over the whole street grid,
+  round the block where it can't turn back). Each station has only a few
+  vehicles (a district station 3 cars, a sheriff's office 2, a firehouse an
+  engine and an ambulance, a hospital 2 ambulances), so cars tied up at one
+  call can't answer the next: help comes from further away and takes
+  longer. A crew heading home from a call can be turned round for a new one,
+  and when they're done they drive back to the station before that vehicle
+  is free again. If every car is out, dispatch says so and the call waits.
 - **A wanted level that ramps up.** Every crime adds heat: a few small
   crimes become 2 or 3 stars, a shooting is 3 at once, shooting at officers
   goes to 4 or 5. More stars, more cars (1, 2, 3, 5, 7). The stars fade only

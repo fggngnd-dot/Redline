@@ -90,6 +90,9 @@
 #include "body/BodyShops.h"
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
+#include "power/PowerView.h"
+#include "power/Yard.h"
+#include "stealth/StealthView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
 #include "vehicles/softbody/DamageView.h"
@@ -300,6 +303,10 @@ bool writeRadioDemo(const std::string& path)
 //   --menu-time S              with --menu intro: start the intro S seconds in
 //   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
 //   --settings-file PATH       read and write settings here instead of the usual place
+//   --substation N D           start on foot D m in front of substation N's gate (0-10), facing it
+//   --blackout N               at frame 3, substation N trips (its district goes dark; a crew comes to fix it)
+//   --blow N                   at frame 3, substation N's transformers blow up (fire, longer repair)
+//   --crouch                   start crouched (sneaking)
 //   --map-at N                 open the full map at frame N
 //   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
 //   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
@@ -388,6 +395,10 @@ struct Options {
     bool wildlife = true;
     int poi = -1;
     float poiDistance = 20.0f;
+    int substation = -1;      // --substation N D
+    float substationDistance = 12.0f;
+    int blackout = -1, blow = -1; // --blackout N, --blow N
+    bool crouch = false;          // --crouch
     bool hasPlayerAt = false;
     float playerAt[3] = {};
     float animals = -1.0f;
@@ -595,6 +606,15 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--poi") && i + 2 < argc) {
             o.poi = int(std::strtol(argv[++i], nullptr, 10));
             o.poiDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--substation") && i + 2 < argc) {
+            o.substation = int(std::strtol(argv[++i], nullptr, 10));
+            o.substationDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--blackout") && i + 1 < argc) {
+            o.blackout = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--blow") && i + 1 < argc) {
+            o.blow = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--crouch")) {
+            o.crouch = true;
         } else if (!std::strcmp(argv[i], "--player-at") && i + 3 < argc) {
             for (float& v : o.playerAt) v = std::strtof(argv[++i], nullptr);
             o.hasPlayerAt = true;
@@ -777,7 +797,7 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
 
 int run(int argc, char** argv)
 {
-    const Options opt = parseOptions(argc, argv);
+    Options opt = parseOptions(argc, argv);
     if (!opt.audioDemo.empty()) {
         const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
@@ -993,6 +1013,10 @@ int run(int argc, char** argv)
     std::unique_ptr<sandbox::body::BodyShops> bodyShops;
     sandbox::body::BodyView bodyView;
     bodyView.loadHud();
+    // Substations and the power grid; being seen (detection meters, dumpsters, cameras).
+    sandbox::power::PowerView powerView;
+    sandbox::stealth::StealthView stealthView;
+    stealthView.loadHud();
     sim.bodyEnabled = !opt.nobody;
     auto makePlaces = [&] {
         if (places)
@@ -1003,8 +1027,14 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim](std::ostream& f) { sim.body().save(f); };
-        places->loadExtra = [&sim](const std::string& line) { sim.body().loadLine(line); };
+        places->saveExtra = [&sim](std::ostream& f) {
+            sim.body().save(f);
+            sim.grid().save(f); // the Blackout Sequence's progress
+        };
+        places->loadExtra = [&sim](const std::string& line) {
+            if (!sim.grid().loadLine(line))
+                sim.body().loadLine(line);
+        };
         sim.body() = sandbox::body::Body();
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
@@ -1287,6 +1317,51 @@ int run(int argc, char** argv)
                     crowd.load(sim.pedestrians());
             });
             dev.addToggle("WORLD", "Wildlife", "", [&] { return sim.wildlifeEnabled; }, [&](bool v) { sim.wildlifeEnabled = v; });
+            dev.addHeader("WORLD", "POWER AND STEALTH");
+            auto nearestStation = [&]() -> int {
+                const glm::vec3 me = sim.player().feet();
+                const int feeder = sim.grid().feederOf({me.x, me.z});
+                if (feeder >= 0)
+                    return feeder;
+                int best = -1;
+                float bestD = 1e30f;
+                for (const auto& st : sim.grid().substations()) {
+                    const float d = glm::length(st.site->centre - glm::vec2(me.x, me.z));
+                    if (d < bestD)
+                        bestD = d, best = st.index;
+                }
+                return best;
+            };
+            dev.addButton("WORLD", "Black out this district", "Trips the substation that feeds where you stand; a repair crew drives out.", [&, nearestStation] {
+                const int n = nearestStation();
+                if (n >= 0) {
+                    sim.grid().knockOut(n, false, sim.time());
+                    frontEnd.dev().notify(std::string("Power out: ") + sim.grid().substations()[size_t(n)].def->district);
+                }
+            });
+            dev.addButton("WORLD", "Blow up its substation", "The transformers explode and burn: a longer outage.", [&, nearestStation] {
+                const int n = nearestStation();
+                if (n >= 0) {
+                    sim.grid().knockOut(n, true, sim.time());
+                    frontEnd.dev().notify(std::string("Substation blown: ") + sim.grid().substations()[size_t(n)].def->name);
+                }
+            });
+            dev.addButton("WORLD", "Restore all power", "", [&] {
+                for (const auto& st : sim.grid().substations())
+                    sim.grid().restore(st.index, sim.time());
+                frontEnd.dev().notify("Power restored everywhere");
+            });
+            dev.addToggle("WORLD", "Detection meters", "Off: people and police see you the instant you're in view (the old way).",
+                          [&] { return sim.stealthEnabled; }, [&](bool v) { sim.stealthEnabled = v; });
+            dev.addButton("WORLD", "Go to the nearest substation", "", [&, nearestStation] {
+                const int n = nearestStation();
+                if (n >= 0) {
+                    const auto& st = sim.grid().substations()[size_t(n)];
+                    const glm::vec3 p = sandbox::power::yardToWorld(*world.world, *st.site,
+                                                                     sandbox::power::yardLayout().gate + glm::vec3(0.0f, 0.0f, 10.0f));
+                    teleport({p.x, p.z}, st.def->name);
+                }
+            });
             dev.addHeader("WORLD", "SIMULATION");
             dev.addSlider("WORLD", "Time scale", "Slows everything down or speeds it up (physics too).", 0.1f, 2.0f, 0.1f,
                           [&] { return devTimeScale; }, [&](float v) { devTimeScale = v; }, [](float v) { char b[16]; std::snprintf(b, sizeof b, "x%.1f", double(v)); return std::string(b); });
@@ -1421,6 +1496,19 @@ int run(int argc, char** argv)
         };
     }
 
+    // By a substation's gate, looking at it.
+    if (opt.substation >= 0 && !sim.grid().substations().empty()) {
+        const auto& st = sim.grid().substations()[size_t(opt.substation) % sim.grid().substations().size()];
+        const sandbox::power::YardLayout& L = sandbox::power::yardLayout();
+        const glm::vec3 gate = sandbox::power::yardToWorld(*world.world, *st.site, L.gate);
+        const glm::vec3 from =
+            sandbox::power::yardToWorld(*world.world, *st.site, L.gate + glm::vec3(0.0f, 0.0f, opt.substationDistance));
+        opt.hasPlayerAt = true;
+        opt.playerAt[0] = from.x;
+        opt.playerAt[1] = from.z;
+        opt.playerAt[2] = glm::degrees(std::atan2(gate.x - from.x, -(gate.z - from.z)));
+        redline::log::info(std::string("Starting by substation ") + st.def->name + " (" + st.def->district + ")");
+    }
     // Out in the wild country: by one of its places, or anywhere.
     if (opt.poi >= 0 || opt.hasPlayerAt) {
         glm::vec2 at(opt.playerAt[0], opt.playerAt[1]);
@@ -2071,11 +2159,22 @@ int run(int argc, char** argv)
                         a->posing = true;
             }
         }
+        // A substation: E (held) cuts the padlock or trips the breakers while its prompt is up.
+        if (!flying && !driving && sim.grid().keysTaken()) {
+            in.power.interact = placeIn.interact || window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            in.power.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+            in.combat.cycle = std::min(in.combat.cycle, 0);
+        }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             in.sprint = window.isKeyDown(redline::Key::LeftShift);
-            in.walk = window.isKeyDown(redline::Key::LeftControl) || window.isKeyDown(redline::Key::LeftAlt);
+            in.walk = window.isKeyDown(redline::Key::LeftAlt);
+            in.crouch = window.wasKeyPressed(redline::Key::LeftControl); // sneak (toggles)
+            if (opt.crouch && frame == 2 && !sim.player().crouched())
+                in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
             in.dropProp = window.wasKeyPressed(redline::Key::G);
@@ -2113,6 +2212,11 @@ int run(int argc, char** argv)
             speed *= 0.4f;
         if (!paused && !mapOpen) {
             const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
+            sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
+            if (frame == 3 && (opt.blackout >= 0 || opt.blow >= 0) && !sim.grid().substations().empty()) {
+                const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
+                sim.grid().knockOut(n, opt.blow >= 0, sim.time());
+            }
             sim.update(in, step);
             places->update(sim, placeIn, step);
             bodyShops->update(sim, *places, shopIn, step);
@@ -2228,14 +2332,14 @@ int run(int argc, char** argv)
                                       viewPos.z < (b.min.z + b.max.z) * 0.5f ? b.max.z : b.min.z};
             if (glm::length(farCorner - viewPos) < kSkylineFrom)
                 continue;
-            instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f)});
+            instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f + 64.0f)}); // horizon, on the grid
         }
         streamer.collectMeshes(viewPos, drawList);
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
-        if (sim.playerCar()) {
-            // Behind tinted glass: nothing to draw.
+        if (sim.playerCar() || sim.player().state() == sandbox::Player::State::Hidden) {
+            // Behind tinted glass, or down in a dumpster: nothing to draw.
         } else if (humanMesh) {
             // Skin the body around the pelvis (small numbers keep it precise far from the origin).
             const glm::vec3 anchor = bones[redline::physics::Pelvis].at(blend).position;
@@ -2404,6 +2508,8 @@ int run(int argc, char** argv)
             const float c = std::cos(t.yaw), sn = std::sin(t.yaw);
             const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
             instances.push_back({trafficLightPole.get(), rot, t.position});
+            if (t.signal == sandbox::Signal::None)
+                continue; // no power: the lamps are dark
             const int lamp = t.signal == sandbox::Signal::Red ? 0 : t.signal == sandbox::Signal::Yellow ? 1 : 2;
             instances.push_back({trafficLightLamps[lamp].get(), rot, t.position});
         }
@@ -2421,6 +2527,17 @@ int run(int argc, char** argv)
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);
+        // Substation yards (sparks, burning transformers), dumpsters, security cameras.
+        powerView.draw(sim, viewPos, float(sim.time()), instances);
+        stealthView.draw(sim, viewPos, float(sim.time()), instances);
+        // Districts with the power out: their windows, signs and street lamps go dark.
+        {
+            std::vector<sandbox::power::BlackoutZone> zones;
+            sim.grid().blackoutZones({viewPos.x, viewPos.z}, redline::Renderer::kMaxBlackouts, zones);
+            renderer.blackouts.clear();
+            for (const auto& z : zones)
+                renderer.blackouts.push_back({z.min, z.max, z.level});
+        }
 
 
         renderer.indoorVolumes.clear();
@@ -2429,8 +2546,11 @@ int run(int argc, char** argv)
             std::vector<redline::Bounds> placeRooms;
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (const redline::Bounds& room : placeRooms)
-                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2)
-                    renderer.indoorVolumes.push_back({room});
+                if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
+                    const glm::vec3 c = (room.min + room.max) * 0.5f;
+                    const float power = std::max(sim.grid().power({c.x, c.z}), 0.04f); // a blackout: dim
+                    renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * power});
+                }
         }
         {
             const sandbox::World& w = *world.world;
@@ -2459,19 +2579,20 @@ int run(int argc, char** argv)
                     }
                     for (const redline::Bounds& room : it->second.shopRooms) {
                         const glm::vec3 c = (room.min + room.max) * 0.5f;
-                        if (night && glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 160.0f) {
+                        const float power = sim.grid().power({c.x, c.z});
+                        if (night && power > 0.05f && glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 160.0f) {
                             // The shop's lights spill out of its windows onto the pavement
                             // (only surfaces facing the room are lit, so its own walls stay dark).
                             redline::LocalLight spill;
                             spill.position = {c.x, room.min.y + 2.6f, c.z};
                             const glm::vec3 half = (room.max - room.min) * 0.5f;
                             spill.radius = std::max(half.x, half.z) + 9.0f;
-                            spill.color = glm::vec3(1.0f, 0.9f, 0.74f) * (18.0f + 0.4f * std::max(half.x, half.z) * std::max(half.x, half.z));
+                            spill.color = glm::vec3(1.0f, 0.9f, 0.74f) * (18.0f + 0.4f * std::max(half.x, half.z) * std::max(half.x, half.z)) * power;
                             renderer.localLights.push_back(spill);
                         }
                         if (glm::length(glm::vec2(c.x - viewPos.x, c.z - viewPos.z)) < 90.0f &&
                             renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
-                            renderer.indoorVolumes.push_back({room});
+                            renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * std::max(power, 0.04f)});
                     }
                     // Parked cars that aren't real (physics) cars yet: just drawn.
                     for (const sandbox::ParkedSlot& s : it->second.parked) {
@@ -2491,17 +2612,19 @@ int run(int argc, char** argv)
                             continue;
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
-                        if (p.kind == sandbox::StreetPropKind::Lamp && night && glm::dot(d, d) < 180.0f * 180.0f) {
+                        const float lampPower = p.kind == sandbox::StreetPropKind::Lamp ? sim.grid().power({p.position.x, p.position.z}) : 1.0f;
+                        if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 180.0f * 180.0f) {
                             // A warm pool of light on the pavement and road below.
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
                             lamp.radius = 22.0f;
-                            lamp.color = glm::vec3(1.0f, 0.78f, 0.52f) * 26.0f;
+                            lamp.color = glm::vec3(1.0f, 0.78f, 0.52f) * 26.0f * lampPower;
                             renderer.localLights.push_back(lamp);
                         }
                         const float detail = sandbox::streetPropDetailDistance(p.kind);
                         const bool near = glm::dot(d, d) < detail * detail;
-                        instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position});
+                        instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position,
+                                             glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
                     }
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
@@ -2547,7 +2670,10 @@ int run(int argc, char** argv)
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud);
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
+        stealthView.ringsX = bodyView.ringsX;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud);
+        stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
+                            (flying && !shotCam) || warming || hideHud || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
         huntingView.besideMinimap = mapUi->minimapShown();
         huntingView.drawHud(renderer, size, sim, chasing ? glm::radians(chase.yaw) : follow.yawRadians(),

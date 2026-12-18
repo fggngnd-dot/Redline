@@ -18,6 +18,7 @@
 #include "Streets.h"
 #include "World.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -36,6 +37,30 @@ struct TrafficObstacle {
     bool siren = false;          // an emergency vehicle on lights and siren: pull over
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
+};
+
+// The quickest way to one junction from every other junction on the island
+// (Dijkstra over the street grid, by drive time at the speed limits), so
+// emergency vehicles take a real route from their station rather than just
+// turning toward the scene at each junction. Per junction and per way out of
+// it, since drivers can't make U-turns: they go round the block.
+struct RouteField {
+    int target = 0;                 // the junction it leads to (lx + lz * side)
+    int side = 0;                   // junctions per side
+    std::vector<float> seconds;     // drive time leaving each junction each way (1e30: no way there)
+    float at(int lx, int lz, Heading h) const
+    {
+        if (lx < 0 || lz < 0 || lx >= side || lz >= side)
+            return 1e30f;
+        return seconds[size_t(lx + lz * side) * 4 + size_t(h)];
+    }
+    float at(int lx, int lz) const
+    {
+        float best = 1e30f;
+        for (int h = 0; h < 4; ++h)
+            best = std::min(best, at(lx, lz, Heading(h)));
+        return (lx + lz * side == target) ? 0.0f : best;
+    }
 };
 
 struct HornEvent {
@@ -107,6 +132,7 @@ struct TrafficAgent {
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
+    std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
 
 struct TrafficStats {
@@ -143,6 +169,10 @@ public:
     void removeAgent(uint32_t id);
     // New orders take effect at once (the turn at the next junction is picked again).
     void setDestination(const World& world, TrafficAgent& a, glm::vec2 destination);
+    // The quickest routes to the junction nearest `destination` (worked out once, then cached).
+    std::shared_ptr<const RouteField> routeTo(const World& world, glm::vec2 destination);
+    // Drive time (seconds, at the speed limits) from `from` to `to` by road; 1e30 if there's no way.
+    float driveTime(const World& world, glm::vec2 from, glm::vec2 to);
     TrafficStats stats() const { return m_stats; }
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
@@ -176,6 +206,7 @@ private:
     uint32_t m_rng = 12345;
     bool m_started = false;
     glm::vec3 m_centre{0.0f};
+    std::vector<std::shared_ptr<const RouteField>> m_routes; // most recently used first
 };
 
 } // namespace sandbox

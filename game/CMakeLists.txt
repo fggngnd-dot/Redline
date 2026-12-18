@@ -186,6 +186,22 @@ add_library(RedlineGame STATIC
     src/body/BodyView.h
     src/body/Consumables.cpp
     src/body/Consumables.h
+    # Power: substations, district blackouts, the Blackout Sequence.
+    src/power/PowerGrid.cpp
+    src/power/PowerGrid.h
+    src/power/PowerView.cpp
+    src/power/PowerView.h
+    src/power/Substations.cpp
+    src/power/Substations.h
+    src/power/Yard.cpp
+    src/power/Yard.h
+    # Stealth: detection meters, sneaking, takedowns, hiding.
+    src/stealth/Stealth.cpp
+    src/stealth/Stealth.h
+    src/stealth/StealthPoses.cpp
+    src/stealth/StealthPoses.h
+    src/stealth/StealthView.cpp
+    src/stealth/StealthView.h
 )
 target_link_libraries(RedlineGame PUBLIC Redline::Engine)
 if(WIN32)
