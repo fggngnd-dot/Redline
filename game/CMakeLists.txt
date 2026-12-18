@@ -83,6 +83,8 @@ add_library(RedlineGame STATIC
     src/Clutter.cpp
     src/Population.cpp
     src/ScenarioPoints.cpp
+    src/ShockingEvents.cpp
+    src/Shocks.cpp
     src/Decals.cpp
     src/Rain.cpp
     src/Rain.h

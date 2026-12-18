@@ -18,13 +18,18 @@
 //     between hours, picks office looks downtown in the morning and older
 //     people in the neighbourhoods, and empties the streets at night;
 //   * scenario points (ScenarioPoints.h) sit on the sidewalks, open by the
-//     hour, and people walking by stop to use them.
+//     hour, and people walking by stop to use them;
+//   * shocking events (ShockingEvents.h): a crash or someone hurt makes
+//     people look, stop and stare, film, remark, walk over or back off;
+//     greeting someone gets a hello back, needling a hothead twice starts a
+//     fight and a timid person walks off.
 //
 // Run RedlineAmbientChecks; it returns non-zero if any check failed.
 
 #include "Population.h"
 #include "ScenarioPoints.h"
 #include "Simulation.h"
+#include "fight/FightSystem.h"
 #include "World.h"
 #include "motion/Activities.h"
 
@@ -498,6 +503,165 @@ int main()
         check(stopped >= std::max(2, busyNear * 2 / 3), "they stopped what they were doing", stopped);
         check(stillSitting == 0, "nobody running while still seated", stillSitting);
         check(!s5.pedestrians().dropped().empty(), "things dropped in the panic", double(s5.pedestrians().dropped().size()));
+    }
+
+    std::printf("Shocking events:\n");
+    {
+        Simulation sk(world);
+        sk.pedestrians().hour = 12.5f;
+        run(sk, 3.0f);
+        PedestrianSystem& peds = sk.pedestrians();
+        const glm::vec3 me = sk.player().feet();
+        const uint32_t a = peds.shock(Shock::Crash, me + glm::vec3(1.0f, 0.0f, 0.0f));
+        const uint32_t b = peds.shock(Shock::Crash, me + glm::vec3(2.5f, 0.0f, 0.0f));
+        const uint32_t c = peds.shock(Shock::Crash, me + glm::vec3(30.0f, 0.0f, 0.0f));
+        check(a == b && a != c, "a second crash on the same spot is the same event; one 30 m off is another", double(peds.shocks().size()));
+        auto counts = [&](int* out) {
+            for (int r = 0; r < int(ShockReaction::Count); ++r)
+                out[r] = peds.shockReactions(ShockReaction(r));
+        };
+        auto describe = [&](const int* from, int& reacted, int& kinds) {
+            std::string list;
+            reacted = kinds = 0;
+            for (int r = 1; r < int(ShockReaction::Count); ++r) {
+                const int n = peds.shockReactions(ShockReaction(r)) - from[r];
+                reacted += n;
+                if (n > 0) {
+                    ++kinds;
+                    list += std::string(" ") + shockReactionName(ShockReaction(r)) + " " + std::to_string(n) + ",";
+                }
+            }
+            return list;
+        };
+        int before[int(ShockReaction::Count)];
+        counts(before);
+        int barks = 0;
+        for (int i = 0; i < 6 * 60; ++i) {
+            sk.update(SimInput{}, Simulation::kStep);
+            barks += int(peds.takeBarks().size());
+        }
+        int reacted = 0, kinds = 0;
+        std::string list = describe(before, reacted, kinds);
+        std::printf("    two crashes: %d reactions:%s %d remarks\n", reacted, list.c_str(), barks);
+        check(reacted >= 8, "people reacted to the crashes", reacted);
+        check(kinds >= 4, "in different ways", kinds);
+        check(barks >= 1, "someone said something", barks);
+        run(sk, 10.0f); // the crashes are old news
+
+        // Someone hurt a few steps ahead of a passer-by on the sidewalk (tried at a few
+        // places until someone walks over), 15 s each.
+        counts(before);
+        std::map<uint32_t, float> closest; // people walking over: how close they got
+        glm::vec3 hurtAt = me;
+        std::vector<uint32_t> tried;
+        for (int attempt = 0; attempt < 6; ++attempt) {
+            const Pedestrian* walker = nullptr;
+            for (const auto& p : peds.people())
+                if (p->state == Pedestrian::State::Walking && !p->follow && p->role == Pedestrian::Role::Civilian &&
+                    std::find(tried.begin(), tried.end(), p->id) == tried.end() &&
+                    (!walker || glm::length(p->position - me) < glm::length(walker->position - me)))
+                    walker = p.get();
+            if (!walker)
+                break;
+            tried.push_back(walker->id);
+            hurtAt = walker->position + glm::vec3(std::sin(walker->yaw), 0.0f, std::cos(walker->yaw)) * 6.0f;
+            const uint32_t source = 0x12345u + uint32_t(attempt);
+            uint32_t hurtId = 0;
+            for (int i = 0; i < 15 * 60; ++i) {
+                if (i % 30 == 0)
+                    hurtId = peds.shock(Shock::Injured, hurtAt, source);
+                sk.update(SimInput{}, Simulation::kStep);
+                for (const auto& p : peds.people())
+                    if (p->pointKey == (0x80000000u | hurtId)) {
+                        const float d = glm::length(glm::vec2(p->position.x - hurtAt.x, p->position.z - hurtAt.z));
+                        auto it = closest.find(p->id);
+                        closest[p->id] = it == closest.end() ? d : std::min(it->second, d);
+                    }
+            }
+            if (!closest.empty())
+                break;
+        }
+        list = describe(before, reacted, kinds);
+        const int stopped = peds.shockReactions(ShockReaction::Watch) - before[int(ShockReaction::Watch)] +
+                            peds.shockReactions(ShockReaction::Film) - before[int(ShockReaction::Film)] +
+                            peds.shockReactions(ShockReaction::Approach) - before[int(ShockReaction::Approach)];
+        int arrived = 0;
+        for (const auto& [id, d] : closest)
+            arrived += d < 2.3f ? 1 : 0;
+        std::printf("    someone hurt: %d reactions:%s %d walked over, %d got there\n", reacted, list.c_str(), int(closest.size()), arrived);
+        check(stopped >= 2, "people stopped to look, filmed or came over", stopped);
+        check(arrived >= 1, "someone walked over to the one hurt", arrived);
+    }
+
+    std::printf("Greeting and needling:\n");
+    {
+        Simulation sg(world);
+        sg.pedestrians().hour = 12.5f;
+        run(sg, 3.0f);
+        auto standFacing = [&](const Pedestrian& p) {
+            const glm::vec2 fwd{std::sin(p.yaw), std::cos(p.yaw)};
+            const glm::vec3 at = p.position + glm::vec3(fwd.x, 0.0f, fwd.y) * 1.6f;
+            sg.spawnPlayer(at + glm::vec3(0.0f, 0.05f, 0.0f), std::atan2(p.position.x - at.x, p.position.z - at.z));
+        };
+        auto findOne = [&](auto pred) -> Pedestrian* {
+            const glm::vec3 me = sg.player().feet();
+            Pedestrian* best = nullptr;
+            float bd = 1e30f;
+            for (const auto& p : sg.pedestrians().people()) {
+                if (p->role != Pedestrian::Role::Civilian || p->stationed || p->scene || p->follow || p->seatHeight >= 0.0f ||
+                    p->state != Pedestrian::State::Walking || !pred(*p))
+                    continue;
+                const float d = glm::length(p->position - me);
+                if (d < bd) {
+                    bd = d;
+                    best = p.get();
+                }
+            }
+            return best;
+        };
+        using O = PedestrianSystem::Exchange::Outcome;
+        // Hello.
+        if (Pedestrian* p = findOne([&](const Pedestrian& q) { return q.playerMood == 0.0f; })) {
+            standFacing(*p);
+            const auto e = sg.playerSpeaks(false);
+            std::printf("    Teo: \"%s\"  them: \"%s\"\n", e.said.c_str(), e.reply.c_str());
+            check(e.who == p->id && !e.reply.empty() && e.outcome != O::Cold && e.outcome != O::SquaresUp,
+                  "a greeting gets an answer", double(int(e.outcome)));
+        } else {
+            check(false, "someone to greet", 0);
+        }
+        // A hothead, needled twice.
+        if (Pedestrian* p = findOne([&](const Pedestrian& q) {
+                return !pedLooks()[size_t(q.look)].older && sg.fight().temper(q) == fight::Temper::Hothead;
+            })) {
+            const uint32_t id = p->id;
+            standFacing(*p);
+            const auto e1 = sg.playerSpeaks(true);
+            run(sg, 1.0f);
+            if (Pedestrian* q = sg.pedestrians().find(id))
+                standFacing(*q);
+            const auto e2 = sg.playerSpeaks(true);
+            run(sg, 1.5f);
+            const Pedestrian* q = sg.pedestrians().find(id);
+            std::printf("    needled twice: \"%s\" -> \"%s\", then \"%s\" -> \"%s\" (state %d)\n", e1.said.c_str(), e1.reply.c_str(),
+                        e2.said.c_str(), e2.reply.c_str(), q ? int(q->state) : -1);
+            check(e1.outcome == O::InsultedBack && e2.outcome == O::SquaresUp, "a hothead needled twice squares up",
+                  double(int(e2.outcome)));
+            check(q && q->state == Pedestrian::State::Fighting, "and the fight starts", q ? double(int(q->state)) : -1.0);
+        } else {
+            check(false, "a hothead to needle", 0);
+        }
+        // Someone timid walks off.
+        if (Pedestrian* p = findOne([&](const Pedestrian& q) {
+                return !pedLooks()[size_t(q.look)].older && sg.fight().temper(q) == fight::Temper::Coward;
+            })) {
+            standFacing(*p);
+            const auto e = sg.playerSpeaks(true);
+            std::printf("    a timid one: \"%s\"\n", e.reply.c_str());
+            check(e.outcome == O::BackedOff && p->playerMood < 0.0f, "someone timid backs off (and remembers)", p->playerMood);
+        } else {
+            check(false, "someone timid to needle", 0);
+        }
     }
 
     std::printf(g_failures ? "%d check(s) FAILED\n" : "All ambient checks passed\n", g_failures);

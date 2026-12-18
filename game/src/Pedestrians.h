@@ -24,6 +24,7 @@
 #include "motion/Activities.h"
 #include "motion/GetUp.h"
 #include "ScenarioPoints.h"
+#include "ShockingEvents.h"
 #include "Streets.h"
 #include "Traffic.h"
 #include "World.h"
@@ -269,6 +270,17 @@ struct Pedestrian {
     float pointStay = 0.0f;
     motion::Activity pointAct = motion::Activity::None;
     float nextPointLook = 0.0f; // game time of their next look round for one
+    // Shocking events (ShockingEvents.h): the last one they reacted to, and how.
+    uint32_t shockId = 0;
+    std::array<uint32_t, 4> shocksSeen{}; // the last few events they reacted to (each only once)
+    uint8_t shockPriority = 0;
+    float shockUntil = 0.0f;    // game time the reaction is over (a smaller event can take over again)
+    ShockReaction shockReaction = ShockReaction::Ignore;
+    float lastBark = -100.0f;   // game time they last said something
+    // How they feel about the player: + greeted kindly, - insulted (greet/antagonize).
+    float playerMood = 0.0f;
+    uint8_t insults = 0;
+    float lastInsult = -100.0f;
 
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{}, blendFrom{};
@@ -394,6 +406,34 @@ public:
     int peopleAtPoints() const;
     // The population table's row for this place at the current hour (Population.h).
     PopRow populationAt(const World& world, glm::vec2 p) const;
+
+    // Shocking events (ShockingEvents.h): post one and the people who notice
+    // react in their own way. A post with the same kind and source (a car, a
+    // person) refreshes the event already going; without a source, one of the
+    // same kind within a few metres. Returns its id.
+    uint32_t shock(Shock kind, const glm::vec3& at, uint32_t source = 0, bool byPlayer = false);
+    const std::vector<ShockingEvent>& shocks() const { return m_shocks; }
+    int shockReactions(ShockReaction r) const { return m_shockReactions[size_t(r)]; }
+    // What people say out loud (remarks, replies): shown as subtitles near the player.
+    struct Bark {
+        uint32_t who = 0; // pedestrian id (0: the player)
+        std::string line;
+        float time = 0.0f;
+    };
+    std::vector<Bark> takeBarks()
+    {
+        std::vector<Bark> b;
+        b.swap(m_barks);
+        return b;
+    }
+    // The player greets (or antagonizes) the person nearest in front of them.
+    struct Exchange {
+        enum class Outcome : uint8_t { Nobody, Friendly, Cold, Scared, Shrugged, InsultedBack, BackedOff, SquaresUp };
+        uint32_t who = 0;
+        std::string said, reply;
+        Outcome outcome = Outcome::Nobody;
+    };
+    Exchange playerSpeaks(const World& world, const glm::vec3& feet, glm::vec2 facing, bool antagonize, bool armed);
     struct Scene; // a little scene of everyday life (AmbientScene.h)
     // Screenshot / test helper: starts a scene of `kind` (see Ambient.cpp:
     // 0 bench, 1 group, 2 loner, 3 worker, 4 argument, 5 busker, 6 play,
@@ -431,6 +471,15 @@ private:
     std::vector<std::unique_ptr<Scene>> m_scenes;
     std::unordered_map<uint64_t, std::vector<ScenarioPoint>> m_points;
     int m_pointVisits = 0;
+    std::vector<ShockingEvent> m_shocks;
+    uint32_t m_nextShock = 1;
+    float m_nextShockScan = 0.0f;
+    float m_lastBarkAny = -100.0f;
+    std::array<int, size_t(ShockReaction::Count)> m_shockReactions{};
+    std::vector<Bark> m_barks;
+    void stepShocks(const World& world, float dt);
+    void reactToShock(const World& world, Pedestrian& p, const ShockingEvent& e, float dist);
+    void say(Pedestrian& p, const std::string& line, bool force = false);
     int pointUsers(uint32_t key) const;
     void lookForPoint(const World& world, Pedestrian& p);
     std::vector<DroppedProp> m_dropped;

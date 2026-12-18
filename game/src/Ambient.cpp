@@ -748,6 +748,7 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
 void PedestrianSystem::stepAmbient(const World& w, float dt)
 {
     using S = Pedestrian::State;
+    stepShocks(w, dt);
     const glm::vec2 player = flat(m_player);
     // Scenes: turns in the conversation, arguments boiling over, breaking up.
     for (size_t i = 0; i < m_scenes.size();) {

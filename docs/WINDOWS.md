@@ -189,6 +189,12 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Watch a payphone, a bench or a shop window for a minute: someone stops to use it, then walks on.
 - [ ] Change `people=` for `[downtown]` in the file while playing: the streets fill or empty.
 
+**People react to what happens around them (perf step 10).** Things worth noticing now go out to everyone nearby: a crash, a horn, a siren, a car on fire, a fight, someone lying hurt or dead, a car driving on the sidewalk, a flashy car going by, Teo running past or flailing on the ground. Each person picks how to react by the kind of person they are: a glance, stopping to watch, filming it on their phone, a remark (shown as a subtitle), backing away or running. Nosy people walk over to someone who's hurt and call it in. People already sitting or busy only look up. On foot, **H** greets whoever is nearest in front of Teo, and **Shift+H** needles them instead: older people shrug it off, timid people back away, most people get cold or insult him back, and a hothead needled twice squares up for a fist fight. H is still the horn in a car.
+
+- [ ] Crash a car on a busy street: people stop, film, comment, and some back away.
+- [ ] Walk up to someone and press H: they answer (subtitle at the bottom).
+- [ ] Press Shift+H at the same person twice: they insult Teo back, back off, or start a fight.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on

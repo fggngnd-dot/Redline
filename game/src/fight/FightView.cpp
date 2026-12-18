@@ -98,6 +98,9 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
     const float now = sim.time();
     for (const Bark& b : fs.takeBarks())
         m_shouts.push_back({b.who, b.line, b.time});
+    // Remarks about what's going on, greetings and replies (Shocks.cpp).
+    for (const PedestrianSystem::Bark& b : sim.pedestrians().takeBarks())
+        m_shouts.push_back({b.who, b.line, b.time});
     m_shouts.erase(std::remove_if(m_shouts.begin(), m_shouts.end(), [&](const Shout& s) { return now - s.time > 3.2f; }),
                    m_shouts.end());
     if (hidden || size.x <= 0 || !m_hudReady)
@@ -134,7 +137,8 @@ void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2
             if (now < it->time)
                 continue;
             const float a = std::clamp((3.2f - (now - it->time)) / 0.5f, 0.0f, 1.0f);
-            const std::string line = std::string(p && pedLooks()[size_t(p->look)].female ? "Woman: " : "Stranger: ") + it->line;
+            const std::string who = !it->who ? "Teo: " : (p && pedLooks()[size_t(p->look)].female ? "Woman: " : "Stranger: ");
+            const std::string line = who + it->line;
             m_hud.shadowedText(line, {W * 0.5f, y}, 26.0f * u, Rgba::white(0.95f * a), redline::TextAlign::Center);
             y -= 30.0f * u;
             ++shown;
