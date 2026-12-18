@@ -146,7 +146,8 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
     return d;
 }
 
-ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target)
+ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
+                               const D3D_SHADER_MACRO* defines = nullptr)
 {
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
@@ -155,7 +156,7 @@ ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, con
     flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
     ComPtr<ID3DBlob> code, errors;
-    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", nullptr, nullptr, entry, target,
+    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", defines, nullptr, entry, target,
                                   flags, 0, &code, &errors);
     if (FAILED(hr)) {
         std::string msg = std::string("Shader ") + entry + " did not compile";
@@ -216,6 +217,23 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+};
+// Skinned meshes add slot 2: which bones bend each vertex, and how much (SkinVertex).
+const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
+    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"BONES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"WEIGHTS", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 4, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
 };
 
 // The camera's projection, rebuilt for Direct3D with reversed depth and no
@@ -274,7 +292,10 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     const uint64_t vbBytes = data.vertices.size() * sizeof(Vertex);
     const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
     const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
-    const uint64_t total = ibOffset + ibBytes;
+    const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
+    const uint64_t skinOffset = (ibOffset + ibBytes + 255) & ~uint64_t(255);
+    const uint64_t skinBytes = skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
+    const uint64_t total = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -296,6 +317,8 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
     std::memcpy(mapped, data.vertices.data(), size_t(vbBytes));
     std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
+    if (skinned)
+        std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -312,7 +335,14 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     ibv.SizeInBytes = UINT(ibBytes);
     ibv.Format = DXGI_FORMAT_R32_UINT;
 
+    D3D12_VERTEX_BUFFER_VIEW skinView{};
+    if (skinned) {
+        skinView.BufferLocation = buffer->GetGPUVirtualAddress() + skinOffset;
+        skinView.SizeInBytes = UINT(skinBytes);
+        skinView.StrideInBytes = sizeof(SkinVertex);
+    }
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
+    mesh->skinView = skinView;
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
         // One copy of the vertices per frame in flight, in CPU-writable memory.
         const uint64_t slot = (vbBytes + 255) & ~uint64_t(255);
@@ -522,7 +552,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     range.BaseShaderRegister = 0;
     range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER params[3]{};
+    D3D12_ROOT_PARAMETER params[4]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].Descriptor.ShaderRegister = 0;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -534,6 +564,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[2].DescriptorTable.NumDescriptorRanges = 1;
     params[2].DescriptorTable.pDescriptorRanges = &range;
     params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // 3: this frame's bone palette (t0, space1) for GPU skinning.
+    params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[3].Descriptor.ShaderRegister = 0;
+    params[3].Descriptor.RegisterSpace = 1;
+    params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
     D3D12_STATIC_SAMPLER_DESC samplers[4]{};
     for (uint32_t i = 0; i < 4; ++i) {
@@ -557,7 +592,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     D3D12_ROOT_SIGNATURE_DESC rs{};
-    rs.NumParameters = 3;
+    rs.NumParameters = 4;
     rs.pParameters = params;
     rs.NumStaticSamplers = 4;
     rs.pStaticSamplers = samplers;
@@ -576,6 +611,9 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto shadowPS = compileShader(scene, "ShadowPS", "ps_5_0");
     const auto litVS = compileShader(scene, "LitVS", "vs_5_0");
     const auto litPS = compileShader(scene, "LitPS", "ps_5_0");
+    const D3D_SHADER_MACRO skinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
+    const auto shadowSkinnedVS = compileShader(scene, "ShadowVS", "vs_5_0", skinnedDefines);
+    const auto litSkinnedVS = compileShader(scene, "LitVS", "vs_5_0", skinnedDefines);
     const auto fullVS = compileShader(post, "FullscreenVS", "vs_5_0");
     const auto compositePS = compileShader(post, "CompositePS", "ps_5_0");
     const auto bloomDownPS = compileShader(post, "BloomDownPS", "ps_5_0");
@@ -606,6 +644,9 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         d.NumRenderTargets = 0;
         make(d, m_shadowPso, "Shadow pipeline");
+        d.VS = bytecode(shadowSkinnedVS);
+        d.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
+        make(d, m_shadowSkinnedPso, "Skinned shadow pipeline");
     }
     // Scene: reversed depth, so nearer = larger.
     {
@@ -623,6 +664,12 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.RTVFormats[1] = kSurfaceFormat;
         d.RTVFormats[2] = kAmbientFormat;
         make(d, m_litPso, "Scene pipeline");
+        {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC sd = d;
+            sd.VS = bytecode(litSkinnedVS);
+            sd.InputLayout = {kSkinnedVertexLayout, UINT(std::size(kSkinnedVertexLayout))};
+            make(sd, m_litSkinnedPso, "Skinned scene pipeline");
+        }
         d.RasterizerState.FillMode = D3D12_FILL_MODE_WIREFRAME;
         make(d, m_litWirePso, "Wireframe pipeline");
         // See-through glass: same shaders, blended over the colour target, the
@@ -1223,6 +1270,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         flushUploads(); // minimised: nothing to draw, but don't let uploads pile up
+        bonePalette.clear();
         return;
     }
 
@@ -1421,6 +1469,26 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     if (!m_records.empty())
         std::memcpy(frame.instancesPtr, m_records.data(), m_records.size() * sizeof(InstanceRecord));
+    // The bone palette for skinned meshes (always bound: the root signature wants a buffer).
+    const size_t paletteBytes = std::max<size_t>(bonePalette.size(), 4) * sizeof(glm::vec4);
+    if (paletteBytes > frame.boneBytes) {
+        if (frame.bones)
+            retire(std::move(frame.bones));
+        const size_t capacity = std::max<size_t>(paletteBytes * 3 / 2, 256 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.bones)),
+              "Creating the bone buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.bones->Map(0, &noRead, reinterpret_cast<void**>(&frame.bonesPtr)), "Mapping the bone buffer");
+        frame.boneBytes = capacity;
+    }
+    if (!bonePalette.empty())
+        std::memcpy(frame.bonesPtr, bonePalette.data(), bonePalette.size() * sizeof(glm::vec4));
+    bonePalette.clear();
+    cl->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
+
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();
     instanceView.SizeInBytes = UINT(frame.instanceBytes);
@@ -1432,10 +1500,20 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
         cl->IASetVertexBuffers(1, 1, &instanceView);
     };
-    auto drawBatches = [&](size_t begin, size_t end) {
+    // Draws batches [begin, end); the skinned ones (after the rest) with the skinned pipeline.
+    auto drawBatches = [&](size_t begin, size_t end, ID3D12PipelineState* skinnedPso) {
+        bool skinning = false;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
             const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
+            if (batch.skinned != skinning) {
+                if (!skinnedPso || !gm->skinView.SizeInBytes)
+                    continue;
+                skinning = true;
+                cl->SetPipelineState(skinnedPso);
+            }
+            if (skinning)
+                cl->IASetVertexBuffers(2, 1, &gm->skinView);
             cl->IASetVertexBuffers(0, 1, &gm->vbv);
             cl->IASetIndexBuffer(&gm->ibv);
             cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
@@ -1457,8 +1535,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (!shadowsEnabled)
                 continue;
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+            cl->SetPipelineState(m_shadowPso.Get());
             passConstants(c);
-            drawBatches(cascadeBatches[c], cascadeBatches[c + 1]);
+            drawBatches(cascadeBatches[c], cascadeBatches[c + 1], m_shadowSkinnedPso.Get());
         }
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -1483,11 +1562,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(0);
-        drawBatches(sceneBegin, glassBegin);
+        drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
         // See-through glass last, farthest first.
         if (glassBegin < m_batches.size() && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(glassBegin, m_batches.size());
+            drawBatches(glassBegin, m_batches.size(), nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

@@ -975,6 +975,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     using K = Disturbance::Kind;
     m_time = time;
     const glm::vec2 c{centre.x, centre.z};
+    if (!m_hasViewPoint)
+        m_viewPoint = centre;
+    ++m_poseTick;
 
     // Tidy away people far from the player.
     for (size_t i = 0; i < m_people.size();) {
@@ -1465,6 +1468,22 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
 void PedestrianSystem::pose(Pedestrian& p, float dt)
 {
     using S = Pedestrian::State;
+    // Animation LOD: far away, work the pose out only every few steps and
+    // slide the last one along with them in between (nobody can tell at that distance).
+    if (animationLod && p.posed && p.recoverBlend >= 1.0f) {
+        const glm::vec3 d = p.position - m_viewPoint;
+        const float d2 = glm::dot(d, d);
+        const uint32_t every = d2 > animationLodFar * animationLodFar ? 4u : d2 > animationLodNear * animationLodNear ? 2u : 1u;
+        const glm::vec3 shift = p.position - p.posedAt;
+        if (every > 1u && (m_poseTick + p.id) % every != 0u && glm::dot(shift, shift) < 1.0f) {
+            for (BoneTransform& b : p.bones)
+                b.position += shift;
+            p.posedAt = p.position;
+            return;
+        }
+    }
+    p.posed = true;
+    p.posedAt = p.position;
     HumanoidPose pose = locomotionPose(p.loco);
     switch (p.state) {
     case S::Idle:

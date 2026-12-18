@@ -44,6 +44,7 @@ public:
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
+    D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
 
     // Dynamic meshes: vertices live in CPU-writable memory, one copy per
@@ -107,6 +108,9 @@ private:
         ComPtr<ID3D12Resource> instances;            // upload heap, mapped: this frame's per-instance data
         uint8_t* instancesPtr = nullptr;
         size_t instanceBytes = 0;
+        ComPtr<ID3D12Resource> bones;                // upload heap, mapped: this frame's bone palette
+        uint8_t* bonesPtr = nullptr;
+        size_t boneBytes = 0;
     };
     // This frame's instance records and draw batches (reused to avoid allocations).
     std::vector<InstanceRecord> m_records;
@@ -169,6 +173,7 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso;
+    ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.

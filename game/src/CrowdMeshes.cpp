@@ -123,6 +123,29 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         slot.seen = true;
         const bool lyingStill = p.state == Pedestrian::State::Down && !p.crawling;
         const uint64_t goreStamp = wounded ? gore->stamp(p) : 0;
+        auto at = [&](int b) {
+            const BoneTransform& a = p.previousBones[size_t(b)];
+            const BoneTransform& c = p.bones[size_t(b)];
+            return BoneTransform{glm::mix(a.position, c.position, blend), glm::slerp(a.rotation, c.rotation, blend)};
+        };
+        if (!wounded && bonePalette && gpuSkinning) {
+            // GPU skinning: the look's shared mesh, bent by this person's bones.
+            Look& shared = m_looks[size_t(p.look) % m_looks.size()];
+            std::unique_ptr<redline::Mesh>& gpuMesh = detailed ? shared.fullGpu : shared.lightGpu;
+            if (!gpuMesh)
+                gpuMesh = std::make_unique<redline::Mesh>(redline::skinnedMeshData(skin));
+            const glm::vec3 anchor = at(Pelvis).position;
+            for (int b = 0; b < BoneCount; ++b) {
+                const BoneTransform t = at(b);
+                m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
+            }
+            redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
+            inst.bones = redline::appendBonePalette(skin, m_bones, *bonePalette);
+            inst.bounds = redline::poseBounds(m_bones, anchor, 0.45f);
+            out.push_back(inst);
+            slot.mesh.reset(); // a CPU copy isn't needed while they're unhurt
+            continue;
+        }
         if (!slot.mesh || slot.detailed != detailed || slot.skin != &skin) {
             slot.mesh = std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic);
             slot.detailed = detailed;
@@ -132,11 +155,6 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         if (slot.goreStamp != goreStamp)
             slot.still = false; // the blood has spread: paint it again
         // Skin the body around the pelvis (small numbers keep it precise far from the origin).
-        auto at = [&](int b) {
-            const BoneTransform& a = p.previousBones[size_t(b)];
-            const BoneTransform& c = p.bones[size_t(b)];
-            return BoneTransform{glm::mix(a.position, c.position, blend), glm::slerp(a.rotation, c.rotation, blend)};
-        };
         const glm::vec3 anchor = at(Pelvis).position;
         if (!(lyingStill && slot.still)) {
             for (int b = 0; b < BoneCount; ++b) {

@@ -263,6 +263,8 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
+//   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
 //   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
@@ -374,6 +376,8 @@ struct Options {
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
+    bool animationLod = true;          // --no-anim-lod: work out every pose every step
     long flyAt = -1;
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
@@ -525,6 +529,10 @@ Options parseOptions(int argc, char** argv)
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
+        } else if (!std::strcmp(argv[i], "--cpu-skinning")) {
+            o.gpuSkinning = false;
+        } else if (!std::strcmp(argv[i], "--no-anim-lod")) {
+            o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
@@ -994,6 +1002,9 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     crowd.gore = &goreView.bodies();
+    crowd.bonePalette = &renderer.bonePalette; // GPU skinning
+    crowd.gpuSkinning = opt.gpuSkinning;
+    sim.pedestrians().animationLod = opt.animationLod;
     sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
@@ -1606,6 +1617,10 @@ int run(int argc, char** argv)
             });
             dev.addToggle("STRESS TESTS", "Instanced drawing", "Draws every copy of a mesh in one call. Turn off to compare draw calls and frame time.",
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
+            dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
+                          [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
+            dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
+                          [&] { return sim.pedestrians().animationLod; }, [&](bool v) { sim.pedestrians().animationLod = v; });
             dev.addButton("STRESS TESTS", "Clear test debris", "Removes the dummies (props and cars are cleaned up as you leave).", [&] {
                 sim.combat().dummies().clear();
                 devSchedule.clear();
@@ -2770,6 +2785,7 @@ int run(int argc, char** argv)
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
         // People.
+        sim.pedestrians().setViewPoint(viewPos);
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);

@@ -265,6 +265,28 @@ layout(location = 6) in vec4 aInst0;
 layout(location = 7) in vec4 aInst1;
 layout(location = 8) in vec4 aInst2;
 layout(location = 9) in vec4 aInstParams;
+layout(location = 10) in vec4 aInstExtra; // x: first bone in the bone palette (skinned meshes)
+// GPU skinning: which bones bend this vertex and how much, and this frame's
+// bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
+layout(location = 11) in uvec4 aBones;
+layout(location = 12) in vec4 aWeights;
+uniform samplerBuffer uBones;
+uniform int uSkinned; // 1 while drawing skinned meshes
+void skinVertex(inout vec3 p, inout vec3 n)
+{
+    int base = int(aInstExtra.x + 0.5);
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        r0 += texelFetch(uBones, at) * aWeights[k];
+        r1 += texelFetch(uBones, at + 1) * aWeights[k];
+        r2 += texelFetch(uBones, at + 2) * aWeights[k];
+    }
+    vec4 q = vec4(p, 1.0);
+    p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+    vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+    n = length(m) > 1e-6 ? normalize(m) : n;
+}
 
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
@@ -283,8 +305,11 @@ flat out vec4 vDrawParams;
 void main()
 {
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
-    vec3 worldPos = rotation * aPosition + vec3(aInst0.w, aInst1.w, aInst2.w);
-    vec3 normal = rotation * aNormal;
+    vec3 position = aPosition, modelNormal = aNormal;
+    if (uSkinned != 0)
+        skinVertex(position, modelNormal);
+    vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
+    vec3 normal = rotation * modelNormal;
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
     vNormal = normal;
@@ -977,6 +1002,28 @@ layout(location = 5) in float aLayer;
 layout(location = 6) in vec4 aInst0; // per instance, as in the lit shader
 layout(location = 7) in vec4 aInst1;
 layout(location = 8) in vec4 aInst2;
+layout(location = 10) in vec4 aInstExtra;
+// GPU skinning: which bones bend this vertex and how much, and this frame's
+// bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
+layout(location = 11) in uvec4 aBones;
+layout(location = 12) in vec4 aWeights;
+uniform samplerBuffer uBones;
+uniform int uSkinned; // 1 while drawing skinned meshes
+void skinVertex(inout vec3 p, inout vec3 n)
+{
+    int base = int(aInstExtra.x + 0.5);
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        int at = (base + int(aBones[k])) * 3;
+        r0 += texelFetch(uBones, at) * aWeights[k];
+        r1 += texelFetch(uBones, at + 1) * aWeights[k];
+        r2 += texelFetch(uBones, at + 2) * aWeights[k];
+    }
+    vec4 q = vec4(p, 1.0);
+    p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+    vec3 m = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
+    n = length(m) > 1e-6 ? normalize(m) : n;
+}
 uniform mat4 uLightViewProj;
 out vec2 vUV;
 flat out int vCutout; // texture layer whose outline cuts holes (leaves), or -1
@@ -986,7 +1033,10 @@ void main()
     int m = int(aMaterial + 0.5);
     vCutout = (m == 18 || m == 19) ? int(floor(aLayer + 0.5)) : -1;
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
-    gl_Position = uLightViewProj * vec4(rotation * aPosition + vec3(aInst0.w, aInst1.w, aInst2.w), 1.0);
+    vec3 position = aPosition, unusedNormal = vec3(0.0, 1.0, 0.0);
+    if (uSkinned != 0)
+        skinVertex(position, unusedNormal);
+    gl_Position = uLightViewProj * vec4(rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w), 1.0);
 }
 )GLSL";
 

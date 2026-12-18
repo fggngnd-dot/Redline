@@ -27,6 +27,8 @@ const char* graphicsApiName(GraphicsApi api)
 
 Bounds MeshInstance::worldBounds() const
 {
+    if (bounds.valid())
+        return bounds;
     Bounds out;
     if (!mesh || !mesh->bounds().valid())
         return out;
@@ -47,7 +49,8 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
-            m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params});
+            m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
+                               i.mesh->skinned() ? i.bones : -1});
 }
 
 Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
@@ -57,6 +60,7 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
     for (int row = 0; row < 3; ++row) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
+    r.extra = glm::vec4(float(std::max(d.bones, 0)), 0.0f, 0.0f, 0.0f);
     return r;
 }
 
@@ -69,10 +73,14 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         return glm::dot(d, d);
     };
     // Group by mesh (any order inside a group), remembering each group's nearest copy.
+    auto skinned = [&](uint32_t i) { return m_draws[i].bones >= 0; };
     if (instancing)
         std::sort(picked.begin(), picked.end(), [&](uint32_t a, uint32_t b) {
-            return std::less<const Mesh*>()(m_draws[a].mesh, m_draws[b].mesh) ||
-                   (m_draws[a].mesh == m_draws[b].mesh && a < b);
+            if (m_draws[a].mesh != m_draws[b].mesh)
+                return std::less<const Mesh*>()(m_draws[a].mesh, m_draws[b].mesh);
+            if (skinned(a) != skinned(b))
+                return skinned(b);
+            return a < b;
         });
     struct Group {
         float nearest;
@@ -85,14 +93,20 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         do {
             g.nearest = std::min(g.nearest, distance2(picked[k]));
             ++k;
-        } while (instancing && k < picked.size() && m_draws[picked[k]].mesh == mesh);
+        } while (instancing && k < picked.size() && m_draws[picked[k]].mesh == mesh &&
+                 skinned(picked[k]) == skinned(picked[g.begin]));
         g.end = k;
         groups.push_back(g);
     }
     // Nearest group first: whatever is in front fills the depth buffer early.
-    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.nearest < b.nearest; });
+    // Unskinned first, then skinned; nearest first within each.
+    std::stable_sort(groups.begin(), groups.end(), [&](const Group& a, const Group& b) {
+        const bool sa = skinned(picked[a.begin]), sb = skinned(picked[b.begin]);
+        return sa != sb ? sb : a.nearest < b.nearest;
+    });
     for (const Group& g : groups) {
-        DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin)};
+        DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin),
+                        skinned(picked[g.begin])};
         for (size_t k = g.begin; k < g.end; ++k)
             records.push_back(instanceRecord(m_draws[picked[k]], relativeTo));
         batches.push_back(batch);

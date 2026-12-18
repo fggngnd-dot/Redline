@@ -381,7 +381,37 @@ struct VSIn
     float4 inst1 : INSTANCE1;
     float4 inst2 : INSTANCE2;
     float4 instParams : INSTANCE3; // MeshInstance::params
+    float4 instExtra : INSTANCE4;  // x: first bone in the bone palette (skinned meshes)
+#ifdef SKINNED
+    // Slot 2: which bones bend this vertex, and how much.
+    uint4 bones : BONES;
+    float4 weights : WEIGHTS;
+#endif
 };
+
+#ifdef SKINNED
+// This frame's bones: three float4 rows (a 3x4 matrix) per bone.
+StructuredBuffer<float4> gBones : register(t0, space1);
+
+// Bends the bind-pose vertex by its bones (GPU skinning).
+void skinVertex(inout VSIn i)
+{
+    uint base = (uint)(i.instExtra.x + 0.5);
+    float4 r0 = 0.0, r1 = 0.0, r2 = 0.0;
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        float w = i.weights[k];
+        uint at = (base + i.bones[k]) * 3u;
+        r0 += gBones[at] * w;
+        r1 += gBones[at + 1u] * w;
+        r2 += gBones[at + 2u] * w;
+    }
+    float4 p = float4(i.pos, 1.0);
+    i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
+    float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
+    float len = length(n);
+    i.nrm = len > 1e-6 ? n / len : i.nrm;
+}
+#endif
 
 float3 instanceRotate(VSIn i, float3 v)
 {
@@ -403,6 +433,9 @@ struct ShadowVSOut
 ShadowVSOut ShadowVS(VSIn i)
 {
     ShadowVSOut o;
+#ifdef SKINNED
+    skinVertex(i);
+#endif
     o.pos = mul(gLightViewProj[gDrawIndex], float4(instancePlace(i, i.pos), 1.0));
     o.uv = i.uv;
     uint m = (uint)(i.mat + 0.5);
@@ -434,6 +467,9 @@ struct LitVSOut
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
+#ifdef SKINNED
+    skinVertex(i);
+#endif
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm);
     o.params = i.instParams;
