@@ -501,11 +501,19 @@ void ActiveRagdoll::fallStep(float dt)
     const bool dead = m_fatal;
     HumanoidPose pose = bracePose(m_time);
     if (!dead) {
-        // Hands out toward the ground the body is falling to.
+        // Hands out toward the ground the body is falling to. An arm on the
+        // far side (it can't reach), or once the shoulders are down, goes slack.
+        const float s = m_rig.scale();
         for (int side = 0; side < 2; ++side) {
             const int upper = side == 0 ? UpperArmL : UpperArmR;
             const BoneTransform& chest = m_bones[Chest];
             const glm::vec3 shoulder = chest.position + chest.rotation * m_rig.restOffset(upper);
+            const float toward = glm::dot(flat(shoulder - chest.position), m_fallDir);
+            if (shoulder.y - m_groundY < 0.35f * s || toward < -0.06f * s) {
+                pose.local[size_t(upper)] = rotZ(side == 0 ? 0.35f : -0.35f) * rotX(-0.35f);
+                pose.local[size_t(upper + 1)] = rotX(-0.5f);
+                continue;
+            }
             const glm::vec3 left = rotY(m_facing) * glm::vec3(1, 0, 0);
             glm::vec3 hand = shoulder + m_fallDir * 0.45f + left * ((side == 0 ? 1.0f : -1.0f) * 0.12f);
             hand.y = std::max(m_groundY + 0.05f, shoulder.y - 0.75f);
@@ -516,7 +524,9 @@ void ActiveRagdoll::fallStep(float dt)
     }
     // Strong reflexes first, letting go as they land.
     const float reflex = dead ? 0.12f * std::max(0.0f, 1.0f - m_fallTime) : 0.85f - 0.4f * smooth01(m_fallTime / 1.5f);
-    driveMuscles(pose, reflex * 0.45f, reflex * 0.6f, reflex, 8.0f);
+    // Arms stiff while there's a fall to catch, loose once the body's down.
+    const float height = std::clamp((m_com.y - m_groundY) / (0.6f * m_rig.scale()), 0.25f, 1.0f);
+    driveMuscles(pose, reflex * 0.45f, reflex * 0.6f, reflex * height, 8.0f);
 
     const float low = m_com.y - m_groundY;
     const float speed = glm::length(m_comVel);

@@ -1850,7 +1850,9 @@ int run(int argc, char** argv)
                 // try the other side once, else move in close.
                 auto blocked = [&](float angle) {
                     const glm::vec3 want = subject + glm::vec3(std::sin(angle) * dist, opt.pedCamHeight, std::cos(angle) * dist);
-                    const redline::physics::RayHit hit = sim.physics().castRay(look, want);
+                    // (Parked cars count too; start clear of the person's own body.)
+                    const glm::vec3 from = look + glm::normalize(want - look) * 0.6f;
+                    const redline::physics::RayHit hit = sim.physics().castRay(from, want, false);
                     return hit.hit ? std::max(0.0f, glm::length(hit.point - look) - 0.3f) : -1.0f;
                 };
                 if (const float near = blocked(a); near >= 0.0f) {
