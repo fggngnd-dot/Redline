@@ -889,11 +889,14 @@ void CrashSystem::applyDrivetrain(Car& car, CarCrash& c)
     CarCrash::Result& r = c.m_result;
     Vehicle& v = *car.vehicle;
     const VehicleSettings& vs = v.settings();
+    const float leak0 = c.coolantLeak, box0 = c.gearbox;
+    const std::array<bool, 2> axles0 = c.axleBroken;
     // Damage only gets worse (the lattice can spring back a little between jobs).
     c.cabinIntrusion = std::max(c.cabinIntrusion, r.cabinIntrusion);
-    // A radiator pushed back onto the fan splits: coolant runs out, then the engine cooks.
-    if (r.radiatorSplit > 0.05f)
-        c.coolantLeak = std::max(c.coolantLeak, std::clamp((r.radiatorSplit - 0.05f) / 0.2f, 0.15f, 1.0f));
+    // A radiator pushed back onto the fan splits: coolant runs out, then the engine cooks. The bumper
+    // beam and its crush cans take the first ~10 cm (a parking knock or a nudge leaves it sealed).
+    if (r.radiatorSplit > 0.1f)
+        c.coolantLeak = std::max(c.coolantLeak, std::clamp((r.radiatorSplit - 0.1f) / 0.2f, 0.15f, 1.0f));
     // The block shoved back into the gearbox, or torn off its mounts: gears strip, the clutch cooks.
     const float box = 1.0f - std::clamp((r.engineShove - 0.06f) / 0.24f, 0.0f, 1.0f) - 0.15f * float(r.mountsBroken);
     c.gearbox = std::min(c.gearbox, std::clamp(box, 0.0f, 1.0f));
@@ -906,6 +909,13 @@ void CrashSystem::applyDrivetrain(Car& car, CarCrash& c)
         c.axleBroken[vs.drive == redline::physics::DriveLayout::FrontWheel ? 0 : 1] = true;
     c.steering = std::min(c.steering, 1.0f - std::clamp((r.frontHubsBack - 0.05f) / 0.2f, 0.0f, 0.6f));
 
+    if (c.coolantLeak > leak0 || c.gearbox < box0 - 0.05f || c.axleBroken != axles0) {
+        char line[200];
+        std::snprintf(line, sizeof line, "Car %u (%s) drivetrain: radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f",
+                      car.id, m_structures[size_t(car.model)].model.c_str(), double(c.coolantLeak), double(c.gearbox),
+                      c.axleBroken[0] ? "F" : "-", c.axleBroken[1] ? "R" : "-", double(c.steering));
+        redline::log::info(line);
+    }
     redline::physics::DrivetrainDamage d;
     const int gears = int(vs.gearRatios.size());
     if (c.gearbox < 0.85f)

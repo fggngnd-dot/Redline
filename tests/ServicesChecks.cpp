@@ -520,15 +520,10 @@ int main()
     {
         g_heard.clear();
         sim.services().standDown();
-        // Witnesses of the last scene still on the phone would report a fresh last-known
-        // place mid-track: let them finish, then stand down again.
-        run(sim, 40.0f, [&] {
-            for (const auto& p : sim.pedestrians().people())
-                if (p->state == Pedestrian::State::CallingPolice)
-                    return false;
-            return true;
-        });
-        run(sim, 1.0f);
+        // The officer-down scene's leftovers (a dropped gun, people still shooting or calling it in)
+        // would report a fresh last-known place mid-track: start from a quiet street.
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
         sim.services().standDown();
         g_heard.clear();
         run(sim, 30.0f, [&] {
