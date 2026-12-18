@@ -846,6 +846,17 @@ void Simulation::lookAround(const SimInput& input)
         o.player = car.get() == m_playerCar;
         m_scratchCars.push_back(o);
     }
+    // Emergency vehicles among them: people hold back at crossings for a siren and
+    // step out of the way of one that wants to get by.
+    for (const auto& a : m_traffic->agents())
+        if (a->unit && a->car)
+            for (TrafficObstacle& o : m_scratchCars)
+                if (o.carId == a->car->id) {
+                    o.siren = a->orders.siren && !a->hold;
+                    o.parkedService = a->hold || a->arrived;
+                    o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
+                    break;
+                }
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
@@ -1538,8 +1549,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_officersHit = 0;
     }
 
+    shareStructureFires();
     ServiceEvents ev;
     m_services->step(*m_world, *m_traffic, *m_peds, *m_cars, *m_physics, ps, seen, m_time, kStep, ev);
+    // Firefighters' water on burning buildings.
+    if (m_destruction)
+        for (const HoseLine& h : ev.hoses)
+            for (const auto& [shortId, lot] : m_structureFireIds)
+                if (shortId == h.fire)
+                    m_destruction->hose(lot, h.at, h.seconds);
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
     m_serviceDisturbances = std::move(ev.disturbances);
@@ -1657,8 +1675,49 @@ void Simulation::forwardChunkRebuilds()
     }
 }
 
+void Simulation::shareStructureFires()
+{
+    m_structureFireIds.clear();
+    std::vector<StructureFire> fires;
+    if (m_destruction)
+        for (const destruction::FireSite& f : m_destruction->fireSites()) {
+            StructureFire s;
+            s.id = uint32_t(f.id ^ (f.id >> 32)) | 1u;
+            s.position = f.centre;
+            s.hottest = f.hottest;
+            s.halfSize = f.halfSize;
+            s.alarm = f.alarm;
+            s.roomsAlight = f.roomsInvolved;
+            s.floors = f.floors;
+            s.burning = f.burning;
+            s.house = f.house;
+            s.smokeAlarm = f.since > 20.0f; // the detectors go off ~20 s in
+            fires.push_back(s);
+            m_structureFireIds.push_back({s.id, f.id});
+        }
+    m_services->setStructureFires(std::move(fires));
+}
+
+bool Simulation::setNearestBuildingOnFire(float reach, bool accelerant)
+{
+    if (!m_destruction)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    return m_destruction->igniteNear(at, reach, accelerant) >= 0;
+}
+
 void Simulation::stepDestruction()
 {
+    // A car burning against a house sets it alight (petrol and tyres: fast).
+    for (const CarFire& f : m_services->fires()) {
+        if (f.out || f.intensity < 0.6f ||
+            std::find(m_carFiresSpread.begin(), m_carFiresSpread.end(), f.carId) != m_carFiresSpread.end())
+            continue;
+        if (m_destruction->igniteNear(f.position, 1.5f, true) >= 0) {
+            m_carFiresSpread.push_back(f.carId);
+            redline::log::info("Destruction: a burning car set a building alight");
+        }
+    }
     // Cars driven into breakable buildings.
     for (const CrashEvent& e : m_cars->stepCrashes()) {
         if (e.speed < 8.0f)

@@ -28,7 +28,12 @@ public:
     void addEvents(const std::vector<DestructionEvent>& events);
     // Moves the dust on.
     void update(float dt, const glm::vec3& wind);
-    void draw(const DestructionSystem& system, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // `time`: game seconds (flames flicker, smoke rises). `lights`: fire glow on
+    // the street and the walls around (null: none).
+    void draw(const DestructionSystem& system, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out,
+              float time = 0.0f, std::vector<redline::LocalLight>* lights = nullptr);
+    // Most fire lights in a frame (they're the costliest part of a fire).
+    static constexpr size_t kMaxFireLights = 8;
 
     // Forgets the dust and the built meshes (after the world is reset).
     void clear();
@@ -55,12 +60,17 @@ private:
         float opacity = 0.5f;
         int colour = 0;
     };
+    // Flames out of windows, smoke columns and glow for every building on fire.
+    void drawFires(const DestructionSystem& system, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
+                   std::vector<redline::LocalLight>* lights);
     void puff(const glm::vec3& at, const glm::vec3& velocity, float size, float growth, float life, float opacity, StructMat mat);
 
     std::map<const Structure*, Built> m_built;
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_pieceMeshes; // by body id
     std::vector<Puff> m_puffs;
     std::unique_ptr<redline::Mesh> m_dust[size_t(StructMat::Count)];
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smokeBlack, m_smokeGrey;
+    glm::vec3 m_wind{0.0f};
     uint32_t m_seed = 1;
 };
 

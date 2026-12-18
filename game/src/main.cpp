@@ -75,6 +75,7 @@
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "Population.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "Surfaces.h"
@@ -412,6 +413,8 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
+    long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
+    float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
     long pauseAt = -1;
     long mapAt = -1;           // --map-at: open the full map at this frame
@@ -562,6 +565,7 @@ struct Options {
     std::string worldAudioDemo;
     std::string settingsFile;
     std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
+    std::string writePopulation; // --write-population FILE: the built-in population table as a file, then quit
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
 };
@@ -705,6 +709,10 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--house-fire") && i + 1 < argc) {
+            o.houseFireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fire-speed") && i + 1 < argc) {
+            o.fireTimeScale = std::max(0.1f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--aurora") && i + 1 < argc) {
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
@@ -960,6 +968,8 @@ Options parseOptions(int argc, char** argv)
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--write-handling") && i + 1 < argc) {
             o.writeHandling = argv[++i];
+        } else if (!std::strcmp(argv[i], "--write-population") && i + 1 < argc) {
+            o.writePopulation = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
         }
@@ -1121,6 +1131,17 @@ int run(int argc, char** argv)
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
         std::printf("Wrote %s (%zu cars)\n", opt.writeHandling.c_str(), models.size());
+        return 0;
+    }
+    if (!opt.writePopulation.empty()) {
+        // The table built into Population.cpp, for assets/population/population.txt.
+        std::FILE* f = std::fopen(opt.writePopulation.c_str(), "wb");
+        if (!f)
+            return 1;
+        const std::string text = sandbox::writePopulation(sandbox::builtInPopulation());
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+        std::printf("Wrote %s\n", opt.writePopulation.c_str());
         return 0;
     }
     if (!opt.audioDemo.empty()) {
@@ -1609,6 +1630,29 @@ int run(int argc, char** argv)
         redline::log::info("Handling reloaded from " + handlingWatch.path() + (report.empty() ? "" : ":\n" + report));
         frontEnd.toast(report.empty() ? "HANDLING RELOADED" : "HANDLING RELOADED, WITH PROBLEMS (SEE LOG)");
     };
+    // The population table: reloaded when saved (or from the dev menu).
+    sandbox::HandlingWatch populationWatch(sandbox::populationPath());
+    auto reloadPopulationNow = [&] {
+        std::FILE* f = populationWatch.path().empty() ? nullptr : std::fopen(populationWatch.path().c_str(), "rb");
+        if (!f) {
+            frontEnd.toast("NO POPULATION FILE");
+            return;
+        }
+        std::string text, report;
+        char buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
+            text.append(buf, n);
+        std::fclose(f);
+        sandbox::PopulationTable table = sandbox::builtInPopulation();
+        if (!sandbox::applyPopulation(text, table, &report)) {
+            frontEnd.toast("POPULATION FILE UNREADABLE");
+            return;
+        }
+        sandbox::setPopulation(table);
+        redline::log::info("Population reloaded from " + populationWatch.path() + (report.empty() ? "" : ":\n" + report));
+        frontEnd.toast(report.empty() ? "POPULATION RELOADED" : "POPULATION RELOADED, WITH PROBLEMS (SEE LOG)");
+    };
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
         sandbox::gore::setGoreLevel(sandbox::gore::GoreLevel(settings.goreLevel));
@@ -2079,6 +2123,14 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
                           });
+            dev.addButton("WORLD", "Set the nearest building on fire",
+                          "A fire starts in the nearest room of the nearest house or walk-up (within 40 m). It grows room by room; "
+                          "the fire department comes when someone calls it in.", [&] {
+                              if (sim.setNearestBuildingOnFire(40.0f))
+                                  frontEnd.dev().notify("Fire started: smoke alarm in ~20 s, flashover in ~3-5 min");
+                              else
+                                  frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
+                          });
             dev.addButton("WORLD", "Blast a hole in the nearest building", "A strong blast against its nearest wall.", [&] {
                 const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 const int i = sim.destruction().wakeNear(at, 40.0f);
@@ -2092,6 +2144,9 @@ int run(int argc, char** argv)
             });
             dev.addButton("WORLD", "Reload handling", "Reads the handling file again (assets/handling/handling.txt): every car's engine, gears, brakes, springs, grip and tyres. It also reloads by itself when the file is saved.", [&] {
                 reloadHandlingNow();
+            });
+            dev.addButton("WORLD", "Reload population", "Reads the population table again (assets/population/population.txt): how busy the streets are, who is out and what they get up to, by district and hour. It also reloads by itself when the file is saved.", [&] {
+                reloadPopulationNow();
             });
             dev.addButton("WORLD", "Black out this district", "Trips the substation that feeds where you stand; a repair crew drives out.", [&, nearestStation] {
                 const int n = nearestStation();
@@ -2572,6 +2627,8 @@ int run(int argc, char** argv)
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
             reloadHandlingNow();
+        if (populationWatch.changed(window.time()))
+            reloadPopulationNow();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
@@ -3356,6 +3413,11 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        if (frame == opt.houseFireAt) {
+            sim.destruction().fireTimeScale = opt.fireTimeScale;
+            if (!sim.setNearestBuildingOnFire(60.0f))
+                redline::log::warn("--house-fire: no breakable building within 60 m");
+        }
         // Buildings blown open or fallen: their chunks are drawn again without them.
         for (const redline::ChunkCoord& c : sim.takeChunkRebuilds())
             streamer.rebuild(c);
@@ -3763,7 +3825,7 @@ int run(int argc, char** argv)
         // Breakable buildings: what stands, what's falling, the rubble and the dust.
         {
             redline::profile::Scope destructionScope("draw list: destruction");
-            destructionView.draw(sim.destruction(), blend, viewPos, instances);
+            destructionView.draw(sim.destruction(), blend, viewPos, instances, float(sim.time()), &renderer.localLights);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -4287,9 +4349,11 @@ int run(int argc, char** argv)
             std::vector<sandbox::WorldAudio::Crumble> crumbles;
             for (const auto& e : destructionEvents) {
                 using K = sandbox::destruction::DestructionEvent::Kind;
-                if (e.kind == K::Wake)
-                    continue;
-                const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3 : 4;
+                if (e.kind == K::Wake || e.kind == K::FireStart || e.kind == K::SmokeAlarm || e.kind == K::Flashover ||
+                    e.kind == K::FireOut)
+                    continue; // (fire is heard through WorldAudio's fire loops)
+                const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
+                               : e.kind == K::GlassOut ? 5 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

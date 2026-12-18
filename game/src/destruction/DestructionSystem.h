@@ -25,6 +25,7 @@
 // Pure simulation: DestructionView draws it, WorldAudio plays it.
 
 #include "World.h"
+#include "destruction/BuildingFire.h"
 #include "destruction/Structure.h"
 
 #include <redline/WorldStreamer.h> // ChunkCoord
@@ -51,7 +52,13 @@ struct DestructionEvent {
         Snap,    // a bond gave way (crack)
         Smash,   // a chunk blown or knocked out
         Land,    // a falling piece hit the ground (thud by mass, dust)
-        Collapse // most of a building came down
+        Collapse, // most of a building came down
+        // Fire (BuildingFire):
+        FireStart,  // a room caught (smoke)
+        SmokeAlarm, // its smoke alarm goes off
+        Flashover,  // a room went up: the whole room alight
+        GlassOut,   // windows failed in the heat
+        FireOut     // a room's fire is out
     };
     Kind kind = Kind::Snap;
     glm::vec3 position{0.0f};
@@ -93,6 +100,23 @@ struct LiveStructure {
     float rubbleTimer = 0.0f;
     uint32_t version = 1;             // bumps when what's standing or settled changes (redraw)
     bool collapsedReported = false;
+    std::unique_ptr<BuildingFire> fire; // set once it has been on fire
+    float charTimer = 0.0f;             // redraws as it blackens
+};
+
+// A building on fire, for the fire department (EmergencyServices) and the view.
+struct FireSite {
+    uint64_t id = 0;            // the building (its lot's seed)
+    glm::vec3 centre{0.0f};     // middle of its footprint, at the ground
+    glm::vec3 hottest{0.0f};    // the worst room (where hoses aim)
+    glm::vec2 halfSize{5.0f};   // footprint half extents
+    int alarm = 0;              // BuildingFire::alarm
+    bool burning = false;
+    bool house = true;
+    int floors = 1;
+    int roomsInvolved = 0;
+    float heat = 0.0f;          // MW
+    float since = 0.0f;         // seconds since it caught
 };
 
 struct DestructionStats {
@@ -131,6 +155,16 @@ public:
     // Wakes the breakable building whose footprint is within `reach` of `point`. Index or -1.
     int wakeNear(const glm::vec3& point, float reach);
 
+    // Fire: sets the breakable building nearest `point` (within `reach`) alight
+    // in the room nearest `point`. accelerant: petrol / a blast / a car fire
+    // (it goes up fast). Index of the building or -1.
+    int igniteNear(const glm::vec3& point, float reach, bool accelerant);
+    std::vector<FireSite> fireSites() const;
+    // A firefighter's hose on the building `id`, reaching `point`, for `dt` s.
+    void hose(uint64_t id, const glm::vec3& point, float dt);
+    // Every fire's time to flashover and spread (1 = real; tests speed it up).
+    float fireTimeScale = 1.0f;
+
     void step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage, glm::vec3& playerPush);
     std::vector<DestructionEvent> takeEvents();
     // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
@@ -146,7 +180,8 @@ public:
     // unless `rebuild`: then every building stands again.
     void clear(bool rebuild);
 
-    // Save lines: "ruin <bx> <bz> <lot> <hex>".
+    // Save lines: "ruin <bx> <bz> <lot> <hex>", then for a burnt one
+    // "burn <bx> <bz> <lot> <rooms>" (BuildingFire::save).
     void save(std::ostream& f) const;
     bool loadLine(const std::string& line);
 
@@ -170,6 +205,7 @@ private:
     std::vector<DestructionEvent> m_events;
     std::vector<redline::ChunkCoord> m_rebuilds;
     float m_logTimer = 0.0f;
+    std::vector<float> m_fireSince; // per live structure: seconds since it caught
     // For PhysicsWorld::allowContact: which bodies are falling debris (by
     // body index), and each woken building's footprint (lo.x, lo.z, hi.x,
     // hi.z) with its ground height and its own static bodies.

@@ -80,6 +80,28 @@ struct CarFire {
     float sinceStart = 0.0f;
 };
 
+// A building on fire (destruction/BuildingFire), as the fire department sees
+// it: the game hands these over every step (setStructureFires).
+struct StructureFire {
+    uint32_t id = 0;            // stable for the building
+    glm::vec3 position{0.0f};   // the building's middle, at the ground
+    glm::vec3 hottest{0.0f};    // the worst room (where the water goes)
+    glm::vec2 halfSize{5.0f};   // its footprint
+    int alarm = 0;              // 0 nothing showing yet; 1 still, 2 still and box, 3 2-11, 4 3-11
+    int roomsAlight = 0;
+    int floors = 1;
+    bool burning = false;
+    bool house = true;
+    bool smokeAlarm = false;    // its alarms are going (a neighbour calls it in)
+};
+
+// A crew's hose on a building fire this step (the game cools that room).
+struct HoseLine {
+    uint32_t fire = 0;
+    glm::vec3 at{0.0f};
+    float seconds = 0.0f;
+};
+
 enum class UnitKind { Police, Ambulance, FireEngine };
 
 struct ServiceUnit {
@@ -138,6 +160,8 @@ struct Incident {
     bool closed = false;
     uint32_t patient = 0;
     uint32_t fireCar = 0;
+    uint32_t structureFire = 0;  // a building fire (StructureFire::id)
+    int alarm = 0;               // the alarm level it's been struck to
 };
 
 // What came out of a step, for the simulation to act on.
@@ -152,6 +176,7 @@ struct ServiceEvents {
     std::vector<std::string> messages;   // radio chatter for the screen
     std::vector<RadioLine> radio;        // what the dispatcher and units say out loud
     std::vector<glm::vec3> explosions;   // burning cars going up
+    std::vector<HoseLine> hoses;         // water on burning buildings
     std::vector<Disturbance> disturbances;
     // A traffic stop ended this step: a ticket to pay (dollars; whatever the
     // wallet can't cover the game reports back with record().paid()), or the
@@ -233,6 +258,13 @@ public:
               const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
               const std::vector<Disturbance>& disturbances, float time, float dt, ServiceEvents& out);
 
+    // The buildings on fire now (call every step before step(); the game
+    // gets them from the destruction system).
+    void setStructureFires(std::vector<StructureFire> fires) { m_structureFires = std::move(fires); }
+    const std::vector<StructureFire>& structureFires() const { return m_structureFires; }
+    // Most engines sent to one building (a 3-11 in Chicago is far more; the
+    // streets and the frame rate can't take that many).
+    int maxStructureEngines = 4;
     // A car catches fire (after `smoulder` seconds of smoke).
     void igniteCar(Car& car, float smoulder = 0.0f);
     // Fuel pouring out under a burning car: it goes up within `seconds`, not the usual minute or so.
@@ -375,6 +407,8 @@ private:
                     float time, float dt, ServiceEvents& out);
     void updateFires(const World& world, CarSystem& cars, PedestrianSystem& people, const PlayerStatus& player, float time,
                      float dt, ServiceEvents& out);
+    void updateStructureFires(const World& world, PedestrianSystem& people, const PlayerStatus& player, float time,
+                              ServiceEvents& out);
     void findCasualties(const World& world, PedestrianSystem& people, const PlayerStatus& player, float time);
     void watch(const redline::physics::PhysicsWorld& physics, TrafficSystem& traffic, PedestrianSystem& people,
                const PlayerStatus& player, const std::vector<Disturbance>& disturbances, float time, float dt);
@@ -397,6 +431,7 @@ private:
     WantedLevel m_wanted;
     std::vector<std::unique_ptr<ServiceUnit>> m_units;
     std::vector<CarFire> m_fires;
+    std::vector<StructureFire> m_structureFires;
     std::vector<Incident> m_incidents;
     std::unordered_map<uint32_t, CrewState> m_crew;
     std::unordered_map<uint32_t, float> m_downSince; // casualties: when they went down

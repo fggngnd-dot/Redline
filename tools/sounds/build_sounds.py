@@ -125,6 +125,10 @@ SOUNDS = [
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
     ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
     ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
+    # Building fires (destruction M2): a smoke alarm's T3 beeps heard through
+    # the walls from next door (one cycle), and windows failing in the heat.
+    ('fire/smoke_alarm', 'loop', [T(369847, 4.3, 8.7)]),
+    ('fire/window_out', 'hit', [T(613311, 0.0, 2.2), T(378568, 0.25, 2.2)]),
     # Buildings coming apart (destruction/): real collapses, timber and brick
     ('collapse/house', 'shot', [T(675967, 0.3, 12.0), T(487142, 0.0, 8.0)]),
     ('collapse/masonry', 'shot', [T(342891, 0.3, 21.0), T(77086, 0.0, 2.8)]),

@@ -23,6 +23,7 @@
 #include "motion/ActiveRagdoll.h"
 #include "motion/Activities.h"
 #include "motion/GetUp.h"
+#include "ScenarioPoints.h"
 #include "Streets.h"
 #include "Traffic.h"
 #include "World.h"
@@ -38,6 +39,7 @@
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -271,6 +273,15 @@ struct Pedestrian {
     int dogBuild = 0;
     glm::vec3 dogPos{0.0f};
     float dogYaw = 0.0f, dogPhase = 0.0f, dogSpeed = 0.0f, dogSniff = 0.0f;
+    // At a scenario point (ScenarioPoints.h): walking over to it, then using it.
+    uint32_t pointKey = 0;      // the point (0: none)
+    bool toPoint = false;       // still on the way over
+    glm::vec2 pointAt{0.0f};
+    float pointYaw = 0.0f;
+    float pointSeat = -1.0f;
+    float pointStay = 0.0f;
+    motion::Activity pointAct = motion::Activity::None;
+    float nextPointLook = 0.0f; // game time of their next look round for one
 
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{}, blendFrom{};
@@ -389,6 +400,14 @@ public:
         int activities[int(motion::Activity::Count)] = {};
     };
     AmbientStats ambientStats() const;
+    // Scenario points (ScenarioPoints.h): a block's points (worked out once,
+    // then kept while the block is near), how many times someone walking by
+    // stepped over to use one, and how many are at one now.
+    const std::vector<ScenarioPoint>& blockPoints(const World& world, int bx, int bz);
+    int pointVisits() const { return m_pointVisits; }
+    int peopleAtPoints() const;
+    // The population table's row for this place at the current hour (Population.h).
+    PopRow populationAt(const World& world, glm::vec2 p) const;
     struct Scene; // a little scene of everyday life (AmbientScene.h)
     // Screenshot / test helper: starts a scene of `kind` (see Ambient.cpp:
     // 0 bench, 1 group, 2 loner, 3 worker, 4 argument, 5 busker, 6 play,
@@ -424,6 +443,10 @@ private:
     void ambientPose(Pedestrian& p, redline::physics::HumanoidPose& pose, float dt);
     Pedestrian& addPerson(const World& world, glm::vec2 at, float yaw, int look, uint64_t seed);
     std::vector<std::unique_ptr<Scene>> m_scenes;
+    std::unordered_map<uint64_t, std::vector<ScenarioPoint>> m_points;
+    int m_pointVisits = 0;
+    int pointUsers(uint32_t key) const;
+    void lookForPoint(const World& world, Pedestrian& p);
     std::vector<DroppedProp> m_dropped;
     uint32_t m_nextScene = 1;
     float m_nextSceneTry = 0.0f;

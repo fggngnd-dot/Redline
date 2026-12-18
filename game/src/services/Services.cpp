@@ -71,6 +71,7 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_dogs.clear();
     m_scent.clear();
     m_fires.clear();
+    m_structureFires.clear();
     m_incidents.clear();
     m_crew.clear();
     m_downSince.clear();
@@ -948,6 +949,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     }
 
     updateFires(w, cars, people, player, time, dt, out);
+    updateStructureFires(w, people, player, time, out);
     findCasualties(w, people, player, time);
 
     // Enough police for the wanted level, sent to where the suspect was last placed.
@@ -1542,7 +1544,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         }
         if (!hurt)
             return 0;
-        float best = 30.0f;
+        float best = 60.0f; // a partner off chasing someone runs back for them
         for (uint32_t id : u.crew) {
             Pedestrian* p = people.find(id);
             if (p && !p->hidden && p->state == Pedestrian::State::Responding && p->id != hurt->id) {
@@ -2078,6 +2080,77 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
     }
 }
 
+// ---- Building fires ----------------------------------------------------------------------
+//
+// Chicago-style alarms: a still alarm (the nearest engine) for smoke, a
+// "still and box" once fire is showing, then 2-11 and 3-11 as it spreads.
+// Each step up sends more engines (capped: the city has more, the frame doesn't).
+
+namespace {
+const char* alarmName(int alarm)
+{
+    switch (alarm) {
+    case 1: return "Still alarm";
+    case 2: return "Still and box alarm";
+    case 3: return "2-11 alarm";
+    default: return "3-11 alarm";
+    }
+}
+} // namespace
+
+void EmergencyServices::updateStructureFires(const World& w, PedestrianSystem& people, const PlayerStatus& player, float time,
+                                             ServiceEvents& out)
+{
+    for (const StructureFire& f : m_structureFires) {
+        if (!f.burning || f.alarm <= 0)
+            continue;
+        Incident* inc = nullptr;
+        for (Incident& i : m_incidents)
+            if (!i.closed && i.structureFire == f.id)
+                inc = &i;
+        if (!inc) {
+            // Somebody has to notice: the alarms going, heard next door; or
+            // smoke and flames, seen down the street.
+            const float range = f.alarm >= 2 ? 220.0f : f.smokeAlarm ? 60.0f : 0.0f;
+            bool witness = range > 0.0f && flatDistance(player.feet, f.position) < range;
+            for (const auto& q : people.people())
+                if (!witness && q->role == Pedestrian::Role::Civilian && !q->hidden && flatDistance(q->position, f.position) < range)
+                    witness = true;
+            if (!witness && f.alarm < 3)
+                continue;
+            Incident n;
+            n.id = m_nextIncident++;
+            n.type = Incident::Type::Fire;
+            n.position = f.position;
+            n.what = f.house ? "a house on fire" : "a building on fire";
+            n.time = time;
+            n.structureFire = f.id;
+            m_incidents.push_back(n);
+            inc = &m_incidents.back();
+            m_pendingMessages.push_back({time, std::string("911: ") + (f.alarm >= 2 ? "flames showing from " : "smoke alarms going off in ") +
+                                                   (f.house ? "a house, " : "an apartment building, ") + services::radioPlace(w, f.position)});
+        }
+        if (f.alarm <= inc->alarm)
+            continue;
+        // Struck up: more engines.
+        inc->alarm = f.alarm;
+        int engines = 0;
+        for (const auto& u : m_units)
+            if (u->kind == UnitKind::FireEngine && u->incident == inc->id && u->phase != ServiceUnit::Phase::Returning)
+                ++engines;
+        const int want = std::min(maxStructureEngines, f.alarm);
+        std::string sent;
+        for (int k = engines; k < want; ++k) {
+            ServiceUnit* u = dispatch(w, UnitKind::FireEngine, xz(f.position), inc->id, true, time);
+            if (!u)
+                break;
+            sent += (sent.empty() ? "" : ", ") + callsign(*u) + " from " + u->homeName;
+        }
+        say(out, std::string(alarmName(f.alarm)) + (f.house ? ", house fire" : ", building fire") +
+                     (sent.empty() ? std::string(": no more engines free") : ": " + sent));
+    }
+}
+
 void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
                                    ServiceUnit& u, float time, float dt, ServiceEvents& out)
 {
@@ -2091,8 +2164,16 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
         if (inc && f.carId == inc->fireCar)
             fire = &f;
     const glm::vec3 carPos = a->car ? a->car->current.position : a->position;
+    const StructureFire* building = nullptr;
+    if (inc && inc->structureFire)
+        for (const StructureFire& f : m_structureFires)
+            if (f.id == inc->structureFire)
+                building = &f;
+    const bool forBuilding = inc && inc->structureFire;
 
-    const bool done = !fire || fire->out;
+    const bool done = forBuilding ? (!building || !building->burning) : (!fire || fire->out);
+    if (forBuilding && done && inc && !inc->closed && u.phase == P::OnScene)
+        say(out, "Firefighters: the building fire is out");
     if (done && u.phase != P::Returning && (u.phase != P::OnScene || u.phaseTime > 6.0f)) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
             if (inc)
@@ -2114,7 +2195,9 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
     switch (u.phase) {
     case P::Driving: {
         const bool safe = sceneSafe(u.scene, time);
-        const float toScene = glm::length(xz(carPos) - u.scene);
+        // A building: the engine stops in the street out front, not at its middle.
+        const float reach = building ? std::max(building->halfSize.x, building->halfSize.y) : 0.0f;
+        const float toScene = std::max(0.0f, glm::length(xz(carPos) - u.scene) - reach);
         if (!safe && !u.staged && toScene < 170.0f) {
             if (glm::length(u.staging) < 1.0f)
                 u.staging = stagingPoint(w, u.scene, xz(carPos));
@@ -2133,8 +2216,11 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
             u.phase = P::OnScene;
             u.phaseTime = 0.0f;
             crewOut(w, traffic, people, u);
-            say(out, "Fire engine on scene");
-            unitSays(time, u, callsign(u) + ", on scene. We have a working vehicle fire, one car fully involved.");
+            say(out, building ? std::string("Fire engine on scene: ") + (building->alarm >= 2 ? "fire showing" : "smoke showing") +
+                                    (building->house ? " from a house" : " from an apartment building")
+                              : std::string("Fire engine on scene"));
+            if (!building)
+                unitSays(time, u, callsign(u) + ", on scene. We have a working vehicle fire, one car fully involved.");
         }
         break;
     }
@@ -2150,6 +2236,33 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
         }
         break;
     case P::OnScene: {
+        if (building) {
+            // Hose lines from the engine's side of the building, aimed at the
+            // worst room's windows (an offensive attack from outside).
+            const glm::vec2 centre = xz(building->position);
+            const glm::vec2 from = glm::normalize(xz(carPos) - centre + glm::vec2(1e-3f));
+            const float stand = std::max(building->halfSize.x, building->halfSize.y) + 3.5f;
+            for (size_t i = 0; i < u.crew.size(); ++i) {
+                Pedestrian* m = people.find(u.crew[i]);
+                if (!m || m->hidden || m->state != Pedestrian::State::Responding)
+                    continue;
+                const float ang = (float(i) - 1.0f) * 0.35f;
+                const glm::vec2 dir{from.x * std::cos(ang) - from.y * std::sin(ang), from.x * std::sin(ang) + from.y * std::cos(ang)};
+                Pedestrian::Orders& o = m->orders;
+                o.hasGoal = true;
+                o.goal = centre + dir * (stand + 0.5f * float(i));
+                o.speed = 3.0f;
+                o.arriveWithin = 0.6f;
+                o.hasFace = true;
+                o.face = building->hottest;
+                const bool there = m->atGoal();
+                o.action = there ? A::Hose : A::None;
+                m_crew[m->id].task = there ? Task::Hose : Task::ToScene;
+                if (there)
+                    out.hoses.push_back({building->id, building->hottest, dt});
+            }
+            break;
+        }
         if (!fire || fire->out) {
             for (uint32_t id : u.crew)
                 if (Pedestrian* m = people.find(id)) {

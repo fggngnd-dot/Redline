@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <glm/geometric.hpp>
 #include <utility>
@@ -170,6 +171,42 @@ void Structure::findBonds()
             m_bonds.push_back(bond);
         }
     }
+    // Masonry bearing walls run up through the floors: the joists (here the
+    // slab) pocket into them. Tie each storey's brick or concrete wall to the
+    // one under it across the slab, so a burnt-out floor leaves the shell up.
+    for (size_t oi = 0; oi < n; ++oi) {
+        const size_t i = order[oi];
+        const Chunk& ci = m_chunks[i];
+        if (ci.mat == StructMat::WoodFrame || ci.mat == StructMat::Roof || m_spec.elements[size_t(ci.element)].role != "wall")
+            continue;
+        for (size_t oj = oi + 1; oj < n; ++oj) {
+            const size_t j = order[oj];
+            if (lo[j].x > hi[i].x)
+                break;
+            const Chunk& cj = m_chunks[j];
+            if (cj.mat == StructMat::WoodFrame || cj.mat == StructMat::Roof || m_spec.elements[size_t(cj.element)].role != "wall")
+                continue;
+            const size_t up = lo[j].y > lo[i].y ? j : i, down = up == j ? i : j;
+            const float gap = lo[up].y - hi[down].y;
+            if (gap < 0.1f || gap > 0.45f)
+                continue;
+            const float ox = std::min(hi[i].x, hi[j].x) - std::max(lo[i].x, lo[j].x) - 0.05f;
+            const float oz = std::min(hi[i].z, hi[j].z) - std::max(lo[i].z, lo[j].z) - 0.05f;
+            if (ox <= 0.05f || oz <= 0.05f)
+                continue;
+            Bond bond;
+            bond.a = int(std::min(i, j));
+            bond.b = int(std::max(i, j));
+            bond.area = ox * oz * 0.6f;
+            bond.tie = true;
+            bond.point = glm::vec3((std::max(lo[i].x, lo[j].x) + std::min(hi[i].x, hi[j].x)) * 0.5f, (lo[up].y + hi[down].y) * 0.5f,
+                                   (std::max(lo[i].z, lo[j].z) + std::min(hi[i].z, hi[j].z)) * 0.5f);
+            bond.normal = size_t(bond.a) == down ? glm::vec3(0, 1, 0) : glm::vec3(0, -1, 0);
+            m_chunks[i].bonds.push_back(int(m_bonds.size()));
+            m_chunks[j].bonds.push_back(int(m_bonds.size()));
+            m_bonds.push_back(bond);
+        }
+    }
     // Same order on every platform (sort above is total), but keep each chunk's list tidy.
     for (Chunk& c : m_chunks)
         std::sort(c.bonds.begin(), c.bonds.end());
@@ -291,6 +328,29 @@ void Structure::step(float dt)
     }
 }
 
+void Structure::weaken(int i, float strength)
+{
+    if (i < 0 || size_t(i) >= m_chunks.size())
+        return;
+    Chunk& c = m_chunks[size_t(i)];
+    strength = std::clamp(strength, 0.0f, 1.0f);
+    if (strength >= c.strength - 1e-4f)
+        return;
+    // Only a real change re-runs the load pass (fire lowers it every step).
+    const bool worth = c.strength - strength > 0.02f || strength <= 0.0f;
+    if (!worth)
+        return;
+    c.strength = strength;
+    if (c.attached)
+        m_dirty = true;
+}
+
+void Structure::setCharred(int i, float charred)
+{
+    if (i >= 0 && size_t(i) < m_chunks.size())
+        m_chunks[size_t(i)].charred = std::clamp(charred, 0.0f, 1.0f);
+}
+
 StructureEvents Structure::takeEvents() { return std::exchange(m_events, {}); }
 
 void Structure::settle()
@@ -407,11 +467,14 @@ void Structure::computeLoads()
         return a < b;
     });
     constexpr float kLevel = 0.05f;
+    constexpr float kCantilever = 0.5f;
     for (int i : order) {
         const Chunk& c = m_chunks[size_t(i)];
         struct Path { int bond; float capacity; int to; };
         Path paths[48];
-        for (int pass = 0; pass < 2; ++pass) {
+        // Pass 0: resting on what's under it; 1: the same through masonry ties
+        // (once the floor between has burnt out); 2: hanging from the side.
+        for (int pass = 0; pass < 3; ++pass) {
             int count = 0;
             float total = 0.0f;
             for (int bi : c.bonds) {
@@ -419,9 +482,11 @@ void Structure::computeLoads()
                 const int j = other(b, i);
                 if (b.broken || dist[size_t(j)] < 0 || count >= 48)
                     continue;
+                if (b.tie != (pass == 1))
+                    continue;
                 const float dy = m_chunks[size_t(j)].centroid.y - c.centroid.y;
                 const bool below = dy < -kLevel || (std::abs(dy) <= kLevel && dist[size_t(j)] < dist[size_t(i)]);
-                if (pass == 0 ? !below : dist[size_t(j)] >= dist[size_t(i)])
+                if (pass < 2 ? !below : dist[size_t(j)] >= dist[size_t(i)])
                     continue;
                 const glm::vec3 n2 = b.a == i ? b.normal : -b.normal; // from i toward j
                 const MaterialInfo& mi = materialInfo(c.mat);
@@ -433,8 +498,19 @@ void Structure::computeLoads()
                     cap = std::min(mi.lateral, mj.lateral) * 0.6f;
                 else                   // held at the side
                     cap = std::min(mi.lateral, mj.lateral);
+                cap *= std::min(c.strength, m_chunks[size_t(j)].strength);
+                if (pass == 2)
+                    cap *= kCantilever; // nothing under it at all: it bends, not just shears
                 paths[count++] = {bi, cap * b.area, j};
                 total += cap * b.area;
+            }
+            if (total <= 0.0f && count > 0) {
+                // Its supports are burnt through: they carry nothing at all.
+                for (int k = 0; k < count; ++k)
+                    m_bonds[size_t(paths[k].bond)].stress = 10.0f;
+                if (pass == 0)
+                    continue; // a masonry wall may still stand on the one below
+                break;
             }
             if (total <= 0.0f)
                 continue; // nothing below: try hanging (second pass)

@@ -1851,6 +1851,10 @@ Element boxElement(glm::vec3 lo, glm::vec3 hi, StructMat mat, const std::vector<
     return e;
 }
 
+// Where wallBand records its window openings while a breakable building's
+// spec is being made (null otherwise).
+thread_local std::vector<destruction::Opening>* g_openings = nullptr;
+
 // One floor's band of an outside wall, cut into piers and the pieces above
 // and below each window. alongX: the wall runs along X at z = c (else along Z
 // at x = c); out = which way its outside faces (+1 / -1 on the other axis).
@@ -1865,29 +1869,44 @@ void wallBand(std::vector<Element>& out, bool alongX, float a0, float a1, float 
     skins[size_t(outTag)] = w.outside;
     skins[size_t(inTag)] = w.inside;
     const glm::vec3 cell = alongX ? glm::vec3(1.5f, 1.7f, 9.0f) : glm::vec3(9.0f, 1.7f, 1.5f);
-    auto piece = [&](float p0, float p1, float q0, float q1) {
+    auto piece = [&](float p0, float p1, float q0, float q1, bool lintel = false) {
         if (p1 - p0 < 0.08f || q1 - q0 < 0.08f)
             return;
         const glm::vec3 lo = alongX ? glm::vec3(p0, q0, c0) : glm::vec3(c0, q0, p0);
         const glm::vec3 hi = alongX ? glm::vec3(p1, q1, c1) : glm::vec3(c1, q1, p1);
-        out.push_back(boxElement(lo, hi, w.mat, skins, core, cell, "wall"));
+        const StructMat mat = w.mat;
+        out.push_back(boxElement(lo, hi, mat, skins, core, lintel ? glm::vec3(9.0f) : cell, "wall"));
     };
     const float len = a1 - a0;
     const int n = windows ? int(std::floor(len / w.bay)) : 0;
-    if (n < 1 || y1 - y0 < w.sill + w.winH + 0.15f) {
+    // Tall windows on a low storey: shorter, so it still has them.
+    const float winH = std::min(w.winH, y1 - y0 - w.sill - 0.5f);
+    if (n < 1 || winH < 0.8f) {
         piece(a0, a1, y0, y1);
         return;
     }
     const float step = len / float(n);
     float at = a0;
-    const float ys = y0 + w.sill, yt = ys + w.winH;
+    const float ys = y0 + w.sill, yt = ys + winH;
     for (int i = 0; i < n; ++i) {
         const float mid = a0 + (float(i) + 0.5f) * step;
         const float w0 = mid - w.winW * 0.5f, w1 = mid + w.winW * 0.5f;
-        piece(at, w0, y0, y1);         // pier
+        // The lintel over it bears a little way into the piers each side
+        // (so it rests on them rather than hanging off their sides).
+        const float b = std::min(0.2f, (step - w.winW) * 0.25f);
+        piece(at, w0 - b, y0, y1);     // pier
+        piece(w0 - b, w0, y0, yt);     // jamb
         piece(w0, w1, y0, ys);         // under the window
-        piece(w0, w1, yt, y1);         // over it
-        at = w1;
+        piece(w1, w1 + b, y0, yt);     // jamb
+        piece(w0 - b, w1 + b, yt, y1, true); // the lintel, one piece
+        if (g_openings) {
+            destruction::Opening o;
+            o.centre = alongX ? glm::vec3(mid, (ys + yt) * 0.5f, c) : glm::vec3(c, (ys + yt) * 0.5f, mid);
+            o.out = alongX ? glm::vec3(0.0f, 0.0f, float(outSign)) : glm::vec3(float(outSign), 0.0f, 0.0f);
+            o.size = {w.winW, winH};
+            g_openings->push_back(o);
+        }
+        at = w1 + b;
     }
     piece(at, a1, y0, y1);
 }
@@ -2022,6 +2041,10 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         spec = {};
         spec.id = lot.seed;
         spec.house = true;
+        // About half the houses have engineered floor joists (newer builds
+        // and remodels); the rest old sawn lumber.
+        spec.engineered = Random(hashOf(lot.seed, 611)).chance(0.5f);
+        g_openings = &spec.openings;
         spec.floors = floors;
         spec.baseY = baseY;
         spec.lo = {x0 - 1.0f, z0 - 1.0f};
@@ -2091,6 +2114,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
                                                cskins, core, {9.0f, 1.4f, 9.0f}, "chimney"));
         }
         spec.topY = top + rh + 0.6f;
+        g_openings = nullptr;
         return true;
     }
 
@@ -2104,6 +2128,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
         return true;
     const FacadeLook f = lookFor(lot, block.density);
     destruction::StructureSpec& spec = *out;
+    g_openings = &spec.openings; // walk-ups: old-growth joists and brick (not engineered)
     spec = {};
     spec.id = lot.seed;
     spec.floors = m.floors;
@@ -2154,6 +2179,7 @@ bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, dest
     wallBand(spec.elements, true, x0, x1, z1, +1, t, y, baseY + m.height, w, false, core);
     wallBand(spec.elements, false, z0 + t, z1 - t, x0, -1, t, y, baseY + m.height, w, false, core);
     wallBand(spec.elements, false, z0 + t, z1 - t, x1, +1, t, y, baseY + m.height, w, false, core);
+    g_openings = nullptr;
     return true;
 }
 
