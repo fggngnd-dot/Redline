@@ -1013,7 +1013,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     if (a.distraction <= 0.0f && speed > 6.0f && rng.chance(dt * 0.004f))
         a.distraction = rng.range(1.2f, 2.4f); // eyes on the phone...
     const uint32_t selfId = a.car ? a.car->id : (0x80000000u | a.id);
-    float obstacleStop = 1e30f, leadSpeed = 1e30f;
+    float obstacleStop = 1e30f, leadSpeed = 1e30f, personStop = 1e30f;
     const TrafficObstacle* blocker = nullptr;
     bool threat = false;
     float threatSide = 0.0f;
@@ -1090,7 +1090,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             if (o.person && a.unit && a.car && a.blockedTime > 8.0f && alongMe < 15.0f && a.overtake <= 0.0f && !a.orders.chase)
                 a.overtake = 3.0f + alongMe / 6.0f; // people who won't move (a fight in the road): go round them
             if (o.person)
-                obstacleStop = std::min(obstacleStop, edge - 2.5f);
+                personStop = std::min(personStop, edge - 2.5f);
             else if (edge - a.gap < obstacleStop) {
                 obstacleStop = edge - a.gap;
                 leadSpeed = glm::dot(o.velocity, tan);
@@ -1100,6 +1100,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     }
     if (a.distraction > 0.0f && !threat && obstacleStop < 1e29f && blocker && !blocker->player)
         obstacleStop = 1e30f; // didn't see the car ahead stop...
+    obstacleStop = std::min(obstacleStop, personStop); // (but someone stepping out in front is always seen)
 
     // Stop lines: comfortable braking. Cars and people: firmer.
     const float toStop = stopAt - front;

@@ -1078,6 +1078,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     e.bone = hurtBy.severedBone;
                     m_blood.push_back(e);
                 }
+                if (std::getenv("REDLINE_HIT_LOG"))
+                    std::printf("[hit] person %u state %d role %d hit by car %08x at %.1f m/s (player %d siren %d serviceDriving %d parked %d stalled %d) at %.1f,%.1f\n",
+                                p.id, int(p.state), int(p.role), car.carId, carSpeed, int(car.player), int(car.siren), int(car.serviceDriving),
+                                int(car.parkedService), int(car.stalled), pos.x, pos.y);
                 Disturbance d;
                 d.kind = K::PersonHit;
                 d.position = p.position;
