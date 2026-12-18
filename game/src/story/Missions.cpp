@@ -143,6 +143,7 @@ struct MissionSystem::Snapshot {
 
 MissionSystem::MissionSystem(const World& world) : m_world(world)
 {
+    m_rng.seed(std::random_device{}()); // a new restaurant and a new stranger each session (tests call seed())
     const map::MapPlaces places(world);
     for (const map::MapPlace& p : places.all()) {
         if (p.name.empty())
