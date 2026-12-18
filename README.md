@@ -611,8 +611,22 @@ recording (only the police radio's voices are text-to-speech):
   riff on an acoustic guitar for the theme.
 - **Police radio**: a real walkie-talkie keying up and its squelch tail, and
   real static between stations under the voice.
+- **Traffic**: the nearest five cars each play their own model's engine
+  recordings and tyres on the road, following their speed and gears.
+- **The world around you**: ambience beds that crossfade with where you are and
+  the hour (a New York street by day, a quiet city at night, New Jersey park
+  birds, southern Illinois summer woods, North Carolina crickets at night,
+  mountain wind, waves on a Midwest lake shore), muffled indoors and in a car;
+  an elevated train going over in Queens when you're near the El.
+- **Footsteps**: single steps cut from real walking and running recordings on
+  concrete, wood, gravel, grass and sand, for you and the people near you,
+  landing with each stride.
+- **Animals**: wolves howling in Alaska (mostly at night), coyotes, bull elk
+  bugling in Colorado, wild hogs grunting and squealing, a black bear's growl
+  when it's had enough of you, red foxes screaming at night. Calls carry as far
+  as they do outdoors, late and dulled with distance.
 
-They are FLAC files in `assets/sounds` (about 11 MB, copied next to the game
+They are FLAC files in `assets/sounds` (about 38 MB, copied next to the game
 on configure), cut from Freesound recordings under CC0 or CC BY (never NC) by
 `tools/sounds/build_sounds.py`, which also writes the credits in
 `assets/sounds/CREDITS.md`. `RedlineSoundChecks` fails if any `Voice` in the

@@ -64,6 +64,11 @@ public:
                 const glm::vec3& listenerRight);
     // The sirens wailing around the listener (the nearest two are heard).
     void sirens(const std::vector<SirenSource>& sources, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // The traffic going by: the nearest few cars' engines (each its own model's
+    // recordings) and their tyres on the road. `own`: the player's car (CarAudio::update has it).
+    void traffic(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener, const glm::vec3& listenerRight,
+                 float dt);
+    int trafficVoices() const;
 
 private:
     void playOneShot(const std::vector<redline::audio::ClipPtr>& takes, float gain, float pan, float pitch, float cutoff,
@@ -75,6 +80,14 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_road, m_squeal, m_horn;
     std::shared_ptr<redline::audio::LoopVoice> m_sirens[2][3];
     std::vector<redline::audio::ClipPtr> m_crashHeavy, m_crashLight, m_crashGlass, m_honks, m_shotsNear, m_shotsFar;
+    struct TrafficVoice {
+        std::shared_ptr<EngineVoice> engine;
+        std::shared_ptr<redline::audio::LoopVoice> road;
+        uint32_t agent = 0; // 0 = free
+        float rpm = 800.0f;
+    };
+    static constexpr int kTrafficVoices = 5;
+    TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
     uint32_t m_seed = 1;
     bool m_hornWasOn = false;

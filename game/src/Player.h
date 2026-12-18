@@ -96,6 +96,7 @@ public:
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
+    const LocomotionState& locomotion() const { return m_loco; } // stride phase (footsteps)
 
     // What's in the player's hands and whether they're aiming (set by the
     // combat system before each step). While aiming, the body faces

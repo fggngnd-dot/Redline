@@ -8,6 +8,23 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 
 | Used for | Recording | By | Licence |
 |---|---|---|---|
+| amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/city_night | [Night city atmosphere](https://freesound.org/people/Soundkrampf/sounds/237329/) | Soundkrampf | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/el_train | [Astoria NYC - Elevated train passes above, water droplets](https://freesound.org/people/flood-mix/sounds/413387/) | flood-mix | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/lake | [LakeWavesOct25th2015.WAV](https://freesound.org/people/kvgarlic/sounds/326097/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/night | [Night Crickets Back Porch.aiff](https://freesound.org/people/hdfreema/sounds/333221/) | hdfreema | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/park | [Spring Birds Loop with Low-Cut (New Jersey)](https://freesound.org/people/hargissssound/sounds/345852/) | hargissssound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/wind | [Wind singing in the mountain, some night cricket in background](https://freesound.org/people/felix.blume/sounds/165526/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/woods | [Hot summer woods hawk Deer snort Little Grassy RTR Trail July 2 2025](https://freesound.org/people/kvgarlic/sounds/816601/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/bear_growl | [Bear Angry Growl](https://freesound.org/people/celldroid/sounds/763026/) | celldroid | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/boar_grunt | [Wild Boar / Grunting Growling](https://freesound.org/people/TheVeoMammoth11/sounds/492655/) | TheVeoMammoth11 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/boar_grunt | [Wild Boar / Grunting / Squealing](https://freesound.org/people/TheVeoMammoth11/sounds/492654/) | TheVeoMammoth11 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/coyote | [coyote barks and howls](https://freesound.org/people/dkaufman/sounds/256533/) | dkaufman | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/coyote | [Coyotes 2.mp3](https://freesound.org/people/robertjd/sounds/69584/) | robertjd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/elk_bugle | [Elk 3.wav](https://freesound.org/people/Hyperionn/sounds/250188/) | Hyperionn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/elk_bugle | [Elk 9.wav](https://freesound.org/people/Hyperionn/sounds/250190/) | Hyperionn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/fox_scream | [Fox screaming in the night.mp3](https://freesound.org/people/craigsays/sounds/537586/) | craigsays | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/wolf_howl | [Cooper Creek 20160313_014852 solitary wolf howl very clear.wav](https://freesound.org/people/betchkal/sounds/500646/) | betchkal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_glass | [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -23,7 +40,6 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| engines/flat6 | [vehicle car porsche 911 revving engine motor boxer](https://freesound.org/people/jerry.berumen/sounds/772802/) | jerry.berumen | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -31,7 +47,6 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | engines/inline4 | [21_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162518/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [21_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162521/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline6 | [Toyota Altezza Lexus IS200 1G-FE from idle to accelerate to idle and turn off](https://freesound.org/people/qopsinonstudios/sounds/768641/) | qopsinonstudios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| engines/v6 | [Car Revving (Engine and Exhaust Mix)](https://freesound.org/people/EvanBoyerman/sounds/755999/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v6 | [Sports Car Idling - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754777/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -78,6 +93,15 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | radio/squelch_tail | [End radio transmission](https://freesound.org/people/ReadeOnly/sounds/47646/) | ReadeOnly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | radio/squelch_tail | [Radio Sign Off / Squelch](https://freesound.org/people/JovianSounds/sounds/524205/) | JovianSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | radio/static | [Radio Static.mp3](https://freesound.org/people/Percy%20Duke/sounds/23503/) | Percy Duke | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| steps/concrete_run | [Footsteps Running On Concrete Floor Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565708/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/concrete_walk | [Footsteps Walking On Concrete Floor Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565711/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/grass_run | [run grass.wav](https://freesound.org/people/taure/sounds/575317/) | taure | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/grass_walk | [Footsteps_Grass_1.wav](https://freesound.org/people/SilentStrikeZ/sounds/389625/) | SilentStrikeZ | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/gravel_run | [Footsteps Running On Gravel Stones Snow Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565706/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/gravel_walk | [Footsteps Walking On Gravel Stones Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565720/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/sand_walk | [Footsteps on sand.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/383490/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/wood_run | [Footsteps Running On Wooden Floor Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565713/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/wood_walk | [Footsteps Walking On Wooden Floor Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565716/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ui/back | [Fuze Switch Flick](https://freesound.org/people/LordForklift/sounds/448394/) | LordForklift | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ui/confirm | [Switch Flip #1](https://freesound.org/people/IanStarGem/sounds/278205/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ui/move | [Switch Flip #2](https://freesound.org/people/IanStarGem/sounds/278204/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

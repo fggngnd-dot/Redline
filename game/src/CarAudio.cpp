@@ -304,6 +304,104 @@ CarAudio::~CarAudio()
     for (auto& slot : m_sirens)
         for (auto& v : slot)
             m_device.remove(v.get());
+    for (TrafficVoice& t : m_traffic) {
+        if (t.engine)
+            m_device.remove(t.engine.get());
+        if (t.road)
+            m_device.remove(t.road.get());
+    }
+}
+
+int CarAudio::trafficVoices() const
+{
+    int n = 0;
+    for (const TrafficVoice& t : m_traffic)
+        n += t.agent != 0 ? 1 : 0;
+    return n;
+}
+
+void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener,
+                       const glm::vec3& listenerRight, float dt)
+{
+    // The nearest moving (or idling) cars within earshot.
+    constexpr float kReach = 70.0f;
+    std::vector<std::pair<float, const TrafficAgent*>> near;
+    for (const auto& a : traffic.agents()) {
+        if (a->mode == TrafficAgent::Mode::Abandoned || (own && a->car == own))
+            continue;
+        const float d = glm::length(a->position - listener);
+        if (d < kReach)
+            near.emplace_back(d, a.get());
+    }
+    std::sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    if (near.size() > size_t(kTrafficVoices))
+        near.resize(size_t(kTrafficVoices));
+
+    auto isNear = [&](uint32_t id) {
+        for (const auto& n : near)
+            if (n.second->id == id)
+                return true;
+        return false;
+    };
+    // Free the voices of cars that drove off; then give the newcomers a voice.
+    for (TrafficVoice& t : m_traffic)
+        if (t.agent && !isNear(t.agent)) {
+            m_device.remove(t.engine.get());
+            m_device.remove(t.road.get());
+            t = TrafficVoice{};
+        }
+    for (const auto& [d, a] : near) {
+        TrafficVoice* v = nullptr;
+        for (TrafficVoice& t : m_traffic)
+            if (t.agent == a->id)
+                v = &t;
+        if (!v) {
+            for (TrafficVoice& t : m_traffic)
+                if (!t.agent) {
+                    v = &t;
+                    break;
+                }
+            if (!v)
+                continue;
+            const CarDesign& design = carCatalogue()[size_t(a->model) % carCatalogue().size()];
+            v->agent = a->id;
+            v->engine = std::make_shared<EngineVoice>(engineTable(design.sound), design.sound == EngineSound::Electric,
+                                                      a->id * 7919u + 3u);
+            v->engine->redline = design.physics.redlineRpm;
+            v->road = std::make_shared<LoopVoice>(m_bank.get("cars/road"), Bus::Effects, float(a->id % 7));
+            v->rpm = 800.0f;
+            m_device.add(v->engine);
+            m_device.add(v->road);
+        }
+        // The revs: a physics car knows them; a far-off ghost gets them from its
+        // speed through a plain five-speed box (shifting at ~2,900 rpm).
+        float rpm, load;
+        if (a->car && a->car->vehicle) {
+            const auto& s = a->car->vehicle->state();
+            rpm = s.rpm;
+            load = s.throttle;
+        } else {
+            const float speed = std::max(0.0f, a->speed);
+            const float gearWidth = 7.0f; // m/s per gear
+            const int gear = std::min(4, int(speed / gearWidth));
+            const float inGear = (speed - float(gear) * gearWidth) / gearWidth;
+            rpm = speed < 0.8f ? 800.0f : 1300.0f + 1600.0f * std::min(1.0f, inGear) + 150.0f * float(gear);
+            load = a->braking || speed < 0.8f ? 0.05f : 0.45f;
+        }
+        v->rpm += (rpm - v->rpm) * std::min(1.0f, dt * 6.0f);
+        const glm::vec3 off = a->position - listener;
+        const float pan = d > 0.5f ? glm::dot(off / d, listenerRight) * 0.7f : 0.0f;
+        const float near01 = 1.0f / (1.0f + (d / 9.0f) * (d / 9.0f));
+        const float fade = std::clamp((kReach - d) / 15.0f, 0.0f, 1.0f); // no pop at the edge of earshot
+        v->engine->rpm = v->rpm;
+        v->engine->load = load;
+        v->engine->volume = 0.55f * near01 * fade;
+        v->engine->pan = pan;
+        const float speed = std::abs(a->speed);
+        v->road->gain = std::min(1.0f, speed / 18.0f) * 0.5f * near01 * fade;
+        v->road->pitch = 0.8f + std::min(0.5f, speed / 60.0f);
+        v->road->pan = pan;
+    }
 }
 
 void CarAudio::playOneShot(const std::vector<ClipPtr>& takes, float gain, float pan, float pitch, float cutoff, float delay)

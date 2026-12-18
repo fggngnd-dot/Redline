@@ -56,6 +56,7 @@
 //   F10               traffic and people on/off
 
 #include "CarAudio.h"
+#include "WorldAudio.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -352,6 +353,7 @@ bool writeRadioDemo(const std::string& path)
 //   --menu-row N               with --menu: move the selection down N rows
 //   --menu-time S              with --menu intro: start the intro S seconds in
 //   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
+//   --world-audio-demo FILE.wav write every ambience bed, footsteps on each surface, the El and the animals, then quit
 //   --settings-file PATH       read and write settings here instead of the usual place
 //   --substation N D           start on foot D m in front of substation N's gate (0-10), facing it
 //   --blackout N               at frame 3, substation N trips (its district goes dark; a crew comes to fix it)
@@ -510,6 +512,7 @@ struct Options {
     int menuRow = 0;
     float menuTime = 0.0f;
     std::string menuAudioDemo;
+    std::string worldAudioDemo;
     std::string settingsFile;
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
@@ -854,6 +857,8 @@ Options parseOptions(int argc, char** argv)
             o.menuTime = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--menu-audio-demo") && i + 1 < argc) {
             o.menuAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--world-audio-demo") && i + 1 < argc) {
+            o.worldAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
             o.devTest = argv[++i];
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
@@ -1025,6 +1030,11 @@ int run(int argc, char** argv)
     if (!opt.menuAudioDemo.empty()) {
         const bool ok = sandbox::ui::renderMenuAudioDemo(opt.menuAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.menuAudioDemo : "Could not write " + opt.menuAudioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.worldAudioDemo.empty()) {
+        const bool ok = sandbox::renderWorldAudioDemo(opt.worldAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.worldAudioDemo : "Could not write " + opt.worldAudioDemo);
         return ok ? 0 : 1;
     }
 
@@ -1249,6 +1259,8 @@ int run(int argc, char** argv)
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
     sandbox::CarAudio carAudio(*audio);
+    // Ambience, footsteps, the El, the animals (WorldAudio.h).
+    sandbox::WorldAudio worldAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     combatView.loadHud(renderer);
@@ -3801,6 +3813,8 @@ int run(int argc, char** argv)
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
+            carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
+            worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
