@@ -200,6 +200,11 @@ public:
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
     bool instancing = true;
+    // Temporal anti-aliasing: the camera shifts by a fraction of a pixel every
+    // frame and each frame is blended with the last ones (moved to where
+    // they are now on screen). Smooths edges, shimmering windows, wires and
+    // grass far better than FXAA, which it replaces while on.
+    bool temporalAA = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -344,6 +349,24 @@ protected:
     // false if there is nothing to test against. Then hiddenByOccluders()
     // per draw (it counts what it skips in m_stats).
     bool prepareOcclusion(const CameraView& camera);
+    // Temporal AA. jitterCamera() at the start of render(): returns the camera
+    // to draw with (shifted by this frame's sub-pixel jitter when temporalAA
+    // is on) and works out m_taa for the TAA pass. finishTaaFrame() at the end.
+    CameraView jitterCamera(const CameraView& camera, glm::ivec2 size);
+    void finishTaaFrame();
+    struct TaaState {
+        bool active = false;       // TAA runs this frame
+        bool historyValid = false; // last frame's result can be used
+        glm::vec2 jitter{0.0f};    // this frame's shift in pixels
+        glm::mat4 viewProj{1.0f};  // this frame, without the jitter
+        glm::mat4 prevViewProj{1.0f};
+        glm::vec3 camera{0.0f};
+        glm::vec3 prevCamera{0.0f};
+        glm::ivec2 prevSize{0};
+        bool prevActive = false;
+        uint32_t frame = 0;
+        int history = 0; // which of the two history images is last frame's
+    } m_taa;
     bool hiddenByOccluders(const DrawEntry& d);
     OcclusionBuffer m_occlusion;
 

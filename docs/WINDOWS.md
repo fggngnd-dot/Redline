@@ -109,6 +109,7 @@ and copy the console text into the chat.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] F12 → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
+- [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
 - [ ] F12 → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.

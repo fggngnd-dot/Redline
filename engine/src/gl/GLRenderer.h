@@ -57,13 +57,14 @@ private:
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
     std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
-        m_tonemapShader, m_fxaaShader;
+        m_tonemapShader, m_fxaaShader, m_taaShader;
     struct Target {
         GLuint fbo = 0, texture = 0;
         int width = 0, height = 0;
     };
     GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0;
     Target m_ao, m_aoBlur, m_hdr, m_ldr;
+    Target m_taaTargets[2]; // temporal AA: this frame's result and last frame's (Renderer::m_taa.history)
     static constexpr int kBloomLevels = 6;
     Target m_bloom[kBloomLevels];
     int m_bloomCount = 0;

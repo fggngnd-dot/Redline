@@ -110,6 +110,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.reflections", &s.reflections);
     add("graphics.bloom", &s.bloom);
     add("graphics.anti_aliasing", &s.antiAliasing);
+    add("graphics.temporal_aa", &s.temporalAA);
     add("graphics.film_grain", &s.filmGrain);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
