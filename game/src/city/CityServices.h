@@ -282,7 +282,10 @@ public:
     // The rats out now (near the player), and how many have squeaked (CityAudio).
     const std::vector<Rat>& rats() const { return m_rats; }
     int ratSqueaks() const { return m_ratSqueaks; }
-    glm::vec2 lastSqueak() const { return m_lastSqueak; }
+    glm::vec2 lastSqueak() const { return m_squeakAt[(m_ratSqueaks + kSqueakRing - 1) % kSqueakRing]; }
+    // Squeak number n (counting from 0), while it is still among the last kSqueakRing.
+    static constexpr int kSqueakRing = 16;
+    glm::vec2 squeakAt(int n) const { return m_squeakAt[n % kSqueakRing]; }
     // A baiter to the rattiest block near `near` that has burrows. False if none.
     bool sendRodentCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
     int burrowsBaitedTotal() const { return m_burrowsBaitedTotal; }
@@ -399,7 +402,7 @@ private:
     std::unordered_map<uint64_t, int> m_blockBaited;
     std::unordered_set<uint64_t> m_burrowsBaited, m_ratBlocksClaimed;
     int m_burrowsBaitedTotal = 0, m_ratSqueaks = 0;
-    glm::vec2 m_lastSqueak{0.0f};
+    glm::vec2 m_squeakAt[kSqueakRing]{};
 };
 
 } // namespace sandbox::city

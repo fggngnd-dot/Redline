@@ -634,8 +634,8 @@ void CityServices::stepRats(const World& w, const CityInput& in, const Pedestria
             rt.state = Rat::State::Run;
             rt.goal = rt.burrow;
             if (rng.chance(0.5f) || glm::length(rt.position - me) < 8.0f) { // (always, when it's you that made it bolt)
+                m_squeakAt[m_ratSqueaks % kSqueakRing] = rt.position;
                 ++m_ratSqueaks;
-                m_lastSqueak = rt.position;
             }
         }
         rt.timer -= dt;

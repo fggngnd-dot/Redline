@@ -117,16 +117,22 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
     Best packer, brooms, winch, beeper, rake, hydraulic;
 
     // A rat squeaking as it bolts (the simulation counts them).
+    // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
     if (sim.city().ratSqueaks() != m_ratCount) {
+        const int total = sim.city().ratSqueaks();
         if (m_ratCount >= 0) {
-            const glm::vec2 q = sim.city().lastSqueak();
-            const glm::vec3 at(q.x, sim.world().groundHeight(q) + 0.1f, q.y);
-            if (glm::length(at - listener) < 25.0f) {
-                oneShot(m_rat, at, 0.35f * muffle, listener, right, 25.0f);
-                ++m_squeaks;
+            int played = 0;
+            for (int n = std::max(m_ratCount, total - CityServices::kSqueakRing); n < total && played < 3; ++n) {
+                const glm::vec2 q = sim.city().squeakAt(n);
+                const glm::vec3 at(q.x, sim.world().groundHeight(q) + 0.1f, q.y);
+                if (glm::length(at - listener) < 25.0f) {
+                    oneShot(m_rat, at, 0.35f * muffle, listener, right, 25.0f);
+                    ++m_squeaks;
+                    ++played;
+                }
             }
         }
-        m_ratCount = sim.city().ratSqueaks();
+        m_ratCount = total;
     }
 
     // Your wheels dropping into a pothole: a thump up through the car (not muffled: you're in it).
