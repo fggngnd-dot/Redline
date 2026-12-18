@@ -1,0 +1,83 @@
+# Redline, Act 2, mission 4 (Lantern Quarter path, Teo warned Auntie Mei):
+# "Fallout"
+#
+# Gus answers the betrayal the way Nicky said he would ("you and everybody
+# you love"): the Combine goes after Teo's people. Chuy Robles is dragged
+# to Ashby Scrap & Metal, and they burn the yard around him. Teo races
+# there and fights through it; Chuy dies shielding Teo (or Pop, if he came).
+# Beats: Pop's call (3), the race (4), the burning yard and the fight (5),
+# Chuy's last words (2), what Teo does next (2).
+#   choice.fallout_lantern.vow   1 vengeance   2 get out
+#   alive.chuy 0
+
+mission fallout_lantern
+title "Fallout"
+kind story
+act 2
+giver "Pop Marisol"
+blurb "Gus Varrano answers the Lantern Quarter."
+variant_of fallout
+requires done.lantern_night and path.act2 == 2
+start garage 5
+
+cast teo "Teo" voice 1
+cast pop "Pop" voice 5
+cast chuy "Chuy" voice 4
+cast heavy "Combine heavy" voice 0
+cast heavy2 "Combine heavy" voice 4
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker scrap place "Ashby Scrap & Metal" kerb
+marker chuyspot near scrap 8 6
+marker heavyspot near scrap 5 6
+marker heavy2spot near scrap 11 5
+marker yard near scrap 20 4
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+say pop phone "Teodoro! Men in a black car took Chuy from the truck. They said to tell you: Ashby Scrap."
+say teo phone "Stay inside, Pop. Lock the door."
+wait_talk
+objective "Get to Ashby Scrap & Metal"
+enter any
+checkpoint race
+timer route scrap 1.1 "Get to Chuy"
+reach scrap in_car 20 stop
+timer stop
+blast yard 6
+car_fire yard 20
+actor chuy 2 at chuyspot 180
+actor heavy random at heavyspot 90
+actor heavy2 random at heavy2spot 270
+say heavy "Right on time, wheelman. Gus says this is what the Lantern Quarter costs."
+say chuy "Teo, get down!"
+shoot chuy by heavy
+say teo "CHUY!"
+fight heavy
+fight heavy2
+objective "Take down the Combine men"
+catch heavy
+catch heavy2
+if loyalty.chuy >= 50
+  say teo "He stepped in front of me. He saw the gun and he stepped in front of me."
+end
+say pop phone "Teo? Teo, tell me he's alright."
+say teo phone "He's gone, Pop."
+wait_talk
+choice vow "Chuy's gone." 15 1
+  option vengeance "Gus Varrano pays for this"
+  option out "Get Pop out of Shy Town"
+if choice.vow == vengeance
+  say teo "Varrano wanted a war. He's got one."
+  add standing.combine -30
+  add standing.calle26 20
+  log "Fallout: the Combine killed Chuy; Teo swore vengeance"
+else
+  say teo "Pack a bag, Pop. We're going somewhere they can't find us."
+  set pop.hidden 1
+  add standing.calle26 -10
+  log "Fallout: the Combine killed Chuy; Teo got Pop out"
+end
+set alive.chuy 0
+wait_talk
+pass

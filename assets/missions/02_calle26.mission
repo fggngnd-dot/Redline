@@ -1,5 +1,8 @@
 # Redline, Act 1, mission 2: "Calle 26"
 #
+# Sets up: the Ashby Boys threaten Pop's home (paid off in "Two-Flat").
+# Beats: Pop's truck (1), drive (2), yard fight (3), drums blow and the yard burns (4), chase (4), the question (2).
+#
 # Teo's dad, Pop Marisol, runs a taco truck by the La Villita soccer park.
 # Pop has heard about the Kowal Park bank job on the radio (what he heard
 # depends on how "Out" went). Chuy Robles, Teo's old best friend and now the
@@ -29,6 +32,8 @@ marker scrap place "Ashby Scrap & Metal" kerb
 marker lowsp near scrap 14 0       # the lowrider, parked like a trophy
 marker gate near scrap -4 5        # Chuy watches the gate
 marker guardspot near scrap 12 5
+marker drums near scrap 22 3       # the yard's fuel drums, by a dead sedan
+marker junkspot near scrap 26 3
 marker shop place "Lowrider Alley Customs" kerb
 marker shopdoor near shop 0 5
 
@@ -65,12 +70,22 @@ pickup chuy any
 say chuy "You still drive like a grandma? Ashby Scrap. Let's go."
 objective "Drive to Ashby Scrap & Metal"
 reach scrap in_car 25 stop
+car junker 1 at junkspot 90 paint 2
 drop chuy any at gate
 say chuy "That's her. Grab it, I'll watch the gate."
+say chuy "And Teo, see those drums by the dead Civic? Gasoline. Nobody shoots near those."
 actor guard random at guardspot 270
 say guard "Hey! That car's ours now!"
 fight guard
 objective "Steal back the lowrider"
+catch guard
+say guard "You know what, wheelman? We know where your old man parks his truck. And where he sleeps."
+wait_talk
+say chuy "Second one at the fence! He's got a gun!"
+wait 2
+blast drums 7
+car_fire drums 12
+say chuy "He hit the drums! The whole yard's going up! Get in the car!"
 enter lowrider
 actor chuy 2 at gate 90
 pickup chuy lowrider

@@ -24,6 +24,8 @@
 //   cast fare random voice random     a stranger: a new name (and voice) each run
 //   marker jail place "Crook County Jail"        a place on the map by name (map/MapPlaces)
 //   marker jail place "Crook County Jail" kerb   ... moved to the kerb of the nearest street
+//   marker home place "26th St Two-Flat" building 120 kerb   ... the breakable house or walk-up nearest
+//                                                that place (one that can burn and fall), at its kerb
 //   marker spot at 120.5 -804                    world metres (x z)
 //   marker spot near bank 10 4                   another marker plus an offset (x z metres); when
 //                                                that one is at a kerb: 10 m along the traffic, 4 m
@@ -72,6 +74,16 @@
 //   catch skip                        waits: Teo gets hold of them (on foot, close), or they're down;
 //                                     caught.skip is then alive or dead
 //   scrap getaway                     the car's gone for good (crushed, burned): Teo steps out beside it
+//   burn hall 40                      sets the breakable building nearest a marker (within 40 m) alight
+//   shoot roz                         a cast member is shot dead (story deaths; alive.<cast> = 0)
+//   shoot roz by gunman               ... by another cast member: a real shot (flash, tracer, the gun's sound)
+//   blast yard 12                     an explosion at a marker: radius in metres (people, cars, gas tanks, buildings)
+//   collapse block 30                 brings down the breakable building nearest a marker (within 30 m)
+//   car_fire yard 25                  sets the car nearest a marker (within 25 m) on fire
+//   pump_fire station 80              a gas station fire at the pump nearest a marker (within 80 m)
+//   tail sedan 3 at lot paint 2       a car (model 3) that follows Teo from then on, hanging back; it can be
+//                                     spotted (spotted.sedan == 1 once Teo has looked at it for a moment)
+//   ram sedan                         waits: Teo rams it (it stops following; rammed.sedan == 1)
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
@@ -104,6 +116,7 @@ struct Marker {
     glm::vec2 offset{0.0f}; // with near / place
     glm::vec2 at{0.0f};     // with "at"; filled in for all by resolve
     bool kerb = false;      // moved to the kerb of the nearest street
+    float building = 0.0f;  // > 0: moved to the breakable house or walk-up nearest the place (within this many m)
     float kerbYaw = 0.0f;   // with kerb: the way traffic on that side drives (radians, 0 = +Z)
     bool hasKerb = false;   // kerbYaw is set (also for markers near a kerb marker)
     bool resolved = false;
@@ -118,7 +131,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Burn, Shoot, Blast, Collapse, PumpFire, CarFire, Tail, Ram, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

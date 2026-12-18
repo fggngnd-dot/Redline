@@ -1,0 +1,114 @@
+# Redline, Act 2, mission 2: "Paper Trail"
+#
+# Roz has traced the list to a Lakemont Partners lawyer who keeps a suite
+# and a safe at the Rivermark Grand Hotel. Teo drives, Roz goes in, Ozzie's
+# tools do the rest. Inside: the Redline Plan, a map of five neighbourhoods
+# City Hall and Sterling Pemberton mean to clear for a casino. La Villita,
+# Pop's truck, and the Lantern Quarter are on it.
+#   choice.paper_trail.plan   1 keep it (leverage)   2 sell it back to Gus
+#   knows.plan, plan.sold, unit9.seen (spotted the grey Exploiter tailing them)
+# Sets up: Unit 9's grey Exploiter (from "Out") tails the escape; Roz names it either way.
+# Beats: the plan (1), the hotel stakeout (3), the alarm and the chase (4), the Plan (2).
+
+mission paper_trail
+title "Paper Trail"
+kind story
+act 2
+giver "Roz Kincaid"
+blurb "A lawyer's safe, a hotel suite, and the list with your dad's block on it."
+requires done.the_regulars and !done.paper_trail
+start garage 5
+
+cast teo "Teo" voice 1
+cast roz "Roz" voice 2
+cast guard "Hotel security" voice 0
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker rozspot near garage 2 5
+marker hotel place "Rivermark Grand Hotel" kerb
+marker hoteldoor near hotel 0 5
+marker guardspot near hotel -6 5
+marker safehouse place "Lowrider Alley Customs" kerb
+marker shopdoor near safehouse 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+fail_if actor_dead roz "Roz died."
+actor roz 7 at rozspot 180
+say roz "His name's Whitcomb. Lakemont's lawyer. He keeps the originals in a room safe at the Rivermark Grand."
+say roz "Ozzie lent me his ears. You keep the engine running."
+wait_talk
+objective "Get a car"
+enter any
+pickup roz any
+checkpoint drive
+objective "Drive Roz to the Rivermark Grand Hotel"
+reach hotel in_car 14 stop
+drop roz any at hoteldoor
+say roz "Ninety seconds. If a guy in a blazer gets curious, be charming."
+timer 90 "Roz is inside"
+roll guard 2
+if roll.guard == 2
+  actor guard 2 at guardspot 90
+  say guard "Sir, you can't idle there. Move the car."
+  choice guard "Hotel security wants you gone." 10 1
+    option charm "Talk your way out"
+    option drop "Drop him"
+  if choice.guard == charm
+    say teo "Waiting on my aunt. She takes forever with the bellhops."
+    say guard "Two minutes. Then I call it in."
+  else
+    fight guard
+    objective "Deal with the guard"
+    catch guard
+    add loyalty.roz -5
+  end
+end
+wait 12
+timer stop
+actor roz 7 at hoteldoor 0
+say roz "Got it. Go, go! Something tripped on the way out!"
+pickup roz any
+wanted 2
+checkpoint escape
+tail unit9 3 at guardspot paint 0
+objective "Lose the cops"
+lose_cops
+if spotted.unit9 == 1
+  say roz "Teo. The grey Exploiter, three cars back. Same one that sat outside the bank."
+  say teo "Unit 9."
+  say roz "Hagan's following me. Or you. Lose it."
+  set unit9.seen 1
+else
+  say roz "Somebody's been parked on my street every night. Grey Exploiter. I'm not crazy."
+end
+objective "Get to Lowrider Alley Customs"
+reach safehouse in_car 14 stop
+drop roz any at shopdoor
+cutscene "Lowrider Alley. The back office."
+say roz "Lakemont Partners and City Hall. Five neighbourhoods, condemned, cleared, sold for a dollar. A casino on the lake."
+say roz "La Villita's on it. Pop's corner is a parking deck. The Lantern Quarter is the hotel tower."
+say teo "Gus is clearing the land for them. And I'm his new errand boy."
+set knows.plan 1
+choice plan "Roz: \"What do we do with this?\"" 20 1
+  option keep "Keep it. It's leverage."
+  option sell "Sell it back to Gus"
+if choice.plan == keep
+  say teo "We hold on to it. Nobody knows we have it, and that's worth more than money."
+  say roz "First smart thing you've said since you got out."
+  add loyalty.roz 10
+  log "Paper Trail: Teo and Roz kept the Redline Plan as leverage"
+else
+  say teo "Gus will pay to get this back quiet. Five grand, easy."
+  say roz "You'd sell your own father's block?"
+  say teo "It's getting sold either way."
+  set plan.sold 1
+  add loyalty.roz -25
+  add standing.combine 10
+  cash 5000
+  log "Paper Trail: Teo sold the Redline Plan back to Gus"
+end
+wait_talk
+cutscene end
+cash 1500
+pass

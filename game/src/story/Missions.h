@@ -43,6 +43,7 @@ struct MissionInput {
     bool retry = false;   // failed: retry from the checkpoint (Enter)
     bool giveUp = false;  // failed: back to free roam (Backspace)
     bool skipLine = false; // cut the current line short (Space in a cutscene)
+    glm::vec3 look{0.0f};  // where the camera looks (a tail car is spotted by looking at it)
 };
 
 // Something on the map and compass for the mission.
@@ -164,6 +165,18 @@ public:
 private:
     struct Actor;
     struct Snapshot;
+    // A car following Teo (`tail`): a traffic agent sent after him that hangs back.
+    struct Tail {
+        uint32_t agent = 0;
+        int model = 0;
+        uint32_t paint = 0;
+        float replan = 0.0f;  // seconds to the next new destination
+        float seen = 0.0f;    // seconds Teo has looked straight at it
+        bool spotted = false, rammed = false;
+    };
+    std::map<std::string, Tail> m_tails;
+    void stepTails(Simulation& sim, StoryState& story, const MissionInput& in, float dt);
+    void dropTails(Simulation& sim);
     struct Failure {
         FailKind kind;
         std::string a, text;

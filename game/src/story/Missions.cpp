@@ -2,17 +2,26 @@
 
 #include "Simulation.h"
 #include "World.h"
+#include "WorldMeshes.h"
 #include "map/MapPlaces.h"
+#include "damage/Wounds.h"
+#include "destruction/DestructionSystem.h"
 
 #include <redline/Log.h>
 
 #include <algorithm>
 #include <glm/gtc/quaternion.hpp>
 #include <cctype>
+#include <cstdio>
 #include <cmath>
 #include <sstream>
 
 namespace sandbox::story {
+
+namespace {
+constexpr uint32_t kTailUnit = 0x7A000000u; // traffic unit ids of mission tails
+}
+
 
 namespace {
 
@@ -40,6 +49,31 @@ Car* findCar(Simulation& sim, uint32_t id)
         if (c->id == id)
             return c.get();
     return nullptr;
+}
+
+// The breakable house or walk-up (destruction/) whose lot is nearest `p`, within `reach` m: its lot's middle.
+bool nearestBreakable(const World& w, glm::vec2 p, float reach, glm::vec2& out)
+{
+    float bestD = reach;
+    bool found = false;
+    const int bx0 = w.blockX(p.x - reach - 2.0f), bx1 = w.blockX(p.x + reach + 2.0f);
+    const int bz0 = w.blockZ(p.y - reach - 2.0f), bz1 = w.blockZ(p.y + reach + 2.0f);
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (const Lot& lot : plan.lots) {
+                const glm::vec2 lo{lot.x0, lot.z0}, hi{lot.x1, lot.z1};
+                const float d = glm::length(glm::max(glm::max(lo - p, p - hi), glm::vec2(0.0f)));
+                if (d > bestD || !breakableBuilding(plan, lot, 0.0f, nullptr))
+                    continue;
+                bestD = d;
+                out = (lo + hi) * 0.5f;
+                found = true;
+            }
+        }
+    return found;
 }
 
 float carSpeed(const Car& c) { return glm::length(c.vehicle->state().velocity); }
@@ -217,6 +251,9 @@ void MissionSystem::resolveMarkers(Mission& m)
                     } else {
                         k.at = it->second.at + k.offset;
                         k.name = it->second.name;
+                        if (k.building > 0.0f && !nearestBreakable(m_world, k.at, k.building, k.at))
+                            m_errors.push_back(m.file + ": no house or walk-up that can burn within " +
+                                               std::to_string(int(k.building)) + " m of \"" + k.place + "\"");
                     }
                     k.resolved = true;
                 } else if (!k.near.empty()) {
@@ -420,6 +457,14 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
     if (!m || m_failed || m_pc < 0 || m_pc >= int(m->steps.size()))
         return;
     const Step& s = m->steps[size_t(m_pc)];
+    // A watchful player (answer 1) spots any car following him; the others never look back.
+    // (The autopilot jumps from place to place, so a tail can't keep up to be looked at.)
+    if (answer == 1)
+        for (auto& [name, t] : m_tails)
+            if (!t.spotted) {
+                t.spotted = true; // (stepTails writes spotted.<car>)
+                redline::log::info("Mission " + m->id + ": Teo spotted the tail (" + name + ") [autopilot]");
+            }
     if (m_stepTime < 1.5f && s.op != Op::Choice && s.op != Op::LoseCops)
         return; // a moment on each objective, as a player would take
     auto moveCar = [&](Car& car, glm::vec2 at, float yaw) {
@@ -437,6 +482,12 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
         sim.putPlayerInCar(car);
     };
     switch (s.op) {
+    case Op::Ram:
+        if (auto it = m_tails.find(s.a); it != m_tails.end() && !it->second.rammed) {
+            it->second.rammed = true; // (the autopilot can't aim a car: as if it hit)
+            redline::log::info("Mission " + m->id + ": rammed the tail (" + s.a + ") [autopilot]");
+        }
+        break;
     case Op::Enter:
         if (s.a == "any") {
             if (!sim.playerCar()) {
@@ -732,6 +783,7 @@ void MissionSystem::cleanup(Simulation& sim)
         }
     m_cars.clear();
     m_borrowed.clear();
+    dropTails(sim);
     m_timerOn = false;
 }
 
@@ -872,6 +924,8 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
 {
     const Mission& m = m_missions[size_t(m_mission)];
     story.set("done." + m.id, 1);
+    if (!m.variantOf.empty())
+        story.set("done." + m.variantOf, 1); // later missions ask for the beat, whichever version it was
     if (m.repeatable)
         story.add("jobs." + m.id, 1); // how many times (the phone's job list shows it)
     std::string sub;
@@ -897,6 +951,7 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
             c->keep = false;
     m_cars.clear();
     m_borrowed.clear();
+    dropTails(sim); // a tail that wasn't dealt with drives off
     m_timerOn = false;
     m_mission = -1;
     m_passed = true;
@@ -1095,9 +1150,98 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
     }
     stepDialogue(in, dt);
     stepActors(sim, dt);
+    stepTails(sim, story, in, dt);
     if (checkFailures(sim))
         return;
     run(sim, story, in, dt);
+}
+
+void MissionSystem::dropTails(Simulation& sim)
+{
+    for (auto& [name, t] : m_tails)
+        if (t.agent)
+            sim.traffic().removeAgent(t.agent);
+    m_tails.clear();
+}
+
+void MissionSystem::stepTails(Simulation& sim, StoryState& story, const MissionInput& in, float dt)
+{
+    const Mission* m = current();
+    if (!m)
+        return;
+    const glm::vec3 me = playerAt(sim);
+    const Car* mine = sim.playerCar();
+    const glm::vec3 myVel = mine ? glm::vec3(0.0f) : sim.player().velocity();
+    for (auto& [name, t] : m_tails) {
+        if (t.spotted)
+            story.set("spotted." + m->id + "." + name, 1);
+        if (t.rammed)
+            story.set("rammed." + m->id + "." + name, 1);
+        TrafficAgent* a = t.agent ? sim.traffic().findAgent(t.agent) : nullptr;
+        if (!a)
+            continue;
+        const glm::vec2 d2(a->position.x - me.x, a->position.z - me.z);
+        const float dist = glm::length(d2);
+        if (t.rammed) {
+            a->hold = true; // knocked out of it: sits where it stopped
+            continue;
+        }
+        // Rammed: Teo's car hit it hard (close, and closing fast).
+        if (mine && a->car && dist < 6.5f) {
+            const glm::vec3 rel = mine->vehicle->state().velocity - a->car->vehicle->state().velocity;
+            const glm::vec3 to = a->position - mine->current.position;
+            const float closing = glm::length(to) > 0.01f ? glm::dot(rel, glm::normalize(to)) : 0.0f;
+            if (closing > 5.0f || a->car->damage > 0.25f) {
+                t.rammed = true;
+                a->hold = true;
+                story.set("rammed." + m->id + "." + name, 1);
+                redline::log::info("Mission " + m->id + ": rammed the tail (" + name + ")");
+                continue;
+            }
+        }
+        // Spotted: Teo looks right at it, close enough to see who's in it, for a moment.
+        if (!t.spotted && glm::length(in.look) > 0.5f && dist < 70.0f && dist > 1.0f) {
+            const glm::vec3 to = glm::normalize(a->position + glm::vec3(0, 1.0f, 0) - (me + glm::vec3(0, 1.6f, 0)));
+            const bool looking = glm::dot(glm::normalize(in.look), to) > std::cos(glm::radians(12.0f));
+            t.seen = looking ? t.seen + dt : std::max(0.0f, t.seen - dt * 0.5f);
+            if (t.seen > 1.2f) {
+                t.spotted = true;
+                story.set("spotted." + m->id + "." + name, 1);
+                setBanner("", "That car's been behind you for blocks.", false);
+                redline::log::info("Mission " + m->id + ": Teo spotted the tail (" + name + ")");
+            }
+        }
+        if (t.spotted) {
+            MissionBlip b;
+            b.kind = MissionBlip::Kind::Car;
+            b.at = {a->position.x, a->position.z};
+            b.at3 = a->position + glm::vec3(0, 2.4f, 0);
+            b.label = "Tail";
+            m_blips.push_back(b);
+        }
+        // Follow, hanging back: a few car lengths at a light, further on the move.
+        t.replan -= dt;
+        const float mySpeed = mine ? carSpeed(*mine) : glm::length(myVel);
+        if (dist < 22.0f && mySpeed < 2.0f) {
+            a->hold = true;
+        } else {
+            a->hold = false;
+            a->orders.speedCap = dist < 45.0f ? std::max(mySpeed * 0.95f, 4.0f) : 0.0f;
+            if (t.replan <= 0.0f) {
+                t.replan = 1.5f;
+                sim.traffic().setDestination(m_world, *a, {me.x, me.z});
+            }
+        }
+        // Left far behind (Teo drove off fast, or was put somewhere): it picks him up again further on.
+        if (dist > 380.0f && !a->car) {
+            const glm::vec2 back(me.x, me.z); // heading for Teo
+            sim.traffic().removeAgent(t.agent);
+            const glm::vec2 from = glm::vec2(me.x, me.z) + (d2 / dist) * 160.0f;
+            static uint32_t serial2 = 0;
+            TrafficAgent* n = sim.traffic().spawnService(m_world, t.model, t.paint, from, back, kTailUnit + 0x10000u + (++serial2 & 0xFFFFu));
+            t.agent = n ? n->id : 0;
+        }
+    }
 }
 
 void MissionSystem::freeRoam(Simulation& sim, StoryState& story)
@@ -1105,6 +1249,10 @@ void MissionSystem::freeRoam(Simulation& sim, StoryState& story)
     m_blips.clear();
     if (m_failed)
         m_failed = false;
+    // Saves from before beats set done.<beat>: a version done means the beat is.
+    for (const Mission& v : m_missions)
+        if (!v.variantOf.empty() && story.get("done." + v.id) && !story.get("done." + v.variantOf))
+            story.set("done." + v.variantOf, 1);
     const glm::vec3 at = playerAt(sim);
     const float speed = sim.playerCar() ? carSpeed(*sim.playerCar()) : glm::length(sim.player().velocity());
     for (int i : available(story)) {
@@ -1474,6 +1622,107 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
             m_hint = name + " is down: get over there";
         else if (sim.playerCar() && d < 25.0f)
             m_hint = "Get out and grab " + name;
+        return false;
+    }
+    case Op::Burn: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const glm::vec3 p{at.x, std::max(m_world.groundHeight(at), 0.0f) + 1.0f, at.y};
+        const int b = sim.destruction().igniteNear(p, s.x, true);
+        char line[160];
+        std::snprintf(line, sizeof line, "Mission %s: burn %s -> building %d", m.id.c_str(), s.a.c_str(), b);
+        redline::log::info(line);
+        return true;
+    }
+    case Op::Shoot: {
+        story.set("alive." + s.a, 0);
+        auto it = m_actors.find(s.a);
+        Pedestrian* p = it == m_actors.end() || !it->second->ped ? nullptr : sim.pedestrians().find(it->second->ped);
+        if (!p)
+            return true; // off screen: they're just gone
+        if (p->wounds.dead)
+            return true;
+        p->inFight = false;
+        p->held = false;
+        const int chest = redline::physics::Chest;
+        const glm::vec3 point = p->bones[size_t(chest)].position;
+        glm::vec3 push = glm::vec3(std::sin(p->yaw), 0.0f, std::cos(p->yaw)) * -60.0f;
+        if (!s.b.empty()) { // a real shot from the shooter: flash, tracer and the gun's sound
+            auto sh = m_actors.find(s.b);
+            if (Pedestrian* g = sh == m_actors.end() || !sh->second->ped ? nullptr : sim.pedestrians().find(sh->second->ped)) {
+                glm::vec3 d = point - g->position;
+                d.y = 0.0f;
+                if (glm::length(d) > 0.01f) {
+                    d = glm::normalize(d);
+                    g->yaw = std::atan2(d.x, d.z);
+                    push = d * 60.0f;
+                }
+                combat::ShotEvent shot;
+                shot.weapon = combat::WeaponId::Pistol;
+                shot.muzzle = g->position + glm::vec3(0.0f, 1.4f, 0.0f) + d * 0.55f;
+                shot.end = point;
+                shot.hit = true;
+                sim.combat().pushShot(shot);
+            }
+        }
+        sim.pedestrians().wound(*p, chest, damage::Cause::Bullet, 6.0f, push, point, damage::Organ::Heart);
+        it->second->state = Actor::State::Gone; // the body stays where it fell
+        p->keep = false;
+        it->second->ped = 0;
+        redline::log::info("Mission " + m.id + ": " + castName(s.a) + " was shot");
+        return true;
+    }
+    case Op::Blast: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const glm::vec3 c{at.x, std::max(m_world.groundHeight(at), 0.0f) + 1.0f, at.y};
+        sim.blastAt(c, s.x, 1.0f);
+        sim.destruction().blast(c, s.x, 1.0f);
+        sim.fuel().blast(c, s.x, 1.0f);
+        redline::log::info("Mission " + m.id + ": blast at " + s.a);
+        return true;
+    }
+    case Op::Collapse: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const int b = sim.destruction().demolishNear({at.x, std::max(m_world.groundHeight(at), 0.0f) + 1.0f, at.y}, s.x, 1.0f);
+        char line[160];
+        std::snprintf(line, sizeof line, "Mission %s: collapse %s -> building %d", m.id.c_str(), s.a.c_str(), b);
+        redline::log::info(line);
+        return true;
+    }
+    case Op::PumpFire: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const int st = sim.fuel().pumpFireNear({at.x, std::max(m_world.groundHeight(at), 0.0f), at.y}, s.x);
+        char line[160];
+        std::snprintf(line, sizeof line, "Mission %s: pump fire at %s -> station %d", m.id.c_str(), s.a.c_str(), st);
+        redline::log::info(line);
+        return true;
+    }
+    case Op::CarFire: {
+        const glm::vec2 at = markerPosition(m, s.a);
+        const bool lit = sim.igniteNearestCar({at.x, std::max(m_world.groundHeight(at), 0.0f) + 0.5f, at.y}, s.x);
+        redline::log::info("Mission " + m.id + ": car fire at " + s.a + (lit ? "" : " (no car there)"));
+        return true;
+    }
+    case Op::Tail: {
+        dropTails(sim); // (one per name; a retry starts it again)
+        const glm::vec2 at = markerPosition(m, s.b);
+        const glm::vec3 me = playerAt(sim);
+        static uint32_t serial = 0;
+        TrafficAgent* a = sim.traffic().spawnService(m_world, s.n, uint32_t(s.m), at, {me.x, me.z}, kTailUnit + (++serial & 0xFFFFu));
+        Tail t;
+        t.model = s.n;
+        t.paint = uint32_t(s.m);
+        t.agent = a ? a->id : 0;
+        m_tails[s.a] = t;
+        story.set("spotted." + m.id + "." + s.a, 0);
+        story.set("rammed." + m.id + "." + s.a, 0);
+        redline::log::info("Mission " + m.id + ": a car (" + s.a + ") is tailing Teo");
+        return true;
+    }
+    case Op::Ram: {
+        auto it = m_tails.find(s.a);
+        if (it == m_tails.end() || it->second.rammed)
+            return true;
+        m_hint = "Ram the car that's following you";
         return false;
     }
     case Op::Scrap: {

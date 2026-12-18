@@ -351,6 +351,82 @@ pass
         }
     }
 
+    // --- The end of Act 1 and Act 2 "The Climb": both sides of "Lantern Night" ---
+    // run 1: the Combine, Teo watches his mirrors (spots every tail: Roz lives, turns informant)
+    // run 2: the Lantern Quarter (Chuy dies)
+    // run 3: the Combine, Teo never looks back (Roz is shot)
+    for (int run = 1; run <= 3; ++run) {
+        const int side = run == 2 ? 2 : 1;
+        std::printf("Act 1 finale and Act 2, %s path%s\n", side == 1 ? "Combine" : "Lantern Quarter",
+                    run == 3 ? " (no looking back)" : "");
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        sim.destruction().fireTimeScale = 4.0f;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(20 + run);
+        StoryState story;
+        story.set("done.out", 1);
+        story.set("done.calle26", 1);
+        story.set("done.loose_ends_ally", 1); // (an old save: no done.loose_ends yet)
+        story.set("loyalty.roz", 50);
+        story.set("loyalty.chuy", 45);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        ms.update(sim, story, MissionInput{}, 1.0f / 60.0f); // free roam fills in done.loose_ends
+        check(story.get("done.loose_ends") == 1, "an old save's Loose Ends counts for the beat");
+        const char* chain[] = {"pops_truck", "two_flat", "the_regulars", "paper_trail", "lantern_night", "fallout", "tank_farm"};
+        // pops, two-flat (1 Chuy, 2 cops, 3 let go), regulars (1 lean, 2 buy, 3 tip), paper (1 keep, 2 sell),
+        // lantern (1 burn, 2 warn), fallout (1 = looks back), tank farm (1 now, 2 clear the street)
+        const int answers[3][7] = {{1, 1, 1, 1, 1, 1, 1}, {2, 3, 3, 2, 2, 2, 2}, {2, 2, 2, 2, 1, 2, 2}};
+        bool ok = true;
+        for (int k = 0; k < 7 && ok; ++k) {
+            std::string id = chain[k];
+            if (id == "fallout")
+                id = side == 1 ? "fallout_combine" : "fallout_lantern";
+            bool offered = false;
+            for (int i : ms.available(story))
+                offered = offered || ms.missions()[size_t(i)].id == id;
+            check(offered, id + " is offered");
+            ms.start(sim, story, id);
+            PlayResult r = play(sim, ms, story, answers[run - 1][k], 60 * 60 * 15, id);
+            if (!r.stuckAt.empty())
+                std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+            check(r.passed, id + " passed", r.frames / 60.0);
+            ok = r.passed;
+            if (!ok)
+                break;
+            if (id == "pops_truck")
+                check(story.get("ashby.seen") == (run == 1 ? 1 : 0), "Pop's Truck: the Ashby car spotted only by a watchful Teo");
+            if (id == "two_flat") {
+                check(story.get("pop.homeless") == 1, "Two-Flat: Pop's building is gone");
+                check(!sim.destruction().fireSites().empty() || !sim.destruction().structures().empty(), "Two-Flat: the building burned");
+            }
+            if (id == "paper_trail")
+                check(story.get("unit9.seen") == (run == 1 ? 1 : 0), "Paper Trail: Unit 9's car spotted only by a watchful Teo");
+            if (id == "lantern_night") {
+                check(!sim.destruction().fireSites().empty(), "lantern_night: the hall is burning");
+                check(story.get("path.act2") == side, "Lantern Night set the Act 2 path", story.get("path.act2"));
+            }
+            if (id == "tank_farm")
+                check(story.get("tank_farm.cleared") == (answers[run - 1][k] == 2 ? 1 : 0), "Tank Farm: the street cleared (or not)");
+        }
+        if (!ok)
+            continue;
+        if (run == 1)
+            check(story.alive("roz") && story.get("roz.informant") == 1, "Combine path, tail spotted: Roz lives and goes to the FBI");
+        else if (run == 3)
+            check(!story.alive("roz") && story.alive("chuy"), "Combine path, tail missed: Roz is dead, Chuy lives");
+        else
+            check(!story.alive("chuy") && story.alive("roz"), "Lantern path: Chuy is dead, Roz lives");
+        check(story.get("done.fallout") == 1 && story.get("done.tank_farm") == 1, "Act 2's Fallout and finale are done");
+        if (side == 1)
+            check(story.get("standing.combine") > 0 && story.get("standing.lantern") < 0, "Combine path: the Combine likes Teo, the Quarter doesn't");
+        else
+            check(story.get("standing.combine") < 0 && story.get("standing.lantern") > 0, "Lantern path: standings flipped");
+    }
+
     // --- Side jobs: gig apps, the bounty house, a stranger ---
     const char* jobs[] = {"dash_food", "lyft_ride", "bail_skip", "mabel"};
     for (const char* job : jobs) {
