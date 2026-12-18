@@ -329,6 +329,14 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_el = bank.takes("amb/el_train");
     m_bang = bank.takes("fire/explosion");
     m_bangFar = bank.takes("fire/explosion_far");
+    m_collapseHouse = bank.takes("collapse/house");
+    m_collapseMasonry = bank.takes("collapse/masonry");
+    m_collapseFar = bank.takes("collapse/far");
+    m_creak = bank.takes("collapse/creak");
+    m_snap = bank.takes("collapse/snap");
+    m_debrisBrick = bank.takes("collapse/debris_brick");
+    m_debrisWood = bank.takes("collapse/debris_wood");
+    m_rubbleSlide = bank.takes("collapse/rubble_slide");
     m_bodyFall = bank.takes("people/body_fall");
     m_scream = bank.takes("people/scream");
     m_crowdPanic = bank.takes("people/crowd_panic");
@@ -380,6 +388,53 @@ void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& l
         const bool far = dist > 280.0f;
         const auto& takes = far && !m_bangFar.empty() ? m_bangFar : m_bang;
         oneShot(takes, b.position, (far ? 2.2f : 1.3f) * size, 1.05f - 0.15f * size, listener, right, 3000.0f);
+    }
+}
+
+void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& right, float dt)
+{
+    // A collapse throws off hundreds of events a second: play the loudest
+    // few of each kind, not all of them (one landing thud per frame, etc.).
+    const Crumble* loudestLand = nullptr;
+    int snaps = 0, smashes = 0;
+    m_creakQuiet -= dt;
+    for (const Crumble& e : events) {
+        const float dist = glm::length(e.position - listener);
+        switch (e.kind) {
+        case 0: // creak: a groan from the timbers, now and then
+            if (m_creakQuiet <= 0.0f) {
+                oneShot(m_creak, e.position, 0.55f, 0.9f + 0.2f * unit(m_seed), listener, right, 90.0f);
+                m_creakQuiet = 0.7f + unit(m_seed);
+            }
+            break;
+        case 1:
+            if (snaps++ < 2)
+                oneShot(m_snap, e.position, 0.8f, 0.85f + 0.3f * unit(m_seed), listener, right, 160.0f);
+            break;
+        case 2:
+            if (smashes++ < 3)
+                oneShot(e.wood ? m_debrisWood : m_debrisBrick, e.position, 0.7f, 0.9f + 0.2f * unit(m_seed), listener, right, 200.0f);
+            break;
+        case 3:
+            if (!loudestLand || e.size > loudestLand->size)
+                loudestLand = &e;
+            break;
+        case 4: {
+            const bool far = dist > 320.0f;
+            const auto& takes = far && !m_collapseFar.empty() ? m_collapseFar : e.wood ? m_collapseHouse : m_collapseMasonry;
+            const float size = std::clamp(e.size / 15.0f, 0.5f, 1.6f);
+            oneShot(takes, e.position, (far ? 2.0f : 1.4f) * size, 1.08f - 0.12f * size, listener, right, 2600.0f);
+            break;
+        }
+        default: break;
+        }
+    }
+    if (loudestLand) {
+        const Crumble& e = *loudestLand;
+        const bool heavy = e.size > 2500.0f; // a slab or a whole wall: it slides and settles
+        const auto& takes = heavy && !e.wood ? m_rubbleSlide : e.wood ? m_debrisWood : m_debrisBrick;
+        const float gain = std::clamp(0.25f + e.size / 6000.0f, 0.25f, 1.3f);
+        oneShot(takes, e.position, gain, std::clamp(1.15f - e.size / 20000.0f, 0.75f, 1.15f), listener, right, 300.0f);
     }
 }
 

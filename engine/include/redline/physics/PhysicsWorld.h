@@ -20,6 +20,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -115,6 +116,13 @@ public:
     std::vector<Impact> takeImpacts();
     float impactMinMass = 300.0f;  // kg
     float impactMinSpeed = 1.5f;   // m/s
+
+    // Optional: may two bodies touch at `point`? Asked from Jolt's worker
+    // threads for every new contact while the world steps, so it must be
+    // quick and only read state that doesn't change during step(). Unset =
+    // everything touches. (Falling building debris uses it to pass through
+    // the neighbours' trim overhanging its lot.)
+    std::function<bool(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point)> allowContact;
 
     // Call after adding a lot of static bodies at once (e.g. at load time).
     void optimizeBroadPhase() { m_system->OptimizeBroadPhase(); }

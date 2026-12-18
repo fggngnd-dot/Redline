@@ -161,12 +161,51 @@ void CollisionStreamer::collectFinished()
     for (Result& r : done) {
         const uint64_t k = key(r.chunk);
         m_requested.erase(k);
+        m_rebuilding.erase(k);
+        if (auto old = m_loaded.find(k); old != m_loaded.end())
+            m_world.removeAndDestroy(old->second.body); // a rebuilt chunk replaces the old one
         Loaded l;
         l.triangles = r.triangles;
         if (r.shape)
             l.body = m_world.addStatic(r.shape.GetPtr(), r.origin);
         m_loaded[k] = l;
     }
+    // Chunks asked to be rebuilt while they were still being built the first time.
+    std::vector<ChunkCoord> again;
+    for (const auto& [k, c] : m_rebuildAfter)
+        if (m_loaded.count(k))
+            again.push_back(c);
+    for (const ChunkCoord& c : again) {
+        m_rebuildAfter.erase(key(c));
+        rebuild(c);
+    }
+}
+
+void CollisionStreamer::rebuild(ChunkCoord c)
+{
+    const uint64_t k = key(c);
+    if (!m_loaded.count(k)) {
+        if (m_requested.count(k))
+            m_rebuildAfter[k] = c; // being built now, maybe from before the change
+        return;                    // not loaded: it'll be built fresh when it's wanted
+    }
+    if (m_requested.count(k))
+        return; // already queued again
+    m_requested.insert(k);
+    m_rebuilding.insert(k);
+    {
+        std::lock_guard lock(m_mutex);
+        m_queue.push_back(c); // last = next to be built
+        m_wake.notify_all();
+    }
+    if (m_settings.synchronous)
+        collectFinished();
+}
+
+bool CollisionStreamer::rebuilding(ChunkCoord c) const
+{
+    const uint64_t k = key(c);
+    return m_rebuilding.count(k) != 0 || m_rebuildAfter.count(k) != 0;
 }
 
 void CollisionStreamer::update(const std::vector<glm::vec3>& focusPoints)
@@ -246,6 +285,8 @@ void CollisionStreamer::clearLoaded()
         m_world.removeAndDestroy(l.body);
     m_loaded.clear();
     m_requested.clear();
+    m_rebuilding.clear();
+    m_rebuildAfter.clear();
 }
 
 void CollisionStreamer::reset(CollisionGenerator generator)

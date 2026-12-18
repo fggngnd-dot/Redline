@@ -1422,6 +1422,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     for (const Lot& lot : b.lots) {
         if (lot.place != PlaceId::None || lot.utility)
             continue; // hand-built (places/, power/), added elsewhere
+        if (lotRemoved(lot.seed))
+            continue; // blown up or fallen down: destruction/ draws what's left
         if (lot.house)
             house(mb, lot, k, far);
         else if (isYardLot(b, lot))
@@ -1645,10 +1647,24 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
     for (int dz = 0; dz < per; ++dz)
         for (int dx = 0; dx < per; ++dx)
             streetPropsForBlock(world, chunkX * per + dx, chunkZ * per + dz, props);
+    // A building that's come down flattened whatever stood against its walls
+    // (lamp posts, signs on the pavement): their colliders would otherwise
+    // pin the falling floors in mid-air.
+    std::vector<glm::vec4> fallen;
+    for (int dz = -1; dz <= per && anyLotsRemoved(); ++dz)
+        for (int dx = -1; dx <= per; ++dx)
+            for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
+                if (lotRemoved(lot.seed))
+                    fallen.push_back({lot.x0 - 0.6f, lot.z0 - 0.6f, lot.x1 + 0.6f, lot.z1 + 0.6f});
     MeshBuilder boxes;
     for (const StreetProp& p : props) {
         glm::vec3 lo, hi;
-        if (streetPropCollider(p, lo, hi))
+        if (!streetPropCollider(p, lo, hi))
+            continue;
+        bool crushed = false;
+        for (const glm::vec4& f : fallen)
+            crushed = crushed || (hi.x > f.x && lo.x < f.z && hi.z > f.y && lo.z < f.w);
+        if (!crushed)
             boxes.box(lo - out.origin, hi - out.origin, glm::vec3(1.0f), Material::Plain);
     }
     // Hand-built places: their furniture and windows as boxes.
@@ -1753,7 +1769,7 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
         return;
     constexpr float kInset = 0.6f; // window reveals and recesses go this deep at most
     for (const Lot& lot : block.lots) {
-        if (lot.utility || lot.house || lot.place != PlaceId::None || isYardLot(block, lot))
+        if (lot.utility || lot.house || lot.place != PlaceId::None || isYardLot(block, lot) || lotRemoved(lot.seed))
             continue;
         const Massing m = massingFor(lot, 0.0f, block.density);
         auto add = [&](BuildingBox b) {
@@ -1779,7 +1795,7 @@ void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<Buildi
 
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
 {
-    if (lot.utility || lot.place != PlaceId::None)
+    if (lot.utility || lot.place != PlaceId::None || lotRemoved(lot.seed))
         return;
     if (lot.house) {
         const float inset = 1.5f;
@@ -1789,6 +1805,356 @@ void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
     const Massing m = massingFor(lot, 0.0f, density);
     for (const Massing::Tier& t : m.tiers)
         out.push_back({t.min, t.max, t.y0, t.y1});
+}
+
+} // namespace sandbox
+
+// ---- Breakable buildings ----------------------------------------------------------
+//
+// The same building the city draws, as structural pieces (destruction/
+// Structure.h): wall piers and the bits above and below each window, floor
+// slabs, columns, an interior wall, the roof. Used only once a building is
+// hit hard; until then the city's own baked mesh stands there.
+
+#include "destruction/Structure.h"
+
+#include <mutex>
+#include <shared_mutex>
+#include <unordered_set>
+
+namespace sandbox {
+
+namespace {
+
+using destruction::Element;
+using destruction::Plane;
+using destruction::Skin;
+using destruction::StructMat;
+using destruction::ConvexCell;
+
+struct WallLook {
+    StructMat mat = StructMat::Brick;
+    Skin outside, inside, edge;
+    float bay = 3.0f, winW = 1.2f, winH = 1.6f, sill = 0.9f;
+};
+
+Element boxElement(glm::vec3 lo, glm::vec3 hi, StructMat mat, const std::vector<Skin>& skins, const Skin& core,
+                   glm::vec3 cell, const char* role)
+{
+    Element e;
+    e.shape = ConvexCell::box(lo, hi);
+    e.mat = mat;
+    e.skins = skins;
+    e.core = core;
+    e.cellSize = cell;
+    e.role = role;
+    return e;
+}
+
+// One floor's band of an outside wall, cut into piers and the pieces above
+// and below each window. alongX: the wall runs along X at z = c (else along Z
+// at x = c); out = which way its outside faces (+1 / -1 on the other axis).
+void wallBand(std::vector<Element>& out, bool alongX, float a0, float a1, float c, int outSign, float t, float y0,
+              float y1, const WallLook& w, bool windows, const Skin& core)
+{
+    const float inner = c - float(outSign) * t;
+    const float c0 = std::min(c, inner), c1 = std::max(c, inner);
+    const int outTag = alongX ? (outSign > 0 ? 5 : 4) : (outSign > 0 ? 1 : 0);
+    const int inTag = alongX ? (outSign > 0 ? 4 : 5) : (outSign > 0 ? 0 : 1);
+    std::vector<Skin> skins(6, w.edge);
+    skins[size_t(outTag)] = w.outside;
+    skins[size_t(inTag)] = w.inside;
+    const glm::vec3 cell = alongX ? glm::vec3(1.5f, 1.7f, 9.0f) : glm::vec3(9.0f, 1.7f, 1.5f);
+    auto piece = [&](float p0, float p1, float q0, float q1) {
+        if (p1 - p0 < 0.08f || q1 - q0 < 0.08f)
+            return;
+        const glm::vec3 lo = alongX ? glm::vec3(p0, q0, c0) : glm::vec3(c0, q0, p0);
+        const glm::vec3 hi = alongX ? glm::vec3(p1, q1, c1) : glm::vec3(c1, q1, p1);
+        out.push_back(boxElement(lo, hi, w.mat, skins, core, cell, "wall"));
+    };
+    const float len = a1 - a0;
+    const int n = windows ? int(std::floor(len / w.bay)) : 0;
+    if (n < 1 || y1 - y0 < w.sill + w.winH + 0.15f) {
+        piece(a0, a1, y0, y1);
+        return;
+    }
+    const float step = len / float(n);
+    float at = a0;
+    const float ys = y0 + w.sill, yt = ys + w.winH;
+    for (int i = 0; i < n; ++i) {
+        const float mid = a0 + (float(i) + 0.5f) * step;
+        const float w0 = mid - w.winW * 0.5f, w1 = mid + w.winW * 0.5f;
+        piece(at, w0, y0, y1);         // pier
+        piece(w0, w1, y0, ys);         // under the window
+        piece(w0, w1, yt, y1);         // over it
+        at = w1;
+    }
+    piece(at, a1, y0, y1);
+}
+
+void slab(std::vector<Element>& out, glm::vec2 lo, glm::vec2 hi, float y0, float y1, StructMat mat, const Skin& top,
+          const Skin& bottom, const Skin& edge, const Skin& core, float cell)
+{
+    std::vector<Skin> skins(6, edge);
+    skins[2] = bottom;
+    skins[3] = top;
+    out.push_back(boxElement({lo.x, y0, lo.y}, {hi.x, y1, hi.y}, mat, skins, core, {cell, 9.0f, cell}, "slab"));
+}
+
+// A gable roof (and the attic under it) as two wedges, ridge along X or Z.
+void gableRoof(std::vector<Element>& out, glm::vec2 lo, glm::vec2 hi, float top, float rh, const Skin& shingles,
+               const Skin& gable, const Skin& underside, const Skin& core)
+{
+    const bool ridgeX = hi.x - lo.x >= hi.y - lo.y;
+    for (int half = 0; half < 2; ++half) {
+        std::vector<Plane> planes;
+        Plane bottom{{0, -1, 0}, -top, 2};
+        planes.push_back(bottom);
+        glm::vec3 blo, bhi;
+        if (ridgeX) {
+            const float zm = (lo.y + hi.y) * 0.5f;
+            planes.push_back({{-1, 0, 0}, -lo.x, 0});
+            planes.push_back({{1, 0, 0}, hi.x, 1});
+            if (half == 0) {
+                const glm::vec3 n = glm::normalize(glm::vec3(0.0f, zm - lo.y, -rh));
+                planes.push_back({n, glm::dot(n, glm::vec3(0.0f, top, lo.y)), 3});
+                planes.push_back({{0, 0, 1}, zm, 5});
+                blo = {lo.x, top, lo.y};
+                bhi = {hi.x, top + rh, zm};
+            } else {
+                const glm::vec3 n = glm::normalize(glm::vec3(0.0f, hi.y - zm, rh));
+                planes.push_back({n, glm::dot(n, glm::vec3(0.0f, top, hi.y)), 3});
+                planes.push_back({{0, 0, -1}, -zm, 4});
+                blo = {lo.x, top, zm};
+                bhi = {hi.x, top + rh, hi.y};
+            }
+        } else {
+            const float xm = (lo.x + hi.x) * 0.5f;
+            planes.push_back({{0, 0, -1}, -lo.y, 4});
+            planes.push_back({{0, 0, 1}, hi.y, 5});
+            if (half == 0) {
+                const glm::vec3 n = glm::normalize(glm::vec3(-rh, xm - lo.x, 0.0f));
+                planes.push_back({n, glm::dot(n, glm::vec3(lo.x, top, 0.0f)), 3});
+                planes.push_back({{1, 0, 0}, xm, 1});
+                blo = {lo.x, top, lo.y};
+                bhi = {xm, top + rh, hi.y};
+            } else {
+                const glm::vec3 n = glm::normalize(glm::vec3(rh, hi.x - xm, 0.0f));
+                planes.push_back({n, glm::dot(n, glm::vec3(hi.x, top, 0.0f)), 3});
+                planes.push_back({{-1, 0, 0}, -xm, 0});
+                blo = {xm, top, lo.y};
+                bhi = {hi.x, top + rh, hi.y};
+            }
+        }
+        Element e;
+        e.shape = ConvexCell::fromPlanes(planes, blo - 0.05f, bhi + 0.05f);
+        e.mat = StructMat::Roof;
+        e.skins = std::vector<Skin>(6, gable);
+        e.skins[2] = underside;
+        e.skins[3] = shingles;
+        // The middle face is where the two halves meet (inside the attic).
+        e.skins[ridgeX ? (half == 0 ? 5u : 4u) : (half == 0 ? 1u : 0u)] = core;
+        e.core = core;
+        e.cellSize = {2.6f, 9.0f, 2.6f};
+        e.role = "roof";
+        if (!e.shape.empty())
+            out.push_back(std::move(e));
+    }
+}
+
+std::shared_mutex g_removedMutex;
+std::unordered_set<uint64_t> g_removed;
+
+} // namespace
+
+void setLotRemoved(uint64_t lotSeed, bool removed)
+{
+    std::unique_lock lock(g_removedMutex);
+    if (removed)
+        g_removed.insert(lotSeed);
+    else
+        g_removed.erase(lotSeed);
+}
+
+bool lotRemoved(uint64_t lotSeed)
+{
+    std::shared_lock lock(g_removedMutex);
+    return !g_removed.empty() && g_removed.count(lotSeed) != 0;
+}
+
+bool anyLotsRemoved()
+{
+    std::shared_lock lock(g_removedMutex);
+    return !g_removed.empty();
+}
+
+void clearRemovedLots()
+{
+    std::unique_lock lock(g_removedMutex);
+    g_removed.clear();
+}
+
+bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out)
+{
+    if (block.kind != BlockKind::Urban || lot.utility || lot.place != PlaceId::None || isYardLot(block, lot))
+        return false;
+    const Surfaces& s = surfaces();
+    Skin core;
+    core.texture = s.concrete;
+    core.tint = {0.62f, 0.58f, 0.54f};
+    if (lot.house) {
+        if (!out)
+            return true;
+        // Same random draws as house(), so the pieces match what was standing.
+        Random rng(lot.seed);
+        const glm::vec3 wall = vary(rng, pick(rng, kHouseColors), 0.06f);
+        const glm::vec3 roof = pick(rng, kRoofColors);
+        const int floors = rng.range(1, 2);
+        const float inset = rng.range(1.0f, 3.0f);
+        const float x0 = lot.x0 + inset, x1 = lot.x1 - inset, z0 = lot.z0 + inset, z1 = lot.z1 - inset;
+        const float top = baseY + float(floors) * 3.0f + 0.4f;
+        Random look(hashOf(lot.seed, 78));
+        const bool brick = look.chance(0.4f);
+        const int wallTex = brick ? (look.chance(0.5f) ? s.brickRed : s.brickYellow) : s.plaster;
+        const glm::vec3 tint = brick ? glm::vec3(1.0f) : wall;
+
+        destruction::StructureSpec& spec = *out;
+        spec = {};
+        spec.id = lot.seed;
+        spec.house = true;
+        spec.floors = floors;
+        spec.baseY = baseY;
+        spec.lo = {x0 - 1.0f, z0 - 1.0f};
+        spec.hi = {x1 + 1.0f, z1 + 1.0f};
+        WallLook w;
+        w.mat = brick ? StructMat::Brick : StructMat::WoodFrame;
+        w.outside = {wallTex, tint, redline::Material::Plain};
+        w.inside = {s.plaster, glm::vec3(0.86f, 0.84f, 0.8f), redline::Material::Plain};
+        w.edge = w.outside;
+        w.bay = 3.2f;
+        w.winW = 1.1f;
+        w.winH = 1.4f;
+        w.sill = 0.9f;
+        const Skin woodCore{s.wood, glm::vec3(0.7f, 0.55f, 0.4f), redline::Material::Plain};
+        const Skin wallCore = brick ? core : woodCore;
+        const float t = brick ? 0.3f : 0.2f;
+        // Platform framing: each storey's walls stand on the floor below,
+        // and the next floor (or the ceiling) sits on top of the walls.
+        for (int fl = 0; fl < floors; ++fl) {
+            const float y0 = baseY + float(fl) * 3.0f;
+            const float sy = baseY + float(fl + 1) * 3.0f + (fl + 1 == floors ? 0.4f : 0.0f); // top of this storey's floor above
+            const float y1 = sy - 0.25f;
+            wallBand(spec.elements, true, x0, x1, z0, -1, t, y0, y1, w, true, wallCore);
+            wallBand(spec.elements, true, x0, x1, z1, +1, t, y0, y1, w, true, wallCore);
+            wallBand(spec.elements, false, z0 + t, z1 - t, x0, -1, t, y0, y1, w, true, wallCore);
+            wallBand(spec.elements, false, z0 + t, z1 - t, x1, +1, t, y0, y1, w, true, wallCore);
+            const Skin floorSkin{s.wood, glm::vec3(0.8f, 0.66f, 0.5f), redline::Material::Plain};
+            const Skin ceiling{s.plaster, glm::vec3(0.9f), redline::Material::Plain};
+            slab(spec.elements, {x0, z0}, {x1, z1}, y1, sy, StructMat::WoodFrame, floorSkin, ceiling, w.outside, woodCore, 2.4f);
+            // A partition across the middle, with a doorway.
+            const float ceilY = y1;
+            const Skin partition{s.plaster, glm::vec3(0.88f, 0.86f, 0.82f), redline::Material::Plain};
+            const std::vector<Skin> pskins(6, partition);
+            if (x1 - x0 >= z1 - z0) {
+                const float xm = (x0 + x1) * 0.5f, zm = (z0 + z1) * 0.5f;
+                spec.elements.push_back(boxElement({xm - 0.06f, y0, z0 + t}, {xm + 0.06f, ceilY, zm - 0.5f}, StructMat::WoodFrame,
+                                                   pskins, woodCore, {9.0f, 1.6f, 1.6f}, "partition"));
+                spec.elements.push_back(boxElement({xm - 0.06f, y0, zm + 0.5f}, {xm + 0.06f, ceilY, z1 - t}, StructMat::WoodFrame,
+                                                   pskins, woodCore, {9.0f, 1.6f, 1.6f}, "partition"));
+                spec.elements.push_back(boxElement({xm - 0.06f, y0 + 2.1f, zm - 0.5f}, {xm + 0.06f, ceilY, zm + 0.5f},
+                                                   StructMat::WoodFrame, pskins, woodCore, {9.0f, 9.0f, 9.0f}, "partition"));
+            } else {
+                const float zm = (z0 + z1) * 0.5f, xm = (x0 + x1) * 0.5f;
+                spec.elements.push_back(boxElement({x0 + t, y0, zm - 0.06f}, {xm - 0.5f, ceilY, zm + 0.06f}, StructMat::WoodFrame,
+                                                   pskins, woodCore, {1.6f, 1.6f, 9.0f}, "partition"));
+                spec.elements.push_back(boxElement({xm + 0.5f, y0, zm - 0.06f}, {x1 - t, ceilY, zm + 0.06f}, StructMat::WoodFrame,
+                                                   pskins, woodCore, {1.6f, 1.6f, 9.0f}, "partition"));
+                spec.elements.push_back(boxElement({xm - 0.5f, y0 + 2.1f, zm - 0.06f}, {xm + 0.5f, ceilY, zm + 0.06f},
+                                                   StructMat::WoodFrame, pskins, woodCore, {9.0f, 9.0f, 9.0f}, "partition"));
+            }
+        }
+        const float rh = std::min(x1 - x0, z1 - z0) * 0.35f;
+        const Skin shingles{s.asphalt, roof * 2.2f, redline::Material::Plain};
+        const Skin gable = w.outside;
+        const Skin attic{s.wood, glm::vec3(0.6f, 0.5f, 0.4f), redline::Material::Plain};
+        gableRoof(spec.elements, {x0, z0}, {x1, z1}, top, rh, shingles, gable, attic, woodCore);
+        // A brick chimney up the gable end.
+        const Skin chimney{s.brickRed, glm::vec3(1.0f), redline::Material::Plain};
+        const std::vector<Skin> cskins(6, chimney);
+        if (x1 - x0 >= z1 - z0) {
+            const float zc = (z0 + z1) * 0.5f + 1.2f;
+            spec.elements.push_back(boxElement({x0 - 0.7f, baseY, zc - 0.4f}, {x0, top + rh + 0.6f, zc + 0.4f}, StructMat::Brick,
+                                               cskins, core, {9.0f, 1.4f, 9.0f}, "chimney"));
+        } else {
+            const float xc = (x0 + x1) * 0.5f + 1.2f;
+            spec.elements.push_back(boxElement({xc - 0.4f, baseY, z0 - 0.7f}, {xc + 0.4f, top + rh + 0.6f, z0}, StructMat::Brick,
+                                               cskins, core, {9.0f, 1.4f, 9.0f}, "chimney"));
+        }
+        spec.topY = top + rh + 0.6f;
+        return true;
+    }
+
+    // Low walk-ups: brick or concrete, up to four floors, one block shape.
+    if (lot.shop != ShopKind::None)
+        return false;
+    const Massing m = massingFor(lot, baseY, block.density);
+    if (m.glass || m.tiers.size() != 1 || m.floors > 4 || (lot.x1 - lot.x0) * (lot.z1 - lot.z0) > 900.0f)
+        return false;
+    if (!out)
+        return true;
+    const FacadeLook f = lookFor(lot, block.density);
+    destruction::StructureSpec& spec = *out;
+    spec = {};
+    spec.id = lot.seed;
+    spec.floors = m.floors;
+    spec.baseY = baseY;
+    spec.lo = {lot.x0 - 0.5f, lot.z0 - 0.5f};
+    spec.hi = {lot.x1 + 0.5f, lot.z1 + 0.5f};
+    spec.topY = baseY + m.height;
+    WallLook w;
+    w.mat = (f.style == Style::Concrete || f.style == Style::Limestone) ? StructMat::Concrete : StructMat::Brick;
+    w.outside = {f.wall, f.tint, redline::Material::Plain};
+    w.inside = {s.plaster, glm::vec3(0.85f, 0.84f, 0.8f), redline::Material::Plain};
+    w.edge = w.outside;
+    w.bay = f.bay;
+    w.winW = f.windowW;
+    w.winH = f.windowH;
+    const float t = 0.35f;
+    const float x0 = lot.x0, x1 = lot.x1, z0 = lot.z0, z1 = lot.z1;
+    const Skin floorSkin{s.concrete, glm::vec3(0.75f), redline::Material::Plain};
+    const Skin ceiling{s.plaster, glm::vec3(0.9f), redline::Material::Plain};
+    const Skin gravel{s.roofGravel, glm::vec3(1.0f), redline::Material::Plain};
+    const std::vector<Skin> colSkins(6, Skin{s.concrete, glm::vec3(0.8f), redline::Material::Plain});
+    // Columns inside, about every 6 m, carrying the slabs.
+    const int nx = std::max(1, int(std::lround((x1 - x0) / 6.0f)));
+    const int nz = std::max(1, int(std::lround((z1 - z0) / 6.0f)));
+    float y = baseY;
+    for (int fl = 0; fl < m.floors; ++fl) {
+        const float h = fl == 0 ? kGroundH : kFloorH;
+        const float y0 = y, y1 = y + h;
+        w.sill = fl == 0 ? 1.0f : 0.9f;
+        // Walls up to the slab; the slab sits on them (and on the columns).
+        wallBand(spec.elements, true, x0, x1, z0, -1, t, y0, y1 - 0.3f, w, true, core);
+        wallBand(spec.elements, true, x0, x1, z1, +1, t, y0, y1 - 0.3f, w, true, core);
+        wallBand(spec.elements, false, z0 + t, z1 - t, x0, -1, t, y0, y1 - 0.3f, w, true, core);
+        wallBand(spec.elements, false, z0 + t, z1 - t, x1, +1, t, y0, y1 - 0.3f, w, true, core);
+        const bool roofSlab = fl + 1 == m.floors;
+        slab(spec.elements, {x0, z0}, {x1, z1}, y1 - 0.3f, y1, StructMat::Concrete, roofSlab ? gravel : floorSkin, ceiling, w.outside,
+             core, 3.2f);
+        for (int i = 1; i < nx; ++i)
+            for (int j = 1; j < nz; ++j) {
+                const float cx = x0 + (x1 - x0) * float(i) / float(nx), cz = z0 + (z1 - z0) * float(j) / float(nz);
+                spec.elements.push_back(boxElement({cx - 0.22f, y0, cz - 0.22f}, {cx + 0.22f, y1 - 0.3f, cz + 0.22f},
+                                                   StructMat::Concrete, colSkins, core, {9.0f, 1.8f, 9.0f}, "column"));
+            }
+        y = y1;
+    }
+    // The parapet round the roof.
+    wallBand(spec.elements, true, x0, x1, z0, -1, t, y, baseY + m.height, w, false, core);
+    wallBand(spec.elements, true, x0, x1, z1, +1, t, y, baseY + m.height, w, false, core);
+    wallBand(spec.elements, false, z0 + t, z1 - t, x0, -1, t, y, baseY + m.height, w, false, core);
+    wallBand(spec.elements, false, z0 + t, z1 - t, x1, +1, t, y, baseY + m.height, w, false, core);
+    return true;
 }
 
 } // namespace sandbox

@@ -60,6 +60,12 @@ public:
     bool isLoaded(const glm::vec3& pos) const;
     // Drops everything and starts again with a new generator.
     void reset(CollisionGenerator generator);
+    // Builds a loaded chunk again (what's in it changed, e.g. a building was
+    // destroyed); the old collision stays until the new one is ready.
+    void rebuild(ChunkCoord chunk);
+    // Is a rebuild of this chunk still on its way?
+    bool rebuilding(ChunkCoord chunk) const;
+    ChunkCoord chunkOf(const glm::vec3& pos) const { return chunkAt(pos); }
 
     CollisionStats stats() const;
 
@@ -91,6 +97,8 @@ private:
     // Main thread only.
     std::unordered_map<uint64_t, Loaded> m_loaded;
     std::unordered_set<uint64_t> m_requested; // scheduled or in flight (main thread's view)
+    std::unordered_set<uint64_t> m_rebuilding;  // loaded chunks being built again
+    std::unordered_map<uint64_t, ChunkCoord> m_rebuildAfter; // rebuild once the first build lands
 
     // Shared with workers; guarded by m_mutex.
     mutable std::mutex m_mutex;

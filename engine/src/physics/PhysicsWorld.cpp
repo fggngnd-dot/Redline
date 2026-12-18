@@ -138,6 +138,15 @@ class PhysicsWorld::ImpactListener final : public JPH::ContactListener {
 public:
     explicit ImpactListener(PhysicsWorld& world) : m_world(world) {}
 
+    JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg baseOffset,
+                                          const JPH::CollideShapeResult& hit) override
+    {
+        if (!m_world.allowContact)
+            return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+        const glm::vec3 point = toGlm(JPH::Vec3(baseOffset + hit.mContactPointOn1));
+        return m_world.allowContact(a, b, point) ? JPH::ValidateResult::AcceptContact : JPH::ValidateResult::RejectContact;
+    }
+
     void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& m,
                         JPH::ContactSettings&) override
     {
