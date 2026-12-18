@@ -1025,6 +1025,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             continue;
         if (a.squeeze > 0.0f && !seen.person && !seen.player)
             continue; // slipping past a jam of other ghosts
+        if (seen.person && a.unit && !a.car && a.stillTime > 15.0f)
+            continue; // out of sight and stuck behind people who won't move: they step aside
         if (seen.siren && !a.unit) {
             // Lights and siren behind (or coming the other way): pull over to the right and slow down.
             const glm::vec2 rel = seen.position - pos;
