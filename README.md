@@ -854,6 +854,7 @@ press Ctrl+F5 again in Visual Studio.
 | V | Switch between on foot and the fly camera |
 | M | The map (pauses the game). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace to clear it, M or Esc to close |
 | , (comma) | Minimap: flat or 3D buildings (also in Settings, Gameplay) |
+| N (hold, driving) | Cinematic camera: auto-directed angles on your car (tracking, long lens up the road, chase, hood, bumper) |
 
 On foot:
 

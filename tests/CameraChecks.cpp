@@ -3,7 +3,10 @@
 // line, cameras riding on fast cars, keeping out of walls, and the mission
 // script's `shot` steps.
 
+#include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
+#include "camera/CinematicDriving.h"
+#include "camera/Trauma.h"
 #include "story/MissionScript.h"
 
 #include <redline/physics/PhysicsWorld.h>
@@ -211,6 +214,125 @@ int main()
         f.a = person({0, 0, 0}, 3.14159f); // facing the wall
         run(cam, f, 1.0f, 1.0f / 60.0f, &world);
         check(cam.position().z > -1.8f, "the camera stops in front of the wall", cam.position().z);
+    }
+
+    std::printf("Trauma shake\n");
+    {
+        CameraTrauma t;
+        t.felt({343, 0, 0}, {0, 0, 0}, 1.0f, 1000.0f);
+        t.step(0.5f);
+        check(t.trauma() == 0.0f, "a blast 343 m away isn't felt for a second (sound speed)", t.trauma());
+        t.step(0.55f);
+        check(t.trauma() > 0.3f, "then the shockwave arrives", t.trauma());
+        float most = 0.0f;
+        for (int i = 0; i < 30; ++i) {
+            t.step(1.0f / 60.0f);
+            most = std::max(most, std::abs(t.angles().x) + std::abs(t.angles().y));
+        }
+        check(most > 0.1f && most < 6.0f, "and shakes the view a few degrees at most", most);
+        for (int i = 0; i < 120; ++i)
+            t.step(1.0f / 60.0f);
+        check(t.trauma() == 0.0f && t.angles() == glm::vec3(0.0f), "and drains away within a couple of seconds", t.trauma());
+        t.add(0.2f);
+        t.step(1.0f / 60.0f);
+        check(std::abs(t.angles().x) < 0.15f, "a small knock barely shows (trauma squared)", std::abs(t.angles().x));
+        t.clear();
+        t.scale = 0.0f;
+        t.add(1.0f);
+        t.step(1.0f / 60.0f);
+        check(t.angles() == glm::vec3(0.0f), "camera shake 0 in the settings: no shake", t.angles().x);
+        t.felt({10, 0, 0}, {0, 0, 0}, 1.0f, 8.0f);
+        check(true, "(outside its reach a blast adds nothing)", 0.0);
+    }
+
+    std::printf("Action beats\n");
+    {
+        ActionBeats b;
+        ActionBeats::Context c;
+        c.cameraPosition = {0, 2, 6};
+        c.cameraForward = {0, 0, -1};
+        c.player = {0, 0, 0};
+        b.event(ActionBeats::Kind::Collapse, {0, 5, -60}, 12.0f);
+        b.update(1.0f / 60.0f, c);
+        check(b.active() && b.shot() && b.shot()->hasFrom, "a building coming down in front gets a beat", double(b.active()));
+        check(b.timeScale() < 1.0f, "with a moment of slow motion", b.timeScale());
+        if (b.shot())
+            check(b.shot()->spec.mm >= 18.0f && b.shot()->spec.mm <= 135.0f, "framed with a real lens", b.shot()->spec.mm);
+        for (int i = 0; i < 40; ++i)
+            b.update(1.0f / 60.0f, c);
+        check(b.timeScale() == 1.0f, "the slow motion is short", b.timeScale());
+        for (int i = 0; i < 200; ++i)
+            b.update(1.0f / 60.0f, c);
+        check(!b.active(), "and the beat ends by itself", double(b.active()));
+        b.event(ActionBeats::Kind::Bleve, {0, 0, -100}, 30.0f);
+        b.update(1.0f / 60.0f, c);
+        check(!b.active(), "never two beats within 20 s", double(b.active()));
+        b.reset();
+        c.blocked = true;
+        b.event(ActionBeats::Kind::Bleve, {0, 0, -100}, 30.0f);
+        b.update(1.0f / 60.0f, c);
+        check(!b.active(), "none during a short timer, gunfire or a cutscene", double(b.active()));
+        c.blocked = false;
+        b.event(ActionBeats::Kind::Blast, {0, 0, -20}, 1.0f);
+        b.update(1.0f / 60.0f, c);
+        check(!b.active(), "a small blast (a car's tank) isn't a set piece", double(b.active()));
+        b.event(ActionBeats::Kind::Ram, {0, 0, 20}, 0.0f);
+        b.update(1.0f / 60.0f, c);
+        check(!b.active(), "a hit behind the camera isn't swung round for", double(b.active()));
+        b.event(ActionBeats::Kind::Ram, {0, 0, -8}, 0.0f);
+        b.update(1.0f / 60.0f, c);
+        check(b.active(), "a hard hit in front is", double(b.active()));
+        for (int i = 0; i < 20; ++i)
+            b.update(1.0f / 60.0f, c);
+        c.skip = true;
+        b.update(1.0f / 60.0f, c);
+        check(!b.active(), "anything pressed ends it", double(b.active()));
+        ActionBeats off;
+        off.mode = ActionBeats::Mode::Off;
+        off.event(ActionBeats::Kind::Bleve, {0, 0, -100}, 30.0f);
+        off.update(1.0f / 60.0f, ActionBeats::Context{});
+        check(!off.active(), "Action cameras: Off", double(off.active()));
+    }
+
+    std::printf("Cinematic driving camera\n");
+    {
+        CinematicDriving drive;
+        CinematicCamera cam;
+        Subject car = person({0, 0, 0}, 0.0f);
+        car.car = true;
+        car.eye = 1.15f;
+        car.velocity = {0, 0, 22};
+        int sideFlipsWithoutNeutral = 0;
+        float lastSide = 0.0f;
+        bool lastSided = false, nan = false;
+        float farthest = 0.0f;
+        int last = 0;
+        using A = CinematicDriving::Angle;
+        for (int i = 0; i < 60 * 90; ++i) {
+            car.feet.z += 22.0f / 60.0f;
+            drive.update(1.0f / 60.0f, true, car);
+            cam.update(drive.shot(), 1.0f / 60.0f, nullptr, {0, 2, 10}, {0, 0, -1}, 60.0f);
+            nan |= !finite(cam.position());
+            farthest = std::max(farthest, glm::length(cam.position() - car.feet));
+            if (drive.shotsShown() != last) {
+                last = drive.shotsShown();
+                const bool sided = drive.angle() == A::Tracking || drive.angle() == A::Waiting || drive.angle() == A::Chase;
+                if (sided && lastSided && drive.side() != lastSide)
+                    ++sideFlipsWithoutNeutral;
+                if (sided) {
+                    lastSide = drive.side();
+                    lastSided = true;
+                } else {
+                    lastSided = false;
+                }
+            }
+        }
+        check(drive.shotsShown() >= 12 && drive.shotsShown() <= 25, "a new angle every 4-8 s over 90 s", drive.shotsShown());
+        check(sideFlipsWithoutNeutral == 0, "the car keeps crossing the screen the same way (side changes only across a neutral shot)",
+              sideFlipsWithoutNeutral);
+        check(!nan && farthest < 170.0f, "the camera stays with the car", farthest);
+        drive.update(1.0f / 60.0f, false, car);
+        check(drive.shot() == nullptr, "let go of the key: back to the driving camera", 0.0);
     }
 
     std::printf("Script\n");

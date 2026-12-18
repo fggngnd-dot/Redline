@@ -167,7 +167,10 @@ and copy the console text into the chat.
 - [ ] Talk scenes without hand-placed shots cut between the speakers over each other's shoulder, and the people stay on the same sides of the screen.
 - [ ] Faces are sharp and the background is soft in close-ups (depth of field; Settings > Graphics > Depth of field turns it off). 2.39:1 bars, a little film grain.
 - [ ] "The Two-Flat": the building's fall is shown from across the street, then the camera glides back. "Tank Farm": the blast from down the street. "Fallout" (Combine, tail missed): close shots of Roz and Teo before she is shot.
-- [ ] Settings > Gameplay > Camera shake at 0 stops the sway.
+- [ ] Settings > Gameplay > Camera shake at 0 stops the sway (and Accessibility > Reduce motion turns off all shake and action cameras).
+- [ ] Shake: a blast, a building coming down or the propane tank going up shakes the camera (a far blast a moment after you see it); a hard crash jolts it; a little road buzz above ~90 km/h.
+- [ ] Action cameras (Settings > Gameplay: Off / Rare / On): bring down a building (dev menu WORLD) or ram a car at speed and the camera cuts to it for a second or two, sometimes in slow motion, then comes back. Moving the mouse, clicking or Space ends it early. Never twice within 20 s.
+- [ ] Hold **N** while driving: the cinematic camera cuts between angles on your car every 4-8 s; let go to get the normal camera back. The car should keep crossing the screen the same way.
 
 **Act 1 finale** (`14-act-one-finale.bat`)
 - [ ] "Pop's Truck": drive Pop home. A Civic follows you; look back at it for a second or two (camera on it, closer than ~70 m) and "SPOTTED" shows with a blip on it.

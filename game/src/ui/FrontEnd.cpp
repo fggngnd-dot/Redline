@@ -658,6 +658,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
         items.push_back(header("CONTENT"));
+        items.push_back(withReset(choice("Action cameras", "When a building comes down, a tank blows or you ram a car, the camera cuts to it for a second or two (sometimes in slow motion), then hands back. You keep control; anything you press ends it.", &s.actionCameras, {"Off", "Rare", "On"}), 2));
         items.push_back(withReset(choice("Blood and gore", "Full: blood pools, severed limbs, crushed heads, exposed bone. Reduced: smaller sprays and pools, no severed limbs or crushed heads. Off: no blood at all.", &s.goreLevel, {"Off", "Reduced", "Full"}), 2));
         break;
     }
@@ -679,7 +680,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(withReset(slider("Menu and text size", "Scales menus, subtitles and captions.", &s.uiScale, 0.75f, 1.5f, 0.05f, percent), 1.0f));
         items.push_back(withReset(toggle("High-contrast menus", "Solid dark panels, brighter text and outlines round the selected row.", &s.highContrast), false));
         items.push_back(withReset(toggle("Easy-to-read font", "Atkinson Hyperlegible, a typeface designed for low vision, for menus and subtitles.", &s.readableFont), false));
-        items.push_back(withReset(toggle("Reduce motion", "No drifting camera on the title screen, no animated menus, no white flashes.", &s.reduceMotion), false));
+        items.push_back(withReset(toggle("Reduce motion", "No drifting camera on the title screen, no animated menus, no white flashes, no camera shake or action cameras.", &s.reduceMotion), false));
         items.push_back(header("MENU NARRATION"));
         {
             MenuItem m = withReset(toggle("Read menus aloud", m_speech.available() ? "The Windows voice reads out each menu item as you move to it."

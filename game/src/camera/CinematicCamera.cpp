@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace sandbox {
 namespace {
@@ -228,7 +229,8 @@ bool CinematicCamera::compose(const cam::ShotFrame& f, glm::vec3& eye, glm::vec3
     case cam::ShotKind::Long: {
         if (!a.valid)
             return false;
-        eye = f.hasFrom ? f.from : a.head() - fa * 60.0f + ra * (30.0f * m_side) + kUp * 4.0f;
+        const float side = s.side != 0.0f ? s.side : m_side; // (the driving camera keeps its own side)
+        eye = f.hasFrom ? f.from : a.head() - fa * 60.0f + ra * (30.0f * side) + kUp * 4.0f;
         if (f.hasFrom)
             anchor = glm::vec3(0.0f);
         aim = (f.look.valid ? f.look : a).head() - glm::vec3(0.0f, 0.2f, 0.0f);
