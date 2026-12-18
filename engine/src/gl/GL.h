@@ -101,6 +101,7 @@ constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
 constexpr GLenum GL_RGBA8 = 0x8058;
 constexpr GLenum GL_RGBA16F = 0x881A;
 constexpr GLenum GL_RGBA32F = 0x8814;
+constexpr GLenum GL_RGBA32UI = 0x8D70;
 constexpr GLenum GL_TEXTURE_BUFFER = 0x8C2A;
 constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 constexpr GLenum GL_R8 = 0x8229;

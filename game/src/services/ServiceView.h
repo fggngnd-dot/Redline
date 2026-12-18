@@ -31,8 +31,9 @@ public:
     ~ServiceView();
 
     // Adds the services' meshes (`time`: seconds, for flashing and flicker).
+    // `lights`, if given, gets the flashing light bars' glow on what's around them.
     void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
-              std::vector<redline::MeshInstance>& out);
+              std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights = nullptr);
     // Every siren that's on (for CarAudio::sirens).
     std::vector<SirenSource> sirens(const Simulation& sim) const;
     // Radio chatter to show (from Simulation::takeMessages).

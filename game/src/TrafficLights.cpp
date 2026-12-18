@@ -130,4 +130,23 @@ redline::MeshData buildTrafficLightLamps(const World& w, Signal colour)
     return std::move(mb.data());
 }
 
+glm::vec3 trafficLightGlowPoint(const World& w)
+{
+    glm::vec3 sum(0.0f);
+    int n = 0;
+    for (const Head& h : heads(w)) {
+        sum += h.centre;
+        ++n;
+    }
+    const glm::vec3 c = n > 0 ? sum / float(n) : glm::vec3(0.0f, 5.0f, 0.0f);
+    return {c.x, c.y, c.z - kHeadD * 0.5f - 0.6f};
+}
+
+glm::vec3 trafficLightGlowColour(Signal colour)
+{
+    const glm::vec3 lit = colour == Signal::Red ? glm::vec3(1.0f, 0.08f, 0.03f)
+                        : colour == Signal::Yellow ? glm::vec3(1.0f, 0.55f, 0.05f) : glm::vec3(0.1f, 1.0f, 0.5f);
+    return lit * 7.0f;
+}
+
 } // namespace sandbox

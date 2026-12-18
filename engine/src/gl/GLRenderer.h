@@ -87,6 +87,8 @@ private:
     GLuint m_instanceVbo = 0;
     GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture
     size_t m_boneCapacity = 0;
+    GLuint m_lightGridBuffer = 0, m_lightGridTexture = 0; // this frame's clustered lights (uvec4 rows)
+    size_t m_lightGridCapacity = 0;
     size_t m_instanceCapacity = 0;
     std::vector<InstanceRecord> m_records;
     std::vector<DrawBatch> m_batches;

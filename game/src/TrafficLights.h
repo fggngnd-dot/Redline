@@ -27,5 +27,9 @@ void trafficLightsNear(const World& world, glm::vec3 centre, float radius, float
 redline::MeshData buildTrafficLightPole(const World& world);
 // The lit lamps of every head on one pole for one colour (Green, Yellow or Red).
 redline::MeshData buildTrafficLightLamps(const World& world, Signal colour);
+// Where the lit lamps' glow comes from (local frame, in front of the heads' middle).
+glm::vec3 trafficLightGlowPoint(const World& world);
+// Each colour's glow (linear, x brightness) for a LocalLight.
+glm::vec3 trafficLightGlowColour(Signal colour);
 
 } // namespace sandbox
