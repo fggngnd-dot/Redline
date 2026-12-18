@@ -1182,26 +1182,8 @@ void CityServices::stepTow(const World& w, const CityInput& in, Crew& c, Traffic
             if (car->slot)
                 m_towedSlots.insert(car->slot);
             const bool mine = c.playerCar || car->id == cars.lastCarId;
-            if (mine) {
-                const auto& lots = impoundLots(w);
-                int lot = 0;
-                float best = 1e30f;
-                for (size_t i = 0; i < lots.size(); ++i) {
-                    const float d = glm::length(lots[i].gate - flat(car->current.position));
-                    if (d < best) {
-                        best = d;
-                        lot = int(i);
-                    }
-                }
-                m_impounded.push_back({car->model, car->paintPick, car->damage, lot, m_day});
-                CityEvent e;
-                e.kind = CityEvent::Kind::Towed;
-                e.position = car->current.position;
-                e.text = lots.empty() ? "Your car was towed" : "Your car was towed to the " + lots[size_t(lot)].name;
-                m_events.push_back(e);
-                if (car->id == cars.lastCarId)
-                    cars.lastCarId = 0;
-            }
+            if (mine)
+                impoundRecord(w, cars, *car, "Your car was towed");
             m_tickets.erase(car->id);
             cars.remove(car);
             car = nullptr;
@@ -1437,6 +1419,36 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         }
         ++i;
     }
+}
+
+void CityServices::impoundRecord(const World& w, CarSystem& cars, const Car& car, const std::string& what)
+{
+    const auto& lots = impoundLots(w);
+    int lot = 0;
+    float best = 1e30f;
+    for (size_t i = 0; i < lots.size(); ++i) {
+        const float d = glm::length(lots[i].gate - flat(car.current.position));
+        if (d < best) {
+            best = d;
+            lot = int(i);
+        }
+    }
+    m_impounded.push_back({car.model, car.paintPick, car.damage, lot, m_day});
+    CityEvent e;
+    e.kind = CityEvent::Kind::Towed;
+    e.position = car.current.position;
+    e.text = lots.empty() ? what : what + " to the " + lots[size_t(lot)].name;
+    m_events.push_back(e);
+    if (car.id == cars.lastCarId)
+        cars.lastCarId = 0;
+}
+
+void CityServices::impoundAfterArrest(const World& w, CarSystem& cars, Car& car)
+{
+    impoundRecord(w, cars, car, "Your car was impounded after the arrest: towed");
+    m_tickets.erase(car.id);
+    cars.remove(&car);
+    ++m_carsTowed;
 }
 
 } // namespace sandbox::city

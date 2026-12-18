@@ -3,6 +3,19 @@
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/HumanBody.h
+    # Story: missions from data files, the story's flags, saving and loading
+    src/story/MissionScript.cpp
+    src/story/MissionScript.h
+    src/story/Missions.cpp
+    src/story/Missions.h
+    src/story/MissionView.cpp
+    src/story/MissionView.h
+    src/story/MissionVoice.cpp
+    src/story/MissionVoice.h
+    src/story/SaveGame.cpp
+    src/story/SaveGame.h
+    src/story/StoryState.cpp
+    src/story/StoryState.h
     src/Animation.cpp
     src/Animation.h
     # Motion capture and active ragdolls
@@ -24,7 +37,9 @@ add_library(RedlineGame STATIC
     src/motion/Motion.cpp
     src/motion/Motion.h
     src/CarAudio.cpp
+    src/WorldAudio.cpp
     src/CarAudio.h
+    src/WorldAudio.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -65,6 +80,9 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/Decals.cpp
+    src/Rain.cpp
+    src/Rain.h
     src/Bench.cpp
     src/LiveStats.cpp
     src/Occluders.cpp
@@ -85,6 +103,9 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
+    src/vehicles/Handling.cpp
+    src/vehicles/Handling.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
@@ -108,6 +129,11 @@ add_library(RedlineGame STATIC
     src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
+    src/services/TrafficLaw.cpp
+    src/services/TrafficLaw.h
+    src/services/TrafficStops.cpp
+    src/services/TrafficStopView.cpp
+    src/services/TrafficStopView.h
     src/services/Stations.cpp
     src/services/Stations.h
     src/services/Wanted.cpp
@@ -172,6 +198,8 @@ add_library(RedlineGame STATIC
     src/wildlife/AnimalMeshes.h
     src/wildlife/AnimalRagdoll.cpp
     src/wildlife/AnimalRagdoll.h
+    src/wildlife/Critters.cpp
+    src/wildlife/Critters.h
     src/wildlife/Species.cpp
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp
@@ -264,3 +292,7 @@ foreach(_target RedlineGame RedlineSandbox)
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# The handling file is read from the repository while it exists (a build of a
+# local clone), so tuning a car there is live and kept by git.
+target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

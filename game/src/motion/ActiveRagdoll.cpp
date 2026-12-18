@@ -118,16 +118,23 @@ void ActiveRagdoll::hit(const Hit& impact)
         const BoneTransform t = m_ragdoll.boneTransform(bone);
         point = t.position + t.rotation * glm::vec3(0.0f, isLeg(bone) || isArm(bone) ? -0.15f : 0.12f, 0.0f);
     }
-    if (glm::length(impact.impulse) > 1e-4f)
-        m_ragdoll.addImpulseAt(bone, impact.impulse, point);
-
     using K = Hit::Kind;
+    // A bullet barely pushes a body (a 9 mm round carries ~3 kg·m/s): the
+    // jolt of someone on their feet is mostly their own flinch, so the
+    // physical shove on a balancing body is kept small and the balance loss
+    // below does the rest. (Down or dead, the body still jerks with it.)
+    const float shove = impact.kind == K::Bullet && m_mode == Mode::Balancing && !impact.fatal ? 0.25f : 1.0f;
+    if (glm::length(impact.impulse) > 1e-4f)
+        m_ragdoll.addImpulseAt(bone, impact.impulse * shove, point);
+
     const float j = glm::length(impact.impulse);
     float loss = 0.0f;
     switch (impact.kind) {
     case K::Push: loss = j / (mass * 2.4f); break;
     case K::Blow: loss = 0.15f + j / (mass * 2.0f) + impact.severity * 0.4f; break;
-    case K::Bullet: loss = 0.22f + impact.severity * 0.6f + j / (mass * 1.5f); break;
+    // A bullet hurts more than it pushes (the shove of a handgun round is small):
+    // one rocks them, two or three in quick succession put them down.
+    case K::Bullet: loss = 0.08f + impact.severity * 0.35f + j / (mass * 4.0f); break;
     case K::Vehicle: loss = 2.0f; break;
     case K::Blast: loss = 0.25f + j / (mass * 2.2f); break;
     }
@@ -136,6 +143,8 @@ void ActiveRagdoll::hit(const Hit& impact)
         loss *= 1.35f;
     if (bone == Head)
         loss *= 1.25f;
+    if (impact.kind != K::Vehicle)
+        loss /= m_toughness;
     m_balance -= loss;
     m_shaken = std::min(1.0f, m_shaken + 0.35f + loss);
     m_calm = 0.0f;
@@ -160,7 +169,7 @@ void ActiveRagdoll::hit(const Hit& impact)
         kill();
     else if (impact.collapse)
         collapse();
-    if (m_mode == Mode::Down) {
+    if (m_mode == Mode::Down && m_hitsKeepDown) {
         m_downTime = std::min(m_downTime, 0.3f);
         m_still = 0.0f;
     }

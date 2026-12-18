@@ -270,11 +270,15 @@ int main()
         const glm::vec3 me = sim.player().feet();
         uint32_t targetId = 0;
         glm::vec3 eye(0.0f);
+        // Someone standing first (a runner is out of the clear line a moment later), anyone after.
+        for (int pass = 0; pass < 2 && !targetId; ++pass) {
         int tried = 0;
         for (const auto& p : sim.pedestrians().people()) {
             using S = Pedestrian::State;
             if (p->state == S::Ragdoll || p->state == S::Down || p->state == S::GettingUp)
                 continue;
+            if (p->riding || (pass == 0 && (p->state == S::Fleeing || p->state == S::Responding)))
+                continue; // on a truck's step; running off or on a job (only if there's no one else)
             if (p->seatHeight >= 0.0f)
                 continue; // on a bench: its back and arms are in the way
             if (glm::length(p->position - me) > 60.0f || tried >= 12)
@@ -291,7 +295,7 @@ int main()
                     sim.physics().castRay(stand + glm::vec3(0.0f, 2.0f, 0.0f), stand - glm::vec3(0.0f, 0.5f, 0.0f), false).point.y >
                         p->position.y + 0.4f)
                     continue; // in the way, or not ground level there
-                sim.dropPlayerAt(stand.x, stand.z, std::atan2(-back.x, -back.z));
+                sim.dropPlayerAt(stand.x, stand.z, std::atan2(-back.x, -back.z), p->position.y + 3.0f); // street level, not a roof over it
                 placed = true;
                 break;
             }
@@ -299,6 +303,7 @@ int main()
                 targetId = p->id;
                 break;
             }
+        }
         }
         check(targetId != 0, "someone in clear sight to shoot", double(targetId != 0));
         for (int i = 0; i < 30 || (i < 600 && sim.player().state() != Player::State::OnFoot); ++i)
@@ -319,6 +324,21 @@ int main()
             shoot.combat.firePressed = (i % 8) == 7;
             shoot.combat.cameraPos = eye;
             const glm::vec3 chest = t->bones[redline::physics::Chest].position;
+            // They may run behind something: step round to a clear line again (once a second).
+            if (i % 30 == 29) {
+                const auto block = sim.physics().castRay(eye, chest, false);
+                if (block.hit && glm::length(block.point - chest) > 0.6f)
+                    for (float turn = 0.0f; turn < 6.2f; turn += 0.785f) {
+                        const glm::vec3 back(std::sin(turn), 0.0f, std::cos(turn));
+                        const glm::vec3 stand = t->position + back * 6.0f;
+                        if (sim.physics().castRay(stand + glm::vec3(0.0f, 1.5f, 0.0f), chest, false).hit)
+                            continue;
+                        sim.dropPlayerAt(stand.x, stand.z, std::atan2(-back.x, -back.z), t->position.y + 3.0f);
+                        sim.update(idle, Simulation::kStep);
+                        eye = sim.player().focus() + glm::vec3(0.0f, 0.2f, 0.0f);
+                        break;
+                    }
+            }
             shoot.combat.cameraDir = glm::normalize(chest - eye);
             sim.update(shoot, Simulation::kStep);
             const auto shots = sim.combat().takeShots();

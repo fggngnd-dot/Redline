@@ -3,8 +3,10 @@ add_executable(RedlinePhysicsChecks PhysicsChecks.cpp)
 target_link_libraries(RedlinePhysicsChecks PRIVATE Redline::Engine)
 
 # Driving tests: every car model on a flat test track (0-100, top speed, brakes, grip, crashes).
-add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h)
+add_executable(RedlineDrivingChecks DrivingChecks.cpp ../game/src/CarModels.cpp ../game/src/CarModels.h
+    ../game/src/vehicles/Handling.cpp ../game/src/vehicles/Handling.h)
 target_link_libraries(RedlineDrivingChecks PRIVATE Redline::Engine)
+target_compile_definitions(RedlineDrivingChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Traffic and pedestrians on the real island: cars keep to their lanes and stop
 # at red lights, people walk and cross, panic spreads, witnesses call the police.
@@ -76,11 +78,28 @@ target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
 add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
 target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 
+# Missions and saving: the mission file format, story conditions, every
+# mission file's places on the island, the opening mission ("Out") played
+# through once per answer to its choice, failing and retrying from a
+# checkpoint, and a save written and read back.
+add_executable(RedlineMissionChecks MissionChecks.cpp)
+target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
+
 # How the picture is developed: the filmic curve matches the old look by
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 
+# Police traffic stops: Kaskaw's traffic law and fines, the record ramping the
+# wanted level, the driving watch on real streets, and stops in the simulation
+# (pull over for a warning or ticket, flee for stars, felony stop -> booked).
+add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
+target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
+# Recorded sound: every recording the game names loads, engines cover the rev
+# range, the demos render cleanly, and no Voice in the code synthesises sound.
+add_executable(RedlineSoundChecks SoundChecks.cpp)
+target_link_libraries(RedlineSoundChecks PRIVATE RedlineGame)
+target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # City services: the garbage and sweeping calendar, block faces, a garbage
 # truck emptying a block's carts, a sweeper, a parking aide's ticket, a tow,
 # and your own car towed to the auto pound and bought back.

@@ -1,16 +1,22 @@
 #pragma once
-// Car sounds, synthesised live (no recordings): the engine (a train of
-// exhaust pulses timed to the crankshaft, so it follows the revs, the load
-// and the gear changes exactly, with the uneven burble of a V8 or the buzz
-// of a four-cylinder), tyres squealing as they slide, road and wind roar
-// that build with speed, the horn, and crashes (a thump, ringing metal and
-// breaking glass).
+// Car sounds, all from real recordings (see assets/sounds/CREDITS.md):
+//   * the engine: grains of real engines recorded at known revs (a
+//     Mercedes four on a dyno, a hot-rod V8 revving to 6000, a Chevy V8 on a
+//     dyno pull, a Tesla launch...), crossfaded and retuned to follow the revs
+//     exactly, with separate on-throttle and off-throttle recordings blended by
+//     the load, and each car's own recorded idle underneath
+//   * tyres squealing as they slide, and the road rolling under the car
+//   * the horn, other drivers' honks (recorded on a Brooklyn street corner)
+//   * sirens recorded on real streets, and crashes (crunching metal, glass)
 
 #include "CarModels.h"
 #include "Cars.h"
 #include "Traffic.h"
 
+#include <redline/SoundBank.h>
+
 #include <glm/vec3.hpp>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,16 +28,28 @@ class AudioDevice;
 namespace sandbox {
 
 class EngineVoice;
-class TyreVoice;
-class HornVoice;
-class SirenVoice;
 
 // An emergency vehicle on lights and siren.
 struct SirenSource {
     glm::vec3 position{0.0f};
-    int kind = 0; // 0 police (wail), 1 ambulance (hi-lo), 2 fire engine (slow mechanical wail)
+    int kind = 0; // 0 police, 1 ambulance, 2 fire engine
     uint32_t id = 0;
 };
+
+// One engine's recordings: windows of real engine sound at known RPM and load.
+struct EngineTable {
+    struct Point {
+        double start = 0.0, length = 0.0; // seconds into `grains`
+        float rpm = 1000.0f;
+    };
+    redline::audio::ClipPtr grains, idle;
+    std::vector<Point> onLoad, offLoad; // sorted by rpm
+    float idleRpm = 800.0f;
+    float retune = 1.0f; // a borrowed table: look up rpm * retune
+    bool valid() const { return grains && (!onLoad.empty() || !offLoad.empty()); }
+};
+// Loads assets/sounds/engines/<name>.txt (+ .flac). Cached; never null.
+std::shared_ptr<const EngineTable> engineTable(EngineSound sound);
 
 class CarAudio {
 public:
@@ -42,24 +60,44 @@ public:
     // listenerRight: the camera's right, for left/right panning.
     void update(const Car* car, const std::vector<CrashEvent>& crashes, const glm::vec3& listener,
                 const glm::vec3& listenerRight, bool horn, float dt);
+    // How a gunshot rings where it's fired (see GunAudio::tailAt); nullptr = out in the open.
+    std::function<const char*(const glm::vec3&)> tailAt;
     // Other drivers' horns and gunshots, placed around the listener.
     void events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
                 const glm::vec3& listenerRight);
     // The sirens wailing around the listener (the nearest two are heard).
     void sirens(const std::vector<SirenSource>& sources, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // The traffic going by: the nearest few cars' engines (each its own model's
+    // recordings) and their tyres on the road. `own`: the player's car (CarAudio::update has it).
+    void traffic(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener, const glm::vec3& listenerRight,
+                 float dt);
+    int trafficVoices() const;
 
 private:
+    void playOneShot(const std::vector<redline::audio::ClipPtr>& takes, float gain, float pan, float pitch, float cutoff,
+                     float delay = 0.0f);
+
     redline::audio::AudioDevice& m_device;
+    redline::audio::SoundBank& m_bank;
     std::shared_ptr<EngineVoice> m_engine;
-    std::shared_ptr<TyreVoice> m_tyres;
-    std::shared_ptr<HornVoice> m_horn;
-    std::shared_ptr<SirenVoice> m_sirens[2];
+    std::shared_ptr<redline::audio::LoopVoice> m_road, m_squeal, m_horn;
+    std::shared_ptr<redline::audio::LoopVoice> m_sirens[2][3];
+    std::vector<redline::audio::ClipPtr> m_crashHeavy, m_crashLight, m_crashGlass, m_honks, m_shotsNear, m_shotsFar;
+    struct TrafficVoice {
+        std::shared_ptr<EngineVoice> engine;
+        std::shared_ptr<redline::audio::LoopVoice> road;
+        uint32_t agent = 0; // 0 = free
+        float rpm = 800.0f;
+    };
+    static constexpr int kTrafficVoices = 5;
+    TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
     uint32_t m_seed = 1;
+    bool m_hornWasOn = false;
 };
 
-// Renders a short demo of every engine, tyre squeal and a crash into a WAV
-// file (for hearing the synthesis without running the game).
+// Renders a short demo of every engine, tyre squeal, a crash and the horn into
+// a WAV file (for hearing the sounds without running the game).
 bool renderCarAudioDemo(const std::string& path);
 
 } // namespace sandbox

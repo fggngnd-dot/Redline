@@ -101,11 +101,13 @@ constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
 constexpr GLenum GL_RGBA8 = 0x8058;
 constexpr GLenum GL_RGBA16F = 0x881A;
 constexpr GLenum GL_RGBA32F = 0x8814;
+constexpr GLenum GL_RGBA32UI = 0x8D70;
 constexpr GLenum GL_TEXTURE_BUFFER = 0x8C2A;
 constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 constexpr GLenum GL_R8 = 0x8229;
 constexpr GLenum GL_R16F = 0x822D;
 constexpr GLenum GL_RG32F = 0x8230;
+constexpr GLenum GL_RG16F = 0x822F;
 constexpr GLenum GL_RG = 0x8227;
 constexpr GLenum GL_CONSTANT_COLOR = 0x8001;
 constexpr GLenum GL_ONE_MINUS_CONSTANT_COLOR = 0x8002;
@@ -194,7 +196,11 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                                    \
     X(void, VertexAttribIPointer, (GLuint index, GLint size, GLenum type, GLsizei stride, const void* ptr)) \
     X(void, TexBuffer, (GLenum target, GLenum internalFormat, GLuint buffer))                       \
-    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances))
+    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances)) \
+    X(void, TexImage3D, (GLenum target, GLint level, GLint internalFormat, GLsizei w, GLsizei h, GLsizei d,        \
+                         GLint border, GLenum format, GLenum type, const void* data))                             \
+    X(void, FramebufferTextureLayer, (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer)) \
+    X(void, GenerateMipmap, (GLenum target))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
 #define RL_GL_DECLARE(ret, name, params)                    \
@@ -274,6 +280,9 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glVertexAttribIPointer rlgl_VertexAttribIPointer
 #define glTexBuffer rlgl_TexBuffer
 #define glDrawElementsInstanced rlgl_DrawElementsInstanced
+#define glTexImage3D rlgl_TexImage3D
+#define glFramebufferTextureLayer rlgl_FramebufferTextureLayer
+#define glGenerateMipmap rlgl_GenerateMipmap
 
 namespace redline::gl {
 

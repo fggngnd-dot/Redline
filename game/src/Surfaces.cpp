@@ -1,6 +1,7 @@
 #include "Surfaces.h"
 #include "Grass.h"
 #include "Foliage.h"
+#include "Decals.h"
 
 namespace sandbox {
 
@@ -57,6 +58,16 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.pineBark = add(lib, "pine_bark", 1.4f, {0.32f, 0.24f, 0.18f}, 0.9f, 1.4f);
     s.leaves = lib.add(leafAtlas());
     s.grassCards = lib.add(grassAtlas());
+    s.decals = lib.add(decalAtlas());
+    {
+        // Weathering masks (look step 10), kept in the repository rather than
+        // downloaded: R rain streaks, G stains, B grit. Only the ARM slot is read.
+        redline::TextureLayerDesc d;
+        d.name = "grime_masks";
+        d.arm = redline::assetPath("textures/grime/grime_masks.png");
+        d.flatColor = glm::vec3(0.5f);
+        s.grime = lib.add(d);
+    }
 }
 
 const Surfaces& surfaces() { return g_surfaces; }

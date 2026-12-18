@@ -41,7 +41,7 @@ void check(bool ok, const std::string& what, double value)
         ++g_failures;
 }
 
-const std::vector<CarModelData>& models()
+std::vector<CarModelData>& editableModels()
 {
     static std::vector<CarModelData> all = [] {
         std::vector<CarModelData> m;
@@ -51,6 +51,10 @@ const std::vector<CarModelData>& models()
     }();
     return all;
 }
+const std::vector<CarModelData>& models() { return editableModels(); }
+
+// Holds the pedals for `seconds` (throttle, and optionally the brake too: a burnout keeps the revs up standing still).
+void holdPedals(struct Site& site, Car* car, float throttle, float brake, float seconds);
 
 // A flat test site with a concrete wall (its face at x = 0, facing -X) and a lamp post.
 struct Site {
@@ -86,6 +90,18 @@ struct Site {
         cars->clear();
     }
 };
+
+void holdPedals(Site& site, Car* car, float throttle, float brake, float seconds)
+{
+    DriverInput in;
+    in.throttle = throttle;
+    in.brake = brake;
+    for (int i = 0; i < int(seconds * 60.0f); ++i) {
+        site.cars->beforePhysics(car, in, kStep);
+        site.world.step(kStep);
+        site.cars->afterPhysics(kStep);
+    }
+}
 
 // Mean movement of a ring's nodes along z (the nose is the last ring).
 float noseCrush(const CarCrash& c)
@@ -180,7 +196,7 @@ int main()
         std::printf("%-26s %9.1f %9.1f %8.2f %8d %6d %6d %9.2f %8d\n", name.c_str(), double(crush * 100.0f),
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
-        const bool heavy = cat[m].livery == Livery::Ambulance || cat[m].livery == Livery::FireEngine;
+        const bool heavy = heavyLivery(cat[m].livery);
         if (heavy) {
             check(crush > 0.1f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
@@ -188,6 +204,9 @@ int main()
             check(crush > 0.3f && crush < 0.95f, name + ": 56 km/h into a wall folds the front 30-95 cm", crush);
             check(cabin < 0.12f, name + ": the cabin holds its shape", cabin);
         }
+        std::printf("    %-22s cabin intrusion %.0f cm, radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f\n", "",
+                    double(c.cabinIntrusion * 100.0f), double(c.coolantLeak), double(c.gearbox), c.axleBroken[0] ? "F" : "-",
+                    c.axleBroken[1] ? "R" : "-", double(c.steering));
         check(c.engineHealth < 0.95f, name + ": the engine is hurt", c.engineHealth);
         check(car->damage > 0.2f, name + ": the car counts as damaged", car->damage);
     }
@@ -228,6 +247,11 @@ int main()
         check(!ignitions.empty(), "110 km/h: a wrecked engine catches fire", double(ignitions.size()));
         check(partsIn(c, PartState::Loose) + partsIn(c, PartState::Gone) >= 1, "110 km/h: a panel pops or comes off",
               partsIn(c, PartState::Loose) + partsIn(c, PartState::Gone));
+        std::printf("  110 km/h drivetrain: gearbox %.2f (top gear %d), shafts %s%s, steering %.2f, cabin intrusion %.0f cm\n",
+                    double(c.gearbox), car->vehicle->drivetrainDamage().topGear, c.axleBroken[0] ? "F" : "-",
+                    c.axleBroken[1] ? "R" : "-", double(c.steering), double(c.cabinIntrusion * 100.0f));
+        check(c.gearbox < 0.85f || c.axleBroken[0] || c.steering < 0.9f, "110 km/h: the hit reaches the drivetrain or steering",
+              c.gearbox);
     }
     // Side into a lamp post at 32 km/h (the classic side-pole test): it wraps round the post.
     {
@@ -330,9 +354,18 @@ int main()
               double(off) + worstToe);
         // Drive it straight on: a bent wheel pulls the car.
         // The same drive on an undamaged car, for comparison.
+        // A front-driver with its front corner bent this far snaps that half-shaft: no drive, so both cars
+        // are rolled along at 40 km/h and kept on a light throttle.
+        if (car->crash)
+            std::printf("  drive shafts after the corner hit: front %s, rear %s\n", car->crash->axleBroken[0] ? "snapped" : "ok",
+                        car->crash->axleBroken[1] ? "snapped" : "ok");
+        check(!car->crash || worstToe < 12.0f || car->crash->axleBroken[0],
+              "corner hit: a wheel bent past 12 degrees snaps its half-shaft", worstToe);
         float baseline = 0.0f;
         {
             Car* fresh = site.cars->spawn(0, 1, {-200.0f, 0.05f, 250.0f}, 1.5707963f);
+            site.step(fresh);
+            site.launch(fresh, {40.0f / 3.6f, 0, 0});
             DriverInput in;
             in.throttle = 0.5f;
             const float z0 = fresh->current.position.z;
@@ -349,6 +382,7 @@ int main()
             DriverInput in;
             in.throttle = 0.5f;
             site.step(car);
+            site.launch(car, {40.0f / 3.6f, 0, 0});
             const float z0 = car->current.position.z;
             for (int i = 0; i < 240; ++i) {
                 site.cars->beforePhysics(car, in, kStep);
@@ -364,6 +398,91 @@ int main()
             std::printf("  driven straight for 4 s afterwards: %.1f m off line\n", double(drift));
             check(drift > baseline + 0.1f, "a bent wheel makes it pull to one side", drift);
         }
+    }
+    // Cabin stiffness (the handling file's cabin_strength): a weaker safety cell lets the footwell in.
+    {
+        float intrusion[2] = {0.0f, 0.0f};
+        const float strengths[2] = {1.0f, 0.3f};
+        for (int k = 0; k < 2; ++k) {
+            editableModels()[0].cabinStrength = strengths[k];
+            Site site;
+            Car* car = wallCrash(site, 0, 90.0f);
+            site.cars->finishCrashes();
+            intrusion[k] = car->crash ? car->crash->cabinIntrusion : 0.0f;
+        }
+        editableModels()[0].cabinStrength = 1.0f;
+        std::printf("  90 km/h wall: cabin intrusion %.0f cm as built, %.0f cm with cabin_strength 0.3\n",
+                    double(intrusion[0] * 100.0f), double(intrusion[1] * 100.0f));
+        check(intrusion[0] < 0.15f, "90 km/h: the safety cell holds (under 15 cm intrusion)", intrusion[0]);
+        check(intrusion[1] > intrusion[0] + 0.02f, "a weaker cabin_strength lets more of the cabin in", intrusion[1]);
+    }
+    // A split radiator: coolant runs out, the engine overheats and loses power, then seizes.
+    {
+        Site site;
+        Car* car = wallCrash(site, 0, 56.0f);
+        site.cars->finishCrashes();
+        car->vehicle->teleport({-200.0f, 0.05f, -200.0f}, glm::angleAxis(1.5707963f, glm::vec3(0, 1, 0)));
+        const CarCrash& c = *car->crash;
+        const float power0 = car->vehicle->enginePower();
+        float hotAt = -1.0f, seizedAt = -1.0f, hotPower = 1.0f;
+        DriverInput in;
+        in.throttle = 0.7f;
+        in.steer = 1.0f; // round and round on the test pad
+        for (int i = 0; i < 60 * 300 && seizedAt < 0.0f; ++i) {
+            site.cars->beforePhysics(car, in, kStep);
+            site.world.step(kStep);
+            site.cars->afterPhysics(kStep);
+            const float t = float(i) / 60.0f;
+            if (hotAt < 0.0f && c.heat > 1.0f)
+                hotAt = t;
+            if (hotAt >= 0.0f && t < hotAt + 10.0f)
+                hotPower = car->vehicle->enginePower();
+            if (c.seized)
+                seizedAt = t;
+        }
+        std::printf("  radiator split at 56 km/h (leak %.2f), then driven: coolant %.2f, overheating after %.0f s, power %.2f -> %.2f, "
+                    "seized after %.0f s\n",
+                    double(c.coolantLeak), double(c.coolant), double(hotAt), double(power0), double(hotPower), double(seizedAt));
+        check(c.coolantLeak > 0.0f, "56 km/h: the radiator splits", c.coolantLeak);
+        check(hotAt > 20.0f && hotAt < 200.0f, "without coolant it overheats after a while of driving", hotAt);
+        check(hotPower < power0 * 0.95f, "an overheating engine loses power", hotPower);
+        check(seizedAt > hotAt && car->vehicle->enginePower() == 0.0f, "kept going, it seizes and dies", seizedAt);
+    }
+    // The drivetrain itself: broken shafts, stripped gears, and the damage surviving a handling reload.
+    {
+        Site site;
+        auto drive = [&](Car* car, float seconds) {
+            holdPedals(site, car, 1.0f, 0.0f, seconds);
+            return car->vehicle->state().forwardSpeed;
+        };
+        Car* fresh = site.cars->spawn(0, 1, {-200.0f, 0.05f, -300.0f}, 1.5707963f);
+        const float freshSpeed = drive(fresh, 12.0f);
+        Car* shaft = site.cars->spawn(0, 1, {-200.0f, 0.05f, -250.0f}, 1.5707963f);
+        DrivetrainDamage d;
+        d.axleBroken[0] = true; // a front-driver's half-shafts
+        shaft->vehicle->setDrivetrainDamage(d);
+        const float shaftSpeed = drive(shaft, 3.0f);
+        std::printf("  full throttle: fresh %.0f km/h after 12 s; front shafts snapped %.1f km/h after 3 s at %.0f rpm\n",
+                    double(freshSpeed * 3.6f), double(shaftSpeed * 3.6f), double(shaft->vehicle->state().rpm));
+        check(std::abs(shaftSpeed) < 1.0f && shaft->vehicle->driveLost(), "snapped drive shafts: the engine revs, the car doesn't go",
+              shaftSpeed);
+        Car* awd = site.cars->spawn(3, 1, {-200.0f, 0.05f, -200.0f}, 1.5707963f);
+        DrivetrainDamage half;
+        half.axleBroken[1] = true;
+        awd->vehicle->setDrivetrainDamage(half);
+        const float awdSpeed = drive(awd, 4.0f);
+        check(awdSpeed > 5.0f && !awd->vehicle->driveLost(), "all-wheel drive with the rear shaft gone still drives on the front",
+              awdSpeed);
+        Car* box = site.cars->spawn(0, 1, {-200.0f, 0.05f, -150.0f}, 1.5707963f);
+        DrivetrainDamage gears;
+        gears.topGear = 2;
+        box->vehicle->setDrivetrainDamage(gears);
+        box->vehicle->retune(models()[0].physics); // a handling reload mid-drive keeps the damage
+        const float boxSpeed = drive(box, 12.0f);
+        std::printf("  gearbox stuck in the low two: %.0f km/h after 12 s, gear %d, %.0f rpm\n", double(boxSpeed * 3.6f),
+                    box->vehicle->state().gear, double(box->vehicle->state().rpm));
+        check(box->vehicle->state().gear <= 2 && boxSpeed < freshSpeed * 0.9f,
+              "stripped gears: it tops out in 2nd, slower (kept through a handling reload)", boxSpeed);
     }
     // A loose hood at 100 km/h: the wind flips it up.
     {

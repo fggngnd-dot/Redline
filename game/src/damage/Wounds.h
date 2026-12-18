@@ -120,6 +120,9 @@ struct HitOutcome {
     bool artery = false;      // a spurting wound
     float bleedAdded = 0.0f;  // ml/s
     float spray = 0.0f;       // 0..1: how much blood flies off it
+    // > 0: they stay on their feet for now (adrenaline) and the legs give out
+    // this many seconds later (a heart or lung wound catching up with them).
+    float collapseIn = 0.0f;
 };
 
 // A person's injuries.
@@ -142,6 +145,11 @@ struct BodyDamage {
     // Recent hit energy per bone (decays in ~0.2 s), so a shotgun's pellets add up.
     std::array<float, redline::physics::BoneCount> recent{};
     int headBlows = 0;           // blunt hits to the head
+    // A wound that will drop them but hasn't yet: seconds until the legs go
+    // (< 0 none). Real gunshot victims mostly don't fall the instant they're
+    // hit; they reel, clutch it, run a few steps, then go down.
+    float legsGiveIn = -1.0f;
+    bool legsGave = false;       // that happened: they can't stand any more
 
     bool hurt() const { return !wounds.empty() || severed != 0; }
     float bloodLost() const { return bloodVolume - blood; }

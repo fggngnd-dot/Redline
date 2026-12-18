@@ -11,6 +11,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace redline {
@@ -48,6 +50,16 @@ struct ColorGrade {
     ColorGrade mixedWith(const ColorGrade& other, float t) const;
 };
 
+// Depth of field: things nearer or farther than the focus blur into soft
+// discs, like a real lens. The game sets the focus (aiming, cutscenes, the
+// photo camera); off in normal play.
+struct DepthOfField {
+    bool enabled = false;
+    float focusDistance = 10.0f; // metres from the camera that are sharp
+    float aperture = 6.0f;       // blur disc (pixels at 1080p) for something infinitely far; bigger = shallower focus
+    float nearScale = 1.0f;      // how much things nearer than the focus blur (0 = only the background)
+};
+
 struct Environment {
     glm::vec3 sunDirection{-0.42f, 0.78f, 0.46f}; // points TOWARD the sun
     glm::vec3 sunColor{1.0f, 0.92f, 0.80f};
@@ -72,6 +84,8 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
+    glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
 
     // Ready-made times of day.
@@ -114,6 +128,12 @@ struct MeshInstance {
     // If valid: the world box the instance fills (skinned meshes, whose pose
     // the mesh's own bounds don't know). Otherwise taken from the mesh.
     Bounds bounds;
+    // Optional: a much simpler stand-in (same placement, same bones) drawn
+    // instead of the mesh into the shadow cascades past the first (Direct3D
+    // 12) and the scene probe: a 30,000-triangle street lamp or a detailed
+    // car casts the same shadow at 0.07+ metres a shadow pixel as its
+    // far-away model. The first cascade still gets the real thing.
+    const Mesh* shadowMesh = nullptr;
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -178,11 +198,14 @@ struct RenderStats {
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
+    size_t cascadeTriangles[4] = {}; // Direct3D 12: per cascade, nearest first
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
     size_t occluders = 0;      // boxes drawn into the occlusion buffer
     size_t trianglesOccluded = 0; // triangles those skipped meshes would have drawn
+    size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
+    size_t probeTriangles = 0; // triangles drawn into them
     // How long each pass took on the graphics card (Direct3D 12, a few frames
     // late: measured with GPU timestamps). Empty where it isn't measured.
     struct GpuPass {
@@ -227,10 +250,41 @@ public:
 
     bool shadowsEnabled = true;
     bool wireframe = false;
-    bool reflectionsEnabled = true; // screen-space reflections (Direct3D 12)
+    bool reflectionsEnabled = true; // reflections of the scene (probe below; plus screen-space ones on Direct3D 12)
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Upscaling (look step 1b): the world is drawn at renderScale x the
+    // window's size in each direction (0.5..1), temporal AA gathers the
+    // missing detail over frames, then a sharpening upscaler (Catmull-Rom +
+    // contrast-adaptive sharpening) fills the window. 1 = native.
+    float renderScale = 1.0f;
+    float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // Ray tracing (look step 15, optional): ambient occlusion from real rays
+    // against the nearby world instead of the screen-space guess, so shade
+    // under cars, in doorways and behind things off screen is right. Needs
+    // Direct3D 12 with DXR 1.1 (RTX / RX 6000 or newer) and Shader Model 6.5
+    // (DXC); rayTracingSupported says whether this PC can. Off by default.
+    bool rayTracing = false;
+    bool rayTracingSupported = false; // set by the renderer at start
+    // Bounce light (screen-space GI): lit surfaces light what faces them
+    // (sunlit walls warm the street, a lamp-lit wall glows onto the
+    // pavement). 0 = off.
+    float bounceLight = 1.0f;
+    // Weathering on outside walls and pavement: rain streaks, stains, grit,
+    // street dirt along the bottom of walls. grimeLayer is the texture layer
+    // holding the masks (set by the game; -1 = none), grime its strength.
+    int grimeLayer = -1;
+    float grime = 1.0f;
+    // The wild grass cards' texture layer (set by the game): grass bends from
+    // its roots in the wind where other leaves sway whole. -1 = none.
+    int grassLayer = -1;
+    // Volumetric light: sun shafts through the haze (shadowed by buildings
+    // and trees) and halos round lamps, headlights and signs. 0 = off.
+    float volumetricSun = 4.0f;
+    float volumetricLamps = 30.0f;
+    float volumetricReach = 160.0f;  // metres marched along each ray
+    float volumetricForward = 0.6f;  // haze forward scattering (glow toward the sun)
     // Auto exposure, like the eye or a camera: the picture brightens in a
     // tunnel or under an overpass and darkens looking at a bright sky,
     // adjusting over about exposureAdaptSeconds. It measures the scene's
@@ -254,6 +308,41 @@ public:
     // they are now on screen). Smooths edges, shimmering windows, wires and
     // grass far better than FXAA, which it replaces while on.
     bool temporalAA = true;
+    // Motion blur: things moving across the screen (and everything, when the
+    // camera turns) smear along their motion, like a film camera's shutter.
+    // Per-pixel motion comes from the camera and from each moving copy of a
+    // mesh (matched to where it was last frame: cars, people). Strength is
+    // how long the shutter stays open, as a fraction of a 60 fps frame, so
+    // the blur looks the same at any frame rate.
+    bool motionBlur = true;
+    float motionBlurStrength = 0.5f;
+    DepthOfField depthOfField;
+    // Lens dirt lit up by bright lights, slight colour fringing at the edges
+    // and faint ghost reflections of bright lights (the lens, not the eye).
+    bool lensEffects = true;
+
+    // The scene probe (reflections, both renderers, while reflectionsEnabled):
+    // a small cube of the world around the camera, six faces of kProbeSize
+    // pixels, a few of them redrawn every frame, plus blurrier copies (mips)
+    // for rough surfaces. Car paint, shop windows and wet streets reflect the
+    // street and the buildings instead of only the sky. Direct3D 12 still
+    // prefers its screen-space reflections and uses the probe where they miss.
+    bool sceneProbe = true;
+    int probeFacesPerFrame = 1;          // all six after a cut or a long jump
+    // Optional, filled every frame (render() empties them): a simpler copy of
+    // the static world (e.g. each chunk's mid LOD in place of its detailed
+    // one) for passes that can't tell the difference: the scene probe (128
+    // pixels a face) and, from coarseCastersFrom metres out, the shadow
+    // cascades (Direct3D 12). coarseReplaced = the meshes they stand in for.
+    // The main pass never draws them.
+    std::vector<const Mesh*> coarseMeshes;
+    std::vector<const Mesh*> coarseReplaced;
+    // A shadow cascade that only reaches receivers past this distance draws
+    // the coarse casters (0 = never). Set it past where the detailed LOD ends,
+    // so detailed surfaces never get shadows from a simpler copy of themselves.
+    float coarseCastersFrom = 0.0f;
+    static constexpr int kProbeSize = 128;
+    static constexpr int kProbeMips = 5; // 128, 64, 32, 16, 8 pixels
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -287,8 +376,12 @@ public:
     // is drawn (relative to the instance's position). MeshInstance::bones
     // indexes bones, not vec4s. Fill it every frame; render() empties it.
     std::vector<glm::vec4> bonePalette;
-    // Street lamps, headlights: the nearest kMaxLocalLights are used.
-    static constexpr size_t kMaxLocalLights = 32;
+    // Street lamps, headlights, shop signs, tail lights...: thousands are
+    // fine. Each frame the nearest kMaxLocalLights (counting from the edge of
+    // each one's reach) are sorted into a grid of screen tiles x depth slices
+    // (clustered shading), so every pixel only tests the few lights that can
+    // reach it.
+    static constexpr size_t kMaxLocalLights = 2048;
     std::vector<LocalLight> localLights;
     // Districts with no power (a blacked-out grid): lit windows, signs, glows
     // and room lights of the static world (params.w flag 64) go dark in them.
@@ -297,12 +390,32 @@ public:
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
     void packBlackouts(glm::vec4* areas, float* levels) const;
 
-    // The lights the shaders get: the nearest kMaxLocalLights (counting from
-    // the edge of each one's reach), packed as three vec4s each:
-    // (position, radius), (colour, cosOuter), (direction, cosInner).
-    // `origin` is subtracted from positions (camera-relative renderers).
-    size_t packLocalLights(const glm::vec3& camera, const glm::vec3& origin, glm::vec4* pos, glm::vec4* color,
-                           glm::vec4* dir) const;
+    // The light grid the shaders read, as one array of 16-byte rows (uvec4;
+    // light rows hold float bits):
+    //   rows [0, 3 * lights): per light (position - origin, radius),
+    //       (colour, cosOuter), (direction, cosInner);
+    //   rows [headerRow, ...): one uint per cluster, 4 per row: first index
+    //       (high 20 bits) and count (low 12 bits) into the index list;
+    //   rows [indexRow, ...): light numbers, 4 per row.
+    // Cluster (x, y, z): x across in kTilesX tiles, y up from the bottom in
+    // kTilesY tiles, z by distance along the view direction: slice 0 below
+    // kNear metres, then kSlices - 1 slices spaced logarithmically to kFar
+    // (everything farther lands in the last one).
+    struct LightGrid {
+        static constexpr int kTilesX = 16, kTilesY = 9, kSlices = 24;
+        static constexpr int kClusters = kTilesX * kTilesY * kSlices;
+        static constexpr float kNear = 1.0f, kFar = 800.0f;
+        std::vector<glm::uvec4> rows;
+        uint32_t lights = 0, headerRow = 0, indexRow = 0, indices = 0;
+        // The shader's slice from a distance: 1 + floor(log(d) * sliceScale) for d >= kNear.
+        static float sliceScale() { return float(kSlices - 1) / 6.684612f; } // log(kFar / kNear)
+    };
+    // Builds `grid` for this camera (unjittered) and picture size.
+    // Positions in it are relative to `origin`.
+    static void buildLightGrid(const std::vector<LocalLight>& lights, const CameraView& camera, glm::ivec2 size,
+                               const glm::vec3& origin, LightGrid& grid);
+    // This frame's grid (both renderers fill it before the lit pass).
+    LightGrid m_lightGrid;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
@@ -348,8 +461,9 @@ public:
         glm::vec4 rows[3];
         glm::vec4 params;
         glm::vec4 extra; // x: first bone in the bone palette (skinned meshes)
+        glm::vec4 motion; // xyz: how far this copy moved since last frame (motion vectors)
     };
-    static_assert(sizeof(InstanceRecord) == 80, "the shaders' instance layout assumes 80 bytes");
+    static_assert(sizeof(InstanceRecord) == 96, "the shaders' instance layout assumes 96 bytes");
     // `count` copies of one mesh, records [first, first + count): one draw call.
     struct DrawBatch {
         const Mesh* mesh = nullptr;
@@ -372,6 +486,10 @@ protected:
         glm::vec4 params{0.0f}; // MeshInstance::params
         int32_t bones = -1;     // MeshInstance::bones
         float fade = 0.0f;      // MeshInstance::fade
+        bool coarseOnly = false; // from coarseMeshes: drawn only into the scene probe
+        glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
+        bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
+        bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
     };
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
@@ -382,6 +500,20 @@ protected:
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
+    // The sun's shadow cascades (Direct3D 12): four slices of the view, each
+    // with an orthographic map fitted around a sphere enclosing it.
+    static constexpr uint32_t kShadowCascades = 4;
+    struct CascadeFit {
+        glm::mat4 lightViewProj[kShadowCascades]; // world space
+        float splits[kShadowCascades] = {};       // far end of each slice (metres from the camera)
+        float texel[kShadowCascades] = {};        // metres per shadow-map pixel
+    };
+    static CascadeFit fitCascades(const glm::vec3& camPos, const glm::vec3& forward, const glm::mat4& projection,
+                                  float nearPlane, float shadowDistance, uint32_t shadowSize, const glm::vec3& sunDirection);
+    // The draws that cast into cascade c (indices into m_draws).
+    void pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector<uint32_t>& picked) const;
+    // REDLINE_CASCADE_LOG=1: what fills each cascade (triangles by kind, biggest meshes), once a second.
+    void logCascadeCasters(const CascadeFit& fit) const;
 
     // Turns the picked draws (indices into m_draws) into batches, one per mesh
     // (or one per draw with instancing off), appending their records. Batches
@@ -416,11 +548,44 @@ protected:
         glm::vec3 prevCamera{0.0f};
         glm::ivec2 prevSize{0};
         bool prevActive = false;
+        bool havePrev = false;     // prevViewProj is last frame's (any frame drawn before)
+        bool motionValid = false;  // last frame can be reprojected to (no cut): motion blur
         uint32_t frame = 0;
         int history = 0; // which of the two history images is last frame's
     } m_taa;
     bool hiddenByOccluders(const DrawEntry& d);
+    // Motion vectors without help from the game: each moving copy of a mesh
+    // (MeshInstance) is matched to the nearest copy of the same mesh last
+    // frame (within a few metres) and DrawEntry::motion set to the difference.
+    void matchMotion(size_t firstInstance);
+    std::unordered_map<const Mesh*, std::vector<glm::vec3>> m_prevOrigins; // last frame's copies, sorted by x
+    // Seconds since the last frame (from Environment::time; 0 on the first
+    // frame or after a jump). stepClock() at the start of render().
+    float stepClock(float time);
+    float m_frameDt = 0.0f, m_lastClock = -1.0f;
     OcclusionBuffer m_occlusion;
+
+    // Scene probe (see sceneProbe). Face f looks along kProbeFaces[f].forward
+    // with .up up (the shaders' probeLookup() uses the same table).
+    struct ProbeFace {
+        glm::vec3 forward, up;
+    };
+    static const ProbeFace kProbeFaces[6];
+    static glm::mat4 probeView(int face);  // rotation only (the probe sits at the camera)
+    static glm::mat4 probeProjection();    // 90 degrees, square, OpenGL-style
+    // The faces to redraw this frame (appended to `faces`); empty when the probe is off.
+    void planProbeFaces(const glm::vec3& camera, std::vector<int>& faces);
+    // The draws worth drawing into one face seen from `center`: in its view,
+    // not glass, people or a copy fading in, not under ~2 of its pixels, and
+    // not small things right at the camera (the player's own car would fill
+    // every reflection). Appends indices into m_draws; counts the triangles.
+    void pickProbeDraws(int face, const glm::vec3& center, std::vector<uint32_t>& out);
+    std::unordered_set<const Mesh*> m_coarseHidden; // this frame's coarseReplaced
+    struct ProbeState {
+        bool valid = false;  // every face drawn since the last cut
+        glm::vec3 center{0.0f};
+        int next = 0;        // the face to redraw next
+    } m_probe;
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;

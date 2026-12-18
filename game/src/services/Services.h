@@ -24,6 +24,7 @@
 #include "Stations.h"
 #include "RadioScript.h"
 #include "K9.h"
+#include "TrafficLaw.h"
 #include "Wanted.h"
 
 #include "../Cars.h"
@@ -56,6 +57,14 @@ struct PlayerStatus {
     // moving; 1 = plainly visible) and whether they're out of sight in a hiding place.
     float visibility = 1.0f;
     bool hidden = false;
+    // Traffic law (TrafficLaw.h): what the player's driving broke this step,
+    // and what an officer at the window would find.
+    std::vector<law::Happened> offences;
+    bool carOwned = false;     // the car is Teo's own (registered to him: a warrant shows on its plate)
+    bool darkCar = false;      // driving at night with the headlights off (hard to see)
+    float intoxication = 0.0f; // 0 sober .. 1 very drunk or high (DUI from 0.35)
+    bool drugs = false;        // Rush, Haze or Vial No. 9 in the pockets
+    bool gunInCar = false;     // a gun in hand at the wheel
 };
 
 struct CarFire {
@@ -94,6 +103,7 @@ struct ServiceUnit {
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
     bool k9 = false;             // a dog handler's car (with the dog in the back)
+    bool patrol = false;         // on patrol: wandering the streets, eyes open (TrafficStops.cpp)
     glm::vec2 spawnAt{0.0f};
     glm::vec2 home{0.0f};
     std::string homeName;
@@ -142,6 +152,56 @@ struct ServiceEvents {
     std::vector<RadioLine> radio;        // what the dispatcher and units say out loud
     std::vector<glm::vec3> explosions;   // burning cars going up
     std::vector<Disturbance> disturbances;
+    // A traffic stop ended this step: a ticket to pay (dollars; whatever the
+    // wallet can't cover the game reports back with record().paid()), or the
+    // bail when it ended in an arrest.
+    int ticket = 0;
+    int bail = 0;
+};
+
+// A traffic stop: a patrol car lights the player up (Midnight Club style:
+// pull over and take the ticket, or floor it). One at a time: it's always the player.
+struct TrafficStop {
+    enum class Phase {
+        None,
+        Lights,   // lit up: the cruiser follows, waiting for the car to pull over
+        Stopped,  // pulled over: the cruiser stops behind, officers get out
+        Approach, // the officer walks up to the driver's window (B-pillar)
+        Window,   // licence and registration, a look inside the car
+        Writing,  // back at the cruiser, writing it up
+        Return,   // walking back with the ticket
+        Handing,  // here's your ticket
+        StepOut,  // "step out of the car": an arrest at the window
+        HighRisk, // a stolen car or a warrant: guns out behind the doors, commands over the PA
+        Done,     // over: the officers get back in and drive off
+    };
+    Phase phase = Phase::None;
+    float phaseTime = 0.0f;
+    float since = 0.0f;         // game time it began
+    uint32_t unit = 0;          // the patrol unit
+    uint32_t carId = 0;         // the player's car
+    std::string plate;
+    std::vector<law::Seen> seen;    // what the officer saw (and why they lit you up)
+    std::vector<law::Offence> found; // what they found at the window
+    bool plateBack = false;     // the plate check came back
+    bool stolen = false, warrant = false, highRisk = false;
+    float speedWhenLit = 0.0f;
+    float stillFor = 0.0f;
+    float cuffing = 0.0f;       // seconds the officer has been cuffing
+    glm::vec3 carAt{0.0f};      // where the player's car is (kept when he gets out)
+    glm::quat carRot{1.0f, 0.0f, 0.0f, 0.0f};
+    int carModel = 0;
+    glm::vec3 window{0.0f};     // where the officer stands to talk (behind the driver's door)
+    int commands = 0;           // PA commands given so far (high-risk stop)
+    float sirenOn = -1.0f;      // game time the full siren went on (-1: just lights)
+    law::Verdict verdict;
+    bool decided = false;
+    std::string prompt;         // the HUD line ("PULL OVER", "Officer at your window")
+    std::string command;        // what the officer just said or shouted (PA, at the window)
+    float commandAt = -100.0f;
+    bool active() const { return phase != Phase::None && phase != Phase::Done; }
+    // Pulled over and the officers are out (the dash cam's moment).
+    bool pulledOver() const { return active() && phase != Phase::Lights; }
 };
 
 // The city's 911 room (in the 1st District station, places/): who's at the
@@ -203,6 +263,23 @@ public:
         m_lastRadioAt = std::max(m_lastRadioAt, m_time + delay);
         m_pendingRadio.push_back({m_time + delay, line});
     }
+    // A crime the police now know about: the wanted level's heat (WantedLevel::crime),
+    // scaled up by the record (repeat offenders ramp faster), and noted on the record.
+    void crime(int stars, const glm::vec3& where, float time, const SuspectDescription& description, bool seenByOfficer);
+    // Teo's record: tickets, warrants, stolen and wanted cars (TrafficLaw.h).
+    law::Record& record() { return m_record; }
+    const law::Record& record() const { return m_record; }
+    // The traffic stop under way (or the last one, phase Done).
+    const TrafficStop& trafficStop() const { return m_stop; }
+    // The last stop's outcome, for the HUD's citation card (game time it was handed over).
+    const law::Verdict& lastVerdict() const { return m_lastVerdict; }
+    float lastVerdictAt() const { return m_lastVerdictAt; }
+    // Patrol cars driving around near the player when nobody's wanted (0: none, as in
+    // the checks that need quiet streets; the game sets 3).
+    int patrolCars = 0;
+    // Dev menu, flags and checks: a patrol car pulls in behind the player's car and lights it
+    // up next step (for speeding; `felony`: the car comes back stolen).
+    void requestTrafficStop(bool felony) { m_stopRequest = felony ? 2 : 1; }
     // An officer on the radio from wherever the nearest police unit is (for "officer down").
     void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
@@ -252,6 +329,28 @@ public:
     };
 
 private:
+    // Traffic enforcement (TrafficStops.cpp): patrols, offences seen, the stop itself.
+    void enforceTraffic(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,
+                        const PlayerStatus& player, float time, float dt, ServiceEvents& out);
+    void patrolUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                    float time, float dt, ServiceEvents& out);
+    void stopUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                  float time, float dt, ServiceEvents& out);
+    ServiceUnit* spawnPatrol(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time);
+    void startStop(const World& w, ServiceUnit& u, const PlayerStatus& player, const law::Seen* why, bool plateHit, float time);
+    void fleeStop(const World& w, ServiceUnit& u, const PlayerStatus& player, float time, ServiceEvents& out, const char* how);
+    void endStop(ServiceUnit* u, float time);
+    void joinManhunt(const World& w, TrafficSystem& traffic, ServiceUnit& u, float time);
+    std::string stopCarText(const PlayerStatus& player, float time) const;
+    TrafficStop m_stop;
+    law::Record m_record;
+    law::Verdict m_lastVerdict;
+    float m_lastVerdictAt = -1e9f;
+    float m_nextPatrolAt = 0.0f;
+    std::unordered_map<uint32_t, float> m_plateChecked; // car id -> when a patrol last ran its plate
+    bool m_fledActive = false;   // the manhunt under way began with a fled stop (a warrant if he gets away)
+    uint32_t m_seenSeed = 1;
+    int m_stopRequest = 0; // requestTrafficStop: 1 a stop, 2 a felony stop
 
     ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time, bool k9 = false);
     void k9Unit(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
@@ -285,6 +384,7 @@ private:
     // The dispatcher, and a unit, on the radio (`when`: game time it's said).
     void dispatchSays(float when, const std::string& text, bool urgent = false, bool overlap = false);
     void unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent = false, bool overlap = false);
+    void crewDispatch(float when, const ServiceUnit& u, const std::string& text, bool urgent = false, bool overlap = false);
     // Background traffic from other units now and then, so the radio's never dead air.
     void chatter(const World& world, const PlayerStatus& player, float time);
     // A unit arriving tells dispatch what it's looking at (who's down, how bad, what it needs).

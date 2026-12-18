@@ -1,5 +1,6 @@
 #include "redline/Graphics.h"
 #include "redline/Log.h"
+#include "redline/Frustum.h"
 #include "redline/Profiler.h"
 
 #include "gl/GLRenderer.h"
@@ -15,7 +16,9 @@
 #include <exception>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <string>
+#include <unordered_map>
 
 namespace redline {
 
@@ -50,10 +53,74 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const Mesh* m : meshes)
         if (m && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
+    const size_t firstInstance = m_draws.size();
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
+    matchMotion(firstInstance);
+    size_t at = firstInstance;
+    for (const MeshInstance& i : instances) {
+        if (!i.mesh || !i.mesh->gpu())
+            continue;
+        DrawEntry& original = m_draws[at++];
+        if (!i.shadowMesh || !i.shadowMesh->gpu())
+            continue;
+        original.hasProxy = true;
+        DrawEntry proxy = original;
+        proxy.mesh = i.shadowMesh;
+        proxy.origin = i.rotation * i.shadowMesh->origin() + i.position;
+        proxy.hasProxy = false;
+        proxy.shadowProxy = true;
+        m_draws.push_back(proxy);
+    }
+    for (const Mesh* m : coarseMeshes)
+        if (m && m->gpu())
+            m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f), -1, 0.0f, true});
+    m_coarseHidden.clear();
+    m_coarseHidden.insert(coarseReplaced.begin(), coarseReplaced.end());
+    coarseMeshes.clear();
+    coarseReplaced.clear();
+}
+
+void Renderer::matchMotion(size_t firstInstance)
+{
+    constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
+    std::unordered_map<const Mesh*, std::vector<glm::vec3>> now;
+    for (size_t d = firstInstance; d < m_draws.size(); ++d)
+        now[m_draws[d].mesh].push_back(m_draws[d].origin);
+    for (size_t d = firstInstance; d < m_draws.size(); ++d) {
+        DrawEntry& e = m_draws[d];
+        const auto it = m_prevOrigins.find(e.mesh);
+        if (it == m_prevOrigins.end())
+            continue;
+        const std::vector<glm::vec3>& prev = it->second;
+        auto lo = std::lower_bound(prev.begin(), prev.end(), e.origin.x - kReach,
+                                   [](const glm::vec3& p, float x) { return p.x < x; });
+        float best = kReach * kReach;
+        glm::vec3 bestAt = e.origin;
+        for (; lo != prev.end() && lo->x <= e.origin.x + kReach; ++lo) {
+            const glm::vec3 v = e.origin - *lo;
+            const float d2 = glm::dot(v, v);
+            if (d2 < best) {
+                best = d2;
+                bestAt = *lo;
+            }
+        }
+        const glm::vec3 m = e.origin - bestAt;
+        e.motion = glm::dot(m, m) > 1e-6f ? m : glm::vec3(0.0f);
+    }
+    for (auto& [mesh, list] : now)
+        std::sort(list.begin(), list.end(), [](const glm::vec3& a, const glm::vec3& b) { return a.x < b.x; });
+    m_prevOrigins = std::move(now);
+}
+
+float Renderer::stepClock(float time)
+{
+    const float dt = time - m_lastClock;
+    m_frameDt = (m_lastClock >= 0.0f && dt > 0.0f && dt < 0.5f) ? dt : 0.0f;
+    m_lastClock = time;
+    return m_frameDt;
 }
 
 Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
@@ -64,6 +131,7 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
     r.extra = glm::vec4(float(std::max(d.bones, 0)), d.fade, 0.0f, 0.0f);
+    r.motion = glm::vec4(d.motion, 0.0f);
     return r;
 }
 
@@ -137,6 +205,10 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     m_taa.active = temporalAA && size.x > 0 && size.y > 0;
     m_taa.viewProj = camera.projection * camera.view;
     m_taa.camera = camera.position;
+    {
+        const glm::vec3 moved = camera.position - m_taa.prevCamera;
+        m_taa.motionValid = m_taa.havePrev && glm::dot(moved, moved) < 15.0f * 15.0f;
+    }
     if (!m_taa.active) {
         m_taa.jitter = glm::vec2(0.0f);
         return camera;
@@ -157,12 +229,91 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
 void Renderer::finishTaaFrame()
 {
     m_taa.prevActive = m_taa.active;
-    if (!m_taa.active)
-        return;
+    // Kept even without TAA: motion blur reprojects with it.
     m_taa.prevViewProj = m_taa.viewProj;
     m_taa.prevCamera = m_taa.camera;
+    m_taa.havePrev = true;
+    if (!m_taa.active)
+        return;
     m_taa.history ^= 1;
     ++m_taa.frame;
+}
+
+// Scene probe faces. Must match probeLookup() in both renderers' shaders.
+const Renderer::ProbeFace Renderer::kProbeFaces[6] = {
+    {{1, 0, 0}, {0, 1, 0}},  {{-1, 0, 0}, {0, 1, 0}}, {{0, 1, 0}, {0, 0, 1}},
+    {{0, -1, 0}, {0, 0, -1}}, {{0, 0, 1}, {0, 1, 0}},  {{0, 0, -1}, {0, 1, 0}},
+};
+
+glm::mat4 Renderer::probeView(int face)
+{
+    return glm::lookAt(glm::vec3(0.0f), kProbeFaces[face].forward, kProbeFaces[face].up);
+}
+
+glm::mat4 Renderer::probeProjection()
+{
+    return glm::perspective(glm::radians(90.0f), 1.0f, 0.3f, 16000.0f);
+}
+
+void Renderer::planProbeFaces(const glm::vec3& camera, std::vector<int>& faces)
+{
+    faces.clear();
+    if (!sceneProbe || !reflectionsEnabled) {
+        m_probe.valid = false;
+        return;
+    }
+    const glm::vec3 moved = camera - m_probe.center;
+    if (!m_probe.valid || glm::dot(moved, moved) > 40.0f * 40.0f) {
+        for (int f = 0; f < 6; ++f)
+            faces.push_back(f);
+        m_probe.valid = true;
+        m_probe.next = 0;
+    } else {
+        const int n = std::clamp(probeFacesPerFrame, 1, 6);
+        for (int k = 0; k < n; ++k) {
+            faces.push_back(m_probe.next);
+            m_probe.next = (m_probe.next + 1) % 6;
+        }
+    }
+    m_probe.center = camera;
+    m_stats.probeFaces = faces.size();
+}
+
+void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uint32_t>& out)
+{
+    const Frustum frustum(probeProjection() * glm::translate(probeView(face), -center));
+    // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
+    const float pixel = 2.0f / float(kProbeSize);
+    static const bool dbg = std::getenv("REDLINE_PROBE_LOG") != nullptr;
+    size_t tris[5] = {}, count[5] = {};
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
+            d.hasProxy)
+            continue;
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        const float extent = std::max({size.x, size.y, size.z});
+        const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
+        const float dist = glm::length(nearest - center);
+        if (!d.coarseOnly && extent < dist * pixel * 4.0f)
+            continue; // props, trees and cars under ~4 pixels
+        if (extent < 9.0f && dist < 4.0f)
+            continue; // the player's car, the player, things brushing the camera
+        if (!frustum.intersects(d.bounds))
+            continue;
+        out.push_back(i);
+        m_stats.probeTriangles += d.mesh->triangleCount();
+        if (dbg) {
+            const int bucket = isHorizonDraw(d.params) ? 4 : d.coarseOnly ? 3 : dist < 200.0f ? 0 : dist < 1000.0f ? 1 : 2;
+            tris[bucket] += d.mesh->triangleCount();
+            ++count[bucket];
+        }
+    }
+    if (dbg)
+        std::fprintf(stderr, "probe face %d: near %zu/%zuk, mid %zu/%zuk, far %zu/%zuk, coarse %zu/%zuk, horizon %zu/%zuk\n", face,
+                     count[0], tris[0] / 1000, count[1], tris[1] / 1000, count[2], tris[2] / 1000, count[3], tris[3] / 1000,
+                     count[4], tris[4] / 1000);
 }
 
 bool Renderer::prepareOcclusion(const CameraView& camera)
@@ -425,6 +576,116 @@ Graphics createGraphics(const WindowSettings& settings, GraphicsApi api)
     Graphics g = openGLGraphics(settings);
     log::info(std::string("Renderer: OpenGL on ") + g.renderer->deviceName());
     return g;
+}
+
+
+Renderer::CascadeFit Renderer::fitCascades(const glm::vec3& camPos, const glm::vec3& forward, const glm::mat4& projection,
+                                           float nearPlane, float shadowDistance, uint32_t shadowSize,
+                                           const glm::vec3& sunDirection)
+{
+    CascadeFit fit;
+    const float shadowFar = std::max(shadowDistance, nearPlane + 10.0f);
+    for (uint32_t i = 0; i < kShadowCascades; ++i) {
+        const float f = float(i + 1) / float(kShadowCascades);
+        const float logSplit = nearPlane * std::pow(shadowFar / nearPlane, f);
+        const float uniSplit = nearPlane + (shadowFar - nearPlane) * f;
+        fit.splits[i] = glm::mix(uniSplit, logSplit, 0.8f);
+    }
+    const float tanX = 1.0f / projection[0][0], tanY = 1.0f / projection[1][1];
+    const float k2 = tanX * tanX + tanY * tanY;
+    const glm::vec3 toSun = glm::normalize(sunDirection);
+    const glm::vec3 lightUp = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+    const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toSun, lightUp);
+    for (uint32_t c = 0; c < kShadowCascades; ++c) {
+        const float n = c == 0 ? nearPlane : fit.splits[c - 1];
+        const float f = fit.splits[c];
+        const float centerDist = std::min((f + n) * 0.5f * (1.0f + k2), f);
+        float r = std::sqrt(f * f * k2 + (f - centerDist) * (f - centerDist));
+        r = std::ceil(r); // a steady size, so shadow edges don't crawl
+        const glm::vec3 center = camPos + forward * centerDist;
+        glm::vec3 lc = glm::vec3(lightRot * glm::vec4(center, 1.0f));
+        const float texel = 2.0f * r / float(shadowSize);
+        lc.x = std::floor(lc.x / texel) * texel; // move in whole shadow-map pixels
+        lc.y = std::floor(lc.y / texel) * texel;
+        const glm::mat4 proj = glm::orthoRH_ZO(lc.x - r, lc.x + r, lc.y - r, lc.y + r, -lc.z - r - 600.0f, -lc.z + r);
+        fit.lightViewProj[c] = proj * lightRot;
+        fit.texel[c] = texel;
+    }
+    return fit;
+}
+
+void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector<uint32_t>& picked) const
+{
+    picked.clear();
+    const Frustum lightFrustum(fit.lightViewProj[c]);
+    // Past the detailed LOD's reach, receivers are simple shapes: so may the casters be.
+    const bool coarse = coarseCastersFrom > 0.0f && c > 0 && fit.splits[c - 1] >= coarseCastersFrom && !m_coarseHidden.empty();
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
+            continue;
+        if (c == 0 ? d.shadowProxy : d.hasProxy)
+            continue; // the nearest cascade gets the real mesh, the rest its stand-in
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+            continue;
+        // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        if (c > 0 && std::max({size.x, size.y, size.z}) < fit.texel[c] * 3.0f)
+            continue;
+        picked.push_back(i);
+    }
+}
+
+void Renderer::logCascadeCasters(const CascadeFit& fit) const
+{
+    static const bool enabled = std::getenv("REDLINE_CASCADE_LOG") != nullptr;
+    static int frame = 0;
+    if (!enabled || (frame++ % 30) != 0)
+        return;
+    std::vector<uint32_t> picked;
+    for (uint32_t c = 0; c < kShadowCascades; ++c) {
+        pickCascadeCasters(fit, c, picked);
+        size_t world = 0, coarse = 0, moving = 0, skinned = 0, nWorld = 0, nMoving = 0;
+        std::unordered_map<const Mesh*, std::pair<size_t, size_t>> perMesh; // copies, triangles
+        std::unordered_map<const Mesh*, const DrawEntry*> example;
+        for (uint32_t i : picked) {
+            const DrawEntry& d = m_draws[i];
+            const size_t t = d.mesh->triangleCount();
+            example[d.mesh] = &d;
+            auto& pm = perMesh[d.mesh];
+            ++pm.first;
+            pm.second += t;
+            if (d.coarseOnly)
+                coarse += t;
+            else if (d.bones >= 0)
+                skinned += t;
+            else if (int(d.params.w + 0.5f) & 64) {
+                world += t; // on the city grid: chunk meshes and street props
+                ++nWorld;
+            } else {
+                moving += t;
+                ++nMoving;
+            }
+        }
+        std::vector<std::pair<size_t, std::pair<const Mesh*, size_t>>> top;
+        for (const auto& [m, v] : perMesh)
+            top.push_back({v.second, {m, v.first}});
+        std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::printf("[cascade %u] to %.0f m, texel %.2f m: %zu draws; world %zuk (%zu), coarse %zuk, other %zuk (%zu), skinned %zuk; top:",
+                    c, fit.splits[c], fit.texel[c], picked.size(), world / 1000, nWorld, coarse / 1000, moving / 1000, nMoving,
+                    skinned / 1000);
+        for (size_t k = 0; k < std::min<size_t>(top.size(), 6); ++k)
+        {
+            const Bounds& b = top[k].second.first->bounds();
+            const glm::vec3 e = b.max - b.min;
+            const DrawEntry& ex = *example[top[k].second.first];
+            std::printf(" %zuk tris x%zu (%zuk, %.1fx%.1fx%.1f m, flags %d, at %.0f %.0f %.0f)",
+                        top[k].second.first->triangleCount() / 1000, top[k].second.second, top[k].first / 1000, e.x, e.y,
+                        e.z, int(ex.params.w + 0.5f), ex.origin.x, ex.origin.y, ex.origin.z);
+        }
+        std::printf("\n");
+    }
+    std::fflush(stdout);
 }
 
 } // namespace redline

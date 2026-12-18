@@ -15,7 +15,10 @@
 #include <redline/Mesh.h>
 #include <redline/Renderer.h>
 
+#include <atomic>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -70,7 +73,9 @@ private:
         bool seen = false;
     };
 
-    void build(int model, int variant);
+    // Splits a model's mesh into shell and parts, once (the prewarm thread or
+    // the first crash, whichever comes first; the other waits for it).
+    void build(int model, int variant, bool parallel = true);
     void bend(const Car& car, CarMeshes& cm, int variant);
     void bendPiece(const Piece& piece, const CarStructure& st, const DamageSnapshot& snap, const std::vector<Dent>& dents,
                    int part, Bent& out, bool* shatteredOut);
@@ -78,6 +83,11 @@ private:
     const std::vector<CarModelData>& m_models;
     const CrashSystem& m_crashes;
     std::vector<Split> m_split;
+    std::unique_ptr<std::mutex[]> m_splitLocks; // one per model
+    // Splits every model in the background after start-up, so the first
+    // crash doesn't stall a frame (~90 ms in the cloud).
+    std::thread m_prewarm;
+    std::atomic<bool> m_stopPrewarm{false};
     std::unordered_map<uint32_t, CarMeshes> m_cars;
     std::unordered_map<uint32_t, DebrisMesh> m_debris;
     std::unique_ptr<redline::Mesh> m_engine, m_steam, m_smoke, m_puddle;

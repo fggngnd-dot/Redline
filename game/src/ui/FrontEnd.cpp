@@ -55,6 +55,9 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
     };
     m_pauseEntries = {
         {"RESUME", "", true, [this] { go(Screen::Playing); }},
+        {"JOBS", "PHONE", true, [this] { openJobs(); }},
+        {"SAVE GAME", "", true, [this] { openSaves(true); }},
+        {"LOAD GAME", "", true, [this] { openSaves(false); }},
         {"SETTINGS", "", true, [this] { openSettings(0); }},
         {"CONTROLS", "", true, [this] { openSettings(3); }},
         {"ACCESSIBILITY", "", true, [this] { openSettings(6); }},
@@ -73,6 +76,181 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
 }
 
 FrontEnd::~FrontEnd() = default;
+
+void FrontEnd::setGameHooks(GameHooks hooks)
+{
+    m_hooks = std::move(hooks);
+    buildMainMenu();
+}
+
+void FrontEnd::buildMainMenu()
+{
+    const std::string selected = m_mainSel < m_mainEntries.size() ? m_mainEntries[m_mainSel].label : "FREE ROAM";
+    m_mainEntries.clear();
+    const int cont = m_hooks.continueSlot ? m_hooks.continueSlot() : -1;
+    if (cont >= 0 && m_hooks.load)
+        m_mainEntries.push_back({"CONTINUE", "", true, [this, cont] {
+                                     m_sound.play(UiSound::Confirm);
+                                     fadeTo([this, cont] {
+                                         m_inGame = true;
+                                         if (!m_hooks.load(cont))
+                                             toast("COULDN'T LOAD THAT SAVE");
+                                         go(Screen::Playing);
+                                     });
+                                 }});
+    if (m_hooks.newStory)
+        m_mainEntries.push_back({"STORY MODE", "NEW STORY", true, [this] {
+                                     auto begin = [this] {
+                                         m_sound.play(UiSound::Confirm);
+                                         fadeTo([this] {
+                                             m_inGame = true;
+                                             m_hooks.newStory();
+                                             go(Screen::Playing);
+                                         });
+                                     };
+                                     if (m_hooks.continueSlot && m_hooks.continueSlot() >= 0)
+                                         confirm("START A NEW STORY?", "Your saves stay; the autosave is replaced as you play.", begin);
+                                     else
+                                         begin();
+                                 }});
+    else
+        m_mainEntries.push_back({"STORY MODE", "COMING SOON", false, {}});
+    m_mainEntries.push_back({"FREE ROAM", "", true, [this] { startGame(); }});
+    if (m_hooks.load)
+        m_mainEntries.push_back({"LOAD GAME", "", true, [this] { openSaves(false); }});
+    m_mainEntries.push_back({"ONLINE", "COMING SOON", false, {}});
+    m_mainEntries.push_back({"SETTINGS", "", true, [this] { openSettings(0); }});
+    m_mainEntries.push_back({"CREDITS", "", true, [this] { go(Screen::Credits); }});
+    m_mainEntries.push_back({"QUIT GAME", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }});
+    m_mainSel = 0;
+    for (size_t i = 0; i < m_mainEntries.size(); ++i)
+        if (m_mainEntries[i].label == selected)
+            m_mainSel = i;
+    if (!m_mainEntries[m_mainSel].enabled)
+        m_mainSel = cont >= 0 ? 0 : 1;
+}
+
+void FrontEnd::openSaves(bool saving)
+{
+    if (saving && m_hooks.saveBlocked) {
+        const std::string why = m_hooks.saveBlocked();
+        if (!why.empty()) {
+            m_sound.play(UiSound::Error);
+            toast(why);
+            say(why, true);
+            return;
+        }
+    }
+    if (!m_hooks.slots || (saving && !m_hooks.save) || (!saving && !m_hooks.load)) {
+        m_sound.play(UiSound::Error);
+        return;
+    }
+    m_saving = saving;
+    m_jobsList = false;
+    m_savesReturn = m_screen == Screen::Confirm ? m_confirmReturn : m_screen;
+    m_saveEntries.clear();
+    const std::vector<SaveSlotView> slots = m_hooks.slots();
+    for (size_t i = 0; i < slots.size(); ++i) {
+        const SaveSlotView& v = slots[i];
+        const int slot = int(i);
+        if (saving && slot == 0)
+            continue; // the autosave is the game's own
+        Entry e{v.title, v.exists ? v.detail : "EMPTY", saving || v.exists, {}};
+        if (saving) {
+            e.action = [this, slot, exists = v.exists, title = v.title] {
+                auto write = [this, slot] {
+                    if (m_hooks.save(slot)) {
+                        toast("GAME SAVED");
+                        say("Game saved.", true);
+                    } else {
+                        toast("COULDN'T SAVE");
+                    }
+                    go(Screen::Pause);
+                };
+                if (exists)
+                    confirm("OVERWRITE " + title + "?", "The save that's there now is replaced.", write);
+                else
+                    write();
+            };
+        } else {
+            e.action = [this, slot] {
+                confirm("LOAD THIS SAVE?", m_inGame ? "Anything since you last saved is lost." : "Back to Shy Town.", [this, slot] {
+                    fadeTo([this, slot] {
+                        m_inGame = true;
+                        if (!m_hooks.load(slot))
+                            toast("COULDN'T LOAD THAT SAVE");
+                        go(Screen::Playing);
+                    });
+                });
+            };
+        }
+        m_saveEntries.push_back(std::move(e));
+    }
+    m_saveSel = 0;
+    for (size_t i = 0; i < m_saveEntries.size(); ++i)
+        if (m_saveEntries[i].enabled) {
+            m_saveSel = i;
+            break;
+        }
+    go(Screen::Saves);
+    say(std::string(saving ? "Save game. " : "Load game. ") + m_saveEntries[m_saveSel].label + ", " + m_saveEntries[m_saveSel].tag, true);
+}
+
+void FrontEnd::openJobs()
+{
+    if (!m_hooks.jobs || !m_hooks.startJob) {
+        m_sound.play(UiSound::Error);
+        return;
+    }
+    if (m_hooks.jobsBlocked) {
+        const std::string why = m_hooks.jobsBlocked();
+        if (!why.empty()) {
+            m_sound.play(UiSound::Error);
+            toast(why);
+            say(why, true);
+            return;
+        }
+    }
+    m_jobsList = true;
+    m_savesReturn = Screen::Pause;
+    m_saveEntries.clear();
+    for (const JobView& j : m_hooks.jobs())
+        m_saveEntries.push_back({j.title, j.detail, true, [this, id = j.id] {
+                                     m_hooks.startJob(id);
+                                     go(Screen::Playing);
+                                 }});
+    if (m_saveEntries.empty())
+        m_saveEntries.push_back({"NO JOBS RIGHT NOW", "", false, {}});
+    m_saveSel = 0;
+    go(Screen::Saves);
+    say("Jobs. " + m_saveEntries[0].label, true);
+}
+
+bool FrontEnd::pointerMenu(std::vector<Entry>& entries, size_t& selected, float top, float itemPx, float s)
+{
+    const float rowH = itemPx * 1.38f;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const float y = top + float(i) * rowH;
+        if (m_in.pointer.x > 100.0f * s && m_in.pointer.x < 1500.0f * s && m_in.pointer.y > y - itemPx && m_in.pointer.y < y + rowH - itemPx) {
+            if (m_in.pointerMoved && selected != i) {
+                selected = i;
+                m_selAnim = 0.0f;
+                m_sound.play(UiSound::Move);
+                say(entries[i].label);
+            }
+            if (m_in.click && m_fadeDir == 0.0f) {
+                selected = i;
+                if (entries[i].enabled && entries[i].action) {
+                    m_sound.play(UiSound::Confirm);
+                    entries[i].action();
+                    return true;
+                }
+                m_sound.play(UiSound::Error);
+            }
+        }
+    }
+    return false;
+}
 
 void FrontEnd::setWorld(const World& world) { m_title = std::make_unique<TitleScene>(world); }
 
@@ -151,6 +329,8 @@ void FrontEnd::go(Screen s)
     }
     if (s == Screen::Pause && old == Screen::Playing)
         m_pauseSel = 0;
+    if (s == Screen::MainMenu && old != Screen::MainMenu && m_hooks.slots)
+        buildMainMenu(); // a save may have appeared (CONTINUE)
     switch (s) {
     case Screen::Title: say("Redline. Press any key.", true); break;
     case Screen::MainMenu: say("Main menu. " + m_mainEntries[m_mainSel].label, true); break;
@@ -356,12 +536,18 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(choice("World detail", "How far buildings keep every window frame and ledge modelled: Low 100 m, Medium 130 m, High 160 m, Ultra 220 m. Further out the windows are painted on (much faster).", &s.worldDetail, {"Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
+        items.push_back(custom(toggle("Ray-traced shading (experimental)", "Ambient occlusion from real rays against the world nearby: correct shade under cars and in doorways, even for things off screen. Direct3D 12 with a ray tracing card (RTX, RX 6000 or newer) only; costs frame rate.", &s.rayTracing)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
+        items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture with temporal AA and sharpening: Native, Quality 77%, Balanced 67%, Performance 50%. Big frame-rate gains at 1440p and 4K.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
+        items.push_back(custom(toggle("Volumetric light", "Sun shafts through the haze between buildings and trees, and halos round street lamps, headlights and signs.", &s.volumetricLight)));
         items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
+        items.push_back(withReset(slider("Motion blur", "Off by default. Moving things and quick turns smear like a film camera's shutter.", &s.motionBlur, 0.0f, 1.0f, 0.05f, percent), def.motionBlur));
+        items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair and softens the background.", &s.depthOfField)));
+        items.push_back(custom(toggle("Lens effects", "Lens dirt lit by bright lights, slight colour fringing at the edges, faint ghosts of bright lights.", &s.lensEffects)));
         break;
     }
     case 2: { // Audio
@@ -552,6 +738,18 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_inGame = true;
         go(Screen::Pause);
         m_pauseSel = size_t(std::clamp(row, 0, int(m_pauseEntries.size()) - 1));
+    } else if (menu == "save" || menu == "load") {
+        m_inGame = true;
+        go(Screen::Pause);
+        openSaves(menu == "save");
+        if (m_screen == Screen::Saves && !m_saveEntries.empty())
+            m_saveSel = size_t(std::clamp(row, 0, int(m_saveEntries.size()) - 1));
+    } else if (menu == "jobs") {
+        m_inGame = true;
+        go(Screen::Pause);
+        openJobs();
+        if (m_screen == Screen::Saves && !m_saveEntries.empty())
+            m_saveSel = size_t(std::clamp(row, 0, int(m_saveEntries.size()) - 1));
     } else if (menu == "dev") {
         m_inGame = true;
         go(Screen::Playing);
@@ -684,6 +882,13 @@ void FrontEnd::update(float dt)
         if ((in.back || m_window.rawPressed(in::pad(in::PadStart))) && m_screen == Screen::Pause) {
             m_sound.play(UiSound::Back);
             go(Screen::Playing);
+        }
+        break;
+    case Screen::Saves:
+        updateMenu(in, m_saveEntries, m_saveSel);
+        if (in.back && m_screen == Screen::Saves) {
+            m_sound.play(UiSound::Back);
+            go(m_savesReturn);
         }
         break;
     case Screen::Confirm:
@@ -1211,6 +1416,25 @@ void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
         drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"~", "Dev menu (in game)"}});
 }
 
+void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
+{
+    c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.8f : 0.5f));
+    c.setFont(theme::kTitleFont);
+    c.shadowedText(m_jobsList ? "JOBS" : m_saving ? "SAVE GAME" : "LOAD GAME", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
+    c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
+    c.setFont(textFont());
+    c.shadowedText(m_jobsList ? "Gig apps on Teo's phone. Pick one and the job starts right away."
+                   : m_saving ? "Pick a slot. The autosave keeps itself up to date after missions and when you sleep."
+                            : "Pick a save to carry on from.",
+                   {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
+    drawMenu(c, size, s, m_saveEntries, m_saveSel, {150.0f * s, 400.0f * s}, 44.0f * s);
+    pointerMenu(m_saveEntries, m_saveSel, 400.0f * s, 44.0f * s, s);
+    if (m_in.usingPad)
+        drawFooter(c, size, s, {{"A", "Select"}, {"B", "Back"}});
+    else
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Back"}});
+}
+
 void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn)
 {
     if (!m_fontsReady)
@@ -1297,6 +1521,12 @@ void FrontEnd::draw(redline::Renderer& renderer, glm::ivec2 isize, bool hudDrawn
         drawConfirm(c, size, s);
         break;
     case Screen::Pause: drawPause(c, size, s); break;
+    case Screen::Saves:
+        if (!m_inGame) {
+            drawBackdropShade(c, size, s);
+        }
+        drawSaves(c, size, s);
+        break;
     case Screen::Playing: break;
     }
     // A note in the corner.

@@ -15,8 +15,30 @@
 
 namespace redline::physics {
 
+std::vector<glm::vec2> VehicleSettings::defaultLongitudinalGrip()
+{
+    // Peaks at a little slip (about 8%), then falls off; locked up: a little less grip (the tyres squeal).
+    return {{0.0f, 0.0f}, {0.08f, 1.15f}, {0.25f, 1.05f}, {1.0f, 0.95f}};
+}
+
+std::vector<glm::vec2> VehicleSettings::defaultLateralGrip()
+{
+    return {{0.0f, 0.0f}, {5.0f, 1.12f}, {12.0f, 1.0f}, {30.0f, 0.82f}, {90.0f, 0.75f}};
+}
+
 namespace {
-constexpr float kPeakLongitudinalFriction = 1.15f; // tyre grip at its best slip (about 8%)
+// A curve from the settings (or the default tyre); returns its highest grip.
+float setCurve(JPH::LinearCurve& curve, const std::vector<glm::vec2>& points, const std::vector<glm::vec2>& fallback)
+{
+    const std::vector<glm::vec2>& p = points.size() >= 2 ? points : fallback;
+    curve.Clear();
+    float peak = 0.0f;
+    for (const glm::vec2& q : p) {
+        curve.AddPoint(q.x, q.y);
+        peak = std::max(peak, q.y);
+    }
+    return peak;
+}
 
 constexpr float kPi = 3.14159265f;
 constexpr float kAirDensity = 1.225f; // kg/m³
@@ -102,17 +124,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
-        w->mLongitudinalFriction.Clear();
-        w->mLongitudinalFriction.AddPoint(0.0f, 0.0f);
-        w->mLongitudinalFriction.AddPoint(0.08f, kPeakLongitudinalFriction);
-        w->mLongitudinalFriction.AddPoint(0.25f, 1.05f);
-        w->mLongitudinalFriction.AddPoint(1.0f, 0.95f); // locked up: a little less grip (the tyres squeal)
-        w->mLateralFriction.Clear();
-        w->mLateralFriction.AddPoint(0.0f, 0.0f);
-        w->mLateralFriction.AddPoint(5.0f, 1.12f);
-        w->mLateralFriction.AddPoint(12.0f, 1.0f);
-        w->mLateralFriction.AddPoint(30.0f, 0.82f);
-        w->mLateralFriction.AddPoint(90.0f, 0.75f);
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
+        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
         vc.mWheels.push_back(JPH::Ref<JPH::WheelSettings>(w.GetPtr()));
     }
     vc.mAntiRollBars.resize(2);
@@ -182,7 +195,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // peak slip instead of skidding, so it keeps its best grip (Jolt
         // solves at 60 Hz, far too coarse to pulse the brakes for real).
         if (m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f)
-            longFriction = std::max(longFriction, kPeakLongitudinalFriction);
+            longFriction = std::max(longFriction, m_peakLongitudinal);
         if (m_flat[wheel])
             grip *= 0.42f; // a flat tyre: rim on rubber
         if (m_detached[wheel])
@@ -193,6 +206,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
     m_baseTorque = s.engineTorque;
+    for (const JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+        m_baseDifferentials.push_back(d);
     m_constraint->SetCombineFriction([](JPH::uint, float&, float&, const JPH::Body&, const JPH::SubShapeID&) {});
     m_tester = new JPH::VehicleCollisionTesterCastCylinder(Layers::Moving, 0.05f);
     m_constraint->SetVehicleCollisionTester(m_tester);
@@ -233,6 +248,130 @@ void Vehicle::setHull(const std::vector<glm::vec3>& points)
     if (!shape)
         return;
     m_world.bodies().SetShape(m_body, shape, false, JPH::EActivation::Activate);
+}
+
+void Vehicle::retune(const VehicleSettings& in)
+{
+    VehicleSettings s = in;
+    // What can't change on a live car keeps its old value.
+    s.mass = m_settings.mass;
+    s.hullPoints = m_settings.hullPoints;
+    s.centerOfMassHeight = m_settings.centerOfMassHeight;
+    s.centerOfMassForward = m_settings.centerOfMassForward;
+    s.wheelbase = m_settings.wheelbase;
+    s.axleCenter = m_settings.axleCenter;
+    s.frontTrack = m_settings.frontTrack;
+    s.rearTrack = m_settings.rearTrack;
+    s.wheelRadius = m_settings.wheelRadius;
+    s.wheelWidth = m_settings.wheelWidth;
+    s.suspensionTravel = m_settings.suspensionTravel;
+    s.rideHeight = m_settings.rideHeight;
+    s.drive = m_settings.drive;
+    if (s.gearRatios.empty())
+        s.gearRatios = m_settings.gearRatios;
+    m_settings = s;
+
+    JPH::VehicleEngine& e = m_controller->GetEngine();
+    m_baseTorque = s.engineTorque;
+    e.mMaxTorque = m_baseTorque * m_enginePower;
+    e.mMinRPM = s.idleRpm;
+    e.mMaxRPM = std::max(s.redlineRpm, s.idleRpm + 500.0f);
+    JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    t.mGearRatios.clear();
+    for (float g : s.gearRatios)
+        t.mGearRatios.push_back(g);
+    if (t.GetCurrentGear() > int(t.mGearRatios.size()))
+        t.Set(int(t.mGearRatios.size()), 1.0f);
+    t.mReverseGearRatios = {s.reverseRatio};
+    t.mShiftUpRPM = s.shiftUpRpm;
+    t.mShiftDownRPM = s.shiftDownRpm;
+    t.mSwitchTime = s.shiftTime;
+    for (JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
+        d.mDifferentialRatio = s.finalDrive;
+    JPH::VehicleAntiRollBars& bars = m_constraint->GetAntiRollBars();
+    if (bars.size() >= 2) {
+        bars[0].mStiffness = s.antiRollStiffness;
+        bars[1].mStiffness = s.antiRollStiffness * 0.8f;
+    }
+    for (int i = 0; i < 4; ++i) {
+        JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)];
+        if (!w)
+            continue;
+        const bool front = i < 2;
+        w->mSuspensionSpring.mFrequency = front ? s.frontSpringHz : s.rearSpringHz;
+        w->mSuspensionSpring.mDamping = s.damping;
+        w->mMaxSteerAngle = front ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
+        if (!m_detached[size_t(i)]) {
+            w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f);
+            w->mMaxHandBrakeTorque = front ? 0.0f : s.handbrakeTorque;
+        }
+        m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
+        setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
+    }
+    applyDrivetrain();
+    m_world.bodies().ActivateBody(m_body);
+}
+
+void Vehicle::setDrivetrainDamage(const DrivetrainDamage& damage)
+{
+    if (damage == m_drivetrain)
+        return;
+    m_drivetrain = damage;
+    applyDrivetrain();
+    m_world.bodies().ActivateBody(m_body);
+}
+
+bool Vehicle::driveLost() const
+{
+    if (m_drivetrain.clutch <= 0.02f)
+        return true;
+    for (const JPH::VehicleDifferentialSettings& d : m_baseDifferentials) {
+        const int axle = d.mLeftWheel < 2 ? 0 : 1;
+        if (!m_drivetrain.axleBroken[size_t(axle)])
+            return false;
+    }
+    return true;
+}
+
+// Puts the crash damage on top of the handling numbers (m_settings).
+void Vehicle::applyDrivetrain()
+{
+    const DrivetrainDamage& d = m_drivetrain;
+    JPH::VehicleTransmission& t = m_controller->GetTransmission();
+    // Stripped gears: the box only finds the low ones.
+    const int gears = int(m_settings.gearRatios.size());
+    const int top = d.topGear > 0 ? std::min(d.topGear, gears) : gears;
+    t.mGearRatios.clear();
+    for (int i = 0; i < top; ++i)
+        t.mGearRatios.push_back(m_settings.gearRatios[size_t(i)]);
+    if (t.GetCurrentGear() > top)
+        t.Set(top, t.GetClutchFriction());
+    // A cooked clutch slips: the engine flares, the car barely pulls.
+    const bool noDrive = driveLost();
+    t.mClutchStrength = noDrive ? 0.001f : 12.0f * std::clamp(d.clutch, 0.05f, 1.0f);
+    // Broken shafts: only the axles still joined to the gearbox are driven
+    // (their shares of the torque scaled back up to the whole of it).
+    auto& diffs = m_controller->GetDifferentials();
+    diffs.clear();
+    float share = 0.0f;
+    for (const JPH::VehicleDifferentialSettings& base : m_baseDifferentials)
+        if (!d.axleBroken[base.mLeftWheel < 2 ? 0 : 1]) {
+            diffs.push_back(base);
+            share += base.mEngineTorqueRatio;
+        }
+    if (diffs.empty())
+        diffs.push_back(m_baseDifferentials.front()); // nothing joined: the clutch above is open, the engine just revs
+    else
+        for (JPH::VehicleDifferentialSettings& df : diffs) {
+            df.mDifferentialRatio = m_settings.finalDrive;
+            df.mEngineTorqueRatio /= std::max(share, 1e-3f);
+        }
+    if (diffs.size() == 1)
+        diffs.front().mEngineTorqueRatio = 1.0f;
+    // A bent rack: less lock either way.
+    for (int i = 0; i < 2; ++i)
+        if (JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)])
+            w->mMaxSteerAngle = m_settings.maxSteerDegrees * kPi / 180.0f * std::clamp(d.steering, 0.2f, 1.0f);
 }
 
 void Vehicle::setEnginePower(float fraction)

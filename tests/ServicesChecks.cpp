@@ -293,6 +293,7 @@ int main()
     auto world = std::make_shared<const World>(settings);
     Simulation::deterministic = true; // same game every run
     Simulation sim(world);
+    const glm::vec3 home = sim.player().feet(); // (fixed places to send the player, whatever happened before)
     const auto t0 = std::chrono::steady_clock::now();
     run(sim, 8.0f);
 
@@ -310,7 +311,7 @@ int main()
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
-    check(heard("[radio] Medic") && heard("transporting one to"), "the ambulance crew called it in on the radio", took);
+    check(!heard("[radio] Medic") && !heard("[radio] Engine") && !heard("transporting one to"), "paramedics and firefighters stay off the police scanner", took);
 
     std::printf("Shots fired, someone hurt, the shooter still there:\n");
     g_heard.clear();
@@ -328,7 +329,7 @@ int main()
     check(heard("seventy-one, shots fired") || heard("four-seventeen, person with a gun"), "the dispatcher put the call out on the radio", took);
     check(heard("Suspect is") || heard("Suspect, ") || heard("Looking for") || heard("No suspect description") || heard("No further description"),
           "the callout gave a description", took);
-    check(heard("[radio] Squad"), "a unit called in on the radio", took);
+    check(heard("Dispatch: Squad") && !heard("[radio] Squad"), "the dispatcher relayed a unit's call (hers is the only voice)", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);
     // Police now drive all the way from their station, so sometimes the suspect is in
     // custody before the ambulance gets there: then there's nothing to stage back from.
@@ -394,7 +395,7 @@ int main()
         run(sim, 20.0f);
         g_heard.clear();
         run(sim, 240.0f);
-        check(!heard("[radio] Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+        check(!heard(": Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
     }
 
     std::printf("Officer down:\n");
@@ -519,6 +520,12 @@ int main()
     {
         g_heard.clear();
         sim.services().standDown();
+        // The officer-down scene's leftovers (a dropped gun, people still shooting or calling it in)
+        // would report a fresh last-known place mid-track: start from a quiet street.
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
+        sim.services().standDown();
+        g_heard.clear();
         run(sim, 30.0f, [&] {
             for (const auto& u : sim.services().units())
                 if (u->kind == UnitKind::Police && u->phase != ServiceUnit::Phase::Returning)
@@ -546,11 +553,21 @@ int main()
         if (resighted)
             std::printf("    (the suspect was spotted again first, so the dog started from the new sighting)\n");
         check(heard("Dispatch: K9 unit responding") || resighted, "a K9 unit was sent once the police lost sight of them", took);
-        check(tracked || resighted, "the dog picked up the track", metres);
-        check(metres > 40.0f || resighted, "and followed it", metres);
+        // The dog can catch the scent so close to the hiding place that it
+        // finds them in the same moment (no Tracking frame to see): the
+        // handler's call still proves it picked the track up.
+        const bool calledTrack = heard("got a track") || heard("has a track") || heard("picked up the scent");
+        const bool foundAtOnce = !tracked && calledTrack && metres <= 0.0f &&
+                                 (dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding);
+        if (foundAtOnce)
+            std::printf("    (the dog caught the scent right at the hiding place and found them at once)\n");
+        check(tracked || calledTrack || resighted, "the dog picked up the track", metres);
+        check(metres > 40.0f || foundAtOnce || resighted, "and followed it", metres);
         check(dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding, "and found the suspect where they were hiding", took);
         run(sim, 10.0f); // let the handler finish talking
-        check(heard("got a track") || heard("picked up the scent"), "the handler called the track in on the radio", took);
+        // The handler's words, or the dispatcher retelling them ("K9 28 has a track").
+        check(heard("got a track") || heard("has a track") || heard("picked up the scent"), "the handler called the track in on the radio",
+              took);
         check(heard("located") || heard("found the suspect") || heard("got him"), "and the find", took);
         sim.services().maxPolice = keepPolice;
         sim.services().standDown();
@@ -711,8 +728,11 @@ int main()
     sim.services().standDown();
     sim.reportPlayer(2);
     const int startStars = sim.services().wanted().stars();
-    const glm::vec3 f = sim.player().feet();
-    sim.dropPlayerAt(f.x + 1400.0f, f.z - 900.0f, 0.0f);
+    // Somewhere quiet, a long way off, the same spot every run (not relative
+    // to wherever the earlier scenes left the player, which shifts with any
+    // change to how fights and chases play out).
+    std::printf("    (last seen at %.0f %.0f)\n", double(sim.player().feet().x), double(sim.player().feet().z));
+    sim.dropPlayerAt(home.x + 1400.0f, home.z - 900.0f, 0.0f);
     took = run(sim, 360.0f, [&] { return sim.services().wanted().stars() == 0; });
     check(startStars >= 2, "the call raised the wanted level", startStars);
     check(sim.services().wanted().stars() == 0, "the police lost them and the stars went", took);

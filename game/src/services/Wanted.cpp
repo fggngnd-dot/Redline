@@ -265,11 +265,15 @@ void WantedLevel::absorb(const SuspectDescription& r, float time)
 void WantedLevel::crime(int stars, const glm::vec3& where, float time, const SuspectDescription& description, bool seen)
 {
     stars = std::clamp(stars, 1, 5);
+    // Somebody they know well: the manhunt starts a star higher.
+    if (m_stars == 0 && notoriety >= 0.5f && stars >= 2)
+        stars = std::min(5, stars + 1);
     if (stars > m_stars || seen || time - m_lastCrime > 2.0f)
         m_lastKnown = where;
-    // The heat ramps with every crime: worse crimes count for far more, and seen by an officer counts double.
+    // The heat ramps with every crime: worse crimes count for far more, seen by an officer
+    // counts more, and a long record makes all of it count for more.
     if (time - m_lastCrime > 1.5f || stars > 2) {
-        m_heat += std::pow(float(stars), 1.6f) * (seen ? 1.6f : 1.0f);
+        m_heat += std::pow(float(stars), 1.6f) * (seen ? 1.6f : 1.0f) * (1.0f + std::clamp(notoriety, 0.0f, 1.0f));
         ++m_crimes;
     }
     m_heat = std::max(m_heat, heatFor(stars));
@@ -316,7 +320,9 @@ void WantedLevel::update(float time, float dt)
 
 void WantedLevel::clear()
 {
+    const float n = notoriety;
     *this = WantedLevel{};
+    notoriety = n; // the record outlives the manhunt
 }
 
 float WantedLevel::searchRadius(float time) const

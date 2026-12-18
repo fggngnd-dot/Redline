@@ -19,10 +19,10 @@ namespace redline {
 namespace {
 constexpr const char* kVersion = "#version 330 core\n";
 
-std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* name)
+std::unique_ptr<Shader> makeShader(const char* vs, const char* fs, const char* name, const char* defines = "")
 {
-    const std::string v = std::string(kVersion) + shaders::kCommon + vs;
-    const std::string f = std::string(kVersion) + shaders::kCommon + fs;
+    const std::string v = std::string(kVersion) + defines + shaders::kCommon + vs;
+    const std::string f = std::string(kVersion) + defines + shaders::kCommon + fs;
     return std::make_unique<Shader>(v.c_str(), f.c_str(), name);
 }
 
@@ -81,6 +81,8 @@ GLMesh::GLMesh(const MeshData& data, MeshUsage usage) : m_indexCount(GLsizei(dat
         glEnableVertexAttribArray(k);
         glVertexAttribDivisor(k, 1);
     }
+    glEnableVertexAttribArray(13); // per instance: motion since last frame
+    glVertexAttribDivisor(13, 1);
     if (!data.skin.empty() && data.skin.size() == data.vertices.size()) {
         // Skinned: which bones bend each vertex (11) and how much (12).
         glGenBuffers(1, &m_skinVbo);
@@ -118,8 +120,8 @@ void GLMesh::draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const
     glBindVertexArray(m_vao);
     // Point the per-instance attributes (6-9) at this batch's records (OpenGL 3.3 has no base instance).
     glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
-    for (GLuint k = 0; k < 5; ++k)
-        glVertexAttribPointer(6 + k, 4, GL_FLOAT, GL_FALSE, GLsizei(sizeof(Renderer::InstanceRecord)),
+    for (GLuint k = 0; k < 6; ++k)
+        glVertexAttribPointer(k < 5 ? 6 + k : 13, 4, GL_FLOAT, GL_FALSE, GLsizei(sizeof(Renderer::InstanceRecord)),
                               reinterpret_cast<void*>(size_t(first) * sizeof(Renderer::InstanceRecord) + k * 16));
     glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
 }
@@ -130,6 +132,7 @@ GLRenderer::GLRenderer(Window& window)
         throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
+    m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "scene probe", "#define PROBE 1\n");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
     m_skyShader = makeShader(shaders::kSkyVertex, shaders::kSkyFragment, "sky");
     m_ssaoShader = makeShader(shaders::kPostVertex, shaders::kSsaoFragment, "ambient occlusion");
@@ -139,9 +142,12 @@ GLRenderer::GLRenderer(Window& window)
     m_bloomUpShader = makeShader(shaders::kPostVertex, shaders::kBloomUpFragment, "bloom up");
     m_tonemapShader = makeShader(shaders::kPostVertex, shaders::kTonemapFragment, "tone mapping");
     m_fxaaShader = makeShader(shaders::kPostVertex, shaders::kFxaaFragment, "FXAA");
+    m_upscaleShader = makeShader(shaders::kPostVertex, shaders::kUpscaleFragment, "upscale");
     m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
+    m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
+    m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     glGenVertexArrays(1, &m_overlayVao);
@@ -157,7 +163,42 @@ GLRenderer::GLRenderer(Window& window)
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<void*>(offsetof(OverlayVertex, color)));
     glBindVertexArray(0);
     createShadowMap();
+    createProbe();
     setMeshUploader(this);
+}
+
+void GLRenderer::createProbe()
+{
+    glGenTextures(1, &m_probeTexture);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, m_probeTexture);
+    for (int mip = 0; mip < kProbeMips; ++mip) {
+        const int s = kProbeSize >> mip;
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, mip, GL_RGBA16F, s, s, 6, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+    }
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, kProbeMips - 1);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    glGenTextures(1, &m_probeDepth);
+    glBindTexture(GL_TEXTURE_2D, m_probeDepth);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kProbeSize, kProbeSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &m_probeFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_probeFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_probeDepth, 0);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m_probeTexture, 0, 0);
+    const GLenum first = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &first);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        log::warn("Scene probe framebuffer is incomplete: reflections show only the sky");
+        sceneProbe = false;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 std::unique_ptr<GpuMesh> GLRenderer::upload(const MeshData& data, MeshUsage usage)
@@ -217,6 +258,9 @@ GLRenderer::~GLRenderer()
     releaseTargets();
     glDeleteFramebuffers(1, &m_shadowFbo);
     glDeleteTextures(1, &m_shadowTexture);
+    glDeleteFramebuffers(1, &m_probeFbo);
+    glDeleteTextures(1, &m_probeTexture);
+    glDeleteTextures(1, &m_probeDepth);
     glDeleteVertexArrays(1, &m_emptyVao);
     glDeleteTextures(3, m_surfaceTextures);
     glDeleteTextures(1, &m_overlayTexture);
@@ -224,6 +268,8 @@ GLRenderer::~GLRenderer()
     glDeleteVertexArrays(1, &m_overlayVao);
     glDeleteBuffers(1, &m_instanceVbo);
     glDeleteTextures(1, &m_boneTexture);
+    glDeleteTextures(1, &m_lightGridTexture);
+    glDeleteBuffers(1, &m_lightGridBuffer);
     glDeleteBuffers(1, &m_boneBuffer);
 }
 
@@ -292,15 +338,17 @@ void GLRenderer::createTargets(glm::ivec2 size)
     m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
     m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
     glGenFramebuffers(1, &m_sceneFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_sceneColor, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, m_sceneSurface, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 2, GL_TEXTURE_2D, m_sceneAmbient, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 3, GL_TEXTURE_2D, m_sceneMotion, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_sceneDepth, 0);
-    const GLenum bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
-    glDrawBuffers(3, bufs);
+    const GLenum bufs[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
+    glDrawBuffers(4, bufs);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error("Scene framebuffer is incomplete");
 
@@ -321,6 +369,8 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_taaTargets[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_taaTargets[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_luminance, GL_R16F, GL_RED, GL_HALF_FLOAT, 32, 16);
+    target(m_cameraFx[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+    target(m_cameraFx[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_exposure, GL_RG32F, GL_RG, GL_FLOAT, 1, 1);
     resetExposure = true;
     m_bloomCount = 0;
@@ -339,10 +389,10 @@ void GLRenderer::releaseTargets()
 {
     if (m_sceneFbo) {
         glDeleteFramebuffers(1, &m_sceneFbo);
-        const GLuint textures[4] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth};
-        glDeleteTextures(4, textures);
+        const GLuint textures[5] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion};
+        glDeleteTextures(5, textures);
     }
-    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = 0;
+    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = 0;
     auto drop = [](Target& t) {
         if (t.fbo) {
             glDeleteFramebuffers(1, &t.fbo);
@@ -357,6 +407,8 @@ void GLRenderer::releaseTargets()
     drop(m_taaTargets[0]);
     drop(m_taaTargets[1]);
     drop(m_luminance);
+    drop(m_cameraFx[0]);
+    drop(m_cameraFx[1]);
     drop(m_exposure);
     for (Target& b : m_bloom)
         drop(b);
@@ -450,13 +502,30 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                         const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    // Upscaling: everything up to tone mapping is drawn at the render size, then upscaled to the window.
+    const glm::ivec2 displaySize = viewportSize;
+    const float scale = std::clamp(renderScale, 0.5f, 1.0f);
+    if (scale < 0.999f)
+        viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
+    const bool upscale = viewportSize != displaySize;
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
         occluders.clear();
+        coarseMeshes.clear();
+        coarseReplaced.clear();
         return; // minimised
     }
+    stepClock(env.time);
     gatherDraws(meshes, instances);
+    if (static const bool cascadeLog = std::getenv("REDLINE_CASCADE_LOG") != nullptr; cascadeLog) {
+        // What Direct3D 12's shadow cascades would draw here (OpenGL has one shadow map).
+        const glm::mat4& p = unjittered.projection;
+        const float nearPlane = p[3][2] / (p[2][2] - 1.0f);
+        const glm::vec3 fwd = -glm::vec3(unjittered.view[0][2], unjittered.view[1][2], unjittered.view[2][2]);
+        logCascadeCasters(fitCascades(unjittered.position, fwd, p, nearPlane, shadowDistance, uint32_t(shadowMapSize),
+                                      env.sunDirection));
+    }
 
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
@@ -473,7 +542,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && !d.shadowProxy && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
@@ -488,6 +557,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
+            if (d.coarseOnly || d.shadowProxy)
+                continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
                 continue;
@@ -514,6 +585,23 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
         m_records.push_back(instanceRecord(m_draws[g.second], glm::vec3(0.0f)));
         ++m_stats.drawCalls;
+    }
+    // Scene probe faces (reflections): each face's draws, batched like the main pass.
+    const size_t probeBegin = m_batches.size();
+    std::vector<int> probeFaces;
+    planProbeFaces(camera.position, probeFaces);
+    // Debugging (env REDLINE_PROBE_DUMP=1, on screenshot frames): draw every face and save them next to the screenshot.
+    const bool dumpProbe = !screenshotPath.empty() && std::getenv("REDLINE_PROBE_DUMP") && !probeFaces.empty();
+    if (dumpProbe)
+        probeFaces = {0, 1, 2, 3, 4, 5};
+    if (wireframe)
+        probeFaces.clear();
+    std::vector<size_t> probeEnds;
+    for (int f : probeFaces) {
+        m_picked.clear();
+        pickProbeDraws(f, camera.position, m_picked);
+        batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
+        probeEnds.push_back(m_batches.size());
     }
     if (!m_instanceVbo)
         glGenBuffers(1, &m_instanceVbo);
@@ -573,6 +661,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonOffset(2.0f, 4.0f);
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
+        m_depthShader->set("uTime", env.time);
+        m_depthShader->set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
         glActiveTexture(GL_TEXTURE0 + 3);
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[2]);
         m_depthShader->set("uArmMaps", 3);
@@ -583,6 +673,162 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         drawBatches(0, sceneBegin, *m_depthShader);
         glDisable(GL_DEPTH_CLAMP);
         glDisable(GL_POLYGON_OFFSET_FILL);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // The lit shader's uniforms (main pass, or a probe face with its own view-projection).
+    bool lightGridBuilt = false;
+    auto setupLit = [&](const Shader& sh, const glm::mat4& vp) {
+        sh.bind();
+        applyEnvironment(sh, env);
+        sh.set("uViewProj", vp);
+        sh.set("uViewProjNoJitter", m_taa.viewProj);
+        sh.set("uPrevViewProj", m_taa.havePrev ? m_taa.prevViewProj : m_taa.viewProj);
+        sh.set("uLightViewProj", lightViewProj);
+        sh.set("uCameraPos", camera.position);
+        sh.set("uSpriteCamera", camera.position);
+        sh.set("uAmbientIntensity", env.ambientIntensity);
+        sh.set("uFogDensity", env.fogDensity);
+        sh.set("uFogFalloff", env.fogHeightFalloff);
+        sh.set("uFogEnd", env.fogEnd);
+        sh.set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
+        sh.set("uShadowTexel", 1.0f / float(shadowMapSize));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+        sh.set("uShadowMap", 0);
+        sh.set("uWetness", env.wetness);
+        sh.set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
+        sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
+        sh.set("uNightLights", env.nightLights);
+        sh.set("uTime", env.time);
+        const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};
+        for (int i = 0; i < 3; ++i) {
+            glActiveTexture(GL_TEXTURE0 + 1 + GLenum(i));
+            glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);
+            sh.set(texNames[i], 1 + i);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        sh.set("uTexturesLoaded", m_surfaceTextures[0] ? 1 : 0);
+        if (!m_layerParams.empty())
+            glUniform4fv(sh.location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
+        {
+            const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
+            std::vector<glm::vec4> mins(n), maxs(n), lights(n);
+            for (size_t v = 0; v < n; ++v) {
+                mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
+                maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
+                lights[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
+            }
+            sh.set("uIndoorCount", int(n));
+            const size_t no = std::min(groundOccluders.size(), kMaxGroundOccluders);
+            std::vector<glm::vec4> oa(no), ob(no);
+            for (size_t o = 0; o < no; ++o) {
+                oa[o] = glm::vec4(groundOccluders[o].center, groundOccluders[o].yaw);
+                ob[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
+            }
+            {
+                // Clustered lights: a buffer texture of uvec4 rows on unit 9, built
+                // once a frame for the main camera. A probe face sees none (the
+                // grid's cells are the main camera's screen tiles).
+                if (!lightGridBuilt) {
+                    lightGridBuilt = true;
+                    buildLightGrid(localLights, unjittered, viewportSize, glm::vec3(0.0f), m_lightGrid);
+                    if (!m_lightGridBuffer) {
+                        glGenBuffers(1, &m_lightGridBuffer);
+                        glGenTextures(1, &m_lightGridTexture);
+                    }
+                    glBindBuffer(GL_TEXTURE_BUFFER, m_lightGridBuffer);
+                    const size_t gridBytes = std::max<size_t>(m_lightGrid.rows.size(), 4) * sizeof(glm::uvec4);
+                    if (gridBytes > m_lightGridCapacity)
+                        m_lightGridCapacity = std::max<size_t>(gridBytes * 3 / 2, 256 * 1024);
+                    glBufferData(GL_TEXTURE_BUFFER, GLsizeiptr(m_lightGridCapacity), nullptr, GL_STREAM_DRAW);
+                    if (!m_lightGrid.rows.empty())
+                        glBufferSubData(GL_TEXTURE_BUFFER, 0, GLsizeiptr(m_lightGrid.rows.size() * sizeof(glm::uvec4)),
+                                        m_lightGrid.rows.data());
+                    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+                }
+                const bool probeFace = &sh == m_probeShader.get();
+                glActiveTexture(GL_TEXTURE0 + 9);
+                glBindTexture(GL_TEXTURE_BUFFER, m_lightGridTexture);
+                glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, m_lightGridBuffer);
+                glActiveTexture(GL_TEXTURE0);
+                sh.set("uLightGrid", 9);
+                sh.set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
+                                                   LightGrid::sliceScale(),
+                                                   m_lightGrid.lights > 0 && !probeFace ? 1.0f : 0.0f));
+                sh.set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
+                sh.set("uScreenSize", glm::vec2(viewportSize));
+            }
+            {
+                glm::vec4 bz[kMaxBlackouts], bl[kMaxBlackouts / 4];
+                packBlackouts(bz, &bl[0].x);
+                glUniform4fv(sh.location("uBlackout"), GLsizei(kMaxBlackouts), &bz[0].x);
+                glUniform4fv(sh.location("uBlackoutLevel"), GLsizei(kMaxBlackouts / 4), &bl[0].x);
+            }
+            sh.set("uOccluderCount", int(no));
+            if (no > 0) {
+                glUniform4fv(sh.location("uOccluderA"), GLsizei(no), &oa[0].x);
+                glUniform4fv(sh.location("uOccluderB"), GLsizei(no), &ob[0].x);
+            }
+            if (n > 0) {
+                glUniform4fv(sh.location("uIndoorMin"), GLsizei(n), &mins[0].x);
+                glUniform4fv(sh.location("uIndoorMax"), GLsizei(n), &maxs[0].x);
+                glUniform4fv(sh.location("uIndoorLight"), GLsizei(n), &lights[0].x);
+            }
+        }
+
+        glActiveTexture(GL_TEXTURE0 + 10);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, &sh == m_probeShader.get() ? 0 : m_probeTexture); // not while drawing into it
+        glActiveTexture(GL_TEXTURE0);
+        sh.set("uProbe", 10);
+        sh.set("uProbeOn", m_probe.valid ? 1 : 0);
+        glActiveTexture(GL_TEXTURE0);
+    };
+
+    // 1b) Scene probe faces (reflections): sky, then the scene, from the camera's position.
+    if (!probeFaces.empty()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_probeFbo);
+        glViewport(0, 0, kProbeSize, kProbeSize);
+        glDisable(GL_MULTISAMPLE);
+        for (size_t k = 0; k < probeFaces.size(); ++k) {
+            const int f = probeFaces[k];
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, m_probeTexture, 0, f);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            const glm::mat4 faceViewProj = probeProjection() * glm::translate(probeView(f), -camera.position);
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            m_skyShader->bind();
+            applyEnvironment(*m_skyShader, env);
+            m_skyShader->set("uInvViewProj", glm::inverse(faceViewProj));
+            m_skyShader->set("uCameraPos", camera.position);
+            m_skyShader->set("uTime", env.time);
+            glBindVertexArray(m_emptyVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(GL_TRUE);
+            glDepthFunc(GL_LESS);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            setupLit(*m_probeShader, faceViewProj);
+            drawBatches(k == 0 ? probeBegin : probeEnds[k - 1], probeEnds[k], *m_probeShader);
+            if (dumpProbe) {
+                std::vector<float> px(size_t(kProbeSize) * kProbeSize * 4);
+                glReadPixels(0, 0, kProbeSize, kProbeSize, GL_RGBA, GL_FLOAT, px.data());
+                if (std::FILE* out = std::fopen((screenshotPath + ".probe" + std::to_string(f) + ".ppm").c_str(), "wb")) {
+                    std::fprintf(out, "P6 %d %d 255\n", kProbeSize, kProbeSize);
+                    for (int y = kProbeSize - 1; y >= 0; --y) // top row first
+                        for (int x = 0; x < kProbeSize; ++x)
+                            for (int c = 0; c < 3; ++c) {
+                                const float v = px[(size_t(y) * kProbeSize + x) * 4 + c] * env.exposure;
+                                std::fputc(int(std::clamp(std::pow(v / (1.0f + v), 1.0f / 2.2f), 0.0f, 1.0f) * 255.0f), out);
+                            }
+                    std::fclose(out);
+                }
+            }
+        }
+        glBindTexture(GL_TEXTURE_2D_ARRAY, m_probeTexture);
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
@@ -617,77 +863,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     if (wireframe)
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
-    m_litShader->bind();
-    applyEnvironment(*m_litShader, env);
-    m_litShader->set("uViewProj", viewProj);
-    m_litShader->set("uLightViewProj", lightViewProj);
-    m_litShader->set("uCameraPos", camera.position);
-    m_litShader->set("uSpriteCamera", camera.position);
-    m_litShader->set("uAmbientIntensity", env.ambientIntensity);
-    m_litShader->set("uFogDensity", env.fogDensity);
-    m_litShader->set("uFogFalloff", env.fogHeightFalloff);
-    m_litShader->set("uFogEnd", env.fogEnd);
-    m_litShader->set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
-    m_litShader->set("uShadowTexel", 1.0f / float(shadowMapSize));
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
-    m_litShader->set("uShadowMap", 0);
-    m_litShader->set("uWetness", env.wetness);
-    m_litShader->set("uNightLights", env.nightLights);
-    m_litShader->set("uTime", env.time);
-    const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};
-    for (int i = 0; i < 3; ++i) {
-        glActiveTexture(GL_TEXTURE0 + 1 + GLenum(i));
-        glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[i]);
-        m_litShader->set(texNames[i], 1 + i);
-    }
-    glActiveTexture(GL_TEXTURE0);
-    m_litShader->set("uTexturesLoaded", m_surfaceTextures[0] ? 1 : 0);
-    if (!m_layerParams.empty())
-        glUniform4fv(m_litShader->location("uLayers"), GLsizei(m_layerParams.size()), &m_layerParams[0].x);
-    {
-        const size_t n = std::min(indoorVolumes.size(), kMaxIndoorVolumes);
-        std::vector<glm::vec4> mins(n), maxs(n), lights(n);
-        for (size_t v = 0; v < n; ++v) {
-            mins[v] = glm::vec4(indoorVolumes[v].box.min, 0.0f);
-            maxs[v] = glm::vec4(indoorVolumes[v].box.max, 0.0f);
-            lights[v] = glm::vec4(indoorVolumes[v].light, 0.0f);
-        }
-        m_litShader->set("uIndoorCount", int(n));
-        const size_t no = std::min(groundOccluders.size(), kMaxGroundOccluders);
-        std::vector<glm::vec4> oa(no), ob(no);
-        for (size_t o = 0; o < no; ++o) {
-            oa[o] = glm::vec4(groundOccluders[o].center, groundOccluders[o].yaw);
-            ob[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
-        }
-        {
-            glm::vec4 lp[kMaxLocalLights], lc[kMaxLocalLights], ld[kMaxLocalLights];
-            const size_t nl = packLocalLights(camera.position, glm::vec3(0.0f), lp, lc, ld);
-            m_litShader->set("uLocalCount", int(nl));
-            if (nl > 0) {
-                glUniform4fv(m_litShader->location("uLocalPos"), GLsizei(nl), &lp[0].x);
-                glUniform4fv(m_litShader->location("uLocalColor"), GLsizei(nl), &lc[0].x);
-                glUniform4fv(m_litShader->location("uLocalDir"), GLsizei(nl), &ld[0].x);
-            }
-        }
-        {
-            glm::vec4 bz[kMaxBlackouts], bl[kMaxBlackouts / 4];
-            packBlackouts(bz, &bl[0].x);
-            glUniform4fv(m_litShader->location("uBlackout"), GLsizei(kMaxBlackouts), &bz[0].x);
-            glUniform4fv(m_litShader->location("uBlackoutLevel"), GLsizei(kMaxBlackouts / 4), &bl[0].x);
-        }
-        m_litShader->set("uOccluderCount", int(no));
-        if (no > 0) {
-            glUniform4fv(m_litShader->location("uOccluderA"), GLsizei(no), &oa[0].x);
-            glUniform4fv(m_litShader->location("uOccluderB"), GLsizei(no), &ob[0].x);
-        }
-        if (n > 0) {
-            glUniform4fv(m_litShader->location("uIndoorMin"), GLsizei(n), &mins[0].x);
-            glUniform4fv(m_litShader->location("uIndoorMax"), GLsizei(n), &maxs[0].x);
-            glUniform4fv(m_litShader->location("uIndoorLight"), GLsizei(n), &lights[0].x);
-        }
-    }
-
+    setupLit(*m_litShader, viewProj);
     drawBatches(sceneBegin, glassBegin, *m_litShader);
     // See-through glass last, farthest first, blended over the scene.
     if (glassBegin < m_batches.size()) {
@@ -695,11 +871,11 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         // Colour only: the surface and ambient targets keep what's behind the glass.
-        const GLenum colourOnly[3] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE};
-        glDrawBuffers(3, colourOnly);
+        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
+        glDrawBuffers(4, colourOnly);
         drawBatches(glassBegin, m_batches.size(), *m_litShader);
-        const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
-        glDrawBuffers(3, all);
+        const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
+        glDrawBuffers(4, all);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
@@ -744,6 +920,30 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uAo", 2);
     static const bool showAo = std::getenv("REDLINE_SHOW_AO") != nullptr; // debugging: draw only the occlusion
     m_resolveShader->set("uAoEnabled", ambientOcclusion ? (showAo ? 2 : 1) : 0);
+    // Volumetric light: the haze, the sun's shadow map and the light grid.
+    applyEnvironment(*m_resolveShader, env);
+    bindTexture(3, m_sceneSurface);
+    m_resolveShader->set("uSurface", 3);
+    glActiveTexture(GL_TEXTURE0 + 4);
+    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+    m_resolveShader->set("uShadowMap", 4);
+    m_resolveShader->set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
+    m_resolveShader->set("uLightViewProj", lightViewProj);
+    m_resolveShader->set("uInvViewProj", glm::inverse(viewProj));
+    m_resolveShader->set("uViewProj", viewProj);
+    m_resolveShader->set("uAmbientIntensity", env.ambientIntensity);
+    m_resolveShader->set("uBounce", std::max(bounceLight, 0.0f));
+    m_resolveShader->set("uCameraPos", camera.position);
+    m_resolveShader->set("uFogDensity", env.fogDensity);
+    m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);
+    m_resolveShader->set("uTime", env.time);
+    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f),
+                                              volumetricReach, volumetricForward));
+    m_resolveShader->set("uLightGrid", 9);
+    m_resolveShader->set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
+                                                     LightGrid::sliceScale(), m_lightGrid.lights > 0 ? 1.0f : 0.0f));
+    m_resolveShader->set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
+    m_resolveShader->set("uScreenSize", glm::vec2(viewportSize));
     drawFullscreen();
 
     // 3b) Temporal AA: blend with last frame's result, moved to where it is now.
@@ -763,6 +963,44 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_taaShader->set("uCameraPos", camera.position);
         m_taaShader->set("uTexel", texel);
         m_taaShader->set("uHistoryValid", m_taa.historyValid ? 1.0f : 0.0f);
+        drawFullscreen();
+        scene = &out;
+    }
+
+    // 3c) The camera: depth of field, then motion blur.
+    if (depthOfField.enabled && depthOfField.aperture > 0.0f) {
+        const Target& out = m_cameraFx[0];
+        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+        m_dofShader->bind();
+        bindTexture(0, scene->texture);
+        bindTexture(1, m_sceneSurface);
+        m_dofShader->set("uScene", 0);
+        m_dofShader->set("uSurface", 1);
+        m_dofShader->set("uFocus", glm::vec4(std::max(depthOfField.focusDistance, 0.1f), depthOfField.aperture,
+                                             depthOfField.nearScale, 1.0f));
+        m_dofShader->set("uTexel", texel);
+        drawFullscreen();
+        scene = &out;
+    }
+    if (motionBlur && motionBlurStrength > 0.0f && m_taa.motionValid) {
+        const Target& out = m_cameraFx[scene == &m_cameraFx[0] ? 1 : 0];
+        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+        m_motionBlurShader->bind();
+        bindTexture(0, scene->texture);
+        bindTexture(1, m_sceneSurface);
+        bindTexture(2, m_sceneMotion);
+        m_motionBlurShader->set("uScene", 0);
+        m_motionBlurShader->set("uSurface", 1);
+        m_motionBlurShader->set("uMotion", 2);
+        m_motionBlurShader->set("uInvViewProj", glm::inverse(viewProj));
+        m_motionBlurShader->set("uViewProjNoJitter", m_taa.viewProj);
+        m_motionBlurShader->set("uPrevViewProj", m_taa.prevViewProj);
+        m_motionBlurShader->set("uCameraPos", camera.position);
+        m_motionBlurShader->set("uTexel", texel);
+        const float perFrame = m_frameDt > 0.0f ? (1.0f / 60.0f) / m_frameDt : 1.0f;
+        m_motionBlurShader->set("uParams", glm::vec2(motionBlurStrength * std::min(perFrame, 2.0f),
+                                                      48.0f * float(viewportSize.y) / 1080.0f));
+        m_motionBlurShader->set("uTime", env.time);
         drawFullscreen();
         scene = &out;
     }
@@ -836,8 +1074,9 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
 
     // 5) Tone mapping, 6) anti-aliasing, into the window.
-    const bool fxaa = antiAliasing && !m_taa.active; // TAA replaces FXAA
-    glBindFramebuffer(GL_FRAMEBUFFER, fxaa ? m_ldr.fbo : 0);
+    const bool fxaa = antiAliasing && !m_taa.active && !upscale; // TAA replaces FXAA (and upscaling wants TAA)
+    glBindFramebuffer(GL_FRAMEBUFFER, (fxaa || upscale) ? m_ldr.fbo : 0);
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
     m_tonemapShader->bind();
     applyEnvironment(*m_tonemapShader, env);
     bindTexture(0, scene->texture);
@@ -849,6 +1088,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     bindTexture(2, m_exposure.texture);
     m_tonemapShader->set("uExposureTex", 2);
     m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);
+    m_tonemapShader->set("uLens", lensEffects ? 1 : 0);
+    m_tonemapShader->set("uAspect", glm::vec2(float(viewportSize.x) / float(std::max(viewportSize.y, 1)), 1.0f));
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));
     m_tonemapShader->set("uGrainSeed", env.time);
     {
@@ -866,6 +1107,17 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_fxaaShader->set("uImage", 0);
         m_fxaaShader->set("uTexel", texel);
         drawFullscreen();
+    }
+    if (upscale) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, displaySize.x, displaySize.y);
+        m_upscaleShader->bind();
+        bindTexture(0, m_ldr.texture);
+        m_upscaleShader->set("uImage", 0);
+        m_upscaleShader->set("uSourceSize", glm::vec2(viewportSize));
+        m_upscaleShader->set("uSharpness", upscaleSharpness);
+        drawFullscreen();
+        viewportSize = displaySize; // the HUD and screenshots are at the window's size
     }
     glActiveTexture(GL_TEXTURE0);
     glEnable(GL_DEPTH_TEST);

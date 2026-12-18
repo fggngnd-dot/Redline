@@ -190,6 +190,9 @@ public:
     bool sendParkingAide(const World& world, PedestrianSystem& people, glm::vec2 near);
     // A tow truck for this car.
     bool sendTowTruck(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const Car& car, bool playerCar);
+    // Arrested out of your own car: the police have it towed straight to the nearest auto pound
+    // (Chicago's rule for a DUI or an arrest at a stop). The car is taken off the street.
+    void impoundAfterArrest(const World& world, CarSystem& cars, Car& car);
     // Empties every pending block now (dev menu).
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -215,6 +218,7 @@ private:
     void stepTow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
                  float dt);
     void stepImpound(const World& w, const CityInput& in, CarSystem& cars);
+    void impoundRecord(const World& w, CarSystem& cars, const Car& car, const std::string& what);
     void checkPlayerCar(const World& w, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars);
     bool planGarbage(const World& w, Crew& c, int bx, int bz);
     bool blockDone(const World& w, int bx, int bz) const;

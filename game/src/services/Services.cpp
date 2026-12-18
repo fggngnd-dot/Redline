@@ -83,11 +83,17 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_starsOnAir = 0;
     m_detailsOnAir = 0;
     m_complyOnAir = false;
+    m_stop = {};
+    m_fledActive = false;
+    m_plateChecked.clear();
 }
 
 void EmergencyServices::standDown()
 {
     m_wanted.clear();
+    m_fledActive = false;
+    if (m_stop.active())
+        endStop(nullptr, m_time);
     m_complyTimer = m_arrestTimer = 0.0f;
     for (Incident& i : m_incidents)
         if (i.type == Incident::Type::Crime)
@@ -137,7 +143,9 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
     RadioLine l;
     l.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
     l.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
-    l.text = text;
+    l.text = radio::withoutAck(text); // she relays the units herself: no "Copy, Squad 12."
+    if (l.text.empty())
+        return;
     l.urgent = urgent;
     l.overlap = overlap;
     m_lastRadioAt = std::max(m_lastRadioAt, when);
@@ -146,15 +154,17 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
 
 void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
 {
-    RadioLine l;
-    l.voice = u.kind == UnitKind::Police ? RadioVoice::Officer : u.kind == UnitKind::Ambulance ? RadioVoice::Medic : RadioVoice::Fire;
-    l.speaker = u.id;
-    l.who = callsign(u);
-    l.text = text;
-    l.urgent = urgent;
-    l.overlap = overlap;
-    m_lastRadioAt = std::max(m_lastRadioAt, when);
-    m_pendingRadio.push_back({when, l});
+    // vvslov's playtest: one voice on the scanner, the dispatcher's. Paramedics and
+    // fire crews work their own channel; police units are retold by her.
+    if (u.kind != UnitKind::Police)
+        return;
+    dispatchSays(when, radio::relayed(callsign(u), text), urgent, overlap);
+}
+
+void EmergencyServices::crewDispatch(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
+{
+    if (u.kind == UnitKind::Police)
+        dispatchSays(when, text, urgent, overlap);
 }
 
 void EmergencyServices::officerRadio(const std::string& text, bool urgent)
@@ -214,7 +224,7 @@ void EmergencyServices::sceneReport(const World& w, const PedestrianSystem& peop
         line = me + ", on scene.";
     }
     unitSays(time, u, line, dead > 0 || critical > 0);
-    dispatchSays(time + 0.4f, "Copy, " + me + ".", false, true);
+    crewDispatch(time + 0.4f, u, "Copy, " + me + ".", false, true);
     (void)w;
 }
 
@@ -236,48 +246,31 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
     // Somewhere else in the district.
     const float a = float(seed % 360u) * 0.01745f, r = 250.0f + float((seed >> 8) % 500u);
     const std::string place = services::radioPlace(w, player.feet + glm::vec3(std::cos(a) * r, 0.0f, std::sin(a) * r));
+    // Only the dispatcher talks: other units' business is her side of it.
+    if (m_mode == DispatchMode::Down)
+        return; // nobody to say it
     RadioLine l;
-    l.voice = RadioVoice::Chatter;
+    l.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
+    l.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
     l.speaker = uint32_t(beat);
-    l.who = "Unit " + unit;
     l.overlap = true;
-    RadioLine reply;
-    reply.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
-    reply.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
-    reply.overlap = true;
+    const std::string u = "Unit " + unit;
     switch ((seed >> 4) % 6u) {
-    case 0:
-        l.text = unit + ", show me out on a traffic stop, " + place + ".";
-        reply.text = "Copy, " + unit + ".";
-        break;
+    case 0: l.text = u + ", copy, you're out on a traffic stop, " + place + "."; break;
     case 1: {
         const std::string plate = plateOf(seed);
-        l.text = unit + ", can you run a plate for me? " + radio::phoneticPlate(plate) + ".";
-        reply.text = unit + ", " + radio::pick(seed, {"that plate comes back clear, no wants.", "plate comes back to a rental, no wants or warrants.",
-                                                "that's an expired registration, no wants."});
+        l.text = u + ", your plate, " + radio::phoneticPlate(plate) + ", " +
+                 radio::pick(seed, {"comes back clear, no wants.", "comes back to a rental, no wants or warrants.", "is an expired registration, no wants."});
         break;
     }
-    case 2:
-        l.text = unit + ", ten-eight, back in service.";
-        reply.text = "Ten-four, " + unit + ".";
-        break;
-    case 3:
-        l.text = unit + ", I'll be out at " + place + " on a noise complaint.";
-        reply.text = "Copy, " + unit + ", out on a noise complaint.";
-        break;
-    case 4:
-        l.text = unit + ", show me code six, " + place + ". Checking on a disabled vehicle.";
-        reply.text = "Copy, " + unit + ".";
-        break;
+    case 2: l.text = u + " is back in service. Ten-four."; break;
+    case 3: l.text = u + ", copy, out at " + place + " on a noise complaint."; break;
+    case 4: l.text = u + ", copy, code six, " + place + ", disabled vehicle."; break;
     default:
-        l.text = std::string("Dispatch, ") + unit + ", " + radio::pick(seed, {"can I get a time check?", "I'll be on a meal break.",
-                                                                       "show me at the station for paperwork."});
-        reply.text = unit + ", copy.";
+        l.text = u + radio::pick(seed, {", copy, you're on a meal break.", ", copy, you're at the station for paperwork.", ", copy, you're clear."});
         break;
     }
     m_pendingRadio.push_back({time, l});
-    if (m_mode != DispatchMode::Down) // nobody to answer
-        m_pendingRadio.push_back({time + 0.3f, reply});
 }
 
 bool EmergencyServices::sceneSafe(glm::vec2 where, float time) const
@@ -307,7 +300,7 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
         if (!i.closed && glm::length(i.position - c.position) < 25.0f && time - i.time < 60.0f &&
             (i.type == Incident::Type::Crime) == c.crime) {
             if (c.crime)
-                m_wanted.crime(starsFor(c), c.position, time, described, false);
+                crime(starsFor(c), c.position, time, described, false);
             return;
         }
     Incident inc;
@@ -318,7 +311,7 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
     inc.time = time;
     m_incidents.push_back(inc);
     if (c.crime) {
-        m_wanted.crime(starsFor(c), c.position, time, described, false);
+        crime(starsFor(c), c.position, time, described, false);
         m_nextPoliceAt = std::min(m_nextPoliceAt, time); // send someone now
     } else {
         // An accident: one car to take the report (no siren), and the
@@ -549,6 +542,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         u = m_units.back().get();
     }
     u->incident = incidentId;
+    u->patrol = false;
     u->scene = scene;
     u->siren = siren;
     u->lights = true;
@@ -781,7 +775,7 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
             if (!heard && (glm::dot(to, e.facing) < -0.2f || !canSee(physics, e.at, d.position + glm::vec3(0, 0.5f, 0))))
                 continue;
             const int stars = d.kind == Disturbance::Kind::Gunshot ? 3 : d.kind == Disturbance::Kind::WeaponShown ? 2 : 2;
-            m_wanted.crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
+            crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
             break;
         }
     }
@@ -859,6 +853,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const bool wasActive = m_wanted.active();
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
+    enforceTraffic(w, traffic, people, physics, player, time, dt, out);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;
@@ -892,6 +887,12 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         m_starsOnAir = s;
     }
     if (!m_wanted.active() && wasActive) {
+        if (m_fledActive) {
+            // He got away from a traffic stop: the plate's on file, so it's a warrant.
+            m_record.addWarrant("fleeing and eluding");
+            m_fledActive = false;
+            say(out, "A warrant is out for you: fleeing and eluding");
+        }
         say(out, "Police lost you: the search is called off");
         dispatchSays(time, radio::pick(m_radioSeed++, {"All units, code four. Suspect not located, the search is called off. Resume patrol.",
                                                        "All units, code four. Clear from the search, resume normal patrol."}));
@@ -1052,6 +1053,8 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         case UnitKind::Police:
             if (u.k9)
                 k9Unit(w, traffic, people, player, u, time, dt, out);
+            else if (u.patrol)
+                patrolUnit(w, traffic, people, player, u, time, dt, out);
             else
                 police(w, traffic, people, physics, player, u, time, dt, out);
             break;
@@ -1177,6 +1180,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     car = car.substr(19);
                 else if (car.rfind("Vehicle is ", 0) == 0)
                     car = car.substr(11);
+                else if (car.rfind("In ", 0) == 0) // "In a grey Toyoyo Calmly." ("in pursuit of In a grey...")
+                    car = car.substr(3);
                 const size_t dot = car.find('.');
                 if (dot != std::string::npos)
                     car = car.substr(0, dot);
@@ -1287,7 +1292,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                                  glm::dot(glm::normalize(glm::vec2(toOfficer.x, toOfficer.z)),
                                           glm::normalize(glm::vec2(player.aimDirection.x, player.aimDirection.z) + glm::vec2(1e-4f))) > 0.9f;
             if (aimedAt && m_wanted.stars() < 3) {
-                m_wanted.crime(3, player.feet, time, player.description, true);
+                crime(3, player.feet, time, player.description, true);
                 say(out, "Officer: \"Drop the weapon!\" (you aimed at police: 3 stars)");
             }
             if ((dangerous && (armed || m_wanted.stars() >= 4)) || aimedAt) {
@@ -1349,7 +1354,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     }
                     if (m_complyTimer > 7.0f) {
                         m_complyTimer = 0.0f;
-                        m_wanted.crime(3, player.feet, time, player.description, true);
+                        crime(3, player.feet, time, player.description, true);
                         say(out, "Officer: \"Shots, shots!\" (you didn't drop it: 3 stars)");
                     } else if (m_complyTimer < dt * 1.5f) {
                         say(out, "Officer: \"Police! Drop the gun!\"");
@@ -1604,7 +1609,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
             unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", I've got my partner behind the car. Need EMS forthwith!",
                                                                           ", partner's in cover, I'm putting pressure on it. Get me a medic!"}),
                      true);
-            dispatchSays(time + 2.5f, "Copy, " + callsign(u) + ". EMS is rolling to you, code three.", true);
+            dispatchSays(time + 2.5f, "EMS is rolling to " + callsign(u) + ", code three.", true);
         }
         break;
     }
@@ -1694,10 +1699,10 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
         if (p.wounds.hurt()) {
             const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
-            dispatchSays(time + 1.0f, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
+            crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
                                           services::radioPlace(w, inc.position) + ". Caller reports " + sev.summary() + ". Code three.");
         } else {
-            dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
+            crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
                                           ". Caller reports they're not moving. Code three.");
         }
         unitSays(time + 1.3f, *u, callsign(*u) + ", copy, en route.", false, true);
@@ -1741,7 +1746,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
             traffic.setDestination(w, *a, u.staging);
             say(out, "Ambulance staging back: the scene isn't safe yet");
             unitSays(time, u, callsign(u) + ", we're staging a block back. Advise when the scene is secure.");
-            dispatchSays(time + 0.3f, "Copy, " + callsign(u) + ", hold your position. Police are still on scene.", false, true);
+            crewDispatch(time + 0.3f, u, "Copy, " + callsign(u) + ", hold your position. Police are still on scene.", false, true);
         }
         if (u.staged && a->arrived) {
             a->hold = true;
@@ -1770,7 +1775,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
         u.safeFor = sceneSafe(u.scene, time) ? u.safeFor + dt : 0.0f;
         if (u.safeFor > 4.0f) {
             say(out, "Ambulance: scene's safe, going in");
-            dispatchSays(time, callsign(u) + ", police advise the scene is secure. You're clear to go in.");
+            crewDispatch(time, u, callsign(u) + ", police advise the scene is secure. You're clear to go in.");
             a->hold = false;
             u.staged = false;
             u.staging = {0.0f, 0.0f};
@@ -1860,7 +1865,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
             const damage::SceneSeverity sev = damage::assessScene(people, pelvis, 20.0f);
             say(out, "Paramedics: no pulse, calling it. Body covered for the coroner");
             unitSays(m_time, u, callsign(u) + ", we've got a DOA, " + sev.summary() + ". Requesting the coroner.");
-            dispatchSays(m_time + 4.0f, "Copy, " + callsign(u) + ". Coroner is notified.");
+            crewDispatch(m_time + 4.0f, u, "Copy, " + callsign(u) + ". Coroner is notified.");
             u.patient = 0;
             for (uint32_t id : u.crew)
                 if (Pedestrian* m = people.find(id))
@@ -2039,7 +2044,7 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                     inc.fireCar = f.carId;
                     m_incidents.push_back(inc);
                     m_pendingMessages.push_back({time, "911: a car on fire. Engine from " + u->homeName + ", ETA " + seconds(u->eta)});
-                    dispatchSays(time + 1.0f, callsign(*u) + ", respond to a vehicle fire, " + services::radioPlace(w, f.position) +
+                    crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to a vehicle fire, " + services::radioPlace(w, f.position) +
                                                   ". Callers report heavy smoke.");
                     unitSays(time + 1.4f, *u, callsign(*u) + ", copy, responding.", false, true);
                 }

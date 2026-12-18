@@ -29,6 +29,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace sandbox {
@@ -105,11 +106,21 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Reads the handling file (vehicles/Handling.h) into the models and
+    // retunes every car in the world. Returns false if it couldn't be read;
+    // `report` gets any problems in it, one per line. Done once at start-up.
+    bool reloadHandling(const std::string& path, std::string* report = nullptr);
     CarSystem& cars() { return *m_cars; }
     const CarSystem& cars() const { return *m_cars; }
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
+    Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
+    // Puts the player at the wheel of this car, wherever they are.
+    void putPlayerInCar(Car& car);
+    // The police after the player: `stars` (1-5) as if somebody called it in, or 0 to call them off.
+    void setWanted(int stars);
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;
@@ -178,12 +189,25 @@ public:
         return since >= 0.0f && since < kWakeFade ? 1.0f - since / kWakeFade : 0.0f;
     }
     bool busted() const { return m_bustedTimer > 0.0f; }
+    // Traffic tickets written and bail set since the last call (dollars): the game takes
+    // them out of the wallet and tells the record what it couldn't pay (services().record().paid()).
+    int takeTickets() { return std::exchange(m_ticketsDue, 0); }
+    int takeBail() { return std::exchange(m_bailDue, 0); }
+    // How far over the limit the player is driving (mph), and the limit there (for the HUD).
+    int mphOver() const { return m_drivingWatch.mphOver(); }
+    int limitMph() const { return m_drivingWatch.limitMph(); }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
     // Lines for the police radio's voice since the last call.
     std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
     std::vector<glm::vec3> takeServiceShots();
+    // Every blast since the last call (blastAt: car tanks, transformers, the B key), for the sound.
+    struct Explosion {
+        glm::vec3 position{0.0f};
+        float radius = 0.0f, strength = 0.0f;
+    };
+    std::vector<Explosion> takeExplosions();
     // What a witness would say the player looks like right now.
     SuspectDescription describePlayer() const;
     // What the player looks like (clothes, hair), and what they have in their hands.
@@ -225,6 +249,7 @@ public:
     bool sendCityCrew(city::CrewKind kind);
     // Dev menu: a tow truck for the nearest parked car (not yours) within 60 m.
     bool towNearestCar();
+    void impoundAfterArrest();
 
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
     power::PowerGrid& grid() { return *m_grid; }
@@ -245,6 +270,7 @@ public:
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
 
 private:
+    void noteCarDamage(Car& car, bool hurtDriver);
     void step(const SimInput& input);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
@@ -299,11 +325,17 @@ private:
     std::vector<std::string> m_messages;
     std::vector<RadioLine> m_radio;
     std::vector<glm::vec3> m_serviceShots;
+    std::vector<Explosion> m_explosions;
     int m_officersHit = 0; // officers the player shot or hit (since the last step)
+    law::DrivingWatch m_drivingWatch;
+    std::vector<law::Happened> m_offences; // traffic offences waiting for the services' next step
+    float m_lastRam = -100.0f, m_lastCarHit = -100.0f;
+    int m_ticketsDue = 0, m_bailDue = 0;
     float m_health = 100.0f;
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
+    uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
@@ -324,6 +356,10 @@ private:
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
+    // What the player has been told about their car's crash damage (so each warning comes once).
+    uint32_t m_damageNotesCar = 0;
+    uint32_t m_damageNotes = 0;
+    float m_cabinFelt = 0.0f;           // cabin intrusion already turned into injuries (m)
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step

@@ -1052,6 +1052,9 @@ void Body::hurt(Cause cause, float amount, HitZone zone)
         }
         if (amount > 18.0f)
             addScar(left ? BodySpot::LeftLeg : BodySpot::RightLeg, ScarKind::RoadRash);
+        // The footwell pushed in around the legs (CarCrash::cabinIntrusion).
+        if (zone == HitZone::Leg && amount > 10.0f && odds((amount - 10.0f) / 10.0f))
+            addInjury(InjuryKind::BrokenLeg, clamp01(0.4f + (amount - 10.0f) / 15.0f), left);
         m_stress += 8.0f;
         break;
     case Cause::Melee:

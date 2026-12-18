@@ -51,20 +51,25 @@ private:
     void drawFullscreen();
     glm::mat4 computeLightViewProj(const Environment& env) const;
     void drawOverlay(glm::ivec2 viewportSize);
+    void createProbe();
 
     std::unique_ptr<Shader> m_litShader;
+    std::unique_ptr<Shader> m_probeShader; // the lit shader built with PROBE (draws the scene probe)
+    GLuint m_probeFbo = 0, m_probeTexture = 0, m_probeDepth = 0; // Renderer::sceneProbe: 6 layers + mips
     std::unique_ptr<Shader> m_depthShader;
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
     std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
-        m_tonemapShader, m_fxaaShader, m_luminanceShader, m_exposureShader, m_taaShader;
+        m_tonemapShader, m_fxaaShader, m_upscaleShader, m_luminanceShader, m_exposureShader, m_taaShader,
+        m_dofShader, m_motionBlurShader;
     struct Target {
         GLuint fbo = 0, texture = 0;
         int width = 0, height = 0;
     };
-    GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0;
+    GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0, m_sceneMotion = 0;
     Target m_ao, m_aoBlur, m_hdr, m_ldr;
     Target m_taaTargets[2]; // temporal AA: this frame's result and last frame's (Renderer::m_taa.history)
+    Target m_cameraFx[2]; // depth of field / motion blur results (ping-pong)
     Target m_luminance, m_exposure; // auto exposure: 32x16 patch brightness, 1x1 eased exposure
     float m_exposureClock = 0.0f;   // Environment::time at the last exposure update
     static constexpr int kBloomLevels = 6;
@@ -85,6 +90,8 @@ private:
     GLuint m_instanceVbo = 0;
     GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture
     size_t m_boneCapacity = 0;
+    GLuint m_lightGridBuffer = 0, m_lightGridTexture = 0; // this frame's clustered lights (uvec4 rows)
+    size_t m_lightGridCapacity = 0;
     size_t m_instanceCapacity = 0;
     std::vector<InstanceRecord> m_records;
     std::vector<DrawBatch> m_batches;

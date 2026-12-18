@@ -69,7 +69,11 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
 
     auto beam = [&](uint16_t a, uint16_t b, BeamKind kind, float scale = 1.0f, float breakForce = 0.0f) {
         const Material m = materialOf(kind);
-        return L.addBeam(a, b, kind, m.k * scale * strength, m.yield, m.breakStrain, breakForce,
+        // The model's own stiffness mask (handling file): crumple zones and the cabin's safety cell.
+        const float mask = kind == BeamKind::Crumple ? model.crumpleStrength
+                           : kind == BeamKind::Cabin || kind == BeamKind::Side || kind == BeamKind::Roof ? model.cabinStrength
+                                                                                                          : 1.0f;
+        return L.addBeam(a, b, kind, m.k * scale * strength * mask, m.yield, m.breakStrain, breakForce,
                          kind == BeamKind::Crumple ? 0.12f : 0.3f);
     };
 
@@ -104,6 +108,11 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
         for (int k = 0; k < RingSize; ++k)
             ring[size_t(i)][size_t(k)] = L.addNode(p[k], 1.0f);
     }
+    // The safety cell: cabin rings between the crumple zones (the A-pillar foot sits right at the front one).
+    for (int i = 0; i < rings; ++i)
+        if (cabinRing[size_t(i)] && ringZ[size_t(i)] < frontCrushZ - 0.1f && ringZ[size_t(i)] > rearCrushZ + 0.1f)
+            for (int k = 0; k < RingSize; ++k)
+                st.cabin.push_back(ring[size_t(i)][size_t(k)]);
     st.radiator = {ring[size_t(rings - 1)][MidL], ring[size_t(rings - 1)][MidR], ring[size_t(rings - 1)][TopL],
                    ring[size_t(rings - 1)][TopR]};
 

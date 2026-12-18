@@ -377,6 +377,36 @@ void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const 
     }
 }
 
+void WorldStreamer::collectCoarse(const glm::vec3& cameraPos, int minLod, float coarsestBeyond, std::vector<const Mesh*>& out,
+                                  std::vector<const Mesh*>& replaced) const
+{
+    const int lods = int(m_settings.lodRanges.size());
+    minLod = std::clamp(minLod, 0, lods - 1);
+    for (const auto& [k, chunk] : m_loaded) {
+        const float d = distanceToChunk(cameraPos, m_coords.at(k));
+        if (d >= m_settings.lodRanges.back() + m_settings.unloadMargin)
+            continue;
+        int want = lods - 1;
+        for (int l = 0; l < lods; ++l)
+            if (d < m_settings.lodRanges[size_t(l)]) {
+                want = l;
+                break;
+            }
+        want = std::max(want, d > coarsestBeyond ? lods - 1 : minLod);
+        int pick = -1;
+        for (int l = want; l < lods && pick < 0; ++l)
+            if (chunk.loaded[size_t(l)])
+                pick = l;
+        if (pick < 0)
+            continue; // nothing coarse yet: the probe keeps the finer one
+        for (const auto& m : chunk.layers[size_t(pick)])
+            out.push_back(m.get());
+        for (int l = 0; l < pick; ++l)
+            for (const auto& m : chunk.layers[size_t(l)])
+                replaced.push_back(m.get());
+    }
+}
+
 void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSeconds)
 {
     const auto start = Clock::now();

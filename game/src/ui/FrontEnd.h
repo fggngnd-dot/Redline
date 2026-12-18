@@ -31,9 +31,34 @@
 
 namespace sandbox::ui {
 
+// The game's side of saving, loading and starting the story (main.cpp fills
+// these in; story/SaveGame.h does the work).
+struct SaveSlotView {
+    std::string title;  // "AUTOSAVE", "SLOT 1"
+    std::string detail; // "Kowal Park  |  Story: Out (Act 1)  |  12-18 06:10  |  1 h 4 min", or "Empty"
+    bool exists = false;
+};
+// A gig job on Teo's phone (pause menu > JOBS).
+struct JobView {
+    std::string id;
+    std::string title;  // "DOORDOSH  |  Hot food run"
+    std::string detail; // the blurb, and how often it's been done
+};
+struct GameHooks {
+    std::function<std::vector<SaveSlotView>()> slots; // every slot, autosave first
+    std::function<bool(int slot)> save;
+    std::function<bool(int slot)> load;
+    std::function<std::string()> saveBlocked;         // why you can't save right now ("" = you can)
+    std::function<void()> newStory;                   // from the opening mission
+    std::function<int()> continueSlot;                // the newest save (-1: none)
+    std::function<std::vector<JobView>()> jobs;       // gig jobs the phone offers now
+    std::function<std::string()> jobsBlocked;         // why no job can start right now ("" = they can)
+    std::function<bool(const std::string&)> startJob;
+};
+
 class FrontEnd {
 public:
-    enum class Screen { Intro, Title, MainMenu, Settings, Credits, Confirm, Playing, Pause };
+    enum class Screen { Intro, Title, MainMenu, Settings, Credits, Confirm, Playing, Pause, Saves };
 
     // showMenus = false: straight into the game (test runs, --skip-menu).
     FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, GameSettings& settings, const World& world,
@@ -64,6 +89,9 @@ public:
     // The display settings (window mode, resolution) should be applied now.
     bool takeDisplayChanged();
     bool quitRequested() const { return m_quit; }
+
+    // Saving, loading and the story (STORY MODE, CONTINUE, the pause menu's SAVE / LOAD GAME).
+    void setGameHooks(GameHooks hooks);
 
     Captions& captions() { return m_captions; }
     DevMenu& dev() { return m_dev; }
@@ -107,6 +135,12 @@ private:
     void drawCredits(redline::OverlayCanvas& c, glm::vec2 size, float s);
     void drawConfirm(redline::OverlayCanvas& c, glm::vec2 size, float s);
     void drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s);
+    void buildMainMenu();
+    void openSaves(bool saving);
+    void openJobs();
+    // Mouse over a column of menu entries: moves the selection, clicks pick (true: something was picked).
+    bool pointerMenu(std::vector<Entry>& entries, size_t& selected, float top, float itemPx, float s);
     void drawFooter(redline::OverlayCanvas& c, glm::vec2 size, float s, const std::vector<std::pair<std::string, std::string>>& hints);
 
     redline::Window& m_window;
@@ -138,8 +172,12 @@ private:
     float m_logoH = 0.0f;
     bool m_logoPlaced = false;
 
-    std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries;
-    size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1;
+    std::vector<Entry> m_mainEntries, m_pauseEntries, m_confirmEntries, m_saveEntries;
+    size_t m_mainSel = 1, m_pauseSel = 0, m_confirmSel = 1, m_saveSel = 0;
+    GameHooks m_hooks;
+    bool m_saving = false;          // the saves screen: saving (or loading)
+    Screen m_savesReturn = Screen::Pause;
+    bool m_jobsList = false; // the saves screen is showing the phone's jobs
     float m_selAnim = 0.0f; // the highlight bar sliding to the selection
     std::string m_confirmQuestion, m_confirmDetail;
 

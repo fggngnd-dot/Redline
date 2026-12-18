@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <unordered_map>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -47,11 +48,18 @@ public:
     D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
 
-    // Dynamic meshes: vertices live in CPU-writable memory, one copy per
-    // frame in flight, so the CPU never overwrites what the GPU is reading.
+    // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
+    // vertices into shared memory, one copy per frame in flight, and each
+    // frame that changed them copies them into video memory once before
+    // drawing (gpuVertices). Drawn straight from shared memory, every pass
+    // (four shadow cascades, the scene, the probe) read them over PCIe:
+    // the explosion stress test spent ~28 ms in the shadow pass doing that.
     ComPtr<ID3D12Resource> dynamicVertices;
+    ComPtr<ID3D12Resource> gpuVertices;
     uint8_t* dynamicMapped = nullptr;
     uint64_t dynamicSlotBytes = 0;
+    uint64_t vertexBytes = 0;
+    uint32_t dirtySlot = 0; // the frame slot written last
 
 private:
     D3D12Renderer& m_owner;
@@ -79,6 +87,11 @@ public:
 
     // Called by D3D12Mesh: frees a GPU buffer once the GPU has finished with it.
     void retire(ComPtr<ID3D12Resource> resource);
+    // Called by D3D12Mesh: its vertices changed this frame (copied to video memory before drawing).
+    void markDirty(D3D12Mesh* mesh);
+    void forgetDynamic(D3D12Mesh* mesh);
+    // Called by D3D12Mesh: drops its ray tracing structure (look step 15).
+    void forgetBlas(const D3D12Mesh* mesh);
 
 private:
 public:
@@ -111,6 +124,9 @@ private:
         ComPtr<ID3D12Resource> bones;                // upload heap, mapped: this frame's bone palette
         uint8_t* bonesPtr = nullptr;
         size_t boneBytes = 0;
+        ComPtr<ID3D12Resource> lightGrid;            // upload heap, mapped: this frame's clustered lights
+        uint8_t* lightGridPtr = nullptr;
+        size_t lightGridBytes = 0;
     };
     // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
     static constexpr uint32_t kMaxTimestamps = 16;
@@ -131,9 +147,12 @@ private:
     void createDevice();
     void createSwapChain(Window& window);
     void createRootSignatureAndPipelines();
-    void createSizeDependentTargets(uint32_t width, uint32_t height);
+    // The window's size (back buffers) and the size the scene is drawn at (render scale < 1 = upscaled).
+    void createSizeDependentTargets(uint32_t width, uint32_t height, uint32_t renderWidth, uint32_t renderHeight);
     void writeSizeDependentViews();
     void createShadowMaps();
+    void createProbe();
+    void writeProbeViews();
     void releaseSizeDependentTargets();
     void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
                        bool depth, const float* clearColor);
@@ -184,8 +203,10 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso;
+        m_tonemapPso, m_fxaaPso, m_upscalePso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
+        m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
+    ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.
@@ -202,27 +223,57 @@ private:
     Texture m_luminance;    // auto exposure: log2 brightness of 32x16 patches of the screen
     Texture m_exposure;     // auto exposure: 1x1, this frame's exposure (eased over time)
     float m_exposureClock = 0.0f; // Environment::time at the last exposure update
+    Texture m_motion;       // screen motion since last frame (motion blur; later upscaling)
+    Texture m_cameraFx;     // depth of field / motion blur result before it is copied back into m_composite
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade
+    Texture m_probeImage;        // scene probe (Renderer::sceneProbe): 6 slices (faces) x kProbeMips; between passes all in PIXEL_SHADER_RESOURCE
+    Texture m_probeDepth;   // its depth while a face is drawn (reversed-Z)
     // Surface textures: colour, normal and ARM arrays (one layer per texture set).
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
     std::vector<TextureLayerParams> m_layerParams;
     void writeSurfaceTextureViews();
     // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.
     void createOverlayPipeline();
+    void chooseShaderCompiler();
+    // Ray tracing (look step 15): ray-traced ambient occlusion with inline
+    // ray queries (DXR 1.1, Shader Model 6.5). Bottom-level structures are
+    // built once per static mesh as it is first seen near the camera (a few
+    // per frame), the top level every frame from the nearby draws.
+    void createRayTracing(const std::string& postSource);
+    bool buildRayTracingScene(ID3D12GraphicsCommandList* cl, const glm::vec3& camPos);
+    ComPtr<ID3D12Device5> m_device5;
+    ComPtr<ID3D12PipelineState> m_rtaoPso;
+    struct Blas {
+        ComPtr<ID3D12Resource> buffer;
+        uint64_t lastUsed = 0; // frame number; unused ones are freed after a while
+    };
+    std::unordered_map<const D3D12Mesh*, Blas> m_blas;
+    uint64_t m_rtFrame = 0;
+    struct RtFrame {
+        ComPtr<ID3D12Resource> instances; // upload heap, mapped
+        uint8_t* instancesPtr = nullptr;
+        ComPtr<ID3D12Resource> tlas, scratch;
+    };
+    std::array<RtFrame, kFrames> m_rtFrames;
+    static constexpr uint32_t kMaxRtInstances = 4096;
+    std::vector<std::pair<float, uint32_t>> m_rtPicked;          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
+    std::string shaderCompilerName() const;
     void writeOverlayView();
     void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target);
     ComPtr<ID3D12PipelineState> m_overlayPso;
     ComPtr<ID3D12Resource> m_overlayTexture;
     int m_allocatedShadowSize = 0;
-    uint32_t m_width = 0, m_height = 0;
+    uint32_t m_width = 0, m_height = 0;               // render size (every scene target)
+    uint32_t m_displayW = 0, m_displayH = 0;          // window size (back buffers)
 
     struct Retired {
         uint64_t fenceValue;
         ComPtr<ID3D12Resource> resource;
     };
     std::vector<Retired> m_retired;
+    std::vector<D3D12Mesh*> m_dirtyMeshes; // dynamic meshes changed since the last frame was recorded
 };
 
 } // namespace redline

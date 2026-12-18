@@ -263,7 +263,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
-        if (!c.driven && !c.traffic && c.id == lastCarId && !lost && d > kDespawnRange) {
+        if (!c.driven && !c.traffic && !c.keep && c.id == lastCarId && !lost && d > kDespawnRange) {
             // Your last car: remembered where you left it (no collision out here to keep it
             // standing), and put back when you come back for it.
             m_remembered.active = true;
@@ -279,7 +279,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
             lastCarId = 0;
             continue;
         }
-        if (!c.driven && !c.traffic && c.id != playerCarId && (d > kDespawnRange || lost)) {
+        if (!c.driven && !c.traffic && !c.keep && c.id != playerCarId && (d > kDespawnRange || lost)) {
             if (c.slot) {
                 m_slotCar.erase(c.slot);
                 // Untouched: the spot shows its parked car again. Moved or dented: it stays empty.
@@ -361,6 +361,7 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
 }
 
 void CarSystem::finishCrashes() { m_crash->finish(m_cars); }
+void CarSystem::rebuildCrashStructures() { m_crash->rebuildStructures(m_cars); }
 
 void CarSystem::bulletHit(Car& car, const glm::vec3& localPoint) { m_crash->bullet(car, localPoint); }
 
@@ -402,6 +403,8 @@ void CarSystem::afterPhysics(float dt)
         e.speed = hit.speed;
         e.glass = hit.speed > 11.0f;
         e.involvesPlayer = (a && a->id == playerCarId) || (b && b->id == playerCarId);
+        e.carA = a ? a->id : 0;
+        e.carB = b ? b->id : 0;
         if (m_crashes.size() < 64)
             m_crashes.push_back(e);
         m_stepCrashes.push_back(e);

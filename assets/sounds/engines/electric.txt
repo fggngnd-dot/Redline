@@ -1,0 +1,17 @@
+# electric: grain windows in engines/electric.flac. start_s length_s rpm load(1 on, 0 off)
+point 1.2800 0.1600 7726 0
+point 1.4400 0.1600 8259 0
+point 1.6000 0.1600 8792 0
+point 1.7600 0.1600 9392 0
+point 1.9200 0.1600 9794 0
+point 2.0800 0.1600 10390 0
+point 2.2400 0.1600 11226 0
+point 2.4000 0.1600 11665 0
+point 0.0000 0.1600 7726 1
+point 0.1600 0.1600 8259 1
+point 0.3200 0.1600 8792 1
+point 0.4800 0.1600 9392 1
+point 0.6400 0.1600 9794 1
+point 0.8000 0.1600 10390 1
+point 0.9600 0.1600 11226 1
+point 1.1200 0.1600 11665 1

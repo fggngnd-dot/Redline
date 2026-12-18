@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "vehicles/softbody/CrashSystem.h"
 #include "CharacterMeshes.h"
@@ -13,6 +14,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <glm/geometric.hpp>
 
@@ -174,6 +176,8 @@ public:
     {
         if (who & wildlife::WildlifeSystem::kBirdBit)
             return m_w.hurtBird(who, impulse);
+        if (who & wildlife::WildlifeSystem::kSnakeBit)
+            return m_w.hurtSnake(who, damage);
         wildlife::Animal* a = m_w.find(who);
         if (!a)
             return false;
@@ -249,11 +253,76 @@ private:
 
 } // namespace
 
+bool Simulation::reloadHandling(const std::string& path, std::string* report)
+{
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return false;
+    std::string text;
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
+        text.append(buf, n);
+    std::fclose(f);
+    if (!applyHandling(text, m_carModels, report))
+        return false;
+    if (m_cars) {
+        for (const auto& c : m_cars->cars())
+            if (c->vehicle && c->model >= 0 && size_t(c->model) < m_carModels.size())
+                c->vehicle->retune(m_carModels[size_t(c->model)].physics);
+        m_cars->rebuildCrashStructures();
+    }
+    return true;
+}
+
+// The player's car took damage past the bodywork: say so once per kind, and
+// turn the cabin caving in around the driver into injuries.
+void Simulation::noteCarDamage(Car& car, bool hurtDriver)
+{
+    const softbody::CarCrash& c = *car.crash;
+    if (m_damageNotesCar != car.id) {
+        m_damageNotesCar = car.id;
+        m_damageNotes = 0;
+        m_cabinFelt = c.cabinIntrusion; // old damage on a car you just got into doesn't hurt
+    }
+    auto note = [&](uint32_t bit, bool now, const char* text) {
+        if (now && !(m_damageNotes & bit)) {
+            m_damageNotes |= bit;
+            m_messages.push_back(text);
+        }
+    };
+    note(1, c.coolantLeak > 0.0f, "Radiator's split: it's losing coolant");
+    note(2, c.heat > 1.0f && !c.seized, "Engine's overheating: it's losing power");
+    note(4, c.seized, "The engine seized");
+    note(8, c.gearbox < 0.85f, "Gearbox is damaged: it won't find the top gears");
+    note(16, c.axleBroken[0] || c.axleBroken[1], car.vehicle->driveLost() ? "A drive shaft snapped: the wheels aren't driven"
+                                                                         : "A drive shaft snapped");
+    note(32, c.steering < 0.9f, "The steering's bent");
+    // The footwell, pillars or roof pushed in on the driver: legs and head take it.
+    const float grew = c.cabinIntrusion - m_cabinFelt;
+    if (grew > 0.04f) {
+        m_cabinFelt = c.cabinIntrusion;
+        if (hurtDriver) {
+            m_body->hurt(body::Body::Cause::Crash, 8.0f + c.cabinIntrusion * 40.0f, body::HitZone::Leg);
+            changeHealth(-grew * 120.0f);
+            if (c.cabinIntrusion > 0.12f)
+                note(64, true, "The cabin caved in around you");
+        }
+    }
+}
+
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d));
+    fitBuiltInTyres(m_carModels);
+    {
+        // Tyres and tuning from the handling file, when there is one.
+        const std::string path = handlingPath();
+        std::string report;
+        if (!path.empty() && reloadHandling(path, &report) && !report.empty())
+            redline::log::warn("Handling file " + path + ":\n" + report);
+    }
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);
@@ -402,18 +471,44 @@ glm::vec3 Simulation::seatPosition(const Car& car) const
 
 void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float yaw)
 {
+    if (Car* car = spawnCar(model, uint32_t(model * 7 + 3), position, yaw))
+        putPlayerInCar(*car);
+}
+
+Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
+{
     m_collision->preload(position, 60.0f);
     const RayHit hit = m_physics->castRay(position + glm::vec3(0, 3.0f, 0), position - glm::vec3(0, 5.0f, 0));
     const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
-    Car* car = m_cars->spawn(model, uint32_t(model * 7 + 3), at, yaw);
-    if (!car)
+    return m_cars->spawn(model, paint, at, yaw);
+}
+
+void Simulation::putPlayerInCar(Car& car)
+{
+    if (m_playerCar == &car)
         return;
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
     m_player->enterCar();
-    m_playerCar = car;
-    m_cars->playerCarId = car->id;
-    m_player->sitIn(seatPosition(*car), car->current.rotation);
+    m_playerCar = &car;
+    m_cars->playerCarId = car.id;
+    m_playerCarVelocity = car.vehicle->state().velocity;
+    m_player->sitIn(seatPosition(car), car.current.rotation);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+}
+
+void Simulation::setWanted(int stars)
+{
+    if (!m_services)
+        return;
+    if (stars <= 0) {
+        m_services->standDown();
+        return;
+    }
+    reportPlayer(stars);
 }
 
 void Simulation::getInOrOut()
@@ -471,9 +566,12 @@ void Simulation::getInOrOut()
         seen.set(Trait::VehicleState, "stolen", 1.0f, m_time);
         seen.set(Trait::Plate, plateOf(car->id), 1.0f, m_time);
         m_incidentDescriptions[incident] = seen;
+        m_services->record().reportStolen(car->id, m_time); // the driver's on the phone already
         redline::log::info("Carjacked a " + carCatalogue()[size_t(car->model)].make + " " +
                            carCatalogue()[size_t(car->model)].model);
     }
+    else if (car->slot != 0 && !car->keep)
+        m_services->record().reportStolen(car->id, m_time + 240.0f); // somebody's parked car: reported once they notice it's gone
     m_player->enterCar();
     m_playerCar = car;
     m_cars->playerCarId = car->id;
@@ -568,6 +666,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
 
 void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
 {
+    if (m_explosions.size() < 64)
+        m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -817,6 +917,26 @@ bool Simulation::towNearestCar()
     return best && m_city->sendTowTruck(*m_world, *m_traffic, *m_peds, *best, false);
 }
 
+void Simulation::impoundAfterArrest()
+{
+    // Arrested in or beside your own car: it goes to the auto pound. A stolen one goes back to
+    // its owner (it just isn't yours to come back for).
+    const uint32_t id = m_arrestCarId;
+    m_arrestCarId = 0;
+    if (!id)
+        return;
+    if (m_cars->lastCarId == id)
+        m_cars->lastCarId = 0;
+    for (const auto& c : m_cars->cars()) {
+        if (c->id != id)
+            continue;
+        if (c->keep || c->traffic || c->slot != 0 || m_services->record().stolen(c->id, 1e30f))
+            return;
+        m_city->impoundAfterArrest(*m_world, *m_cars, *c);
+        return;
+    }
+}
+
 void Simulation::stepWildlife(const SimInput& input)
 {
     m_wildlife->enabled = wildlifeEnabled;
@@ -835,11 +955,14 @@ void Simulation::stepWildlife(const SimInput& input)
             continue;
         if (godMode)
             continue;
-        m_hunting->playerHurt(a.damage, a.species);
-        for (const auto& animal : m_wildlife->animals())
-            if (animal->id == a.animal)
-                noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
-                            0x40000000u | a.animal});
+        m_hunting->playerHurt(a.damage, a.species, a.name);
+        if (a.name && !a.venom) // a snake bite
+            noteAttack({a.from, hud::AttackKind::Melee, a.damage, 0x40000000u | a.animal});
+        else if (!a.venom)
+            for (const auto& animal : m_wildlife->animals())
+                if (animal->id == a.animal)
+                    noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
+                                0x40000000u | a.animal});
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
@@ -975,6 +1098,8 @@ void Simulation::step(const SimInput& rawInput)
             m_body->hurt(body::Body::Cause::Crash, hit);
             changeHealth(-(hit - 9.0f) * 3.0f);
         }
+        if (car.crash)
+            noteCarDamage(car, bodyEnabled && !godMode && m_wastedTimer <= 0.0f);
         if (hit > 17.0f && glm::length(m_playerCarVelocity) > 18.0f) {
             // A crash that stops the car dead throws the driver out through the windscreen.
             const CarDesign& d = carCatalogue()[size_t(car.model)];
@@ -991,6 +1116,46 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->updateParked(*m_world, m_player->feet());
+
+    // Traffic law: how the player is driving (TrafficLaw.h). The police only
+    // care if one of them sees it (services/TrafficStops.cpp).
+    if (m_playerCar) {
+        law::DrivingSample ds;
+        ds.position = m_playerCar->current.position;
+        ds.velocity = m_playerCar->vehicle->state().velocity;
+        ds.forward = m_playerCar->current.rotation * glm::vec3(0, 0, 1);
+        ds.time = m_time;
+        ds.dt = kStep;
+        ds.night = m_daylight < 0.25f;
+        ds.headlights = m_playerCar->headlights;
+        ds.damage = m_playerCar->damage;
+        for (const CrashEvent& e : m_cars->stepCrashes()) {
+            if (!e.involvesPlayer || e.speed < 3.0f)
+                continue;
+            const uint32_t other = e.carA == m_playerCar->id ? e.carB : e.carA;
+            if (other == 0)
+                continue;
+            bool police = false;
+            for (const auto& car : m_cars->cars())
+                if (car->id == other)
+                    if (const TrafficAgent* a = m_traffic->agentFor(car.get()))
+                        if (const ServiceUnit* u = m_services->unitForAgent(a->id))
+                            police = u->kind == UnitKind::Police;
+            if (police && m_time - m_lastRam > 2.0f) {
+                m_offences.push_back({law::Offence::RamPolice, 0, 0});
+                m_lastRam = m_time;
+            } else if (!police && m_time - m_lastCarHit > 1.5f) {
+                ++ds.carHits;
+                m_lastCarHit = m_time;
+            }
+        }
+        for (const law::Happened& h : m_drivingWatch.step(*m_world, ds))
+            m_offences.push_back(h);
+        if (m_offences.size() > 32)
+            m_offences.erase(m_offences.begin(), m_offences.begin() + 16);
+    } else {
+        m_drivingWatch.reset();
+    }
 
     // What people will react to next step: crashes, people knocked down.
     for (const CrashEvent& e : m_cars->stepCrashes()) {
@@ -1099,7 +1264,9 @@ void Simulation::applyFight(const fight::FightEvents& ev)
             hit.impulse = h.impulse * 0.6f;
             hit.severity = std::min(1.0f, h.damage / 60.0f);
             // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
-            if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+            if (h.gun)
+                m_player->shot(hit, h.zone == 0 || h.zone == 3); // same rules as police fire
+            else if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
                 m_player->stagger(hit);
         }
     }
@@ -1222,6 +1389,13 @@ std::vector<std::string> Simulation::takeMessages()
     return out;
 }
 
+std::vector<Simulation::Explosion> Simulation::takeExplosions()
+{
+    std::vector<Explosion> out;
+    out.swap(m_explosions);
+    return out;
+}
+
 std::vector<glm::vec3> Simulation::takeServiceShots()
 {
     std::vector<glm::vec3> out;
@@ -1323,10 +1497,25 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
     ps.hidden = m_player->state() == Player::State::Hidden;
+    // Traffic law: what the driving broke, and what an officer at the window would find.
+    ps.offences = std::move(m_offences);
+    m_offences.clear();
+    if (inCar) {
+        ps.carOwned = m_playerCar->slot == 0 && !m_playerCar->keep && !m_services->record().stolen(m_playerCar->id, 1e30f);
+        ps.darkCar = m_daylight < 0.25f && !m_playerCar->headlights;
+        ps.gunInCar = noise.drawn != combat::WeaponClass::None && noise.drawn != combat::WeaponClass::Melee;
+    }
+    if (bodyEnabled) {
+        using body::Substance;
+        const float drunk = m_body->level(Substance::Alcohol) * (1.0f - 0.5f * m_body->dependence(Substance::Alcohol));
+        ps.intoxication = std::clamp(std::max({drunk / 5.0f, m_body->level(Substance::Rush) / 2.0f, m_body->level(Substance::Haze) / 2.0f}), 0.0f, 1.0f);
+        ps.drugs = m_body->pocketCount(body::ItemId::Rush) > 0 || m_body->pocketCount(body::ItemId::Haze) > 0 ||
+                   m_body->pocketCount(body::ItemId::Vial9) > 0;
+    }
 
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {
-        m_services->wanted().crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
+        m_services->crime(m_officersHit >= 2 ? 5 : 4, ps.feet, m_time, ps.description, true);
         m_services->officerRadio(m_officersHit >= 2 ? "officer down! Officer down! " + services::radioPlace(*m_world, ps.feet) + ". Shots fired, we need help now!"
                                                     : "shots fired at officers, " + services::radioPlace(*m_world, ps.feet) + "! Requesting immediate backup!",
                                  true);
@@ -1344,11 +1533,14 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         d.kind = Disturbance::Kind::Gunshot;
         d.position = at;
         d.radius = 120.0f;
-        m_serviceDisturbances.push_back(d);
-        m_serviceShots.push_back(at); // a bang
+        m_serviceDisturbances.push_back(d); // (the bang itself: takeExplosions)
     }
     for (RadioLine& m : ev.radio)
         m_radio.push_back(std::move(m));
+    if (ev.ticket > 0)
+        m_ticketsDue += ev.ticket;
+    if (ev.bail > 0)
+        m_bailDue += ev.bail;
     for (std::string& m : ev.messages) {
         redline::log::info(m);
         m_messages.push_back(std::move(m));
@@ -1378,7 +1570,9 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
                     back = glm::normalize(glm::vec3(away.x, 0.0f, away.z));
                 hit.impulse = back * (10.0f + h.damage * 0.4f);
                 hit.severity = std::min(1.0f, h.damage / 90.0f);
-                m_player->stagger(hit);
+                // A round to the body: he flinches and keeps going. The legs or
+                // the head: a stagger (not more often than every couple of seconds).
+                m_player->shot(hit, h.zone == 0 || h.zone == 3);
             }
         }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
@@ -1389,6 +1583,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
         m_bustedTimer = 3.0f;
         m_carrying.clear(); // evidence
+        // The car Teo was arrested in or beside (dealt with once he's been taken in).
+        m_arrestCarId = 0;
+        if (m_playerCar)
+            m_arrestCarId = m_playerCar->id;
+        else
+            for (const auto& c : m_cars->cars())
+                if (c->id == m_cars->lastCarId && glm::length(glm::vec2(c->current.position.x - m_player->feet().x,
+                                                                         c->current.position.z - m_player->feet().z)) < 40.0f)
+                    m_arrestCarId = c->id;
         m_combat->select(combat::WeaponId::Fists);
         m_messages.push_back("BUSTED");
     }
@@ -1410,8 +1613,10 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     if (m_bustedTimer > 0.0f) {
         m_bustedTimer -= kStep;
-        if (m_bustedTimer <= 0.0f)
+        if (m_bustedTimer <= 0.0f) {
             respawnAt(StationKind::Police, "Busted: released from");
+            impoundAfterArrest();
+        }
     }
 }
 
@@ -1492,7 +1697,7 @@ void Simulation::reportPlayer(int stars)
     if (m_services->dispatchMode() == DispatchMode::Down)
         return; // nobody picked up: it waits with the other calls
     for (int i = 0; i < 6 && m_services->wanted().stars() < stars; ++i)
-        m_services->wanted().crime(stars, call.position, m_time, d, false);
+        m_services->crime(stars, call.position, m_time, d, false);
 }
 
 
@@ -1594,7 +1799,7 @@ void Simulation::stepStealth(const SimInput& /*input*/)
                 break;
             if (p->role == Pedestrian::Role::Officer) {
                 if (a.kind != K::FoundBody && servicesEnabled)
-                    m_services->wanted().crime(1, in.feet, m_time, describePlayer(), true);
+                    m_services->crime(1, in.feet, m_time, describePlayer(), true);
                 break;
             }
             if (a.kind == K::FoundBody && servicesEnabled) {
@@ -1719,8 +1924,7 @@ void Simulation::stepPower(const SimInput& input)
             break;
         case K::Explosion: {
             // A transformer going up: a bang heard blocks away, a shock wave, and fire.
-            m_powerSparks.push_back({e.position, m_time});
-            m_serviceShots.push_back(e.position);
+            m_powerSparks.push_back({e.position, m_time}); // its bang: blastAt below (takeExplosions)
             Disturbance d;
             d.kind = Disturbance::Kind::Gunshot;
             d.position = e.position;

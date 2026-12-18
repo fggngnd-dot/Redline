@@ -36,6 +36,13 @@ ModelFile modelFile(StreetPropKind kind)
                  "arm_rest_02", "seat", "seat_back"}};
     case StreetPropKind::UtilityBox: return {"models/utility_box_01/utility_box_01_1k.gltf", {}};
     case StreetPropKind::Payphone: return {"", {}}; // built in code (streetPropSimpleMesh)
+    case StreetPropKind::Dumpster: return {"models/redline_props/dumpster/dumpster.gltf", {}};
+    case StreetPropKind::Newsboxes: return {"models/redline_props/newsboxes/newsboxes.gltf", {}};
+    case StreetPropKind::ParkingMeter: return {"models/redline_props/parking_meter/parking_meter.gltf", {}};
+    case StreetPropKind::BikeRack: return {"models/redline_props/bike_rack/bike_rack.gltf", {}};
+    case StreetPropKind::TrashBags: return {"models/redline_props/trash_bags/trash_bags.gltf", {}};
+    case StreetPropKind::Mailbox: return {"models/redline_props/mailbox/mailbox.gltf", {}};
+    case StreetPropKind::Pallets: return {"models/redline_props/pallets/pallets.gltf", {}};
     default: return {"models/water_manhole_cover/water_manhole_cover_1k.gltf", {}};
     }
 }
@@ -95,6 +102,32 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
         mb.box({-0.2f, 1.0f, 0.12f}, {-0.18f, 1.12f, 0.14f}, {0.55f, 0.56f, 0.58f}, redline::Material::Metal); // the cord
         break;
     }
+    case StreetPropKind::Dumpster:
+        mb.box({-0.95f, 0.15f, -0.55f}, {0.95f, 1.3f, 0.6f}, {0.05f, 0.14f, 0.07f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::Newsboxes:
+        mb.box({-0.75f, 0.0f, -0.2f}, {-0.29f, 1.05f, 0.2f}, {0.42f, 0.04f, 0.03f}, redline::Material::Plain);
+        mb.box({-0.23f, 0.0f, -0.2f}, {0.23f, 1.08f, 0.2f}, {0.04f, 0.1f, 0.3f}, redline::Material::Plain);
+        mb.box({0.29f, 0.0f, -0.2f}, {0.75f, 1.0f, 0.2f}, {0.6f, 0.45f, 0.05f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::ParkingMeter:
+        mb.box({-0.035f, 0.0f, -0.035f}, {0.035f, 1.1f, 0.035f}, {0.18f, 0.19f, 0.2f}, redline::Material::Plain);
+        mb.box({-0.1f, 1.08f, -0.075f}, {0.1f, 1.44f, 0.075f}, {0.18f, 0.19f, 0.2f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::BikeRack:
+        for (float x : {-0.9f, 0.0f, 0.9f})
+            mb.box({x - 0.33f, 0.0f, -0.03f}, {x + 0.33f, 0.95f, 0.03f}, {0.45f, 0.46f, 0.47f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::TrashBags:
+        mb.box({-0.8f, 0.0f, -0.4f}, {0.85f, 0.55f, 0.85f}, {0.02f, 0.02f, 0.022f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::Mailbox:
+        mb.box({-0.25f, 0.0f, -0.25f}, {0.25f, 1.38f, 0.25f}, {0.03f, 0.08f, 0.24f}, redline::Material::Plain);
+        break;
+    case StreetPropKind::Pallets:
+        mb.box({-0.6f, 0.0f, -0.5f}, {0.6f, 0.3f, 0.5f}, {0.36f, 0.26f, 0.16f}, redline::Material::Plain);
+        mb.box({-0.55f, 0.3f, -0.45f}, {0.55f, 1.1f, 0.5f}, {0.42f, 0.3f, 0.17f}, redline::Material::Plain);
+        break;
     default: mb.cylinder({0, 0, 0}, 0.35f, 0.02f, iron, redline::Material::Plain, 16); break;
     }
     return std::move(mb.data());
@@ -141,6 +174,8 @@ float streetPropDrawDistance(StreetPropKind kind)
     switch (kind) {
     case StreetPropKind::Lamp: return 260.0f;
     case StreetPropKind::Manhole: return 90.0f;
+    case StreetPropKind::ParkingMeter:
+    case StreetPropKind::TrashBags: return 110.0f;
     default: return 150.0f;
     }
 }
@@ -156,6 +191,13 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     case StreetPropKind::Bench: half = {1.15f, 0, 0.3f}; height = 0.8f; break;
     case StreetPropKind::UtilityBox: half = {0.45f, 0, 0.3f}; height = 1.15f; break;
     case StreetPropKind::Payphone: half = {0.3f, 0, 0.22f}; height = 1.8f; break;
+    case StreetPropKind::Dumpster: half = {1.0f, 0, 0.64f}; height = 1.35f; break;
+    case StreetPropKind::Pallets: half = {0.62f, 0, 0.55f}; height = 1.15f; break;
+    // Not solid (yet): manholes; trash bags (soft: walked and driven over);
+    // and the kerbside dressing (parking meters every few metres, bike racks,
+    // newspaper boxes, mailboxes), which as solid posts walled off the kerb:
+    // cars could no longer mount the sidewalk and emergency vehicles got
+    // stuck pulling over. Until they can be knocked over, cars pass them.
     default: return false;
     }
     if (std::abs(std::sin(p.yaw)) > 0.7f) // turned a quarter: swap the sides
@@ -217,6 +259,54 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
         const Edge& e = edges[size_t(phones.range(0, 3))];
         if (e.length > 30.0f)
             out.push_back({StreetPropKind::Payphone, e.start + e.dir * 13.0f - e.out * 0.9f, std::atan2(e.out.x, e.out.z) + 3.14159265f});
+    }
+
+    // Shy Town set dressing (look step 11), on its own dice so everything
+    // above stays where it was. Along the kerb: parking meters on busy
+    // streets, bike racks, newspaper boxes and mailboxes near the corners.
+    // Against the buildings: trash bags out for collection, dumpsters, and
+    // pallets of boxes in the industrial districts.
+    Random dress(hashOf(b.seed, 64));
+    const bool industrial = b.style == DistrictKind::Industrial;
+    auto shopAt = [&](glm::vec3 p) {
+        for (const Lot& lot : b.lots)
+            if (p.x >= lot.x0 - 1.0f && p.x <= lot.x1 + 1.0f && p.z >= lot.z0 - 1.0f && p.z <= lot.z1 + 1.0f)
+                return lot.shop != ShopKind::None || lot.place != PlaceId::None;
+        return false;
+    };
+    for (const Edge& e : edges) {
+        const float faceRoad = std::atan2(e.out.x, e.out.z);
+        const float faceWalk = faceRoad + 3.14159265f;
+        const float along = std::atan2(-e.dir.z, e.dir.x); // model +X runs along the kerb
+        auto clearOfLamps = [&](float t) { return std::fmod(t - 9.0f + 220.0f, 22.0f) > 1.6f && std::fmod(t - 9.0f + 220.0f, 22.0f) < 20.4f; };
+        if (b.density > 0.3f && !industrial && dress.chance(0.55f))
+            for (float t = 12.5f; t < e.length - 12.0f; t += 6.5f)
+                if (clearOfLamps(t) && std::abs(t - 25.5f) > 1.6f && std::abs(t - 36.0f) > 1.2f)
+                    out.push_back({StreetPropKind::ParkingMeter, e.start + e.dir * t - e.out * 0.45f, faceWalk});
+        if (b.density > 0.2f && e.length > 40.0f && dress.chance(0.25f))
+            out.push_back({StreetPropKind::BikeRack, e.start + e.dir * 18.0f - e.out * 1.5f, along});
+        if (b.density > 0.25f && dress.chance(0.35f))
+            out.push_back({StreetPropKind::Newsboxes, e.start + e.dir * (e.length - 9.5f) - e.out * 1.1f, faceWalk});
+        if (b.density > 0.15f && dress.chance(0.2f))
+            out.push_back({StreetPropKind::Mailbox, e.start + e.dir * 7.6f - e.out * 0.9f, faceWalk});
+        // Against the building line (the sidewalk's inner edge).
+        const float wallIn = s.sidewalkWidth;
+        if (dress.chance(industrial ? 0.6f : 0.4f)) {
+            const float t = dress.range(10.0f, std::max(e.length - 10.0f, 11.0f));
+            const glm::vec3 p = e.start + e.dir * t - e.out * (wallIn - 0.65f);
+            if (!shopAt(p - e.out * 2.0f))
+                out.push_back({StreetPropKind::TrashBags, p, faceRoad + dress.range(-0.4f, 0.4f)});
+        }
+        if ((industrial || b.density < 0.6f) && dress.chance(industrial ? 0.45f : 0.18f)) {
+            const float t = dress.range(12.0f, std::max(e.length - 12.0f, 13.0f));
+            const glm::vec3 p = e.start + e.dir * t - e.out * (wallIn - 0.8f);
+            if (!shopAt(p - e.out * 2.0f))
+                out.push_back({StreetPropKind::Dumpster, p, faceRoad});
+        }
+        if (industrial && dress.chance(0.5f)) {
+            const float t = dress.range(10.0f, std::max(e.length - 10.0f, 11.0f));
+            out.push_back({StreetPropKind::Pallets, e.start + e.dir * t - e.out * (wallIn - 0.7f), faceRoad + dress.range(-0.2f, 0.2f)});
+        }
     }
 }
 

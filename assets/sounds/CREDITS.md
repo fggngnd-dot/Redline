@@ -1,0 +1,194 @@
+# Sound credits
+
+Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones;
+only the police radio voices are text-to-speech). The recordings come from
+[Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for
+commercial use, with credit). Never NC. They were cut, levelled and looped by
+`tools/sounds/build_sounds.py` from the Freesound high-quality previews.
+
+| Used for | Recording | By | Licence |
+|---|---|---|---|
+| amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/city_night | [Night city atmosphere](https://freesound.org/people/Soundkrampf/sounds/237329/) | Soundkrampf | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/el_train | [Astoria NYC - Elevated train passes above, water droplets](https://freesound.org/people/flood-mix/sounds/413387/) | flood-mix | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/lake | [LakeWavesOct25th2015.WAV](https://freesound.org/people/kvgarlic/sounds/326097/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/night | [Night Crickets Back Porch.aiff](https://freesound.org/people/hdfreema/sounds/333221/) | hdfreema | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/park | [Spring Birds Loop with Low-Cut (New Jersey)](https://freesound.org/people/hargissssound/sounds/345852/) | hargissssound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/river | [Water flowing in a small river of the High Atlas in Morocco.](https://freesound.org/people/felix.blume/sounds/156014/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/stream | [small stream forest](https://freesound.org/people/Yuval/sounds/197023/) | Yuval | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/wind | [Wind singing in the mountain, some night cricket in background](https://freesound.org/people/felix.blume/sounds/165526/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/woods | [Hot summer woods hawk Deer snort Little Grassy RTR Trail July 2 2025](https://freesound.org/people/kvgarlic/sounds/816601/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/alligator | [Female alligator bellow and juveniles answer, SMNWR](https://freesound.org/people/KevinSonger/sounds/689966/) | KevinSonger | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/alligator | [1F+1M-GatorsBellowingCalusaNatureCenter.mp3](https://freesound.org/people/Astronomica/sounds/272408/) | Astronomica | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/bear_growl | [Bear Angry Growl](https://freesound.org/people/celldroid/sounds/763026/) | celldroid | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/bison | [A herd of bisons recorded from the center at night, bisons chewing, grazing, breathing, grunting and walking, birds in Oklahoma](https://freesound.org/people/felix.blume/sounds/640977/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/boar_grunt | [Wild Boar / Grunting Growling](https://freesound.org/people/TheVeoMammoth11/sounds/492655/) | TheVeoMammoth11 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/boar_grunt | [Wild Boar / Grunting / Squealing](https://freesound.org/people/TheVeoMammoth11/sounds/492654/) | TheVeoMammoth11 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/bobcat | [bobcatshutup.wav](https://freesound.org/people/NoiseCollector/sounds/69083/) | NoiseCollector | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| animals/burro | [A donkey is braying in his enclosure, in south of France.](https://freesound.org/people/felix.blume/sounds/157763/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/burro | [Donkey braying in a field in the mountain of the High Atlas, Morocco.](https://freesound.org/people/felix.blume/sounds/152938/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/camel | [G12-05-Camel Grunt.wav](https://freesound.org/people/craigsmith/sounds/437937/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/camel | [S30-27 Camels grunt and call; birds in bg.wav](https://freesound.org/people/craigsmith/sounds/675449/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/coyote | [coyote barks and howls](https://freesound.org/people/dkaufman/sounds/256533/) | dkaufman | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/coyote | [Coyotes 2.mp3](https://freesound.org/people/robertjd/sounds/69584/) | robertjd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/elephant | [Elephant sound](https://freesound.org/people/ikbenraar/sounds/819668/) | ikbenraar | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/elk_bugle | [Elk 3.wav](https://freesound.org/people/Hyperionn/sounds/250188/) | Hyperionn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/elk_bugle | [Elk 9.wav](https://freesound.org/people/Hyperionn/sounds/250190/) | Hyperionn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/fox_scream | [Fox screaming in the night.mp3](https://freesound.org/people/craigsays/sounds/537586/) | craigsays | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/grizzly | [Grizzly Bear growl eating](https://freesound.org/people/Nivatius/sounds/519599/) | Nivatius | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/grizzly | [move and growl grizzly bear](https://freesound.org/people/Nivatius/sounds/519596/) | Nivatius | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/guanaco | [A guanaco (kind of patagonian llama) calling his guanaco-children into the forest. (Tierra del Fuego, Argentina)](https://freesound.org/people/felix.blume/sounds/134348/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/hippo | [hippos.mp3](https://freesound.org/people/toadie/sounds/194870/) | toadie | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/hippo | [39_hippo_vwaza.WAV](https://freesound.org/people/LukeIRL/sounds/176103/) | LukeIRL | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/horse | [Horses Whinnying](https://freesound.org/people/iainmccurdy/sounds/828384/) | iainmccurdy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/horse | [Horse Whinny 1.wav](https://freesound.org/people/GoodListener/sounds/322445/) | GoodListener | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/horse | [Horse Small Whinny](https://freesound.org/people/DrinkingWindGames/sounds/439670/) | DrinkingWindGames | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/lion | [Lion roars 2.wav](https://freesound.org/people/eardeer/sounds/458902/) | eardeer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/lion | [Lion roars 1.wav](https://freesound.org/people/eardeer/sounds/458903/) | eardeer | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/lynx | [Wild Cats - Siberian Lynx, Huff](https://freesound.org/people/TheKingOfGeeks360/sounds/844316/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/lynx | [Ilves murisee ja mouruaa / One or two lynxes growling](https://freesound.org/people/YleArkisto/sounds/243496/) | YleArkisto | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/raccoon | [Angry Raccoon](https://freesound.org/people/flumpytripod/sounds/828793/) | flumpytripod | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/raccoon | [180907 Raccoons, hiss growl sniff attack TORONTO.flac](https://freesound.org/people/TRP/sounds/571212/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/squirrel | [Red_Squirrel_chatter.wav](https://freesound.org/people/philberts/sounds/111393/) | philberts | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/squirrel | [squirrel chatter w city.wav](https://freesound.org/people/Littlebrojay/sounds/195440/) | Littlebrojay | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/tiger | [Tiger Roar](https://freesound.org/people/lauramellis/sounds/263115/) | lauramellis | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/tiger | [tiger roards at zoo - edit.wav](https://freesound.org/people/jeremywen/sounds/347258/) | jeremywen | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| animals/water_buffalo | [Bovines - Water Buffalo](https://freesound.org/people/TheKingOfGeeks360/sounds/844327/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/wolf_howl | [Cooper Creek 20160313_014852 solitary wolf howl very clear.wav](https://freesound.org/people/betchkal/sounds/500646/) | betchkal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/zebra | [Zebras - Grant's Zebra Braying](https://freesound.org/people/TheKingOfGeeks360/sounds/850661/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/cardinal | [Northern Cardinal Closeup](https://freesound.org/people/itinerantmonk108/sounds/737543/) | itinerantmonk108 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/cardinal | [Songbirds - Northern Cardinal](https://freesound.org/people/TheKingOfGeeks360/sounds/799265/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/crane | [Sandhill Cranes.wav](https://freesound.org/people/LiftPizzas/sounds/585685/) | LiftPizzas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/crow | [Hooded Crow: Cawing](https://freesound.org/people/Mish7913/sounds/741366/) | Mish7913 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/crow | [Hooded Crow: Panic Cawing](https://freesound.org/people/Mish7913/sounds/741365/) | Mish7913 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/eagle | [Bald Eagle Calls / Chirps](https://freesound.org/people/Kinoton/sounds/832476/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/flamingo | [Water Birds - Greater Flamingo, Medium Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/852645/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/goose | [Waterfowl - Canada Geese; Group Honking, Other Wildlife in Background, Medium Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/808003/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/goose | [Canada Goose Chatter](https://freesound.org/people/qubodup/sounds/859152/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/gull | [Lesser Black-backed Gull in marina NL 1258PM 220801_0469](https://freesound.org/people/klankbeeld/sounds/741991/) | klankbeeld | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/gull | [black headed gulls 3.wav](https://freesound.org/people/ERH/sounds/32330/) | ERH | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/hawk | [210227 Red Tailed Hawk, eq isolated calls, roof 77mel 10am.wav](https://freesound.org/people/TRP/sounds/616926/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/macaw | [Macaw Screech](https://freesound.org/people/loganzsound/sounds/875521/) | loganzsound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/macaw | [Macaws at Dawn, Fazenda in Goiás, Brazil](https://freesound.org/people/marc.om/sounds/426274/) | marc.om | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/mallard | [Waterfowl - Mallard Drake Quack, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/792532/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/mallard | [Ducks, mostly Mallard, High Park, Toronto (2012).wav](https://freesound.org/people/TRP/sounds/616827/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/owl | [Low Owl Hoot.m4a](https://freesound.org/people/Danjocross/sounds/546237/) | Danjocross | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/owl | [Great Horned Owl.m4a](https://freesound.org/people/shelf-employed/sounds/439548/) | shelf-employed | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/parakeet | [Parrots - Rose-ringed Parakeet](https://freesound.org/people/TheKingOfGeeks360/sounds/845740/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/peafowl | [Peacock call](https://freesound.org/people/richwise/sounds/810711/) | richwise | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/peafowl | [Peacock.wav](https://freesound.org/people/Keith%20Selmes/sounds/397357/) | Keith Selmes | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/pheasant | [SamyeLing_Pheasant121102.aif](https://freesound.org/people/MacFerret_20/sounds/169185/) | MacFerret_20 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/pheasant | [Ring-necked pheasant](https://freesound.org/people/MrAuralization/sounds/273726/) | MrAuralization | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/turkey | [Wild Turkey.wav](https://freesound.org/people/itinerantmonk108/sounds/684815/) | itinerantmonk108 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/turkey | [Fowl - Turkey Gobble, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/768391/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_glass | [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_light | [Metal Hit 2 ](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| cars/honk | [CarHorn_Takes](https://freesound.org/people/BaggoNotes/sounds/719428/) | BaggoNotes | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk | [Car Horn Honk 01- Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553150/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk | [Car Horn Honk 02 - Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553149/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road | [Car rolling on asphalt .wav](https://freesound.org/people/orlandorizo/sounds/591079/) | orlandorizo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_ambulance | [Ambulance siren](https://freesound.org/people/stereobrother/sounds/445344/) | stereobrother | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_fire | [Fire Truck w-Siren & Air Horn.mp3](https://freesound.org/people/mrrap4food/sounds/619087/) | mrrap4food | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_police | [MISC_Police_Siren_Wailer_Static_001.wav](https://freesound.org/people/conleec/sounds/159753/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162515/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162518/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162521/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline6 | [Toyota Altezza Lexus IS200 1G-FE from idle to accelerate to idle and turn off](https://freesound.org/people/qopsinonstudios/sounds/768641/) | qopsinonstudios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v6 | [Sports Car Idling - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754777/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/v8 | [Chrysler Start and Idle (Exhaust perspective)](https://freesound.org/people/lonemonk/sounds/240671/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fight/bat_hit | [Bat Hit Against Wall.wav](https://freesound.org/people/Kane53126/sounds/257929/) | Kane53126 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/big_whoosh | [Stick-Swoosh Whoosh ](https://freesound.org/people/Hitrison/sounds/216675/) | Hitrison | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fight/knife | [Knife Stab.wav](https://freesound.org/people/Mixedupmoviestuff/sounds/179222/) | Mixedupmoviestuff | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/punch | [Hitting in a Face](https://freesound.org/people/florianreichelt/sounds/460509/) | florianreichelt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/punch | [Face Punch, Body Impact, 4x](https://freesound.org/people/Kinoton/sounds/503277/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/whoosh | [Whoosh](https://freesound.org/people/qubodup/sounds/60013/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/whoosh | [swosh-22.flac](https://freesound.org/people/qubodup/sounds/60009/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/car_fire | [Fire Auto - car on fire](https://freesound.org/people/florianreichelt/sounds/563765/) | florianreichelt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/explosion | [Explosion with debris - authentic. 4kg TNT](https://freesound.org/people/sidohzen/sounds/165808/) | sidohzen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/explosion | [Blast.wav](https://freesound.org/people/Benboncan/sounds/73005/) | Benboncan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/explosion | [USAT BOMB.wav](https://freesound.org/people/sandyrb/sounds/35643/) | sandyrb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/explosion_far | [Quarry blasting.wav](https://freesound.org/people/juskiddink/sounds/82682/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fire/large_fire | [R27-25-Large Fire Burning.wav](https://freesound.org/people/craigsmith/sounds/483318/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/casing | [Brass bullet shell casing drop onto concrete, multiple takes](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/distant | [Distant gun shots with wind noise.wav](https://freesound.org/people/moosegravy/sounds/435407/) | moosegravy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/distant | [Gunshot, Distant, A.wav](https://freesound.org/people/InspectorJ/sounds/417345/) | InspectorJ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/dry_click | [9mm Handgun Being Dry Fired](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674568/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/dry_click | [Pistol Dry Fire (Bersa BP9CC 9x19)](https://freesound.org/people/Sophia_C/sounds/467183/) | Sophia_C | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/holster | [Holster Pistol](https://freesound.org/people/nioczkus/sounds/388819/) | nioczkus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/holster | [Unholster Gun](https://freesound.org/people/qubodup/sounds/688765/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_flesh | [VisceralBulletImpacts.wav](https://freesound.org/people/u1769092/sounds/423301/) | u1769092 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_glass | [BROKEN CAR WINDOW.wav](https://freesound.org/people/thecommondanger/sounds/587928/) | thecommondanger | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_hard, ui/error | [concrete block hit 5x.wav](https://freesound.org/people/FreqMan/sounds/25844/) | FreqMan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/impact_metal | [HeavyBulletPing.mp3](https://freesound.org/people/wilhellboy/sounds/351371/) | wilhellboy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_metal | [bullet hits the car](https://freesound.org/people/BorekPL/sounds/399550/) | BorekPL | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/mag_in, guns/mag_out | [A Glock handgun having its magazine removed and re-inserted // 3 takes](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/854460/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol, guns/tail_alley, guns/tail_room, guns/tail_stairwell, guns/tail_street | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol, guns/smg | [Glock 19X](https://freesound.org/people/areniporgen/sounds/828786/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pump | [Pump Action Shotgun](https://freesound.org/people/awrmacd/sounds/387190/) | awrmacd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/ricochet | [ricochet.mp3](https://freesound.org/people/cedarstudios/sounds/148840/) | cedarstudios | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rifle | [AR15 rifle shot](https://freesound.org/people/michorvath/sounds/427596/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rifle | [Semi-Auto Rifle Shot (Open Field/Mixed)](https://freesound.org/people/EvanBoyerman/sounds/378204/) | EvanBoyerman | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/rifle | [FN SCAR-H](https://freesound.org/people/areniporgen/sounds/702225/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_casing | [empty shotgun shells/casings hitting ground bouncing](https://freesound.org/people/Metrolynn/sounds/620929/) | Metrolynn | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_in | [Shotgun Shell Load](https://freesound.org/people/Bratish/sounds/500293/) | Bratish | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_in | [shell load.ogg](https://freesound.org/people/CeebFrack/sounds/108793/) | CeebFrack | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shotgun | [20 gauge shotgun gunshot](https://freesound.org/people/michorvath/sounds/427595/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/tail_stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/tail_street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 6](https://freesound.org/people/JakLocke/sounds/261297/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body falling to floor 4](https://freesound.org/people/JakLocke/sounds/261292/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/body_fall | [Body fall in grass CLOSE.mp3](https://freesound.org/people/J.Zazvurek/sounds/73583/) | J.Zazvurek | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| people/crowd_panic | [Crowd in panic](https://freesound.org/people/IENBA/sounds/491405/) | IENBA | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people/scream | [screaming_woman_horrorIII.mp3](https://freesound.org/people/GabrielaUPF/sounds/220301/) | GabrielaUPF | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| people/scream | [screaming_woman_horrorII.mp3](https://freesound.org/people/GabrielaUPF/sounds/220300/) | GabrielaUPF | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| people/scream | [Man Scream1.wav](https://freesound.org/people/Yu_De/sounds/445008/) | Yu_De | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people/scream | [Man Scream2.wav](https://freesound.org/people/Yu_De/sounds/445007/) | Yu_De | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/hum | [transformer at night.wav](https://freesound.org/people/ideaph/sounds/641208/) | ideaph | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/spark | [etincelle-spark.wav](https://freesound.org/people/therover/sounds/549878/) | therover | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| power/spark | [G32-16-Steady Sparks.wav](https://freesound.org/people/craigsmith/sounds/438500/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/key_up | [Radio Buzz / Squelch 1](https://freesound.org/people/magnuswaker/sounds/522164/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [Walkie-talkie end of transmission](https://freesound.org/people/LukaCafuka/sounds/760245/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [End radio transmission](https://freesound.org/people/ReadeOnly/sounds/47646/) | ReadeOnly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [Radio Sign Off / Squelch](https://freesound.org/people/JovianSounds/sounds/524205/) | JovianSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/static | [Radio Static.mp3](https://freesound.org/people/Percy%20Duke/sounds/23503/) | Percy Duke | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| snakes/hiss | [Room tone. Inside a reptile room with a snake. AMB. OWI.wav](https://freesound.org/people/JesterWhoo/sounds/706981/) | JesterWhoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| snakes/rattle | [Reptiles - Snake; Timber Rattlesnake, Rattle, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/855914/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| snakes/rattle | [Rattle_Snake.wav](https://freesound.org/people/7h3_lark/sounds/268580/) | 7h3_lark | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/concrete_run | [Footsteps Running On Concrete Floor Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565708/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/concrete_walk | [Footsteps Walking On Concrete Floor Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565711/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/grass_run | [run grass.wav](https://freesound.org/people/taure/sounds/575317/) | taure | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/grass_walk | [Footsteps_Grass_1.wav](https://freesound.org/people/SilentStrikeZ/sounds/389625/) | SilentStrikeZ | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/gravel_run | [Footsteps Running On Gravel Stones Snow Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565706/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/gravel_walk | [Footsteps Walking On Gravel Stones Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565720/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/sand_walk | [Footsteps on sand.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/383490/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/wood_run | [Footsteps Running On Wooden Floor Fast Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565713/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| steps/wood_walk | [Footsteps Walking On Wooden Floor Medium Pace.wav](https://freesound.org/people/ralph.whitehead/sounds/565716/) | ralph.whitehead | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/back | [Fuze Switch Flick](https://freesound.org/people/LordForklift/sounds/448394/) | LordForklift | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/confirm | [Switch Flip #1](https://freesound.org/people/IanStarGem/sounds/278205/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/move | [Switch Flip #2](https://freesound.org/people/IanStarGem/sounds/278204/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/slider | [Old SLR film camera film advance lever and shutter button click](https://freesound.org/people/khenshom/sounds/516486/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/sting_hit | [Big stereo metal hit](https://freesound.org/people/LPA134/sounds/329515/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/sting_rev | [23_StartBig_D6.wav](https://freesound.org/people/Chippy569/sounds/162525/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

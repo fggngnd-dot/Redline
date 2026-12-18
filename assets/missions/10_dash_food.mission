@@ -1,0 +1,54 @@
+# Gig job: DoorDosh food delivery (pause menu > JOBS).
+#
+# A random restaurant near Teo, a random home a drive away, a countdown for
+# the hot food and a tip for every second left. The customer at the door
+# reacts three ways (roll.reaction). Played again: a new restaurant, a new
+# customer. jobs.dash_food counts the runs; rating.doordosh the happy ones.
+
+mission dash_food
+title "Hot food run"
+kind job
+app "DoorDosh"
+giver "DoorDosh"
+blurb "Pick up an order, get it there hot. Tips for speed."
+requires done.out
+repeatable
+
+cast app "DoorDosh" voice 3
+cast teo "Teo" voice 1
+cast customer random voice random
+
+marker shop random food from teo within 250 1100 kerb
+marker drop random home from shop within 500 1600 kerb
+marker door near drop 0 4       # the customer waits on the pavement
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "New order. Pick-up at {shop}."
+objective "Pick up the order at {shop}"
+reach shop in_car 9 stop
+say app phone "Order picked up. Deliver to {customer}."
+wait 1.5
+timer route drop 1.0 "Deliver it hot"
+fail_if late "The food went cold. Order cancelled."
+objective "Deliver to {customer} at {drop}"
+actor customer random at door 180
+reach drop in_car 10 stop
+cash 18
+cash_left 1
+timer stop
+clear_fail late
+roll reaction 3
+if roll.reaction == 1
+  say customer "Oh, it's still hot! You're a lifesaver."
+  add rating.doordosh 1
+elif roll.reaction == 2
+  say customer "Took you long enough. Whatever. Here."
+else
+  say customer "Hey, don't I know you from... no. Never mind. Thanks."
+  say teo "Enjoy your food."
+end
+wait_talk
+pass

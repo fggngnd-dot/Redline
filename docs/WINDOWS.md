@@ -35,7 +35,7 @@ git pull
 1. Open Visual Studio → **Open a local folder** → pick the `Redline` folder.
 2. Wait for the **Output** window to say *CMake generation finished*. The
    first time it downloads libraries, about 175 MB of textures and about
-   330 MB of radio voices, so give it a few minutes.
+   330 MB of radio voices and the 53 MB shader compiler (DXC, for Shader Model 6), so give it a few minutes.
    - If it stops with a download error: **Project → Delete Cache and Reconfigure**.
 3. Toolbar: configuration **x64 Release**, startup item **RedlineSandbox.exe**.
 4. **Build → Build All** (Ctrl+Shift+B). The first build takes several minutes.
@@ -72,6 +72,8 @@ File Explorer and double-click one of these:
 | `6-wild-grass.bat` | Wild country: grass, wildflowers, every animal posing in a row |
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
+| `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
+| `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
@@ -90,6 +92,7 @@ debugger; F12 now does nothing in the game.)
 | **TELEPORT** | Pick a town, landmark or wild-country place and go there; *Back to the start*; *Fly camera here* |
 | **SPAWN** | A car (and *Put me in it, on the road*), an animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
 | **PLAYER** | *God mode*, *Infinite stamina*, *No injuries*, *No addiction or sickness*, *Max cores*, *All of the above*, *Heal me*, *HUD test pattern*, *Minimap 3D buildings*, test hits (*punched from the left*, *shot from behind*) |
+| **STORY** | Start any mission, *Start a new story*, *Give up this mission*, *Autoplay the mission* (teleports through each objective), *Reload mission files*, *Forget every story flag*, *Autosave now* |
 | **WORLD** | *Time of day*, *Time scale*, *Wet streets*, traffic / pedestrians / wildlife on or off, *Detection meters*, *Go to the nearest substation*, *Black out this district*, *Blow up its substation*, *Restore all power*, *Freeze streaming* |
 | **STRESS TESTS** | *Fly-through benchmark*, *Heavy shootout*, *Car pile-up*, *Body pile-up*, *Explosion chain*, *Night rain, every light on*, *Stop and reset stress test* (stops the test, puts time/weather/traffic back, clears the world), *Clear world* (wrecks, fires, props, bodies, blood, police and wanted level gone; power back on), *Live stats file* |
 | **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, *Performance stats* |
@@ -119,10 +122,13 @@ and copy the console text into the chat.
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
 - [ ] While playing, `out\build\x64-release\bin\logs\live-stats.csv` gets one line a second (FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, physics bodies, position, heading, stress test). Last session's copy: `live-stats-previous.csv`. Turn off with `--no-live-stats` or the dev menu.
+- [ ] Any frame slower than 150 ms writes a `hitch N ms: ...` line to the log and to `live-stats.csv` (event column) naming what the frame was spent on (simulation, streaming, draw list: people / cars / combat / gore / debris, render, present, gpu wait). `REDLINE_HITCH_MS=50` lowers the bar.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
 - [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
+- [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
+- [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
@@ -133,9 +139,44 @@ and copy the console text into the chat.
 - [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
 - [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
 - [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
+- [ ] Reflections: parked cars, shop windows and wet streets mirror the buildings and street around them (not just the sky). The dev menu (~) DEBUG > *Scene probe* turns it off to compare; the stats show "Reflection probe: N faces" and the GPU line a "reflection probe" time.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
 - [ ] Sound: footsteps, car engines, gunshots, crashes (all through your speakers/headset).
 - [ ] Gamepad: driving and on foot, rumble.
+
+**Story, missions and saving**
+- [ ] Main menu → **STORY MODE**: "Out" starts at Crook County Jail with cutscene bars, a title card and Ozzie's phone call (voiced, subtitles).
+- [ ] The objective shows along the bottom, a gold route on the minimap, a gold ring and light on the ground where you're going.
+- [ ] Steal any car, drive to the Mill Ave garages, get in Teo's own car, pick up Ozzie and Roz (blue arrows over them; they walk to the car and get in).
+- [ ] At the bank: wait, then the choice (press **1**, **2** or **3** before the bar runs out). The police come; lose them; drop the crew off; **MISSION PASSED** and the money.
+- [ ] Wreck the car or get killed mid-mission: **MISSION FAILED**, **Enter** retries from the last checkpoint, **Backspace** gives up.
+- [ ] Pause → **SAVE GAME** to a slot, then **LOAD GAME** it back: same place, money, weapons. (Saving is refused during a mission or while wanted.)
+- [ ] Quit and restart: the main menu shows **CONTINUE**, which loads the newest save. Saves live in `%APPDATA%\Redline\saves`.
+
+**Side jobs** (`11-side-jobs.bat`)
+- [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.
+- [ ] DoorDosh: a countdown under the compass once the food's picked up; late = failed, early = a bigger tip.
+- [ ] Lyfted: the fare walks to your car and talks; one kind is in a hurry (timer + tip), one has a "package".
+- [ ] Brandt Bail Bonds ("A" blip, for Augie, down the block from Crook County Jail): the skip gives up, runs (chase them on foot and grab them) or fights (put them down). Bring them to the jail in any car for $2,400, or dead for $600.
+- [ ] "Two-Wheel Mabel" (the "M" blip at the Printers Row Diner): take or refuse her bet, drive her old car through her route against her times without wrecking it.
+
+### Tuning cars (handling file)
+
+Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\handling\handling.txt` in your clone. Open it in any text editor while the game runs, change a number (say `engine_torque` under `[car Dodgy Chargeback]`), and save: within a second every car of that model drives with it, yours included. Mistakes (a typo'd key, a word where a number goes) are listed in the log and the line is skipped. Mass, centre of mass, suspension travel and `drive` apply to cars spawned after the change. Tyres are the `[tyre ...]` sections: grip against slip, so a car's tyre can be swapped with one line (`tyre = performance`). Dev menu > WORLD > Reload handling reads it again by hand. Changes are kept by git like any other file.
+
+- [ ] Edit `engine_torque` for the car you're driving, save: it pulls harder at once (a toast says HANDLING RELOADED).
+
+**Crash strength.** Each car also has `crumple_strength` (how hard its front and rear crumple zones are to fold) and `cabin_strength` (how well the cabin holds its shape around you). 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.
+
+**Crash damage that reaches the drivetrain.** A hard enough hit now does more than dent the car. A message tells you each one once:
+- a split radiator leaks coolant (steam from the bonnet); keep driving and after about two minutes the engine overheats and loses power, then seizes;
+- an engine shoved back into the gearbox strips the top gears and makes the clutch slip;
+- a wheel knocked far out of line snaps its drive shaft (a front-wheel-drive car with a front shaft gone just revs; an all-wheel-drive one limps on the other axle);
+- front wheels pushed back bend the steering (less lock);
+- the footwell or pillars pushed in hurt your legs (a broken leg is possible), on top of the usual crash bruises.
+
+- [ ] Hit a wall nose first at about 60 km/h, then drive on: steam, "Radiator's split", and after a couple of minutes "Engine's overheating" and less pull.
+- [ ] Clip a front corner hard in a front-wheel-drive car: "A drive shaft snapped", and the engine revs without moving.
 
 ## 6. The automatic Windows check
 
