@@ -5,7 +5,8 @@
 // wipers, the sweeper's spinning gutter brooms and its dust, and the cars
 // riding on tow trucks' flatbeds (main.cpp draws those with the other cars),
 // potholes and their patches, a road crew's cones, hot patch and arrow board,
-// and the animal control officer's catch pole.
+// the animal control officer's catch pole, ComEdy line trucks' booms, bucket
+// and outriggers, and the rats, their burrows and the baiter's bait.
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -50,6 +51,7 @@ private:
     float m_noticeTime = -100.0f;
     std::unique_ptr<redline::Mesh> m_sign, m_ticket, m_broom, m_dust;
     std::unique_ptr<redline::Mesh> m_cone, m_hole, m_patch, m_fill, m_arrow, m_pole;
+    std::unique_ptr<redline::Mesh> m_turret, m_boomLower, m_boomUpper, m_bucket, m_outrigger, m_rat, m_burrow, m_bait;
     float potholeDistance = 120.0f;
 };
 

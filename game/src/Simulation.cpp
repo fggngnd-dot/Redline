@@ -980,6 +980,8 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
     case city::CrewKind::Tow: return towNearestCar();
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::LineCrew: return m_city->sendLineCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::Rodent: return m_city->sendRodentCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::AnimalControl: {
         // The nearest dog whose owner is dead or down.
         uint32_t best = 0;
