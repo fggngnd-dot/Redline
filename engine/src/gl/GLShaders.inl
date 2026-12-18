@@ -768,6 +768,8 @@ void main()
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
+        // Wet hair (rain) goes darker and glossier.
+        albedo *= 1.0 - 0.45 * wet;
         roughness = 0.7;
         f0s = 0.012;
     } else if (vMaterial == MAT_FOLIAGE) {
@@ -904,7 +906,7 @@ void main()
             float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
             vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
-            spec = (vec3(0.05) * s1 + tint * 0.05 * s2) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0);
+            spec = (vec3(0.085) * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0); // silky
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);

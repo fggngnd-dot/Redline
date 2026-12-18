@@ -62,3 +62,8 @@ target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 # brawlers hitting back (yellow HUD arrows), disarms, dropped guns going off.
 add_executable(RedlineFightChecks FightChecks.cpp)
 target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
+
+# Moving hair: rests still, trails and bounces back, blows downwind, hangs
+# heavy when wet, gets messy and settles, never stretches or enters the skull.
+add_executable(RedlineHairChecks HairChecks.cpp)
+target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)

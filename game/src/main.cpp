@@ -77,6 +77,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Grass.h"
+#include "HairSim.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
@@ -262,6 +263,7 @@ bool writeRadioDemo(const std::string& path)
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
+//   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
@@ -369,6 +371,8 @@ struct Options {
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
+    bool wind = false;              // --wind: forced wind for hair
+    glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     bool mute = false;
     std::string audioDemo;
@@ -479,6 +483,10 @@ Options parseOptions(int argc, char** argv)
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
+        } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
+            o.wind = true;
+            o.windVector.x = std::strtof(argv[++i], nullptr);
+            o.windVector.z = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--novsync")) {
             o.vsync = false;
         } else if (!std::strcmp(argv[i], "--fly")) {
@@ -1001,10 +1009,12 @@ int run(int argc, char** argv)
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
     redline::SkinnedMeshData humanSkin;
+    sandbox::HairRig playerHairRig;  // the player's hair guides (HairSim.h)
+    sandbox::HairState playerHair;
     std::unique_ptr<redline::Mesh> humanMesh;
     {
         std::string error;
-        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error)) {
+        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
@@ -2572,6 +2582,10 @@ int run(int argc, char** argv)
                 const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
                 boneMatrices[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
+            // The hair swings with the head, the wind and the weather.
+            const glm::vec3 headAt = bones[redline::physics::Head].at(blend).position;
+            sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
+                                {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0);
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
             humanMesh->updateVertices(skinnedVertices, bounds);
@@ -2723,6 +2737,9 @@ int run(int argc, char** argv)
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
         // People.
+        crowd.hairClock = environment.time;
+        crowd.hairWetness = environment.wetness;
+        crowd.hairWind = opt.wind ? &opt.windVector : nullptr;
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);

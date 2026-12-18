@@ -1,4 +1,6 @@
 #include "CrowdMeshes.h"
+#include "Random.h"
+#include "Weather.h"
 #include "HumanBody.h"
 
 #include <redline/Log.h>
@@ -23,7 +25,7 @@ bool CrowdMeshes::load(const PedestrianSystem& people)
         std::string error;
         const HumanoidRig& rig = people.rig(l.rig);
         redline::SkinnedMeshData lightHair;
-        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair)) {
+        if (!loadHumanBody(rig, l.look, look.full, &error, &lightHair, &look.hair)) {
             redline::log::warn("People not loaded: " + error);
             m_looks.clear();
             return false;
@@ -54,26 +56,33 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
 {
     if (m_looks.empty())
         return;
-    if (m_lineup.empty()) {
-        const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
-        for (size_t i = 0; i < looks.size(); ++i) {
-            const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
-            const HumanoidRig& rig = people.rig(pedLooks()[size_t(li)].rig);
-            const redline::SkinnedMeshData& skin = m_looks[size_t(li)].full;
-            const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);
-            const glm::vec3 anchor = feet + turn * rig.restJoint(Pelvis);
-            std::vector<glm::mat4> bones(BoneCount);
-            for (int b = 0; b < BoneCount; ++b)
-                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
-            redline::Bounds bounds;
-            std::vector<redline::Vertex> verts;
-            redline::skinVertices(skin, bones, verts, bounds);
-            redline::MeshData md = skin.bindPose;
-            md.vertices = verts;
-            md.bounds = bounds;
-            m_lineup.push_back(std::make_unique<redline::Mesh>(md));
+    // Standing in their rest pose, but with their hair in the wind (skinned every frame).
+    const glm::quat turn = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    if (m_lineup.empty())
+        m_lineupHair.assign(looks.size(), HairState{});
+    const float dt = m_lineupClock < 0.0f ? 0.0f : hairClock - m_lineupClock;
+    m_lineupClock = hairClock;
+    for (size_t i = 0; i < looks.size(); ++i) {
+        const int li = std::clamp(looks[i], 0, int(m_looks.size()) - 1);
+        const HumanoidRig& rig = people.rig(pedLooks()[size_t(li)].rig);
+        const Look& look = m_looks[size_t(li)];
+        const redline::SkinnedMeshData& skin = look.full;
+        const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);
+        const glm::vec3 anchor = feet + turn * rig.restJoint(Pelvis);
+        std::vector<glm::mat4> bones(BoneCount);
+        for (int b = 0; b < BoneCount; ++b)
+            bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+        const glm::vec3 head = feet + turn * rig.restJoint(Head);
+        updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
+                   hashOf(0x11e, i));
+        redline::Bounds bounds;
+        std::vector<redline::Vertex> verts;
+        redline::skinVertices(skin, bones, verts, bounds);
+        if (m_lineup.size() <= i) {
+            m_lineup.push_back(std::make_unique<redline::Mesh>(skin.bindPose, redline::MeshUsage::Dynamic));
             m_lineupAt.push_back(anchor);
         }
+        m_lineup[i]->updateVertices(verts, bounds);
     }
     for (size_t i = 0; i < m_lineup.size(); ++i)
         out.push_back({m_lineup[i].get(), glm::mat3(1.0f), m_lineupAt[i]});
@@ -143,6 +152,14 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const BoneTransform t = at(b);
                 m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
+            // Hair: simulated for the people near enough to see it move.
+            const float hairDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock;
+            slot.hairClock = hairClock;
+            if (it.dist < hairDistance && look.hair.valid())
+                updateHair(slot.hair, look.hair, skin, m_bones, anchor, hairDt,
+                           {hairWind ? *hairWind : windAt(at(Head).position, hairClock), hairWetness}, hashOf(0x4a1e, p.id));
+            else
+                restHair(skin, m_bones);
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
             if (wounded) {

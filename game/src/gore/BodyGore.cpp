@@ -1,4 +1,5 @@
 #include "gore/BodyGore.h"
+#include "HairSim.h"
 #include "gore/GoreSettings.h"
 
 #include <algorithm>
@@ -76,6 +77,7 @@ void BodyGore::build(const Pedestrian& p, const redline::SkinnedMeshData& skin, 
     m_restBones.resize(BoneCount);
     for (int b = 0; b < BoneCount; ++b)
         m_restBones[size_t(b)] = glm::translate(glm::mat4(1.0f), m_rig->restJoint(b));
+    restHair(skin, m_restBones); // the hair's guide bones (if any) with the head
     redline::Bounds bounds;
     redline::skinVertices(skin, m_restBones, m_rest, bounds);
 
