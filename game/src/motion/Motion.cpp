@@ -98,9 +98,12 @@ const Ladders& ladders()
         for (int v = 0; v < 2; ++v) {
             for (Gait g : {Gait::Crouch, Gait::Sneak}) {
                 auto& out = l.gait[int(g)][v];
-                for (const char* s : g == Gait::Crouch ? std::initializer_list<const char*>{"walk_sneak", "walk_crouch"}
-                                                       : std::initializer_list<const char*>{"walk_sneak"})
-                    if (Rung r = rung(s); r.clip)
+                // (Not a ?: between two initializer_lists: their arrays die
+                // before the loop runs.)
+                static const char* const kCrouch[] = {"walk_sneak", "walk_crouch"};
+                const size_t count = g == Gait::Crouch ? 2 : 1;
+                for (size_t i = 0; i < count; ++i)
+                    if (Rung r = rung(kCrouch[i]); r.clip)
                         out.push_back(r);
             }
         }

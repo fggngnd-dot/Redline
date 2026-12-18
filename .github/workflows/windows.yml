@@ -69,24 +69,25 @@ jobs:
         shell: pwsh
         env:
           REDLINE_D3D12_WARP: "1"
+          REDLINE_FRAME_LOG: "1"
         run: |
           $bin = Resolve-Path "out/build/x64-release/bin"
           $shots = New-Item -ItemType Directory -Force -Path "ci-shots"
+          # WARP draws on the CPU, so each frame takes many seconds: a few
+          # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
-            @{ name = "on-foot-noon";  args = "" },
-            @{ name = "golden-hour";   args = "--time 1" },
-            @{ name = "night-wet";     args = "--time 3 --wet" },
-            @{ name = "crash-demo";    args = "--crash-demo 70 --camera 1012 3.5 -530 -61 -12" }
+            @{ name = "on-foot-noon";  args = "--textures 512" },
+            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet" }
           )
           $failed = @()
           Push-Location $bin
           foreach ($r in $runs) {
             $file = Join-Path $shots "$($r.name).bmp"
-            $all = "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 130 --screenshot-at 120 `"$file`" $($r.args)"
+            $all = "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 8 --screenshot-at 6 `"$file`" $($r.args)"
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"
-            if (-not $p.WaitForExit(900000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
+            if (-not $p.WaitForExit(1500000)) { $p.Kill(); Write-Host "::error::$($r.name) timed out" }
             Get-Content "$shots\$($r.name).log", "$shots\$($r.name).err.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
             Write-Host "::endgroup::"
             if ($p.ExitCode -ne 0 -or -not (Test-Path $file)) {
@@ -144,7 +145,7 @@ jobs:
             start=$(date +%s)
             code=0
             ./$t < /dev/null > $t.log 2>&1 || code=$?
-            tail -40 $t.log
+            cat $t.log
             echo "::endgroup::"
             echo "$t: exit $code in $(( $(date +%s) - start )) s"
             if [ $code -ne 0 ]; then failed="$failed $t"; echo "::error::$t failed (exit $code)"; fi

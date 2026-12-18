@@ -182,12 +182,15 @@ int main()
         const glm::vec3 start = at - d * 9.0f;
         return sim.physics().castRay(start + glm::vec3(0, 2, 0), start - glm::vec3(0, 2, 0)).hit;
     };
+    // Someone idling or on the phone first: a person waiting at a crossing
+    // walks off when the light changes and the car misses them.
+    for (int pass = 0; pass < 2 && !victim; ++pass)
     for (const auto& p : sim.pedestrians().people()) {
         using S = Pedestrian::State;
         if (victim)
             break;
-        if (!(p->state == S::Idle || p->state == S::WaitingToCross || p->state == S::CallingPolice) ||
-            glm::length(p->position - sim.player().feet()) > 90.0f)
+        const bool still = p->state == S::Idle || p->state == S::CallingPolice || (pass == 1 && p->state == S::WaitingToCross);
+        if (!still || glm::length(p->position - sim.player().feet()) > 90.0f)
             continue;
         for (int k = 0; k < 4 && !victim; ++k) {
             const float yaw = float(k) * 1.5707963f; // 0 = +Z
