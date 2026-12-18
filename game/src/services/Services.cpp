@@ -419,14 +419,15 @@ std::string EmergencyServices::hoaxCall(const World& w, const glm::vec3& phone, 
     if (send == 0) {
         inc.closed = true;
         m_incidents.push_back(inc);
-        dispatchSays(time + 0.5f, "Another shots-fired call from that same payphone, " + place + ". Third one. We're not sending anyone, somebody's playing games.");
+        dispatchSays(time + 0.5f, "Another shots-fired call. Same payphone, " + place + ". That's three. Nobody's going, somebody's playing games.");
         return "Dispatch isn't biting: too many calls from this phone.";
     }
     m_incidents.push_back(inc);
-    dispatchSays(time + 0.5f, before == 0 ? std::string(radio::pick(seed, {"All units, shots fired, ", "Priority traffic, report of shots fired, "})) + place +
-                                                radio::pick(seed + 1, {". Caller says a man is shooting. Caller hung up, no further. Units respond code three.",
-                                                                       ". Anonymous caller from a payphone, no description. Units respond."})
-                                          : "Units, another shots-fired call from the same payphone, " + place + ". Could be a prank. One unit go take a look.");
+    dispatchSays(time + 0.5f, before == 0 ? std::string(radio::pick(seed, {"All units. Ten seventy-one, shots fired. ", "Priority traffic. Report of a ten seventy-one, shots fired. "})) +
+                                                radio::capitalisedPlace(place) +
+                                                radio::pick(seed + 1, {". Caller says a man is shooting. Caller hung up. Units respond code three.",
+                                                                       ". Anonymous caller, payphone. No description. Units respond."})
+                                          : "Units, another shots-fired call. Same payphone, " + place + ". Could be a prank. One unit, go take a look.");
     int sent = 0;
     for (int i = 0; i < send; ++i) {
         ServiceUnit* u = dispatch(w, UnitKind::Police, xz(phone), inc.id, before == 0, time);

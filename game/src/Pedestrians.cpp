@@ -1,4 +1,5 @@
 #include "Pedestrians.h"
+#include "AmbientScene.h"
 #include "Random.h"
 #include "damage/WoundPoses.h"
 #include "gore/GoreSettings.h"
@@ -103,6 +104,10 @@ motion::Gait pedGait(const Pedestrian& p)
         return r % 3 == 0 ? G::Brisk : G::Normal;
     if (p.state == Pedestrian::State::Fleeing && p.fear > 0.6f && glm::length(p.velocity) < 2.0f)
         return G::Scared;
+    if (p.state == Pedestrian::State::Fleeing && (p.style == G::Talk || p.style == G::Carry || p.style == G::Suitcase))
+        return G::Normal;
+    if (p.style != G::Normal)
+        return p.style; // their own walk (Ambient.cpp)
     if (look.older)
         return G::Old;
     if (look.female && r % 3 == 0)
@@ -206,6 +211,8 @@ PedestrianSystem::~PedestrianSystem() { clear(); }
 void PedestrianSystem::clear()
 {
     m_people.clear();
+    m_scenes.clear();
+    m_dropped.clear();
     m_newDisturbances.clear();
     m_calls.clear();
     m_reportedIncidents.clear();
@@ -397,13 +404,17 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         p.position = {at.x, groundY(w, at), at.y};
         p.yaw = yawToward(b - a);
         p.loco.phase = rng.range(0.0f, 6.28f);
-        if (rng.chance(0.08f)) {
+        const bool friendAlong = ambient && dressWalker(w, p, rng.next());
+        if (rng.chance(0.08f) && !friendAlong) {
             p.state = Pedestrian::State::Idle;
             p.stateTime = rng.range(-12.0f, 0.0f);
+            pickPause(p);
         }
         pose(p, 0.0f);
         p.previousBones = p.bones;
         m_people.push_back(std::move(person));
+        if (friendAlong)
+            addCompanion(w, *m_people.back());
     }
 }
 
@@ -567,6 +578,7 @@ bool PedestrianSystem::makeRagdoll(Pedestrian& p, const glm::vec3& velocity)
 
 void PedestrianSystem::knockDown(Pedestrian& p, const glm::vec3& velocity, float severity)
 {
+    endActivity(p, true);
     p.injury = std::max(p.injury, std::clamp(severity, 0.0f, 1.0f));
     if (onFoot(p.state) || p.state == Pedestrian::State::GettingUp)
         p.beforeStagger = p.state;
@@ -590,6 +602,7 @@ bool PedestrianSystem::stagger(Pedestrian& p, const motion::Hit& hit)
     using S = Pedestrian::State;
     if (p.hidden || p.state == S::Carried || p.state == S::Down || p.wounds.dead || !p.wounds.canStand())
         return false;
+    endActivity(p, true);
     if (!(p.ragdoll && p.ragdoll->active() && p.active)) {
         p.beforeStagger = p.state == S::GettingUp ? S::Fleeing : p.state;
         if (!makeRagdoll(p, glm::vec3(p.velocity.x, 0.0f, p.velocity.y)))
@@ -902,7 +915,7 @@ void PedestrianSystem::blast(const glm::vec3& centre, float radius, float streng
 void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
 {
     for (auto& p : m_people) {
-        if (!onFoot(p->state) || p->held)
+        if (!onFoot(p->state) || p->held || p->seatHeight >= 0.0f)
             continue;
         glm::vec2 d{p->position.x - who.x, p->position.z - who.z};
         const float len = glm::length(d);
@@ -994,8 +1007,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         }
         ++i;
     }
+    m_player = centre;
+    spawnScenes(w, c, !m_started);
     spawnAround(w, centre, !m_started);
     m_started = true;
+    if (ambient)
+        stepAmbient(w, dt);
 
     // What everyone noticed this step (plus panic spreading from runners).
     std::vector<Disturbance> all = disturbances;
@@ -1136,6 +1153,36 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 }
                 if (p.state == S::Fleeing)
                     chooseNext(w, p, &p.threat);
+                // Whatever they were doing, they stop (and drop it if it's serious).
+                if (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.scene || p.follow ||
+                    (p.carry != motion::Prop::None && p.state == S::Fleeing))
+                    endActivity(p, p.state != S::Startled);
+            }
+        }
+
+        // Walking along with a friend: they keep to the same route and stop when the friend stops.
+        if (p.follow) {
+            Pedestrian* l = find(p.follow);
+            const auto calm = [](S s) { return s == S::Walking || s == S::Crossing || s == S::WaitingToCross || s == S::Idle; };
+            if (!l || l->hidden || !calm(l->state) || !calm(p.state)) {
+                if (!l || !calm(l->state))
+                    p.follow = 0;
+            } else {
+                p.bx = l->bx;
+                p.bz = l->bz;
+                p.corner = l->corner;
+                p.fromBx = l->fromBx;
+                p.fromBz = l->fromBz;
+                p.fromCorner = l->fromCorner;
+                p.crossingNext = l->crossingNext;
+                p.crossLx = l->crossLx;
+                p.crossLz = l->crossLz;
+                p.crossRoadAlongX = l->crossRoadAlongX;
+                if (p.state != l->state) {
+                    p.state = l->state;
+                    p.stateTime = l->stateTime;
+                    p.activityFor = l->activityFor + 0.5f;
+                }
             }
         }
 
@@ -1162,6 +1209,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             const float speed = (fleeing ? p.walkSpeed * 3.6f + float(p.id % 7) * 0.12f
                                : p.state == S::Crossing ? p.walkSpeed * 1.12f : p.walkSpeed) *
                                 damage::mobility(p.wounds);
+            if (!fleeing && p.follow && followLeader(p, want, faceYaw, faceSet))
+                break; // beside their friend (who picks the way)
             if (len < (fleeing ? 1.2f : 0.45f)) {
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
@@ -1170,9 +1219,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     if (p.crossingNext) {
                         p.state = S::WaitingToCross;
                         p.stateTime = 0.0f;
-                    } else if (rng.chance(0.06f)) {
+                    } else if (rng.chance(ambient ? 0.09f : 0.06f)) {
                         p.state = S::Idle;
                         p.stateTime = 0.0f;
+                        pickPause(p);
                     }
                 }
                 break;
@@ -1227,7 +1277,55 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 faceSet = true;
                 break;
             }
-            if (p.stateTime > 4.0f + float(p.seed % 9)) {
+            if (p.facePoint) {
+                faceYaw = yawToward(p.faceTo - pos);
+                faceSet = true;
+            } else if (p.seatHeight >= 0.0f || p.activity != motion::Activity::None) {
+                faceSet = true; // stays facing the way they are
+            }
+            if (p.rising > 0.0f) {
+                // Getting up off a seat, then off they go (from where their feet ended up).
+                p.rising -= dt;
+                if (p.rising <= 0.0f) {
+                    HumanoidPose up;
+                    if (motion::standUpPose(1.0f, up)) {
+                        const glm::vec2 f{std::sin(p.yaw), std::cos(p.yaw)}, r{f.y, -f.x};
+                        const glm::vec2 move = f * up.pelvisOffset.z - r * up.pelvisOffset.x;
+                        p.position.x += move.x;
+                        p.position.z += move.y;
+                    }
+                    p.blendFrom = p.bones;
+                    p.recoverBlend = 0.0f;
+                    p.seatHeight = -1.0f;
+                    p.activity = motion::Activity::None;
+                    p.state = S::Walking;
+                    p.stateTime = 0.0f;
+                }
+                break;
+            }
+            if (p.stateTime > (p.activityFor > 0.0f ? p.activityFor : 4.0f + float(p.seed % 9))) {
+                if (p.seatHeight > 0.05f && p.sitBlend > 0.5f) {
+                    p.rising = motion::standUpSeconds();
+                    break;
+                }
+                // Moving on: some keep their phone or coffee in hand.
+                const bool keep = p.activity != motion::Activity::None && motion::activityInfo(p.activity).walkable &&
+                                  (p.seed >> 5) % 3u != 0u;
+                if (p.seatHeight >= 0.0f) {
+                    p.blendFrom = p.bones; // up off the grass
+                    p.recoverBlend = 0.0f;
+                }
+                p.seatHeight = -1.0f;
+                p.facePoint = false;
+                p.scene = 0;
+                if (keep) {
+                    p.activityFor = 0.0f;
+                } else {
+                    p.activity = motion::Activity::None;
+                    p.activityFor = 0.0f;
+                }
+                if (p.style == motion::Gait::Talk && !p.follow)
+                    p.style = motion::Gait::Normal;
                 p.state = S::Walking;
                 p.stateTime = 0.0f;
             }
@@ -1501,8 +1599,15 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     HumanoidPose pose = locomotionPose(p.loco);
     switch (p.state) {
     case S::Idle:
-        if (p.seed % 3 != 0)
+        if (ambient && (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.rising > 0.0f))
+            ambientPose(p, pose, dt);
+        else if (p.seed % 3 != 0 && !p.stationed)
             phoneInHands(pose);
+        break;
+    case S::Walking:
+    case S::Crossing:
+    case S::WaitingToCross:
+        ambientPose(p, pose, dt);
         break;
     case S::CallingPolice:
         phoneToEar(pose);
@@ -1547,6 +1652,19 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         fight::Stance st = p.stance;
         st.moving = p.loco.speed > 0.5f;
         fight::applyStance(pose, st, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
+    }
+    if (p.lookWeight > 0.02f && (p.state == S::Idle || p.state == S::Walking || p.state == S::WaitingToCross ||
+                                 p.state == S::Crossing || p.state == S::Startled)) {
+        // Their eyes on something: the head turns (and a little of the chest).
+        const glm::vec3 eye = p.position + glm::vec3(0.0f, 1.6f, 0.0f);
+        const glm::vec3 to = p.lookPoint - eye;
+        const float yaw = std::atan2(to.x, to.z);
+        float rel = yaw - p.yaw;
+        while (rel > kPi) rel -= 2.0f * kPi;
+        while (rel < -kPi) rel += 2.0f * kPi;
+        const float pitch = std::clamp(-std::atan2(to.y, std::max(0.3f, glm::length(glm::vec2(to.x, to.z)))), -0.35f, 0.45f);
+        if (std::abs(rel) < 2.0f)
+            motion::lookAt(pose, rel, pitch, p.lookWeight * (p.seatHeight >= 0.0f ? 0.6f : 1.0f));
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);

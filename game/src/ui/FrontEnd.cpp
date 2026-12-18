@@ -63,6 +63,7 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
         {"QUIT TO TITLE", "", true, [this] { confirm("QUIT TO THE TITLE SCREEN?", "The world keeps its state until you quit the game.", [this] { quitToTitle(); }); }},
         {"QUIT TO DESKTOP", "", true, [this] { confirm("QUIT REDLINE?", "See you back in Shy Town.", [this] { m_quit = true; }); }},
     };
+    m_pauseOnFocusLoss = showMenus;
     if (!showMenus) {
         m_inGame = true;
         m_screen = Screen::Playing;
@@ -505,7 +506,8 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
-        items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA).", &s.antiAliasing)));
+        items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
+        items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
         break;
@@ -768,9 +770,19 @@ void FrontEnd::update(float dt)
     m_sound.setMusic(music, muffled);
     applyAudio();
 
-    // The dev menu (in game): F12 or pad Back + Start.
+    // Left the window (Alt+Tab, Ctrl+Alt+Del...) mid-game: pause, so nothing
+    // happens to Teo while the player is away. Test runs (no menus) keep going.
+    if (m_pauseOnFocusLoss && m_window.focusLost() && m_screen == Screen::Playing && m_inGame && !m_dev.isOpen() &&
+        !m_gameOverlay) {
+        go(Screen::Pause);
+        return;
+    }
+
+    // The dev menu (in game): ` (the key under Esc) or pad Back + Start. Not
+    // F12: Windows turns F12 into a debugger break when Visual Studio runs the
+    // game, which froze the whole screen once.
     if (m_screen == Screen::Playing &&
-        (m_window.rawPressed(in::key(Key::F12)) || (m_window.rawDown(in::pad(in::PadBack)) && m_window.rawPressed(in::pad(in::PadStart))))) {
+        (m_window.rawPressed(in::key(Key::GraveAccent)) || (m_window.rawDown(in::pad(in::PadBack)) && m_window.rawPressed(in::pad(in::PadStart))))) {
         m_dev.setOpen(!m_dev.isOpen());
         m_window.setInputSuspended(m_dev.isOpen());
         m_window.setCursorCaptured(!m_dev.isOpen());
@@ -1357,7 +1369,7 @@ void FrontEnd::drawPause(redline::OverlayCanvas& c, glm::vec2 size, float s)
     if (m_in.usingPad)
         drawFooter(c, size, s, {{"A", "Select"}, {"B", "Resume"}});
     else
-        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"F12", "Dev menu (in game)"}});
+        drawFooter(c, size, s, {{"ENTER", "Select"}, {"ESC", "Resume"}, {"~", "Dev menu (in game)"}});
 }
 
 void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)

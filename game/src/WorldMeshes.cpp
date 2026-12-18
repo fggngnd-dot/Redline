@@ -1531,6 +1531,37 @@ void waterBlock(MeshBuilder& mb, const World& w, const BlockPlan& b)
 
 } // namespace
 
+// Street lamps seen from afar: a glowing disc at each bulb (Material::LightSprite,
+// lit only at night), so the city's streets show as strings of lights beyond
+// where the lamps themselves are drawn.
+void distantLampSprites(MeshBuilder& mb, const World& world, int bx, int bz)
+{
+    std::vector<StreetProp> props;
+    streetPropsForBlock(world, bx, bz, props);
+    auto& d = mb.data();
+    for (const StreetProp& p : props) {
+        if (p.kind != StreetPropKind::Lamp)
+            continue;
+        const glm::vec3 c = p.position + glm::vec3(0.0f, kStreetLampLightHeight, 0.0f);
+        const uint32_t base = uint32_t(d.vertices.size());
+        const glm::vec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (const glm::vec2& uv : corners) {
+            redline::Vertex v{};
+            v.position = c;
+            v.normal = {0.0f, 1.0f, 0.0f};
+            v.color = {1.0f, 0.8f, 0.55f};
+            v.material = float(Material::LightSprite);
+            v.uv = uv;
+            v.layer = -1.0f;
+            d.vertices.push_back(v);
+            d.bounds.include(c + glm::vec3(1.0f));
+            d.bounds.include(c - glm::vec3(1.0f));
+        }
+        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u})
+            d.indices.push_back(base + k);
+    }
+}
+
 redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int layer)
 {
     MeshBuilder mb;
@@ -1555,6 +1586,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             }
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
+            if ((layer == LayerMid || far) && !g_buildingCollision)
+                distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {
             case BlockKind::Urban:
             case BlockKind::Park:

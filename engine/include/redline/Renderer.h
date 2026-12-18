@@ -24,6 +24,30 @@ enum class GraphicsApi {
 const char* graphicsApiName(GraphicsApi api);
 
 // Lighting and atmosphere for the whole scene. Colours are linear (not sRGB).
+// How the picture is developed, like a film stock and a colourist's grade:
+// a filmic curve (Timothy Lottes' "Advanced Techniques and Optimization of
+// HDR Color Pipelines", GDC 2016) and a few grading controls. The defaults
+// reproduce the old fixed ACES fit and grade; Environment::preset and the
+// game's weather (sandbox::applyRegionalSky) pick a grade per time of day,
+// weather and region.
+struct ColorGrade {
+    float contrast = 1.617f;   // slope of the curve through mid grey (higher = punchier)
+    float shoulder = 0.971f;   // how highlights roll off into white (lower = softer, more range)
+    float whitePoint = 6.0f;   // scene brightness (after exposure) that becomes pure white
+    float midGrey = 0.264f;    // where 18% grey lands on screen, before gamma
+    float saturation = 1.12f;
+    float sCurve = 0.18f;      // a gentle S on the final picture (0 = none)
+    glm::vec3 whiteBalance{1.0f};                // multiplies the light before the curve, like a camera's white balance
+    glm::vec3 shadows{0.986f, 0.9965f, 1.0175f}; // tint at black (fades out toward white)
+    glm::vec3 highlights{1.012f, 1.003f, 0.988f}; // tint at white (fades out toward black)
+
+    // The curve's two remaining constants (b, c), solved so that mid grey
+    // and the white point land where asked. Returns (contrast, shoulder, b, c).
+    glm::vec4 curve() const;
+    // Blends toward another grade (0 = this one, 1 = other).
+    ColorGrade mixedWith(const ColorGrade& other, float t) const;
+};
+
 struct Environment {
     glm::vec3 sunDirection{-0.42f, 0.78f, 0.46f}; // points TOWARD the sun
     glm::vec3 sunColor{1.0f, 0.92f, 0.80f};
@@ -36,6 +60,11 @@ struct Environment {
     float fogHeightFalloff = 0.004f; // haze thins out with height (halves every ~170 m)
     float fogEnd = 0.0f;             // if > 0: everything fades fully into the sky by this distance
     float exposure = 1.0f;
+    // Auto exposure (Renderer::autoExposure): how bright a typical scene at
+    // this time of day looks with `exposure` (average after exposure, before
+    // the curve). Brighter-than-typical views are pulled down toward it,
+    // darker ones lifted, so a night stays a night but a tunnel isn't black.
+    float exposureKey = 0.4f;
     float wetness = 0.0f;            // 0 = dry, 1 = just rained: dark, shiny streets with puddles (Direct3D 12)
     float nightLights = 0.0f;        // 0 = day, 1 = night: lights come on in windows (Direct3D 12)
     float time = 0.0f;               // seconds, for things that move by themselves (waves)
@@ -43,6 +72,7 @@ struct Environment {
     float cloudCover = 0.45f;        // 0 clear .. 1 overcast (volumetric cumulus 1.5-3.4 km up)
     float cloudDensity = 1.0f;       // how thick they are
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
+    ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
 
     // Ready-made times of day.
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };
@@ -76,6 +106,11 @@ struct MeshInstance {
     // Skinned meshes (MeshData::skin): where this copy's bones start in
     // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
     int32_t bones = -1;
+    // Dithered cross-fade between detail levels (screen-door, so no sorting):
+    // +t = fading in, drawn on a fraction t of the pixels; -t = fading out,
+    // drawn on the other 1 - t. A pair with the same t fills every pixel once.
+    // 0 = drawn normally. Fading-in copies cast no shadow (the other one does).
+    float fade = 0.0f;
     // If valid: the world box the instance fills (skinned meshes, whose pose
     // the mesh's own bounds don't know). Otherwise taken from the mesh.
     Bounds bounds;
@@ -196,10 +231,29 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Auto exposure, like the eye or a camera: the picture brightens in a
+    // tunnel or under an overpass and darkens looking at a bright sky,
+    // adjusting over about exposureAdaptSeconds. It measures the scene's
+    // average brightness (centre-weighted, ignoring the extremes) and moves
+    // the exposure from Environment::exposure toward it by autoExposureStrength
+    // (0 = fixed, 1 = every scene ends up as bright as Environment::exposureKey),
+    // never more than autoExposureRange stops either way.
+    bool autoExposure = true;
+    float autoExposureStrength = 0.65f;
+    float autoExposureRange = 1.6f;    // stops (EV)
+    float exposureAdaptSeconds = 0.9f;
+    // A sudden change (teleport, new time of day, a cut): set true and the
+    // next frame takes its exposure straight away instead of adapting.
+    bool resetExposure = true;
     // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
     // cars...) in one instanced draw call. Off = one call per copy (for
     // measuring the difference).
     bool instancing = true;
+    // Temporal anti-aliasing: the camera shifts by a fraction of a pixel every
+    // frame and each frame is blended with the last ones (moved to where
+    // they are now on screen). Smooths edges, shimmering windows, wires and
+    // grass far better than FXAA, which it replaces while on.
+    bool temporalAA = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -317,7 +371,10 @@ protected:
         Bounds bounds;          // world space
         glm::vec4 params{0.0f}; // MeshInstance::params
         int32_t bones = -1;     // MeshInstance::bones
+        float fade = 0.0f;      // MeshInstance::fade
     };
+    // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
+    static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
     static bool isHorizonDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16) != 0; }
     // See-through glass (params.w flag 32): drawn after everything else, blended,
@@ -344,6 +401,24 @@ protected:
     // false if there is nothing to test against. Then hiddenByOccluders()
     // per draw (it counts what it skips in m_stats).
     bool prepareOcclusion(const CameraView& camera);
+    // Temporal AA. jitterCamera() at the start of render(): returns the camera
+    // to draw with (shifted by this frame's sub-pixel jitter when temporalAA
+    // is on) and works out m_taa for the TAA pass. finishTaaFrame() at the end.
+    CameraView jitterCamera(const CameraView& camera, glm::ivec2 size);
+    void finishTaaFrame();
+    struct TaaState {
+        bool active = false;       // TAA runs this frame
+        bool historyValid = false; // last frame's result can be used
+        glm::vec2 jitter{0.0f};    // this frame's shift in pixels
+        glm::mat4 viewProj{1.0f};  // this frame, without the jitter
+        glm::mat4 prevViewProj{1.0f};
+        glm::vec3 camera{0.0f};
+        glm::vec3 prevCamera{0.0f};
+        glm::ivec2 prevSize{0};
+        bool prevActive = false;
+        uint32_t frame = 0;
+        int history = 0; // which of the two history images is last frame's
+    } m_taa;
     bool hiddenByOccluders(const DrawEntry& d);
     OcclusionBuffer m_occlusion;
 

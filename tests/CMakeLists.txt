@@ -63,6 +63,15 @@ target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 add_executable(RedlineFightChecks FightChecks.cpp)
 target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
 
+# Everyday street life: activity clips, benches, groups, pairs, dogs, workers,
+# buskers, arguments that turn into shoves, the hour changing the mix, and
+# everyone dropping what they're doing when a shot goes off.
+add_executable(RedlineAmbientChecks AmbientChecks.cpp)
+target_link_libraries(RedlineAmbientChecks PRIVATE RedlineGame)
+# Moving hair: rests still, trails and bounces back, blows downwind, hangs
+# heavy when wet, gets messy and settles, never stretches or enters the skull.
+add_executable(RedlineHairChecks HairChecks.cpp)
+target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
 # Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
 add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
 target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
@@ -73,3 +82,8 @@ target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 # checkpoint, and a save written and read back.
 add_executable(RedlineMissionChecks MissionChecks.cpp)
 target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
+
+# How the picture is developed: the filmic curve matches the old look by
+# default, time-of-day grades stay sane, weather greys/cools/warms the grade.
+add_executable(RedlineLookChecks LookChecks.cpp)
+target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)

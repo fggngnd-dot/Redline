@@ -12,6 +12,10 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform vec4 uGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
+uniform vec4 uGradeBalance;    // rgb white balance, w saturation
+uniform vec4 uGradeShadows;    // rgb tint at black, w S-curve amount
+uniform vec4 uGradeHighlights; // rgb tint at white
 uniform float uCloudCover;   // 0 clear .. 1 overcast
 uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
@@ -237,17 +241,18 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     return mix(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (ACES fit), a little colour grading, then gamma.
+// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
 vec3 toneMapAndGrade(vec3 c)
 {
-    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-    // Grading: a touch more saturation and contrast, warm highlights, cool shadows.
+    c = max(c * uGradeBalance.rgb, vec3(0.0)); // white balance, before the curve like a camera
+    float a = uGradeCurve.x, ad = uGradeCurve.x * uGradeCurve.y;
+    c = clamp(pow(c, vec3(a)) / (pow(c, vec3(ad)) * uGradeCurve.z + uGradeCurve.w), 0.0, 1.0);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.12);
-    c = mix(c, c * vec3(0.96, 0.99, 1.05), (1.0 - l) * 0.35);
-    c = mix(c, c * vec3(1.04, 1.01, 0.96), l * 0.3);
+    c = mix(vec3(l), c, uGradeBalance.w);
+    c *= 1.0 + (uGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
+    c *= 1.0 + (uGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = clamp(c, 0.0, 1.0);
-    c = c * c * (3.0 - 2.0 * c) * 0.18 + c * 0.82; // gentle S-curve
+    c = c * c * (3.0 - 2.0 * c) * uGradeShadows.w + c * (1.0 - uGradeShadows.w); // gentle S-curve
     return pow(c, vec3(1.0 / 2.2));
 }
 )GLSL";
@@ -301,15 +306,28 @@ flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
 flat out vec4 vDrawParams;
+flat out float vFade;
+uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 
 void main()
 {
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
+    vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal;
     if (uSkinned != 0)
         skinVertex(position, modelNormal);
     vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 normal = rotation * modelNormal;
+    if (int(aMaterial + 0.5) == 21) {
+        // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
+        vec3 toCam = uSpriteCamera - worldPos;
+        float d = max(length(toCam), 1e-3);
+        toCam /= d;
+        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+        vec3 up = cross(toCam, right);
+        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
+        normal = toCam;
+    }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
     vNormal = normal;
@@ -370,8 +388,9 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
+flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
 
 float sunShadow()
@@ -598,6 +617,13 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    if (vFade != 0.0) {
+        // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
+        ivec2 q = ivec2(gl_FragCoord.xy) & 3;
+        int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        float b = (float(bayer[q.y * 4 + q.x]) + 0.5) / 16.0;
+        if (vFade > 0.0 ? b >= vFade : b < -vFade) discard;
+    }
     bool grassDraw = (int(max(vDrawParams.w, 0.0) + 0.5) & 128) != 0;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -800,6 +826,8 @@ void main()
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
+        // Wet hair (rain) goes darker and glossier.
+        albedo *= 1.0 - 0.45 * wet;
         roughness = 0.7;
         f0s = 0.012;
     } else if (vMaterial == MAT_FOLIAGE) {
@@ -807,6 +835,11 @@ void main()
         if (!textured) roughness = 0.7;
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
+    } else if (vMaterial == MAT_LIGHTSPRITE) {
+        float r = length(vUV);
+        if (r > 1.0 || uNightLights < 0.02) discard;
+        emissive = vAlbedo * (1.0 - r) * (1.0 - r) * 40.0 * uNightLights;
+        albedo = vec3(0.0);
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
@@ -880,7 +913,7 @@ void main()
     if ((int(max(vDrawParams.w, 0.0) + 0.5) & 64) != 0) {
         grid = gridPower(P.xz);
         if (vMaterial == MAT_FACADE || vMaterial == MAT_WINDOW || vMaterial == MAT_GLASS || vMaterial == MAT_SIGN ||
-            vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR)
+            vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR || vMaterial == MAT_LIGHTSPRITE)
             emissive *= grid;
     }
     vec3 color;
@@ -936,7 +969,7 @@ void main()
             float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0);
             vec3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
-            spec = (vec3(0.05) * s1 + tint * 0.05 * s2) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0);
+            spec = (vec3(0.085) * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * clamp(NdotLraw * 0.8 + 0.25, 0.0, 1.0); // silky
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
@@ -1241,6 +1274,8 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
+uniform int uAutoExposure;
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
@@ -1285,7 +1320,7 @@ void main()
     } else {
         c = sceneAt(uv);
     }
-    c *= uExposure;
+    c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
@@ -1315,7 +1350,151 @@ void main()
 }
 )GLSL";
 
+// Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each
+// the average of 16 taps (log2 of luminance). See LuminancePS (Direct3D 12).
+constexpr const char* kLuminanceFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+out vec4 fragColor;
+void main()
+{
+    vec2 cell = vec2(1.0 / 32.0, 1.0 / 16.0);
+    vec2 base = vUv - 0.5 * cell;
+    float sum = 0.0;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            vec3 c = texture(uScene, base + (vec2(x, y) + 0.5) * 0.25 * cell).rgb;
+            sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+        }
+    fragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Auto exposure, 2: one pixel; see ExposurePS (Direct3D 12). uParams: x key,
+// y strength, z range (stops), w the time of day's own exposure.
+constexpr const char* kExposureFragment = R"GLSL(
+uniform sampler2D uLuminance;
+uniform vec4 uParams;
+out vec4 fragColor;
+float weightAt(int x, int y)
+{
+    vec2 d = (vec2(x, y) + 0.5) / vec2(32.0, 16.0) - 0.5;
+    return 1.0 + 3.0 * clamp(1.0 - length(d * vec2(1.6, 2.0)) * 1.4, 0.0, 1.0);
+}
+void main()
+{
+    float sumW = 0.0, sumL = 0.0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 32; ++x) {
+            float w = weightAt(x, y);
+            sumW += w;
+            sumL += w * texelFetch(uLuminance, ivec2(x, y), 0).r;
+        }
+    float mean = sumL / sumW;
+    float tW = 0.0, tL = 0.0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 32; ++x) {
+            float l = texelFetch(uLuminance, ivec2(x, y), 0).r;
+            float w = weightAt(x, y) * (1.0 - smoothstep(1.5, 3.0, abs(l - mean)));
+            tW += w;
+            tL += w * l;
+        }
+    float avg = tW > 0.01 ? tL / tW : mean;
+    float base = uParams.w;
+    float ev = clamp(uParams.y * (log2(uParams.x) - (avg + log2(base))), -uParams.z, uParams.z);
+    fragColor = vec4(base * exp2(ev), avg, 0.0, 1.0);
+}
+)GLSL";
+
 // FXAA: finds jagged edges by their brightness and blends along them.
+// Temporal anti-aliasing: this frame (drawn shifted by a sub-pixel jitter)
+// blended with the history (last frames' result), found where each pixel
+// was last frame: from its distance and the camera's movement. History that
+// doesn't fit this frame's 3x3 neighbourhood (something moved, or came out
+// from behind something) is pulled back into its colour range (variance
+// clipping in YCoCg), so it doesn't smear.
+constexpr const char* kTaaFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uCurrent; // this frame, HDR
+uniform sampler2D uHistory; // last frame's result, HDR
+uniform sampler2D uSurface; // w = distance from the camera (0 = sky)
+uniform mat4 uInvViewProj;  // this frame, with the jitter
+uniform mat4 uPrevViewProj; // last frame, without
+uniform vec3 uCameraPos;
+uniform vec2 uTexel;
+uniform float uHistoryValid;
+out vec4 fragColor;
+
+vec3 toYCoCg(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+// Squash bright HDR values while blending, so one hot pixel can't dominate.
+vec3 squash(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 unsquash(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+
+// Sharp history: Catmull-Rom from 5 bilinear taps.
+vec3 historyAt(vec2 uv)
+{
+    vec2 size = 1.0 / uTexel;
+    vec2 pos = uv * size;
+    vec2 c = floor(pos - 0.5) + 0.5;
+    vec2 f = pos - c;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = (c - 1.0) * uTexel, t3 = (c + 2.0) * uTexel, t12 = (c + w2 / w12) * uTexel;
+    vec3 r = texture(uHistory, vec2(t12.x, t0.y)).rgb * w12.x * w0.y
+           + texture(uHistory, vec2(t0.x, t12.y)).rgb * w0.x * w12.y
+           + texture(uHistory, t12).rgb * w12.x * w12.y
+           + texture(uHistory, vec2(t3.x, t12.y)).rgb * w3.x * w12.y
+           + texture(uHistory, vec2(t12.x, t3.y)).rgb * w12.x * w3.y;
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, vec3(0.0));
+}
+
+void main()
+{
+    vec3 current = texture(uCurrent, vUv).rgb;
+    vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec3 s = toYCoCg(squash(texture(uCurrent, vUv + vec2(x, y) * uTexel).rgb));
+            m1 += s;
+            m2 += s * s;
+        }
+    vec3 mean = m1 / 9.0;
+    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
+    vec3 lo = mean - 1.25 * sigma, hi = mean + 1.25 * sigma;
+
+    // Where this pixel was last frame.
+    float dist = texture(uSurface, vUv).w;
+    vec4 f = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 dir = normalize(f.xyz / f.w - uCameraPos);
+    vec4 prev = dist > 0.0 ? uPrevViewProj * vec4(uCameraPos + dir * dist, 1.0) : uPrevViewProj * vec4(dir, 0.0);
+    vec2 prevUv = prev.xy / prev.w * 0.5 + 0.5;
+    if (uHistoryValid < 0.5 || prev.w <= 0.0 || prevUv.x < 0.0 || prevUv.y < 0.0 || prevUv.x > 1.0 || prevUv.y > 1.0) {
+        fragColor = vec4(current, 1.0);
+        return;
+    }
+    vec3 history = toYCoCg(squash(historyAt(prevUv)));
+    // Clip towards the mean, into the neighbourhood's box.
+    vec3 d = history - mean;
+    vec3 ext = max(hi - mean, vec3(1e-5));
+    vec3 a = abs(d / ext);
+    float m = max(a.x, max(a.y, a.z));
+    if (m > 1.0)
+        history = mean + d / m;
+    // Moving fast across the screen: trust this frame a little more.
+    float motion = length((prevUv - vUv) / uTexel);
+    float keep = mix(0.9, 0.8, clamp(motion / 8.0, 0.0, 1.0));
+    vec3 result = mix(squash(current), fromYCoCg(history), keep);
+    // Blending frames softens a little: give back some of this frame's fine detail.
+    result = clamp(result + 0.25 * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
+    fragColor = vec4(unsquash(result), 1.0);
+}
+)GLSL";
+
 constexpr const char* kFxaaFragment = R"GLSL(
 in vec2 vUv;
 uniform sampler2D uImage;

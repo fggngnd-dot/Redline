@@ -204,7 +204,7 @@ Lamps now light the world around them instead of only glowing.
 ![Settings: controls, every action rebindable on keyboard, mouse and gamepad](docs/screenshots/menu-settings-controls.jpg)
 ![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
 ![Pause menu](docs/screenshots/menu-pause.jpg)
-![Dev menu (F12) with the stats corner](docs/screenshots/menu-dev.jpg)
+![Dev menu (~ key) with the stats corner](docs/screenshots/menu-dev.jpg)
 ![Dev menu: god mode and body cheats](docs/screenshots/menu-dev-player.jpg)
 
 - **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
@@ -218,7 +218,7 @@ Lamps now light the world around them instead of only glowing.
   - Gameplay: slow motion while aiming, game speed, camera shake, HUD on/off, units.
   - Accessibility: subtitles (size, background, speaker names and colours), sound captions with direction, on-screen direction markers for gunfire/horns/crashes/blasts, colour-blind filters (protanopia, deuteranopia, tritanopia, with strength), high-contrast menus, menu and text size, an easy-to-read font (Atkinson Hyperlegible), menu narration read aloud (Windows text-to-speech, adjustable rate), reduced motion, hold-or-toggle for every button, mono audio, slower game speed, left-handed layout.
 - **Gamepad**: menus, rebinding and play work with an Xbox-style pad (GLFW gamepad mappings); right stick looks around; rumble (XInput) on blasts and crashes.
-- **Dev menu** (F12, or Back + Start on a pad): player cheats (god mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal), teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
+- **Dev menu** (the ~ / ` key under Esc, or Back + Start on a pad): player cheats (god mode, infinite stamina, no injuries, no addiction or sickness, max cores, heal), teleport (towns, landmarks, wild country, fly camera), spawn cars (or put you in one), every weapon, infinite ammo, range dummies, a hunting licence, animals, crates; time of day, wet streets, traffic/people/wildlife on or off, time scale, freeze streaming; debug views (wireframe, shadows, AO, reflections, bloom), FPS + frame-time graph; and **stress tests**: body pile-up, explosion chain, heavy shootout, car pile-up, night rain with every light on, and a 40 s fly-through benchmark that reports average and worst frame times.
 - Flags: `--skip-menu`, `--menu intro|title|main|settings|credits|pause|dev`, `--settings-tab N`, `--menu-row N`, `--menu-time S`, `--menu-audio-demo F.wav`, `--settings-file PATH`, `--dev-test "Button label" FRAME`. Test runs (`--frames`, `--pause-at`, `--fly-at`...) skip the menus unless `--menu` is given.
 ## Visual pass 4: detailed cars
 
@@ -770,11 +770,13 @@ That makes a `Redline` folder in your current folder (usually
      than Debug);
    - set the green ▶ button's dropdown (*Select Startup Item*) to
      **RedlineSandbox.exe**.
-4. Press **F5** (or click the green ▶). It compiles, then a window opens with
-   you standing in the city.
+4. Press **Ctrl+F5** (*Debug → Start Without Debugging*). It compiles, then a
+   window opens with you standing in the city. Plain F5 (the green ▶) attaches
+   the debugger, which freezes the game window whenever it stops (and Windows
+   turns the F12 key into such a stop): use it only to chase a crash.
 
 To get updates later: in Command Prompt, `cd Redline` then `git pull`, and
-press F5 again in Visual Studio.
+press Ctrl+F5 again in Visual Studio.
 
 ### Controls
 
@@ -972,3 +974,20 @@ the heist spin-off and the time-travel game later.
 8. Traffic, pedestrians, missions, online
 
 To change the map size, edit `chunksPerSide` in `game/src/World.h`.
+
+## Visual pass 8: hair that moves
+
+Long and medium hair is now simulated instead of being glued to the head.
+
+- Every head gets six guide bones around the scalp. The strand cards from visual pass 2 are skinned to them, with the roots on the head and the ends following the guides.
+- `game/src/HairSim.{h,cpp}` runs a spring per guide (120 Hz substeps). Long hair lags, bounces and swings when the wearer walks, stops or turns; short hair stays nearly still.
+- Wind comes from `windAt()` in `Weather.cpp`: regional heading and speed with gusts, stronger in the mountains, on the lake shore and higher up. `--wind X Z` forces a wind for screenshots.
+- Rain soaks hair over about two seconds and it dries over five minutes. Wet hair is heavier, hangs straighter, looks darker and glossier.
+- Running, fights and strong wind make hair messy; it settles back over a few minutes.
+- Strand shading has stronger Kajiya-Kay highlights for a silkier look.
+- Crowds simulate hair within 45 m; further away the hair follows the head for free.
+- `RedlineHairChecks` tests the simulation headless (trailing, settling, wind, wet, mess, no stretch, stays outside the skull).
+
+| Calm | Wind | Wet + wind |
+|---|---|---|
+| ![calm](docs/screenshots/hair-calm.jpg) | ![windy](docs/screenshots/hair-windy.jpg) | ![wet](docs/screenshots/hair-wet.jpg) |

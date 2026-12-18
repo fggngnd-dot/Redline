@@ -60,6 +60,7 @@
 #include "Cars.h"
 #include "ChaseCamera.h"
 #include "CharacterMeshes.h"
+#include "AmbientView.h"
 #include "CrowdMeshes.h"
 #include "HumanDetail.h"
 #include "Weather.h"
@@ -77,6 +78,7 @@
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Grass.h"
+#include "HairSim.h"
 #include "Occluders.h"
 #include "Bench.h"
 #include "Signs.h"
@@ -269,7 +271,10 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
+//   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
+//   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
@@ -278,6 +283,7 @@ bool writeRadioDemo(const std::string& path)
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
+//   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
@@ -290,6 +296,11 @@ bool writeRadioDemo(const std::string& path)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
+//   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --hour H                   the hour (0-24) people live by (default: from the time of day)
+//   --scene K N                at frame N, set up a street-life scene near the player and point
+//                              --ped-cam at it: 0 bench, 1 group, 2 loner, 3 worker, 4 argument,
+//                              5 busker, 6 park game, 7 sitting on the grass, 8 window washer
 //   --pistol                   start with the pistol in hand (same as --weapon 3)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
@@ -387,7 +398,10 @@ struct Options {
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
+    bool autoExposure = true;          // --no-auto-exposure
+    bool grade = true;                 // --no-grade
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
@@ -395,6 +409,8 @@ struct Options {
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
+    bool wind = false;              // --wind: forced wind for hair
+    glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
     bool mute = false;
     std::string audioDemo;
@@ -432,6 +448,10 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    bool ambient = true;        // street life (Ambient.cpp)
+    float hour = -1.0f;         // < 0: from the time of day
+    int sceneKind = -1;
+    long sceneAt = 0;
     long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
     float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
@@ -509,6 +529,10 @@ Options parseOptions(int argc, char** argv)
             o.timeOfDay = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--wet")) {
             o.wet = true;
+        } else if (!std::strcmp(argv[i], "--wind") && i + 2 < argc) {
+            o.wind = true;
+            o.windVector.x = std::strtof(argv[++i], nullptr);
+            o.windVector.z = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--novsync")) {
             o.vsync = false;
         } else if (!std::strcmp(argv[i], "--fly")) {
@@ -556,6 +580,12 @@ Options parseOptions(int argc, char** argv)
             o.instancing = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-taa")) {
+            o.temporalAA = false;
+        } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
+            o.autoExposure = false;
+        } else if (!std::strcmp(argv[i], "--no-grade")) {
+            o.grade = false;
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -671,6 +701,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--shove-player-at") && i + 2 < argc) {
             o.shovePlayerAt = std::strtol(argv[++i], nullptr, 10);
             o.shovePlayerStrength = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--noambient")) {
+            o.ambient = false;
+        } else if (!std::strcmp(argv[i], "--hour") && i + 1 < argc) {
+            o.hour = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--scene") && i + 2 < argc) {
+            o.sceneKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.sceneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -877,6 +914,7 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
     // off, so what's off screen or behind buildings is skipped in smaller bits.
     s.layerSplit = {4, 2, 1, 4};
+    s.lodFadeBand = 30.0f; // cross-fade over the last 30 m of each level's range
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
@@ -973,6 +1011,7 @@ int run(int argc, char** argv)
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
         environment.fogEnd = 0.0f;        // no fade-out at the edge of the streamed chunks: the horizon mesh carries on beyond
         environment.wetness = wet ? 1.0f : 0.0f;
+        renderer.resetExposure = true; // a new time of day: no slow fade into it
     };
     applyEnvironment();
     renderer.shadowRadius = 260.0f; // OpenGL's single shadow map
@@ -1039,6 +1078,21 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     crowd.gore = &goreView.bodies();
+    // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
+    sim.pedestrians().ambient = opt.ambient;
+    sandbox::AmbientView ambientView;
+    // The hour people live by, for each time-of-day preset (noon, golden hour, dusk, night).
+    // By day it's the game clock (the HUD's "Day 1, 08:12"), kept to daylight hours under a noon sky.
+    auto peopleHour = [&] {
+        static const float hours[] = {12.5f, 17.5f, 20.5f, 23.5f};
+        if (opt.hour >= 0.0f)
+            return opt.hour;
+        if (timeOfDay == 0) {
+            const float h = float(std::fmod(sim.body().clock(), 24.0));
+            return std::clamp(h, 6.0f, 16.9f);
+        }
+        return hours[std::clamp(timeOfDay, 0, 3)];
+    };
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -1066,10 +1120,12 @@ int run(int argc, char** argv)
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
     redline::SkinnedMeshData humanSkin;
+    sandbox::HairRig playerHairRig;  // the player's hair guides (HairSim.h)
+    sandbox::HairState playerHair;
     std::unique_ptr<redline::Mesh> humanMesh;
     {
         std::string error;
-        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error)) {
+        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
@@ -1160,6 +1216,7 @@ int run(int argc, char** argv)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
+    renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
         settings.minimap3d = true;
@@ -1340,6 +1397,7 @@ int run(int argc, char** argv)
         renderer.reflectionsEnabled = settings.reflections;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
+        renderer.temporalAA = settings.temporalAA && opt.temporalAA;
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
@@ -1365,7 +1423,7 @@ int run(int argc, char** argv)
     };
     applySettings();
 
-    // --- The dev menu (F12 in game): quick tools for playtesting ---
+    // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
     bool infiniteAmmo = false;
     struct Scheduled {
@@ -1572,6 +1630,17 @@ int run(int argc, char** argv)
             std::vector<std::string> species;
             for (int i = 0; i < sandbox::wildlife::kSpeciesCount; ++i)
                 species.push_back(sandbox::wildlife::species(i).name);
+            dev.addHeader("SPAWN", "STREET LIFE");
+            {
+                static const char* sceneNames[] = {"People on a bench", "Friends chatting", "Someone on their own",
+                                                   "Someone at work", "An argument", "A busker and a crowd",
+                                                   "Frisbee or catch (parks)", "Sitting on the grass (parks)", "Window washer"};
+                for (int k = 0; k < 9; ++k)
+                    dev.addButton("SPAWN", sceneNames[k], "Set up nearby (on the closest block where it fits).", [&, k] {
+                        if (!sim.pedestrians().spawnSceneAt(*world.world, k, sim.player().feet()))
+                            frontEnd.dev().notify("Nowhere for that nearby");
+                    });
+            }
             dev.addHeader("SPAWN", "ANIMALS");
             dev.addChoice("SPAWN", "Animal", "", species, [&] { return devSpecies; }, [&](int v) { devSpecies = v; });
             dev.addButton("SPAWN", "Spawn a group 25 m ahead", "", [&] {
@@ -1728,6 +1797,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Wireframe", "Same as F1.", [&] { return renderer.wireframe; }, [&](bool v) { renderer.wireframe = v; });
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
+            dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
+                          [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
         }
@@ -2091,7 +2162,7 @@ int run(int argc, char** argv)
             if (rawDt > 1.0f / 30.0f) ++slowFrames;
         }
 
-        // --- Menus (they take the input while open; Esc opens the pause menu, F12 the dev menu) ---
+        // --- Menus (they take the input while open; Esc opens the pause menu, ` the dev menu) ---
         frontEnd.update(rawDt > 0.0f ? std::min(rawDt, 0.1f) : dt);
         if (frontEnd.quitRequested())
             window.close();
@@ -2266,6 +2337,20 @@ int run(int argc, char** argv)
                 sim.dropPlayerAt(t.centre.x + 3.0f, t.centre.y + 3.0f, sim.player().yaw());
                 faceCameraBehindPlayer();
                 streamer.preload(sim.player().focus(), 400.0f);
+            }
+        }
+        if (opt.sceneKind >= 0 && frame == opt.sceneAt) {
+            // Screenshot helper: a street-life scene near the player, framed by --ped-cam.
+            sim.pedestrians().hour = peopleHour();
+            if (const uint32_t id = sim.pedestrians().spawnSceneAt(*world.world, opt.sceneKind, sim.player().feet())) {
+                for (const auto& p : sim.pedestrians().people())
+                    if (p->scene == id) {
+                        pedCamId = p->id;
+                        break;
+                    }
+                redline::log::info("Scene " + std::to_string(opt.sceneKind) + " set up (person " + std::to_string(pedCamId) + ")");
+            } else {
+                redline::log::warn("No room for scene " + std::to_string(opt.sceneKind) + " near the player");
             }
         }
         if (opt.pedCam >= 0 && frame >= opt.pedCam) {
@@ -2750,6 +2835,7 @@ int run(int argc, char** argv)
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
             }
+            sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
@@ -2885,7 +2971,17 @@ int run(int argc, char** argv)
                 continue;
             instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f + 64.0f)}); // horizon, on the grid
         }
-        streamer.collectMeshes(viewPos, drawList);
+        {
+            // Chunks between two detail levels cross-fade (dithered) instead of popping.
+            static std::vector<std::pair<const redline::Mesh*, float>> fading;
+            fading.clear();
+            streamer.collectMeshes(viewPos, drawList, &fading);
+            for (const auto& [mesh, fade] : fading) {
+                redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
+                mi.fade = fade;
+                instances.push_back(mi);
+            }
+        }
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -2898,6 +2994,10 @@ int run(int argc, char** argv)
                 const redline::physics::BoneTransform t = bones[size_t(b)].at(blend);
                 boneMatrices[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
+            // The hair swings with the head, the wind and the weather.
+            const glm::vec3 headAt = bones[redline::physics::Head].at(blend).position;
+            sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
+                                {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0);
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
             humanMesh->updateVertices(skinnedVertices, bounds);
@@ -3049,8 +3149,13 @@ int run(int argc, char** argv)
             drawCar(a->model, nullptr, pos, rot, carParams(paint, lights), nullptr, nullptr);
         }
         // People.
+        crowd.hairClock = environment.time;
+        crowd.hairWetness = environment.wetness;
+        crowd.hairWind = opt.wind ? &opt.windVector : nullptr;
         sim.pedestrians().setViewPoint(viewPos);
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        if (sim.pedestriansEnabled)
+            ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         // Traffic lights.
@@ -3439,6 +3544,7 @@ int run(int argc, char** argv)
             sandbox::applyRegionalSky(viewPos, frameEnv);
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
+            if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;

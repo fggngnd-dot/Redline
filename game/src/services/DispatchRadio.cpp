@@ -182,11 +182,11 @@ fs::path utf8Path(const std::string& s) { return fs::path(reinterpret_cast<const
 
 class PiperProcess {
 public:
-    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale, float noiseScale, float noiseW)
+    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale, float noiseScale, float noiseW, float sentenceSilence)
     {
         std::vector<std::string> args = {exe.string(), "-q", "-m", model.string(), "--json-input",
                                          "--length_scale", std::to_string(lengthScale), "--noise_scale", std::to_string(noiseScale),
-                                         "--noise_w", std::to_string(noiseW), "--sentence_silence", "0.22"};
+                                         "--noise_w", std::to_string(noiseW), "--sentence_silence", std::to_string(sentenceSilence)};
 #ifdef _WIN32
         SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE inRead = nullptr, outWrite = nullptr;
@@ -200,7 +200,8 @@ public:
         SetHandleInformation(m_out, HANDLE_FLAG_INHERIT, 0);
         std::wstring cmd = L"\"" + exe.wstring() + L"\" -q -m \"" + model.wstring() +
                            L"\" --json-input --length_scale " + std::to_wstring(lengthScale) + L" --noise_scale " +
-                           std::to_wstring(noiseScale) + L" --noise_w " + std::to_wstring(noiseW) + L" --sentence_silence 0.22";
+                           std::to_wstring(noiseScale) + L" --noise_w " + std::to_wstring(noiseW) + L" --sentence_silence " +
+                           std::to_wstring(sentenceSilence);
         STARTUPINFOW si{};
         si.cb = sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -356,13 +357,16 @@ struct VoiceModel {
     float lengthScale; // < 1: a little quicker than the recording
     float noiseScale;  // how much the voice's tone varies
     float noiseW;      // how much the rhythm varies (ljspeech ships at 0.333: flat, like reading aloud)
+    float sentenceSilence = 0.22f; // the pause between sentences, in seconds
 };
 // More variation than the voices ship with, so they sound like people talking
 // rather than reading (checked with a speech recogniser: still word-perfect). Dispatch
 // keeps its rhythm varied but its tone steadier and a touch slower: sharper words.
-constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.95f, 0.75f, 1.0f}, {"en_US-kristin-medium", 0.95f, 0.7f, 1.0f}};
+// Dispatch reads a callout the way scanner dispatchers do: unhurried (about two
+// words a second), in short clipped sentences with a real beat between them.
+constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 1.03f, 0.75f, 1.0f, 0.5f}, {"en_US-kristin-medium", 1.03f, 0.7f, 1.0f, 0.5f}};
 constexpr VoiceModel kUnits[] = {
-    {"en_US-john-medium", 0.92f, 0.8f, 1.0f}, {"en_US-bryce-medium", 0.92f, 0.8f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
+    {"en_US-john-medium", 0.95f, 0.8f, 1.0f, 0.3f}, {"en_US-bryce-medium", 0.95f, 0.8f, 1.0f, 0.3f}, {"en_US-kristin-medium", 0.95f, 0.8f, 1.0f, 0.3f}};
 
 #ifdef _WIN32
 
@@ -516,11 +520,15 @@ struct SpeechEngine::Impl {
 
     PiperProcess* piperFor(const VoiceModel& v)
     {
+        // One process per model and settings (dispatch and a unit can share a model at different paces).
+        const std::string key = std::string(v.file) + "|" + std::to_string(v.lengthScale) + "|" + std::to_string(v.noiseScale) + "|" +
+                                std::to_string(v.sentenceSilence);
         for (size_t i = 0; i < processModels.size(); ++i)
-            if (processModels[i] == v.file)
+            if (processModels[i] == key)
                 return processes[i]->ok() ? processes[i].get() : nullptr;
-        processModels.push_back(v.file);
-        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale, v.noiseScale, v.noiseW));
+        processModels.push_back(key);
+        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale, v.noiseScale,
+                                                           v.noiseW, v.sentenceSilence));
         return processes.back()->ok() ? processes.back().get() : nullptr;
     }
 };

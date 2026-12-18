@@ -148,7 +148,7 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig)
 {
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
@@ -618,13 +618,79 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         scalp.bodyScale = rig.scale();
         const uint64_t seed = hashOf(77, int(look.hair.r * 1000.0f), int(look.hairLength * 1000.0f), int(look.skin.g * 1000.0f),
                                      int(rig.height() * 1000.0f));
+        // The guides: six around the head (front, front-left, back-left, back,
+        // back-right, front-right), each swinging about a point on the skull
+        // above the ear line. Strands blend from the head bone at the root to
+        // the two nearest guides toward the tip.
+        const glm::vec3 hc = scalp.headCentre, hr = scalp.headRadii;
+        const float kSector = 6.2831853f / float(kHairGuides);
+        auto sectorOf = [&](const glm::vec3& m, int& a, int& b, float& f) {
+            const float ang = std::atan2(m.x - hc.x, m.z - hc.z); // 0 = front (+Z)
+            float s = (ang < 0.0f ? ang + 6.2831853f : ang) / kSector - 0.5f; // guide g sits mid-sector
+            if (s < 0.0f)
+                s += float(kHairGuides);
+            a = int(std::floor(s)) % kHairGuides;
+            b = (a + 1) % kHairGuides;
+            f = s - std::floor(s);
+        };
+        const bool moving = hairRig != nullptr || lightHair != nullptr;
+        const redline::MeshData hairFull = growHair(scalp, look, 1.0f, seed);
+        // How long the strands are, and where each sector's tips hang.
+        std::array<glm::vec3, kHairGuides> tipSum{};
+        std::array<float, kHairGuides> tipW{};
+        float lenSum = 0.0f;
+        int lenN = 0;
+        for (size_t i = 0; i < hairFull.vertices.size(); ++i) {
+            const redline::Vertex& v = hairFull.vertices[i];
+            if (v.uv.y < 0.9f)
+                continue;
+            int a, b;
+            float f;
+            sectorOf(v.position, a, b, f);
+            tipSum[size_t(a)] += v.position * (1.0f - f);
+            tipW[size_t(a)] += 1.0f - f;
+            tipSum[size_t(b)] += v.position * f;
+            tipW[size_t(b)] += f;
+            lenSum += glm::length(v.position - hc) ;
+            ++lenN;
+        }
+        // Strand length: how far the tips hang out from the skull's surface.
+        const float meanR = (hr.x + hr.y + hr.z) / 3.0f;
+        const float strandLen = lenN ? std::max(0.02f, lenSum / float(lenN) - meanR * 0.9f) : 0.0f;
+        const float mobility = std::clamp((strandLen - 0.03f) / 0.22f, 0.12f, 1.0f);
+        std::array<glm::vec3, kHairGuides> pivots{}, tips{};
+        for (int g = 0; g < kHairGuides; ++g) {
+            const float ang = (float(g) + 0.5f) * kSector;
+            const glm::vec3 dir(std::sin(ang), 0.0f, std::cos(ang));
+            pivots[size_t(g)] = hc + glm::vec3(dir.x * hr.x * 0.75f, hr.y * 0.55f, dir.z * hr.z * 0.75f);
+            tips[size_t(g)] = tipW[size_t(g)] > 0.0f ? tipSum[size_t(g)] / tipW[size_t(g)]
+                                                      : hc + glm::vec3(dir.x * hr.x * 1.1f, -strandLen, dir.z * hr.z * 1.1f);
+        }
+        const int firstGuide = int(out.inverseBind.size());
+        if (moving)
+            for (int g = 0; g < kHairGuides; ++g)
+                out.inverseBind.push_back(out.inverseBind[size_t(Head)]); // the guides start where the head is
+        auto toModel = [&](const glm::vec3& m) { return m / scale + glm::vec3(0.0f, minY, 0.0f); };
         auto addHair = [&](const redline::MeshData& hair, redline::SkinnedMeshData& dst) {
             const uint32_t base = uint32_t(dst.bindPose.vertices.size());
-            redline::SkinWeights sw;
-            sw.bone = {uint8_t(Head), 0, 0, 0};
-            sw.weight = {1.0f, 0.0f, 0.0f, 0.0f};
             for (redline::Vertex v : hair.vertices) {
-                v.position = v.position / scale + glm::vec3(0.0f, minY, 0.0f);
+                redline::SkinWeights sw;
+                sw.bone = {uint8_t(Head), 0, 0, 0};
+                sw.weight = {1.0f, 0.0f, 0.0f, 0.0f};
+                if (moving) {
+                    // Sector between the guide centres (guide g sits mid-sector).
+                    const float ang = std::atan2(v.position.x - hc.x, v.position.z - hc.z);
+                    float s = (ang < 0.0f ? ang + 6.2831853f : ang) / kSector - 0.5f;
+                    if (s < 0.0f)
+                        s += float(kHairGuides);
+                    const int a = int(std::floor(s)) % kHairGuides, b = (a + 1) % kHairGuides;
+                    const float f = s - std::floor(s);
+                    const float t = std::clamp(v.uv.y, 0.0f, 1.0f);
+                    const float follow = mobility * t * t * (3.0f - 2.0f * t);
+                    sw.bone = {uint8_t(Head), uint8_t(firstGuide + a), uint8_t(firstGuide + b), 0};
+                    sw.weight = {1.0f - follow, follow * (1.0f - f), follow * f, 0.0f};
+                }
+                v.position = toModel(v.position);
                 dst.bindPose.vertices.push_back(v);
                 dst.bindPose.bounds.include(v.position);
                 dst.weights.push_back(sw);
@@ -632,12 +698,22 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (uint32_t i : hair.indices)
                 dst.bindPose.indices.push_back(base + i);
         };
-        addHair(growHair(scalp, look, 1.0f, seed), out);
+        addHair(hairFull, out);
         if (lightHair) {
             lightHair->inverseBind = out.inverseBind;
             lightHair->bindPose = {};
             lightHair->weights.clear();
             addHair(growHair(scalp, look, 0.16f, seed), *lightHair);
+        }
+        if (hairRig && moving) {
+            hairRig->guides = kHairGuides;
+            for (int g = 0; g < kHairGuides; ++g) {
+                hairRig->pivot[size_t(g)] = toModel(pivots[size_t(g)]);
+                hairRig->tip[size_t(g)] = toModel(tips[size_t(g)]);
+            }
+            hairRig->headCentre = toModel(hc);
+            hairRig->headRadius = meanR / scale;
+            hairRig->length = strandLen;
         }
     }
     return true;

@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -52,7 +53,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
-                               i.mesh->skinned() ? i.bones : -1});
+                               i.mesh->skinned() ? i.bones : -1, i.fade});
 }
 
 Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
@@ -62,7 +63,7 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
     for (int row = 0; row < 3; ++row) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
-    r.extra = glm::vec4(float(std::max(d.bones, 0)), 0.0f, 0.0f, 0.0f);
+    r.extra = glm::vec4(float(std::max(d.bones, 0)), d.fade, 0.0f, 0.0f);
     return r;
 }
 
@@ -116,6 +117,52 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         if (batch.count > 1)
             ++m_stats.batches;
     }
+}
+
+namespace {
+float halton(uint32_t i, uint32_t base)
+{
+    float f = 1.0f, r = 0.0f;
+    while (i > 0) {
+        f /= float(base);
+        r += f * float(i % base);
+        i /= base;
+    }
+    return r;
+}
+} // namespace
+
+CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
+{
+    m_taa.active = temporalAA && size.x > 0 && size.y > 0;
+    m_taa.viewProj = camera.projection * camera.view;
+    m_taa.camera = camera.position;
+    if (!m_taa.active) {
+        m_taa.jitter = glm::vec2(0.0f);
+        return camera;
+    }
+    // A cut (teleport, new camera) or a new size: start the history again.
+    const glm::vec3 moved = camera.position - m_taa.prevCamera;
+    m_taa.historyValid = m_taa.prevActive && m_taa.prevSize == size && glm::dot(moved, moved) < 15.0f * 15.0f;
+    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel.
+    const uint32_t i = (m_taa.frame % 8u) + 1u;
+    m_taa.jitter = glm::vec2(halton(i, 2) - 0.5f, halton(i, 3) - 0.5f);
+    CameraView out = camera;
+    out.projection[2][0] += m_taa.jitter.x * 2.0f / float(size.x);
+    out.projection[2][1] += m_taa.jitter.y * 2.0f / float(size.y);
+    m_taa.prevSize = size;
+    return out;
+}
+
+void Renderer::finishTaaFrame()
+{
+    m_taa.prevActive = m_taa.active;
+    if (!m_taa.active)
+        return;
+    m_taa.prevViewProj = m_taa.viewProj;
+    m_taa.prevCamera = m_taa.camera;
+    m_taa.history ^= 1;
+    ++m_taa.frame;
 }
 
 bool Renderer::prepareOcclusion(const CameraView& camera)
@@ -224,9 +271,51 @@ void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t heig
         log::error("Could not finish the screenshot " + path);
 }
 
+glm::vec4 ColorGrade::curve() const
+{
+    // y = x^a / (x^(a*d) * b + c), with b and c chosen so that 0.18 -> midGrey
+    // and whitePoint -> 1 (Lottes 2016).
+    const double a = std::max(contrast, 0.2f), d = std::clamp(shoulder, 0.5f, 1.2f);
+    const double mi = 0.18, mo = std::clamp(midGrey, 0.02f, 0.9f), hdr = std::max(whitePoint, 1.0f);
+    const double hAD = std::pow(hdr, a * d), mAD = std::pow(mi, a * d), hA = std::pow(hdr, a), mA = std::pow(mi, a);
+    const double den = (hAD - mAD) * mo;
+    if (std::abs(den) < 1e-9)
+        return {1.0f, 1.0f, 1.0f, 0.0f}; // degenerate: x / (x + 0)
+    const double b = (-mA + hA * mo) / den;
+    const double c = (hAD * mA - hA * mAD * mo) / den;
+    return {float(a), float(d), float(b), float(c)};
+}
+
+ColorGrade ColorGrade::mixedWith(const ColorGrade& o, float t) const
+{
+    auto m = [t](auto x, auto y) { return x + (y - x) * t; };
+    ColorGrade g;
+    g.contrast = m(contrast, o.contrast);
+    g.shoulder = m(shoulder, o.shoulder);
+    g.whitePoint = m(whitePoint, o.whitePoint);
+    g.midGrey = m(midGrey, o.midGrey);
+    g.saturation = m(saturation, o.saturation);
+    g.sCurve = m(sCurve, o.sCurve);
+    g.whiteBalance = m(whiteBalance, o.whiteBalance);
+    g.shadows = m(shadows, o.shadows);
+    g.highlights = m(highlights, o.highlights);
+    return g;
+}
+
 Environment Environment::preset(TimeOfDay time)
 {
     Environment e; // Noon is the default
+    // The grades, after the reference study (sun-bleached Florida-style days:
+    // warm whites, rich but not neon colour, cool clean shadows; long orange
+    // evenings with teal shade; violet dusks; nights of warm sodium light over
+    // blue-green shadow, punchy contrast and soft highlight roll-off so neon
+    // and headlights glow instead of clipping).
+    ColorGrade& g = e.grade;
+    g.contrast = 1.68f;
+    g.saturation = 1.16f;
+    g.whiteBalance = {1.02f, 1.0f, 0.97f};
+    g.shadows = {0.975f, 0.995f, 1.03f};
+    g.highlights = {1.025f, 1.008f, 0.975f};
     switch (time) {
     case TimeOfDay::GoldenHour:
         e.sunDirection = glm::normalize(glm::vec3(-0.70f, 0.20f, 0.55f));
@@ -237,7 +326,15 @@ Environment Environment::preset(TimeOfDay time)
         e.groundBounce = {0.30f, 0.22f, 0.16f};
         e.ambientIntensity = 0.5f;
         e.exposure = 1.15f;
+        e.exposureKey = 0.45f;
         e.nightLights = 0.15f;
+        g.contrast = 1.66f;
+        g.shoulder = 0.955f;
+        g.whitePoint = 7.0f;
+        g.saturation = 1.2f;
+        g.whiteBalance = {1.05f, 0.995f, 0.92f};
+        g.shadows = {0.94f, 0.985f, 1.06f};
+        g.highlights = {1.05f, 1.0f, 0.92f};
         break;
     case TimeOfDay::Dusk:
         e.sunDirection = glm::normalize(glm::vec3(-0.75f, 0.035f, 0.60f));
@@ -249,6 +346,13 @@ Environment Environment::preset(TimeOfDay time)
         e.ambientIntensity = 0.45f;
         e.exposure = 1.7f;
         e.nightLights = 0.65f;
+        g.contrast = 1.64f;
+        g.shoulder = 0.95f;
+        g.whitePoint = 8.0f;
+        g.saturation = 1.18f;
+        g.whiteBalance = {1.02f, 0.97f, 1.0f};
+        g.shadows = {0.95f, 0.955f, 1.08f};
+        g.highlights = {1.06f, 0.985f, 0.94f};
         break;
     case TimeOfDay::Night:
         // The "sun" is the moon: dim and blue.
@@ -260,7 +364,15 @@ Environment Environment::preset(TimeOfDay time)
         e.groundBounce = {0.035f, 0.028f, 0.022f};
         e.ambientIntensity = 0.55f;
         e.exposure = 3.2f;
+        e.exposureKey = 0.12f;
         e.nightLights = 1.0f;
+        g.contrast = 1.74f;
+        g.shoulder = 0.93f;
+        g.whitePoint = 10.0f;
+        g.saturation = 1.14f;
+        g.whiteBalance = {1.0f, 0.99f, 1.0f};
+        g.shadows = {0.92f, 0.985f, 1.1f};
+        g.highlights = {1.08f, 1.0f, 0.88f};
         break;
     default:
         break;

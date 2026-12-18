@@ -104,6 +104,11 @@ constexpr GLenum GL_RGBA32F = 0x8814;
 constexpr GLenum GL_TEXTURE_BUFFER = 0x8C2A;
 constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 constexpr GLenum GL_R8 = 0x8229;
+constexpr GLenum GL_R16F = 0x822D;
+constexpr GLenum GL_RG32F = 0x8230;
+constexpr GLenum GL_RG = 0x8227;
+constexpr GLenum GL_CONSTANT_COLOR = 0x8001;
+constexpr GLenum GL_ONE_MINUS_CONSTANT_COLOR = 0x8002;
 constexpr GLenum GL_RED = 0x1903;
 constexpr GLenum GL_RGB = 0x1907;
 constexpr GLenum GL_HALF_FLOAT = 0x140B;
@@ -180,6 +185,7 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(GLenum, CheckFramebufferStatus, (GLenum target))                                              \
     X(void, DrawBuffer, (GLenum buf))                                                               \
     X(void, BlendFunc, (GLenum src, GLenum dst))                                                    \
+    X(void, BlendColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a))                               \
     X(void, DrawBuffers, (GLsizei n, const GLenum* bufs))                                           \
     X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))                                                               \
@@ -261,6 +267,7 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glPixelStorei rlgl_PixelStorei
 #define glReadPixels rlgl_ReadPixels
 #define glBlendFunc rlgl_BlendFunc
+#define glBlendColor rlgl_BlendColor
 #define glDrawBuffers rlgl_DrawBuffers
 #define glUniform2fv rlgl_Uniform2fv
 #define glVertexAttribDivisor rlgl_VertexAttribDivisor

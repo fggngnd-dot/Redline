@@ -25,7 +25,18 @@ struct SkyHere {
 // time (seconds), starting from the time of day's own cloud cover.
 SkyHere skyAt(const glm::vec3& position, float timeSeconds, float baseCloudCover);
 
+// The wind at a point (metres per second, horizontal, with gusts): its
+// direction and strength drift region by region (stronger on the lake shore
+// and up the mountains). Hair, and later flags, smoke and trees, follow it.
+glm::vec3 windAt(const glm::vec3& position, float timeSeconds);
+
 // Sets the environment's sky for the camera's position.
+// Also grades the picture for it (gradeForWeather).
 void applyRegionalSky(const glm::vec3& camera, redline::Environment& env);
+
+// Adjusts the time of day's colour grade (Environment::grade) for the sky
+// here and for wet streets: flatter and cooler under cloud and after rain,
+// softer and warmer in haze, colder toward the north coast.
+void gradeForWeather(const SkyHere& sky, redline::Environment& env);
 
 } // namespace sandbox

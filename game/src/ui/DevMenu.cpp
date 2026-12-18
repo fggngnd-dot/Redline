@@ -129,7 +129,7 @@ void DevMenu::draw(redline::OverlayCanvas& c, glm::ivec2 screen, float s, int te
     c.setFont(theme::kTitleFont);
     c.text("DEV MENU", {top.x + 22.0f * s, top.y + 52.0f * s}, 40.0f * s, theme::gold());
     c.setFont(textFont);
-    c.text("F12 close   Q / E tab   R reset", {top.x + w - 22.0f * s, top.y + 46.0f * s}, 17.0f * s, theme::muted(0.8f),
+    c.text("~ close   Q / E tab   R reset", {top.x + w - 22.0f * s, top.y + 46.0f * s}, 17.0f * s, theme::muted(0.8f),
            redline::TextAlign::Right);
     // Tabs.
     float x = top.x + 22.0f * s;
