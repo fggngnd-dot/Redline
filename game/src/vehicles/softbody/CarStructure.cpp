@@ -199,7 +199,8 @@ CarStructure buildCarStructure(const CarDesign& design, const CarModelData& mode
         return out;
     };
     // A body node at an exact point (where a hinge or latch is), tied to the shell around it.
-    auto anchor = [&](const glm::vec3& p) {
+    // p by value: it is often a node's own position, and addNode may move the node list.
+    auto anchor = [&](glm::vec3 p) {
         const uint16_t a = L.addNode(p, 1.0f);
         for (uint16_t b : nearestBody(p, 4))
             add(a, b, false, false, 0.8f);
