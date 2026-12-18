@@ -77,6 +77,13 @@ public:
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
+    // Dev menu "Stop and reset stress test": clears what stress tests (and
+    // fights) leave behind: props, every car (wrecks and fires with them),
+    // people, animals, police/EMS/fire units and the wanted level, fights,
+    // stealth alarms; the power grid comes back on and the player stands up
+    // healthy where they are (out of any car). Traffic, crowds and parked
+    // cars fill back in on their own.
+    void resetAfterStressTest();
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
     void blastAt(const glm::vec3& centre, float radius, float strength);
 
