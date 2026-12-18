@@ -483,12 +483,12 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.shiftDownRpm = 1300.0f;
         d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
         d.physics.finalDrive = 4.9f;
-        d.physics.centerOfMassHeight = 0.80f;
+        d.physics.centerOfMassHeight = 0.75f; // low: a light truck mustn't lift a wheel in a hard turn
         d.physics.centerOfMassForward = 0.5f;
         d.physics.frontalArea = 6.0f;
         d.physics.dragCoefficient = 0.65f;
         d.physics.suspensionTravel = 0.22f;
-        d.physics.antiRollStiffness = 18000.0f;
+        d.physics.antiRollStiffness = 22000.0f;
         d.physics.maxPitchRollDegrees = 35.0f;
         d.physics.frontSpringHz = 1.5f;
         d.physics.rearSpringHz = 1.7f;
