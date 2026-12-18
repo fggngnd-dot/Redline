@@ -79,6 +79,61 @@ void Combat::give(WeaponId id, int rounds)
     s.spare = std::min(s.spare + std::max(rounds, 0), w.startAmmo * 3);
 }
 
+int Combat::take(WeaponId id)
+{
+    if (id == WeaponId::Fists)
+        return 0;
+    Slot& s = m_slots[size_t(id)];
+    if (!s.owned)
+        return 0;
+    const int rounds = s.magazine + s.spare;
+    s = Slot{};
+    if (m_current == id || m_pending == id) {
+        m_current = m_pending = WeaponId::Fists;
+        m_switch = 0.0f;
+        m_reload = -1.0f;
+        m_swing = -1.0f;
+    }
+    return rounds;
+}
+
+void Combat::strayShot(WeaponId id, const glm::vec3& muzzle, const glm::vec3& dir)
+{
+    const WeaponInfo& w = weaponInfo(id);
+    const glm::vec3 d = glm::normalize(dir);
+    const Hit hit = traceBullet(muzzle, d, w.range);
+    ShotEvent shot;
+    shot.weapon = id;
+    shot.muzzle = muzzle;
+    shot.end = hit.hit ? hit.point : muzzle + d * w.range;
+    shot.hit = hit.hit;
+    m_shots.push_back(shot);
+    if (hit.hit)
+        applyHit(hit, d, w, id, false);
+    Gunshot g;
+    g.position = muzzle;
+    g.direction = d;
+    g.hitPoint = shot.end;
+    g.loudness = w.loudness;
+    g.time = m_noise.now;
+    g.weapon = w.cls;
+    bump(g);
+}
+
+void Combat::dentCar(Car& car, const glm::vec3& point, const glm::vec3& normal, float depth, float radius)
+{
+    const glm::quat inv = glm::inverse(car.current.rotation);
+    Dent d;
+    d.point = inv * (point - car.current.position);
+    d.direction = -(inv * normal);
+    d.depth = depth;
+    d.radius = radius;
+    if (car.dents.size() < 48)
+        car.dents.push_back(d);
+    ++car.damageVersion;
+    car.damage = std::min(1.0f, car.damage + depth * 0.8f);
+}
+
 void Combat::select(WeaponId id)
 {
     if (!owned(id) || (id == m_current && m_switch <= 0.0f))
@@ -585,7 +640,7 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
     Slot& slot = m_slots[size_t(m_current)];
 
     if (isMelee(m_current)) {
-        if (playerCar)
+        if (playerCar || externalMelee)
             return;
         if (firePressed && m_swing < 0.0f) {
             m_swing = 0.0f;

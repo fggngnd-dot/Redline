@@ -495,6 +495,11 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
     using K = Disturbance::Kind;
     if (!onFoot(p.state) || p.role != Pedestrian::Role::Civilian || p.hidden)
         return;
+    // Brawling: only gunfire (or a gun pointed at them) breaks it up.
+    if (p.state == S::Fighting && !(d.kind == K::Gunshot || d.kind == K::WeaponShown))
+        return;
+    if (p.state == S::Fighting)
+        p.inFight = false;
     Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));
     // Did they see it? Things behind them only count when close or loud.
     const glm::vec2 to = glm::vec2(d.position.x - p.position.x, d.position.z - p.position.z);
@@ -893,7 +898,7 @@ void PedestrianSystem::blast(const glm::vec3& centre, float radius, float streng
 void PedestrianSystem::makeWay(const glm::vec3& who, float radius)
 {
     for (auto& p : m_people) {
-        if (!onFoot(p->state))
+        if (!onFoot(p->state) || p->held)
             continue;
         glm::vec2 d{p->position.x - who.x, p->position.z - who.z};
         const float len = glm::length(d);
@@ -911,7 +916,7 @@ void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, flo
     const float speed = glm::length(v);
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
-        if (!onFoot(p.state) || p.hidden || p.stationed)
+        if (!onFoot(p.state) || p.hidden || p.stationed || p.held)
             continue;
         glm::vec2 d{p.position.x - who.x, p.position.z - who.z};
         const float len = glm::length(d);
@@ -920,6 +925,8 @@ void PedestrianSystem::bump(const glm::vec3& who, const glm::vec3& velocity, flo
         d /= len;
         // Running into them: how hard, along the line between you.
         const float closing = glm::dot(v - p.velocity, d);
+        if (closing > 1.6f && m_bumped.size() < 16)
+            m_bumped.push_back(p.id); // (some people take that personally: fight/)
         if (closing > 2.4f) {
             motion::Hit h;
             h.kind = motion::Hit::Kind::Push;
@@ -948,6 +955,8 @@ void PedestrianSystem::recover(Pedestrian& p)
     p.stateTime = 0.0f;
     if (p.role != Pedestrian::Role::Civilian) {
         p.state = S::Responding;
+    } else if (p.inFight) {
+        p.state = S::Fighting; // back into it
     } else if (p.stationed) {
         p.state = S::Idle;
     } else if (p.injury > 0.05f || p.beforeStagger == S::Fleeing) {
@@ -1258,8 +1267,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 p.stateTime = 0.0f;
             }
             break;
+        case S::Fighting:
+        case S::Watching:
         case S::Responding: {
             // Police, paramedics, firefighters: go where they're told, face what they're told.
+            // (Fighters and people watching a fight too: fight/FightSystem.h gives the orders.)
             const Pedestrian::Orders& o = p.orders;
             if (o.hasGoal) {
                 const glm::vec2 d = o.goal - pos;
@@ -1376,6 +1388,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             if (t >= 1.0f && p.role != Pedestrian::Role::Civilian) {
                 p.stateTime = 0.0f;
                 p.state = S::Responding; // back to work
+            } else if (t >= 1.0f && p.inFight) {
+                p.stateTime = 0.0f;
+                p.state = S::Fighting;
             } else if (t >= 1.0f) {
                 p.stateTime = 0.0f;
                 p.state = S::Fleeing;
@@ -1390,7 +1405,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
 
         // Keep a little room from the people around them.
         if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
-            ((p.state == S::Responding || p.state == S::Investigating) && glm::length(want) > 0.3f)) {
+            ((p.state == S::Responding || p.state == S::Investigating || p.state == S::Watching) && glm::length(want) > 0.3f)) {
             for (const auto& o : m_people) {
                 if (o.get() == &p || !onFoot(o->state) || o->hidden)
                     continue;
@@ -1424,7 +1439,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             p.stagger = std::max(0.0f, p.stagger - dt);
         }
         // Smooth starts and stops.
-        const float accel = p.state == S::Fleeing || (p.state == S::Responding && p.orders.speed > 3.0f) ? 7.0f : 3.0f;
+        const float accel = p.state == S::Fighting ? 14.0f
+                          : p.state == S::Fleeing || (p.state == S::Responding && p.orders.speed > 3.0f) ? 7.0f : 3.0f;
         const glm::vec2 dv = want - p.velocity;
         const float dvl = glm::length(dv);
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
@@ -1435,7 +1451,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)
             faceYaw = yawToward(p.velocity);
-        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : 4.5f));
+        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : p.state == S::Fighting ? 12.0f : 4.5f));
         p.loco.speed = speed;
         p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
         p.loco.gait = pedGait(p);
@@ -1493,6 +1509,11 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     default:
         break;
+    }
+    if ((p.state == S::Fighting || p.state == S::Watching) && p.stance.mode != fight::Stance::Mode::Off) {
+        fight::Stance st = p.stance;
+        st.moving = p.loco.speed > 0.5f;
+        fight::applyStance(pose, st, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]);
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);

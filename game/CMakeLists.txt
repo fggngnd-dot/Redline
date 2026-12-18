@@ -6,6 +6,13 @@ add_library(RedlineGame STATIC
     src/Animation.cpp
     src/Animation.h
     # Motion capture and active ragdolls
+    # Hand-to-hand fighting
+    src/fight/FightPose.cpp
+    src/fight/FightPose.h
+    src/fight/FightSystem.cpp
+    src/fight/FightSystem.h
+    src/fight/Styles.cpp
+    src/fight/Styles.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp

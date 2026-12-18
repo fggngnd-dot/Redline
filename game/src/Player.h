@@ -7,6 +7,7 @@
 
 #include "Animation.h"
 #include "combat/WeaponPose.h"
+#include "fight/FightPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
 
@@ -89,6 +90,13 @@ public:
     // weaponHold.aimYaw and strafes instead of turning to run.
     combat::WeaponHold weaponHold;
     float aimYaw = 0.0f; // radians, same convention as yaw()
+
+    // Hand-to-hand fighting (set before each step by fight/FightSystem.h): the
+    // body's fighting pose, a step in with a strike (m/s, world; zero: walk as
+    // usual), and rooted: feet planted (mid-throw, choking someone).
+    fight::Stance fightStance;
+    glm::vec3 fightDrive{0.0f};
+    bool fightRooted = false;
 
     // How the body is doing (set before each step from body/Body.h's effects).
     struct BodyMods {

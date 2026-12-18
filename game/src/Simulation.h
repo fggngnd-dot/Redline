@@ -14,6 +14,7 @@
 #include "World.h"
 #include "combat/Combat.h"
 #include "damage/Scene.h"
+#include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
 #include "hud/HudLogic.h"
 #include "power/PowerGrid.h"
@@ -39,6 +40,8 @@ struct SimInput : PlayerInput {
     combat::CombatInput combat;          // weapons: aim, fire, reload, switch
     hunting::HuntingInput hunting;       // skin, trade, hunter's eye
     power::PowerInput power;             // E at a substation: cut the padlock, trip the breakers
+    fight::FightInput fight;             // hand to hand: strike, kick, guard, slip, style (grab comes from enterExit)
+    bool enterHeld = false;              // the enter / grab key (F) is held down
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -173,6 +176,16 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
 
+    // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
+    // brawls, disarms, dropped weapons.
+    fight::FightSystem& fight() { return *m_fight; }
+    const fight::FightSystem& fight() const { return *m_fight; }
+    bool fightEnabled = true;
+    // Dev menu and tests: a fight starts near the player.
+    bool startStreetFight() { return m_fight->startStreetFight(*m_peds, m_player->feet(), 4.0f, 45.0f); }
+    int startBrawl(int people) { return m_fight->startBrawl(*m_peds, m_player->feet(), people, 25.0f); }
+    bool pickFight(uint8_t weapon) { return m_fight->pickFightWithPlayer(*m_peds, m_player->feet(), weapon, 35.0f); }
+
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
@@ -202,6 +215,12 @@ private:
     void stepBody(const SimInput& input);
     void stepStealth(const SimInput& input);
     void stepPower(const SimInput& input);
+    void stepFight(const SimInput& input, bool grab, bool afterPhysics);
+    void applyFight(const fight::FightEvents& ev);
+    std::unique_ptr<fight::FightSystem> m_fight;
+    float m_lastAssault = -100.0f;
+    uint32_t m_assaultIncident = 0;
+    bool m_fightGrab = false;
     std::unique_ptr<power::PowerGrid> m_grid;
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
