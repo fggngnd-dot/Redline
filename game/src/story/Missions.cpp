@@ -653,6 +653,26 @@ void MissionSystem::putIn(Simulation& sim, uint32_t id)
         sim.putPlayerInCar(*c);
 }
 
+void MissionSystem::goToStart(Simulation& sim, const std::string& id) const
+{
+    const int i = find(id);
+    if (i < 0 || m_missions[size_t(i)].startMarker.empty())
+        return;
+    const Mission& m = m_missions[size_t(i)];
+    const Marker* k = m.marker(m.startMarker);
+    if (!k || !k->resolved)
+        return;
+    glm::vec2 p = k->at;
+    float yaw = 0.0f;
+    if (k->hasKerb) { // on the pavement, facing the street
+        const glm::vec2 fwd(std::sin(k->kerbYaw), std::cos(k->kerbYaw));
+        const glm::vec2 right(-fwd.y, fwd.x);
+        p += right * 3.5f;
+        yaw = std::atan2(-right.x, -right.y);
+    }
+    sim.dropPlayerAt(p.x, p.y, yaw);
+}
+
 bool MissionSystem::start(Simulation& sim, StoryState& story, const std::string& id)
 {
     const int i = find(id);
@@ -1455,6 +1475,20 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         else if (sim.playerCar() && d < 25.0f)
             m_hint = "Get out and grab " + name;
         return false;
+    }
+    case Op::Scrap: {
+        Car* c = jobCar(sim, s.a);
+        if (c) {
+            if (sim.playerCar() == c) { // Teo steps out on the driver's side
+                const glm::vec3 side = c->current.rotation * glm::vec3(1.9f, 0.0f, 0.0f);
+                const glm::vec3 fwd = c->current.rotation * glm::vec3(0, 0, 1);
+                sim.dropPlayerAt(c->current.position.x + side.x, c->current.position.z + side.z, std::atan2(fwd.x, fwd.z));
+            }
+            sim.cars().remove(c);
+        }
+        m_cars.erase(s.a);
+        m_borrowed.erase(s.a);
+        return true;
     }
     case Op::Wanted: sim.setWanted(s.n); return true;
     case Op::LoseCops: {

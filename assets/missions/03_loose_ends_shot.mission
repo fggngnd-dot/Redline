@@ -1,0 +1,53 @@
+# Redline, Act 1, mission 3 (when the teller was shot in "Out"):
+# "Loose Ends". The teller died. Unit 9 has the partial plate and is sitting
+# on the Mill Ave garages. Get the car out past the stakeout, lose them,
+# crush it.  ->  heat.bank stays high, standing.unit9 down
+
+mission loose_ends_shot
+title "Loose Ends"
+kind story
+act 1
+giver "Ozzie Kowalczyk"
+blurb "A dead teller, a partial plate, and Unit 9 sitting on your garage."
+variant_of loose_ends
+requires done.calle26 and choice.out.teller == 1
+start garage 5
+
+cast teo "Teo" voice 1
+cast ozzie "Ozzie" voice 0
+cast yard "Crusher man" voice 0
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker bay near garage 0 0
+marker crusher place "Calder Auto Crusher" kerb
+marker crushspot near crusher 0 0
+marker yardspot near crusher 3 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+say ozzie phone "The teller died in the hospital last night. It's murder now, Teodoro."
+say ozzie phone "Unit 9 has a partial plate. Your car's still in that garage, and they're watching it."
+say teo "Then I take it out from under them."
+say ozzie phone "Then you take it straight to the crusher on Calder. Nowhere else."
+wait_talk
+car getaway 2 at bay paint 5
+objective "Get in the getaway car"
+enter getaway
+fail_if wrecked getaway "The car's wrecked with Unit 9 all over it."
+say ozzie phone "That's them. Unmarked. Go!"
+wanted 3
+checkpoint escape
+objective "Lose Unit 9"
+lose_cops
+objective "Take the car to Calder Auto Crusher"
+reach crushspot in getaway 9 stop
+clear_fail wrecked
+scrap getaway
+actor yard 5 at yardspot 270
+say yard "Cops on your tail? Then I never saw it. Into the crusher she goes."
+say ozzie phone "Good. Now stay off the streets for a while. A dead teller doesn't go away."
+set heat.bank 3
+add standing.unit9 -10
+log "Loose ends: Teo pulled the car out from under a Unit 9 stakeout"
+wait_talk
+pass

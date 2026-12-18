@@ -1,0 +1,74 @@
+# Redline, Act 1, mission 3 (when the teller was taken hostage in "Out"):
+# "Loose Ends". Lena Shaw of WMLC Channel 7 has the teller's interview and a
+# sketch of the driver. She'll meet Teo at Tribulation Tower before the
+# six o'clock news. Then the car goes in the crusher.
+#   choice.loose_ends_hostage.lena   1 pay  2 lie (blame the Ashby Boys)  3 threaten
+#   lena.paid / lena.lied / lena.enemy
+
+mission loose_ends_hostage
+title "Loose Ends"
+kind story
+act 1
+giver "Lena Shaw"
+blurb "A reporter has the hostage's story, and a sketch of the driver."
+variant_of loose_ends
+requires done.calle26 and choice.out.teller == 2
+start garage 5
+
+cast teo "Teo" voice 1
+cast lena "Lena Shaw" voice 3
+cast yard "Crusher man" voice 0
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker bay near garage 0 0
+marker tower place "Tribulation Tower" kerb
+marker lenaspot near tower 0 5
+marker crusher place "Calder Auto Crusher" kerb
+marker crushspot near crusher 0 0
+marker yardspot near crusher 3 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+say lena phone "Mr. Marisol? Lena Shaw, Channel 7. The teller you took for a ride gave me an hour of tape."
+say lena phone "And a very good sketch of the driver. Tribulation Tower, front steps. Before the six o'clock."
+wait_talk
+car getaway 2 at bay paint 5
+objective "Meet Lena Shaw at Tribulation Tower"
+enter any
+checkpoint meet
+reach tower in_car 14 stop
+actor lena 10 at lenaspot 180
+say lena "You came. Most people in that sketch run."
+choice lena "Lena: \"So. Why shouldn't this run at six?\"" 15 1
+  option pay "Pay for the tape ($2,000)"
+  option lie "Blame the Ashby Boys"
+  option threaten "Threaten her"
+if choice.lena == pay
+  say lena "Two grand. A sketch is just a drawing, I suppose."
+  cash -2000
+  set lena.paid 1
+elif choice.lena == lie
+  say teo "It was an Ashby crew. Look at their yard on Ashby Road."
+  say lena "If you're lying, Mr. Marisol, I'll find out. That's the job."
+  set lena.lied 1
+  add standing.calle26 5
+else
+  say teo "Run it, and the next story's about you."
+  say lena "Noted. On the record."
+  set lena.enemy 1
+  add heat.bank 1
+end
+wait_talk
+objective "Get the getaway car from the Mill Ave garages"
+enter getaway
+fail_if wrecked getaway "The car's wrecked where anyone can find it."
+objective "Take the car to Calder Auto Crusher"
+reach crushspot in getaway 9 stop
+clear_fail wrecked
+scrap getaway
+actor yard 5 at yardspot 270
+say yard "Pretty thing. Into the crusher she goes."
+set heat.bank 1
+log "Loose ends: Teo dealt with Lena Shaw and crushed the car"
+wait_talk
+pass

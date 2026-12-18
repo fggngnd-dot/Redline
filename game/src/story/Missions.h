@@ -91,6 +91,8 @@ public:
 
     // Starts a mission now (the dev menu, "new story"). False if there's no such mission.
     bool start(Simulation& sim, StoryState& story, const std::string& id);
+    // Dev menu, --mission: puts Teo at a mission's start marker first (if it has one).
+    void goToStart(Simulation& sim, const std::string& id) const;
     // Drops the mission in progress (everything it spawned goes, the story's flags go back).
     void abandon(Simulation& sim, StoryState& story);
     // Dev menu, screenshots and tests: plays the step in progress like a very
