@@ -1666,6 +1666,17 @@ int run(int argc, char** argv)
                 cpu += v;
             }
             out.push_back(cpu);
+            // Where the graphics card's time goes (Direct3D 12 timestamps, a couple of frames late).
+            if (!rs.gpuPasses.empty()) {
+                char v[64];
+                std::snprintf(v, sizeof v, "GPU ms: %.1f =", double(rs.gpuFrameMs));
+                std::string gpu = v;
+                for (const redline::RenderStats::GpuPass& p : rs.gpuPasses) {
+                    std::snprintf(v, sizeof v, " %s %.1f", p.name, double(p.ms));
+                    gpu += v;
+                }
+                out.push_back(gpu);
+            }
             return out;
         };
     }

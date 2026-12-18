@@ -397,6 +397,26 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].allocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
+    {
+        // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
+        D3D12_QUERY_HEAP_DESC qd{};
+        qd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+        qd.Count = kFrames * kMaxTimestamps;
+        const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(uint64_t(qd.Count) * sizeof(uint64_t));
+        void* mapped = nullptr;
+        if (SUCCEEDED(m_queue->GetTimestampFrequency(&m_timestampFrequency)) && m_timestampFrequency > 0 &&
+            SUCCEEDED(m_device->CreateQueryHeap(&qd, IID_PPV_ARGS(&m_timestamps))) &&
+            SUCCEEDED(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                        nullptr, IID_PPV_ARGS(&m_timestampReadback))) &&
+            SUCCEEDED(m_timestampReadback->Map(0, nullptr, &mapped))) {
+            m_timestampData = static_cast<const uint64_t*>(mapped);
+        } else {
+            m_timestamps.Reset();
+            m_timestampReadback.Reset();
+            log::warn("GPU timestamps not available: no per-pass GPU timings");
+        }
+    }
     m_commandList->Close();
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].uploadAllocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_uploadList)),
@@ -1291,6 +1311,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
 
     Frame& frame = m_frames[m_frameIndex];
+    // This frame slot's timestamps from kFrames ago are finished (its fence was waited on): turn them into pass times.
+    if (m_timestampData && m_timestampCount[m_frameIndex] > 1) {
+        const uint64_t* t = m_timestampData + size_t(m_frameIndex) * kMaxTimestamps;
+        m_lastGpuPasses.clear();
+        const double toMs = 1000.0 / double(m_timestampFrequency);
+        for (uint32_t k = 1; k < m_timestampCount[m_frameIndex]; ++k)
+            m_lastGpuPasses.push_back({m_timestampNames[m_frameIndex][k], t[k] >= t[k - 1] ? float(double(t[k] - t[k - 1]) * toMs) : 0.0f});
+        const uint64_t first = t[0], last = t[m_timestampCount[m_frameIndex] - 1];
+        m_lastGpuFrameMs = last >= first ? float(double(last - first) * toMs) : 0.0f;
+    }
+    m_stats.gpuPasses = m_lastGpuPasses;
+    m_stats.gpuFrameMs = m_lastGpuFrameMs;
+    m_timestampCount[m_frameIndex] = 0;
     const glm::vec3 camPos = camera.position;
     const glm::mat4& glProj = camera.projection;
     const float nearPlane = glProj[3][2] / (glProj[2][2] - 1.0f);
@@ -1527,6 +1560,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
     };
 
+    // GPU timestamps: one after each pass (named for the pass it ends).
+    auto stamp = [&](const char* name) {
+        uint32_t& n = m_timestampCount[m_frameIndex];
+        if (!m_timestamps || n >= kMaxTimestamps)
+            return;
+        cl->EndQuery(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps + n);
+        m_timestampNames[m_frameIndex][n] = name;
+        ++n;
+    };
+    stamp("start");
+
     // 1) Shadows.
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_DEPTH_WRITE);
     {
@@ -1548,6 +1592,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         }
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    stamp("shadows");
 
     // 2) Scene.
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1581,6 +1626,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("scene");
     // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
     if (ambientOcclusion) {
         drawFullscreen(cl, m_ssaoPso.Get(), m_ao, T_SSAO);
@@ -1589,10 +1635,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     transition(cl, m_aoBlur, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("ambient occl.");
     // 4) Sky + reflections.
     drawFullscreen(cl, m_compositePso.Get(), m_composite, T_COMPOSITE);
     transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("sky+reflect");
     // 4) Bloom: shrink step by step, then grow back adding each level.
     if (fc.bloomStrength > 0.0f) {
         for (uint32_t i = 0; i < m_bloomCount; ++i) {
@@ -1611,6 +1659,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (m_bloomCount > 0)
         transition(cl, m_bloom[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    stamp("bloom");
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
     // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.
@@ -1625,7 +1674,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     } else {
         drawFullscreen(cl, m_tonemapPso.Get(), back, T_TONEMAP, 0, fxA, fxRows); // same format as the LDR target
     }
+    stamp("tonemap+AA");
     drawOverlay(cl, back);
+    stamp("HUD");
+    if (m_timestamps && m_timestampCount[m_frameIndex] > 0)
+        cl->ResolveQueryData(m_timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, m_frameIndex * kMaxTimestamps,
+                             m_timestampCount[m_frameIndex], m_timestampReadback.Get(),
+                             uint64_t(m_frameIndex) * kMaxTimestamps * sizeof(uint64_t));
 
     // A screenshot asked for: copy the finished frame into a buffer the CPU can read.
     ComPtr<ID3D12Resource> screenshot;

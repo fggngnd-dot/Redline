@@ -32,6 +32,17 @@ void Bench::frame(const redline::RenderStats& stats, size_t submitted)
     m_submitted += double(submitted);
     m_vram = std::max(m_vram, stats.gpuMemoryMB);
     ++m_samples;
+    if (!stats.gpuPasses.empty()) {
+        for (const redline::RenderStats::GpuPass& p : stats.gpuPasses) {
+            auto [it, fresh] = m_gpu.try_emplace(p.name, 0.0, 0.0f);
+            if (fresh)
+                m_gpuOrder.push_back(p.name);
+            it->second.first += double(p.ms);
+            it->second.second = std::max(it->second.second, p.ms);
+        }
+        m_gpuFrame += double(stats.gpuFrameMs);
+        ++m_gpuSamples;
+    }
 }
 
 void Bench::finish(const std::string& apiName, const std::string& gpuName)
@@ -71,6 +82,16 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
     if (m_vram > 0.0f) {
         std::snprintf(line, sizeof line, "Video memory: %.0f MB at most\n", double(m_vram));
         out += line;
+    }
+    if (m_gpuSamples > 0) {
+        const double g = double(m_gpuSamples);
+        std::snprintf(line, sizeof line, "GPU time per frame: %.2f ms average\n", m_gpuFrame / g);
+        out += line;
+        for (const std::string& name : m_gpuOrder) {
+            const auto& [total, worst] = m_gpu[name];
+            std::snprintf(line, sizeof line, "  %-16s %7.2f ms average, %7.2f ms worst\n", name.c_str(), total / g, double(worst));
+            out += line;
+        }
     }
     out += "CPU time per frame (main thread):\n";
     for (const redline::profile::Section& sec : redline::profile::totals().sections) {

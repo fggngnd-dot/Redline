@@ -144,6 +144,14 @@ struct RenderStats {
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
+    // How long each pass took on the graphics card (Direct3D 12, a few frames
+    // late: measured with GPU timestamps). Empty where it isn't measured.
+    struct GpuPass {
+        const char* name = "";
+        float ms = 0.0f;
+    };
+    std::vector<GpuPass> gpuPasses;
+    float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
 };

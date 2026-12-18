@@ -112,6 +112,16 @@ private:
         uint8_t* bonesPtr = nullptr;
         size_t boneBytes = 0;
     };
+    // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
+    static constexpr uint32_t kMaxTimestamps = 16;
+    ComPtr<ID3D12QueryHeap> m_timestamps;
+    ComPtr<ID3D12Resource> m_timestampReadback; // mapped
+    const uint64_t* m_timestampData = nullptr;
+    uint64_t m_timestampFrequency = 0;
+    std::array<std::array<const char*, kMaxTimestamps>, kFrames> m_timestampNames{};
+    std::array<uint32_t, kFrames> m_timestampCount{};
+    std::vector<RenderStats::GpuPass> m_lastGpuPasses;
+    float m_lastGpuFrameMs = 0.0f;
     // This frame's instance records and draw batches (reused to avoid allocations).
     std::vector<InstanceRecord> m_records;
     std::vector<DrawBatch> m_batches;

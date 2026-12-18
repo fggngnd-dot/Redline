@@ -1,6 +1,7 @@
 #pragma once
 #include <redline/Renderer.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,11 @@ private:
     double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0;
     size_t m_samples = 0;
     float m_vram = 0.0f;
+    // GPU pass times (Direct3D 12): sum and worst per pass, in first-seen order.
+    std::vector<std::string> m_gpuOrder;
+    std::map<std::string, std::pair<double, float>> m_gpu;
+    double m_gpuFrame = 0.0;
+    size_t m_gpuSamples = 0;
 };
 
 } // namespace sandbox
