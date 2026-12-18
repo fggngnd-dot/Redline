@@ -15,8 +15,11 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "hud/HudLogic.h"
+#include "redline/Audio.h"
 
+#include <algorithm>
 #include <cmath>
+#include <memory>
 #include <glm/geometric.hpp>
 #include <cstdio>
 #include <string>
@@ -156,6 +159,40 @@ int main()
         check(tall > 3, "...some of them towers over 40 m", tall);
         check(bad == 0, "...every box the right way round", bad);
         check(highest < 600.0f, "...no absurd heights", highest);
+    }
+
+    std::printf("Pausing the game pauses its sounds:\n");
+    {
+        // A steady tone on a bus: counts how many frames it has played.
+        struct Tone final : redline::audio::Voice {
+            redline::audio::Bus which;
+            int played = 0;
+            explicit Tone(redline::audio::Bus b) : which(b) {}
+            redline::audio::Bus bus() const override { return which; }
+            void render(float* out, int frames, float) override
+            {
+                for (int i = 0; i < frames * 2; ++i)
+                    out[i] += 0.1f;
+                played += frames;
+            }
+        };
+        redline::audio::AudioDevice device(false);
+        auto world = std::make_shared<Tone>(redline::audio::Bus::Effects);
+        auto radio = std::make_shared<Tone>(redline::audio::Bus::Radio);
+        auto menu = std::make_shared<Tone>(redline::audio::Bus::Interface);
+        device.add(world);
+        device.add(radio);
+        device.add(menu);
+        std::vector<float> buf(512 * 2, 0.0f);
+        device.mix(buf.data(), 512);
+        device.paused = true;
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        device.mix(buf.data(), 512);
+        check(world->played == 512 && radio->played == 512, "the world's sounds and the radio hold while paused", world->played + radio->played);
+        check(menu->played == 1024, "the menu still makes its sounds", menu->played);
+        device.paused = false;
+        device.mix(buf.data(), 512);
+        check(world->played == 1024 && radio->played == 1024, "and carry on from the same spot when play resumes", world->played);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll HUD checks passed\n", g_failures);

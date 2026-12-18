@@ -50,6 +50,9 @@ public:
     // Each bus's volume (0..1, on top of the master volume). Changes glide
     // over one audio block, so moving a slider never clicks.
     std::atomic<float> busVolume[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    // The game is paused: every voice but the menus' (Interface and Music buses) holds where
+    // it is, silent, and carries on from the same spot when play resumes.
+    std::atomic<bool> paused{false};
     // Both speakers play the same mix (for one ear / one speaker).
     std::atomic<bool> mono{false};
 

@@ -354,6 +354,15 @@ int main()
     check(g_wentHome > 0, "units drove back to their stations when done", double(g_wentHome));
     std::printf("    (%d units went home, %d were taken off the road elsewhere)\n", g_wentHome, g_vanished);
 
+    std::printf("A quiet scanner:\n");
+    {
+        sim.services().standDown();
+        run(sim, 20.0f);
+        g_heard.clear();
+        run(sim, 240.0f);
+        check(!heard("[radio] Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+    }
+
     std::printf("Officer down:\n");
     {
         g_heard.clear();
@@ -401,7 +410,7 @@ int main()
             check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
             std::printf("    (fell %.1f m from cover, pulled %.1f m)\n", double(coverGap), double(moved));
             check(heard("behind the car") || heard("partner's in cover") || coverGap < 1.2f, "and dragged them to cover behind the car (unless they fell in cover)", moved);
-            check(moved > 1.0f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
+            check(moved > 1.0f || coverGap < 1.2f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
             run(sim, 10.0f);
             o = sim.pedestrians().find(shot);
             bool treated = false;

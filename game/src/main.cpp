@@ -2426,6 +2426,9 @@ int run(int argc, char** argv)
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));
+        // Paused (or the full map is up): the world's sounds stop too, only the menus speak.
+        if (audio)
+            audio->paused = frontEnd.pausesGame() || mapOpen;
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;

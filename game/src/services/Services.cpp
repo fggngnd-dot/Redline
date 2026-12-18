@@ -140,6 +140,7 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
     l.text = text;
     l.urgent = urgent;
     l.overlap = overlap;
+    m_lastRadioAt = std::max(m_lastRadioAt, when);
     m_pendingRadio.push_back({when, l});
 }
 
@@ -152,6 +153,7 @@ void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::st
     l.text = text;
     l.urgent = urgent;
     l.overlap = overlap;
+    m_lastRadioAt = std::max(m_lastRadioAt, when);
     m_pendingRadio.push_back({when, l});
 }
 
@@ -220,9 +222,15 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
 {
     if (time < m_nextChatter)
         return;
+    // Other units' business is only on the air while the player is wanted (an
+    // idle scanner is silent), and never on top of the player's own manhunt: it
+    // waits for a real lull, with nothing else queued.
+    if (!m_wanted.active() || time - m_lastRadioAt < 15.0f || !m_pendingRadio.empty()) {
+        m_nextChatter = time + 5.0f;
+        return;
+    }
     const uint32_t seed = m_radioSeed++ * 2654435761u + uint32_t(time);
-    // A quiet radio between calls; busier during a manhunt.
-    m_nextChatter = time + (m_wanted.active() ? 28.0f : 40.0f) + float(seed % 30u);
+    m_nextChatter = time + 45.0f + float(seed % 40u);
     const int beat = 20 + int(seed % 60u); // somebody else's beat car
     const std::string unit = std::to_string(beat);
     // Somewhere else in the district.

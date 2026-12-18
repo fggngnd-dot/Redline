@@ -810,19 +810,21 @@ void DispatchRadio::update(float dt)
     if (m_playingOverlap && m_playingOverlap->finished()) {
         m_device->remove(m_playingOverlap.get());
         m_playingOverlap.reset();
+        m_gap = 0.5f;
     }
     m_gap = std::max(0.0f, m_gap - dt);
     Clip main, side;
     bool startMain = false, startSide = false;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_playing && m_gap <= 0.0f && !m_ready.empty()) {
+        // One voice on the air at a time: the main traffic first, background traffic
+        // only in the quiet between (it never talks over a call).
+        if (!m_playing && !m_playingOverlap && m_gap <= 0.0f && !m_ready.empty()) {
             main = std::move(m_ready.front());
             m_ready.pop_front();
             startMain = true;
-        }
-        // Background traffic: on its own channel, it may step on the main one (but not on itself).
-        if (!m_playingOverlap && !m_readyOverlap.empty()) {
+        } else if (!m_playing && !m_playingOverlap && m_gap <= 0.0f && m_ready.empty() && !m_readyOverlap.empty() &&
+                   std::none_of(m_todo.begin(), m_todo.end(), [](const RadioLine& l) { return !l.overlap; })) {
             side = std::move(m_readyOverlap.front());
             m_readyOverlap.pop_front();
             startSide = true;
@@ -835,7 +837,7 @@ void DispatchRadio::update(float dt)
         m_device->add(m_playing);
     }
     if (startSide) {
-        m_playingOverlap = std::make_shared<ClipVoice>(std::move(side.samples), side.rate, volume.load() * 0.45f);
+        m_playingOverlap = std::make_shared<ClipVoice>(std::move(side.samples), side.rate, volume.load() * 0.7f);
         m_device->add(m_playingOverlap);
     }
 }
