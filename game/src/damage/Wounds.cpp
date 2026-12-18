@@ -232,7 +232,7 @@ float BodyDamage::armWorks(bool left) const
 
 bool BodyDamage::canStand() const
 {
-    if (dead || !conscious() || paralysed)
+    if (dead || !conscious() || paralysed || legsGave)
         return false;
     const float l = legWorks(true), r = legWorks(false);
     return std::min(l, r) > 0.2f && l + r > 0.9f;
@@ -316,6 +316,14 @@ void BodyDamage::step(float dt)
     pain = std::max(0.0f, pain - dt * 0.004f);
     if (dead)
         return;
+    if (legsGiveIn > 0.0f) {
+        legsGiveIn -= dt;
+        if (legsGiveIn <= 0.0f) {
+            legsGiveIn = -1.0f;
+            legsGave = true; // the adrenaline runs out: down they go
+            ++version;
+        }
+    }
     const float lost = bloodLost();
     float c = 1.0f - std::clamp((lost - kUnconsciousLoss * 0.6f) / (kUnconsciousLoss * 0.55f), 0.0f, 1.0f);
     if (headCrushed)
@@ -343,6 +351,7 @@ void BodyDamage::treat(float dt)
         if (w.bleed <= 0.0f)
             continue;
         w.treated = true;
+        legsGiveIn = -1.0f; // pressure on it: they won't drop from this one now
         w.bleed *= std::exp(-dt / 2.5f);
         if (w.bleed < 0.05f)
             w.bleed = 0.0f;
@@ -551,6 +560,19 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
         out.reaction = R::InstantDeath;
         return out;
     }
+    // Most people shot don't drop on the spot: unless the brain or spine is
+    // hit (or a big round wrecks the heart), they flinch, stagger, clutch it
+    // and keep going on adrenaline for a few seconds, and a bad wound drops
+    // them a moment later (fadeIn). Some go straight down anyway (shock, a
+    // bone giving way, the fright of it), more often the more it hurts.
+    auto fadeIn = [&](float lo, float hi) {
+        float t = dice.range(lo, hi) / std::max(0.6f, e);
+        if (body.legsGiveIn > 0.0f)
+            t = std::min(t, body.legsGiveIn * 0.5f); // shot again while fading: sooner
+        body.legsGiveIn = t;
+        out.collapseIn = t;
+    };
+    const bool fatigued = body.pain > 0.75f; // hit before: the next one is likelier to drop them
     switch (organ) {
     case Organ::Brain:
         if (w.kind == WoundKind::Bruise) {
@@ -562,15 +584,21 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
         }
         break;
     // Only a truly fatal hit kills on the spot (the brain, a rifle round
-    // through the heart); everything else leaves them down and bleeding.
+    // through the heart); everything else leaves them hurt and bleeding.
     case Organ::Heart:
         if (e > 1.8f && dice.chance(0.7f))
             kill(body, Organ::Heart, hit.cause, out);
-        else
+        else if (dice.chance(std::min(0.8f, 0.25f + 0.15f * e + (fatigued ? 0.25f : 0.0f))))
             out.reaction = R::Collapse; // they go down fast and don't have long
+        else {
+            out.reaction = R::Stagger; // a few seconds on their feet, then the legs go
+            fadeIn(2.5f, 6.0f);
+        }
         break;
     case Organ::Neck:
-        out.reaction = dice.chance(0.6f) ? R::Collapse : R::Stagger;
+        out.reaction = dice.chance(0.35f) ? R::Collapse : R::Stagger;
+        if (out.reaction == R::Stagger)
+            fadeIn(4.0f, 10.0f);
         if (e > 2.6f && dice.chance(0.5f))
             kill(body, Organ::Neck, hit.cause, out);
         break;
@@ -581,22 +609,30 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
     case Organ::Lung:
     case Organ::Liver:
     case Organ::Gut:
-    case Organ::Pelvis:
-        out.reaction = dice.chance(std::min(0.9f, (organ == Organ::Lung ? 0.4f : 0.3f) + 0.18f * e)) ? R::Collapse : R::Stagger;
+    case Organ::Pelvis: {
+        // A broken pelvis takes the legs; a round in the lung or belly mostly doesn't (at first).
+        const float drop = organ == Organ::Pelvis ? 0.4f : 0.1f + 0.08f * e;
+        out.reaction = dice.chance(std::min(0.85f, drop + (fatigued ? 0.3f : 0.0f))) ? R::Collapse : R::Stagger;
+        if (out.reaction == R::Stagger && organ != Organ::Gut && dice.chance(organ == Organ::Lung ? 0.5f : 0.35f))
+            fadeIn(6.0f, 16.0f); // breathless or faint a little later
         if (e > 2.8f && dice.chance(0.1f * e))
             kill(body, organ, hit.cause, out); // a big-game round through the chest
         break;
+    }
     case Organ::Femoral:
-        out.reaction = dice.chance(0.55f) ? R::Collapse : R::Stagger;
+        out.reaction = dice.chance(0.2f) ? R::Collapse : R::Stagger; // limps off; the bleeding drops them
         break;
     case Organ::Bone:
-        out.reaction = isLeg(bone) ? R::Collapse : R::Stagger;
+        // A broken thigh or shin won't hold them; an arm just hangs.
+        out.reaction = (bone == ThighL || bone == ThighR || dice.chance(0.6f)) && isLeg(bone) ? R::Collapse : R::Stagger;
         break;
     case Organ::Brachial:
         out.reaction = R::Stagger;
         break;
     default:
-        out.reaction = w.kind == WoundKind::Graze ? R::Flinch : (isLeg(bone) && e > 1.2f && dice.chance(0.4f)) ? R::Collapse : R::Stagger;
+        out.reaction = w.kind == WoundKind::Graze ? R::Flinch
+                     : (isLeg(bone) && e > 1.2f && dice.chance(0.3f)) ? R::Collapse
+                     : (isArm(bone) && e < 1.2f && dice.chance(0.5f)) ? R::Flinch : R::Stagger;
         break;
     }
     if (hit.cause == Cause::Pellet && out.reaction != R::InstantDeath) {
@@ -613,12 +649,17 @@ HitOutcome applyHit(BodyDamage& body, const HitInput& hit)
     }
     if (out.severedBone >= 0 && out.reaction != R::InstantDeath)
         out.reaction = R::Collapse;
-    if (body.pain > 0.9f && out.reaction == R::Stagger && dice.chance(0.5f))
+    if (body.pain > 0.9f && out.reaction == R::Stagger && dice.chance(0.35f))
         out.reaction = R::Collapse;
+    if (out.reaction >= R::Collapse)
+        out.collapseIn = 0.0f; // already going down
     if (!body.canStand() && out.reaction != R::InstantDeath)
         out.reaction = R::Collapse;
-    if (hit.forceReaction >= 0 && !body.dead)
+    if (hit.forceReaction >= 0 && !body.dead) {
         out.reaction = R(hit.forceReaction);
+        out.collapseIn = 0.0f; // staged: exactly what was asked for
+        body.legsGiveIn = -1.0f;
+    }
     return out;
 }
 

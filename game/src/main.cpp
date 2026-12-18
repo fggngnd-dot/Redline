@@ -274,6 +274,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
+//   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
@@ -406,6 +407,7 @@ struct Options {
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
+    bool probe = true;                 // --no-probe: reflections of the sky only
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
@@ -591,6 +593,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-probe")) {
+            o.probe = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
@@ -1488,6 +1492,7 @@ int run(int argc, char** argv)
         }
     };
     applySettings();
+    renderer.sceneProbe = opt.probe;
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
@@ -1866,6 +1871,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
+            dev.addToggle("DEBUG", "Scene probe", "Reflections show the streets and buildings around you (a small cube drawn around the camera). Off = only the sky.",
+                          [&] { return renderer.sceneProbe; }, [&](bool v) { renderer.sceneProbe = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
         }
         // Stress tests: each one turns the stats on so you can watch the frame time.
@@ -2036,6 +2043,11 @@ int run(int argc, char** argv)
                 char v[128];
                 std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.probeFaces > 0) {
+                char v[96];
+                std::snprintf(v, sizeof v, "Reflection probe: %zu faces, %.0fk tris", rs.probeFaces, double(rs.probeTriangles) / 1000.0);
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
@@ -3099,6 +3111,11 @@ int run(int argc, char** argv)
             static std::vector<std::pair<const redline::Mesh*, float>> fading;
             fading.clear();
             streamer.collectMeshes(viewPos, drawList, &fading);
+            // A simpler copy for the reflection probe (128 px a face: no window frames needed) and for the
+            // far shadow cascades, whose receivers are all past the detailed level anyway.
+            const auto& ranges = streamer.settings().lodRanges;
+            streamer.collectCoarse(viewPos, sandbox::LayerMid, ranges[sandbox::LayerMid], renderer.coarseMeshes, renderer.coarseReplaced);
+            renderer.coarseCastersFrom = ranges[0] + streamer.settings().lodFadeBand;
             for (const auto& [mesh, fade] : fading) {
                 redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
                 mi.fade = fade;
@@ -3856,7 +3873,9 @@ int run(int argc, char** argv)
 
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
-            std::printf("[frame] %ld\n", long(frame));
+            const redline::RenderStats& rs = renderer.stats();
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
+                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)
