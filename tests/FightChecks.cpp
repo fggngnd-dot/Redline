@@ -154,6 +154,7 @@ int main()
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     sim.fight().ambient = false;
     sim.trafficEnabled = true;
