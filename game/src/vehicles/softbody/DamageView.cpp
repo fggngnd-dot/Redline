@@ -1,3 +1,4 @@
+#include "redline/Profiler.h"
 #include "DamageView.h"
 
 #include <redline/MeshBuilder.h>
@@ -9,6 +10,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
+#include <optional>
 
 namespace sandbox::softbody {
 
@@ -82,15 +84,33 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
         mb.ellipsoid({0, 0, 0}, {0.42f, 0.006f, 0.42f}, {0.018f, 0.017f, 0.02f}, Material::Metal, 16, 3);
         m_puddle = std::make_unique<redline::Mesh>(mb.data());
     }
+    m_splitLocks = std::make_unique<std::mutex[]>(models.size());
+    m_prewarm = std::thread([this] {
+        for (size_t m = 0; m < m_split.size(); ++m)
+            for (int v : {0, 2, 1}) {
+                if (m_stopPrewarm)
+                    return;
+                build(int(m), v, false); // one thread: the worker pool belongs to the main thread
+            }
+    });
 }
 
-DamageView::~DamageView() = default;
-
-void DamageView::build(int model, int variant)
+DamageView::~DamageView()
 {
+    m_stopPrewarm = true;
+    if (m_prewarm.joinable())
+        m_prewarm.join();
+}
+
+void DamageView::build(int model, int variant, bool parallel)
+{
+    std::lock_guard<std::mutex> guard(m_splitLocks[size_t(model)]);
     Split& split = m_split[size_t(model)];
     if (split.built[variant])
         return;
+    std::optional<redline::profile::Scope> scope; // the profiler is main-thread only
+    if (parallel)
+        scope.emplace("car damage: split");
     split.built[variant] = true;
     const CarModelData& md = m_models[size_t(model)];
     const CarStructure& st = m_crashes.structure(model);
@@ -133,10 +153,14 @@ void DamageView::build(int model, int variant)
         d.bounds = boundsOf(d.vertices);
         const std::vector<uint16_t>& candidates = p == 0 ? st.skinBody : st.parts[p - 1].nodes;
         piece.skin.resize(d.vertices.size());
-        WorkerPool::shared().parallelFor(d.vertices.size(), 4096, [&](size_t b, size_t e) {
+        auto bindRange = [&](size_t b, size_t e) {
             for (size_t i = b; i < e; ++i)
                 piece.skin[i] = bindPoint(st.lattice.nodes, candidates, d.vertices[i].position + d.origin);
-        });
+        };
+        if (parallel)
+            WorkerPool::shared().parallelFor(d.vertices.size(), 4096, bindRange);
+        else
+            bindRange(0, d.vertices.size());
     }
 }
 
@@ -241,6 +265,7 @@ void DamageView::bendPiece(const Piece& piece, const CarStructure& st, const Dam
 
 void DamageView::bend(const Car& car, CarMeshes& cm, int variant)
 {
+    redline::profile::Scope scope("car damage: bend");
     const auto start = std::chrono::steady_clock::now();
     const CarStructure& st = car.crash->structure();
     const DamageSnapshot& snap = car.crash->view();

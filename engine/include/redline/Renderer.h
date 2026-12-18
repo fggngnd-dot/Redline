@@ -126,6 +126,12 @@ struct MeshInstance {
     // If valid: the world box the instance fills (skinned meshes, whose pose
     // the mesh's own bounds don't know). Otherwise taken from the mesh.
     Bounds bounds;
+    // Optional: a much simpler stand-in (same placement, same bones) drawn
+    // instead of the mesh into the shadow cascades past the first (Direct3D
+    // 12) and the scene probe: a 30,000-triangle street lamp or a detailed
+    // car casts the same shadow at 0.07+ metres a shadow pixel as its
+    // far-away model. The first cascade still gets the real thing.
+    const Mesh* shadowMesh = nullptr;
 
     // Where the instance's mesh ends up in the world (for culling).
     Bounds worldBounds() const;
@@ -190,6 +196,7 @@ struct RenderStats {
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
+    size_t cascadeTriangles[4] = {}; // Direct3D 12: per cascade, nearest first
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
@@ -458,6 +465,8 @@ protected:
         float fade = 0.0f;      // MeshInstance::fade
         bool coarseOnly = false; // from coarseMeshes: drawn only into the scene probe
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
+        bool shadowProxy = false; // MeshInstance::shadowMesh standing in: far cascades and the probe only
+        bool hasProxy = false;    // has a shadowProxy entry: the far cascades and the probe skip this one
     };
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
@@ -468,6 +477,20 @@ protected:
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
+    // The sun's shadow cascades (Direct3D 12): four slices of the view, each
+    // with an orthographic map fitted around a sphere enclosing it.
+    static constexpr uint32_t kShadowCascades = 4;
+    struct CascadeFit {
+        glm::mat4 lightViewProj[kShadowCascades]; // world space
+        float splits[kShadowCascades] = {};       // far end of each slice (metres from the camera)
+        float texel[kShadowCascades] = {};        // metres per shadow-map pixel
+    };
+    static CascadeFit fitCascades(const glm::vec3& camPos, const glm::vec3& forward, const glm::mat4& projection,
+                                  float nearPlane, float shadowDistance, uint32_t shadowSize, const glm::vec3& sunDirection);
+    // The draws that cast into cascade c (indices into m_draws).
+    void pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector<uint32_t>& picked) const;
+    // REDLINE_CASCADE_LOG=1: what fills each cascade (triangles by kind, biggest meshes), once a second.
+    void logCascadeCasters(const CascadeFit& fit) const;
 
     // Turns the picked draws (indices into m_draws) into batches, one per mesh
     // (or one per draw with instancing off), appending their records. Batches

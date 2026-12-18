@@ -511,6 +511,14 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
     stepClock(env.time);
     gatherDraws(meshes, instances);
+    if (static const bool cascadeLog = std::getenv("REDLINE_CASCADE_LOG") != nullptr; cascadeLog) {
+        // What Direct3D 12's shadow cascades would draw here (OpenGL has one shadow map).
+        const glm::mat4& p = unjittered.projection;
+        const float nearPlane = p[3][2] / (p[2][2] - 1.0f);
+        const glm::vec3 fwd = -glm::vec3(unjittered.view[0][2], unjittered.view[1][2], unjittered.view[2][2]);
+        logCascadeCasters(fitCascades(unjittered.position, fwd, p, nearPlane, shadowDistance, uint32_t(shadowMapSize),
+                                      env.sunDirection));
+    }
 
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
@@ -527,7 +535,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!d.coarseOnly && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && !d.shadowProxy && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
@@ -542,7 +550,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (d.coarseOnly)
+            if (d.coarseOnly || d.shadowProxy)
                 continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;

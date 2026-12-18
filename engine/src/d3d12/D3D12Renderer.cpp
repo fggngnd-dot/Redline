@@ -1536,39 +1536,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     const glm::mat4 toAbsolute = glm::translate(glm::mat4(1.0f), camPos); // relative -> world
 
     // --- Shadow cascades ---
-    // Split the view into 4 ranges; each gets its own shadow map fitted
-    // around a sphere enclosing that slice of the view.
-    const float shadowFar = std::max(shadowDistance, nearPlane + 10.0f);
-    float splits[kCascades];
-    for (uint32_t i = 0; i < kCascades; ++i) {
-        const float f = float(i + 1) / float(kCascades);
-        const float logSplit = nearPlane * std::pow(shadowFar / nearPlane, f);
-        const float uniSplit = nearPlane + (shadowFar - nearPlane) * f;
-        splits[i] = glm::mix(uniSplit, logSplit, 0.8f);
-    }
-    const float tanX = 1.0f / glProj[0][0], tanY = 1.0f / glProj[1][1];
-    const float k2 = tanX * tanX + tanY * tanY;
     const uint32_t shadowSize = m_shadowMap.width;
     const glm::vec3 toSun = glm::normalize(env.sunDirection);
-    const glm::vec3 lightUp = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-    const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toSun, lightUp);
-    glm::mat4 lightViewProj[kCascades];
-    float cascadeTexel[kCascades];
-    for (uint32_t c = 0; c < kCascades; ++c) {
-        const float n = c == 0 ? nearPlane : splits[c - 1];
-        const float f = splits[c];
-        float centerDist = std::min((f + n) * 0.5f * (1.0f + k2), f);
-        float r = std::sqrt(f * f * k2 + (f - centerDist) * (f - centerDist));
-        r = std::ceil(r); // a steady size, so shadow edges don't crawl
-        const glm::vec3 center = camPos + forward * centerDist;
-        glm::vec3 lc = glm::vec3(lightRot * glm::vec4(center, 1.0f));
-        const float texel = 2.0f * r / float(shadowSize);
-        lc.x = std::floor(lc.x / texel) * texel; // move in whole shadow-map pixels
-        lc.y = std::floor(lc.y / texel) * texel;
-        const glm::mat4 proj = glm::orthoRH_ZO(lc.x - r, lc.x + r, lc.y - r, lc.y + r, -lc.z - r - 600.0f, -lc.z + r);
-        lightViewProj[c] = proj * lightRot; // world space (for culling)
-        cascadeTexel[c] = texel;
-    }
+    const CascadeFit fit = fitCascades(camPos, forward, glProj, nearPlane, shadowDistance, m_shadowMap.width, env.sunDirection);
+    const float* splits = fit.splits;
+    const glm::mat4* lightViewProj = fit.lightViewProj;
+    const float* cascadeTexel = fit.texel;
 
     // --- Constants ---
     FrameConstants fc{};
@@ -1666,27 +1639,19 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cascadeBatches[c] = m_batches.size();
         if (!shadowsEnabled)
             continue;
-        const Frustum lightFrustum(lightViewProj[c]);
-        // Past the detailed LOD's reach, receivers are simple shapes: so may the casters be.
-        const bool coarse = coarseCastersFrom > 0.0f && c > 0 && splits[c - 1] >= coarseCastersFrom && !m_coarseHidden.empty();
-        m_picked.clear();
-        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
-            const DrawEntry& d = m_draws[i];
-            if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
-                continue;
-            if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
-                continue;
-            // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
-            const glm::vec3 size = d.bounds.max - d.bounds.min;
-            if (c > 0 && std::max({size.x, size.y, size.z}) < cascadeTexel[c] * 3.0f)
-                continue;
-            m_picked.push_back(i);
-        }
+        pickCascadeCasters(fit, c, m_picked);
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
     }
     cascadeBatches[kCascades] = m_batches.size();
-    for (size_t b = 0; b < m_batches.size(); ++b)
-        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+    if (shadowsEnabled)
+        logCascadeCasters(fit);
+    for (uint32_t c = 0; c < kCascades; ++c)
+        for (size_t b = cascadeBatches[c]; b < cascadeBatches[c + 1]; ++b) {
+            const size_t t = m_batches[b].mesh->triangleCount() * m_batches[b].count;
+            m_stats.shadowTriangles += t;
+            if (c < 4)
+                m_stats.cascadeTriangles[c] += t;
+        }
     const size_t sceneBegin = m_batches.size();
     std::vector<std::pair<float, uint32_t>> glass;
     {
@@ -1695,7 +1660,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (d.coarseOnly)
+            if (d.coarseOnly || d.shadowProxy)
                 continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;

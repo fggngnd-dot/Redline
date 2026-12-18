@@ -426,6 +426,7 @@ struct Options {
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
     long flyAt = -1;
+    long landAt = -1; // --land-at N: leave the fly camera at frame N (as if V was pressed)
     bool showroom = false;
     float aurora = -1.0f, cloudCover = -1.0f; // screenshots: force the northern lights / cloud cover
     std::vector<int> lineup;
@@ -594,6 +595,8 @@ Options parseOptions(int argc, char** argv)
             o.enterAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fly-at") && i + 1 < argc) {
             o.flyAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--land-at") && i + 1 < argc) {
+            o.landAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) {
             o.benchPath = argv[++i];
         } else if (!std::strcmp(argv[i], "--world-detail") && i + 1 < argc) {
@@ -1285,6 +1288,8 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
+    if (opt.gpuSkinning)
+        combatView.bonePalette = &renderer.bonePalette;
     // Gunshots ring with the space they're fired in (WorldAudio.h: gunTailAt).
     combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
     carAudio.tailAt = combatView.audio().tailAt;
@@ -2363,6 +2368,9 @@ int run(int argc, char** argv)
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
     }
 
+    // Frames slower than this are logged with their CPU breakdown (REDLINE_HITCH_MS overrides).
+    const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
+                                                         : (testRun ? 1e9f : 150.0f);
     while (window.isOpen()) {
         redline::profile::beginFrame();
         const double now = window.time();
@@ -2379,6 +2387,19 @@ int run(int argc, char** argv)
             bench.running = true;
             benchPath.restart();
             flying = true;
+        }
+        if (frame > 2 && rawDt > hitchMs * 0.001f) {
+            // A hitch: say what the frame was spent on (log + live stats), so a
+            // stutter on a real PC can be traced to its cause.
+            std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms:";
+            int listed = 0;
+            for (const redline::profile::Section& s : redline::profile::lastFrame()) {
+                if (s.ms < 2.0f || listed == 6)
+                    break;
+                what += std::string(listed++ ? ", " : " ") + s.name + " " + std::to_string(int(s.ms + 0.5f));
+            }
+            redline::log::info(what.c_str());
+            liveStats.mark(now, what);
         }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
@@ -2730,7 +2751,8 @@ int run(int argc, char** argv)
             camera.position = focus + glm::vec3(std::sin(a), 0.0f, std::cos(a)) * opt.orbit[1] + glm::vec3(0, opt.orbit[2], 0);
             camera.lookAt(focus);
         }
-        if (window.wasKeyPressed(redline::Key::V)) {
+        if (window.wasKeyPressed(redline::Key::V) || (frame == opt.landAt && flying)) {
+            redline::profile::Scope landing("fly camera toggle");
             flying = !flying;
             if (flying) {
                 // Start the fly camera where the on-foot camera was.
@@ -3272,6 +3294,8 @@ int run(int argc, char** argv)
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
                 instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+                if (near && !bodyOverride)
+                    instances.back().shadowMesh = cm.bodyFar.get(); // far shadow cascades: the far model
                 if (near && cm.glass)
                     instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             }
@@ -3343,9 +3367,13 @@ int run(int argc, char** argv)
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
                 instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
                 if (near)
+                    instances.back().shadowMesh = cm.wheelFar.get();
+                if (near)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
             }
         };
+        {
+        redline::profile::Scope carsScope("draw list: cars");
         for (auto& kv : dentedMeshes)
             kv.second.seen = false;
         for (const auto& c : sim.cars().cars()) {
@@ -3391,8 +3419,12 @@ int run(int argc, char** argv)
         }
         for (auto it = dentedMeshes.begin(); it != dentedMeshes.end();)
             it = it->second.seen ? std::next(it) : dentedMeshes.erase(it);
+        } // draw list: cars
         // Panels, wheels and fuel left in the road; then forget cars no longer drawn.
-        damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
+        {
+            redline::profile::Scope debrisScope("draw list: debris");
+            damageView.drawDebris(blend, viewPos, sim.cars().cars(), debrisWheels, instances);
+        }
         damageView.endFrame();
         // Traffic further out: "ghost" cars moved along their lanes (no physics there).
         for (const auto& a : sim.traffic().agents()) {
@@ -3412,7 +3444,10 @@ int run(int argc, char** argv)
         crowd.hairWetness = environment.wetness;
         crowd.hairWind = opt.wind ? &opt.windVector : nullptr;
         sim.pedestrians().setViewPoint(viewPos);
-        crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        {
+            redline::profile::Scope crowdScope("draw list: people");
+            crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        }
         if (sim.pedestriansEnabled)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
@@ -3441,9 +3476,15 @@ int run(int argc, char** argv)
             }
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
-        combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        {
+            redline::profile::Scope combatScope("draw list: combat");
+            combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
         // Blood: drops in flight, splats, pools, stumps and bone.
-        goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        {
+            redline::profile::Scope goreScope("draw list: gore");
+            goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
@@ -3589,6 +3630,8 @@ int run(int argc, char** argv)
                         const bool near = glm::dot(d, d) < detail * detail;
                         instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position,
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
+                        if (near)
+                            instances.back().shadowMesh = streetPropFarMeshes[size_t(p.kind)].get(); // far cascades: the simple one
                     }
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
@@ -3993,8 +4036,10 @@ int run(int argc, char** argv)
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
             const redline::RenderStats& rs = renderer.stats();
-            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
-                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk), %zuk probe tris\n",
+                        long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
+                        rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
+                        rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)
