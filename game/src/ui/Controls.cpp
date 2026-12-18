@@ -26,6 +26,8 @@ const std::vector<ActionInfo>& actions()
         {"wheel", "Weapon wheel (hold)", in::key(Key::Tab), in::kNone, in::pad(in::PadLB), "Weapons"},
         {"prev_weapon", "Previous weapon", in::key(Key::Q), in::kNone, in::pad(in::PadLeft), "Weapons"},
         {"next_weapon", "Next weapon / Interact", in::key(Key::E), in::kNone, in::pad(in::PadRB), "Weapons"},
+        {"kick", "Kick / throw (hand to hand)", in::key(Key::Z), in::kNone, in::kNone, "Weapons"},
+        {"fight_style", "Next fighting style", in::key(Key::Num0), in::kNone, in::kNone, "Weapons"},
         {"holster", "Holster weapon", in::key(Key::X), in::kNone, in::pad(in::PadDown), "Weapons"},
         {"minimap_3d", "Minimap: flat / 3D buildings", in::key(Key::Comma), in::kNone, in::kNone, "On foot and driving"},
         {"sense", "Hunter's eye (hold)", in::key(Key::C), in::kNone, in::pad(in::PadRS), "Weapons"},

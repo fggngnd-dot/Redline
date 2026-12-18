@@ -268,6 +268,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     m_stealth = std::make_unique<stealth::Stealth>();
+    m_fight = std::make_unique<fight::FightSystem>();
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());    m_collision = std::make_unique<CollisionStreamer>(*m_physics, collisionSettings(*m_world), collisionGenerator(m_world));
 
@@ -323,6 +324,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_weaponShown = false;
     m_heardUpTo = -1.0;
     m_stealth->clear(*m_physics);
+    m_fight->clear();
     m_world = std::move(world);
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -764,8 +766,11 @@ void Simulation::step(const SimInput& rawInput)
 
     // F belongs to stealth (a takedown, a dumpster) when it has something to offer.
     m_stealthAct = false;
+    m_fightGrab = false;
     if (stealthEnabled && input.enterExit && !m_playerCar && (m_stealth->keysTaken() || m_stealth->hidden()))
         m_stealthAct = true; // handled in stepStealth
+    else if (fightEnabled && input.enterExit && !m_playerCar && m_fight->takesGrabKey())
+        m_fightGrab = true;  // grab, shove, slam (fight/)
     else if (input.enterExit && m_player->state() != Player::State::Hidden)
         getInOrOut();
     lookAround(input);
@@ -786,6 +791,9 @@ void Simulation::step(const SimInput& rawInput)
         m_combat->bodySpread = fx.extraSpread;
     }
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
+    stepFight(input, m_fightGrab, false);
+    if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
+        input.jump = false; // (jump while guarding slips instead)
     m_player->step(input, kStep);
     m_combat->afterPlayer(*m_player, m_playerCar);
     m_combat->dummies().beforePhysics(kStep);
@@ -814,6 +822,7 @@ void Simulation::step(const SimInput& rawInput)
     m_peds->afterPhysics();
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
+    stepFight(input, false, true);
     if (!m_playerCar) {
         // Fell through the world before its collision loaded, or waded out
         // into deep water (no swimming yet): back to the nearest dry land.
@@ -926,6 +935,72 @@ void Simulation::step(const SimInput& rawInput)
         ++i;
     }
     ++m_propCounter;
+}
+
+// ---- Hand-to-hand fighting -------------------------------------------------------------
+
+void Simulation::stepFight(const SimInput& input, bool grab, bool afterPhysics)
+{
+    m_fight->enabled = fightEnabled && pedestriansEnabled;
+    fight::FightSystem::Context ctx{*m_peds, *m_player, *m_combat, *m_cars, m_carModels, *m_physics, *m_world};
+    ctx.playerOnFoot = !m_playerCar && m_player->state() != Player::State::Hidden && m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f;
+    ctx.time = m_time;
+    fight::FightEvents ev;
+    if (afterPhysics) {
+        m_fight->afterPhysics(ctx, kStep, ev);
+    } else {
+        fight::FightInput in = input.fight;
+        in.grab = grab;
+        in.grabHeld = input.enterHeld;
+        in.dodge = input.fight.dodge || (input.jump && input.fight.guard);
+        in.move = input.move;
+        in.sprint = input.sprint;
+        in.cameraYaw = input.cameraYaw;
+        m_fight->step(in, ctx, kStep, ev);
+    }
+    applyFight(ev);
+}
+
+void Simulation::applyFight(const fight::FightEvents& ev)
+{
+    for (const fight::PlayerHit& h : ev.playerHits) {
+        if (godMode || m_wastedTimer > 0.0f || m_bustedTimer > 0.0f || m_playerCar)
+            continue;
+        const auto zone = body::HitZone(std::clamp(h.zone, 0, 3));
+        if (bodyEnabled)
+            m_body->hurt(h.gun ? body::Body::Cause::Gunshot : body::Body::Cause::Melee, h.damage, zone);
+        changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
+        noteAttack({h.from, h.gun ? hud::AttackKind::Gun : hud::AttackKind::Melee, h.damage, 0x20000000u | h.source});
+        if (m_wastedTimer > 0.0f)
+            continue;
+        if (h.knockdown) {
+            m_player->knockDown(h.impulse / 70.0f + glm::vec3(0.0f, 1.2f, 0.0f));
+        } else {
+            motion::Hit hit;
+            hit.kind = h.gun ? motion::Hit::Kind::Bullet : motion::Hit::Kind::Blow;
+            hit.bone = h.zone == 0 ? Head : h.zone == 1 ? Chest : h.zone == 2 ? UpperArmR : ThighR;
+            hit.impulse = h.impulse * 0.6f;
+            hit.severity = std::min(1.0f, h.damage / 60.0f);
+            // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
+            if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+                m_player->stagger(hit);
+        }
+    }
+    for (Disturbance d : ev.disturbances) {
+        if (d.crime) {
+            // One assault (and one description) for a run of blows.
+            if (m_time - m_lastAssault > 15.0f) {
+                m_assaultIncident = newIncident();
+                m_incidentDescriptions[m_assaultIncident] = describePlayer();
+            }
+            m_lastAssault = m_time;
+            d.incident = m_assaultIncident;
+        }
+        m_disturbances.push_back(d);
+    }
+    m_officersHit += ev.officersHit;
+    for (const std::string& m : ev.messages)
+        m_messages.push_back(m);
 }
 
 // ---- The emergency services ----------------------------------------------------------

@@ -131,6 +131,24 @@ public:
 
     const CombatNoise& noise() const { return m_noise; }
     const std::vector<Arrow>& arrows() const { return m_arrows; }
+    // --- Hand-to-hand (fight/FightSystem.h) ---
+    // True while the fight system throws the punches and swings the bat or
+    // knife: Combat then leaves melee alone (it still draws the weapon).
+    bool externalMelee = false;
+    // The fight system's own hits and swings, for the same sparks, blood puffs and sounds.
+    void pushImpact(const ImpactEvent& e) { m_impacts.push_back(e); }
+    void pushShot(const ShotEvent& e) { m_shots.push_back(e); }
+    // A noise people notice (a blow landing, a dropped gun going off).
+    void makeNoise(const Gunshot& g) { bump(g); }
+    // A gun going off on its own (dropped, knocked from a hand): one bullet
+    // from `muzzle` along `dir`, landing on whatever it meets.
+    void strayShot(WeaponId id, const glm::vec3& muzzle, const glm::vec3& dir);
+    // Takes a weapon away (wrestled off you, dropped): returns the rounds it
+    // held (magazine + spare); back to fists if it was in your hands.
+    int take(WeaponId id);
+    // A dent (or smashed glass) in a car from something hard hitting it (world point, outward normal).
+    void dentCar(Car& car, const glm::vec3& point, const glm::vec3& normal, float depth, float radius);
+
     // Pedestrians (or anyone else) to shoot at; null for none.
     void setTargets(ShotTargets* targets) { m_targets = targets; }
     TargetDummies& dummies() { return *m_dummies; }

@@ -308,10 +308,14 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     maxSpeed *= body.speed;
     if (aiming)
         maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
-    const glm::vec3 target = wish * maxSpeed;
+    glm::vec3 target = wish * maxSpeed;
+    if (fightRooted)
+        target = glm::vec3(0.0f);
+    if (glm::length(fightDrive) > 0.01f)
+        target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
-    const float accel = !grounded ? kAirControl : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
 
     // Turn the body to face the way it's going.
@@ -439,6 +443,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     combat::applyWeaponHold(pose, weaponHold, m_rig);
     if (m_takedown > 0.0f)
         stealth::takedownArms(pose, 1.0f - m_takedown / m_takedownLength, weaponHold.posed);
+    if (fightStance.mode != fight::Stance::Mode::Off && m_takedown <= 0.0f) {
+        fight::Stance st = fightStance;
+        st.moving = speed > 0.5f && nowGrounded;
+        fight::applyStance(pose, st, m_rig);
+    }
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.

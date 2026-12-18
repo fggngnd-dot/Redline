@@ -1,0 +1,341 @@
+// Headless checks of hand-to-hand fighting (no window).
+//
+//   * every style's combos are well formed, and presses walk them in order
+//     (a boxer's one-two-hook, the kickboxer's Dutch drill finisher);
+//   * the fight poses throw the hand or foot where the move goes, with no
+//     broken (NaN) bones, for every move;
+//   * on the island: punching someone hurts them and marks them as the
+//     player's victim; a hothead who picks a fight lands blows on Teo (the
+//     HUD gets yellow arrows); a raised guard takes less; a knife can be
+//     taken off its owner; a gun in your hand can be wrestled away; dropped
+//     guns sometimes go off; strangers fight each other and a crowd watches;
+//     a held person slammed into a car is out cold and the car is dented.
+//
+// Run RedlineFightChecks; non-zero exit if any check failed.
+
+#include "Simulation.h"
+#include "World.h"
+#include "fight/FightPose.h"
+#include "fight/FightSystem.h"
+#include "fight/Styles.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <glm/geometric.hpp>
+#include <memory>
+#include <string>
+
+using namespace sandbox;
+using namespace sandbox::fight;
+using namespace redline::physics;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+void run(Simulation& sim, const SimInput& in, float seconds)
+{
+    const int steps = int(seconds * 60.0f);
+    for (int i = 0; i < steps; ++i)
+        sim.update(in, Simulation::kStep);
+}
+
+// Someone standing `dist` metres in front of the player, facing them.
+Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0)
+{
+    const glm::vec3 feet = sim.player().feet();
+    const float yaw = sim.player().yaw();
+    const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw));
+    Pedestrian* best = nullptr;
+    float bestD = 1e9f;
+    for (auto& pp : sim.pedestrians().people()) {
+        Pedestrian& p = *pp;
+        if (p.id == skip || p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight ||
+            p.state != Pedestrian::State::Walking || p.wounds.hurt())
+            continue;
+        const float d = glm::length(p.position - feet);
+        if (d < bestD) {
+            bestD = d;
+            best = &p;
+        }
+    }
+    if (!best)
+        return nullptr;
+    best->position = feet + fwd * dist;
+    best->yaw = yaw + 3.14159265f;
+    best->state = Pedestrian::State::Idle;
+    best->stateTime = 0.0f;
+    best->velocity = glm::vec2(0.0f);
+    return best;
+}
+
+} // namespace
+
+int main()
+{
+    std::printf("Styles and combos:\n");
+    {
+        int moves = 0, bad = 0;
+        for (int s = 0; s < kStyleCount; ++s) {
+            const StyleInfo& si = styleInfo(StyleId(s));
+            for (const Combo& c : si.combos) {
+                ++moves;
+                if (std::strlen(c.presses) != c.moves.size())
+                    ++bad;
+            }
+        }
+        check(bad == 0, "every combo has one move per press (" + std::to_string(moves) + " combos)", bad);
+        std::string presses, name;
+        bool fin = false;
+        const MoveId a = nextMove(StyleId::Boxing, presses, 'L', fin, name);
+        const MoveId b = nextMove(StyleId::Boxing, presses, 'L', fin, name);
+        const MoveId c = nextMove(StyleId::Boxing, presses, 'L', fin, name);
+        check(a == MoveId::Jab && b == MoveId::Cross && c == MoveId::LeadHook && fin && name == "One-two-hook",
+              "boxing: L L L = jab, cross, hook (\"" + name + "\")", 0);
+        presses.clear();
+        for (char p : std::string("LLL"))
+            nextMove(StyleId::Kickboxing, presses, p, fin, name);
+        const MoveId k = nextMove(StyleId::Kickboxing, presses, 'K', fin, name);
+        check(k == MoveId::LowKick && fin && name == "Dutch drill", "kickboxing: L L L K ends the Dutch drill with a low kick", 0);
+        presses.clear();
+        const MoveId t = nextMove(StyleId::Taekwondo, presses, 'K', fin, name);
+        check(t == MoveId::FrontKick, "taekwondo opens with a front kick", 0);
+    }
+
+    std::printf("Poses:\n");
+    {
+        HumanoidRig rig;
+        int nan = 0;
+        float jabReach = 0.0f, headKickHeight = 0.0f, lowKickHeight = 9.0f;
+        for (int m = 0; m < kMoveCount; ++m) {
+            Stance st;
+            st.mode = moveInfo(MoveId(m)).grapple ? Stance::Mode::Clinch : Stance::Mode::Stand;
+            st.move = uint8_t(m);
+            const MoveInfo& mi = moveInfo(MoveId(m));
+            st.windup = mi.windup;
+            st.active = mi.active;
+            st.recovery = mi.recovery;
+            st.moveTime = mi.windup + mi.active * 0.5f;
+            HumanoidPose pose;
+            applyStance(pose, st, rig);
+            std::array<BoneTransform, BoneCount> bones;
+            rig.poseToWorld(pose, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), bones);
+            for (const BoneTransform& b : bones)
+                if (std::isnan(b.position.x + b.position.y + b.position.z + b.rotation.w))
+                    ++nan;
+            const glm::vec3 handL = bones[ForeArmL].position + bones[ForeArmL].rotation * glm::vec3(0, -0.36f, 0);
+            const glm::vec3 footR = bones[FootR].position;
+            if (MoveId(m) == MoveId::Jab)
+                jabReach = handL.z;
+            if (MoveId(m) == MoveId::HeadKick)
+                headKickHeight = footR.y;
+            if (MoveId(m) == MoveId::LowKick)
+                lowKickHeight = footR.y;
+        }
+        check(nan == 0, "no broken bones in any move's pose", nan);
+        check(jabReach > 0.5f, "a jab puts the lead fist well out in front (m)", jabReach);
+        check(headKickHeight > 1.2f, "a head kick lifts the foot head high (m)", headKickHeight);
+        check(lowKickHeight < 0.75f, "a low kick stays low (m)", lowKickHeight);
+    }
+
+    std::printf("On the island:\n");
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation sim(world);
+    sim.fight().ambient = false;
+    sim.trafficEnabled = true;
+    SimInput idle;
+    run(sim, idle, 6.0f);
+
+    // --- Punching someone ---
+    {
+        Pedestrian* p = standInFront(sim, 0.95f);
+        check(p != nullptr, "someone to punch", p ? 1 : 0);
+        if (p) {
+            const uint32_t id = p->id;
+            for (int i = 0; i < 8; ++i) {
+                SimInput in;
+                in.fight.strike = true;
+                sim.update(in, Simulation::kStep);
+                run(sim, idle, 0.3f);
+            }
+            Pedestrian* q = sim.pedestrians().find(id);
+            check(q && q->wounds.hurt(), "punches land: they're bruised", q ? double(q->wounds.wounds.size()) : -1.0);
+            check(q && q->hurtByPlayer, "and it was the player who did it (for witnesses)", 0);
+        }
+        run(sim, idle, 3.0f);
+    }
+
+    // --- Someone picks a fight: yellow arrows, health down; a guard takes less ---
+    {
+        sim.changeHealth(100.0f);
+        sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 10.0f, sim.player().yaw());
+        run(sim, idle, 2.0f);
+        sim.takeAttacks();
+        const bool picked = sim.pickFight(0);
+        check(picked, "a hothead picks a fight", picked);
+        int melee = 0;
+        float lowest = 100.0f;
+        for (int i = 0; i < 60 * 20; ++i) {
+            sim.update(idle, Simulation::kStep);
+            for (const hud::Attack& a : sim.takeAttacks())
+                melee += a.kind == hud::AttackKind::Melee ? 1 : 0;
+            lowest = std::min(lowest, sim.health());
+            if (sim.player().state() != Player::State::OnFoot)
+                sim.changeHealth(0.0f);
+        }
+        check(melee > 0, "their blows reach Teo and show yellow damage arrows", melee);
+        check(lowest < 100.0f, "and cost health", lowest);
+    }
+
+    // --- Taking a knife off someone (hold F up close) ---
+    {
+        sim.godMode = true;
+        sim.dropPlayerAt(sim.player().feet().x - 30.0f, sim.player().feet().z + 25.0f, sim.player().yaw());
+        run(sim, idle, 2.0f);
+        bool took = false;
+        for (int attempt = 0; attempt < 4 && !took; ++attempt) {
+            Pedestrian* p = standInFront(sim, 0.9f);
+            if (!p)
+                break;
+            sim.fight().engage(*p, 0, true, true); // squaring up (not swinging yet)
+            p->carried = uint8_t(combat::WeaponId::Knife);
+            run(sim, idle, 0.1f);
+            for (int i = 0; i < 30; ++i) {
+                SimInput in;
+                in.enterExit = i == 0;
+                in.enterHeld = true;
+                sim.update(in, Simulation::kStep);
+            }
+            run(sim, idle, 0.5f);
+            took = sim.combat().owned(combat::WeaponId::Knife);
+        }
+        check(took, "hold F on someone with a knife: it's yours", took);
+    }
+
+    // --- Your gun wrestled away ---
+    {
+        sim.combat().give(combat::WeaponId::Pistol, 30);
+        sim.combat().select(combat::WeaponId::Pistol);
+        run(sim, idle, 1.0f);
+        bool lost = false, struggled = false;
+        for (int attempt = 0; attempt < 6 && !lost; ++attempt) {
+            Pedestrian* p = standInFront(sim, 1.0f);
+            if (!p)
+                break;
+            sim.fight().engage(*p, 0, true, false);
+            for (int i = 0; i < 60 * 8 && !lost; ++i) {
+                sim.update(idle, Simulation::kStep);
+                struggled = struggled || sim.fight().struggle() >= 0.0f;
+                lost = !sim.combat().owned(combat::WeaponId::Pistol);
+            }
+        }
+        check(struggled, "a brawler up close grabs for the gun in your hand", struggled);
+        check(lost, "and without a fight for it (mash), it's gone", lost);
+    }
+
+    // --- A held person slammed into a car ---
+    {
+        const Car* car = nullptr;
+        float best = 1e9f;
+        for (const auto& c : sim.cars().cars()) {
+            const float d = glm::length(c->current.position - sim.player().feet());
+            if (d < best && glm::length(c->vehicle->state().velocity) < 0.5f) {
+                best = d;
+                car = c.get();
+            }
+        }
+        if (car) {
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 c = car->current.position;
+            const glm::vec3 pedAt = c + side * 1.7f;
+            const glm::vec3 meAt = c + side * 2.35f;
+            sim.dropPlayerAt(meAt.x, meAt.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+            run(sim, idle, 0.5f);
+            Pedestrian* p = standInFront(sim, 0.75f);
+            const int dentsBefore = int(car->dents.size());
+            if (p) {
+                p->position.y = sim.player().feet().y;
+                run(sim, idle, 0.1f); // (the prompt comes up)
+                const uint32_t id = p->id;
+                for (int i = 0; i < 30; ++i) {
+                    SimInput in;
+                    in.enterExit = i == 0;
+                    in.enterHeld = true;
+                    sim.update(in, Simulation::kStep);
+                }
+                const std::string prompt = sim.fight().prompt();
+                std::printf("    prompt: %s\n", prompt.c_str());
+                SimInput f;
+                f.enterExit = true;
+                sim.update(f, Simulation::kStep);
+                run(sim, idle, 2.0f);
+                Pedestrian* q = sim.pedestrians().find(id);
+                check(q && !q->wounds.conscious(), "slammed into the car: out cold", q ? q->wounds.consciousness : -1.0);
+                check(int(car->dents.size()) > dentsBefore, "and the car has a dent", double(car->dents.size()));
+            } else {
+                check(false, "someone to slam", 0);
+            }
+        } else {
+            std::printf("    (no parked car near: slam skipped)\n");
+        }
+    }
+
+    // --- Strangers fight; a crowd watches ---
+    {
+        sim.godMode = false;
+        sim.dropPlayerAt(sim.player().feet().x + 70.0f, sim.player().feet().z - 50.0f, sim.player().yaw());
+        run(sim, idle, 8.0f);
+        int hurtBefore = 0;
+        for (const auto& p : sim.pedestrians().people())
+            hurtBefore += (p->wounds.hurt() && !p->hurtByPlayer) ? 1 : 0;
+        bool started = false;
+        for (int i = 0; i < 10 && !started; ++i) {
+            started = sim.startStreetFight();
+            if (!started)
+                run(sim, idle, 2.0f);
+        }
+        check(started, "two strangers start a street fight", started);
+        int watching = 0, hurt = 0;
+        for (int i = 0; i < 60 * 25; ++i) {
+            sim.update(idle, Simulation::kStep);
+            if (i % 60 == 0) {
+                int w = 0;
+                for (const auto& p : sim.pedestrians().people())
+                    w += p->state == Pedestrian::State::Watching ? 1 : 0;
+                watching = std::max(watching, w);
+            }
+        }
+        for (const auto& p : sim.pedestrians().people())
+            hurt += (p->wounds.hurt() && !p->hurtByPlayer) ? 1 : 0;
+        check(hurt > hurtBefore, "they land blows on each other", hurt - hurtBefore);
+        check(watching > 0, "people stop to watch (and film)", watching);
+    }
+
+    // --- Dropped guns go off now and then ---
+    {
+        int misfires = 0;
+        const glm::vec3 at = sim.player().feet() + glm::vec3(3.0f, 1.6f, 0.0f);
+        for (int i = 0; i < 40; ++i) {
+            sim.fight().dropWeapon(uint8_t(combat::WeaponId::Pistol), 10, at + glm::vec3(0.0f, 0.0f, float(i % 4) * 0.1f),
+                                   glm::vec3(0.0f, -1.0f, 0.0f));
+            for (int s = 0; s < 60; ++s) {
+                sim.update(idle, Simulation::kStep);
+                for (const std::string& m : sim.takeMessages())
+                    misfires += m.find("went off") != std::string::npos ? 1 : 0;
+            }
+        }
+        check(misfires > 0 && misfires < 20, "some dropped pistols go off (of 40)", misfires);
+    }
+
+    std::printf("    (%zu weapons lying around)\n", sim.fight().pickups().size());
+    return g_failures == 0 ? 0 : 1;
+}

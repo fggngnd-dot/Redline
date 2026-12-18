@@ -699,6 +699,16 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     glDepthMask(GL_TRUE);
     glBindVertexArray(0);
     drawOverlay(viewportSize);
+
+    if (!screenshotPath.empty() && viewportSize.x > 0 && viewportSize.y > 0) {
+        std::vector<uint8_t> pixels(size_t(viewportSize.x) * size_t(viewportSize.y) * 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, viewportSize.x, viewportSize.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        saveScreenshot(pixels.data(), uint32_t(viewportSize.x), uint32_t(viewportSize.y), size_t(viewportSize.x) * 4,
+                       true); // OpenGL reads the bottom row first
+    }
 }
 
 } // namespace redline

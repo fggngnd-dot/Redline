@@ -1,0 +1,273 @@
+#pragma once
+// Hand-to-hand fighting, for the player and for the people of Kaskaw.
+//
+//   * Teo fights in a martial art (fight/Styles.h): strike (left mouse) and
+//     kick (Z) chain into that style's combos; hold aim (right mouse) to
+//     guard, and a guard raised just as a blow comes in parries it and opens
+//     a counter; jump while guarding slips. Sprinting in throws the style's
+//     running attack. Tap F at someone to shove them, hold F to grab them
+//     (the clinch): strike for knees, kick to throw or take them down
+//     (grapplers end up on top: ground and pound, or kick for a choke or an
+//     arm lock), F to slam them into a wall or a car when one is close.
+//     A bat or a knife in the hand swings through the same system.
+//   * Weapons change hands: grab someone holding a knife, bat or gun (police
+//     officers too) to take it off them, and brawlers grab for the gun in
+//     your hand when they get close (mash strike to keep it). Guns that hit
+//     the ground can go off.
+//   * People fight back or don't, by temperament: cowards run, hotheads
+//     square up when you bump them and swing when you hit them, a few are
+//     trained fighters with a style of their own. Strangers get into it with
+//     each other on the street now and then, and crowds gather to watch and
+//     film. Every blow lands through the wound model and the active ragdolls
+//     (stagger, catch the balance, go down, get up and come back), and the
+//     witnesses call the police on you through the usual reports.
+//
+// Pure simulation, stepped by Simulation at 60 Hz before the player moves.
+
+#include "fight/FightPose.h"
+#include "fight/Styles.h"
+#include "Pedestrians.h"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace redline::physics {
+class PhysicsWorld;
+}
+
+namespace sandbox {
+class Player;
+class CarSystem;
+struct CarModelData;
+namespace combat {
+class Combat;
+}
+} // namespace sandbox
+
+namespace sandbox::fight {
+
+struct FightInput {
+    bool strike = false;      // pressed this step (left mouse)
+    bool kick = false;        // pressed this step (Z)
+    bool guard = false;       // held (right mouse)
+    bool dodge = false;       // pressed this step (jump): slips when guarding
+    bool grab = false;        // F went down this step
+    bool grabHeld = false;    // F is held
+    bool nextStyle = false;   // pressed: the next martial art
+    bool sprint = false;
+    glm::vec2 move{0.0f};     // as PlayerInput::move
+    float cameraYaw = 0.0f;
+};
+
+// How people are wired: who runs, who swings back.
+enum class Temper : uint8_t { Coward, Average, Hothead, Trained };
+
+// One person's hit on the player (the simulation applies it: health, body, HUD arrow, stagger).
+struct PlayerHit {
+    float damage = 0.0f;
+    int zone = 1;             // body::HitZone: 0 head, 1 torso, 2 arm, 3 leg
+    glm::vec3 from{0.0f};     // the attacker's hand or foot
+    uint32_t source = 0;      // the attacker (pedestrian id)
+    glm::vec3 impulse{0.0f};  // N·s
+    bool knockdown = false;
+    bool gun = false;         // a shot (red arrow), not a blow (yellow)
+    bool blade = false;
+};
+
+struct FightEvents {
+    std::vector<PlayerHit> playerHits;
+    std::vector<Disturbance> disturbances; // crime ones get the player's description
+    int officersHit = 0;
+    std::vector<std::string> messages;
+};
+
+// A weapon lying on the ground (dropped, knocked out of a hand). Walk over it to pick it up.
+struct Pickup {
+    uint8_t weapon = 0;   // combat::WeaponId
+    int rounds = 0;
+    glm::vec3 position{0.0f}, velocity{0.0f};
+    float yaw = 0.0f, spin = 0.0f, tilt = 0.0f;
+    bool resting = false;
+    bool checkedMisfire = false;
+    float age = 0.0f;
+};
+
+// Something worth a line of dialogue over someone's head ("You wanna go?").
+struct Bark {
+    uint32_t who = 0;     // pedestrian id (0 = Teo)
+    std::string line;
+    float time = 0.0f;
+};
+
+class FightSystem {
+public:
+    struct Context {
+        PedestrianSystem& peds;
+        Player& player;
+        combat::Combat& combat;
+        CarSystem& cars;
+        const std::vector<CarModelData>& carModels;
+        redline::physics::PhysicsWorld& physics;
+        const World& world;
+        bool playerOnFoot = true;  // not in a car, not hiding
+        float time = 0.0f;
+    };
+
+    FightSystem();
+
+    // Before the player moves: the player's moves, everyone else's, hits landing.
+    void step(const FightInput& input, Context& ctx, float dt, FightEvents& out);
+    // After physics: weapons on the ground fall, bounce, go off, get picked up.
+    void afterPhysics(Context& ctx, float dt, FightEvents& out);
+    void clear();
+
+    // --- The player ---
+    StyleId style() const { return m_style; }
+    void setStyle(StyleId s) { m_style = s; }
+    const Stance& playerStance() const { return m_me.stance; }
+    float stamina() const { return m_me.stamina; }
+    bool playerFighting() const;             // squared up, striking, holding someone
+    // The key prompt to show ("F  Grab", "F  Slam into the wall"), "" for none.
+    const std::string& prompt() const { return m_prompt; }
+    bool takesGrabKey() const { return !m_prompt.empty(); } // F belongs to the fight this step
+    // The last named combo that landed and when (for the HUD).
+    const std::string& lastCombo() const { return m_lastCombo; }
+    float lastComboTime() const { return m_lastComboTime; }
+    int hitStreak() const { return m_streak; }
+    // A weapon struggle: 0..1 how close you are to keeping it (-1 none).
+    float struggle() const;
+    // The current target (pedestrian id, 0 = none) for the HUD's marker.
+    uint32_t lockedTarget() const { return m_me.target; }
+
+    // --- The world ---
+    const std::vector<Pickup>& pickups() const { return m_pickups; }
+    void dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity);
+    std::vector<Bark> takeBarks() { std::vector<Bark> b; b.swap(m_barks); return b; }
+    Temper temper(const Pedestrian& p) const;
+    StyleId styleOf(const Pedestrian& p) const;
+    int brawlers() const { return int(m_npcs.size()); }
+
+    // --- Starting fights (the street does this by itself; the dev menu and tests call these) ---
+    // Two strangers near `near` start arguing, then trade blows. True if found.
+    bool startStreetFight(PedestrianSystem& peds, const glm::vec3& near, float minDist = 0.0f, float radius = 40.0f);
+    // Everyone (up to `count`) near `near` piles into a brawl; some go for the player.
+    int startBrawl(PedestrianSystem& peds, const glm::vec3& near, int count, float radius = 25.0f);
+    // Someone near `near` picks a fight with the player (weapon: combat::WeaponId, 0 = fists).
+    bool pickFightWithPlayer(PedestrianSystem& peds, const glm::vec3& near, uint8_t weapon, float radius = 30.0f);
+    // A pedestrian starts fighting `target` (0 = the player).
+    void engage(Pedestrian& p, uint32_t target, bool targetIsPlayer, bool argueFirst);
+
+    bool enabled = true;
+    bool ambient = true;       // strangers fight on the street now and then
+    float ambientEvery = 150.0f; // seconds, about
+
+private:
+    enum class Act : uint8_t { Idle, Strike, Block, Slip, Clinch, Held, Ground, Struggle, Argue, Stunned, Slam };
+    struct Fighter {
+        uint32_t id = 0;              // pedestrian id (0 = the player)
+        StyleId style = StyleId::Street;
+        Temper temper = Temper::Average;
+        Act act = Act::Idle;
+        MoveId move = MoveId::Jab;
+        float mt = -1.0f;             // seconds into `move` (-1: not throwing one)
+        float t = 0.0f;               // seconds into the act
+        bool landed = false;          // this move already hit (or missed)
+        bool finisher = false, counter = false;
+        std::string presses;          // the combo so far
+        float comboWindow = 0.0f;     // seconds left to carry the combo on
+        int queued = -1;              // a press waiting: 'L' or 'K'
+        float guardSince = 0.0f;      // seconds the guard has been up
+        bool guarding = false;
+        float slipDir = 0.0f;
+        float stamina = 100.0f;
+        float stun = 0.0f;            // seconds left reeling (can't act)
+        float counterWindow = 0.0f;   // seconds: a parry opened a counter
+        uint32_t target = 0;          // pedestrian id (or 0 with targetIsPlayer)
+        bool targetIsPlayer = false;
+        uint32_t holding = 0;         // clinch/ground: whom (pedestrian id; 0 + holdingPlayer = Teo)
+        bool holdingPlayer = false;
+        uint32_t heldBy = 0;          // in someone's clinch
+        bool heldByPlayer = false;
+        float holdTime = 0.0f;
+        int mash = 0;                 // presses during a struggle
+        bool struggleForMine = false; // the weapon fought over is the player's
+        // AI
+        float think = 0.0f, cooldown = 0.0f, circle = 1.0f, aggression = 0.6f, skill = 0.4f, courage = 0.5f;
+        float argueFor = 0.0f;
+        float shootIn = 1.0f;
+        int brawl = 0;                // which fight they're in
+        int side = 0;                 // brawls: who's on whose side
+        float lastSeen = 0.0f;
+        // The slam: where the head meets the wall or the car.
+        glm::vec3 slamPoint{0.0f}, slamNormal{0.0f};
+        uint32_t slamCar = 0;
+        glm::vec3 slamFrom{0.0f};
+        Stance stance;
+    };
+    struct Brawl {
+        int id = 0;
+        glm::vec3 centre{0.0f};
+        bool player = false;   // the player's in it
+        bool ambient = false;  // strangers on the street
+        float started = 0.0f;
+        std::vector<uint32_t> crowd; // people watching
+    };
+    struct EnvTarget {
+        bool found = false;
+        glm::vec3 point{0.0f}, normal{0.0f};
+        uint32_t car = 0;
+        std::string what;
+    };
+
+    Fighter* npc(uint32_t id);
+    void stepPlayer(const FightInput& in, Context& ctx, float dt, FightEvents& out);
+    void stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, FightEvents& out);
+    void startMove(Fighter& f, MoveId m, bool finisher, const std::string& combo);
+    float moveLength(const Fighter& f) const;
+    float speedOf(const Fighter& f) const;
+    void land(Fighter& f, Context& ctx, FightEvents& out);
+    bool hitPed(Fighter& attacker, Pedestrian& victim, const MoveInfo& mi, Context& ctx, FightEvents& out, float scale);
+    void hitPlayer(Fighter& attacker, Pedestrian& who, const MoveInfo& mi, Context& ctx, FightEvents& out);
+    void release(Fighter& f, Context& ctx);
+    void endFight(Pedestrian& p, Fighter& f, Context& ctx, bool flee);
+    EnvTarget findEnvironment(const Pedestrian& victim, Context& ctx) const;
+    Pedestrian* candidateInFront(Context& ctx, float range, float cosCone) const;
+    void bark(uint32_t who, const std::string& line, float time);
+    void stepAmbient(Context& ctx, float dt);
+    void stepCrowds(Context& ctx, float dt);
+    void stepBumps(Context& ctx);
+    void wakeTemper(Pedestrian& p, Context& ctx, bool hitHard);
+    glm::vec3 playerChest(Context& ctx) const;
+    void armFighter(Fighter& f, Pedestrian& p, uint8_t weapon);
+    void playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p, FightEvents& out);
+    void playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out);
+    void stepPickups(Context& ctx, float dt, FightEvents& out);
+    float rnd();
+
+    StyleId m_style = StyleId::Mma;
+    Fighter m_me;
+    std::vector<Fighter> m_npcs;
+    std::vector<Brawl> m_brawls;
+    std::vector<Pickup> m_pickups;
+    std::vector<Bark> m_barks;
+    std::string m_prompt;
+    EnvTarget m_env;
+    std::string m_lastCombo;
+    float m_lastComboTime = -100.0f;
+    int m_streak = 0;
+    float m_lastLanded = -100.0f;
+    float m_grabDown = -1.0f;     // seconds F has been held near someone (-1: not)
+    uint32_t m_grabTarget = 0;
+    float m_time = 0.0f;
+    float m_nextAmbient = 90.0f;
+    int m_nextBrawl = 1;
+    uint32_t m_lastBumpBark = 0;
+    bool m_wasDown = false;       // the player was on the ground last step
+    uint64_t m_rng = 0x9E3779B97F4A7C15ull;
+};
+
+} // namespace sandbox::fight

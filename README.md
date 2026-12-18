@@ -732,6 +732,9 @@ a sky and distance haze. You fly around it with a free camera.
 
 ## How to build and run on Windows
 
+**Quick guide, feature shortcuts, dev menu and a test checklist: [docs/WINDOWS.md](docs/WINDOWS.md).**
+Every change is also built and tested on Windows automatically (GitHub Actions, *Build and test*).
+
 You only need two things installed. Everything else (the windowing library
 and the maths library) is downloaded automatically the first time you build.
 

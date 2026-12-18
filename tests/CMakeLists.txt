@@ -57,3 +57,8 @@ target_link_libraries(RedlineGoreChecks PRIVATE RedlineGame)
 # and callers, damage arrows refreshing and fading, the 3D minimap's buildings.
 add_executable(RedlineHudChecks HudChecks.cpp)
 target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
+
+# Hand-to-hand fighting: styles and combos, fight poses, punches landing,
+# brawlers hitting back (yellow HUD arrows), disarms, dropped guns going off.
+add_executable(RedlineFightChecks FightChecks.cpp)
+target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
