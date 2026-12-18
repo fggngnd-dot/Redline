@@ -1544,14 +1544,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     if (screenshot) {
         waitForFence(frame.fenceValue);
         uint8_t* mapped = nullptr;
-        const D3D12_RANGE all{0, SIZE_T(shotFootprint.Footprint.RowPitch) * shotFootprint.Footprint.Height};
-        if (SUCCEEDED(screenshot->Map(0, &all, reinterpret_cast<void**>(&mapped)))) {
+        // Read range null = the whole buffer (its last row isn't padded to the
+        // full pitch, so rowPitch x height would run past its end).
+        const HRESULT mapped_hr = screenshot->Map(0, nullptr, reinterpret_cast<void**>(&mapped));
+        if (SUCCEEDED(mapped_hr)) {
             saveScreenshot(mapped + shotFootprint.Offset, shotFootprint.Footprint.Width, shotFootprint.Footprint.Height,
                            shotFootprint.Footprint.RowPitch, false);
             const D3D12_RANGE noWrite{0, 0};
             screenshot->Unmap(0, &noWrite);
         } else {
-            log::error("Could not read the screenshot back");
+            log::error("Could not read the screenshot back (" + hex(mapped_hr) + ")");
             screenshotPath.clear();
         }
     }
