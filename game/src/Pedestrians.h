@@ -20,6 +20,8 @@
 
 #include "Animation.h"
 #include "CharacterMeshes.h"
+#include "motion/ActiveRagdoll.h"
+#include "motion/GetUp.h"
 #include "Streets.h"
 #include "Traffic.h"
 #include "World.h"
@@ -180,6 +182,11 @@ struct Pedestrian {
     float postYaw = 0.0f;
 
     std::unique_ptr<redline::physics::HumanoidRagdoll> ragdoll;
+    std::unique_ptr<motion::ActiveRagdoll> active; // its muscles: staggering, bracing, lying hurt
+    State beforeStagger = State::Walking;          // what they were doing when shoved
+    motion::GetUp getUp;                           // getting up with motion capture
+    bool mocapGetUp = false;
+    float recoverBlend = 1.0f;                     // easing from the ragdoll back into animation
     float injury = 0.0f;            // 0 fine .. 1 badly hurt (stays down)
     float stillTime = 0.0f;
     redline::physics::HumanoidPose getUpFrom;
@@ -205,7 +212,7 @@ struct Pedestrian {
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> crawlFrom{};
 
     // Every bone, this step and last (for smooth drawing).
-    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{};
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{}, blendFrom{};
 };
 
 struct PedestrianStats {
@@ -257,6 +264,13 @@ public:
 
     // Pushes people out of the way of someone walking through them (the player).
     void makeWay(const glm::vec3& who, float radius);
+    // Someone (the player) moving at `velocity` runs into whoever's in the way:
+    // slow, they sidestep (makeWay); fast, they're shoved and stagger or fall.
+    void bump(const glm::vec3& who, const glm::vec3& velocity, float radius);
+    // A physical hit someone may stagger from (a shove, a punch, a blast, a
+    // bullet): their body becomes an active ragdoll that tries to keep its
+    // feet (motion/ActiveRagdoll.h). Returns false if no ragdoll was free.
+    bool stagger(Pedestrian& p, const motion::Hit& hit);
 
     // Fighting: the person with this id (null if gone), their skeleton, and a
     // hit. A bullet always puts someone down; a blow does when it's hard or
@@ -282,6 +296,9 @@ private:
     void chooseNext(const World& world, Pedestrian& p, const glm::vec3* awayFrom);
     void react(Pedestrian& p, const Disturbance& d, float dist);
     void knockDown(Pedestrian& p, const glm::vec3& velocity, float severity);
+    bool makeRagdoll(Pedestrian& p, const glm::vec3& velocity);
+    void hitByCar(Pedestrian& p, const glm::vec3& carVelocity, const glm::vec2& side, float carSpeed);
+    void recover(Pedestrian& p);
     void pose(Pedestrian& p, float dt);
     glm::vec2 target(const World& world, const Pedestrian& p) const;
     float groundY(const World& world, glm::vec2 p) const;

@@ -120,3 +120,10 @@ The game runs Piper as a separate program; nothing of it is linked into the game
 | Voice en_US-ljspeech-high (dispatcher) | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | Public domain dataset |
 | Voices en_US-john-medium, en_US-kristin-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices), trained on [LibriVox](https://librivox.org) recordings | Public domain dataset |
 | Voice en_US-bryce-medium | [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Public domain dataset |
+
+## Motion capture
+
+The clips in `assets/motion/*.rmc` (walks, runs, idles, talking, get-ups) were retargeted by `tools/mocap/` from the
+CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne ([meshula/cmu-mocap](https://github.com/meshula/cmu-mocap)).
+The database's own terms allow use in research and commercial projects.
+Acknowledgment: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.

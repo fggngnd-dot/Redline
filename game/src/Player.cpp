@@ -60,7 +60,7 @@ float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 
 Player::Player(PhysicsWorld& world, const HumanoidRig& rig, const glm::vec3& feet, float yaw)
     : m_world(world), m_rig(rig),
       m_controller(world, CharacterSettings{.height = rig.height(), .mass = rig.mass()}, feet),
-      m_ragdoll(world, rig), m_yaw(yaw)
+      m_ragdoll(world, rig), m_active(m_ragdoll), m_yaw(yaw)
 {
     m_rig.poseToWorld(locomotionPose(m_loco), feet, yawRotation(m_yaw), m_bones);
 }
@@ -119,14 +119,65 @@ void Player::knockDown(const glm::vec3& push)
     }
     for (int b = 0; b < BoneCount; ++b)
         m_ragdoll.addImpulse(b, push * humanoidBone(b).mass * (m_rig.mass() / 75.0f));
+    if (m_active.mode() == motion::ActiveRagdoll::Mode::Balancing) {
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Vehicle; // no catching that
+        m_active.hit(h);
+    }
     m_stateTime = std::min(m_stateTime, 0.5f); // brace again
     m_stillTime = 0.0f;
 }
 
+void Player::stagger(const motion::Hit& hit)
+{
+    if (m_state == State::InCar || m_state == State::Hidden)
+        return;
+    if (m_state != State::Ragdoll)
+        startStagger();
+    m_active.hit(hit);
+}
+
+void Player::startStagger()
+{
+    m_ragdoll.activate(m_bones, velocity());
+    m_controller.park(m_controller.position());
+    LocomotionState still = m_loco;
+    still.speed = 0.0f;
+    still.grounded = true;
+    m_active.start(m_yaw, locomotionPose(still), 0x5EEDu);
+    m_state = State::Ragdoll;
+    m_stateTime = 0.0f;
+    m_stillTime = 0.0f;
+    m_wantsUp = false;
+    m_fallSpeed = 0.0f;
+}
+
+void Player::recoverFromStagger()
+{
+    m_ragdoll.read(m_bones);
+    const glm::vec3 pelvis = m_bones[Pelvis].position;
+    glm::vec3 feet = pelvis - glm::vec3(0.0f, m_rig.restJoint(Pelvis).y, 0.0f);
+    const RayHit hit = m_world.castRay(pelvis + glm::vec3(0, 0.3f, 0), pelvis - glm::vec3(0, 2.0f, 0), false);
+    if (hit.hit)
+        feet = hit.point + glm::vec3(0.0f, 0.02f, 0.0f);
+    m_blendFrom = m_bones;
+    m_recoverBlend = 0.0f;
+    m_yaw = m_active.facing();
+    m_active.stop();
+    m_ragdoll.deactivate();
+    m_controller.teleport(feet);
+    m_horizontalVelocity = glm::vec3(0.0f);
+    m_state = State::OnFoot;
+    m_stateTime = 0.0f;
+    redline::log::info("Caught their balance");
+}
+
 void Player::hide(const glm::vec3& spot, float yaw)
 {
-    if (m_state == State::Ragdoll)
+    if (m_state == State::Ragdoll) {
+        m_active.stop();
         m_ragdoll.deactivate();
+    }
     m_controller.park(m_controller.position());
     m_state = State::Hidden;
     m_stateTime = 0.0f;
@@ -328,6 +379,15 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         startRagdoll(actual + m_controller.lastHitDirection() * (m_controller.lastHitMomentum() / m_rig.mass()));
         return;
     }
+    if (m_controller.lastHitMomentum() > kHeavyHit * 0.35f) {
+        // Bumped hard (a crate, a car nudging past): stagger and try to stay up.
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Push;
+        h.bone = Pelvis;
+        h.impulse = m_controller.lastHitDirection() * m_controller.lastHitMomentum() * 0.6f;
+        stagger(h);
+        return;
+    }
     if (input.toggleRagdoll) {
         // Stumble forward and go down.
         const glm::vec3 facing(std::sin(m_yaw), 0.0f, std::cos(m_yaw));
@@ -338,14 +398,31 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     // --- Animate ---
     const float speed = glm::length(glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z));
     m_loco.speed = nowGrounded ? speed : m_loco.speed;
-    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed), 2.0f * kPi);
+    // How the walk looks: a limp, drunk weaving, or the everyday walk.
+    // Crouched (stealth): the motion-captured crouch walk.
+    const motion::Gait upright = body.limp > 0.35f ? (body.limpLeft ? motion::Gait::HurtLegLeft : motion::Gait::HurtLeg)
+                               : body.stagger > 0.4f ? motion::Gait::Drunk : motion::Gait::Normal;
+    m_loco.gait = m_crouched ? motion::Gait::Crouch : upright;
+    m_loco.phase = std::fmod(m_loco.phase + strideAdvance(speed * dt, speed, m_loco), 2.0f * kPi);
     m_loco.grounded = nowGrounded;
     m_loco.verticalSpeed = actual.y;
     m_loco.time = m_time;
     const float leanTarget = dt > 0.0f ? std::clamp(turn / dt * 0.15f * std::min(speed / 4.0f, 1.0f), -1.0f, 1.0f) : 0.0f;
     m_loco.lean += (leanTarget - m_loco.lean) * std::min(1.0f, 8.0f * dt);
-    redline::physics::HumanoidPose pose = locomotionPose(m_loco);
-    if (body.limp > 0.01f && speed > 0.2f) {
+    redline::physics::HumanoidPose pose;
+    {
+        // Ease between the upright and the crouched walk (same phase, so the feet agree).
+        LocomotionState up = m_loco, low = m_loco;
+        up.gait = upright;
+        low.gait = motion::Gait::Crouch;
+        if (!motion::available() || m_crouchBlend <= 0.01f)
+            pose = locomotionPose(up);
+        else if (m_crouchBlend >= 0.99f)
+            pose = locomotionPose(low);
+        else
+            pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+    }
+    if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
         using namespace redline::physics;
         const int shin = body.limpLeft ? ShinL : ShinR;
@@ -357,12 +434,21 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     }
     if (body.frozen) // doubled over
         pose.local[redline::physics::Spine] = pose.local[redline::physics::Spine] * glm::angleAxis(0.7f, glm::vec3(1.0f, 0.0f, 0.0f));
-    if (m_crouchBlend > 0.01f && nowGrounded)
-        pose = blendPoses(pose, stealth::sneakPose(m_loco), m_crouchBlend);
+    if (m_crouchBlend > 0.01f && nowGrounded && !motion::available())
+        pose = blendPoses(pose, stealth::sneakPose(m_loco), m_crouchBlend); // (no mocap: the hand-made crouch)
     combat::applyWeaponHold(pose, weaponHold, m_rig);
     if (m_takedown > 0.0f)
         stealth::takedownArms(pose, 1.0f - m_takedown / m_takedownLength, weaponHold.posed);
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
+    if (m_recoverBlend < 1.0f) {
+        // Just caught their balance: ease out of the ragdoll's pose.
+        m_recoverBlend = std::min(1.0f, m_recoverBlend + dt / 0.3f);
+        const float w = smooth01(m_recoverBlend);
+        for (int b = 0; b < BoneCount; ++b) {
+            m_bones[size_t(b)].position = glm::mix(m_blendFrom[size_t(b)].position, m_bones[size_t(b)].position, w);
+            m_bones[size_t(b)].rotation = glm::slerp(m_blendFrom[size_t(b)].rotation, m_bones[size_t(b)].rotation, w);
+        }
+    }
 }
 
 void Player::startRagdoll(const glm::vec3& velocity)
@@ -371,6 +457,8 @@ void Player::startRagdoll(const glm::vec3& velocity)
     std::snprintf(msg, sizeof msg, "Ragdoll (moving at %.1f m/s)", double(glm::length(velocity)));
     redline::log::info(msg);
     m_ragdoll.activate(m_bones, velocity);
+    m_active.startFalling(m_yaw, 0x5EEDu);
+    m_active.setStayDown(1.0f);
     m_controller.park(m_controller.position());
     m_state = State::Ragdoll;
     m_stateTime = 0.0f;
@@ -382,26 +470,24 @@ void Player::startRagdoll(const glm::vec3& velocity)
 void Player::stepRagdoll(const PlayerInput& input, float dt)
 {
     const float speed = m_ragdoll.speed();
+    using Mode = motion::ActiveRagdoll::Mode;
 
-    // Reflexes: for the first couple of seconds the body tries to brace
-    // (arms out, knees up), then goes limp once it has come to rest.
-    float strength = 0.0f;
-    if (m_stateTime < 2.5f) {
-        strength = 0.65f * (1.0f - m_stateTime / 2.5f);
-        if (speed < 1.0f)
-            strength *= speed;
+    // Muscles: staggering to keep their balance, bracing as they fall, then
+    // lying there (see motion/ActiveRagdoll.h).
+    m_active.step(m_world, dt);
+    if (m_active.mode() == Mode::Balancing && m_active.recovered()) {
+        recoverFromStagger();
+        return;
     }
-    if (strength > 0.02f)
-        m_ragdoll.driveToward(bracePose(m_time), strength);
-    else
-        m_ragdoll.goLimp();
 
     m_stillTime = speed < 0.4f ? m_stillTime + dt : 0.0f;
     if (input.toggleRagdoll && m_stateTime > 0.3f)
         m_wantsUp = true;
 
+    const bool down = m_active.mode() == Mode::Down || m_active.mode() == Mode::Dead;
     const bool settled = m_stillTime > 1.0f || m_ragdoll.asleep();
-    if ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || (settled && m_stateTime > 2.0f))
+    if (down && ((m_wantsUp && speed < 2.0f && m_stateTime > 0.6f) || m_active.readyToGetUp() ||
+                 (settled && m_stateTime > 2.0f)))
         startGettingUp();
 
     // Fell out of the world (collision not loaded yet)? Put them back on their feet.
@@ -435,6 +521,20 @@ void Player::startGettingUp()
     char msg[128];
     std::snprintf(msg, sizeof msg, "Getting up after %.1f s", double(m_stateTime));
     redline::log::info(msg);
+    m_active.stop();
+    m_mocapGetUp = motion::planGetUp(m_bones, m_rig, feet.y - 0.02f, uint32_t(m_time * 7.0f), m_getUp);
+    if (m_mocapGetUp) {
+        m_getUp.rate = 1.6f; // the player gets up briskly
+        m_yaw = m_getUp.yaw;
+        // Stand where the clip ends, if there's ground there.
+        const glm::vec3 at = m_getUp.feet;
+        const RayHit g = m_world.castRay(at + glm::vec3(0, 1.0f, 0), at - glm::vec3(0, 2.0f, 0), false);
+        if (g.hit && std::abs(g.point.y - feet.y) < 0.6f)
+            feet = g.point + glm::vec3(0.0f, 0.02f, 0.0f);
+        else
+            m_getUp.feet = feet;
+        m_getUp.feet.y = feet.y - 0.02f;
+    }
     m_rig.worldToPose(m_bones, m_getUpFrom);
     m_getUpPelvisFrom = pelvis.position;
     m_ragdoll.deactivate();
@@ -459,6 +559,14 @@ void Player::stepGettingUp(float dt)
     m_loco = LocomotionState{};
     m_loco.time = m_time;
     const HumanoidPose stand = locomotionPose(m_loco);
+    if (m_mocapGetUp) {
+        if (motion::stepGetUp(m_getUp, m_rig, stand, dt, m_bones)) {
+            m_controller.teleport(m_getUp.feet + glm::vec3(0.0f, 0.02f, 0.0f));
+            m_state = State::OnFoot;
+            m_stateTime = 0.0f;
+        }
+        return;
+    }
     const float limbs = smooth01(t / 0.55f);
     const float rise = smooth01((t - 0.15f) / 0.85f);
     std::array<BoneTransform, BoneCount> target;

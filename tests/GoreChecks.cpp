@@ -18,6 +18,7 @@
 #include "damage/Wounds.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
+#include "motion/ActiveRagdoll.h"
 
 #include <cmath>
 #include <cstdio>
@@ -272,7 +273,10 @@ int main()
     int standing = 0, clutching = 0;
     for (size_t i = 0; i < wounded.people().size(); ++i)
         if (const Pedestrian* p = sim.pedestrians().find(wounded.people()[i])) {
-            const bool up = p->state != Pedestrian::State::Down && p->state != Pedestrian::State::Ragdoll;
+            // Staggering (an active ragdoll still fighting for balance) counts as on their feet.
+            const bool reeling = p->state == Pedestrian::State::Ragdoll && p->active &&
+                                 p->active->mode() == motion::ActiveRagdoll::Mode::Balancing;
+            const bool up = p->state != Pedestrian::State::Down && (p->state != Pedestrian::State::Ragdoll || reeling);
             standing += up ? 1 : 0;
             clutching += (up && p->wounds.clutchWound() >= 0) ? 1 : 0;
         }
@@ -283,6 +287,10 @@ int main()
     for (uint32_t id : wounded.people())
         if (const Pedestrian* p = sim.pedestrians().find(id))
             fled += p->state == Pedestrian::State::Fleeing ? 1 : 0;
+    for (uint32_t id : wounded.people())
+        if (const Pedestrian* p = sim.pedestrians().find(id))
+            std::printf("    person %u: state %d, injury %.2f, %s\n", id, int(p->state), double(p->injury),
+                        p->wounds.canStand() ? "can stand" : "can't stand");
     check(fled >= 2, "and ran (limping) from it", fled);
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All checks passed");
