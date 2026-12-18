@@ -1470,7 +1470,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     using S = Pedestrian::State;
     // Animation LOD: far away, work the pose out only every few steps and
     // slide the last one along with them in between (nobody can tell at that distance).
-    if (animationLod && p.posed && p.recoverBlend >= 1.0f) {
+    if (animationLod && m_hasViewPoint && p.posed && p.recoverBlend >= 1.0f) {
         const glm::vec3 d = p.position - m_viewPoint;
         const float d2 = glm::dot(d, d);
         const uint32_t every = d2 > animationLodFar * animationLodFar ? 4u : d2 > animationLodNear * animationLodNear ? 2u : 1u;
