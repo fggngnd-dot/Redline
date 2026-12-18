@@ -639,8 +639,16 @@ recording (only the police radio's voices are text-to-speech):
 - **Explosions and fire**: real blasts (land mines going off, a controlled
   blast in a railway cutting, black powder in fog; a granite quarry blast
   heard from 800 m for far ones), and burning cars that crackle and then roar.
+- **Running water**: a forest stream babbling beside the mountain streams, and
+  a High Atlas river where the Kessick runs between natural banks (quiet
+  between the city's concrete walls).
+- **People and places**: bodies hitting wood, carpet or grass when someone goes
+  down; real screams when people break and run, and a recorded crowd panicking
+  when five or more run at once; doors opening and shutting as people come and
+  go, with a bell on the glass shop doors; sparks off broken power gear and the
+  hum of a working substation's transformers.
 
-They are FLAC files in `assets/sounds` (about 53 MB, copied next to the game
+They are FLAC files in `assets/sounds` (about 63 MB, copied next to the game
 on configure), cut from Freesound recordings under CC0 or CC BY (never NC) by
 `tools/sounds/build_sounds.py`, which also writes the credits in
 `assets/sounds/CREDITS.md`. `RedlineSoundChecks` fails if any `Voice` in the

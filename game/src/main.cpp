@@ -3891,6 +3891,8 @@ int run(int argc, char** argv)
             for (const auto& e : sim.takeExplosions())
                 blasts.push_back({e.position, e.radius, e.strength});
             worldAudio.explosions(blasts, viewPos, right);
+            if (places && !paused)
+                worldAudio.doors(*places, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

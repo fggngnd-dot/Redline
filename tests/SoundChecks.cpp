@@ -142,6 +142,12 @@ int main()
     }
     check(bank.takes("fire/explosion").size() >= 2 && !bank.takes("fire/explosion_far").empty(), "real explosions, near and far");
     check(bank.get("fire/car_fire") && bank.get("fire/large_fire"), "fire crackling and roaring");
+    check(bank.takes("people/body_fall").size() >= 3, "bodies hitting the ground");
+    check(bank.takes("people/scream").size() >= 3, "real screams");
+    check(bank.takes("people/crowd_panic").size() >= 2, "a crowd panicking");
+    check(!bank.takes("doors/open").empty() && !bank.takes("doors/close").empty() && bank.get("doors/shop_bell"),
+          "doors opening and shutting, a shop bell");
+    check(bank.takes("power/spark").size() >= 2 && bank.get("power/hum"), "sparks and a transformer's hum");
     int calling = 0, birdsCalling = 0;
     for (int sp = 0; sp < sandbox::wildlife::kSpeciesCount; ++sp)
         if (const char* name = sandbox::animalCallRecording(sp)) {
@@ -216,6 +222,31 @@ int main()
                       sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Concrete,
                   "fields are grass (or a country road)");
         }
+        // Running water: beside a mountain stream, and on the river's natural banks.
+        const sandbox::Island& is = world.island();
+        check(!is.streams().empty() && is.streams()[0].points.size() > 2, "the island has mountain streams");
+        if (!is.streams().empty() && is.streams()[0].points.size() > 2) {
+            const glm::vec2 sp = is.streams()[0].points[is.streams()[0].points.size() / 2];
+            const glm::vec3 bank3(sp.x + is.streams()[0].halfWidth + 2.0f, world.groundHeight(sp) + 1.7f, sp.y);
+            check(sandbox::streamDistance(is, glm::vec2(bank3.x, bank3.z)) < 4.0f, "stream distance on its bank",
+                  sandbox::streamDistance(is, glm::vec2(bank3.x, bank3.z)));
+            check(gain(sandbox::ambienceAt(world, bank3, 12.5f, false, false), AmbienceBed::Stream) > 0.8f, "a stream babbling beside you");
+        }
+        bool foundR = false;
+        for (float z = o.y + 200.0f; z < o.y + size - 200.0f && !foundR; z += 31.0f)
+            for (float x = o.x + 200.0f; x < o.x + size - 200.0f && !foundR; x += 31.0f) {
+                const sandbox::RiverInfo r = is.river(glm::vec2(x, z));
+                if (!r.walled && r.distance < r.halfWidth + 6.0f && r.distance > r.halfWidth) {
+                    const glm::vec3 at(x, world.groundHeight(glm::vec2(x, z)) + 1.7f, z);
+                    check(gain(sandbox::ambienceAt(world, at, 12.5f, false, false), AmbienceBed::River) > 0.8f,
+                          "the river running past its banks", gain(sandbox::ambienceAt(world, at, 12.5f, false, false), AmbienceBed::River));
+                    foundR = true;
+                }
+            }
+        check(foundR, "found the river's natural banks");
+        check(gain(sandbox::ambienceAt(world, spawn, 12.5f, false, false), AmbienceBed::River) < 0.05f &&
+                  gain(sandbox::ambienceAt(world, spawn, 12.5f, false, false), AmbienceBed::Stream) < 0.05f,
+              "no running water downtown");
     }
 
 #ifdef REDLINE_SOURCE_DIR
