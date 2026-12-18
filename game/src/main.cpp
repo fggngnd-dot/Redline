@@ -71,6 +71,7 @@
 #include "TrafficLights.h"
 #include "Decals.h"
 #include "destruction/DestructionView.h"
+#include "fuel/FuelView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -405,6 +406,7 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
+    long pumpFireAt = -1;      // --pump-fire FRAME: knock over the nearest gas pump and light the spill
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
@@ -693,6 +695,8 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--pump-fire") && i + 1 < argc) {
+            o.pumpFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--house-fire") && i + 1 < argc) {
             o.houseFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fire-speed") && i + 1 < argc) {
@@ -1251,6 +1255,7 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::destruction::DestructionView destructionView;
+    sandbox::fuel::FuelView fuelView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -1428,9 +1433,10 @@ int run(int argc, char** argv)
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
             sim.destruction().save(f);       // buildings blown open or brought down
+            sim.fuel().save(f);              // gas stations burnt out
         };
         places->loadExtra = [&sim](const std::string& line) {
-            if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line))
+            if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2063,6 +2069,16 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
                           });
+            dev.addButton("WORLD", "Set the nearest gas pump on fire",
+                          "Knocks over the nearest gas pump (within 80 m) with its shear valve failed and lights the spill. "
+                          "Propane cylinders vent and may rocket; a station with a bulk propane tank can BLEVE in 8-20 min "
+                          "unless the fire department cools it.", [&] {
+                              const int st = sim.setNearestPumpOnFire(80.0f);
+                              if (st >= 0)
+                                  frontEnd.dev().notify("Pump fire at " + sim.fuel().world().fuelSites()[size_t(st)].name);
+                              else
+                                  frontEnd.dev().notify("No gas station within 80 m");
+                          });
             dev.addButton("WORLD", "Blast a hole in the nearest building", "A strong blast against its nearest wall.", [&] {
                 const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 const int i = sim.destruction().wakeNear(at, 40.0f);
@@ -2246,6 +2262,7 @@ int run(int argc, char** argv)
                     bodyShops->forgetStaff();
                 goreView.clear();
                 destructionView.clear();
+                fuelView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
@@ -3268,6 +3285,11 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        if (frame == opt.pumpFireAt) {
+            sim.fuel().timeScale = opt.fireTimeScale;
+            if (sim.setNearestPumpOnFire(150.0f) < 0)
+                redline::log::warn("--pump-fire: no gas station within 150 m");
+        }
         if (frame == opt.houseFireAt) {
             sim.destruction().fireTimeScale = opt.fireTimeScale;
             if (!sim.setNearestBuildingOnFire(60.0f))
@@ -3681,6 +3703,10 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope destructionScope("draw list: destruction");
             destructionView.draw(sim.destruction(), blend, viewPos, instances, float(sim.time()), &renderer.localLights);
+        }
+        {
+            redline::profile::Scope fuelScope("draw list: gas stations");
+            fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -4188,6 +4214,7 @@ int run(int argc, char** argv)
                 crumbles.push_back({kind, e.position, e.size, wood});
             }
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
+            worldAudio.fuel(sim.takeFuelEvents(), viewPos, right);
             if (places && !paused)
                 worldAudio.doors(*places, viewPos, right);
         }

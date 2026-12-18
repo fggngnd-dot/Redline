@@ -22,6 +22,7 @@
 // Traffic engines are CarAudio's (CarAudio::traffic).
 
 #include <redline/SoundBank.h>
+#include "fuel/FuelSystem.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -102,6 +103,11 @@ public:
     };
     void destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
 
+    // Gas stations (fuel/): the whoomp of a spill lighting, the canopy coming down.
+    // The blasts themselves come through explosions(); the fires and relief valves
+    // are loops kept up in update().
+    void fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
+
     // The places' doors swinging open and shut (after PlaceSystem::update).
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -147,6 +153,8 @@ private:
     };
     FireVoice m_fires[2];
     FireVoice m_buildingFires[2];                          // the nearest burning buildings
+    FireVoice m_fuelFires[2];                              // the nearest burning gas stations
+    std::shared_ptr<redline::audio::LoopVoice> m_reliefValve, m_jetFire; // propane blowing off / its jet alight
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;

@@ -368,6 +368,7 @@ Simulation::~Simulation()
     m_combat.reset();
     m_services.reset();
     m_destruction.reset();
+    m_fuel.reset();
     m_wildlife.reset();
     m_peds.reset();
     m_traffic.reset();
@@ -400,6 +401,8 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_heardUpTo = -1.0;
     m_stealth->clear(*m_physics);
     m_fight->clear();
+    m_fuel.reset(); // it looks at the old world
+    m_fuelEvents.clear();
     m_world = std::move(world);
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -439,6 +442,8 @@ void Simulation::resetAfterStressTest()
     m_stealth->clear(*m_physics);
     m_fight->clear();
     m_destruction->clear(true); // every building stands again
+    m_fuel->clear();           // and every gas station is back open
+    m_fuelEvents.clear();
     forwardChunkRebuilds();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -676,6 +681,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         m_destruction->blast(centre, radius, strength);
         forwardChunkRebuilds();
     }
+    if (m_fuel)
+        m_fuel->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
     for (const Prop& p : m_props) {
         const glm::vec3 pos = toGlm(bi.GetPosition(p.body));
@@ -1465,6 +1472,10 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             for (const auto& [shortId, lot] : m_structureFireIds)
                 if (shortId == h.fire)
                     m_destruction->hose(lot, h.at, h.seconds);
+    for (const HoseLine& h : ev.hoses)
+        for (const auto& [shortId, station] : m_fuelFireIds)
+            if (shortId == h.fire)
+                m_fuel->hose(station, h.at, h.seconds);
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
     m_serviceDisturbances = std::move(ev.disturbances);
@@ -1552,6 +1563,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
 
 void Simulation::makeDestruction()
 {
+    m_fuel = std::make_unique<fuel::FuelSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
@@ -1591,6 +1603,24 @@ void Simulation::shareStructureFires()
             fires.push_back(s);
             m_structureFireIds.push_back({s.id, f.id});
         }
+    m_fuelFireIds.clear();
+    if (m_fuel)
+        for (const fuel::FuelFireSite& f : m_fuel->fireSites()) {
+            StructureFire s;
+            s.id = 0x9E000000u + uint32_t(f.station) * 2u + 1u;
+            s.position = f.centre;
+            s.hottest = f.hottest;
+            s.halfSize = f.halfSize;
+            s.alarm = f.alarm;
+            s.roomsAlight = f.burning ? 1 : 0;
+            s.floors = 1;
+            s.burning = f.burning;
+            s.house = false;
+            s.smokeAlarm = true; // a forecourt on fire is seen (and the clerk calls) at once
+            s.place = "the " + f.name + " gas station";
+            fires.push_back(s);
+            m_fuelFireIds.push_back({s.id, f.station});
+        }
     m_services->setStructureFires(std::move(fires));
 }
 
@@ -1614,8 +1644,10 @@ void Simulation::stepDestruction()
             redline::log::info("Destruction: a burning car set a building alight");
         }
     }
-    // Cars driven into breakable buildings.
-    for (const CrashEvent& e : m_cars->stepCrashes()) {
+    // Cars driven into breakable buildings (and gas pumps).
+    const std::vector<CrashEvent> crashes = m_cars->stepCrashes();
+    stepFuel(crashes);
+    for (const CrashEvent& e : crashes) {
         if (e.speed < 8.0f)
             continue;
         glm::vec3 dir(0.0f, 0.0f, 1.0f);
@@ -1644,6 +1676,105 @@ void Simulation::stepDestruction()
         changeHealth(-damage);
         if (!m_playerCar && damage > 12.0f)
             m_player->knockDown(push);
+    }
+}
+
+int Simulation::setNearestPumpOnFire(float reach)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    return m_fuel->pumpFireNear(at, reach);
+}
+
+std::vector<fuel::FuelEvent> Simulation::takeFuelEvents()
+{
+    std::vector<fuel::FuelEvent> out;
+    out.swap(m_fuelEvents);
+    return out;
+}
+
+void Simulation::stepFuel(const std::vector<CrashEvent>& crashes)
+{
+    // Cars into pumps.
+    for (const CrashEvent& e : crashes)
+        if (e.speed > 3.0f)
+            m_fuel->carImpact(e.position, e.speed);
+    // Burning cars light any spill they're in or next to (once a second is plenty).
+    m_fuelFlameTimer -= kStep;
+    const bool flameCheck = m_fuelFlameTimer <= 0.0f;
+    if (flameCheck) {
+        m_fuelFlameTimer = 1.0f;
+        for (const CarFire& f : m_services->fires())
+            if (!f.out && f.intensity > 0.2f)
+                m_fuel->flameAt(f.position, 2.0f);
+    }
+    m_fuel->step(kStep);
+    for (const fuel::FuelBlast& b : m_fuel->takeBlasts()) {
+        blastAt(b.centre, b.radius, b.strength);
+        Disturbance d;
+        d.kind = Disturbance::Kind::Panic;
+        d.position = b.centre;
+        d.radius = std::min(400.0f, b.radius * 6.0f + 60.0f);
+        d.what = "an explosion";
+        m_disturbances.push_back(d);
+        // A big blast sets the houses around it alight.
+        if (b.radius > 20.0f && m_destruction)
+            for (int k = 0; k < 6; ++k) {
+                const float a = float(k) * 1.047f;
+                m_destruction->igniteNear(b.centre + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * b.radius * 0.6f, b.radius * 0.35f, false);
+            }
+    }
+    for (fuel::FuelEvent& e : m_fuel->takeEvents()) {
+        if (e.kind == fuel::FuelEvent::Kind::Ignite || e.kind == fuel::FuelEvent::Kind::Venting) {
+            Disturbance d;
+            d.kind = Disturbance::Kind::Panic;
+            d.position = e.position;
+            d.radius = e.kind == fuel::FuelEvent::Kind::Ignite ? 70.0f : 40.0f;
+            d.what = "a fire";
+            m_disturbances.push_back(d);
+        }
+        if (m_fuelEvents.size() < 256)
+            m_fuelEvents.push_back(e);
+    }
+    if (m_fuel->stations().empty() && m_fuel->fireballs().empty() && m_fuel->flyers().empty())
+        return;
+    // Cars sitting in a burning spill catch.
+    if (flameCheck)
+        for (const auto& car : m_cars->cars()) {
+            if (std::find(m_fuelCarsLit.begin(), m_fuelCarsLit.end(), car->id) != m_fuelCarsLit.end())
+                continue;
+            if (m_fuel->burningSpillAt(car->current.position, 1.0f) && m_fuel->heatAt(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f)) > 60.0f) {
+                m_services->igniteCar(*car, 4.0f);
+                m_fuelCarsLit.push_back(car->id);
+            }
+        }
+    // The heat: radiant from the pools and jets, the fireball itself. About
+    // 5 kW/m² hurts within seconds, 35 kills in a minute, in the flames far less.
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position + glm::vec3(0.0f, 0.8f, 0.0f) : m_player->feet() + glm::vec3(0.0f, 1.0f, 0.0f);
+    const float q = m_fuel->heatAt(me);
+    if (q > 4.0f && !godMode && m_wastedTimer <= 0.0f) {
+        const float shield = m_playerCar ? 0.4f : 1.0f; // the car's body takes some of it
+        const float dps = shield * std::min(60.0f, (q - 4.0f) * 0.25f + (q > 100.0f ? 15.0f : 0.0f));
+        if (bodyEnabled)
+            m_body->hurt(body::Body::Cause::Crash, dps * kStep * 0.3f);
+        changeHealth(-dps * kStep);
+        if (m_health <= 0.0f)
+            redline::log::info("Fuel: Teo burned (" + std::to_string(int(q)) + " kW/m2)");
+    }
+    m_fuelHeatTimer -= kStep;
+    if (m_fuelHeatTimer <= 0.0f && pedestriansEnabled) {
+        m_fuelHeatTimer = 0.5f;
+        for (const auto& p : m_peds->people()) {
+            if (p->hidden || p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried)
+                continue;
+            const float h = m_fuel->heatAt(p->position + glm::vec3(0.0f, 1.0f, 0.0f));
+            if (h > 45.0f) {
+                glm::vec3 away(0.0f, 1.5f, 0.0f);
+                for (const fuel::Fireball& f : m_fuel->fireballs())
+                    if (glm::length(p->position - f.centre) < f.radius * 2.0f)
+                        away += glm::normalize(p->position - f.centre + glm::vec3(0.0f, 0.1f, 0.0f)) * 6.0f;
+                m_peds->injure(*p, away, std::min(1.0f, h / 120.0f));
+            }
+        }
     }
 }
 
@@ -1915,8 +2046,10 @@ void Simulation::stepPower(const SimInput& input)
         case WeaponClass::Bow: damage = 6.0f; break;
         default: break;
         }
-        if (damage > 0.0f)
+        if (damage > 0.0f) {
             m_grid->bulletHit(g.hitPoint, damage, m_time);
+            m_fuel->bulletHit(g.hitPoint, damage);
+        }
     }
     m_powerShotsUpTo = newest;
     const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();

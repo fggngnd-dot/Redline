@@ -208,3 +208,7 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/relief_valve | [steam_safety_valve.wav](https://freesound.org/people/Engineer_815/sounds/493558/) | Engineer_815 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/relief_valve | [FOL-gas-leak-01.wav](https://freesound.org/people/henrikcederblad/sounds/615668/) | henrikcederblad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/jet_fire | [Hot air balloon burner](https://freesound.org/people/YannSauvin/sounds/778358/) | YannSauvin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fire/jet_fire | [gas vuur dakwerken gasbrander luchtballon.wav](https://freesound.org/people/NickPeeters/sounds/243763/) | NickPeeters | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

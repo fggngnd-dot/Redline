@@ -368,6 +368,25 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_device.add(m_smokeAlarm);
     }
     m_windowOut = bank.takes("fire/window_out");
+    for (FireVoice& f : m_fuelFires) {
+        f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 5.0f);
+        f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 14.0f);
+        f.crackle->gain = f.roar->gain = 0.0f;
+        m_device.add(f.crackle);
+        m_device.add(f.roar);
+    }
+    if (const auto t = bank.takes("fire/relief_valve"); !t.empty()) {
+        const ClipPtr& c = t[0];
+        m_reliefValve = std::make_shared<LoopVoice>(c, redline::audio::Bus::Effects, 6.0f);
+        m_reliefValve->gain = 0.0f;
+        m_device.add(m_reliefValve);
+    }
+    if (const auto t = bank.takes("fire/jet_fire"); !t.empty()) {
+        const ClipPtr& c = t[0];
+        m_jetFire = std::make_shared<LoopVoice>(c, redline::audio::Bus::Effects, 9.0f);
+        m_jetFire->gain = 0.0f;
+        m_device.add(m_jetFire);
+    }
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
     for (int k = 0; k < wildlife::kBirdKindCount; ++k)
         if (const char* name = birdCallName(wildlife::BirdKind(k)))
@@ -397,6 +416,33 @@ WorldAudio::~WorldAudio()
     }
     if (m_smokeAlarm)
         m_device.remove(m_smokeAlarm.get());
+    for (FireVoice& f : m_fuelFires) {
+        m_device.remove(f.crackle.get());
+        m_device.remove(f.roar.get());
+    }
+    if (m_reliefValve)
+        m_device.remove(m_reliefValve.get());
+    if (m_jetFire)
+        m_device.remove(m_jetFire.get());
+}
+
+void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec3& listener, const glm::vec3& right)
+{
+    using K = fuel::FuelEvent::Kind;
+    for (const fuel::FuelEvent& e : events) {
+        switch (e.kind) {
+        case K::Ignite: // a spill catching: a soft, deep whoomp, not a bang
+            oneShot(m_bang, e.position, std::clamp(0.15f + 0.05f * e.size, 0.15f, 0.5f), 0.55f + 0.1f * unit(m_seed), listener, right, 300.0f);
+            break;
+        case K::CanopyDown:
+            oneShot(m_collapseMasonry, e.position, 1.0f, 1.0f, listener, right, 600.0f);
+            break;
+        case K::PumpBroken:
+            oneShot(m_debrisBrick, e.position, 0.7f, 1.2f, listener, right, 120.0f);
+            break;
+        default: break; // blasts: explosions(); fires and valves: the loops in update()
+        }
+    }
 }
 
 void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right)
@@ -584,6 +630,80 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             if (alarm && alarmD > 0.5f)
                 m_smokeAlarm->pan = glm::dot((alarm->hottest - listener) / alarmD, listenerRight) * 0.6f;
         }
+    }
+
+    // Gas stations: pool fires roaring, propane relief valves hissing, then roaring as jets.
+    {
+        const fuel::FuelSystem& fs = sim.fuel();
+        std::vector<std::pair<float, std::pair<glm::vec3, float>>> fires; // distance, (where, how big 0..1)
+        float valveD = 1e9f, jetD = 1e9f, jetSize = 0.0f;
+        glm::vec3 valveAt(0.0f), jetAt(0.0f);
+        for (const fuel::Station& st : fs.stations()) {
+            const auto& site = world.fuelSites()[size_t(st.site)];
+            auto toWorld = [&](const glm::vec3& l) { return fuel::forecourtToWorld(world, site, l); };
+            float area = 0.0f;
+            glm::vec3 c(0.0f);
+            for (const fuel::Pool& p : st.pools)
+                if (p.burning) {
+                    area += p.area();
+                    c += toWorld(p.centre) * p.area();
+                }
+            if (st.kioskBurning) {
+                area += 40.0f;
+                c += toWorld((st.layout.kioskMin + st.layout.kioskMax) * 0.5f) * 40.0f;
+            }
+            if (area > 0.0f) {
+                c /= area;
+                const float d = glm::length(c - listener);
+                if (d < 500.0f)
+                    fires.push_back({d, {c, std::clamp(area / 60.0f, 0.1f, 1.0f)}});
+            }
+            auto valve = [&](const glm::vec3& at, bool lit, float size) {
+                const float d = glm::length(at - listener);
+                if (lit && d / size < jetD / std::max(jetSize, 0.01f)) {
+                    jetD = d;
+                    jetAt = at;
+                    jetSize = size;
+                } else if (!lit && d < valveD) {
+                    valveD = d;
+                    valveAt = at;
+                }
+            };
+            for (const fuel::Cylinder& cy : st.cylinders)
+                if (!cy.gone && cy.venting)
+                    valve(toWorld(cy.local), cy.lit, 0.4f);
+            if (st.layout.bulkTank && !st.bulk.gone && st.bulk.venting)
+                valve(toWorld(st.layout.bulkCentre), st.bulk.lit, 1.0f);
+        }
+        std::sort(fires.begin(), fires.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < 2; ++i) {
+            FireVoice& v = m_fuelFires[i];
+            if (i >= fires.size()) {
+                v.crackle->gain = v.roar->gain = 0.0f;
+                continue;
+            }
+            const float d = fires[i].first, big = fires[i].second.second;
+            const glm::vec3 off = fires[i].second.first - listener;
+            const float r = 12.0f + 30.0f * big;
+            const float near01 = 1.0f / (1.0f + (d / r) * (d / r));
+            v.crackle->gain = (0.3f + 0.5f * big) * near01;
+            v.roar->gain = (0.6f + 1.4f * big) * near01;
+            v.crackle->pan = v.roar->pan = d > 0.5f ? glm::dot(off / d, listenerRight) * 0.6f : 0.0f;
+            v.crackle->cutoffHz = v.roar->cutoffHz = 16000.0f / (1.0f + d / 90.0f);
+        }
+        auto loop = [&](const std::shared_ptr<LoopVoice>& v, float d, const glm::vec3& at, float reach, float gain) {
+            if (!v)
+                return;
+            if (d > 1e8f) {
+                v->gain = 0.0f;
+                return;
+            }
+            v->gain = gain / (1.0f + (d / reach) * (d / reach));
+            v->pan = d > 0.5f ? glm::dot((at - listener) / d, listenerRight) * 0.6f : 0.0f;
+            v->cutoffHz = 16000.0f / (1.0f + d / 100.0f);
+        };
+        loop(m_reliefValve, valveD, valveAt, 18.0f, 0.9f);
+        loop(m_jetFire, jetD, jetAt, 15.0f + 40.0f * jetSize, 0.7f + 0.8f * jetSize);
     }
 
     // The El: a train every minute or two when you're near its tracks.

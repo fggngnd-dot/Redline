@@ -77,7 +77,8 @@ struct Lot {
     int facing = 0;        // which side the shop door is on: 0 -Z, 1 +Z, 2 -X, 3 +X
     bool house = false;    // small suburban home with a pitched roof
     PlaceId place = PlaceId::None; // a hand-built place (places/): its own building and interior
-    bool utility = false;  // a power substation's yard (power/): no building, the game draws it
+    bool utility = false;  // a power substation's yard (power/) or a gas station (fuel/): no building, the game draws it
+    bool fuel = false;     // a gas station's forecourt (fuel/Forecourt.h)
 };
 
 // The plot a hand-built place stands on: a rectangle of whole lots along
@@ -101,6 +102,17 @@ struct UtilitySite {
     float yaw = 0.0f;       // its gate faces this way (0 = +Z, the same as people's yaw)
     bool urban = false;
     PlaceSite plot;         // urban: the block's lots it took
+};
+
+// A gas station: its forecourt, pumps and kiosk on a corner-ish plot
+// (fuel/Forecourt.h). From the map draft's "Gas station" places in Shy Town.
+struct FuelSite {
+    std::string name;
+    glm::vec2 want{0.0f};   // where the map draft puts it
+    PlaceSite plot;         // the block's lots it took
+    glm::vec2 centre{0.0f}; // the forecourt's middle
+    glm::vec2 half{0.0f};   // half size in its own frame (x along the street, y back from it)
+    float yaw = 0.0f;       // the street side faces this way (0 = +Z, as people's yaw)
 };
 
 struct BlockPlan {
@@ -179,6 +191,8 @@ public:
     const std::vector<PlaceSite>& placeSites() const { return m_sites; }
     // The power substations' yards (power/Substations.h order).
     const std::vector<UtilitySite>& utilitySites() const { return m_utility; }
+    // The gas stations.
+    const std::vector<FuelSite>& fuelSites() const { return m_fuel; }
 
     // A good place to start: on the pavement outside a shop downtown.
     void findSpawn(glm::vec3& position, glm::vec3& lookAt) const;
@@ -226,6 +240,7 @@ private:
     std::vector<Strip> m_stripsZ;
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
+    std::vector<FuelSite> m_fuel;
 };
 
 } // namespace sandbox
