@@ -1,0 +1,2081 @@
+#include "fight/FightSystem.h"
+
+#include "Cars.h"
+#include "CarModels.h"
+#include "Player.h"
+#include "Random.h"
+#include "combat/Combat.h"
+#include "gore/GoreSettings.h"
+
+#include <redline/Log.h>
+#include <redline/physics/PhysicsWorld.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox::fight {
+
+using namespace redline::physics;
+using combat::WeaponId;
+using S = Pedestrian::State;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kGrabHold = 0.25f;      // seconds F must be held to grab (a tap shoves)
+constexpr float kParryWindow = 0.18f;   // seconds after raising the guard that a block is a parry
+constexpr float kSlipWindow = 0.38f;    // seconds a slip makes you hard to hit
+constexpr float kCounterWindow = 0.8f;
+
+glm::vec3 forwardOf(float yaw) { return {std::sin(yaw), 0.0f, std::cos(yaw)}; }
+float yawToward(const glm::vec3& d) { return std::atan2(d.x, d.z); }
+glm::vec3 flat(const glm::vec3& v) { return {v.x, 0.0f, v.z}; }
+float flatDist(const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
+glm::vec3 flatDir(const glm::vec3& from, const glm::vec3& to, const glm::vec3& fallback)
+{
+    const glm::vec3 d = flat(to - from);
+    const float l = glm::length(d);
+    return l > 1e-4f ? d / l : fallback;
+}
+
+bool upright(const Pedestrian& p)
+{
+    return p.state != S::Ragdoll && p.state != S::Down && p.state != S::GettingUp && p.state != S::Carried && !p.hidden &&
+           !p.wounds.dead;
+}
+
+bool calmCivilian(const Pedestrian& p)
+{
+    return p.role == Pedestrian::Role::Civilian && !p.stationed && !p.hidden && !p.keep &&
+           (p.state == S::Walking || p.state == S::Idle || p.state == S::WaitingToCross || p.state == S::Startled);
+}
+
+uint8_t stanceWeapon(uint8_t carried)
+{
+    switch (WeaponId(carried)) {
+    case WeaponId::Knife: return 1;
+    case WeaponId::Bat: return 2;
+    case WeaponId::Pistol: return 3;
+    default: return 0;
+    }
+}
+
+int boneFor(Target t, uint32_t r, bool leftSide)
+{
+    switch (t) {
+    case Target::Head: return Head;
+    case Target::Body: return (r & 1u) ? Chest : Spine;
+    case Target::Legs: return (r & 2u) ? (leftSide ? ThighL : ThighR) : (leftSide ? ShinL : ShinR);
+    }
+    return Chest;
+}
+
+// Lines people shout. Kept short: they go up as subtitles.
+const char* const kSquareUp[] = {"You got a problem?", "Watch where you're going!", "You wanna go? Let's go!",
+                                 "Say that again. I dare you.", "Back up, man. Back UP.", "Oh, you think you're tough?"};
+const char* const kHitBack[] = {"Oh, it's ON now!", "Big mistake, pal!", "You're dead!", "Come on then!",
+                                "That all you got?", "Wrong guy, buddy!"};
+const char* const kGiveUp[] = {"Alright, alright! I'm done!", "Okay! Okay! Take it easy!", "I'm out, man, I'm out!",
+                               "You're crazy! I'm calling the cops!"};
+const char* const kArgue[] = {"You spilled my Drunkin' Donuts coffee!", "That was MY parking spot!", "Say that about the Cubbies again!",
+                              "You owe me twenty bucks!", "You looking at my girl?", "That's my bike, man!"};
+const char* const kArgueBack[] = {"Get outta my face!", "Make me!", "You want some of this?", "Oh, you're gonna do something?"};
+const char* const kWon[] = {"Stay down!", "Shy Town, baby!", "Don't get up.", "Next time watch your mouth."};
+const char* const kGunGrab[] = {"Gimme that!", "Not so tough without it, huh?", "Drop it!"};
+
+template <size_t N>
+const char* pick(const char* const (&lines)[N], uint64_t r) { return lines[r % N]; }
+
+} // namespace
+
+FightSystem::FightSystem() { m_me.id = 0; }
+
+float FightSystem::rnd()
+{
+    m_rng ^= m_rng << 13;
+    m_rng ^= m_rng >> 7;
+    m_rng ^= m_rng << 17;
+    return float((m_rng >> 11) & 0xFFFFFF) / float(0x1000000);
+}
+
+void FightSystem::clear()
+{
+    m_npcs.clear();
+    m_brawls.clear();
+    m_pickups.clear();
+    m_barks.clear();
+    m_me = Fighter{};
+    m_prompt.clear();
+    m_grabDown = -1.0f;
+}
+
+FightSystem::Fighter* FightSystem::npc(uint32_t id)
+{
+    for (Fighter& f : m_npcs)
+        if (f.id == id)
+            return &f;
+    return nullptr;
+}
+
+Temper FightSystem::temper(const Pedestrian& p) const
+{
+    if (p.role != Pedestrian::Role::Civilian || p.stationed)
+        return Temper::Coward;
+    const uint32_t r = uint32_t((p.seed >> 11) % 100u);
+    return r < 38 ? Temper::Coward : r < 70 ? Temper::Average : r < 91 ? Temper::Hothead : Temper::Trained;
+}
+
+StyleId FightSystem::styleOf(const Pedestrian& p) const
+{
+    if (temper(p) != Temper::Trained)
+        return StyleId::Street;
+    return StyleId(1 + int((p.seed >> 23) % uint64_t(kStyleCount - 1)));
+}
+
+bool FightSystem::playerFighting() const
+{
+    return m_me.act != Act::Idle || m_me.mt >= 0.0f || m_me.guarding || m_me.target != 0;
+}
+
+float FightSystem::struggle() const
+{
+    if (m_me.act != Act::Struggle)
+        return -1.0f;
+    for (const Fighter& f : m_npcs)
+        if (f.act == Act::Struggle && f.targetIsPlayer && f.struggleForMine)
+            return std::clamp(float(m_me.mash) / (5.0f + 3.0f * f.skill), 0.0f, 1.0f);
+    return -1.0f;
+}
+
+void FightSystem::bark(uint32_t who, const std::string& line, float time)
+{
+    if (m_barks.size() < 8)
+        m_barks.push_back({who, line, time});
+}
+
+float FightSystem::speedOf(const Fighter& f) const
+{
+    float s = styleInfo(f.style).speed;
+    if (f.id != 0)
+        s *= 0.82f + 0.3f * f.skill;
+    if (f.stamina < 20.0f)
+        s *= 0.78f;
+    return s;
+}
+
+float FightSystem::moveLength(const Fighter& f) const
+{
+    const MoveInfo& mi = moveInfo(f.move);
+    return (mi.windup + mi.active + mi.recovery) / speedOf(f);
+}
+
+void FightSystem::startMove(Fighter& f, MoveId m, bool finisher, const std::string& combo)
+{
+    f.move = m;
+    f.mt = 0.0f;
+    f.landed = false;
+    f.finisher = finisher;
+    f.counter = f.counterWindow > 0.0f;
+    f.counterWindow = 0.0f;
+    f.stamina = std::max(0.0f, f.stamina - moveInfo(m).stamina);
+    if (f.id == 0 && finisher && !combo.empty()) {
+        m_lastCombo = combo;
+        m_lastComboTime = m_time;
+    }
+}
+
+glm::vec3 FightSystem::playerChest(Context& ctx) const { return ctx.player.bones()[Chest].position; }
+
+// --------------------------------------------------------------------------------------------
+// Who's in reach
+
+Pedestrian* FightSystem::candidateInFront(Context& ctx, float range, float cosCone) const
+{
+    const glm::vec3 me = ctx.player.feet();
+    const glm::vec3 look = forwardOf(ctx.player.yaw());
+    Pedestrian* best = nullptr;
+    float bestScore = 1e9f;
+    for (auto& pp : ctx.peds.people()) {
+        Pedestrian& p = *pp;
+        if (!upright(p) || p.stationed)
+            continue;
+        const float d = flatDist(p.position, me);
+        if (d > range || std::abs(p.position.y - me.y) > 1.2f)
+            continue;
+        const glm::vec3 dir = flatDir(me, p.position, look);
+        const float c = glm::dot(dir, look);
+        if (c < cosCone)
+            continue;
+        const float score = d - c;
+        if (score < bestScore) {
+            bestScore = score;
+            best = &p;
+        }
+    }
+    return best;
+}
+
+FightSystem::EnvTarget FightSystem::findEnvironment(const Pedestrian& victim, Context& ctx) const
+{
+    EnvTarget best;
+    const glm::vec3 head = victim.bones[Head].position;
+    const glm::vec3 chest = victim.bones[Chest].position;
+    float bestDist = 1e9f;
+    // Cars: the nearest side of any car within reach.
+    for (const auto& car : ctx.cars.cars()) {
+        const CarModelData& md = ctx.carModels[size_t(car->model)];
+        const glm::quat rot = car->current.rotation;
+        const glm::vec3 centre = car->current.position + rot * md.center;
+        const glm::vec3 local = glm::inverse(rot) * (chest - centre);
+        const glm::vec3 he = md.halfExtents;
+        const glm::vec3 clamped = glm::clamp(local, -he, he);
+        const glm::vec3 outside = local - clamped;
+        const float d = glm::length(glm::vec2(outside.x, outside.z));
+        if (d > 1.6f || std::abs(local.y) > he.y + 1.2f || d < 1e-3f)
+            continue;
+        if (d < bestDist) {
+            bestDist = d;
+            best.found = true;
+            best.car = car->id;
+            // The top edge of that side (the bonnet, a door frame): heads go there.
+            glm::vec3 contact = clamped;
+            contact.y = std::min(he.y * 0.6f, local.y);
+            best.point = centre + rot * contact;
+            best.normal = glm::normalize(rot * glm::vec3(outside.x, 0.0f, outside.z));
+            best.what = std::abs(outside.z) > std::abs(outside.x) ? "Smash onto the bonnet" : "Slam into the car door";
+        }
+    }
+    // Walls, posts, shop fronts: rays out from the head and the chest.
+    for (int i = 0; i < 12; ++i) {
+        const float a = float(i) / 12.0f * 2.0f * kPi;
+        const glm::vec3 dir(std::sin(a), 0.0f, std::cos(a));
+        const RayHit h = ctx.physics.castRay(chest, chest + dir * 1.7f, true);
+        if (!h.hit || std::abs(h.normal.y) > 0.5f)
+            continue;
+        const RayHit h2 = ctx.physics.castRay(head, head + dir * 1.9f, true);
+        const float d = h.fraction * 1.7f;
+        if (d < bestDist) {
+            bestDist = d;
+            best.found = true;
+            best.car = 0;
+            best.point = h2.hit ? h2.point : h.point + glm::vec3(0.0f, 0.3f, 0.0f);
+            best.normal = glm::normalize(glm::vec3(h.normal.x, 0.0f, h.normal.z));
+            best.what = h2.hit ? "Slam into the wall" : "Slam onto the ledge";
+        }
+    }
+    return best;
+}
+
+// --------------------------------------------------------------------------------------------
+// Starting fights
+
+void FightSystem::armFighter(Fighter& f, Pedestrian& p, uint8_t weapon)
+{
+    p.carried = weapon;
+    p.carriedRounds = WeaponId(weapon) == WeaponId::Pistol ? 12 : 0;
+    f.stance.weapon = stanceWeapon(weapon);
+}
+
+void FightSystem::engage(Pedestrian& p, uint32_t target, bool targetIsPlayer, bool argueFirst)
+{
+    if (p.role != Pedestrian::Role::Civilian || p.hidden || p.wounds.dead)
+        return;
+    Fighter* f = npc(p.id);
+    if (!f) {
+        if (m_npcs.size() >= 24)
+            return;
+        Fighter nf;
+        nf.id = p.id;
+        nf.temper = temper(p);
+        nf.style = styleOf(p);
+        Random r(hashOf(p.seed, 0xF16u));
+        switch (nf.temper) {
+        case Temper::Coward: nf.skill = 0.15f; nf.aggression = 0.3f; nf.courage = 0.12f; break;
+        case Temper::Average: nf.skill = 0.3f; nf.aggression = 0.5f; nf.courage = 0.3f; break;
+        case Temper::Hothead: nf.skill = 0.4f; nf.aggression = 0.85f; nf.courage = 0.55f; break;
+        case Temper::Trained: nf.skill = 0.75f; nf.aggression = 0.7f; nf.courage = 0.7f; break;
+        }
+        nf.skill += r.range(-0.08f, 0.08f);
+        nf.circle = r.chance(0.5f) ? 1.0f : -1.0f;
+        nf.stance.southpaw = (p.seed % 5) == 0;
+        nf.stance.weapon = stanceWeapon(p.carried);
+        nf.think = r.range(0.1f, 0.5f);
+        m_npcs.push_back(nf);
+        f = &m_npcs.back();
+    }
+    f->target = target;
+    f->targetIsPlayer = targetIsPlayer;
+    f->act = argueFirst ? Act::Argue : Act::Idle;
+    f->argueFor = argueFirst ? 2.2f + rnd() * 1.6f : 0.0f;
+    f->t = 0.0f;
+    f->lastSeen = m_time;
+    // Which fight: the player's, the target's, or a new one.
+    int brawl = 0;
+    if (targetIsPlayer) {
+        for (const Brawl& b : m_brawls)
+            if (b.player)
+                brawl = b.id;
+    } else if (Fighter* other = npc(target)) {
+        brawl = other->brawl;
+    }
+    if (brawl == 0) {
+        Brawl b;
+        b.id = m_nextBrawl++;
+        b.centre = p.position;
+        b.player = targetIsPlayer;
+        b.started = m_time;
+        m_brawls.push_back(b);
+        brawl = b.id;
+    }
+    f->brawl = brawl;
+    p.inFight = true;
+    p.reactIn = -1.0f;
+    if (upright(p)) {
+        p.state = S::Fighting;
+        p.stateTime = 0.0f;
+    }
+    p.orders = Pedestrian::Orders{};
+}
+
+
+bool FightSystem::startStreetFight(PedestrianSystem& peds, const glm::vec3& near, float minDist, float radius)
+{
+    // Two strangers close together (not the player's business... yet).
+    std::vector<Pedestrian*> pool;
+    for (auto& pp : peds.people()) {
+        Pedestrian& p = *pp;
+        const float d = flatDist(p.position, near);
+        if (calmCivilian(p) && !p.inFight && d >= minDist && d <= radius && temper(p) != Temper::Coward)
+            pool.push_back(&p);
+    }
+    if (pool.empty())
+        return false;
+    std::sort(pool.begin(), pool.end(), [&](Pedestrian* a, Pedestrian* b) { return flatDist(a->position, near) < flatDist(b->position, near); });
+    for (Pedestrian* a : pool) {
+        Pedestrian* partner = nullptr;
+        float bestD = 10.0f;
+        for (auto& pp : peds.people()) {
+            Pedestrian& b = *pp;
+            if (&b == a || !calmCivilian(b) || b.inFight)
+                continue;
+            const float d = flatDist(a->position, b.position);
+            if (d < bestD) {
+                bestD = d;
+                partner = &b;
+            }
+        }
+        if (!partner)
+            continue;
+        engage(*a, partner->id, false, true);
+        engage(*partner, a->id, false, true);
+        Fighter* fa = npc(a->id);
+        Fighter* fb = npc(partner->id);
+        if (!fa || !fb)
+            return false;
+        fb->brawl = fa->brawl;
+        fa->side = 1;
+        fb->side = 2;
+        for (Brawl& b : m_brawls)
+            if (b.id == fa->brawl)
+                b.ambient = true;
+        // Walk up to each other to argue.
+        bark(a->id, pick(kArgue, a->seed + uint64_t(m_time)), m_time);
+        bark(partner->id, pick(kArgueBack, partner->seed), m_time + 1.2f);
+        redline::log::info("Street fight: two strangers squaring up");
+        return true;
+    }
+    return false;
+}
+
+int FightSystem::startBrawl(PedestrianSystem& peds, const glm::vec3& near, int count, float radius)
+{
+    std::vector<Pedestrian*> pool;
+    for (auto& pp : peds.people()) {
+        Pedestrian& p = *pp;
+        if (p.role == Pedestrian::Role::Civilian && !p.stationed && !p.hidden && !p.keep && upright(p) && !p.inFight &&
+            flatDist(p.position, near) <= radius)
+            pool.push_back(&p);
+    }
+    std::sort(pool.begin(), pool.end(), [&](Pedestrian* a, Pedestrian* b) { return flatDist(a->position, near) < flatDist(b->position, near); });
+    if (int(pool.size()) > count)
+        pool.resize(size_t(count));
+    if (pool.size() < 2)
+        return 0;
+    Brawl b;
+    b.id = m_nextBrawl++;
+    b.centre = near;
+    b.started = m_time;
+    m_brawls.push_back(b);
+    int n = 0;
+    for (size_t i = 0; i < pool.size(); ++i) {
+        Pedestrian& p = *pool[i];
+        const bool atPlayer = rnd() < 0.35f;
+        const uint32_t foe = pool[(i + 1) % pool.size()]->id;
+        engage(p, atPlayer ? 0 : foe, atPlayer, false);
+        if (Fighter* f = npc(p.id)) {
+            f->brawl = b.id;
+            f->side = atPlayer ? 0 : 1 + int(i % 2);
+            f->aggression = std::max(f->aggression, 0.7f);
+            f->courage = std::max(f->courage, 0.45f);
+            ++n;
+        }
+        if (atPlayer)
+            for (Brawl& br : m_brawls)
+                if (br.id == b.id)
+                    br.player = true;
+    }
+    bark(pool[0]->id, "BAR FIIIGHT!", m_time);
+    redline::log::info("Brawl: " + std::to_string(n) + " people");
+    return n;
+}
+
+bool FightSystem::pickFightWithPlayer(PedestrianSystem& peds, const glm::vec3& near, uint8_t weapon, float radius)
+{
+    Pedestrian* best = nullptr;
+    float bestD = radius;
+    for (auto& pp : peds.people()) {
+        Pedestrian& p = *pp;
+        if (!calmCivilian(p) || p.inFight)
+            continue;
+        const float d = flatDist(p.position, near);
+        if (d < bestD && d > 2.0f) {
+            bestD = d;
+            best = &p;
+        }
+    }
+    if (!best)
+        return false;
+    engage(*best, 0, true, weapon == 0);
+    Fighter* f = npc(best->id);
+    if (!f)
+        return false;
+    f->temper = Temper::Hothead;
+    f->courage = 0.6f;
+    f->aggression = 0.85f;
+    if (weapon != 0)
+        armFighter(*f, *best, weapon);
+    bark(best->id, weapon == uint8_t(WeaponId::Pistol) ? "Gimme your wallet! NOW!" : pick(kSquareUp, best->seed + uint64_t(m_time)), m_time);
+    return true;
+}
+
+void FightSystem::wakeTemper(Pedestrian& p, Context& ctx, bool hitHard)
+{
+    if (p.inFight || p.role != Pedestrian::Role::Civilian || p.stationed || p.wounds.dead || !p.wounds.conscious())
+        return;
+    Random r(hashOf(p.seed, uint64_t(m_time * 10.0f)));
+    const Temper t = temper(p);
+    const float chance = t == Temper::Coward ? 0.0f : t == Temper::Average ? (hitHard ? 0.25f : 0.45f)
+                       : t == Temper::Hothead ? 0.85f : 1.0f;
+    if (r.chance(chance)) {
+        engage(p, 0, true, false);
+        bark(p.id, pick(kHitBack, p.seed + uint64_t(m_time)), m_time);
+        // Their friends might wade in too.
+        for (auto& pp : ctx.peds.people()) {
+            Pedestrian& o = *pp;
+            if (&o == &p || !calmCivilian(o) || o.inFight || flatDist(o.position, p.position) > 6.0f)
+                continue;
+            if (temper(o) == Temper::Hothead && Random(hashOf(o.seed, p.id)).chance(0.25f))
+                engage(o, 0, true, false);
+        }
+    }
+}
+
+void FightSystem::stepBumps(Context& ctx)
+{
+    for (uint32_t id : ctx.peds.takeBumped()) {
+        Pedestrian* p = ctx.peds.find(id);
+        if (!p || p->inFight || !calmCivilian(*p) || id == m_lastBumpBark)
+            continue;
+        m_lastBumpBark = id;
+        const Temper t = temper(*p);
+        if (t == Temper::Hothead || (t == Temper::Trained && rnd() < 0.4f)) {
+            engage(*p, 0, true, true);
+            bark(id, pick(kSquareUp, p->seed + uint64_t(m_time)), m_time);
+        } else if (rnd() < 0.5f) {
+            bark(id, "Hey! Watch it!", m_time);
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------
+// The step
+
+void FightSystem::step(const FightInput& input, Context& ctx, float dt, FightEvents& out)
+{
+    m_time = ctx.time;
+    if (!enabled) {
+        ctx.combat.externalMelee = false;
+        ctx.player.fightStance.mode = Stance::Mode::Off;
+        return;
+    }
+    stepBumps(ctx);
+    stepPlayer(input, ctx, dt, out);
+
+    // Everyone else in a fight.
+    for (size_t i = 0; i < m_npcs.size();) {
+        Fighter& f = m_npcs[i];
+        Pedestrian* p = ctx.peds.find(f.id);
+        if (!p) {
+            if (m_me.holding == f.id && !m_me.holdingPlayer)
+                release(m_me, ctx);
+            m_npcs.erase(m_npcs.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        stepNpc(f, *p, ctx, dt, out);
+        if (!p->inFight) {
+            if (m_me.holding == f.id)
+                release(m_me, ctx);
+            m_npcs.erase(m_npcs.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+
+    // Officers who go down drop their pistols.
+    for (auto& pp : ctx.peds.people()) {
+        Pedestrian& p = *pp;
+        if (p.role != Pedestrian::Role::Officer || p.disarmed || p.hidden)
+            continue;
+        const bool down = p.state == S::Down || p.wounds.dead || !p.wounds.conscious() ||
+                          (p.state == S::Ragdoll && p.active && p.active->mode() == motion::ActiveRagdoll::Mode::Falling);
+        if (!down || flatDist(p.position, ctx.player.feet()) > 80.0f)
+            continue;
+        if (p.orders.action == Pedestrian::Action::AimPistol || p.orders.action == Pedestrian::Action::PistolLow ||
+            p.state == S::Down || p.wounds.dead) {
+            p.disarmed = true;
+            const glm::vec3 hand = p.bones[ForeArmR].position + p.bones[ForeArmR].rotation * glm::vec3(0, -0.36f, 0);
+            dropWeapon(uint8_t(WeaponId::Pistol), 15, hand, glm::vec3(rnd() - 0.5f, 1.5f, rnd() - 0.5f));
+        }
+    }
+
+    stepCrowds(ctx, dt);
+    stepAmbient(ctx, dt);
+}
+
+void FightSystem::stepAmbient(Context& ctx, float dt)
+{
+    m_nextAmbient -= dt;
+    if (m_nextAmbient > 0.0f)
+        return;
+    m_nextAmbient = ambientEvery * (0.6f + 0.8f * rnd());
+    if (!ambient)
+        return;
+    for (const Brawl& b : m_brawls)
+        if (b.ambient)
+            return;
+    if (ctx.playerOnFoot)
+        startStreetFight(ctx.peds, ctx.player.feet(), 12.0f, 55.0f);
+}
+
+void FightSystem::stepCrowds(Context& ctx, float dt)
+{
+    (void)dt;
+    // Each fight's middle, and whether anyone's still in it.
+    for (size_t i = 0; i < m_brawls.size();) {
+        Brawl& b = m_brawls[i];
+        glm::vec3 sum(0.0f);
+        int n = 0;
+        bool fighting = false;
+        for (const Fighter& f : m_npcs)
+            if (f.brawl == b.id) {
+                if (const Pedestrian* p = ctx.peds.find(f.id)) {
+                    sum += p->position;
+                    ++n;
+                    if (f.act != Act::Argue)
+                        fighting = true;
+                }
+            }
+        if (n == 0 && !(b.player && m_me.target != 0)) {
+            // Over: the crowd goes back to their day.
+            for (uint32_t id : b.crowd)
+                if (Pedestrian* w = ctx.peds.find(id))
+                    if (w->state == S::Watching) {
+                        w->state = S::Startled;
+                        w->stateTime = 1.5f;
+                        w->stance.mode = Stance::Mode::Off;
+                    }
+            m_brawls.erase(m_brawls.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        if (n > 0)
+            b.centre = sum / float(n);
+        // Gather a crowd once the punches start (not round the player when they're the one swinging: people run from that).
+        if (fighting && b.ambient && b.crowd.size() < 7 && std::fmod(m_time, 1.0f) < dt + 1e-4f) {
+            for (auto& pp : ctx.peds.people()) {
+                Pedestrian& w = *pp;
+                if (b.crowd.size() >= 7)
+                    break;
+                if (!calmCivilian(w) || w.inFight || flatDist(w.position, b.centre) > 24.0f)
+                    continue;
+                if (temper(w) == Temper::Coward && (w.seed & 1u))
+                    continue;
+                w.state = S::Watching;
+                w.stateTime = 0.0f;
+                Random r(hashOf(w.seed, uint64_t(b.id)));
+                const glm::vec3 from = flatDir(b.centre, w.position, glm::vec3(1, 0, 0));
+                const glm::vec3 spot = b.centre + from * r.range(4.0f, 6.0f);
+                w.orders = Pedestrian::Orders{};
+                w.orders.goal = {spot.x, spot.z};
+                w.orders.hasGoal = true;
+                w.orders.speed = 1.7f;
+                w.orders.arriveWithin = 0.6f;
+                w.orders.hasFace = true;
+                w.orders.face = b.centre + glm::vec3(0.0f, 1.2f, 0.0f);
+                w.stance = Stance{};
+                w.stance.mode = r.chance(0.4f) ? Stance::Mode::Film : r.chance(0.6f) ? Stance::Mode::Cheer : Stance::Mode::Off;
+                b.crowd.push_back(w.id);
+            }
+        }
+        for (uint32_t id : b.crowd)
+            if (Pedestrian* w = ctx.peds.find(id))
+                if (w->state == S::Watching) {
+                    w->orders.face = b.centre + glm::vec3(0.0f, 1.2f, 0.0f);
+                    w->stance.time += dt;
+                }
+        ++i;
+    }
+}
+
+// --------------------------------------------------------------------------------------------
+// The player
+
+void FightSystem::stepPlayer(const FightInput& in, Context& ctx, float dt, FightEvents& out)
+{
+    Player& pl = ctx.player;
+    Fighter& me = m_me;
+    m_prompt.clear();
+    m_env = EnvTarget{};
+    const WeaponId cur = ctx.combat.current();
+    const bool fists = cur == WeaponId::Fists;
+    const bool melee = fists || cur == WeaponId::Knife || cur == WeaponId::Bat;
+    const bool gunInHand = !melee;
+    ctx.combat.externalMelee = melee;
+    pl.fightDrive = glm::vec3(0.0f);
+    pl.fightRooted = false;
+    me.style = m_style;
+
+    // Knocked flat with something in your hands: it might go flying.
+    const bool down = pl.state() == Player::State::Ragdoll;
+    if (down && !m_wasDown && cur != WeaponId::Fists && ctx.playerOnFoot) {
+        const bool falling = pl.activeRagdoll().mode() != motion::ActiveRagdoll::Mode::Balancing;
+        if (falling || rnd() < 0.25f) {
+            if (rnd() < (combat::isFirearm(cur) ? 0.35f : 0.5f)) {
+                const int rounds = ctx.combat.take(cur);
+                const glm::vec3 hand = pl.bones()[ForeArmR].position + pl.bones()[ForeArmR].rotation * glm::vec3(0, -0.36f, 0);
+                dropWeapon(uint8_t(cur), rounds, hand, pl.velocity() + glm::vec3(rnd() * 2.0f - 1.0f, 2.0f, rnd() * 2.0f - 1.0f));
+                out.messages.push_back(std::string("Dropped the ") + combat::weaponInfo(cur).name);
+            }
+        }
+    }
+    m_wasDown = down;
+
+    if (!ctx.playerOnFoot || pl.state() != Player::State::OnFoot) {
+        if (me.holding != 0)
+            release(me, ctx);
+        me.act = Act::Idle;
+        me.mt = -1.0f;
+        me.guarding = false;
+        me.stance.mode = Stance::Mode::Off;
+        pl.fightStance = me.stance;
+        m_grabDown = -1.0f;
+        me.target = 0;
+        return;
+    }
+    if (in.nextStyle) {
+        m_style = StyleId((int(m_style) + 1) % kStyleCount);
+        me.style = m_style;
+        me.presses.clear();
+        out.messages.push_back(std::string("Fighting style: ") + styleInfo(m_style).name + ". " + styleInfo(m_style).blurb);
+    }
+    const StyleInfo& style = styleInfo(m_style);
+
+    // Timers.
+    me.t += dt;
+    me.stun = std::max(0.0f, me.stun - dt);
+    me.counterWindow = std::max(0.0f, me.counterWindow - dt);
+    me.comboWindow = std::max(0.0f, me.comboWindow - dt);
+    if (me.comboWindow <= 0.0f && me.mt < 0.0f)
+        me.presses.clear();
+    if (me.mt < 0.0f && !me.guarding)
+        me.stamina = std::min(100.0f, me.stamina + dt * 16.0f);
+    if (m_time - m_lastLanded > 2.5f)
+        m_streak = 0;
+
+    // Who we're squaring up to: someone fighting us, or whoever's in front within a few steps.
+    const glm::vec3 feet = pl.feet();
+    const glm::vec3 camFwd(std::sin(in.cameraYaw), 0.0f, -std::cos(in.cameraYaw));
+    Pedestrian* target = nullptr;
+    {
+        float best = 1e9f;
+        for (auto& pp : ctx.peds.people()) {
+            Pedestrian& p = *pp;
+            if (!upright(p) || p.state == S::Watching)
+                continue;
+            const float d = flatDist(p.position, feet);
+            if (d > 5.0f)
+                continue;
+            const Fighter* f = npc(p.id);
+            const bool hostile = f && f->targetIsPlayer;
+            const float c = glm::dot(flatDir(feet, p.position, camFwd), camFwd);
+            if (!hostile && (d > 2.6f || c < 0.4f))
+                continue;
+            const float score = d - c * 1.5f - (hostile ? 1.0f : 0.0f);
+            if (score < best) {
+                best = score;
+                target = &p;
+            }
+        }
+    }
+    if (me.holding != 0 && !me.holdingPlayer)
+        target = ctx.peds.find(me.holding);
+    me.target = target ? target->id : 0;
+    const bool squaredUp = target && (in.guard || me.mt >= 0.0f || (npc(target->id) && npc(target->id)->targetIsPlayer));
+
+    // --- Holding someone (the clinch) ------------------------------------------
+    if (me.act == Act::Clinch || me.act == Act::Slam) {
+        Pedestrian* v = ctx.peds.find(me.holding);
+        Fighter* vf = v ? npc(v->id) : nullptr;
+        if (!v || !vf || !upright(*v)) {
+            release(me, ctx);
+        } else {
+            pl.fightRooted = true;
+            const glm::vec3 fwd = forwardOf(pl.yaw());
+            if (me.act == Act::Slam) {
+                // Run them into it, head first.
+                const float t = me.t / 0.55f;
+                const glm::vec3 stand = me.slamPoint + me.slamNormal * 0.32f;
+                const glm::vec3 vFeet(stand.x, v->position.y, stand.z);
+                v->position = glm::mix(me.slamFrom, vFeet, std::min(1.0f, t));
+                v->yaw = yawToward(-me.slamNormal);
+                pl.aimYaw = yawToward(flat(v->position - feet));
+                pl.weaponHold.aiming = true;
+                const glm::vec3 behind = v->position + me.slamNormal * 0.62f;
+                pl.fightDrive = flat(behind - feet) * 6.0f;
+                pl.fightRooted = false;
+                me.stance.mode = Stance::Mode::Clinch;
+                if (t >= 1.0f) {
+                    // Impact.
+                    const glm::vec3 point = me.slamPoint;
+                    const glm::vec3 impulse = -me.slamNormal * 170.0f + glm::vec3(0.0f, -30.0f, 0.0f);
+                    v->held = false;
+                    v->hurtByPlayer = true;
+                    const bool killed = ctx.peds.wound(*v, Head, damage::Cause::Blunt, 2.1f * style.power, impulse, point);
+                    v->wounds.consciousness = std::min(v->wounds.consciousness, 0.05f);
+                    v->injury = std::max(v->injury, 0.85f);
+                    if (v->state != S::Ragdoll)
+                        ctx.peds.injure(*v, -me.slamNormal * 1.5f + glm::vec3(0.0f, -1.0f, 0.0f), 0.9f);
+                    if (gore::bloodShown()) {
+                        damage::BloodEvent e;
+                        e.kind = damage::BloodEvent::Kind::Blunt;
+                        e.point = point;
+                        e.direction = me.slamNormal;
+                        e.amount = 0.6f;
+                        e.person = v->id;
+                        ctx.peds.addBloodEvent(e);
+                    }
+                    combat::ImpactEvent ev;
+                    ev.melee = true;
+                    ev.weapon = WeaponId::Bat; // a heavy thud
+                    ev.point = point;
+                    ev.normal = me.slamNormal;
+                    ev.direction = -me.slamNormal;
+                    ev.surface = combat::Surface::World;
+                    ev.killed = killed;
+                    if (me.slamCar != 0) {
+                        for (const auto& car : ctx.cars.cars())
+                            if (car->id == me.slamCar) {
+                                ctx.combat.dentCar(*car, point, me.slamNormal, 0.045f, 0.28f);
+                                ev.surface = combat::Surface::CarBody;
+                                ev.carId = car->id;
+                                const glm::quat inv = glm::inverse(car->current.rotation);
+                                ev.carPoint = inv * (point - car->current.position);
+                                ev.carNormal = inv * me.slamNormal;
+                            }
+                    }
+                    ctx.combat.pushImpact(ev);
+                    combat::Gunshot g;
+                    g.position = point;
+                    g.hitPoint = point;
+                    g.loudness = 14.0f;
+                    g.time = ctx.combat.noise().now;
+                    g.weapon = combat::WeaponClass::Melee;
+                    ctx.combat.makeNoise(g);
+                    Disturbance d;
+                    d.kind = Disturbance::Kind::PersonHit;
+                    d.position = point;
+                    d.radius = 22.0f;
+                    d.crime = true;
+                    d.what = me.slamCar ? "someone's head smashed into a car" : "someone's head smashed into a wall";
+                    out.disturbances.push_back(d);
+                    m_lastCombo = me.slamCar ? "Car slam" : "Wall slam";
+                    m_lastComboTime = m_time;
+                    ++m_streak;
+                    m_lastLanded = m_time;
+                    redline::log::info("Environmental takedown: " + m_lastCombo);
+                    vf->act = Act::Idle;
+                    me.holding = 0;
+                    me.act = Act::Idle;
+                    me.mt = -1.0f;
+                    me.t = 0.0f;
+                    if (!v->wounds.conscious())
+                        v->inFight = false;
+                }
+            } else {
+                // Hold them in front, facing us, bent over.
+                const glm::vec3 spot = feet + fwd * 0.62f;
+                v->position = glm::vec3(spot.x, v->position.y, spot.z);
+                v->velocity = glm::vec2(0.0f);
+                v->yaw = pl.yaw() + kPi;
+                v->held = true;
+                vf->act = Act::Held;
+                vf->heldByPlayer = true;
+                me.holdTime += dt;
+                me.stance.mode = Stance::Mode::Clinch;
+                me.stance.reach = glm::vec3(0.0f, 1.32f, 0.5f);
+                m_env = findEnvironment(*v, ctx);
+                m_prompt = m_env.found ? "F  " + m_env.what + "    Z  Throw    LMB  Knees" : "Z  Throw    LMB  Knees    F  Let go";
+                // They wriggle free eventually (sooner if they're good at this).
+                const float breakAt = 3.0f + 4.0f * (style.grappling - styleInfo(vf->style).grappling * vf->skill);
+                if (me.holdTime > std::max(1.6f, breakAt) && me.mt < 0.0f) {
+                    release(me, ctx);
+                    motion::Hit h;
+                    h.kind = motion::Hit::Kind::Push;
+                    h.bone = Chest;
+                    h.impulse = fwd * -45.0f;
+                    pl.stagger(h);
+                    bark(v->id, "Get OFF me!", m_time);
+                } else if (in.grab && me.mt < 0.0f) {
+                    if (m_env.found) {
+                        me.act = Act::Slam;
+                        me.t = 0.0f;
+                        me.slamPoint = m_env.point;
+                        me.slamNormal = m_env.normal;
+                        me.slamCar = m_env.car;
+                        me.slamFrom = v->position;
+                    } else {
+                        release(me, ctx);
+                        startMove(me, MoveId::Shove, false, "");
+                    }
+                } else if (in.strike && me.mt < 0.0f) {
+                    startMove(me, style.clinchStrike, false, "");
+                } else if (in.kick && me.mt < 0.0f) {
+                    startMove(me, style.throwMove, true, moveInfo(style.throwMove).name);
+                }
+            }
+        }
+    }
+
+    // --- On the ground on top of someone ------------------------------------------
+    if (me.act == Act::Ground) {
+        Pedestrian* v = ctx.peds.find(me.holding);
+        const bool stillDown = v && (v->state == S::Ragdoll || v->state == S::Down) && !v->wounds.dead;
+        if (!stillDown || me.t > 14.0f || in.grab || in.dodge) {
+            if (v && v->active)
+                v->active->setStayDown(1.5f + 4.0f * v->injury);
+            me.act = Act::Idle;
+            me.holding = 0;
+            me.mt = -1.0f;
+            me.stance.mode = Stance::Mode::Stand;
+        } else {
+            pl.fightRooted = true;
+            if (v->active)
+                v->active->setStayDown(30.0f); // pinned
+            const glm::vec3 head = v->bones[Head].position;
+            const glm::vec3 pelvis = v->bones[Pelvis].position;
+            pl.aimYaw = yawToward(flat(head - feet));
+            pl.weaponHold.aiming = true;
+            const glm::quat inv = glm::inverse(glm::angleAxis(pl.yaw(), glm::vec3(0, 1, 0)));
+            me.stance.mode = me.move == MoveId::Choke && me.mt >= 0.0f ? Stance::Mode::Choke : Stance::Mode::Ground;
+            me.stance.reach = inv * (head - feet);
+            me.stance.reach.y = std::max(me.stance.reach.y, 0.15f);
+            (void)pelvis;
+            m_prompt = std::string("LMB  ") + moveInfo(style.groundStrike).name + "    Z  " + moveInfo(style.submission).name + "    F  Get up";
+            if (me.mt < 0.0f && in.strike)
+                startMove(me, style.groundStrike, false, "");
+            else if (me.mt < 0.0f && in.kick)
+                startMove(me, style.submission, true, moveInfo(style.submission).name);
+            me.stance.shake = me.move == MoveId::Choke || me.move == MoveId::Armbar ? 1.0f : 0.0f;
+        }
+    }
+
+    // --- Struggling over a weapon --------------------------------------------------
+    if (me.act == Act::Struggle) {
+        pl.fightRooted = true;
+        if (in.strike || in.kick || in.grab)
+            ++me.mash;
+        me.stance.mode = Stance::Mode::Struggle;
+        me.stance.shake = 1.0f;
+        me.stance.reach = glm::vec3(0.0f, 1.15f, 0.42f);
+        m_prompt = "Mash LMB  Keep hold of it!";
+        // (the NPC side resolves it: stepNpc)
+        bool any = false;
+        for (const Fighter& f : m_npcs)
+            if (f.act == Act::Struggle && f.targetIsPlayer)
+                any = true;
+        if (!any)
+            me.act = Act::Idle;
+    }
+
+    // --- Free: guard, slip, strike, kick, shove, grab ------------------------------
+    if (me.act == Act::Idle || me.act == Act::Block || me.act == Act::Slip) {
+        if (me.stun > 0.0f) {
+            me.stance.mode = Stance::Mode::Dazed;
+        } else {
+            const bool wasGuarding = me.guarding;
+            me.guarding = in.guard && fists && me.mt < 0.0f;
+            me.guardSince = me.guarding ? (wasGuarding ? me.guardSince + dt : 0.0f) : 0.0f;
+            if (me.guarding)
+                me.stamina = std::max(0.0f, me.stamina - dt * 2.0f);
+            if (in.dodge && in.guard && me.act != Act::Slip && me.stamina > 8.0f) {
+                me.act = Act::Slip;
+                me.t = 0.0f;
+                me.slipDir = in.move.x > 0.3f ? 1.0f : in.move.x < -0.3f ? -1.0f : (rnd() < 0.5f ? -1.0f : 1.0f);
+                me.stamina -= 8.0f;
+            }
+            if (me.act == Act::Slip && me.t > 0.5f)
+                me.act = Act::Idle;
+
+            // Strikes and kicks (combos: presses during a move queue the next one).
+            auto press = [&](char c) {
+                if (me.stamina < 4.0f)
+                    return;
+                if (me.mt >= 0.0f) {
+                    me.queued = c;
+                    return;
+                }
+                const bool running = in.sprint && glm::length(pl.velocity()) > 4.5f;
+                MoveId m;
+                bool finisher = false;
+                std::string combo;
+                if (cur == WeaponId::Knife || cur == WeaponId::Bat) {
+                    static const MoveId knife[] = {MoveId::KnifeSlash, MoveId::KnifeBackhand, MoveId::KnifeStab};
+                    static const MoveId bat[] = {MoveId::BatSwing, MoveId::BatBackhand, MoveId::BatOverhead};
+                    if (c == 'K') {
+                        m = nextMove(m_style, me.presses, 'K', finisher, combo);
+                    } else {
+                        const size_t n = me.presses.size() % 3;
+                        m = cur == WeaponId::Knife ? knife[n] : bat[n];
+                        me.presses.push_back('L');
+                        finisher = n == 2;
+                        if (n == 2)
+                            me.presses.clear();
+                    }
+                } else if (me.counterWindow > 0.0f && c == 'L') {
+                    m = MoveId::Cross; // the counter: straight down the pipe
+                    finisher = true;
+                    combo = "Counter";
+                } else if (running && c == 'L') {
+                    m = style.running;
+                    finisher = true;
+                    combo = moveInfo(m).name;
+                } else {
+                    m = nextMove(m_style, me.presses, c, finisher, combo);
+                }
+                // Grappling moves need someone in reach to grab: a double-leg shot works from range.
+                if (moveInfo(m).grapple && m != MoveId::DoubleLeg)
+                    m = c == 'K' ? MoveId::FrontKick : MoveId::Cross;
+                startMove(me, m, finisher, combo);
+            };
+            if (melee && (in.strike || me.queued == 'L') && me.mt < 0.0f && me.queued != 'K') {
+                me.queued = -1;
+                press('L');
+            } else if (in.strike && melee) {
+                press('L');
+            }
+            if ((in.kick || me.queued == 'K') && me.mt < 0.0f) {
+                me.queued = -1;
+                press('K');
+            } else if (in.kick) {
+                press('K');
+            }
+            if (gunInHand && in.kick && me.mt < 0.0f && target && flatDist(target->position, feet) < 1.3f)
+                startMove(me, MoveId::PistolWhip, false, "");
+
+            // F: tap to shove, hold to grab (or take their weapon).
+            Pedestrian* grabbable = me.mt < 0.0f ? candidateInFront(ctx, 1.45f, 0.45f) : nullptr;
+            if (grabbable && melee) {
+                const bool armed = grabbable->carried != 0 ||
+                                   (grabbable->role == Pedestrian::Role::Officer && !grabbable->disarmed &&
+                                    (grabbable->orders.action == Pedestrian::Action::AimPistol ||
+                                     grabbable->orders.action == Pedestrian::Action::PistolLow));
+                m_prompt = armed ? "Hold F  Take their weapon    F  Shove" : "Hold F  Grab    F  Shove";
+            }
+            if (in.grab && grabbable && melee) {
+                m_grabDown = 0.0f;
+                m_grabTarget = grabbable->id;
+            }
+            if (m_grabDown >= 0.0f) {
+                Pedestrian* g = ctx.peds.find(m_grabTarget);
+                if (!g || !upright(*g) || flatDist(g->position, feet) > 1.8f) {
+                    m_grabDown = -1.0f;
+                } else if (in.grabHeld) {
+                    m_grabDown += dt;
+                    if (m_grabDown >= kGrabHold) {
+                        m_grabDown = -1.0f;
+                        const bool officerGun = g->role == Pedestrian::Role::Officer && !g->disarmed;
+                        if (g->carried != 0 || officerGun) {
+                            engage(*g, 0, true, false);
+                            if (Fighter* gf = npc(g->id))
+                                playerDisarms(ctx, *gf, *g, out);
+                            else if (officerGun) {
+                                // (Officers aren't brawlers: take the gun and shove them off.)
+                                g->disarmed = true;
+                                ctx.combat.give(WeaponId::Pistol, 15);
+                                ctx.combat.select(WeaponId::Pistol);
+                                ++out.officersHit;
+                                motion::Hit h;
+                                h.kind = motion::Hit::Kind::Push;
+                                h.bone = Chest;
+                                h.impulse = forwardOf(pl.yaw()) * 110.0f;
+                                ctx.peds.stagger(*g, h);
+                                out.messages.push_back("Took the officer's pistol");
+                                m_lastCombo = "Disarm";
+                                m_lastComboTime = m_time;
+                            }
+                        } else if (g->role == Pedestrian::Role::Civilian) {
+                            engage(*g, 0, true, false);
+                            Fighter* gf = npc(g->id);
+                            if (gf) {
+                                me.act = Act::Clinch;
+                                me.t = 0.0f;
+                                me.holding = g->id;
+                                me.holdingPlayer = false;
+                                me.holdTime = 0.0f;
+                                gf->act = Act::Held;
+                                gf->heldByPlayer = true;
+                                gf->mt = -1.0f;
+                                g->held = true;
+                                pl.aimYaw = yawToward(flat(g->position - feet));
+                            }
+                        }
+                    }
+                } else {
+                    // Let go quickly: a shove.
+                    m_grabDown = -1.0f;
+                    pl.aimYaw = yawToward(flat(g->position - feet));
+                    startMove(me, MoveId::Shove, false, "");
+                }
+            }
+            me.stance.mode = (squaredUp || me.mt >= 0.0f || me.guarding) ? Stance::Mode::Stand : Stance::Mode::Off;
+        }
+    }
+
+    // --- The move in progress ------------------------------------------------------------
+    if (me.mt >= 0.0f) {
+        const MoveInfo& mi = moveInfo(me.move);
+        const float spd = speedOf(me);
+        const float windup = mi.windup / spd;
+        me.mt += dt;
+        if (me.act == Act::Idle || me.act == Act::Slip) {
+            // Step in with it.
+            const glm::vec3 fwd = forwardOf(target ? yawToward(flat(target->position - feet)) : pl.yaw());
+            const float closeEnough = target ? flatDist(target->position, feet) - 0.75f : 1.0f;
+            if (me.mt < windup && mi.lunge > 0.0f && closeEnough > 0.0f)
+                pl.fightDrive = fwd * std::min(mi.lunge / windup, closeEnough / windup + 0.5f);
+            else if (me.mt < windup + mi.active / spd)
+                pl.fightRooted = true;
+        }
+        if (!me.landed && me.mt >= windup)
+            land(me, ctx, out);
+        if (me.mt >= moveLength(me)) {
+            me.mt = -1.0f;
+            me.comboWindow = 0.5f;
+        }
+    }
+
+    // Face the target while fighting.
+    if (target && (me.stance.mode != Stance::Mode::Off) && me.act != Act::Ground && me.act != Act::Slam) {
+        pl.aimYaw = yawToward(flat(target->position - feet));
+        pl.weaponHold.aiming = true;
+    }
+    if (me.holding == 0 && me.act == Act::Clinch)
+        me.act = Act::Idle;
+
+    // The pose.
+    Stance& st = me.stance;
+    st.time += dt;
+    st.bounce += dt * (style.speed > 1.1f ? 1.3f : 1.0f);
+    st.moveTime = me.mt;
+    st.move = uint8_t(me.move);
+    {
+        const MoveInfo& mi = moveInfo(me.move);
+        const float spd = speedOf(me);
+        st.windup = mi.windup / spd;
+        st.active = mi.active / spd;
+        st.recovery = mi.recovery / spd;
+    }
+    st.guard = me.stamina < 15.0f ? 0.4f : 1.0f;
+    st.block += ((me.guarding ? 1.0f : 0.0f) - st.block) * std::min(1.0f, dt * 18.0f);
+    const float slipTarget = me.act == Act::Slip ? me.slipDir * std::sin(std::min(1.0f, me.t / 0.45f) * kPi) : 0.0f;
+    st.slip += (slipTarget - st.slip) * std::min(1.0f, dt * 20.0f);
+    st.weapon = fists ? 0 : cur == WeaponId::Knife ? 1 : cur == WeaponId::Bat ? 2 : 3;
+    st.skipArms = !fists && (cur == WeaponId::Knife || cur == WeaponId::Bat) && moveInfo(me.move).limb == Limb::Weapon;
+    if (!fists && !(cur == WeaponId::Knife || cur == WeaponId::Bat) && me.mt < 0.0f && st.mode == Stance::Mode::Stand)
+        st.mode = Stance::Mode::Off; // a gun out: the gun's own pose
+    if (!fists && (cur == WeaponId::Knife || cur == WeaponId::Bat) && me.mt < 0.0f)
+        st.skipArms = true;
+    pl.fightStance = st;
+    // The bat or the knife swings with the move (combat/WeaponPose does the arms).
+    if (!fists && moveInfo(me.move).limb == Limb::Weapon && me.mt >= 0.0f) {
+        pl.weaponHold.swing = std::clamp(me.mt / std::max(moveLength(me), 1e-3f), 0.0f, 1.0f);
+        pl.weaponHold.aiming = true;
+    }
+}
+
+void FightSystem::release(Fighter& f, Context& ctx)
+{
+    if (f.holding != 0 && !f.holdingPlayer) {
+        if (Pedestrian* v = ctx.peds.find(f.holding)) {
+            v->held = false;
+            if (Fighter* vf = npc(v->id)) {
+                vf->act = Act::Idle;
+                vf->heldByPlayer = false;
+                vf->stun = std::max(vf->stun, 0.4f);
+            }
+        }
+    }
+    f.holding = 0;
+    f.holdingPlayer = false;
+    f.holdTime = 0.0f;
+    if (f.act == Act::Clinch || f.act == Act::Slam || f.act == Act::Ground)
+        f.act = Act::Idle;
+}
+
+// --------------------------------------------------------------------------------------------
+// Landing a move
+
+void FightSystem::land(Fighter& f, Context& ctx, FightEvents& out)
+{
+    f.landed = true;
+    const MoveInfo& mi = moveInfo(f.move);
+    const StyleInfo& style = styleInfo(f.style);
+    const bool fromPlayer = f.id == 0;
+
+    // Where the attacker is and faces.
+    glm::vec3 chest, feet;
+    float yaw;
+    if (fromPlayer) {
+        chest = playerChest(ctx);
+        feet = ctx.player.feet();
+        yaw = ctx.player.yaw();
+    } else {
+        Pedestrian* p = ctx.peds.find(f.id);
+        if (!p)
+            return;
+        chest = p->bones[Chest].position;
+        feet = p->position;
+        yaw = p->yaw;
+    }
+    const glm::vec3 fwd = forwardOf(yaw);
+    const float cone = mi.spin || mi.limb == Limb::Weapon ? 0.25f : 0.45f;
+
+    // The whoosh of it (every swing), so whiffs sound too.
+    combat::ShotEvent swing;
+    swing.swing = true;
+    swing.weapon = mi.limb == Limb::Weapon ? (mi.blade ? WeaponId::Knife : WeaponId::Bat) : WeaponId::Fists;
+    swing.muzzle = swing.end = chest + fwd * 0.4f;
+    if (fromPlayer || flatDist(feet, ctx.player.feet()) < 30.0f)
+        ctx.combat.pushShot(swing);
+
+    float scale = (mi.limb == Limb::RearFoot || mi.limb == Limb::LeadFoot || mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee)
+                      ? style.kickPower : style.power;
+    if (f.finisher)
+        scale *= 1.3f;
+    if (f.counter)
+        scale *= 1.5f;
+
+    // On the ground: the one pinned.
+    if (fromPlayer && f.act == Act::Ground) {
+        Pedestrian* v = ctx.peds.find(f.holding);
+        if (!v)
+            return;
+        v->hurtByPlayer = true;
+        if (f.move == MoveId::Choke) {
+            v->wounds.consciousness = 0.0f;
+            v->injury = std::max(v->injury, 0.9f);
+            ctx.peds.injure(*v, glm::vec3(0.0f), 0.9f);
+            m_lastCombo = "Choked out";
+            m_lastComboTime = m_time;
+            out.messages.push_back("Choked them out");
+            release(f, ctx);
+            f.act = Act::Idle;
+        } else if (f.move == MoveId::Armbar) {
+            const int arm = (v->seed & 1u) ? UpperArmL : UpperArmR;
+            ctx.peds.wound(*v, arm, damage::Cause::Blunt, 3.0f, glm::vec3(0.0f, -20.0f, 0.0f), v->bones[size_t(arm)].position,
+                           damage::Organ::Bone);
+            bark(v->id, "AAAH! My ARM!", m_time);
+            m_lastCombo = "Armbar: arm snapped";
+            m_lastComboTime = m_time;
+            release(f, ctx);
+            f.act = Act::Idle;
+        } else {
+            const glm::vec3 point = v->bones[Head].position;
+            ctx.peds.wound(*v, Head, damage::Cause::Blunt, mi.energy * scale, glm::vec3(0.0f, -mi.push, 0.0f), point);
+            combat::ImpactEvent ev;
+            ev.surface = combat::Surface::Flesh;
+            ev.melee = true;
+            ev.weapon = WeaponId::Fists;
+            ev.point = point;
+            ev.direction = glm::vec3(0, -1, 0);
+            ctx.combat.pushImpact(ev);
+        }
+        ++m_streak;
+        m_lastLanded = m_time;
+        Disturbance d;
+        d.kind = Disturbance::Kind::PersonHit;
+        d.position = v->position;
+        d.radius = 18.0f;
+        d.crime = true;
+        d.what = "someone being beaten on the ground";
+        out.disturbances.push_back(d);
+        return;
+    }
+
+    // Throws from the clinch.
+    if (fromPlayer && (f.act == Act::Clinch) && mi.grapple) {
+        Pedestrian* v = ctx.peds.find(f.holding);
+        Fighter* vf = v ? npc(v->id) : nullptr;
+        if (!v || !vf)
+            return;
+        v->held = false;
+        v->hurtByPlayer = true;
+        vf->act = Act::Idle;
+        vf->heldByPlayer = false;
+        glm::vec3 push = fwd * 2.5f + glm::vec3(0.0f, 2.0f, 0.0f);
+        int bone = Spine;
+        if (f.move == MoveId::Suplex) {
+            push = -fwd * 3.2f + glm::vec3(0.0f, 4.0f, 0.0f); // up and over, behind
+            bone = Head;
+        } else if (f.move == MoveId::HipThrow) {
+            push = fwd * 3.0f + glm::vec3(0.0f, 3.2f, 0.0f);
+        } else if (f.move == MoveId::Trip || f.move == MoveId::FootSweep) {
+            push = fwd * 2.0f + glm::vec3(0.0f, 0.6f, 0.0f);
+        } else if (f.move == MoveId::DoubleLeg) {
+            push = fwd * 3.0f + glm::vec3(0.0f, 1.0f, 0.0f);
+        }
+        ctx.peds.wound(*v, bone, damage::Cause::Blunt, mi.energy * scale, push * 40.0f, v->bones[size_t(bone)].position);
+        if (v->state != S::Ragdoll)
+            ctx.peds.injure(*v, push, std::max(v->injury, 0.3f));
+        else if (v->ragdoll)
+            for (int b = 0; b < BoneCount; ++b)
+                v->ragdoll->addImpulse(b, push * v->ragdoll->rig().boneMass(b));
+        m_lastCombo = mi.name;
+        m_lastComboTime = m_time;
+        ++m_streak;
+        m_lastLanded = m_time;
+        combat::ImpactEvent ev;
+        ev.surface = combat::Surface::Prop;
+        ev.melee = true;
+        ev.weapon = WeaponId::Bat;
+        ev.point = v->position + glm::vec3(0.0f, 0.2f, 0.0f);
+        ctx.combat.pushImpact(ev);
+        Disturbance d;
+        d.kind = Disturbance::Kind::PersonHit;
+        d.position = v->position;
+        d.radius = 18.0f;
+        d.crime = true;
+        d.what = "someone thrown to the ground";
+        out.disturbances.push_back(d);
+        const uint32_t vid = v->id;
+        release(f, ctx);
+        if (styleInfo(f.style).takesYouDown && f.move != MoveId::Shove) {
+            // Follow them down: mount, ground and pound, submissions.
+            f.act = Act::Ground;
+            f.holding = vid;
+            f.t = 0.0f;
+            if (v->active)
+                v->active->setStayDown(30.0f);
+            v->inFight = true;
+        }
+        return;
+    }
+
+    // In the clinch: knees (always land, no guard in there).
+    if (fromPlayer && f.act == Act::Clinch) {
+        Pedestrian* v = ctx.peds.find(f.holding);
+        if (!v)
+            return;
+        Fighter* vf = npc(v->id);
+        const bool wasHeld = vf && vf->act == Act::Held;
+        hitPed(f, *v, mi, ctx, out, scale);
+        // A knee that rocked them breaks the clinch (they reel away).
+        if (wasHeld && v->state == S::Ragdoll)
+            release(f, ctx);
+        return;
+    }
+
+    // Who's in reach?
+    const float reach = mi.reach * (fromPlayer ? ctx.player.ragdoll().rig().scale() : 1.0f) + 0.3f;
+    if (fromPlayer) {
+        Pedestrian* best = nullptr;
+        float bestD = 1e9f;
+        for (auto& pp : ctx.peds.people()) {
+            Pedestrian& p = *pp;
+            if (!upright(p) || p.state == S::Watching)
+                continue;
+            const float d = flatDist(p.position, feet);
+            if (d > reach || std::abs(p.position.y - feet.y) > 1.0f)
+                continue;
+            const float c = glm::dot(flatDir(feet, p.position, fwd), fwd);
+            if (c < cone)
+                continue;
+            const float score = d - c * 0.5f - (p.id == f.target ? 0.6f : 0.0f);
+            if (score < bestD) {
+                bestD = score;
+                best = &p;
+            }
+        }
+        if (!best)
+            return; // whiff
+        if (f.move == MoveId::DoubleLeg) {
+            // The shot: grab the legs and drive them down.
+            engage(*best, 0, true, false);
+            if (Fighter* bf = npc(best->id)) {
+                f.act = Act::Clinch;
+                f.holding = best->id;
+                bf->act = Act::Held;
+                bf->heldByPlayer = true;
+                best->held = true;
+                land(f, ctx, out); // straight into the takedown
+            }
+            return;
+        }
+        const bool hadFight = best->inFight;
+        const bool down = hitPed(f, *best, mi, ctx, out, scale);
+        if (!hadFight && !down && best->role == Pedestrian::Role::Civilian)
+            wakeTemper(*best, ctx, mi.energy * scale > 0.7f);
+        return;
+    }
+
+    // An NPC's move: at its target.
+    if (f.targetIsPlayer) {
+        if (!ctx.playerOnFoot || ctx.player.state() != Player::State::OnFoot)
+            return;
+        const glm::vec3 pf = ctx.player.feet();
+        const float d = flatDist(pf, feet);
+        if (d > reach || glm::dot(flatDir(feet, pf, fwd), fwd) < cone)
+            return;
+        Pedestrian* self = ctx.peds.find(f.id);
+        if (self)
+            hitPlayer(f, *self, mi, ctx, out);
+        return;
+    }
+    Pedestrian* v = ctx.peds.find(f.target);
+    if (!v || !upright(*v))
+        return;
+    const float d = flatDist(v->position, feet);
+    if (d > reach || glm::dot(flatDir(feet, v->position, fwd), fwd) < cone)
+        return;
+    hitPed(f, *v, mi, ctx, out, scale);
+}
+
+bool FightSystem::hitPed(Fighter& a, Pedestrian& v, const MoveInfo& mi, Context& ctx, FightEvents& out, float scale)
+{
+    const bool fromPlayer = a.id == 0;
+    glm::vec3 from = fromPlayer ? ctx.player.feet() : glm::vec3(0.0f);
+    if (!fromPlayer)
+        if (Pedestrian* ap = ctx.peds.find(a.id))
+            from = ap->position;
+    const glm::vec3 dir = flatDir(from, v.position, glm::vec3(0, 0, 1));
+    Fighter* vf = npc(v.id);
+    const bool facing = glm::dot(forwardOf(v.yaw), -dir) > 0.3f;
+    // Their defence.
+    if (vf && vf->act == Act::Slip && vf->t < kSlipWindow && mi.target != Target::Legs)
+        return false; // slipped it
+    bool blocked = false;
+    if (vf && vf->guarding && facing && mi.target != Target::Legs && !mi.grapple) {
+        const float parry = kParryWindow * styleInfo(vf->style).defence;
+        if (vf->guardSince < parry) {
+            a.stun = 0.7f;
+            vf->counterWindow = kCounterWindow;
+            combat::ImpactEvent ev;
+            ev.surface = combat::Surface::Prop;
+            ev.melee = true;
+            ev.weapon = WeaponId::Fists;
+            ev.point = v.bones[Chest].position + glm::vec3(0, 0.3f, 0) - dir * 0.2f;
+            ctx.combat.pushImpact(ev);
+            return false;
+        }
+        blocked = vf->stamina > mi.stamina;
+        vf->stamina = std::max(0.0f, vf->stamina - mi.stamina * 1.4f);
+    }
+    if (fromPlayer) {
+        v.hurtByPlayer = true;
+        ++m_streak;
+        m_lastLanded = m_time;
+    }
+    const uint32_t r = uint32_t(hashOf(v.seed, uint64_t(m_time * 1000.0f)));
+    const glm::vec3 side(dir.z, 0.0f, -dir.x);
+    const int bone = boneFor(mi.target, r, glm::dot(side, forwardOf(v.yaw)) > 0.0f);
+    const glm::vec3 point = v.bones[size_t(bone)].position - dir * 0.08f;
+    const glm::vec3 impulse = dir * (mi.push * scale * (blocked ? 0.3f : 1.0f)) +
+                              glm::vec3(0.0f, mi.target == Target::Head ? mi.push * 0.15f : 0.0f, 0.0f);
+    combat::ImpactEvent ev;
+    ev.melee = true;
+    ev.weapon = mi.limb == Limb::Weapon ? (mi.blade ? WeaponId::Knife : WeaponId::Bat) : WeaponId::Fists;
+    ev.point = point;
+    ev.direction = dir;
+    ev.normal = -dir;
+    bool killed = false;
+    if (blocked) {
+        // Into the guard: knocked back a step, no damage to speak of.
+        ev.surface = combat::Surface::Prop;
+        v.stagger = 0.22f;
+        v.staggerPush = glm::vec2(dir.x, dir.z) * 0.9f;
+        v.staggerBack = 1.0f;
+        v.staggerSide = 0.0f;
+    } else if (a.move == MoveId::Shove) {
+        ev.surface = combat::Surface::Prop;
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Push;
+        h.bone = Chest;
+        h.impulse = impulse;
+        ctx.peds.stagger(v, h);
+    } else {
+        ev.surface = combat::Surface::Flesh;
+        const damage::Cause cause = mi.blade ? damage::Cause::Blade : damage::Cause::Blunt;
+        killed = ctx.peds.wound(v, bone, cause, mi.energy * scale, impulse, point);
+        if (mi.knockdown && !killed && v.state != S::Ragdoll)
+            ctx.peds.injure(v, impulse / 60.0f + glm::vec3(0.0f, 0.8f, 0.0f), std::max(v.injury, 0.2f));
+        if (vf)
+            vf->stun = std::max(vf->stun, 0.25f + 0.3f * mi.energy);
+    }
+    ev.killed = killed;
+    ctx.combat.pushImpact(ev);
+    if (vf && !killed)
+        v.inFight = true; // they come back once they've caught themselves
+    // What it looks like to everyone around.
+    Disturbance d;
+    d.position = point;
+    if (fromPlayer && MoveId(a.move) != MoveId::Shove) {
+        d.kind = Disturbance::Kind::PersonHit;
+        d.radius = 18.0f;
+        d.crime = true;
+        d.what = mi.blade ? "someone stabbed" : mi.limb == Limb::Weapon ? "someone beaten with a bat" : "someone beaten up";
+        if (v.role == Pedestrian::Role::Officer)
+            out.officersHit += killed ? 2 : 1;
+    } else {
+        d.kind = Disturbance::Kind::Panic;
+        d.radius = 7.0f;
+        d.crime = false;
+        d.what = "a fight";
+    }
+    out.disturbances.push_back(d);
+    return killed || !v.wounds.conscious();
+}
+
+void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Context& ctx, FightEvents& out)
+{
+    Player& pl = ctx.player;
+    const glm::vec3 dir = flatDir(who.position, pl.feet(), glm::vec3(0, 0, 1));
+    const bool facing = glm::dot(forwardOf(pl.yaw()), -dir) > 0.3f;
+    if (m_me.act == Act::Slip && m_me.t < kSlipWindow && mi.target != Target::Legs) {
+        m_lastCombo = "Slipped";
+        m_lastComboTime = m_time;
+        return;
+    }
+    bool blocked = false;
+    if (m_me.guarding && facing && mi.target != Target::Legs && !mi.grapple) {
+        const float parry = kParryWindow * styleInfo(m_style).defence;
+        if (m_me.guardSince < parry) {
+            a.stun = 0.8f;
+            m_me.counterWindow = kCounterWindow;
+            m_lastCombo = "Parry! Counter now";
+            m_lastComboTime = m_time;
+            combat::ImpactEvent ev;
+            ev.surface = combat::Surface::Prop;
+            ev.melee = true;
+            ev.point = pl.bones()[Chest].position + glm::vec3(0, 0.3f, 0);
+            ctx.combat.pushImpact(ev);
+            return;
+        }
+        blocked = m_me.stamina > mi.stamina;
+        m_me.stamina = std::max(0.0f, m_me.stamina - mi.stamina * 1.2f);
+    }
+    const StyleInfo& st = styleInfo(a.style);
+    const bool kick = mi.limb == Limb::RearFoot || mi.limb == Limb::LeadFoot || mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee;
+    // (Teo can take a beating: bare hands wear him down over a whole fight, weapons don't mess about.)
+    float dmg = mi.damage * (kick ? st.kickPower : st.power) * (0.75f + 0.5f * a.skill) * (mi.limb == Limb::Weapon ? 1.0f : 0.45f);
+    if (blocked)
+        dmg *= 0.2f / styleInfo(m_style).defence;
+    PlayerHit h;
+    h.damage = dmg;
+    h.zone = mi.target == Target::Head ? 0 : mi.target == Target::Legs ? 3 : 1;
+    h.from = who.bones[mi.limb == Limb::LeadHand ? (who.stance.southpaw ? ForeArmR : ForeArmL) : ForeArmR].position;
+    h.source = who.id;
+    h.impulse = dir * mi.push * (blocked ? 0.3f : 1.0f);
+    h.knockdown = !blocked && (mi.knockdown || (mi.energy > 1.2f && rnd() < 0.35f));
+    h.blade = mi.blade;
+    out.playerHits.push_back(h);
+    combat::ImpactEvent ev;
+    ev.surface = blocked ? combat::Surface::Prop : combat::Surface::Flesh;
+    ev.melee = true;
+    ev.weapon = mi.limb == Limb::Weapon ? (mi.blade ? WeaponId::Knife : WeaponId::Bat) : WeaponId::Fists;
+    ev.point = pl.bones()[h.zone == 0 ? Head : h.zone == 3 ? ThighR : Chest].position;
+    ev.direction = dir;
+    ev.normal = -dir;
+    ctx.combat.pushImpact(ev);
+    m_me.stun = blocked ? 0.0f : std::max(m_me.stun, 0.15f + 0.02f * dmg);
+    m_me.presses.clear();
+    Disturbance d;
+    d.kind = Disturbance::Kind::Panic;
+    d.position = pl.feet();
+    d.radius = 7.0f;
+    d.what = "a fight";
+    out.disturbances.push_back(d);
+}
+
+// --------------------------------------------------------------------------------------------
+// Everyone else
+
+void FightSystem::endFight(Pedestrian& p, Fighter& f, Context& ctx, bool flee)
+{
+    p.inFight = false;
+    p.held = false;
+    p.stance = Stance{};
+    if (m_me.holding == p.id)
+        release(m_me, ctx);
+    glm::vec3 from = p.position - forwardOf(p.yaw) * 3.0f;
+    if (f.targetIsPlayer)
+        from = ctx.player.feet();
+    else if (Pedestrian* t = ctx.peds.find(f.target))
+        from = t->position;
+    if (p.state == S::Fighting) {
+        if (flee) {
+            ctx.peds.flee(ctx.world, p, from);
+        } else {
+            p.state = S::Startled;
+            p.stateTime = 1.0f;
+            p.threat = from;
+        }
+    }
+}
+
+void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, FightEvents& out)
+{
+    f.t += dt;
+    f.stun = std::max(0.0f, f.stun - dt);
+    f.cooldown -= dt;
+    f.think -= dt;
+    f.counterWindow = std::max(0.0f, f.counterWindow - dt);
+    if (f.mt < 0.0f && !f.guarding)
+        f.stamina = std::min(100.0f, f.stamina + dt * 10.0f);
+    Stance& st = f.stance;
+    st.time += dt;
+    st.bounce += dt;
+
+    // Out of it: dead, out cold, down for good, or they ran.
+    if (p.wounds.dead || !p.wounds.conscious() || p.state == S::Down || p.state == S::Carried || p.hidden) {
+        if (p.carried != 0) {
+            const glm::vec3 hand = p.bones[ForeArmR].position + p.bones[ForeArmR].rotation * glm::vec3(0, -0.36f, 0);
+            dropWeapon(p.carried, p.carriedRounds, hand, glm::vec3(rnd() - 0.5f, 1.2f, rnd() - 0.5f));
+            p.carried = 0;
+        }
+        endFight(p, f, ctx, false);
+        return;
+    }
+    if (p.state == S::Ragdoll || p.state == S::GettingUp) {
+        f.mt = -1.0f;
+        f.guarding = false;
+        if (f.act == Act::Held || f.act == Act::Struggle)
+            f.act = Act::Idle;
+        // Knocked off their feet with something in hand: it goes flying.
+        if (p.carried != 0 && p.active && p.active->mode() != motion::ActiveRagdoll::Mode::Balancing) {
+            const glm::vec3 hand = p.bones[ForeArmR].position + p.bones[ForeArmR].rotation * glm::vec3(0, -0.36f, 0);
+            dropWeapon(p.carried, p.carriedRounds, hand, glm::vec3(rnd() * 2.0f - 1.0f, 1.8f, rnd() * 2.0f - 1.0f));
+            p.carried = 0;
+            st.weapon = 0;
+        }
+        return;
+    }
+    if (p.state != S::Fighting) {
+        // Ran from gunfire, or something else took over.
+        endFight(p, f, ctx, false);
+        p.inFight = false;
+        return;
+    }
+    p.orders.hasGoal = false;
+    p.orders.hasFace = false;
+    st.mode = Stance::Mode::Stand;
+    st.weapon = stanceWeapon(p.carried);
+
+    // Held in the player's clinch: the player's step places them.
+    if (f.act == Act::Held) {
+        st.mode = Stance::Mode::Held;
+        st.moveTime = -1.0f;
+        p.stance = st;
+        return;
+    }
+
+    // Their target.
+    glm::vec3 tPos(0.0f), tChest(0.0f);
+    bool valid = false;
+    bool targetDown = false;
+    const Fighter* tf = nullptr;
+    if (f.targetIsPlayer) {
+        tPos = ctx.player.feet();
+        tChest = ctx.player.bones()[Chest].position;
+        valid = ctx.playerOnFoot && flatDist(tPos, p.position) < 28.0f;
+        targetDown = ctx.player.state() != Player::State::OnFoot;
+        tf = &m_me;
+    } else if (Pedestrian* t = ctx.peds.find(f.target)) {
+        tPos = t->position;
+        tChest = t->bones[Chest].position;
+        valid = !t->wounds.dead && t->wounds.conscious() && t->state != S::Down && t->state != S::Carried &&
+                (t->inFight || t->state == S::Ragdoll || t->state == S::GettingUp) && flatDist(tPos, p.position) < 28.0f;
+        targetDown = !upright(*t);
+        tf = npc(t->id);
+    }
+    if (valid)
+        f.lastSeen = m_time;
+    if (!valid) {
+        // Find someone else in this brawl on the other side; else it's over.
+        Pedestrian* next = nullptr;
+        float bestD = 15.0f;
+        for (const Fighter& o : m_npcs) {
+            if (o.id == f.id || o.brawl != f.brawl || (o.side == f.side && f.side != 0))
+                continue;
+            Pedestrian* op = ctx.peds.find(o.id);
+            if (!op || !upright(*op))
+                continue;
+            const float d = flatDist(op->position, p.position);
+            if (d < bestD) {
+                bestD = d;
+                next = op;
+            }
+        }
+        if (next) {
+            f.target = next->id;
+            f.targetIsPlayer = false;
+        } else {
+            if (f.targetIsPlayer && rnd() < 0.5f)
+                bark(p.id, pick(kWon, p.seed), m_time);
+            endFight(p, f, ctx, false);
+        }
+        return;
+    }
+
+    const float dist = flatDist(tPos, p.position);
+    const glm::vec3 toT = flatDir(p.position, tPos, forwardOf(p.yaw));
+    p.orders.hasFace = true;
+    p.orders.face = tChest;
+
+    // Losing their nerve.
+    const float hurt = p.wounds.severity() + p.injury * 0.5f;
+    if (hurt > f.courage + 0.15f || (f.stamina < 5.0f && f.temper != Temper::Trained && rnd() < 0.01f)) {
+        bark(p.id, pick(kGiveUp, p.seed + uint64_t(m_time)), m_time);
+        if (p.carried != 0 && rnd() < 0.5f) {
+            dropWeapon(p.carried, p.carriedRounds, p.bones[ForeArmR].position, glm::vec3(0.0f, 1.0f, 0.0f));
+            p.carried = 0;
+        }
+        endFight(p, f, ctx, true);
+        return;
+    }
+
+    // Squaring up before it starts: in each other's faces, a finger in the chest.
+    if (f.act == Act::Argue) {
+        st.mode = Stance::Mode::Argue;
+        p.orders.hasGoal = dist > 1.1f;
+        p.orders.goal = {tPos.x, tPos.z};
+        p.orders.speed = 1.4f;
+        p.orders.arriveWithin = 1.0f;
+        f.argueFor -= dt;
+        // The player walking off calms them down.
+        if (f.targetIsPlayer && dist > 6.0f && f.t > 1.0f) {
+            bark(p.id, "Yeah, keep walking!", m_time);
+            endFight(p, f, ctx, false);
+            return;
+        }
+        if (f.argueFor <= 0.0f) {
+            f.act = Act::Idle;
+            f.t = 0.0f;
+            f.cooldown = 0.0f;
+            if (!f.targetIsPlayer)
+                bark(p.id, pick(kHitBack, p.seed), m_time);
+        }
+        st.moveTime = -1.0f;
+        p.stance = st;
+        return;
+    }
+
+    // Wrestling for the player's gun.
+    if (f.act == Act::Struggle) {
+        st.mode = Stance::Mode::Struggle;
+        st.shake = 1.0f;
+        st.reach = glm::vec3(0.0f, 1.15f, 0.42f);
+        st.moveTime = -1.0f;
+        p.orders.hasGoal = false;
+        // Stay locked together.
+        const glm::vec3 spot = tPos - toT * 0.6f;
+        p.position = glm::vec3(spot.x, p.position.y, spot.z);
+        p.velocity = glm::vec2(0.0f);
+        if (f.t > 1.7f) {
+            const float needed = 5.0f + 3.0f * f.skill;
+            f.act = Act::Idle;
+            f.cooldown = 1.0f;
+            m_me.act = Act::Idle;
+            if (float(m_me.mash) >= needed) {
+                // Kept it: shove them off.
+                motion::Hit h;
+                h.kind = motion::Hit::Kind::Push;
+                h.bone = Chest;
+                h.impulse = toT * -120.0f;
+                ctx.peds.stagger(p, h);
+                m_lastCombo = "Kept your weapon";
+                m_lastComboTime = m_time;
+            } else {
+                playerLosesWeapon(ctx, f, p, out);
+            }
+            m_me.mash = 0;
+        }
+        p.stance = st;
+        return;
+    }
+
+    if (f.stun > 0.0f) {
+        st.mode = Stance::Mode::Dazed;
+        f.mt = -1.0f;
+        f.guarding = false;
+        p.stance = st;
+        return;
+    }
+
+    // Defence: they see it coming (sometimes).
+    if (tf && tf->mt >= 0.0f && !tf->landed && dist < 2.2f && f.think <= 0.0f && f.mt < 0.0f) {
+        const bool atMe = (tf->id == 0 && m_me.target == p.id) || (tf->id != 0 && !tf->targetIsPlayer && tf->target == p.id);
+        if (atMe) {
+            f.think = 0.6f;
+            const float react = f.skill * 0.75f * styleInfo(f.style).defence;
+            if (rnd() < react) {
+                if (f.temper == Temper::Trained && rnd() < 0.35f) {
+                    f.act = Act::Slip;
+                    f.t = 0.0f;
+                    f.slipDir = rnd() < 0.5f ? -1.0f : 1.0f;
+                } else {
+                    f.guarding = true;
+                    f.guardSince = rnd() < f.skill * 0.4f ? 0.0f : 0.25f; // a good one parries
+                }
+            }
+        }
+    }
+    if (f.guarding) {
+        f.guardSince += dt;
+        if (f.guardSince > 0.75f)
+            f.guarding = false;
+    }
+    if (f.act == Act::Slip && f.t > 0.5f)
+        f.act = Act::Idle;
+
+    // The weapon they hold decides their range.
+    const WeaponId w = WeaponId(p.carried);
+    const float range = w == WeaponId::Pistol ? 6.0f : w == WeaponId::Bat ? 1.35f : 0.95f;
+    // Footwork.
+    if (f.mt >= 0.0f) {
+        const MoveInfo& mi = moveInfo(f.move);
+        const float windup = mi.windup / speedOf(f);
+        if (f.mt < windup && mi.lunge > 0.0f && dist > 0.8f) {
+            const float step = std::min(mi.lunge / windup * dt, dist - 0.75f);
+            p.position += toT * std::max(step, 0.0f);
+        }
+    } else if (targetDown) {
+        // They're down: stand over them, but don't kick a man while he's down (mostly).
+        p.orders.hasGoal = dist > 2.2f;
+        p.orders.goal = {tPos.x - toT.x * 1.8f, tPos.z - toT.z * 1.8f};
+        p.orders.speed = 1.4f;
+        p.orders.arriveWithin = 0.4f;
+        if (f.targetIsPlayer && f.t > 0.0f && std::fmod(f.t, 5.0f) < dt)
+            bark(p.id, pick(kWon, p.seed + uint64_t(f.t)), m_time);
+    } else if (dist > range + 0.3f) {
+        p.orders.hasGoal = true;
+        p.orders.goal = {tPos.x - toT.x * range * 0.85f, tPos.z - toT.z * range * 0.85f};
+        p.orders.speed = dist > 5.0f ? 4.8f : 2.2f;
+        p.orders.arriveWithin = 0.25f;
+    } else if (dist < range * 0.6f) {
+        p.orders.hasGoal = true;
+        const glm::vec3 back = p.position - toT * 0.7f;
+        p.orders.goal = {back.x, back.z};
+        p.orders.speed = 1.6f;
+        p.orders.arriveWithin = 0.2f;
+    } else {
+        // Circle, feinting.
+        if (rnd() < dt * 0.5f)
+            f.circle = -f.circle;
+        const glm::vec3 side(toT.z * f.circle, 0.0f, -toT.x * f.circle);
+        const glm::vec3 to = p.position + side * 0.8f;
+        p.orders.hasGoal = true;
+        p.orders.goal = {to.x, to.z};
+        p.orders.speed = 0.9f;
+        p.orders.arriveWithin = 0.1f;
+    }
+
+    // Attack.
+    if (f.mt < 0.0f && f.cooldown <= 0.0f && !targetDown && f.act != Act::Slip) {
+        if (w == WeaponId::Pistol && f.targetIsPlayer) {
+            st.weapon = 3;
+            f.shootIn -= dt;
+            if (f.shootIn <= 0.0f && dist < 22.0f) {
+                f.shootIn = 0.7f + rnd() * 0.9f;
+                if (p.carriedRounds <= 0) {
+                    // Empty: pistol-whip range, or just come at you.
+                    p.carried = uint8_t(WeaponId::Fists);
+                } else {
+                    --p.carriedRounds;
+                    const glm::vec3 muzzle = p.bones[ForeArmR].position + p.bones[ForeArmR].rotation * glm::vec3(0.0f, -0.45f, 0.0f);
+                    const float speed = glm::length(ctx.player.velocity());
+                    const bool hit = rnd() < std::clamp(0.6f - dist * 0.025f - speed * 0.04f, 0.08f, 0.7f);
+                    combat::ShotEvent s;
+                    s.weapon = WeaponId::Pistol;
+                    s.muzzle = muzzle;
+                    s.end = hit ? tChest : tChest + glm::vec3(rnd() - 0.5f, rnd() - 0.3f, rnd() - 0.5f) * 3.0f;
+                    s.hit = hit;
+                    ctx.combat.pushShot(s);
+                    p.orders.lastShot = ctx.time;
+                    Disturbance d;
+                    d.kind = Disturbance::Kind::Gunshot;
+                    d.position = muzzle;
+                    d.radius = 70.0f;
+                    d.crime = false; // (not the player's crime)
+                    d.what = "shots fired";
+                    out.disturbances.push_back(d);
+                    if (hit) {
+                        PlayerHit h;
+                        h.gun = true;
+                        h.damage = 10.0f + rnd() * 8.0f;
+                        const float z = rnd();
+                        h.zone = z < 0.07f ? 0 : z < 0.6f ? 1 : z < 0.8f ? 2 : 3;
+                        h.from = muzzle;
+                        h.source = p.id;
+                        h.impulse = toT * 18.0f;
+                        out.playerHits.push_back(h);
+                    }
+                }
+            }
+            if (dist > 1.6f) {
+                p.stance = st;
+                return;
+            }
+        }
+        if (dist <= range + 0.2f) {
+            // Brawlers grab for the gun in your hand when they get close enough.
+            const WeaponId yours = ctx.combat.current();
+            if (f.targetIsPlayer && combat::isFirearm(yours) && dist < 1.35f && f.temper != Temper::Coward &&
+                f.temper != Temper::Average && rnd() < 0.35f && m_me.act == Act::Idle) {
+                f.act = Act::Struggle;
+                f.t = 0.0f;
+                f.struggleForMine = true;
+                m_me.act = Act::Struggle;
+                m_me.mash = 0;
+                m_me.t = 0.0f;
+                bark(p.id, pick(kGunGrab, p.seed + uint64_t(m_time)), m_time);
+                p.stance = st;
+                return;
+            }
+            MoveId m;
+            bool finisher = false;
+            std::string combo;
+            if (w == WeaponId::Knife) {
+                static const MoveId knife[] = {MoveId::KnifeSlash, MoveId::KnifeBackhand, MoveId::KnifeStab};
+                m = knife[size_t(rnd() * 2.99f)];
+            } else if (w == WeaponId::Bat) {
+                static const MoveId bat[] = {MoveId::BatSwing, MoveId::BatBackhand, MoveId::BatOverhead};
+                m = bat[size_t(rnd() * 2.99f)];
+            } else if (w == WeaponId::Pistol) {
+                m = MoveId::PistolWhip;
+            } else {
+                const StyleInfo& si = styleInfo(f.style);
+                const float kickChance = si.kickPower > 1.1f ? 0.45f : si.kickPower < 0.7f ? 0.15f : 0.3f;
+                char c = rnd() < kickChance ? 'K' : 'L';
+                m = nextMove(f.style, f.presses, c, finisher, combo);
+                // Grapplers shoot for takedowns now and then.
+                if (moveInfo(m).grapple && m != MoveId::DoubleLeg)
+                    m = MoveId::Cross;
+                if (si.grappling > 1.3f && rnd() < 0.12f)
+                    m = MoveId::DoubleLeg;
+            }
+            startMove(f, m, finisher, combo);
+            // Keep the combo going (aggressive people throw more).
+            f.cooldown = (0.25f + rnd() * 0.8f) / (0.4f + f.aggression);
+            if (rnd() < f.aggression * 0.6f)
+                f.cooldown = 0.0f;
+            else
+                f.presses.clear();
+        }
+    }
+
+    // The move in progress.
+    if (f.mt >= 0.0f) {
+        f.mt += dt;
+        const MoveInfo& mi = moveInfo(f.move);
+        if (!f.landed && f.mt >= mi.windup / speedOf(f))
+            land(f, ctx, out);
+        if (f.mt >= moveLength(f))
+            f.mt = -1.0f;
+    }
+
+    // The pose.
+    st.moveTime = f.mt;
+    st.move = uint8_t(f.move);
+    {
+        const MoveInfo& mi = moveInfo(f.move);
+        const float spd = speedOf(f);
+        st.windup = mi.windup / spd;
+        st.active = mi.active / spd;
+        st.recovery = mi.recovery / spd;
+    }
+    st.guard = f.temper == Temper::Trained ? 1.0f : f.temper == Temper::Hothead ? 0.7f : 0.45f;
+    if (f.stamina < 15.0f)
+        st.guard *= 0.5f;
+    st.block += ((f.guarding ? 1.0f : 0.0f) - st.block) * std::min(1.0f, dt * 18.0f);
+    const float slipTarget = f.act == Act::Slip ? f.slipDir * std::sin(std::min(1.0f, f.t / 0.45f) * kPi) : 0.0f;
+    st.slip += (slipTarget - st.slip) * std::min(1.0f, dt * 20.0f);
+    p.stance = st;
+}
+
+// --------------------------------------------------------------------------------------------
+// Weapons changing hands
+
+void FightSystem::playerDisarms(Context& ctx, Fighter& f, Pedestrian& p, FightEvents& out)
+{
+    const StyleInfo& mine = styleInfo(m_style);
+    float chance = mine.disarm + (f.stun > 0.0f ? 0.2f : 0.0f) - (f.temper == Temper::Trained ? 0.15f : 0.0f);
+    const bool officer = p.role == Pedestrian::Role::Officer;
+    if (officer)
+        chance -= 0.1f;
+    const bool success = rnd() < std::clamp(chance, 0.1f, 0.97f);
+    const WeaponId w = officer ? WeaponId::Pistol : WeaponId(p.carried);
+    const int rounds = officer ? 15 : std::max(p.carriedRounds, combat::isFirearm(w) ? 1 : 0);
+    if (success) {
+        ctx.combat.give(w, rounds);
+        ctx.combat.select(w);
+        if (officer) {
+            p.disarmed = true;
+            ++out.officersHit;
+        }
+        p.carried = 0;
+        p.carriedRounds = 0;
+        f.stance.weapon = 0;
+        f.stun = 0.8f;
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Push;
+        h.bone = Chest;
+        h.impulse = forwardOf(ctx.player.yaw()) * 90.0f;
+        ctx.peds.stagger(p, h);
+        m_lastCombo = std::string("Disarmed: ") + combat::weaponInfo(w).name;
+        m_lastComboTime = m_time;
+        out.messages.push_back(std::string("Took the ") + combat::weaponInfo(w).name + " off them");
+        bark(p.id, "Hey! Give that back!", m_time);
+        if (f.temper == Temper::Coward || f.temper == Temper::Average)
+            endFight(p, f, ctx, true);
+    } else {
+        // They twist free and shove you off.
+        motion::Hit h;
+        h.kind = motion::Hit::Kind::Push;
+        h.bone = Chest;
+        h.impulse = forwardOf(ctx.player.yaw()) * -70.0f;
+        ctx.player.stagger(h);
+        m_lastCombo = "Disarm failed";
+        m_lastComboTime = m_time;
+        f.cooldown = 0.0f;
+    }
+}
+
+void FightSystem::playerLosesWeapon(Context& ctx, Fighter& thief, Pedestrian& p, FightEvents& out)
+{
+    const WeaponId w = ctx.combat.current();
+    if (w == WeaponId::Fists)
+        return;
+    const int rounds = ctx.combat.take(w);
+    if (rnd() < 0.5f) {
+        p.carried = uint8_t(w);
+        p.carriedRounds = rounds;
+        thief.stance.weapon = stanceWeapon(p.carried);
+        thief.aggression = std::max(thief.aggression, 0.8f);
+        out.messages.push_back(std::string("They took your ") + combat::weaponInfo(w).name + "!");
+        bark(p.id, "Who's tough now?!", m_time);
+    } else {
+        // It goes flying in the struggle.
+        const glm::vec3 at = (ctx.player.bones()[ForeArmR].position + p.bones[ForeArmR].position) * 0.5f;
+        dropWeapon(uint8_t(w), rounds, at, glm::vec3(rnd() * 4.0f - 2.0f, 2.5f, rnd() * 4.0f - 2.0f));
+        out.messages.push_back(std::string("The ") + combat::weaponInfo(w).name + " went flying!");
+    }
+}
+
+void FightSystem::dropWeapon(uint8_t weapon, int rounds, const glm::vec3& at, const glm::vec3& velocity)
+{
+    if (weapon == 0 || m_pickups.size() >= 24)
+        return;
+    Pickup k;
+    k.weapon = weapon;
+    k.rounds = rounds;
+    k.position = at;
+    k.velocity = velocity;
+    k.yaw = rnd() * 2.0f * kPi;
+    k.spin = (rnd() - 0.5f) * 14.0f;
+    m_pickups.push_back(k);
+}
+
+void FightSystem::afterPhysics(Context& ctx, float dt, FightEvents& out) { stepPickups(ctx, dt, out); }
+
+void FightSystem::stepPickups(Context& ctx, float dt, FightEvents& out)
+{
+    for (size_t i = 0; i < m_pickups.size();) {
+        Pickup& k = m_pickups[i];
+        k.age += dt;
+        if (!k.resting) {
+            k.velocity.y -= 9.81f * dt;
+            const glm::vec3 next = k.position + k.velocity * dt;
+            const RayHit h = ctx.physics.castRay(k.position + glm::vec3(0.0f, 0.05f, 0.0f), next - glm::vec3(0.0f, 0.04f, 0.0f), true);
+            k.yaw += k.spin * dt;
+            k.tilt += k.spin * 0.6f * dt;
+            if (h.hit && glm::dot(k.velocity, h.normal) < 0.0f) {
+                const float smack = -glm::dot(k.velocity, h.normal);
+                k.position = h.point + h.normal * 0.03f;
+                // A gun landing hard can go off.
+                const WeaponId w = WeaponId(k.weapon);
+                if (!k.checkedMisfire && combat::isFirearm(w) && !combat::isProjectile(w) && k.rounds > 0 && smack > 1.5f) {
+                    k.checkedMisfire = true;
+                    const float chance = w == WeaponId::Shotgun ? 0.2f : w == WeaponId::Pistol ? 0.18f : w == WeaponId::Smg ? 0.14f : 0.08f;
+                    if (rnd() < chance) {
+                        const float a = k.yaw;
+                        const glm::vec3 dir = glm::normalize(glm::vec3(std::sin(a), 0.05f + rnd() * 0.25f, std::cos(a)));
+                        ctx.combat.strayShot(w, k.position + glm::vec3(0.0f, 0.06f, 0.0f), dir);
+                        --k.rounds;
+                        out.messages.push_back(std::string("A dropped ") + combat::weaponInfo(w).name + " went off!");
+                        redline::log::info("Dropped gun misfired");
+                        k.velocity += glm::vec3(-dir.x, 0.5f, -dir.z) * 1.5f; // the kick of it
+                        k.spin += (rnd() - 0.5f) * 20.0f;
+                    }
+                }
+                k.velocity = (k.velocity - h.normal * glm::dot(k.velocity, h.normal) * 1.35f) * 0.45f;
+                k.spin *= 0.5f;
+                if (glm::length(k.velocity) < 0.7f) {
+                    k.resting = true;
+                    k.tilt = 0.0f;
+                }
+            } else {
+                k.position = next;
+            }
+            if (k.position.y < -50.0f)
+                k.age = 1e9f;
+        }
+        // Walk over it to pick it up.
+        const glm::vec3 f = ctx.player.feet();
+        if (ctx.playerOnFoot && ctx.player.state() == Player::State::OnFoot && k.age > 0.8f &&
+            flatDist(f, k.position) < 0.9f && std::abs(f.y - k.position.y) < 1.3f) {
+            const WeaponId w = WeaponId(k.weapon);
+            ctx.combat.give(w, std::max(k.rounds, 0));
+            out.messages.push_back(std::string("Picked up ") + combat::weaponInfo(w).name +
+                                   (combat::isFirearm(w) ? " (" + std::to_string(k.rounds) + " rounds)" : ""));
+            k.age = 1e9f;
+        }
+        if (k.age > 240.0f) {
+            m_pickups.erase(m_pickups.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
+} // namespace sandbox::fight

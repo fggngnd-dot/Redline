@@ -94,6 +94,7 @@
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
+#include "fight/FightView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
 #include "vehicles/softbody/DamageView.h"
@@ -373,6 +374,11 @@ struct Options {
     bool aim = false;
     long fireAt = -1;
     long fireFor = 1;
+    // Fighting (screenshots and tests): a scenario at a frame, the style, scripted presses.
+    int fightDemo = 0;
+    long fightDemoAt = -1;
+    int fightStyle = -1;
+    long punchAt = -1, punchFor = 1, kickAt = -1, kickFor = 1, grabAt = -1, grabFor = 1, guardAt = -1, guardFor = 1;
     bool dummies = false;
     int place = -1;         // --place N: start at a place's front door
     bool freshGame = false; // --fresh: don't load the saved game
@@ -534,6 +540,18 @@ Options parseOptions(int argc, char** argv)
             o.aim = true;
         } else if (!std::strcmp(argv[i], "--fire-at") && i + 1 < argc) {
             o.fireAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fight-demo") && i + 2 < argc) {
+            o.fightDemo = std::atoi(argv[++i]);
+            o.fightDemoAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--fight-style") && i + 1 < argc) {
+            o.fightStyle = std::atoi(argv[++i]);
+        } else if ((!std::strcmp(argv[i], "--punch-at") || !std::strcmp(argv[i], "--kick-at") || !std::strcmp(argv[i], "--grab-at") ||
+                    !std::strcmp(argv[i], "--guard-at")) && i + 2 < argc) {
+            const char k = argv[i][2];
+            long& at = k == 'p' ? o.punchAt : k == 'k' ? o.kickAt : k == 'g' && argv[i][3] == 'r' ? o.grabAt : o.guardAt;
+            long& len = k == 'p' ? o.punchFor : k == 'k' ? o.kickFor : k == 'g' && argv[i][3] == 'r' ? o.grabFor : o.guardFor;
+            at = std::strtol(argv[++i], nullptr, 10);
+            len = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--fire-for") && i + 1 < argc) {
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
@@ -1051,6 +1069,9 @@ int run(int argc, char** argv)
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
     stealthView.loadHud();
+    // Hand-to-hand fighting: weapons in brawlers' hands and on the ground, prompts, combos, shouts.
+    sandbox::fight::FightView fightView;
+    fightView.loadHud();
     // The main HUD: health/stamina/focus bars, stars and cash, compass, edge glows, damage arrows.
     sandbox::hud::Hud mainHud;
     mainHud.loadFont();
@@ -1318,6 +1339,27 @@ int run(int argc, char** argv)
                     sim.spawnProp(sandbox::PropKind(i % int(sandbox::PropKind::Count)), at, float(i));
                 }
             });
+        }
+        // Hand-to-hand fighting.
+        {
+            using W = sandbox::combat::WeaponId;
+            dev.addHeader("PLAYER", "FIGHTING");
+            dev.addButton("PLAYER", "Next fighting style", "Same as the 0 key: boxing, Muay Thai, Krav Maga, BJJ, MMA...", [&] {
+                sim.fight().setStyle(sandbox::fight::StyleId((int(sim.fight().style()) + 1) % sandbox::fight::kStyleCount));
+                frontEnd.dev().notify(std::string("Fighting style: ") + sandbox::fight::styleInfo(sim.fight().style()).name);
+            });
+            dev.addButton("PLAYER", "Start a street fight nearby", "Two strangers argue, then trade blows. A crowd gathers.", [&] {
+                frontEnd.dev().notify(sim.startStreetFight() ? "Street fight started" : "Nobody around to fight");
+            });
+            dev.addButton("PLAYER", "Bar brawl here", "Everyone near you piles in; some come for you.", [&] {
+                frontEnd.dev().notify(std::to_string(sim.startBrawl(6)) + " people brawling");
+            });
+            dev.addButton("PLAYER", "Someone picks a fight with me", "", [&] { sim.pickFight(0); });
+            dev.addButton("PLAYER", "...with a knife", "Hold F close to them to take it off them.", [&] { sim.pickFight(uint8_t(W::Knife)); });
+            dev.addButton("PLAYER", "...with a bat", "", [&] { sim.pickFight(uint8_t(W::Bat)); });
+            dev.addButton("PLAYER", "...with a pistol", "A mugger with a gun. Get close and hold F.", [&] { sim.pickFight(uint8_t(W::Pistol)); });
+            dev.addToggle("PLAYER", "Street fights on their own", "Strangers fight each other now and then.",
+                          [&] { return sim.fight().ambient; }, [&](bool v) { sim.fight().ambient = v; });
         }
         // The HUD's own tests: arrows and edge glows without a fight.
         {
@@ -1776,6 +1818,22 @@ int run(int argc, char** argv)
         }
         wasTitle = titleShot;
         // Dev menu tests and the benchmark.
+        if (frame == opt.fightDemoAt && opt.fightDemo > 0) {
+            using W = sandbox::combat::WeaponId;
+            bool ok = true;
+            switch (opt.fightDemo) {
+            case 1: ok = sim.startStreetFight(); break;
+            case 2: ok = sim.startBrawl(6) > 0; break;
+            case 3: ok = sim.pickFight(0); break;
+            case 4: ok = sim.pickFight(uint8_t(W::Knife)); break;
+            case 5: ok = sim.pickFight(uint8_t(W::Bat)); break;
+            case 6: ok = sim.pickFight(uint8_t(W::Pistol)); break;
+            default: break;
+            }
+            redline::log::info(std::string("Fight demo ") + std::to_string(opt.fightDemo) + (ok ? " started" : " found nobody"));
+        }
+        if (frame == 1 && opt.fightStyle >= 0)
+            sim.fight().setStyle(sandbox::fight::StyleId(std::clamp(opt.fightStyle, 0, sandbox::fight::kStyleCount - 1)));
         if (frame == opt.devTestAt && !opt.devTest.empty() && !frontEnd.dev().press(opt.devTest))
             redline::log::warn("No dev menu button called '" + opt.devTest + "'");
         devClock += dt;
@@ -2129,6 +2187,26 @@ int run(int argc, char** argv)
                 in.combat.cycle = 0;
             if (bodyShops->keysTaken() && in.combat.cycle > 0)
                 in.combat.cycle = 0; // E buys from the open shop menu
+            // Hand to hand: strike = fire, guard = aim, Z kicks, 0 changes the fighting style, F held grabs.
+            in.fight.strike = in.combat.firePressed;
+            in.fight.guard = in.combat.aim;
+            in.fight.kick = !flying && !driving && window.wasKeyPressed(redline::Key::Z) && !places->interactKeyTaken();
+            in.fight.nextStyle = !flying && window.wasKeyPressed(redline::Key::Num0);
+            in.enterHeld = !flying && window.isKeyDown(redline::Key::F);
+            auto scripted = [&](long at, long len, long every) {
+                return at >= 0 && frame >= at && frame < at + std::max(len, 1L) && (frame - at) % every == 0;
+            };
+            if (scripted(opt.punchAt, opt.punchFor, 16))
+                in.fight.strike = true;
+            if (scripted(opt.kickAt, opt.kickFor, 40))
+                in.fight.kick = true;
+            if (opt.guardAt >= 0 && frame >= opt.guardAt && frame < opt.guardAt + opt.guardFor)
+                in.fight.guard = in.combat.aim = true;
+            if (opt.grabAt >= 0 && frame >= opt.grabAt && frame < opt.grabAt + std::max(opt.grabFor, 1L)) {
+                in.enterHeld = true;
+                if (frame == opt.grabAt)
+                    in.enterExit = true;
+            }
         }
         sandbox::PlaceInput placeIn;
         if (!flying) {
@@ -2654,6 +2732,7 @@ int run(int argc, char** argv)
         // Substation yards (sparks, burning transformers), dumpsters, security cameras.
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);
+        fightView.draw(sim, blend, viewPos, instances);
         // Districts with the power out: their windows, signs and street lamps go dark.
         {
             std::vector<sandbox::power::BlackoutZone> zones;
@@ -2848,6 +2927,7 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud);
+        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud);
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);

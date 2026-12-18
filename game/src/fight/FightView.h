@@ -1,0 +1,47 @@
+#pragma once
+// What you see of hand-to-hand fighting: the knives, bats and pistols in
+// brawlers' hands, weapons lying where they were dropped, and the HUD: the
+// style you fight in and your stamina, the key prompt (shove, grab, slam
+// into the wall), a combo or finisher's name when it lands, the meter in a
+// fight over a gun, a marker over whoever you're squared up to, and what
+// people shout (as subtitles).
+
+#include <glm/mat4x4.hpp>
+#include <memory>
+#include <redline/Mesh.h>
+#include <redline/Overlay.h>
+#include <redline/Renderer.h>
+#include <array>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+class Simulation;
+}
+
+namespace sandbox::fight {
+
+class FightView {
+public:
+    FightView();
+    ~FightView();
+    void loadHud();
+    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // Call once a frame (takes the sim's barks).
+    void drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden);
+
+private:
+    struct Shout {
+        uint32_t who = 0;
+        std::string line;
+        float time = 0.0f;
+    };
+    std::array<std::unique_ptr<redline::Mesh>, 9> m_weapons; // by combat::WeaponId
+    std::array<glm::vec3, 9> m_muzzles{};
+    std::unique_ptr<redline::Mesh> m_flash;
+    redline::OverlayCanvas m_hud;
+    bool m_hudReady = false;
+    std::vector<Shout> m_shouts;
+};
+
+} // namespace sandbox::fight

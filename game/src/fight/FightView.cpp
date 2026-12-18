@@ -1,0 +1,161 @@
+#include "fight/FightView.h"
+
+#include "Simulation.h"
+#include "combat/WeaponMeshes.h"
+
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/quaternion.hpp>
+
+namespace sandbox::fight {
+
+using namespace redline::physics;
+using redline::Rgba;
+using combat::WeaponId;
+
+namespace {
+glm::mat3 yawMat(float yaw) { return glm::mat3_cast(glm::angleAxis(yaw, glm::vec3(0, 1, 0))); }
+std::string upper(std::string s)
+{
+    for (char& c : s)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+} // namespace
+
+FightView::FightView()
+{
+    for (int i = 1; i < 9; ++i) {
+        const combat::WeaponModel m = combat::buildWeaponModel(WeaponId(i));
+        if (!m.mesh.vertices.empty())
+            m_weapons[size_t(i)] = std::make_unique<redline::Mesh>(m.mesh);
+        m_muzzles[size_t(i)] = m.muzzle;
+    }
+    m_flash = std::make_unique<redline::Mesh>(combat::buildMuzzleFlashMesh(false));
+}
+
+FightView::~FightView() = default;
+
+void FightView::loadHud() { m_hudReady = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf")); }
+
+void FightView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out)
+{
+    const FightSystem& fs = sim.fight();
+    // Weapons on the ground (lying flat, or tumbling as they fall).
+    for (const Pickup& k : fs.pickups()) {
+        if (k.weapon >= m_weapons.size() || !m_weapons[k.weapon] || glm::length(k.position - viewPos) > 120.0f)
+            continue;
+        const glm::quat r = glm::angleAxis(k.yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(90.0f) + k.tilt, glm::vec3(0, 0, 1));
+        out.push_back({m_weapons[k.weapon].get(), glm::mat3_cast(r), k.position + glm::vec3(0.0f, 0.02f, 0.0f)});
+    }
+    // In brawlers' hands.
+    for (const auto& pp : sim.pedestrians().people()) {
+        const Pedestrian& p = *pp;
+        if (p.carried == 0 || p.carried >= m_weapons.size() || !m_weapons[p.carried] || p.hidden)
+            continue;
+        if (glm::length(p.position - viewPos) > 120.0f)
+            continue;
+        const BoneTransform fore{glm::mix(p.previousBones[ForeArmR].position, p.bones[ForeArmR].position, blend),
+                                 glm::slerp(p.previousBones[ForeArmR].rotation, p.bones[ForeArmR].rotation, blend)};
+        const float len = sim.pedestrians().rigOf(p).boneLength(ForeArmR);
+        // The weapon's +Z down the forearm (a pistol pointing, a knife held out), its +Y along the bone's +Z.
+        glm::mat3 toWeapon(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
+        if (WeaponId(p.carried) == WeaponId::Bat) // a bat sticks up out of the fist
+            toWeapon = glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, -0.5f, 0.87f), glm::vec3(0, 0.87f, 0.5f));
+        const glm::mat3 r = glm::mat3_cast(fore.rotation) * toWeapon;
+        const glm::vec3 grip = fore.position + fore.rotation * glm::vec3(0.0f, -len * 0.82f, 0.02f);
+        out.push_back({m_weapons[p.carried].get(), r, grip});
+        if (WeaponId(p.carried) == WeaponId::Pistol && sim.time() - p.orders.lastShot < 0.06f)
+            out.push_back({m_flash.get(), r, grip + r * m_muzzles[p.carried]});
+    }
+    (void)yawMat;
+}
+
+void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden)
+{
+    FightSystem& fs = sim.fight();
+    const float now = sim.time();
+    for (const Bark& b : fs.takeBarks())
+        m_shouts.push_back({b.who, b.line, b.time});
+    m_shouts.erase(std::remove_if(m_shouts.begin(), m_shouts.end(), [&](const Shout& s) { return now - s.time > 3.2f; }),
+                   m_shouts.end());
+    if (hidden || size.x <= 0 || !m_hudReady)
+        return;
+    m_hud.append(renderer.overlay);
+    const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
+    const Rgba amber{1.0f, 0.78f, 0.25f, 1.0f};
+    auto project = [&](const glm::vec3& p, glm::vec2& s) {
+        const glm::vec4 c = viewProj * glm::vec4(p, 1.0f);
+        if (c.w < 0.1f)
+            return false;
+        s = {(c.x / c.w * 0.5f + 0.5f) * W, (1.0f - (c.y / c.w * 0.5f + 0.5f)) * H};
+        return s.x > 0.0f && s.x < W && s.y > 0.0f && s.y < H;
+    };
+
+    // Who you're squared up to: a small chevron over their head.
+    if (fs.playerFighting() && fs.lockedTarget() != 0)
+        if (const Pedestrian* t = sim.pedestrians().find(fs.lockedTarget())) {
+            glm::vec2 s;
+            if (project(t->bones[Head].position + glm::vec3(0.0f, 0.38f, 0.0f), s)) {
+                const float r = 9.0f * u;
+                m_hud.triangle({s.x - r, s.y - r}, {s.x + r, s.y - r}, {s.x, s.y + r * 0.4f}, amber.withAlpha(0.9f));
+            }
+        }
+
+    // What people shout: a subtitle line with who said it.
+    {
+        float y = H - 205.0f * u;
+        int shown = 0;
+        for (auto it = m_shouts.rbegin(); it != m_shouts.rend() && shown < 3; ++it) {
+            const Pedestrian* p = it->who ? sim.pedestrians().find(it->who) : nullptr;
+            if (it->who && (!p || glm::length(p->position - sim.player().feet()) > 30.0f))
+                continue;
+            if (now < it->time)
+                continue;
+            const float a = std::clamp((3.2f - (now - it->time)) / 0.5f, 0.0f, 1.0f);
+            const std::string line = std::string(p && pedLooks()[size_t(p->look)].female ? "Woman: " : "Stranger: ") + it->line;
+            m_hud.shadowedText(line, {W * 0.5f, y}, 26.0f * u, Rgba::white(0.95f * a), redline::TextAlign::Center);
+            y -= 30.0f * u;
+            ++shown;
+        }
+    }
+
+    // A combo or finisher's name, big for a moment.
+    if (now - fs.lastComboTime() < 1.4f && !fs.lastCombo().empty()) {
+        const float t = now - fs.lastComboTime();
+        const float a = std::clamp((1.4f - t) / 0.4f, 0.0f, 1.0f);
+        const float grow = 1.0f + 0.25f * std::max(0.0f, 1.0f - t * 6.0f);
+        m_hud.shadowedText(upper(fs.lastCombo()) + "!", {W * 0.5f, H * 0.3f}, 50.0f * u * grow, amber.withAlpha(a),
+                           redline::TextAlign::Center);
+        if (fs.hitStreak() >= 3)
+            m_hud.shadowedText(std::to_string(fs.hitStreak()) + " HITS", {W * 0.5f, H * 0.3f + 40.0f * u}, 28.0f * u,
+                               Rgba::white(0.85f * a), redline::TextAlign::Center);
+    }
+
+    // A fight over a gun: hold on (mash).
+    const float st = fs.struggle();
+    if (st >= 0.0f) {
+        const glm::vec2 at{W * 0.5f - 160.0f * u, H * 0.62f};
+        m_hud.rect(at - glm::vec2(4.0f * u), glm::vec2(328.0f * u, 26.0f * u), Rgba::black(0.55f));
+        m_hud.rect(at, glm::vec2(320.0f * u * st, 18.0f * u), Rgba{0.95f, 0.35f, 0.2f, 0.95f});
+        m_hud.shadowedText("MASH LMB  KEEP YOUR GUN", {W * 0.5f, at.y - 12.0f * u}, 26.0f * u, Rgba::white(), redline::TextAlign::Center);
+    }
+
+    // The prompt, and the style + stamina while fighting.
+    if (!fs.prompt().empty())
+        m_hud.shadowedText(fs.prompt(), {W * 0.5f, H - 150.0f * u}, 25.0f * u, Rgba::white(0.95f), redline::TextAlign::Center);
+    if (fs.playerFighting() && sim.player().state() == Player::State::OnFoot) {
+        const StyleInfo& si = styleInfo(fs.style());
+        const float y = H - 112.0f * u;
+        m_hud.shadowedText(upper(si.name), {W * 0.5f, y}, 22.0f * u, amber.withAlpha(0.9f), redline::TextAlign::Center);
+        const float w = 180.0f * u;
+        m_hud.rect({W * 0.5f - w * 0.5f, y + 8.0f * u}, {w, 5.0f * u}, Rgba::black(0.5f));
+        const float s = std::clamp(fs.stamina() / 100.0f, 0.0f, 1.0f);
+        const Rgba col = s < 0.2f ? Rgba{0.95f, 0.3f, 0.2f, 0.95f} : Rgba{0.95f, 0.92f, 0.85f, 0.9f};
+        m_hud.rect({W * 0.5f - w * 0.5f, y + 8.0f * u}, {w * s, 5.0f * u}, col);
+    }
+}
+
+} // namespace sandbox::fight

@@ -27,10 +27,12 @@
 #include "World.h"
 #include "damage/BloodEvents.h"
 #include "damage/Wounds.h"
+#include "fight/FightPose.h"
 
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
+#include <algorithm>
 #include <array>
 #include <glm/geometric.hpp>
 #include <memory>
@@ -106,6 +108,8 @@ struct Pedestrian {
         Responding,    // police, paramedics, firefighters: doing what their orders say (services/)
         Carried,       // a patient on a stretcher: placed by the paramedics carrying them
         Investigating, // something caught their eye (stealth/): stop and stare, or walk over for a look (orders.goal)
+        Fighting,      // in a fist fight (fight/FightSystem.h): moves where orders.goal says, faces orders.face, poses from `stance`
+        Watching,      // watching a fight: edges to a spot in the ring (orders.goal), films it or cheers
     };
     // Who they are. Everyone but civilians works for the emergency services
     // and is told what to do by them (services/Services.h): they don't run
@@ -200,6 +204,17 @@ struct Pedestrian {
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
+    // Fighting (fight/FightSystem.h). inFight: once they've caught their balance
+    // or got up, they go back to the fight (not running off). held: in someone's
+    // clinch, placed by the fight system. carried: what's in their hand
+    // (combat::WeaponId: 0 = nothing). disarmed: an officer whose pistol was taken.
+    bool inFight = false;
+    bool held = false;
+    uint8_t carried = 0;
+    int carriedRounds = 0;
+    bool disarmed = false;
+    fight::Stance stance;
+
     // Wounds (damage/Wounds.h): where they're hurt, bleeding, alive or dead.
     damage::BodyDamage wounds;
     float stagger = 0.0f;          // seconds left of being knocked back by a hit
@@ -267,6 +282,18 @@ public:
     // Someone (the player) moving at `velocity` runs into whoever's in the way:
     // slow, they sidestep (makeWay); fast, they're shoved and stagger or fall.
     void bump(const glm::vec3& who, const glm::vec3& velocity, float radius);
+    // Sends someone running from `from` (a fight they lost their nerve in).
+    void flee(const World& world, Pedestrian& p, const glm::vec3& from)
+    {
+        p.state = Pedestrian::State::Fleeing;
+        p.stateTime = 0.0f;
+        p.threat = from;
+        p.fear = std::max(p.fear, 0.9f);
+        p.calmIn = 6.0f;
+        chooseNext(world, p, &p.threat);
+    }
+    // People bump() ran into since the last call (by id).
+    std::vector<uint32_t> takeBumped() { std::vector<uint32_t> o; o.swap(m_bumped); return o; }
     // A physical hit someone may stagger from (a shove, a punch, a blast, a
     // bullet): their body becomes an active ragdoll that tries to keep its
     // feet (motion/ActiveRagdoll.h). Returns false if no ragdoll was free.
@@ -309,6 +336,7 @@ private:
     std::vector<Disturbance> m_newDisturbances;
     std::vector<PoliceCall> m_calls;
     std::vector<damage::BloodEvent> m_blood;
+    std::vector<uint32_t> m_bumped;
     void bloodForHit(const Pedestrian& p, int bone, const damage::HitOutcome& o, const glm::vec3& point,
                      const glm::vec3& dir, damage::Cause cause);
     void applySevers(Pedestrian& p, const glm::vec3& impulse, int bone);
