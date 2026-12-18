@@ -128,6 +128,13 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
     }
 }
 
+void DestructionView::clear()
+{
+    m_puffs.clear();
+    m_built.clear();
+    m_pieceMeshes.clear();
+}
+
 void DestructionView::update(float dt, const glm::vec3& wind)
 {
     for (size_t i = 0; i < m_puffs.size();) {

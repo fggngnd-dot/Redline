@@ -267,6 +267,8 @@ int main()
     sim.pedestriansEnabled = false;
     SimInput idle;
     const glm::vec2 mid{(house.l.x0 + house.l.x1) * 0.5f, (house.l.z0 + house.l.z1) * 0.5f};
+    std::printf("    house lot %.1f..%.1f x %.1f..%.1f (facing %d); walk-up lot %.1f..%.1f x %.1f..%.1f\n", house.l.x0, house.l.x1, house.l.z0,
+                house.l.z1, int(house.l.facing), walkup.l.x0, walkup.l.x1, walkup.l.z0, walkup.l.z1);
     // Stand in the street, a little way off.
     sim.dropPlayerAt(mid.x, house.l.z0 - 9.0f, 0.0f);
     for (int i = 0; i < 30; ++i)

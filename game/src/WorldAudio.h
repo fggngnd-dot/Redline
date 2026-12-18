@@ -90,6 +90,17 @@ public:
     };
     void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight);
 
+    // Buildings coming apart (destruction/): one per DestructionEvent.
+    // kind: 0 creak, 1 snap, 2 chunk knocked out, 3 piece landed (size = kg),
+    // 4 a whole building down (size = metres across). wood: timber, not masonry.
+    struct Crumble {
+        int kind = 0;
+        glm::vec3 position{0.0f};
+        float size = 0.0f;
+        bool wood = false;
+    };
+    void destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
+
     // The places' doors swinging open and shut (after PlaceSystem::update).
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -135,6 +146,9 @@ private:
     };
     FireVoice m_fires[2];
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
+    std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_creak, m_snap, m_debrisBrick, m_debrisWood,
+        m_rubbleSlide;
+    float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;
     std::shared_ptr<redline::audio::LoopVoice> m_hum;
     std::unordered_map<uint32_t, int> m_pedState;     // by person id (0: the player): last state

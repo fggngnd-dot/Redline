@@ -70,6 +70,7 @@
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
 #include "Decals.h"
+#include "destruction/DestructionView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -396,6 +397,7 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     bool props = true;
     long pauseAt = -1;
     long mapAt = -1;           // --map-at: open the full map at this frame
@@ -673,6 +675,8 @@ Options parseOptions(int argc, char** argv)
                 o.lineupDistance = std::strtof(argv[++i], nullptr);
                 o.lineupHeight = std::strtof(argv[++i], nullptr);
             }
+        } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
+            o.demolishAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--aurora") && i + 1 < argc) {
             o.aurora = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--clouds") && i + 1 < argc) {
@@ -1202,6 +1206,7 @@ int run(int argc, char** argv)
         crowd.load(sim.pedestrians());
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
+    sandbox::destruction::DestructionView destructionView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -1376,10 +1381,11 @@ int run(int argc, char** argv)
         // The body is saved in the same file as the places.
         places->saveExtra = [&sim](std::ostream& f) {
             sim.body().save(f);
-            sim.grid().save(f); // the Blackout Sequence's progress
+            sim.grid().save(f);        // the Blackout Sequence's progress
+            sim.destruction().save(f); // buildings blown open or brought down
         };
         places->loadExtra = [&sim](const std::string& line) {
-            if (!sim.grid().loadLine(line))
+            if (!sim.destruction().loadLine(line) && !sim.grid().loadLine(line))
                 sim.body().loadLine(line);
         };
         sim.body() = sandbox::body::Body();
@@ -1961,6 +1967,25 @@ int run(int argc, char** argv)
                 }
                 return best;
             };
+            dev.addButton("WORLD", "Bring down the nearest building",
+                          "Charges cut the ground floor of the nearest house or small walk-up (within 40 m): it comes down for good.", [&] {
+                              const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                              if (sim.destruction().demolishNear(at, 40.0f, 1.0f) >= 0)
+                                  frontEnd.dev().notify("Building coming down");
+                              else
+                                  frontEnd.dev().notify("No breakable building within 40 m (houses and walk-ups up to 4 floors)");
+                          });
+            dev.addButton("WORLD", "Blast a hole in the nearest building", "A strong blast against its nearest wall.", [&] {
+                const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
+                const int i = sim.destruction().wakeNear(at, 40.0f);
+                if (i < 0) {
+                    frontEnd.dev().notify("No breakable building within 40 m");
+                    return;
+                }
+                const auto& sp = sim.destruction().structures()[size_t(i)].structure->spec();
+                const glm::vec2 near{std::clamp(at.x, sp.lo.x, sp.hi.x), std::clamp(at.z, sp.lo.y, sp.hi.y)};
+                sim.blastAt({near.x, sp.baseY + 1.5f, near.y}, 7.0f, 1.0f);
+            });
             dev.addButton("WORLD", "Black out this district", "Trips the substation that feeds where you stand; a repair crew drives out.", [&, nearestStation] {
                 const int n = nearestStation();
                 if (n >= 0) {
@@ -2129,6 +2154,7 @@ int run(int argc, char** argv)
                 if (bodyShops)
                     bodyShops->forgetStaff();
                 goreView.clear();
+                destructionView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
@@ -3142,6 +3168,13 @@ int run(int argc, char** argv)
             missions->update(sim, story, missionIn, step);
             playSeconds += step;
         }
+        if (frame == opt.demolishAt)
+            sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        // Buildings blown open or fallen: their chunks are drawn again without them.
+        for (const redline::ChunkCoord& c : sim.takeChunkRebuilds())
+            streamer.rebuild(c);
+        const std::vector<sandbox::destruction::DestructionEvent> destructionEvents = sim.destruction().takeEvents();
+        destructionView.addEvents(destructionEvents);
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
                               sim.player().state() == sandbox::Player::State::OnFoot;
@@ -3233,6 +3266,7 @@ int run(int argc, char** argv)
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
             goreView.update(sim, paused ? 0.0f : dt, viewPos);
+            destructionView.update(paused ? 0.0f : dt, opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time));
             if (chasing)
                 chase.kick(kick.x, kick.y);
             else
@@ -3529,6 +3563,11 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope goreScope("draw list: gore");
             goreView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Breakable buildings: what stands, what's falling, the rubble and the dust.
+        {
+            redline::profile::Scope destructionScope("draw list: destruction");
+            destructionView.draw(sim.destruction(), blend, viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -3991,6 +4030,16 @@ int run(int argc, char** argv)
             for (const auto& e : sim.takeExplosions())
                 blasts.push_back({e.position, e.radius, e.strength});
             worldAudio.explosions(blasts, viewPos, right);
+            std::vector<sandbox::WorldAudio::Crumble> crumbles;
+            for (const auto& e : destructionEvents) {
+                using K = sandbox::destruction::DestructionEvent::Kind;
+                if (e.kind == K::Wake)
+                    continue;
+                const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3 : 4;
+                const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
+                crumbles.push_back({kind, e.position, e.size, wood});
+            }
+            worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
             if (places && !paused)
                 worldAudio.doors(*places, viewPos, right);
         }

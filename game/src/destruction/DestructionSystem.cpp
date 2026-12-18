@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -141,6 +142,10 @@ int DestructionSystem::wake(int bx, int bz, int lotIndex, const Lot& lot)
     const StructureSpec& sp = s.structure->spec();
     m_events.push_back({DestructionEvent::Kind::Wake,
                         {(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f}, 1.0f, StructMat::Brick});
+    char line[160];
+    std::snprintf(line, sizeof line, "Destruction: woke a %s at %.0f, %.0f (%zu pieces, %zu bonds)", sp.house ? "house" : "walk-up",
+                  (sp.lo.x + sp.hi.x) * 0.5f, (sp.lo.y + sp.hi.y) * 0.5f, s.structure->chunks().size(), s.structure->bonds().size());
+    redline::log::info(line);
     m_live.push_back(std::move(s));
     return int(m_live.size() - 1);
 }

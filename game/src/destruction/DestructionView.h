@@ -30,6 +30,9 @@ public:
     void update(float dt, const glm::vec3& wind);
     void draw(const DestructionSystem& system, float blend, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
 
+    // Forgets the dust and the built meshes (after the world is reset).
+    void clear();
+
     size_t puffCount() const { return m_puffs.size(); }
     static constexpr size_t kMaxPuffs = 260;
 
