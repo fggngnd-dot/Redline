@@ -324,6 +324,17 @@ comes is the nearest, from a real station, through real traffic.
   longer. A crew heading home from a call can be turned round for a new one,
   and when they're done they drive back to the station before that vehicle
   is free again. If every car is out, dispatch says so and the call waits.
+- **Police dogs follow your scent.** Hide and stay hidden for a while at 2
+  stars or more, and dispatch sends a K9 unit (one per district station)
+  from its station. The handler lets the dog out at your last known
+  position; it casts round in a widening circle until it hits your trail,
+  then follows the footsteps you actually walked, faster the fresher they
+  are. Scent fades with time (quicker in the rain and wind) and drifts
+  downwind. The trail breaks where you got into a car or went into the
+  water, and the handler radios every step: "got a track, heading east",
+  "track ends at the curb", "lost it at the water's edge", "my dog's got
+  him!". Run from a dog that's found you and it gives chase and bites. A new
+  sighting puts the dog back to work from there.
 - **A wanted level that ramps up.** Every crime adds heat: a few small
   crimes become 2 or 3 stars, a shooting is 3 at once, shooting at officers
   goes to 4 or 5. More stars, more cars (1, 2, 3, 5, 7). The stars fade only
@@ -374,7 +385,7 @@ comes is the nearest, from a real station, through real traffic.
 
 New keys: **J** sets the nearest car on fire, **K** makes the nearest person
 collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
-`--injure-at N`, `--service-cam F W D A H`, `--noservices`, `--noradio`,
+`--injure-at N`, `--service-cam F W D A H` (W 6 = a police dog), `--no-patrols`, `--noservices`, `--noradio`,
 `--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
 collapse, a shooting and a getaway with no window.
 

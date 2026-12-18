@@ -281,7 +281,8 @@ bool writeRadioDemo(const std::string& path)
 //   --gore-focus N             with --gore-cam: frame the demo's Nth person (0..) instead of the middle
 //   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
 //                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
-//                              5 firefighter) from D m away, A degrees round from its front, H m up
+//                              5 firefighter, 6 police dog) from D m away, A degrees round from its front, H m up
+//   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted
 //   --noservices               no police, ambulances or fire engines
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
@@ -403,6 +404,7 @@ struct Options {
     int goreFocus = -1;
     long serviceCam = -1;
     int serviceCamWho = 0;
+    bool noPatrols = false;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
     bool wildlife = true;
@@ -615,6 +617,8 @@ Options parseOptions(int argc, char** argv)
             o.serviceCamDistance = std::strtof(argv[++i], nullptr);
             o.serviceCamAngle = std::strtof(argv[++i], nullptr);
             o.serviceCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-patrols")) {
+            o.noPatrols = true;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -2005,8 +2009,16 @@ int run(int argc, char** argv)
             glm::vec3 subject{0.0f};
             float facing = 0.0f, lookUp = 1.2f;
             bool have = false;
+            if (opt.serviceCamWho == 6)
+                for (const sandbox::K9Dog& d : sim.services().dogs())
+                    if (d.state != sandbox::K9Dog::State::InCar && !have) {
+                        subject = d.position;
+                        facing = d.yaw;
+                        lookUp = 0.4f;
+                        have = true;
+                    }
             for (const auto& u : sim.services().units()) {
-                if (u->kind != kind || have)
+                if (u->kind != kind || have || opt.serviceCamWho == 6)
                     continue;
                 if (crew && u->crewOut)
                     for (uint32_t id : u->crew)
@@ -2230,6 +2242,9 @@ int run(int argc, char** argv)
             }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
+            sim.services().scent().wet = wet; // rain washes a trail out faster
+            if (frame == 2 && opt.noPatrols)
+                sim.services().maxPolice = 0;
             if (frame == 2 && opt.wanted > 0)
                 sim.reportPlayer(opt.wanted);
         }

@@ -320,7 +320,7 @@ int main()
         std::map<int, int> fromStation;
         int units = 0, out = 0;
         for (const auto& u : sim.services().units()) {
-            if (u->kind != UnitKind::Police)
+            if (u->kind != UnitKind::Police || u->k9) // dog units have their own vehicles
                 continue;
             ++out;
             if (u->phase != ServiceUnit::Phase::Returning) {
@@ -395,6 +395,138 @@ int main()
             check(treated, "their partner put pressure on the wound", o ? o->wounds.bleedRate() : 0.0);
         }
         run(sim, 10.0f);
+    }
+
+    std::printf("Scent:\n");
+    {
+        ScentTrail t;
+        ScentPoint p;
+        p.time = 0.0f;
+        t.wind = {0.0f, 0.0f};
+        const float calm = t.strength(p, 600.0f);
+        t.wet = true;
+        const float rain = t.strength(p, 600.0f);
+        t.wet = false;
+        t.wind = {8.0f, 0.0f};
+        const float windy = t.strength(p, 600.0f);
+        check(calm > 0.45f && calm < 0.55f, "scent halves in about ten minutes on a calm dry day", calm);
+        check(rain < calm * 0.4f, "rain washes it out faster", rain);
+        check(windy < calm * 0.8f, "wind thins it", windy);
+        check(t.smellAt(p, 100.0f).x > 10.0f, "and blows it downwind of where they walked", t.smellAt(p, 100.0f).x);
+    }
+
+    // A police dog: the suspect walked off from where they were last seen and
+    // is hiding a block away. No patrol cars this time, so only the dog can find them.
+    auto layTrail = [&](glm::vec3 from, const std::vector<glm::vec2>& legs, float minutesAgo, bool water, bool car) {
+        ScentTrail& trail = sim.services().scent();
+        const float now = sim.time();
+        glm::vec2 at{from.x, from.z};
+        std::vector<glm::vec2> pts;
+        for (const glm::vec2& leg : legs) {
+            const int n = int(glm::length(leg) / 1.0f);
+            for (int i = 1; i <= n; ++i)
+                pts.push_back(at + leg * (float(i) / float(n)));
+            at += leg;
+        }
+        for (size_t i = 0; i < pts.size(); ++i) {
+            const float when = now - minutesAgo * 60.0f * (1.0f - float(i) / float(pts.size()));
+            const bool wet = water && i > pts.size() / 2 && i < pts.size() / 2 + 6;
+            trail.record({pts[i].x, world->groundHeight(pts[i]), pts[i].y}, !wet, wet, car && i + 1 == pts.size(), when);
+        }
+        return at;
+    };
+    auto dogReport = [&]() { // what each dog was up to, for a failed check
+        for (const K9Dog& d : sim.services().dogs())
+            std::printf("    dog of unit %u: %s (%s) %.0f m tracked, at %.0f,%.0f, trail point %llu of %llu..%llu\n", d.unit,
+                        k9StateName(d.state), d.lostWhy.c_str(), d.trackedMetres, d.position.x, d.position.z,
+                        (unsigned long long)d.trailAt, (unsigned long long)sim.services().scent().firstIndex(),
+                        (unsigned long long)sim.services().scent().endIndex());
+        for (const auto& u : sim.services().units())
+            if (u->k9)
+                std::printf("    K9 unit %u: phase %d for %.0f s, crew out %d, scene %.0f,%.0f, last known %.0f,%.0f, seen %.0f s ago\n", u->id,
+                            int(u->phase), u->phaseTime, int(u->crewOut), u->scene.x, u->scene.y, sim.services().wanted().lastKnown().x,
+                            sim.services().wanted().lastKnown().z, sim.services().wanted().sinceSeen(sim.time()));
+    };
+    auto dogState = [&]() {
+        for (const auto& u : sim.services().units())
+            if (u->k9 && u->phase != ServiceUnit::Phase::Returning)
+                for (const K9Dog& d : sim.services().dogs())
+                    if (d.unit == u->id)
+                        return d.state;
+        return K9Dog::State::InCar;
+    };
+    std::printf("A police dog tracks a hiding suspect:\n");
+    {
+        g_heard.clear();
+        sim.services().standDown();
+        run(sim, 30.0f, [&] {
+            for (const auto& u : sim.services().units())
+                if (u->kind == UnitKind::Police && u->phase != ServiceUnit::Phase::Returning)
+                    return false;
+            return true;
+        });
+        const int keepPolice = sim.services().maxPolice;
+        sim.services().maxPolice = 0;
+        const glm::vec3 start = sim.player().feet();
+        sim.reportPlayer(2);
+        const glm::vec2 hide = layTrail(start, {{60.0f, 0.0f}, {0.0f, 45.0f}}, 3.0f, false, false);
+        sim.dropPlayerAt(hide.x, hide.y, 0.0f);
+        bool tracked = false;
+        float metres = 0.0f;
+        took = run(sim, 300.0f, [&] {
+            for (const K9Dog& d : sim.services().dogs()) {
+                tracked |= d.state == K9Dog::State::Tracking;
+                metres = std::max(metres, d.trackedMetres);
+            }
+            return dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding;
+        });
+
+        // A unit can drive past and spot them first; then the dog's simply put on them from there.
+        const bool resighted = heard("new last known");
+        if (resighted)
+            std::printf("    (the suspect was spotted again first, so the dog started from the new sighting)\n");
+        check(heard("Dispatch: K9 unit responding") || resighted, "a K9 unit was sent once the police lost sight of them", took);
+        check(tracked || resighted, "the dog picked up the track", metres);
+        check(metres > 40.0f || resighted, "and followed it", metres);
+        check(dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding, "and found the suspect where they were hiding", took);
+        run(sim, 10.0f); // let the handler finish talking
+        check(heard("got a track") || heard("picked up the scent"), "the handler called the track in on the radio", took);
+        check(heard("located") || heard("found the suspect") || heard("got him"), "and the find", took);
+        sim.services().maxPolice = keepPolice;
+        sim.services().standDown();
+        run(sim, 20.0f);
+    }
+
+    std::printf("A police dog loses the trail at the water and at a car:\n");
+    {
+        g_heard.clear();
+        sim.services().scent().clear();
+        const int keepPolice = sim.services().maxPolice;
+        sim.services().maxPolice = 0;
+        const glm::vec3 start = sim.player().feet();
+        sim.reportPlayer(2);
+        layTrail(start, {{0.0f, -50.0f}, {40.0f, 0.0f}}, 2.0f, false, true); // ends where they got into a car
+        sim.dropPlayerAt(start.x - 400.0f, start.z + 300.0f, 0.0f);   // long gone
+        took = run(sim, 300.0f, [&] { return heard("got into a vehicle") || dogState() == K9Dog::State::Lost; });
+        check(heard("may have got into a vehicle"), "the dog followed the trail to where it ended at a car", took);
+        if (!heard("may have got into a vehicle"))
+            dogReport();
+        sim.services().standDown();
+        run(sim, 20.0f);
+
+        g_heard.clear();
+        sim.services().scent().clear();
+        const glm::vec3 bank = sim.player().feet();
+        sim.reportPlayer(2);
+        layTrail(bank, {{0.0f, 40.0f}, {35.0f, 0.0f}}, 2.0f, true, false); // waded through water halfway
+        sim.dropPlayerAt(bank.x + 500.0f, bank.z - 350.0f, 0.0f);
+        took = run(sim, 300.0f, [&] { return heard("water's edge"); });
+        check(heard("water's edge"), "and lost it where the suspect went into the water", took);
+        if (!heard("water's edge"))
+            dogReport();
+        sim.services().maxPolice = keepPolice;
+        sim.services().standDown();
+        run(sim, 20.0f);
     }
 
     std::printf("A suspect who gets away:\n");
