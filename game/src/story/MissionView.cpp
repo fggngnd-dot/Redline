@@ -47,6 +47,9 @@ Rgba MissionView::speakerColour(int voice)
     case 0: return {0.95f, 0.62f, 0.30f, 1.0f}; // Ozzie: amber
     case 1: return {0.55f, 0.85f, 1.0f, 1.0f};  // Teo: sky blue
     case 2: return {0.95f, 0.45f, 0.55f, 1.0f}; // Roz: rose
+    case 4: return {0.98f, 0.85f, 0.35f, 1.0f}; // Chuy: gold
+    case 5: return {0.80f, 0.70f, 0.95f, 1.0f}; // Pop: lavender
+    case 6: return {0.60f, 0.95f, 0.85f, 1.0f}; // the teller: mint
     default: return {0.75f, 0.90f, 0.60f, 1.0f};
     }
 }
@@ -112,7 +115,7 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
             }
             if (failedNow) {
                 c.setFont(0);
-                c.shadowedText("ENTER  RETRY FROM CHECKPOINT       BACKSPACE  GIVE UP", {W * 0.5f, y + 120.0f * u}, 30.0f * u,
+                c.shadowedText("ENTER / (A)  RETRY FROM CHECKPOINT       BACKSPACE / (Y)  GIVE UP", {W * 0.5f, y + 120.0f * u}, 30.0f * u,
                                Rgba::white(0.9f * a), TextAlign::Center);
             }
         }
@@ -192,6 +195,9 @@ void MissionView::drawChoice(const ChoiceView& ch, float W, float H, float u, fl
         c.text(std::to_string(i + 1), {key.x, key.y + 11.0f * u}, 32.0f * u, Rgba::black(0.9f), TextAlign::Center);
         c.setFont(m_text);
         c.shadowedText(ch.options[i], {key.x + 40.0f * u, y + 18.0f * u}, 32.0f * u, Rgba::white(isDefault ? 0.75f : 0.97f));
+        static const char* const kPad[] = {"D-PAD LEFT", "D-PAD UP", "D-PAD RIGHT", "D-PAD DOWN"};
+        if (i < 4)
+            c.text(kPad[i], {at.x + width - 24.0f * u, y + 16.0f * u}, 18.0f * u, Rgba::white(0.4f), TextAlign::Right);
     }
     // Time running out (the last option is what happens if you say nothing).
     const float f = std::clamp(ch.timeLeft / std::max(ch.timeTotal, 0.01f), 0.0f, 1.0f);
