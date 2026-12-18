@@ -446,8 +446,7 @@ bool Island::inlandWater(glm::vec2 p, float* level) const
 float Island::heightAt(glm::vec2 p) const
 {
     const glm::vec2 g = (p - m_origin) / kCell;
-    // (written so a NaN point lands here too, not in a wild array read)
-    if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_n - 1) && g.y < float(m_n - 1)))
+    if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_n - 1) && g.y < float(m_n - 1))) // (NaN too)
         return kWaterLevel - 45.0f;
     const int x = int(g.x), z = int(g.y);
     const float fx = g.x - float(x), fz = g.y - float(z);

@@ -35,6 +35,7 @@ ModelFile modelFile(StreetPropKind kind)
                 {"legs_single", "legs_double", "crossbar", "back_support_r", "back_support_l", "arm_rest_01",
                  "arm_rest_02", "seat", "seat_back"}};
     case StreetPropKind::UtilityBox: return {"models/utility_box_01/utility_box_01_1k.gltf", {}};
+    case StreetPropKind::Payphone: return {"", {}}; // built in code (streetPropSimpleMesh)
     default: return {"models/water_manhole_cover/water_manhole_cover_1k.gltf", {}};
     }
 }
@@ -70,6 +71,30 @@ redline::MeshData streetPropSimpleMesh(StreetPropKind kind)
     case StreetPropKind::UtilityBox:
         mb.box({-0.4f, 0.0f, -0.25f}, {0.4f, 1.1f, 0.25f}, {0.5f, 0.52f, 0.48f}, redline::Material::Plain);
         break;
+    case StreetPropKind::Payphone: {
+        // A street payphone on its pedestal: steel housing under a hood with a blue
+        // "phone" panel, the handset hung on the left, a keypad and coin slot (front = +Z).
+        const glm::vec3 steel{0.62f, 0.63f, 0.65f}, dark{0.08f, 0.08f, 0.09f}, blue{0.08f, 0.25f, 0.65f};
+        mb.box({-0.07f, 0.0f, -0.07f}, {0.07f, 1.0f, 0.07f}, dark, redline::Material::Plain);          // pedestal
+        mb.box({-0.18f, 0.0f, -0.18f}, {0.18f, 0.06f, 0.18f}, dark, redline::Material::Plain);         // foot plate
+        mb.box({-0.24f, 0.98f, -0.16f}, {0.24f, 1.62f, 0.12f}, steel, redline::Material::Metal);       // housing
+        mb.box({-0.34f, 1.62f, -0.2f}, {0.34f, 1.68f, 0.3f}, dark, redline::Material::Plain);          // hood
+        mb.box({-0.34f, 0.95f, -0.2f}, {-0.3f, 1.68f, 0.3f}, dark, redline::Material::Plain);          // side wings
+        mb.box({0.3f, 0.95f, -0.2f}, {0.34f, 1.68f, 0.3f}, dark, redline::Material::Plain);
+        mb.box({-0.34f, 1.68f, -0.2f}, {0.34f, 1.86f, 0.3f}, blue, redline::Material::Emissive);       // lit sign
+        mb.box({-0.06f, 1.2f, 0.12f}, {0.1f, 1.42f, 0.14f}, {0.75f, 0.76f, 0.78f}, redline::Material::Metal); // keypad
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 3; ++c)
+                mb.box({-0.045f + float(c) * 0.05f, 1.23f + float(r) * 0.05f, 0.14f}, {-0.015f + float(c) * 0.05f, 1.26f + float(r) * 0.05f, 0.15f},
+                       dark, redline::Material::Plain);
+        mb.box({0.13f, 1.44f, 0.12f}, {0.19f, 1.5f, 0.13f}, dark, redline::Material::Plain);           // coin slot
+        mb.box({-0.06f, 1.46f, 0.12f}, {0.1f, 1.56f, 0.125f}, {0.15f, 0.3f, 0.2f}, redline::Material::Emissive); // little display
+        mb.box({-0.23f, 1.12f, 0.12f}, {-0.15f, 1.5f, 0.2f}, dark, redline::Material::Plain);          // handset
+        mb.box({-0.25f, 1.1f, 0.14f}, {-0.13f, 1.16f, 0.22f}, dark, redline::Material::Plain);
+        mb.box({-0.25f, 1.46f, 0.14f}, {-0.13f, 1.52f, 0.22f}, dark, redline::Material::Plain);
+        mb.box({-0.2f, 1.0f, 0.12f}, {-0.18f, 1.12f, 0.14f}, {0.55f, 0.56f, 0.58f}, redline::Material::Metal); // the cord
+        break;
+    }
     default: mb.cylinder({0, 0, 0}, 0.35f, 0.02f, iron, redline::Material::Plain, 16); break;
     }
     return std::move(mb.data());
@@ -86,6 +111,10 @@ std::array<redline::MeshData, size_t(StreetPropKind::Count)> loadStreetPropModel
     for (int k = 0; k < int(StreetPropKind::Count); ++k) {
         const auto kind = StreetPropKind(k);
         const ModelFile file = modelFile(kind);
+        if (!file.path || !*file.path) {
+            out[size_t(k)] = streetPropSimpleMesh(kind);
+            continue;
+        }
         redline::ModelLoadOptions opt;
         opt.groundAtZero = true;
         opt.centerXZ = true;
@@ -126,6 +155,7 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     case StreetPropKind::TrashCan: half = {0.3f, 0, 0.3f}; height = 0.9f; break;
     case StreetPropKind::Bench: half = {1.15f, 0, 0.3f}; height = 0.8f; break;
     case StreetPropKind::UtilityBox: half = {0.45f, 0, 0.3f}; height = 1.15f; break;
+    case StreetPropKind::Payphone: half = {0.3f, 0, 0.22f}; height = 1.8f; break;
     default: return false;
     }
     if (std::abs(std::sin(p.yaw)) > 0.7f) // turned a quarter: swap the sides
@@ -179,6 +209,14 @@ void streetPropsForBlock(const World& world, int bx, int bz, std::vector<StreetP
             out.push_back({StreetPropKind::Bench, e.start + e.dir * 25.5f - e.out * 1.6f, faceRoad});
         if (e.length > 40.0f && rng.chance(0.2f))
             out.push_back({StreetPropKind::UtilityBox, e.start + e.dir * 36.0f - e.out * 0.7f, faceRoad + kHalfPi});
+    }
+    // Now and then a payphone near a corner, its front to the sidewalk (its own dice,
+    // so the other props stay where they were).
+    Random phones(hashOf(b.seed, 63));
+    if (b.density > 0.2f && phones.chance(0.45f)) {
+        const Edge& e = edges[size_t(phones.range(0, 3))];
+        if (e.length > 30.0f)
+            out.push_back({StreetPropKind::Payphone, e.start + e.dir * 13.0f - e.out * 0.9f, std::atan2(e.out.x, e.out.z) + 3.14159265f});
     }
 }
 
