@@ -61,6 +61,14 @@ struct Element {
     std::string role;            // "wall", "slab", "roof"... (debugging, tests)
 };
 
+// A window or door opening in an outside wall: where flames and smoke come
+// out of a burning room (and where glass breaks).
+struct Opening {
+    glm::vec3 centre{0.0f};
+    glm::vec3 out{0.0f, 0.0f, 1.0f}; // horizontal, pointing outside
+    glm::vec2 size{1.2f, 1.6f};      // width, height
+};
+
 struct StructureSpec {
     uint64_t id = 0;              // the lot's seed: names this building in saves
     glm::vec2 lo{0.0f}, hi{0.0f}; // footprint (world X/Z), roof overhangs and all
@@ -68,6 +76,10 @@ struct StructureSpec {
     float topY = 0.0f;
     int floors = 1;
     bool house = false;
+    // Lightweight engineered floor joists (I-joists, trusses): in a fire they
+    // fail in ~6 minutes where old sawn lumber lasts ~19 (UL/NIST).
+    bool engineered = false;
+    std::vector<Opening> openings;
     std::vector<Element> elements;
 };
 
@@ -81,6 +93,8 @@ struct Chunk {
     bool anchor = false;      // stands on the ground
     bool attached = true;     // still part of the standing building
     float damage = 0.0f;
+    float strength = 1.0f;    // what fire has left of it (1 = sound): scales what its bonds carry
+    float charred = 0.0f;     // 0 clean .. 1 burnt black (drawing)
     std::vector<int> bonds;
 };
 
@@ -90,6 +104,7 @@ struct Bond {
     glm::vec3 point{0.0f};          // middle of the contact
     glm::vec3 normal{0.0f, 1.0f, 0.0f}; // from a toward b
     bool broken = false;
+    bool tie = false;               // masonry wall to the wall above, across a floor: only carries once the floor is gone
     float stress = 0.0f;            // load / what it can carry (>= 1: failing)
     float timer = -1.0f;            // creaking: seconds until it snaps (-1 = fine)
 };
@@ -126,6 +141,11 @@ public:
     void impact(const glm::vec3& point, float energy, const glm::vec3& direction);
     // Removes one chunk outright (tests, demolition charges).
     void smash(int chunk, const glm::vec3& velocity = glm::vec3(0.0f), bool crushed = false);
+    // Fire: what's left of a chunk's strength (0..1, only ever lowers it) and
+    // how burnt it looks. Weakening re-runs the load pass (it may creak and fall).
+    void weaken(int chunk, float strength);
+    void setCharred(int chunk, float charred);
+
     // Marks chunks as gone without events (loading a save).
     void restore(const std::vector<bool>& attached);
 

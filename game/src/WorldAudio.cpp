@@ -355,6 +355,19 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_device.add(f.crackle);
         m_device.add(f.roar);
     }
+    for (FireVoice& f : m_buildingFires) {
+        f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"), redline::audio::Bus::Effects, 3.0f);
+        f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 11.0f);
+        f.crackle->gain = f.roar->gain = 0.0f;
+        m_device.add(f.crackle);
+        m_device.add(f.roar);
+    }
+    if (ClipPtr alarm = bank.get("fire/smoke_alarm")) {
+        m_smokeAlarm = std::make_shared<LoopVoice>(alarm);
+        m_smokeAlarm->gain = 0.0f;
+        m_device.add(m_smokeAlarm);
+    }
+    m_windowOut = bank.takes("fire/window_out");
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
     for (int k = 0; k < wildlife::kBirdKindCount; ++k)
         if (const char* name = birdCallName(wildlife::BirdKind(k)))
@@ -378,6 +391,12 @@ WorldAudio::~WorldAudio()
         m_device.remove(f.crackle.get());
         m_device.remove(f.roar.get());
     }
+    for (FireVoice& f : m_buildingFires) {
+        m_device.remove(f.crackle.get());
+        m_device.remove(f.roar.get());
+    }
+    if (m_smokeAlarm)
+        m_device.remove(m_smokeAlarm.get());
 }
 
 void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right)
@@ -418,6 +437,9 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
         case 3:
             if (!loudestLand || e.size > loudestLand->size)
                 loudestLand = &e;
+            break;
+        case 5: // a window giving way in the heat
+            oneShot(m_windowOut, e.position, 0.9f, 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);
             break;
         case 4: {
             const bool far = dist > 320.0f;
@@ -515,6 +537,52 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             v.crackle->pan = pan;
             v.roar->pan = pan;
             v.crackle->cutoffHz = v.roar->cutoffHz = 16000.0f / (1.0f + d / 60.0f);
+        }
+    }
+
+    // Burning buildings: a deep roar from the rooms that are fully involved,
+    // crackle close up; before that, the smoke alarms beeping through the walls.
+    {
+        std::vector<std::pair<float, destruction::FireSite>> burning;
+        const destruction::FireSite* alarm = nullptr;
+        float alarmD = 1e9f;
+        std::vector<destruction::FireSite> sites = sim.destruction().fireSites();
+        for (const destruction::FireSite& f : sites) {
+            if (!f.burning)
+                continue;
+            const float d = glm::length(f.hottest - listener);
+            if (d < 400.0f)
+                burning.emplace_back(d, f);
+            // Detectors sound from ~20 s in until the heat kills them (or the power).
+            if (f.since > 20.0f && f.roomsInvolved < 2 && d < alarmD) {
+                alarmD = d;
+                alarm = &f;
+            }
+        }
+        std::sort(burning.begin(), burning.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        const float muffle = 0.4f + 0.6f * mix.muffle;
+        for (size_t i = 0; i < 2; ++i) {
+            FireVoice& v = m_buildingFires[i];
+            if (i >= burning.size()) {
+                v.crackle->gain = 0.0f;
+                v.roar->gain = 0.0f;
+                continue;
+            }
+            const auto& [d, f] = burning[i];
+            const glm::vec3 off = f.hottest - listener;
+            const float big = std::clamp(f.heat / 8.0f, 0.0f, 1.0f); // MW: a room fully involved is ~5-10
+            const float near01 = 1.0f / (1.0f + (d / (10.0f + 25.0f * big)) * (d / (10.0f + 25.0f * big)));
+            const float pan = d > 0.5f ? glm::dot(off / d, listenerRight) * 0.6f : 0.0f;
+            v.crackle->gain = std::min(1.0f, 0.15f + big) * near01 * 1.1f * muffle;
+            v.roar->gain = smooth(0.15f, 1.0f, big) * near01 * 1.8f * muffle;
+            v.crackle->pan = v.roar->pan = pan;
+            v.crackle->cutoffHz = v.roar->cutoffHz = 16000.0f / (1.0f + d / 80.0f);
+        }
+        if (m_smokeAlarm) {
+            const float near01 = alarm ? 1.0f / (1.0f + (alarmD / 9.0f) * (alarmD / 9.0f)) : 0.0f;
+            m_smokeAlarm->gain = near01 * 0.9f * muffle;
+            if (alarm && alarmD > 0.5f)
+                m_smokeAlarm->pan = glm::dot((alarm->hottest - listener) / alarmD, listenerRight) * 0.6f;
         }
     }
 
