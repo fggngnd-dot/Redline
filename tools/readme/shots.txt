@@ -1,0 +1,11 @@
+# The README's "How it looks now" shots: name | caption | RedlineSandbox arguments.
+# tools/readme/render_shots.sh draws them (software OpenGL under Xvfb) into
+# docs/screenshots/latest/<name>.jpg; .github/workflows/readme-shots.yml runs it
+# every day and on demand, so the front page keeps up with the look.
+street-noon | A Shy Town street at noon | --camera 1012 3.5 -530 -61 -12
+downtown-aerial | Downtown from the air | --fly-at 2 --camera 700 140 200 20 -8
+night-rain | Downtown at night in the rain | --time 3 --rain 0.8 --camera 1012 3.5 -530 -61 -12
+walk-up-on-fire | A walk-up on fire at night | --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000
+gas-station-fire | A gas station fire at night | --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1
+kaskaw-point | Kaskaw Point Nuclear Generating Station | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6
+unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500
