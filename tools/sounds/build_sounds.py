@@ -129,6 +129,10 @@ SOUNDS = [
     # the walls from next door (one cycle), and windows failing in the heat.
     ('fire/smoke_alarm', 'loop', [T(369847, 4.3, 8.7)]),
     ('fire/window_out', 'hit', [T(613311, 0.0, 2.2), T(378568, 0.25, 2.2)]),
+    # Gas stations (fuel/): a propane relief valve blowing off (a real boiler safety
+    # valve and a real gas leak), and its jet once lit (real propane burners)
+    ('fire/relief_valve', 'loop', [T(493558, 2.0, 5.2), T(615668, 0.3, 7.5)]),
+    ('fire/jet_fire', 'loop', [T(778358, 13.0, 19.5), T(243763, 4.0, 9.5)]),
     # Buildings coming apart (destruction/): real collapses, timber and brick
     ('collapse/house', 'shot', [T(675967, 0.3, 12.0), T(487142, 0.0, 8.0)]),
     ('collapse/masonry', 'shot', [T(342891, 0.3, 21.0), T(77086, 0.0, 2.8)]),

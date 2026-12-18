@@ -93,6 +93,9 @@ struct StructureFire {
     bool burning = false;
     bool house = true;
     bool smokeAlarm = false;    // its alarms are going (a neighbour calls it in)
+    // Not a house or apartment building: what it is, for the 911 call and the
+    // dispatcher (e.g. "a gas station"). Seen at once, so no alarm needed.
+    std::string place;
 };
 
 // A crew's hose on a building fire this step (the game cools that room).

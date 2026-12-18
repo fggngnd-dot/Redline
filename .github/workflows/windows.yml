@@ -83,7 +83,8 @@ jobs:
             @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
             @{ name = "walk-up-demolished"; args = "--textures 512 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --demolish 2" }, # breakable building drawn as chunks, dust
-            @{ name = "walk-up-on-fire"; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" } # flames, smoke, glow (fire sped up to flashover by frame 6)
+            @{ name = "walk-up-on-fire"; args = "--textures 512 --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000" }, # flames, smoke, glow (fire sped up to flashover by frame 6)
+            @{ name = "gas-station-fire"; args = "--textures 512 --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1" } # forecourt, canopy, pool fire on the concrete, black smoke
           )
           $failed = @()
           Push-Location $bin

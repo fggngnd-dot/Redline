@@ -2098,13 +2098,14 @@ void EmergencyServices::updateStructureFires(const World& w, PedestrianSystem& p
             n.id = m_nextIncident++;
             n.type = Incident::Type::Fire;
             n.position = f.position;
-            n.what = f.house ? "a house on fire" : "a building on fire";
+            n.what = !f.place.empty() ? f.place + " on fire" : f.house ? "a house on fire" : "a building on fire";
             n.time = time;
             n.structureFire = f.id;
             m_incidents.push_back(n);
             inc = &m_incidents.back();
-            m_pendingMessages.push_back({time, std::string("911: ") + (f.alarm >= 2 ? "flames showing from " : "smoke alarms going off in ") +
-                                                   (f.house ? "a house, " : "an apartment building, ") + services::radioPlace(w, f.position)});
+            m_pendingMessages.push_back({time, !f.place.empty() ? "911: fire at " + f.place + ", " + services::radioPlace(w, f.position)
+                                                                : std::string("911: ") + (f.alarm >= 2 ? "flames showing from " : "smoke alarms going off in ") +
+                                                                      (f.house ? "a house, " : "an apartment building, ") + services::radioPlace(w, f.position)});
         }
         if (f.alarm <= inc->alarm)
             continue;
@@ -2122,7 +2123,7 @@ void EmergencyServices::updateStructureFires(const World& w, PedestrianSystem& p
                 break;
             sent += (sent.empty() ? "" : ", ") + callsign(*u) + " from " + u->homeName;
         }
-        say(out, std::string(alarmName(f.alarm)) + (f.house ? ", house fire" : ", building fire") +
+        say(out, std::string(alarmName(f.alarm)) + (!f.place.empty() ? ", fire at " + f.place : f.house ? std::string(", house fire") : std::string(", building fire")) +
                      (sent.empty() ? std::string(": no more engines free") : ": " + sent));
     }
 }
@@ -2193,7 +2194,9 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
             u.phaseTime = 0.0f;
             crewOut(w, traffic, people, u);
             say(out, building ? std::string("Fire engine on scene: ") + (building->alarm >= 2 ? "fire showing" : "smoke showing") +
-                                    (building->house ? " from a house" : " from an apartment building")
+                                    (!building->place.empty() ? " at " + building->place
+                                     : building->house        ? std::string(" from a house")
+                                                              : std::string(" from an apartment building"))
                               : std::string("Fire engine on scene"));
             if (!building)
                 unitSays(time, u, callsign(u) + ", on scene. We have a working vehicle fire, one car fully involved.");

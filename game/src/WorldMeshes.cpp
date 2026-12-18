@@ -1,4 +1,5 @@
 #include "WorldMeshes.h"
+#include "fuel/Forecourt.h"
 #include "PowerLines.h"
 #include "IndustrialYards.h"
 #include "power/Yard.h"
@@ -1685,6 +1686,21 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         power::yardColliders(world, site, yard);
         const glm::mat3 R = power::yardRotation(site);
         for (const redline::Bounds& b : yard) {
+            const size_t first = boxes.vertexCount();
+            boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
+            boxes.transformFrom(first, R, o - out.origin);
+        }
+    }
+    // Gas stations: kiosk, canopy columns, pump islands, the propane cage and bulk tank fence.
+    for (const FuelSite& site : world.fuelSites()) {
+        const glm::vec3 o = fuel::forecourtToWorld(world, site, glm::vec3(0.0f));
+        if (o.x < out.origin.x || o.x >= out.origin.x + world.chunkSize() || o.z < out.origin.z ||
+            o.z >= out.origin.z + world.chunkSize())
+            continue;
+        std::vector<redline::Bounds> parts;
+        fuel::forecourtColliders(site, parts);
+        const glm::mat3 R = fuel::forecourtRotation(site);
+        for (const redline::Bounds& b : parts) {
             const size_t first = boxes.vertexCount();
             boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
             boxes.transformFrom(first, R, o - out.origin);

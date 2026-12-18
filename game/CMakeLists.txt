@@ -184,6 +184,12 @@ add_library(RedlineGame STATIC
     src/destruction/DestructionSystem.h
     src/destruction/DestructionView.cpp
     src/destruction/DestructionView.h
+    src/fuel/Forecourt.cpp
+    src/fuel/Forecourt.h
+    src/fuel/FuelSystem.cpp
+    src/fuel/FuelSystem.h
+    src/fuel/FuelView.cpp
+    src/fuel/FuelView.h
     src/damage/BloodEvents.h
     src/damage/Scene.cpp
     src/damage/Scene.h

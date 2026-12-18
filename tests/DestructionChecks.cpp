@@ -13,6 +13,13 @@
 //     a demolished house comes down, its pieces never pass the 200-body
 //     budget, everything settles into rubble, the city's baked copy of the
 //     building is struck off, and falling masonry hurts people.
+//   * gas stations (fuel/): shooting a pump does nothing much; a car taking one
+//     out spills fuel; a lit spill is a pool fire with real flame heights and
+//     radiant heat; the propane cylinders vent and some rocket; the buried
+//     tanks never explode; a bulk propane tank with fire on it BLEVEs only
+//     after minutes, never if it's kept cool, and at once with a charge on it;
+//     a burnt-out station saves and loads; in the game the fire department
+//     comes and foams it out.
 //
 // Run RedlineDestructionChecks; non-zero exit if any check failed.
 
@@ -26,6 +33,8 @@
 #include "destruction/DestructionSystem.h"
 #include "destruction/DestructionView.h"
 #include "destruction/Structure.h"
+#include "fuel/Forecourt.h"
+#include "fuel/FuelSystem.h"
 
 #include <algorithm>
 #include <chrono>
@@ -582,6 +591,268 @@ int main()
         check(outAt > 0.0f, "they put it out", outAt);
         check(standing > 0.5f, "and most of the house is still standing", standing);
         check(saved, "a burning building saves its fire", 1.0);
+    }
+
+    // ---- Gas stations (fuel/) ------------------------------------------------
+    {
+        using namespace sandbox::fuel;
+        const auto& sites = w.fuelSites();
+        check(sites.size() >= 3, "Shy Town has gas stations", double(sites.size()));
+        int bulkSite = -1, plainSite = -1;
+        bool sane = true;
+        for (size_t i = 0; i < sites.size(); ++i) {
+            const ForecourtLayout L = forecourtLayout(sites[i]);
+            if (L.bulkTank && bulkSite < 0)
+                bulkSite = int(i);
+            if (!L.bulkTank && plainSite < 0)
+                plainSite = int(i);
+            sane = sane && L.dispensers.size() >= 2 && L.tanks.size() >= 2 && L.propaneCylinders > 0;
+            for (const glm::vec3& d : L.dispensers) {
+                const bool ok = std::abs(d.x) < L.half.x && std::abs(d.z) < L.half.y && d.x > L.canopyMin.x && d.x < L.canopyMax.x &&
+                                d.z > L.canopyMin.z && d.z < L.canopyMax.z;
+                if (!ok && sane)
+                    std::printf("    %s: pump at %.1f %.1f, plot half %.1f %.1f, canopy %.1f..%.1f x %.1f..%.1f, %d pumps %d tanks\n",
+                                sites[i].name.c_str(), d.x, d.z, L.half.x, L.half.y, L.canopyMin.x, L.canopyMax.x, L.canopyMin.z,
+                                L.canopyMax.z, int(L.dispensers.size()), int(L.tanks.size()));
+                sane = sane && ok;
+            }
+        }
+        check(sane, "every station has pumps under its canopy, buried tanks and a propane cage", 1.0);
+        check(plainSite >= 0 && bulkSite >= 0, "some stations also have a bulk propane tank, most don't", double(bulkSite));
+        if (plainSite >= 0) {
+            const FuelSite& site = sites[size_t(plainSite)];
+            const ForecourtLayout L = forecourtLayout(site);
+            auto at = [&](const glm::vec3& local) { return forecourtToWorld(w, site, local); };
+            auto has = [](const std::vector<FuelEvent>& ev, FuelEvent::Kind k) {
+                return std::any_of(ev.begin(), ev.end(), [k](const FuelEvent& e) { return e.kind == k; });
+            };
+            // Shooting a pump: no spark, no bang.
+            {
+                FuelSystem f(w);
+                for (int i = 0; i < 30; ++i)
+                    f.bulletHit(at(L.dispensers[0] + glm::vec3(0.0f, 1.0f + 0.02f * float(i), 0.0f)), 28.0f);
+                std::vector<FuelEvent> ev;
+                for (int i = 0; i < 600; ++i) {
+                    f.step(0.1f);
+                    for (const FuelEvent& e : f.takeEvents())
+                        ev.push_back(e);
+                }
+                check(f.takeBlasts().empty() && !has(ev, FuelEvent::Kind::Ignite) && f.fireSites().empty(),
+                      "30 rounds into a pump: no fire, no explosion", double(ev.size()));
+            }
+            // A car taking a pump out: the shear valve, a spill.
+            {
+                FuelSystem f(w);
+                f.carImpact(at(L.dispensers[1] + glm::vec3(0.0f, 0.5f, 0.0f)), 15.0f);
+                std::vector<FuelEvent> ev = f.takeEvents();
+                for (int i = 0; i < 100; ++i)
+                    f.step(0.1f);
+                float litres = 0.0f;
+                for (const Pool& p : f.stations().empty() ? std::vector<Pool>{} : f.stations()[0].pools)
+                    litres += p.litres;
+                check(has(ev, FuelEvent::Kind::PumpBroken) && litres > 5.0f, "a car through a pump: it breaks and fuel spills", litres);
+            }
+            // The pool fire, and how it escalates when nobody comes.
+            {
+                FuelSystem f(w);
+                const int st = f.pumpFireNear(at(L.dispensers[0]), 5.0f);
+                check(st == plainSite, "a pump knocked over and lit", double(st));
+                float area = 0.0f, height = 0.0f;
+                for (int i = 0; i < 300; ++i)
+                    f.step(0.1f);
+                const sandbox::fuel::Station& s = f.stations()[0];
+                const Pool* big = nullptr;
+                for (const Pool& p : s.pools)
+                    if (p.burning && (!big || p.area() > big->area()))
+                        big = &p;
+                if (big) {
+                    area = big->area();
+                    height = big->flameHeight();
+                }
+                std::printf("    pool fire after 30 s: %.0f m2, flames %.1f m\n", area, height);
+                check(area > 10.0f && area < 400.0f, "the spill spreads into a pool fire", area);
+                check(height > 3.0f && height < 16.0f, "flames a few metres high (Heskestad)", height);
+                const glm::vec3 c = big ? at(big->centre) : at(glm::vec3(0.0f));
+                const float r = big ? big->radius() : 1.0f;
+                const float qNear = f.heatAt(c + glm::vec3(r + 3.0f, 1.0f, 0.0f)), qFar = f.heatAt(c + glm::vec3(r + 60.0f, 1.0f, 0.0f));
+                std::printf("    radiant heat: %.1f kW/m2 3 m from the edge, %.2f at 60 m\n", qNear, qFar);
+                check(qNear > 5.0f, "3 m from the flames: too hot to stand (>5 kW/m2)", qNear);
+                check(qFar < 1.6f, "60 m away: safe (<1.6 kW/m2)", qFar);
+                check(!f.fireSites().empty() && f.fireSites()[0].alarm >= 1, "the fire department can see it", 1.0);
+                std::vector<FuelEvent> ev;
+                bool canopy = false, bleveSeen = false;
+                int vented = 0, rockets = 0;
+                float outAt = -1.0f;
+                for (int i = 0; i < 10 * 60 * 40 && outAt < 0.0f; ++i) {
+                    f.step(0.1f);
+                    for (const FuelEvent& e : f.takeEvents()) {
+                        ev.push_back(e);
+                        vented += e.kind == FuelEvent::Kind::Venting;
+                        rockets += e.kind == FuelEvent::Kind::CylinderRocket;
+                        bleveSeen = bleveSeen || e.kind == FuelEvent::Kind::Bleve;
+                        if (e.kind == FuelEvent::Kind::Out)
+                            outAt = float(i) * 0.1f;
+                    }
+                    canopy = canopy || f.stations()[0].canopyDown;
+                    f.takeBlasts();
+                }
+                std::printf("    left to burn: shut off %d, cylinders venting %d, rocketing %d, canopy %s, out after %.0f s\n",
+                            int(has(ev, FuelEvent::Kind::Shutoff)), vented, rockets, canopy ? "down" : "up", outAt);
+                check(has(ev, FuelEvent::Kind::Shutoff), "the clerk hits the emergency stop", 1.0);
+                check(!bleveSeen, "the buried tanks don't explode", 1.0);
+                check(outAt > 0.0f, "with the pumps off it burns out", outAt);
+                // A burnt-out station saves and loads.
+                std::ostringstream os;
+                f.save(os);
+                FuelSystem g(w);
+                std::istringstream is(os.str());
+                std::string line;
+                while (std::getline(is, line))
+                    g.loadLine(line);
+                bool same = g.stations().size() == 1;
+                if (same) {
+                    const sandbox::fuel::Station& a = f.stations()[0];
+                    const sandbox::fuel::Station& b = g.stations()[0];
+                    same = a.canopyDown == b.canopyDown && a.kioskBurnt == b.kioskBurnt;
+                    for (size_t i = 0; i < a.dispensers.size(); ++i)
+                        same = same && a.dispensers[i].burnt == b.dispensers[i].burnt;
+                    for (size_t i = 0; i < a.cylinders.size(); ++i)
+                        same = same && a.cylinders[i].gone == b.cylinders[i].gone;
+                    same = same && b.alarm == 0 && b.pools.empty();
+                }
+                check(same, "the burnt-out station saves and loads (and isn't burning again)", double(os.str().size()));
+            }
+        }
+        // A car burning against the propane cage: the relief valves open, the jets light, some cylinders rocket.
+        if (plainSite >= 0) {
+            const FuelSite& site = sites[size_t(plainSite)];
+            const ForecourtLayout L = forecourtLayout(site);
+            FuelSystem f(w);
+            const glm::vec3 cage = forecourtToWorld(w, site, L.propaneCage);
+            float ventAt = -1.0f, jetAt = -1.0f;
+            int rockets = 0;
+            for (int i = 0; i < 10 * 60 * 8; ++i) {
+                if (i % 10 == 0 && i < 10 * 60 * 6)
+                    f.flameAt(cage, 1.5f);
+                f.step(0.1f);
+                for (const FuelEvent& e : f.takeEvents()) {
+                    if (e.kind == FuelEvent::Kind::Venting && ventAt < 0.0f)
+                        ventAt = float(i) * 0.1f;
+                    if (e.kind == FuelEvent::Kind::JetFire && jetAt < 0.0f)
+                        jetAt = float(i) * 0.1f;
+                    rockets += e.kind == FuelEvent::Kind::CylinderRocket;
+                }
+                f.takeBlasts();
+            }
+            std::printf("    car burning against the propane cage: first relief valve %.0f s, lit %.0f s, %d of %d cylinders rocketed\n", ventAt,
+                        jetAt, rockets, L.propaneCylinders);
+            check(ventAt > 20.0f && ventAt < 240.0f, "the cylinders' relief valves open within minutes", ventAt);
+            check(jetAt >= ventAt, "and the gas coming out catches", jetAt);
+            check(rockets >= 1 && rockets < L.propaneCylinders, "some cylinders rupture and rocket, not all", rockets);
+        }
+        if (bulkSite >= 0) {
+            const FuelSite& site = sites[size_t(bulkSite)];
+            const ForecourtLayout L = forecourtLayout(site);
+            const glm::vec3 tank = forecourtToWorld(w, site, L.bulkCentre);
+            // A charge on the bulk tank: it fails at once.
+            {
+                FuelSystem f(w);
+                f.blast(tank + glm::vec3(0.0f, 0.8f, 0.0f), 6.0f, 20.0f);
+                bool bleveSeen = false;
+                for (const FuelEvent& e : f.takeEvents())
+                    bleveSeen = bleveSeen || e.kind == FuelEvent::Kind::Bleve;
+                const float radius = f.fireballs().empty() ? 0.0f : f.fireballs()[0].radius;
+                const float dur = f.fireballs().empty() ? 0.0f : f.fireballs()[0].duration;
+                std::printf("    BLEVE: fireball %.0f m radius for %.1f s, %d pieces flying\n", radius, dur, int(f.flyers().size()));
+                check(bleveSeen, "a charge on the bulk tank: BLEVE", 1.0);
+                check(radius > 28.0f && radius < 38.0f && dur > 4.0f && dur < 6.0f, "fireball ~33 m radius, ~5 s (CCPS, 1,500 kg)", radius);
+                check(!f.flyers().empty() && !f.takeBlasts().empty(), "a blast, and pieces of tank thrown", double(f.flyers().size()));
+                check(f.heatAt(tank + glm::vec3(45.0f, 2.0f, 0.0f)) > 35.0f, "45 m away, inside a second: deadly heat", f.heatAt(tank + glm::vec3(45.0f, 2.0f, 0.0f)));
+                float furthest = 0.0f;
+                for (int i = 0; i < 300; ++i) {
+                    f.step(0.05f);
+                    for (const Flyer& fl : f.flyers())
+                        furthest = std::max(furthest, glm::length(glm::vec2(fl.position.x - tank.x, fl.position.z - tank.z)));
+                }
+                check(furthest > 60.0f, "pieces land far off", furthest);
+            }
+            // A car burning against the tank: it takes minutes, and cooling water stops it.
+            auto burnTank = [&](bool cool, float& bleveAt, float& firstContact) {
+                FuelSystem f(w);
+                f.pumpFireNear(tank, 40.0f);
+                bleveAt = firstContact = -1.0f;
+                for (int i = 0; i < 10 * 60 * 30 && bleveAt < 0.0f; ++i) {
+                    const float t = float(i) * 0.1f;
+                    // A car burning against the tank (Simulation calls this once a second per burning car).
+                    if (i % 10 == 0)
+                        f.flameAt(tank + glm::vec3(0.0f, 0.0f, 0.0f), 2.0f);
+                    if (cool && !f.fireSites().empty())
+                        f.hose(f.fireSites()[0].station, tank, 0.1f);
+                    f.step(0.1f);
+                    if (firstContact < 0.0f && !f.stations().empty() && f.stations()[0].bulk.contact > 0.0f)
+                        firstContact = t;
+                    for (const FuelEvent& e : f.takeEvents())
+                        if (e.kind == FuelEvent::Kind::Bleve)
+                            bleveAt = t;
+                    f.takeBlasts();
+                }
+            };
+            float bleveAt = 0.0f, contact = 0.0f;
+            burnTank(false, bleveAt, contact);
+            std::printf("    car burning against the bulk tank: flame on it from %.0f s, BLEVE at %.0f s\n", contact, bleveAt);
+            check(contact >= 0.0f, "a car fire against the tank heats its shell", contact);
+            if (contact >= 0.0f) {
+                check(bleveAt - contact > 420.0f && bleveAt - contact < 1300.0f, "it BLEVEs after ~8-20 minutes (Kingman, Albert City)", bleveAt - contact);
+                float cooledAt = 0.0f, contact2 = 0.0f;
+                burnTank(true, cooledAt, contact2);
+                check(cooledAt < 0.0f, "hose streams on the tank: no BLEVE in 30 min", cooledAt);
+            }
+        }
+    }
+
+    // A gas station fire in the game: called in, engines come, foam puts it out.
+    {
+        const auto& sites = w.fuelSites();
+        int pick = -1;
+        for (size_t i = 0; i < sites.size() && pick < 0; ++i)
+            if (!sandbox::fuel::forecourtLayout(sites[i]).bulkTank)
+                pick = int(i);
+        if (pick >= 0) {
+            const sandbox::fuel::ForecourtLayout L = sandbox::fuel::forecourtLayout(sites[size_t(pick)]);
+            const glm::vec3 front = sandbox::fuel::forecourtToWorld(w, sites[size_t(pick)], glm::vec3(0.0f, 0.0f, L.half.y + 25.0f));
+            const glm::vec2 c = sites[size_t(pick)].centre;
+            std::printf("    %s gas station at %.0f %.0f (yaw %.2f), player at %.0f %.0f\n", sites[size_t(pick)].name.c_str(), c.x, c.y,
+                        sites[size_t(pick)].yaw, front.x, front.z);
+            Simulation g(world);
+            g.dropPlayerAt(front.x, front.z, 0.0f);
+            for (int i = 0; i < 20; ++i)
+                g.update(idle, Simulation::kStep);
+            const int st = g.setNearestPumpOnFire(80.0f);
+            check(st == pick, "the dev button lights the nearest pump", double(st));
+            float calledAt = -1.0f, engineAt = -1.0f, outAt = -1.0f;
+            int maxAlarm = 0;
+            for (int i = 0; i < 60 * 60 * 12 && outAt < 0.0f; ++i) {
+                g.update(idle, Simulation::kStep);
+                const float t = float(i) * Simulation::kStep;
+                const auto fs = g.fuel().fireSites();
+                for (const auto& f : fs)
+                    maxAlarm = std::max(maxAlarm, f.alarm);
+                for (const Incident& inc : g.services().incidents())
+                    if (inc.structureFire && calledAt < 0.0f)
+                        calledAt = t;
+                for (const auto& u : g.services().units())
+                    if (u->kind == UnitKind::FireEngine && u->phase == ServiceUnit::Phase::OnScene && engineAt < 0.0f)
+                        engineAt = t;
+                if (calledAt > 0.0f && fs.empty())
+                    outAt = t;
+            }
+            std::printf("    gas station fire: called in at %.0f s (alarm %d), engine on scene %.0f s, out %.0f s, health %.0f\n", calledAt,
+                        maxAlarm, engineAt, outAt, g.health());
+            check(calledAt >= 0.0f && calledAt < 30.0f, "a forecourt fire is called in at once", calledAt);
+            check(engineAt > 0.0f, "an engine gets there", engineAt);
+            check(outAt > 0.0f, "the fire is out", outAt);
+            check(g.health() > 99.0f, "25 m off, the player isn't burned", g.health());
+        }
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll destruction checks passed\n", g_failures);
