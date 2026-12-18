@@ -14,6 +14,7 @@
 // Run RedlineTrafficChecks; it prints what happened and returns non-zero if
 // any check failed.
 
+#include <algorithm>
 #include "Simulation.h"
 #include "World.h"
 
@@ -168,8 +169,6 @@ int main()
 
     std::printf("A car driven into someone standing still:\n");
     // Someone standing still, with a clear run-up for a car (no post, tree or parked car in the way).
-    const Pedestrian* victim = nullptr;
-    float runYaw = 0.0f;
     auto clearRun = [&](const glm::vec3& at, const glm::vec2& dir) {
         const glm::vec3 d(dir.x, 0.0f, dir.y), side(-dir.y, 0.0f, dir.x);
         for (float lateral : {-1.0f, 0.0f, 1.0f})
@@ -182,32 +181,48 @@ int main()
         return sim.physics().castRay(start + glm::vec3(0, 2, 0), start - glm::vec3(0, 2, 0)).hit;
     };
     // Someone idling or on the phone first: a person waiting at a crossing
-    // walks off when the light changes and the car misses them.
-    for (int pass = 0; pass < 2 && !victim; ++pass)
-    for (const auto& p : sim.pedestrians().people()) {
-        using S = Pedestrian::State;
-        if (victim)
-            break;
-        const bool still = p->state == S::Idle || p->state == S::CallingPolice || (pass == 1 && p->state == S::WaitingToCross);
-        if (!still || glm::length(p->position - sim.player().feet()) > 90.0f)
-            continue;
-        for (int k = 0; k < 4 && !victim; ++k) {
-            const float yaw = float(k) * 1.5707963f; // 0 = +Z
-            if (clearRun(p->position, {std::sin(yaw), std::cos(yaw)})) {
-                victim = p.get();
-                runYaw = yaw;
+    // walks off when the light changes and the car misses them. Up to three
+    // tries: traffic streams in on its own clock, and a crash nearby (a car
+    // the spawned one lands against) sends the person running before the car
+    // gets to them, which is right but not what's being checked here.
+    bool knocked = false, tried = false;
+    std::vector<uint32_t> skip;
+    for (int attempt = 0; attempt < 3 && !knocked; ++attempt) {
+        const Pedestrian* victim = nullptr;
+        float runYaw = 0.0f;
+        for (int pass = 0; pass < 3 && !victim; ++pass)
+            for (const auto& p : sim.pedestrians().people()) {
+                using S = Pedestrian::State;
+                if (victim)
+                    break;
+                // (Not someone sitting on a bench: there's street furniture in front of them.)
+                const bool free = p->seatHeight < 0.0f && std::find(skip.begin(), skip.end(), p->id) == skip.end();
+                // Idle first; then someone on the phone to the police (they walk off
+                // when the call ends); then someone waiting at a crossing.
+                const bool still = free && (pass == 0 ? p->state == S::Idle
+                                            : pass == 1 ? p->state == S::CallingPolice
+                                                        : p->state == S::WaitingToCross);
+                if (!still || glm::length(p->position - sim.player().feet()) > 90.0f)
+                    continue;
+                for (int k = 0; k < 4 && !victim; ++k) {
+                    const float yaw = float(k) * 1.5707963f; // 0 = +Z
+                    if (clearRun(p->position, {std::sin(yaw), std::cos(yaw)})) {
+                        victim = p.get();
+                        runYaw = yaw;
+                    }
+                }
             }
-        }
-    }
-    if (!victim) {
-        std::printf("    (nobody standing still with a clear run-up nearby: skipped)\n");
-    } else {
+        if (!victim)
+            break;
+        tried = true;
         const glm::vec3 at = victim->position;
         const uint32_t id = victim->id;
+        skip.push_back(id);
+        if (attempt > 0)
+            std::printf("    (they got out of the way; another try)\n");
         sim.spawnPlayerInCar(0, at - glm::vec3(std::sin(runYaw), 0.0f, std::cos(runYaw)) * 9.0f, runYaw);
         SimInput drive;
         drive.drive.throttle = 1.0f;
-        bool knocked = false;
         for (int i = 0; i < 420 && !knocked; ++i) {
             sim.update(drive, Simulation::kStep);
             if (i % 20 == 0 && sim.playerCar()) {
@@ -221,8 +236,11 @@ int main()
                 if (p->id == id && (p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down))
                     knocked = true;
         }
-        check(knocked, "the person was knocked down (ragdoll)", knocked ? 1.0 : 0.0);
     }
+    if (!tried)
+        std::printf("    (nobody standing still with a clear run-up nearby: skipped)\n");
+    else
+        check(knocked, "the person was knocked down (ragdoll)", knocked ? 1.0 : 0.0);
 
     std::printf("Someone on the sidewalk shot with the pistol:\n");
     {
@@ -249,6 +267,8 @@ int main()
             using S = Pedestrian::State;
             if (p->state == S::Ragdoll || p->state == S::Down || p->state == S::GettingUp)
                 continue;
+            if (p->seatHeight >= 0.0f)
+                continue; // on a bench: its back and arms are in the way
             if (glm::length(p->position - me) > 60.0f || tried >= 12)
                 continue;
             ++tried;
@@ -281,6 +301,9 @@ int main()
             const Pedestrian* t = sim.pedestrians().find(targetId);
             if (!t)
                 break;
+            // (Aim from where the player's eyes are now: they may still be finding
+            // their feet after the car.)
+            eye = sim.player().focus() + glm::vec3(0.0f, 0.2f, 0.0f);
             SimInput shoot;
             shoot.combat.aim = true;
             shoot.combat.fire = true;
