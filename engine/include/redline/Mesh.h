@@ -46,6 +46,10 @@ enum class Material : uint32_t {
                   // with temporal AA). Casts no shadow; fades out by ~120 m
     Blood = 20,   // blood: the vertex colour, glossy while wet (a soft sheen, not a mirror), matt as it
                   // dries. uv.x = how dry (0 wet .. 1 dry). No texture
+    Rain = 23,    // falling rain (look step 12): each drop a streak, 4 corners sharing one spot in a
+                  // camera-centred box (position, metres from the box centre); uv = its corner (x -1..1
+                  // across, y 0..1 along). The vertex shader drops it with the wind and wraps it round the
+                  // camera; colour red = when it shows (drops show while red < rain). See-through
 };
 
 // One corner of a triangle. 52 bytes.

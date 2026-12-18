@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "vehicles/softbody/CrashSystem.h"
 #include "CharacterMeshes.h"
@@ -13,6 +14,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <glm/geometric.hpp>
 
@@ -251,11 +253,38 @@ private:
 
 } // namespace
 
+bool Simulation::reloadHandling(const std::string& path, std::string* report)
+{
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return false;
+    std::string text;
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
+        text.append(buf, n);
+    std::fclose(f);
+    if (!applyHandling(text, m_carModels, report))
+        return false;
+    if (m_cars)
+        for (const auto& c : m_cars->cars())
+            if (c->vehicle && c->model >= 0 && size_t(c->model) < m_carModels.size())
+                c->vehicle->retune(m_carModels[size_t(c->model)].physics);
+    return true;
+}
+
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
 {
     m_physics = std::make_unique<PhysicsWorld>();
     for (const CarDesign& d : carCatalogue())
         m_carModels.push_back(buildCarModel(d));
+    fitBuiltInTyres(m_carModels);
+    {
+        // Tyres and tuning from the handling file, when there is one.
+        const std::string path = handlingPath();
+        std::string report;
+        if (!path.empty() && reloadHandling(path, &report) && !report.empty())
+            redline::log::warn("Handling file " + path + ":\n" + report);
+    }
     m_cars = std::make_unique<CarSystem>(*m_physics, m_carModels);
     m_traffic = std::make_unique<TrafficSystem>(*m_physics, *m_cars, m_carModels);
     m_peds = std::make_unique<PedestrianSystem>(*m_physics);

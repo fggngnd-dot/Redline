@@ -18,6 +18,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
+#include <unordered_map>
 
 namespace redline {
 
@@ -58,6 +59,21 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     matchMotion(firstInstance);
+    size_t at = firstInstance;
+    for (const MeshInstance& i : instances) {
+        if (!i.mesh || !i.mesh->gpu())
+            continue;
+        DrawEntry& original = m_draws[at++];
+        if (!i.shadowMesh || !i.shadowMesh->gpu())
+            continue;
+        original.hasProxy = true;
+        DrawEntry proxy = original;
+        proxy.mesh = i.shadowMesh;
+        proxy.origin = i.rotation * i.shadowMesh->origin() + i.position;
+        proxy.hasProxy = false;
+        proxy.shadowProxy = true;
+        m_draws.push_back(proxy);
+    }
     for (const Mesh* m : coarseMeshes)
         if (m && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f), -1, 0.0f, true});
@@ -273,7 +289,8 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
-        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh))
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
+            d.hasProxy)
             continue;
         const glm::vec3 size = d.bounds.max - d.bounds.min;
         const float extent = std::max({size.x, size.y, size.z});
@@ -559,6 +576,116 @@ Graphics createGraphics(const WindowSettings& settings, GraphicsApi api)
     Graphics g = openGLGraphics(settings);
     log::info(std::string("Renderer: OpenGL on ") + g.renderer->deviceName());
     return g;
+}
+
+
+Renderer::CascadeFit Renderer::fitCascades(const glm::vec3& camPos, const glm::vec3& forward, const glm::mat4& projection,
+                                           float nearPlane, float shadowDistance, uint32_t shadowSize,
+                                           const glm::vec3& sunDirection)
+{
+    CascadeFit fit;
+    const float shadowFar = std::max(shadowDistance, nearPlane + 10.0f);
+    for (uint32_t i = 0; i < kShadowCascades; ++i) {
+        const float f = float(i + 1) / float(kShadowCascades);
+        const float logSplit = nearPlane * std::pow(shadowFar / nearPlane, f);
+        const float uniSplit = nearPlane + (shadowFar - nearPlane) * f;
+        fit.splits[i] = glm::mix(uniSplit, logSplit, 0.8f);
+    }
+    const float tanX = 1.0f / projection[0][0], tanY = 1.0f / projection[1][1];
+    const float k2 = tanX * tanX + tanY * tanY;
+    const glm::vec3 toSun = glm::normalize(sunDirection);
+    const glm::vec3 lightUp = std::abs(toSun.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+    const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toSun, lightUp);
+    for (uint32_t c = 0; c < kShadowCascades; ++c) {
+        const float n = c == 0 ? nearPlane : fit.splits[c - 1];
+        const float f = fit.splits[c];
+        const float centerDist = std::min((f + n) * 0.5f * (1.0f + k2), f);
+        float r = std::sqrt(f * f * k2 + (f - centerDist) * (f - centerDist));
+        r = std::ceil(r); // a steady size, so shadow edges don't crawl
+        const glm::vec3 center = camPos + forward * centerDist;
+        glm::vec3 lc = glm::vec3(lightRot * glm::vec4(center, 1.0f));
+        const float texel = 2.0f * r / float(shadowSize);
+        lc.x = std::floor(lc.x / texel) * texel; // move in whole shadow-map pixels
+        lc.y = std::floor(lc.y / texel) * texel;
+        const glm::mat4 proj = glm::orthoRH_ZO(lc.x - r, lc.x + r, lc.y - r, lc.y + r, -lc.z - r - 600.0f, -lc.z + r);
+        fit.lightViewProj[c] = proj * lightRot;
+        fit.texel[c] = texel;
+    }
+    return fit;
+}
+
+void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector<uint32_t>& picked) const
+{
+    picked.clear();
+    const Frustum lightFrustum(fit.lightViewProj[c]);
+    // Past the detailed LOD's reach, receivers are simple shapes: so may the casters be.
+    const bool coarse = coarseCastersFrom > 0.0f && c > 0 && fit.splits[c - 1] >= coarseCastersFrom && !m_coarseHidden.empty();
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        if (d.coarseOnly != coarse && (d.coarseOnly || m_coarseHidden.count(d.mesh)))
+            continue;
+        if (c == 0 ? d.shadowProxy : d.hasProxy)
+            continue; // the nearest cascade gets the real mesh, the rest its stand-in
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+            continue;
+        // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        if (c > 0 && std::max({size.x, size.y, size.z}) < fit.texel[c] * 3.0f)
+            continue;
+        picked.push_back(i);
+    }
+}
+
+void Renderer::logCascadeCasters(const CascadeFit& fit) const
+{
+    static const bool enabled = std::getenv("REDLINE_CASCADE_LOG") != nullptr;
+    static int frame = 0;
+    if (!enabled || (frame++ % 30) != 0)
+        return;
+    std::vector<uint32_t> picked;
+    for (uint32_t c = 0; c < kShadowCascades; ++c) {
+        pickCascadeCasters(fit, c, picked);
+        size_t world = 0, coarse = 0, moving = 0, skinned = 0, nWorld = 0, nMoving = 0;
+        std::unordered_map<const Mesh*, std::pair<size_t, size_t>> perMesh; // copies, triangles
+        std::unordered_map<const Mesh*, const DrawEntry*> example;
+        for (uint32_t i : picked) {
+            const DrawEntry& d = m_draws[i];
+            const size_t t = d.mesh->triangleCount();
+            example[d.mesh] = &d;
+            auto& pm = perMesh[d.mesh];
+            ++pm.first;
+            pm.second += t;
+            if (d.coarseOnly)
+                coarse += t;
+            else if (d.bones >= 0)
+                skinned += t;
+            else if (int(d.params.w + 0.5f) & 64) {
+                world += t; // on the city grid: chunk meshes and street props
+                ++nWorld;
+            } else {
+                moving += t;
+                ++nMoving;
+            }
+        }
+        std::vector<std::pair<size_t, std::pair<const Mesh*, size_t>>> top;
+        for (const auto& [m, v] : perMesh)
+            top.push_back({v.second, {m, v.first}});
+        std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::printf("[cascade %u] to %.0f m, texel %.2f m: %zu draws; world %zuk (%zu), coarse %zuk, other %zuk (%zu), skinned %zuk; top:",
+                    c, fit.splits[c], fit.texel[c], picked.size(), world / 1000, nWorld, coarse / 1000, moving / 1000, nMoving,
+                    skinned / 1000);
+        for (size_t k = 0; k < std::min<size_t>(top.size(), 6); ++k)
+        {
+            const Bounds& b = top[k].second.first->bounds();
+            const glm::vec3 e = b.max - b.min;
+            const DrawEntry& ex = *example[top[k].second.first];
+            std::printf(" %zuk tris x%zu (%zuk, %.1fx%.1fx%.1f m, flags %d, at %.0f %.0f %.0f)",
+                        top[k].second.first->triangleCount() / 1000, top[k].second.second, top[k].first / 1000, e.x, e.y,
+                        e.z, int(ex.params.w + 0.5f), ex.origin.x, ex.origin.y, ex.origin.z);
+        }
+        std::printf("\n");
+    }
+    std::fflush(stdout);
 }
 
 } // namespace redline

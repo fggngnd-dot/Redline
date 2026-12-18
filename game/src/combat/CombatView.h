@@ -38,6 +38,8 @@ namespace sandbox::combat {
 class CombatView {
 public:
     CombatView(const redline::physics::HumanoidRig& rig, redline::audio::AudioDevice& audio);
+    // The renderer's bone palette: range dummies are bent on the GPU (CPU skinning when null).
+    std::vector<glm::vec4>* bonePalette = nullptr;
     ~CombatView();
 
     // Bakes the HUD font into the renderer's overlay image (once).
@@ -133,6 +135,7 @@ private:
     void drawBow(const Simulation& sim, float blend, const glm::vec3& gunPos, const glm::mat3& gunRot,
                  std::vector<redline::MeshInstance>& out);
     std::array<redline::SkinnedMeshData, 4> m_dummySkins;
+    std::array<std::unique_ptr<redline::Mesh>, 4> m_dummyGpu; // shared per look, bent on the GPU
     bool m_dummySkinned = false;
     std::unordered_map<uint32_t, DummyBody> m_dummyBodies;
     std::vector<redline::Vertex> m_skinScratch;

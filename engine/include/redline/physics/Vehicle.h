@@ -66,6 +66,14 @@ struct VehicleSettings {
     float shiftTime = 0.22f;
     float dragCoefficient = 0.32f;        // aerodynamic drag (Cd)
     float frontalArea = 2.2f;             // m²
+
+    // Tyres: grip (friction coefficient) against slip, as points of a curve.
+    // Longitudinal: x = slip ratio (0 rolling .. 1 locked or spinning);
+    // lateral: x = slip angle in degrees. Empty = the default street tyre
+    // (defaultLongitudinalGrip / defaultLateralGrip).
+    std::vector<glm::vec2> longitudinalGrip, lateralGrip;
+    static std::vector<glm::vec2> defaultLongitudinalGrip();
+    static std::vector<glm::vec2> defaultLateralGrip();
 };
 
 // What one wheel is doing, for drawing and sound.
@@ -135,6 +143,12 @@ public:
     // A wheel knocked out of line: where its mount moved to (car frame) and
     // how the wheel is now tilted (toe and camber, as a rotation of the car frame).
     void setWheelAlignment(int wheel, const glm::vec3& offset, const glm::quat& tilt);
+    // New handling numbers on a live car (the handling file was edited):
+    // engine, gearbox, brakes, steering, springs, anti-roll bars, grip, tyre
+    // curves and drag change at once. Mass, centre of mass, hull, wheel
+    // positions and sizes, suspension travel and drive layout keep their old
+    // values until the car is spawned again.
+    void retune(const VehicleSettings& settings);
     // Torn off: the corner drops onto its hub, no grip, no drive, no brake.
     void detachWheel(int wheel);
     bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < 4 && m_detached[size_t(wheel)]; }
@@ -160,6 +174,7 @@ private:
     std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
     std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     float m_baseTorque = 0.0f;
+    float m_peakLongitudinal = 1.15f; // top of the longitudinal tyre curve (anti-lock brakes hold the tyre there)
     float m_enginePower = 1.0f;
     float m_steer = 0.0f;          // smoothed steering (-1..1)
     float m_direction = 1.0f;      // +1 driving forward, -1 backing up

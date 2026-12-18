@@ -103,6 +103,10 @@ public:
 
     // Cars: every model (meshes and handling), the cars in the world, and the player's.
     const std::vector<CarModelData>& carModels() const { return m_carModels; }
+    // Reads the handling file (vehicles/Handling.h) into the models and
+    // retunes every car in the world. Returns false if it couldn't be read;
+    // `report` gets any problems in it, one per line. Done once at start-up.
+    bool reloadHandling(const std::string& path, std::string* report = nullptr);
     CarSystem& cars() { return *m_cars; }
     const CarSystem& cars() const { return *m_cars; }
     const Car* playerCar() const { return m_playerCar; }

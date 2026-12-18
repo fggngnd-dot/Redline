@@ -46,6 +46,7 @@ void GameSettings::applyPreset(int p)
 int textureSizeFor(int q) { return q <= 0 ? 512 : q == 1 ? 1024 : 2048; }
 float shadowDistanceFor(int s) { return s <= 1 ? 300.0f : s == 2 ? 600.0f : s == 3 ? 900.0f : 1400.0f; }
 float worldDetailDistanceFor(int d) { return d <= 0 ? 100.0f : d == 1 ? 130.0f : d == 2 ? 160.0f : 220.0f; }
+float renderScaleFor(int r) { return r <= 0 ? 1.0f : r == 1 ? 0.77f : r == 2 ? 0.67f : 0.5f; }
 float shadowRadiusFor(int s) { return s <= 1 ? 120.0f : s == 2 ? 200.0f : s == 3 ? 260.0f : 340.0f; }
 
 std::string settingsPath()
@@ -116,6 +117,8 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.depth_of_field", &s.depthOfField);
     add("graphics.lens_effects", &s.lensEffects);
     add("graphics.volumetric_light", &s.volumetricLight);
+    add("graphics.ray_tracing", &s.rayTracing);
+    add("graphics.render_scale", &s.renderScale);
     add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
@@ -201,6 +204,7 @@ void clampAll(GameSettings& s)
     s.textureQuality = std::clamp(s.textureQuality, 0, 2);
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
+    s.renderScale = std::clamp(s.renderScale, 0, 3);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
                      &s.vibrationStrength, &s.subtitleBackground, &s.colorblindStrength, &s.cameraShake})

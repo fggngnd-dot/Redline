@@ -829,6 +829,29 @@ redline::MeshData buildHorizonTerrain(const World& w)
     return std::move(mb.data());
 }
 
+redline::MeshData buildWavePatch()
+{
+    MeshBuilder mb;
+    const int rings = 80, segments = 160;
+    const float radius = 290.0f;
+    for (int r = 0; r <= rings; ++r) {
+        const float t = float(r) / float(rings);
+        const float rr = radius * t * t; // about 4 cm apart in the middle, 7 m at the edge
+        for (int k = 0; k < segments; ++k) {
+            const float a = 6.2831853f * float(k) / float(segments);
+            mb.vertex({{std::cos(a) * rr, 0.0f, std::sin(a) * rr}, {0, 1, 0}, glm::vec3(1.0f), float(Material::Water)});
+        }
+    }
+    for (int r = 0; r < rings; ++r)
+        for (int k = 0; k < segments; ++k) {
+            const uint32_t a = uint32_t(r * segments + k), b = uint32_t(r * segments + (k + 1) % segments);
+            const uint32_t c = a + uint32_t(segments), d = b + uint32_t(segments);
+            mb.addTriangle(a, b, d); // facing up
+            mb.addTriangle(a, d, c);
+        }
+    return std::move(mb.data());
+}
+
 redline::MeshData buildWaterPlane(const World& w)
 {
     MeshBuilder mb;

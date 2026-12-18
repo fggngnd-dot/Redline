@@ -36,6 +36,9 @@ struct Totals {
     size_t frames = 0;
 };
 Totals totals();
+// The sections of the last finished frame (ms each, worstMs unused), slowest
+// first: what a hitch was spent on.
+std::vector<Section> lastFrame();
 void resetTotals();
 
 class Scope {

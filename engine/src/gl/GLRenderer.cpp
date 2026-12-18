@@ -142,6 +142,7 @@ GLRenderer::GLRenderer(Window& window)
     m_bloomUpShader = makeShader(shaders::kPostVertex, shaders::kBloomUpFragment, "bloom up");
     m_tonemapShader = makeShader(shaders::kPostVertex, shaders::kTonemapFragment, "tone mapping");
     m_fxaaShader = makeShader(shaders::kPostVertex, shaders::kFxaaFragment, "FXAA");
+    m_upscaleShader = makeShader(shaders::kPostVertex, shaders::kUpscaleFragment, "upscale");
     m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
@@ -501,6 +502,12 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
                         const CameraView& unjittered, const Environment& env, glm::ivec2 viewportSize)
 {
     m_stats = {};
+    // Upscaling: everything up to tone mapping is drawn at the render size, then upscaled to the window.
+    const glm::ivec2 displaySize = viewportSize;
+    const float scale = std::clamp(renderScale, 0.5f, 1.0f);
+    if (scale < 0.999f)
+        viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
+    const bool upscale = viewportSize != displaySize;
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
         bonePalette.clear();
@@ -511,6 +518,14 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
     stepClock(env.time);
     gatherDraws(meshes, instances);
+    if (static const bool cascadeLog = std::getenv("REDLINE_CASCADE_LOG") != nullptr; cascadeLog) {
+        // What Direct3D 12's shadow cascades would draw here (OpenGL has one shadow map).
+        const glm::mat4& p = unjittered.projection;
+        const float nearPlane = p[3][2] / (p[2][2] - 1.0f);
+        const glm::vec3 fwd = -glm::vec3(unjittered.view[0][2], unjittered.view[1][2], unjittered.view[2][2]);
+        logCascadeCasters(fitCascades(unjittered.position, fwd, p, nearPlane, shadowDistance, uint32_t(shadowMapSize),
+                                      env.sunDirection));
+    }
 
     if (m_allocatedShadowSize != shadowMapSize)
         createShadowMap();
@@ -527,7 +542,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
             // Horizon meshes are far beyond the shadows' reach; glass is see-through.
-            if (!d.coarseOnly && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
+            if (!d.coarseOnly && !d.shadowProxy && !isHorizonDraw(d.params) && !isGlassDraw(d.params) && !isFadingIn(d) && lightFrustum.intersects(d.bounds, true))
                 m_picked.push_back(i);
         }
         batchDraws(m_picked, camera.position, glm::vec3(0.0f), m_records, m_batches);
@@ -542,7 +557,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_picked.clear();
         for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
             const DrawEntry& d = m_draws[i];
-            if (d.coarseOnly)
+            if (d.coarseOnly || d.shadowProxy)
                 continue;
             if (!cameraFrustum.intersects(d.bounds)) {
                 ++m_stats.meshesCulled;
@@ -646,6 +661,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glPolygonOffset(2.0f, 4.0f);
         m_depthShader->bind();
         m_depthShader->set("uLightViewProj", lightViewProj);
+        m_depthShader->set("uTime", env.time);
+        m_depthShader->set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
         glActiveTexture(GL_TEXTURE0 + 3);
         glBindTexture(GL_TEXTURE_2D_ARRAY, m_surfaceTextures[2]);
         m_depthShader->set("uArmMaps", 3);
@@ -680,6 +697,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
         sh.set("uShadowMap", 0);
         sh.set("uWetness", env.wetness);
+        sh.set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
+        sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
         sh.set("uNightLights", env.nightLights);
         sh.set("uTime", env.time);
         const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};
@@ -1055,8 +1074,9 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     }
 
     // 5) Tone mapping, 6) anti-aliasing, into the window.
-    const bool fxaa = antiAliasing && !m_taa.active; // TAA replaces FXAA
-    glBindFramebuffer(GL_FRAMEBUFFER, fxaa ? m_ldr.fbo : 0);
+    const bool fxaa = antiAliasing && !m_taa.active && !upscale; // TAA replaces FXAA (and upscaling wants TAA)
+    glBindFramebuffer(GL_FRAMEBUFFER, (fxaa || upscale) ? m_ldr.fbo : 0);
+    glViewport(0, 0, viewportSize.x, viewportSize.y);
     m_tonemapShader->bind();
     applyEnvironment(*m_tonemapShader, env);
     bindTexture(0, scene->texture);
@@ -1087,6 +1107,17 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_fxaaShader->set("uImage", 0);
         m_fxaaShader->set("uTexel", texel);
         drawFullscreen();
+    }
+    if (upscale) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, displaySize.x, displaySize.y);
+        m_upscaleShader->bind();
+        bindTexture(0, m_ldr.texture);
+        m_upscaleShader->set("uImage", 0);
+        m_upscaleShader->set("uSourceSize", glm::vec2(viewportSize));
+        m_upscaleShader->set("uSharpness", upscaleSharpness);
+        drawFullscreen();
+        viewportSize = displaySize; // the HUD and screenshots are at the window's size
     }
     glActiveTexture(GL_TEXTURE0);
     glEnable(GL_DEPTH_TEST);

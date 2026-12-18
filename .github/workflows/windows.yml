@@ -70,6 +70,7 @@ jobs:
         env:
           REDLINE_D3D12_WARP: "1"
           REDLINE_FRAME_LOG: "1"
+          REDLINE_REQUIRE_DXC: "1" # shaders must build as Shader Model 6 (DXC); no quiet fallback
         run: |
           $bin = Resolve-Path "out/build/x64-release/bin"
           $shots = New-Item -ItemType Directory -Force -Path "ci-shots"
@@ -77,8 +78,10 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512" },
-            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet" },
-            @{ name = "dev-menu";      args = "--textures 512 --menu dev" }
+            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
+            @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
+            @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
+            @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" } # DXR if WARP has it, else screen-space AO
           )
           $failed = @()
           Push-Location $bin
@@ -86,6 +89,8 @@ jobs:
             $file = Join-Path $shots "$($r.name).bmp"
             $menu = if ($r.args -match '--menu') { "" } else { "--skip-menu " }
             $all = "--require-d3d12 $menu--mute --noradio --novsync --frames 8 --screenshot-at 6 `"$file`" $($r.args)"
+            if ($r.fxc) { $env:REDLINE_SHADER_COMPILER = "fxc"; $env:REDLINE_REQUIRE_DXC = "0" }
+            else { $env:REDLINE_SHADER_COMPILER = ""; $env:REDLINE_REQUIRE_DXC = "1" }
             Write-Host "::group::$($r.name): RedlineSandbox $all"
             $p = Start-Process -FilePath ".\RedlineSandbox.exe" -ArgumentList $all -NoNewWindow -PassThru `
                  -RedirectStandardOutput "$shots\$($r.name).log" -RedirectStandardError "$shots\$($r.name).err.log"

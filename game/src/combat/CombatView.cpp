@@ -1,11 +1,14 @@
+#include "redline/Profiler.h"
 #include "CombatView.h"
 
 #include "../CharacterMeshes.h"
+#include "../HairSim.h"
 #include "../HumanBody.h"
 #include "../Simulation.h"
 
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
+#include <redline/Skinning.h>
 #include <redline/Textures.h>
 #include <redline/Window.h>
 
@@ -286,6 +289,10 @@ void CombatView::addHoleGeometry(redline::MeshBuilder& mb, const Decal& d, const
 
 void CombatView::rebuildDecals()
 {
+    // One dynamic mesh with room for every hole (kMaxDecals): a new hole
+    // rewrites its vertices instead of making a new mesh (and GPU buffers)
+    // every frame of a firefight. Each hole has the same number of vertices
+    // and triangles, so the unused slots are just collapsed to a point.
     m_decalsDirty = false;
     if (m_decals.empty()) {
         m_decalMesh.reset();
@@ -295,7 +302,21 @@ void CombatView::rebuildDecals()
     redline::MeshBuilder mb;
     for (const Decal& d : m_decals)
         addHoleGeometry(mb, d, m_decalAnchor);
-    m_decalMesh = std::make_unique<redline::Mesh>(mb.data());
+    const size_t perHole = mb.vertexCount() / m_decals.size();
+    if (!m_decalMesh) {
+        redline::MeshBuilder all;
+        for (size_t i = 0; i < kMaxDecals; ++i)
+            addHoleGeometry(all, m_decals.front(), m_decalAnchor);
+        m_decalMesh = std::make_unique<redline::Mesh>(all.data(), redline::MeshUsage::Dynamic);
+    }
+    std::vector<redline::Vertex> verts = mb.data().vertices;
+    redline::Bounds bounds;
+    for (const redline::Vertex& v : verts)
+        bounds.include(v.position);
+    redline::Vertex unused{};
+    unused.position = verts.front().position; // inside the bounds, zero area
+    verts.resize(perHole * kMaxDecals, unused);
+    m_decalMesh->updateVertices(verts, bounds);
 }
 
 void CombatView::onShot(const ShotEvent& s, const Simulation& sim)
@@ -541,7 +562,24 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         const glm::vec3 anchor = glm::mix(d.previous[Pelvis].position, d.bones[Pelvis].position, blend);
         if (glm::length(anchor - viewPos) > 160.0f)
             continue;
-        if (m_dummySkinned) {
+        if (m_dummySkinned && bonePalette) {
+            // GPU skinning (like the crowd): the look's shared mesh, bent by this dummy's bones.
+            const size_t look = size_t(d.look % 4);
+            const redline::SkinnedMeshData& skin = m_dummySkins[look];
+            if (!m_dummyGpu[look])
+                m_dummyGpu[look] = std::make_unique<redline::Mesh>(redline::skinnedMeshData(skin));
+            m_boneScratch.resize(BoneCount);
+            for (int b = 0; b < BoneCount; ++b) {
+                const glm::vec3 p = glm::mix(d.previous[size_t(b)].position, d.bones[size_t(b)].position, blend);
+                const glm::quat q = glm::slerp(d.previous[size_t(b)].rotation, d.bones[size_t(b)].rotation, blend);
+                m_boneScratch[size_t(b)] = glm::translate(glm::mat4(1.0f), p - anchor) * glm::mat4_cast(q);
+            }
+            restHair(skin, m_boneScratch); // any hair guide bones follow the head
+            redline::MeshInstance inst{m_dummyGpu[look].get(), glm::mat3(1.0f), anchor};
+            inst.bones = redline::appendBonePalette(skin, m_boneScratch, *bonePalette);
+            inst.bounds = redline::poseBounds(m_boneScratch, anchor, 0.45f);
+            out.push_back(inst);
+        } else if (m_dummySkinned) {
             DummyBody& body = m_dummyBodies[d.id];
             body.seen = true;
             const redline::SkinnedMeshData& skin = m_dummySkins[size_t(d.look % 4)];
@@ -550,6 +588,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
                 const glm::quat q = glm::slerp(d.previous[size_t(b)].rotation, d.bones[size_t(b)].rotation, blend);
                 m_boneScratch[size_t(b)] = glm::translate(glm::mat4(1.0f), p - anchor) * glm::mat4_cast(q);
             }
+            m_boneScratch.resize(BoneCount);
             redline::Bounds bounds;
             redline::skinVertices(skin, m_boneScratch, m_skinScratch, bounds);
             if (!body.mesh)
@@ -562,8 +601,10 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
         it = it->second.seen ? std::next(it) : m_dummyBodies.erase(it);
 
     // Bullet holes in the street and walls.
-    if (m_decalsDirty)
+    if (m_decalsDirty) {
+        redline::profile::Scope decalScope("combat: decals");
         rebuildDecals();
+    }
     if (m_decalMesh)
         out.push_back({m_decalMesh.get(), glm::mat3(1.0f), m_decalAnchor});
     // ...and in cars, moving with them.
@@ -597,6 +638,7 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
 
     // Particles, facing the camera.
     if (!m_particles.empty()) {
+        redline::profile::Scope particleScope("combat: particles");
         const glm::vec3 fwd = glm::normalize(viewForward);
         const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
         const glm::vec3 up = glm::cross(right, fwd);

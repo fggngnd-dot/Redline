@@ -16,7 +16,13 @@
 
 namespace sandbox {
 
-enum class StreetPropKind { Lamp, Hydrant, TrashCan, Bench, UtilityBox, Manhole, Payphone, Count };
+enum class StreetPropKind {
+    Lamp, Hydrant, TrashCan, Bench, UtilityBox, Manhole, Payphone,
+    // Shy Town set dressing (look step 11): modelled and baked in Blender by
+    // tools/blender/make_street_props.py, kept in assets/models/redline_props.
+    Dumpster, Newsboxes, ParkingMeter, BikeRack, TrashBags, Mailbox, Pallets,
+    Count
+};
 
 struct StreetProp {
     StreetPropKind kind;

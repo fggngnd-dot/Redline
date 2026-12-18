@@ -35,7 +35,7 @@ git pull
 1. Open Visual Studio → **Open a local folder** → pick the `Redline` folder.
 2. Wait for the **Output** window to say *CMake generation finished*. The
    first time it downloads libraries, about 175 MB of textures and about
-   330 MB of radio voices, so give it a few minutes.
+   330 MB of radio voices and the 53 MB shader compiler (DXC, for Shader Model 6), so give it a few minutes.
    - If it stops with a download error: **Project → Delete Cache and Reconfigure**.
 3. Toolbar: configuration **x64 Release**, startup item **RedlineSandbox.exe**.
 4. **Build → Build All** (Ctrl+Shift+B). The first build takes several minutes.
@@ -122,10 +122,13 @@ and copy the console text into the chat.
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
 - [ ] While playing, `out\build\x64-release\bin\logs\live-stats.csv` gets one line a second (FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, physics bodies, position, heading, stress test). Last session's copy: `live-stats-previous.csv`. Turn off with `--no-live-stats` or the dev menu.
+- [ ] Any frame slower than 150 ms writes a `hitch N ms: ...` line to the log and to `live-stats.csv` (event column) naming what the frame was spent on (simulation, streaming, draw list: people / cars / combat / gore / debris, render, present, gpu wait). `REDLINE_HITCH_MS=50` lowers the bar.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
 - [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
+- [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
+- [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
@@ -156,6 +159,12 @@ and copy the console text into the chat.
 - [ ] Lyfted: the fare walks to your car and talks; one kind is in a hurry (timer + tip), one has a "package".
 - [ ] Brandt Bail Bonds ("A" blip, for Augie, down the block from Crook County Jail): the skip gives up, runs (chase them on foot and grab them) or fights (put them down). Bring them to the jail in any car for $2,400, or dead for $600.
 - [ ] "Two-Wheel Mabel" (the "M" blip at the Printers Row Diner): take or refuse her bet, drive her old car through her route against her times without wrecking it.
+
+### Tuning cars (handling file)
+
+Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\handling\handling.txt` in your clone. Open it in any text editor while the game runs, change a number (say `engine_torque` under `[car Dodgy Chargeback]`), and save: within a second every car of that model drives with it, yours included. Mistakes (a typo'd key, a word where a number goes) are listed in the log and the line is skipped. Mass, centre of mass, suspension travel and `drive` apply to cars spawned after the change. Tyres are the `[tyre ...]` sections: grip against slip, so a car's tyre can be swapped with one line (`tyre = performance`). Dev menu > WORLD > Reload handling reads it again by hand. Changes are kept by git like any other file.
+
+- [ ] Edit `engine_torque` for the car you're driving, save: it pulls harder at once (a toast says HANDLING RELOADED).
 
 ## 6. The automatic Windows check
 

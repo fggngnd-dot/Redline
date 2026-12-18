@@ -1,0 +1,337 @@
+#include "Handling.h"
+
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <sstream>
+
+namespace sandbox {
+
+using redline::physics::DriveLayout;
+using redline::physics::VehicleSettings;
+
+namespace {
+
+struct Tyre {
+    std::vector<glm::vec2> longitudinal, lateral;
+};
+
+// The tyres every build knows (the file may change them or add more).
+std::map<std::string, Tyre> builtInTyres()
+{
+    std::map<std::string, Tyre> t;
+    t["street"] = {VehicleSettings::defaultLongitudinalGrip(), VehicleSettings::defaultLateralGrip()};
+    // Low-profile performance tyres: more grip at the peak, a sharper fall-off past it.
+    t["performance"] = {{{0.0f, 0.0f}, {0.07f, 1.25f}, {0.2f, 1.08f}, {1.0f, 0.92f}},
+                        {{0.0f, 0.0f}, {4.5f, 1.22f}, {10.0f, 1.06f}, {25.0f, 0.82f}, {90.0f, 0.72f}}};
+    // Truck and SUV all-season tyres: tall sidewalls, a soft, forgiving peak.
+    t["truck"] = {{{0.0f, 0.0f}, {0.1f, 1.05f}, {0.3f, 1.0f}, {1.0f, 0.93f}},
+                  {{0.0f, 0.0f}, {6.5f, 1.02f}, {15.0f, 0.97f}, {35.0f, 0.84f}, {90.0f, 0.78f}}};
+    return t;
+}
+
+// Every number in a car section: its key, and where it lives in VehicleSettings.
+struct Field {
+    const char* key;
+    float VehicleSettings::*member;
+};
+const Field kFields[] = {
+    {"mass", &VehicleSettings::mass},
+    {"center_of_mass_height", &VehicleSettings::centerOfMassHeight},
+    {"center_of_mass_forward", &VehicleSettings::centerOfMassForward},
+    {"suspension_travel", &VehicleSettings::suspensionTravel},
+    {"front_spring_hz", &VehicleSettings::frontSpringHz},
+    {"rear_spring_hz", &VehicleSettings::rearSpringHz},
+    {"damping", &VehicleSettings::damping},
+    {"anti_roll", &VehicleSettings::antiRollStiffness},
+    {"max_steer_degrees", &VehicleSettings::maxSteerDegrees},
+    {"front_grip", &VehicleSettings::frontGrip},
+    {"rear_grip", &VehicleSettings::rearGrip},
+    {"brake_torque", &VehicleSettings::brakeTorque},
+    {"handbrake_torque", &VehicleSettings::handbrakeTorque},
+    {"engine_torque", &VehicleSettings::engineTorque},
+    {"idle_rpm", &VehicleSettings::idleRpm},
+    {"redline_rpm", &VehicleSettings::redlineRpm},
+    {"reverse_ratio", &VehicleSettings::reverseRatio},
+    {"final_drive", &VehicleSettings::finalDrive},
+    {"shift_up_rpm", &VehicleSettings::shiftUpRpm},
+    {"shift_down_rpm", &VehicleSettings::shiftDownRpm},
+    {"shift_time", &VehicleSettings::shiftTime},
+    {"drag_coefficient", &VehicleSettings::dragCoefficient},
+    {"frontal_area", &VehicleSettings::frontalArea},
+};
+
+std::string trim(const std::string& s)
+{
+    const size_t a = s.find_first_not_of(" \t\r");
+    if (a == std::string::npos)
+        return "";
+    const size_t b = s.find_last_not_of(" \t\r");
+    return s.substr(a, b - a + 1);
+}
+
+std::string modelName(size_t i)
+{
+    const std::vector<CarDesign>& designs = carCatalogue();
+    return i < designs.size() ? designs[i].make + " " + designs[i].model : "car " + std::to_string(i);
+}
+
+bool parseNumber(const std::string& s, float& out)
+{
+    char* end = nullptr;
+    const float v = std::strtof(s.c_str(), &end);
+    if (end == s.c_str() || trim(end) != "")
+        return false;
+    out = v;
+    return true;
+}
+
+bool parseCurve(const std::string& s, std::vector<glm::vec2>& out)
+{
+    std::istringstream in(s);
+    std::string pair;
+    std::vector<glm::vec2> pts;
+    while (in >> pair) {
+        const size_t colon = pair.find(':');
+        glm::vec2 p;
+        if (colon == std::string::npos || !parseNumber(pair.substr(0, colon), p.x) || !parseNumber(pair.substr(colon + 1), p.y))
+            return false;
+        if (!pts.empty() && p.x <= pts.back().x)
+            return false; // slip must keep growing along the curve
+        pts.push_back(p);
+    }
+    if (pts.size() < 2)
+        return false;
+    out = std::move(pts);
+    return true;
+}
+
+std::string curveText(const std::vector<glm::vec2>& c)
+{
+    std::string s;
+    char buf[48];
+    for (const glm::vec2& p : c) {
+        std::snprintf(buf, sizeof buf, "%s%g:%g", s.empty() ? "" : "  ", double(p.x), double(p.y));
+        s += buf;
+    }
+    return s;
+}
+
+} // namespace
+
+void fitBuiltInTyres(std::vector<CarModelData>& models)
+{
+    const std::map<std::string, Tyre> tyres = builtInTyres();
+    for (CarModelData& m : models) {
+        const auto it = tyres.find(m.tyre);
+        if (it != tyres.end()) {
+            m.physics.longitudinalGrip = it->second.longitudinal;
+            m.physics.lateralGrip = it->second.lateral;
+        }
+    }
+}
+
+bool applyHandling(const std::string& text, std::vector<CarModelData>& models, std::string* report)
+{
+    std::map<std::string, Tyre> tyres = builtInTyres();
+    std::map<std::string, size_t> byName;
+    for (size_t i = 0; i < models.size(); ++i)
+        byName[modelName(i)] = i;
+    std::string problems;
+    auto problem = [&](int line, const std::string& what) { problems += "line " + std::to_string(line) + ": " + what + "\n"; };
+
+    // Pass 1: tyres (a car may name a tyre defined further down). Pass 2: cars.
+    bool readAnything = false;
+    for (int pass = 0; pass < 2; ++pass) {
+        std::istringstream in(text);
+        std::string raw;
+        int lineNo = 0;
+        Tyre* tyre = nullptr;
+        CarModelData* car = nullptr;
+        bool skipping = false;
+        while (std::getline(in, raw)) {
+            ++lineNo;
+            const std::string line = trim(raw.substr(0, raw.find('#')));
+            if (line.empty())
+                continue;
+            if (line.front() == '[') {
+                tyre = nullptr;
+                car = nullptr;
+                skipping = true;
+                if (line.back() != ']') {
+                    if (pass == 1)
+                        problem(lineNo, "section header without ']'");
+                    continue;
+                }
+                const std::string head = trim(line.substr(1, line.size() - 2));
+                if (head.rfind("tyre ", 0) == 0) {
+                    if (pass == 0)
+                        tyre = &tyres[trim(head.substr(5))];
+                    skipping = pass != 0;
+                } else if (head.rfind("car ", 0) == 0) {
+                    const auto it = byName.find(trim(head.substr(4)));
+                    if (it == byName.end()) {
+                        if (pass == 1)
+                            problem(lineNo, "no car called '" + trim(head.substr(4)) + "'");
+                    } else if (pass == 1) {
+                        car = &models[it->second];
+                        skipping = false;
+                    }
+                } else if (pass == 1) {
+                    problem(lineNo, "unknown section '" + head + "' (use [tyre NAME] or [car MAKE MODEL])");
+                }
+                continue;
+            }
+            if (skipping && !tyre && !car)
+                continue;
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) {
+                if (pass == (tyre ? 0 : 1))
+                    problem(lineNo, "expected key = value");
+                continue;
+            }
+            const std::string key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
+            if (tyre) {
+                std::vector<glm::vec2> c;
+                if (key != "longitudinal" && key != "lateral")
+                    problem(lineNo, "a tyre has 'longitudinal' and 'lateral' curves, not '" + key + "'");
+                else if (!parseCurve(value, c))
+                    problem(lineNo, "bad curve (slip:grip pairs, slip growing, at least two)");
+                else {
+                    (key == "longitudinal" ? tyre->longitudinal : tyre->lateral) = c;
+                    readAnything = true;
+                }
+                continue;
+            }
+            if (!car)
+                continue;
+            VehicleSettings& s = car->physics;
+            readAnything = true;
+            if (key == "tyre") {
+                const auto it = tyres.find(value);
+                if (it == tyres.end()) {
+                    problem(lineNo, "no tyre called '" + value + "'");
+                } else {
+                    car->tyre = value;
+                    s.longitudinalGrip = it->second.longitudinal;
+                    s.lateralGrip = it->second.lateral;
+                }
+            } else if (key == "drive") {
+                if (value == "front")
+                    s.drive = DriveLayout::FrontWheel;
+                else if (value == "rear")
+                    s.drive = DriveLayout::RearWheel;
+                else if (value == "all")
+                    s.drive = DriveLayout::AllWheel;
+                else
+                    problem(lineNo, "drive is front, rear or all");
+            } else if (key == "gears") {
+                std::istringstream g(value);
+                std::vector<float> ratios;
+                std::string word;
+                bool ok = true;
+                while (g >> word) {
+                    float r;
+                    ok = ok && parseNumber(word, r) && r > 0.0f;
+                    ratios.push_back(r);
+                }
+                if (!ok || ratios.empty())
+                    problem(lineNo, "gears = forward ratios, biggest first");
+                else
+                    s.gearRatios = ratios;
+            } else {
+                const Field* f = nullptr;
+                for (const Field& k : kFields)
+                    if (key == k.key)
+                        f = &k;
+                float v = 0.0f;
+                if (!f)
+                    problem(lineNo, "unknown key '" + key + "'");
+                else if (!parseNumber(value, v))
+                    problem(lineNo, "'" + value + "' isn't a number");
+                else
+                    s.*(f->member) = v;
+            }
+        }
+    }
+    if (report)
+        *report = problems;
+    return readAnything;
+}
+
+std::string writeHandling(const std::vector<CarModelData>& models)
+{
+    std::string out =
+        "# Redline handling: every car's engine, gearbox, brakes, springs, grip and tyres.\n"
+        "# Edit and save while the game runs: cars take the new numbers within a second\n"
+        "# (mass, centre of mass, suspension travel and drive apply to cars spawned after).\n"
+        "# A key left out keeps the value built into the game (game/src/CarModels.cpp).\n"
+        "#\n"
+        "# Tyres: grip against slip. longitudinal = slip ratio : grip (0 rolling, 1 locked or spinning);\n"
+        "# lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.\n"
+        "# Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1\n"
+        "# of critical, anti_roll N/m, frontal_area m2. drive = front, rear or all.\n\n";
+    char buf[160];
+    for (const auto& [name, t] : builtInTyres()) {
+        out += "[tyre " + name + "]\n";
+        out += "longitudinal = " + curveText(t.longitudinal) + "\n";
+        out += "lateral = " + curveText(t.lateral) + "\n\n";
+    }
+    for (size_t i = 0; i < models.size(); ++i) {
+        const VehicleSettings& s = models[i].physics;
+        out += "[car " + modelName(i) + "]\n";
+        out += "tyre = " + models[i].tyre + "\n";
+        out += std::string("drive = ") +
+               (s.drive == DriveLayout::FrontWheel ? "front" : s.drive == DriveLayout::RearWheel ? "rear" : "all") + "\n";
+        for (const Field& f : kFields) {
+            std::snprintf(buf, sizeof buf, "%s = %g\n", f.key, double(s.*(f.member)));
+            out += buf;
+        }
+        out += "gears =";
+        for (float g : s.gearRatios) {
+            std::snprintf(buf, sizeof buf, " %g", double(g));
+            out += buf;
+        }
+        out += "\n\n";
+    }
+    return out;
+}
+
+std::string handlingPath()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+#ifdef REDLINE_SOURCE_DIR
+    const fs::path source = fs::path(REDLINE_SOURCE_DIR) / "assets" / "handling" / "handling.txt";
+    if (fs::exists(source, ec))
+        return source.string();
+#endif
+    const std::string copy = redline::assetPath("handling/handling.txt");
+    return fs::exists(copy, ec) ? copy : std::string();
+}
+
+HandlingWatch::HandlingWatch(std::string path) : m_path(std::move(path))
+{
+    std::error_code ec;
+    if (!m_path.empty())
+        m_stamp = std::filesystem::last_write_time(m_path, ec).time_since_epoch().count();
+}
+
+bool HandlingWatch::changed(double now)
+{
+    if (m_path.empty() || (m_lastCheck >= 0.0 && now - m_lastCheck < 1.0))
+        return false;
+    m_lastCheck = now;
+    std::error_code ec;
+    const long long stamp = std::filesystem::last_write_time(m_path, ec).time_since_epoch().count();
+    if (ec || stamp == m_stamp)
+        return false;
+    m_stamp = stamp;
+    return true;
+}
+
+} // namespace sandbox

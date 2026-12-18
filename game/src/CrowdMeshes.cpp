@@ -164,6 +164,12 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
             redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
             inst.bones = redline::appendBonePalette(skin, m_bones, *bonePalette);
             inst.bounds = redline::poseBounds(m_bones, anchor, 0.45f);
+            if (detailed && look.light.inverseBind.size() == skin.inverseBind.size()) {
+                // Far shadow cascades: the light model, bent by the same bones.
+                if (!shared.lightGpu)
+                    shared.lightGpu = std::make_unique<redline::Mesh>(redline::skinnedMeshData(look.light));
+                inst.shadowMesh = shared.lightGpu.get();
+            }
             out.push_back(inst);
             slot.mesh.reset(); // a CPU copy isn't needed while they're unhurt
             continue;
