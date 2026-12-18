@@ -25,11 +25,14 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace sandbox {
 class Simulation;
+struct Car;
 class World;
 } // namespace sandbox
 
@@ -94,8 +97,12 @@ public:
     // fast player (puts the car where the objective is, gets in, answers the
     // choice with `answer`, calls the police off after a few seconds).
     void autopilot(Simulation& sim, MissionInput& in, int answer);
-    // Missions offered right now (their start blips).
+    // Missions offered right now (their start blips, and the phone's gig jobs).
     std::vector<int> available(const StoryState& story) const;
+    // Gig jobs on the phone (missions with an `app`) that can start right now.
+    std::vector<int> phoneJobs(const StoryState& story) const;
+    // Seeds the dice (random places, names, rolls): tests use a fixed seed.
+    void seed(uint32_t s) { m_rng.seed(s); }
 
     // --- What the game hooks in ---
     std::function<void(int)> setTimeOfDay;  // "time" steps
@@ -126,6 +133,13 @@ public:
     bool bannerGood() const { return m_bannerGood; }
     // A short status line ("Roz is getting in", "Lose the cops: 2 stars").
     const std::string& hint() const { return m_hint; }
+    // A countdown ("Deliver it  1:42"); timerLeft() < 0: none.
+    float timerLeft() const { return m_timerOn ? m_timerLeft : -1.0f; }
+    const std::string& timerLabel() const { return m_timerLabel; }
+    // A cast member's name this run (strangers get a new one each time).
+    std::string castName(const std::string& id) const;
+    // Text with {marker} and {cast} filled in.
+    std::string fill(const std::string& text) const;
     // Saving isn't allowed mid-mission (the pause menu's Save says why).
     bool canSave() const { return m_mission < 0; }
     // The car the mission cares about most right now (for "far" fails, the HUD).
@@ -155,6 +169,8 @@ private:
     };
 
     void resolveMarkers(Mission& m);
+    void rollRandom(Simulation& sim, Mission& m); // random markers, names and voices for this run
+    Car* jobCar(Simulation& sim, const std::string& name); // a mission car, or "any": the car Teo drives
     void begin(Simulation& sim, StoryState& story, int index);
     void run(Simulation& sim, StoryState& story, const MissionInput& in, float dt);
     bool stepOnce(Simulation& sim, StoryState& story, const MissionInput& in, float dt); // true: go on to the next step now
@@ -176,7 +192,21 @@ private:
     const World& m_world;
     std::vector<Mission> m_missions;
     std::vector<std::string> m_errors;
-    std::map<std::string, glm::vec2> m_mapPlaces; // map place name -> world (x, z)
+    struct PlaceRef {
+        std::string name, type;
+        int category = 0;
+        glm::vec2 at{0.0f};
+    };
+    std::map<std::string, PlaceRef> m_mapPlaces; // lower-case map place name -> the place
+    std::vector<PlaceRef> m_placeList;           // every map place (random markers pick from these)
+    std::mt19937 m_rng{0x5eed1e5u};
+    std::map<std::string, std::string> m_castNames; // this run's names (random cast)
+    std::map<std::string, int> m_castVoices;
+    std::set<std::string> m_borrowed; // "cars" that are really Teo's own (pickup ... any): never removed
+    uint32_t m_lastCar = 0;           // the car Teo drove last
+    bool m_timerOn = false;
+    float m_timerLeft = 0.0f;
+    std::string m_timerLabel;
 
     int m_mission = -1;
     int m_pc = 0;

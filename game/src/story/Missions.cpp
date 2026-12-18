@@ -86,11 +86,19 @@ bool kerbSpot(const World& w, glm::vec2 p, glm::vec2& out, float& yaw)
     return found;
 }
 
+// Strangers' names (fares, skips): a first and a last, mixed each run.
+const char* const kFirstNames[] = {"Dana", "Marcus", "Lupe", "Theo", "Bernadette", "Vince", "Keisha", "Stan", "Imani",
+                                   "Gus", "Rosalind", "Andre", "Paulina", "Frankie", "Desmond", "Halina", "Tito",
+                                   "Margo", "Elijah", "Wanda", "Rocco", "Shonda", "Ignacio", "Bev"};
+const char* const kLastNames[] = {"Kowalski", "Okafor", "Delgado", "Brennan", "Nguyen", "Pulaski", "Washington",
+                                  "Moretti", "Haddad", "Szymanski", "Reyes", "O'Malley", "Petrakis", "Lindqvist",
+                                  "Abernathy", "Castellano", "Dvorak", "Fairweather", "Gutierrez", "Mahoney"};
+
 } // namespace
 
 // A cast member out in the world, or riding along.
 struct MissionSystem::Actor {
-    enum class State { Gone, Standing, WalkingToCar, InCar, WalkingAway };
+    enum class State { Gone, Standing, WalkingToCar, InCar, WalkingAway, Fleeing, Fighting };
     std::string cast;
     int look = 0;
     State state = State::Gone;
@@ -120,6 +128,9 @@ struct MissionSystem::Snapshot {
     };
     int pc = 0;
     StoryState story;
+    bool timerOn = false;
+    float timerLeft = 0.0f;
+    std::string timerLabel;
     glm::vec3 pos{0.0f};
     float yaw = 0.0f;
     std::string inCar;
@@ -133,9 +144,14 @@ struct MissionSystem::Snapshot {
 MissionSystem::MissionSystem(const World& world) : m_world(world)
 {
     const map::MapPlaces places(world);
-    for (const map::MapPlace& p : places.all())
-        if (!p.name.empty() && !m_mapPlaces.count(lower(p.name)))
-            m_mapPlaces[lower(p.name)] = p.position;
+    for (const map::MapPlace& p : places.all()) {
+        if (p.name.empty())
+            continue;
+        PlaceRef r{p.name, p.type, int(p.category), p.position};
+        m_placeList.push_back(r);
+        if (!m_mapPlaces.count(lower(p.name)))
+            m_mapPlaces[lower(p.name)] = r;
+    }
 }
 
 MissionSystem::~MissionSystem() = default;
@@ -184,7 +200,9 @@ void MissionSystem::resolveMarkers(Mission& m)
             if (k.resolved && !k.kerb)
                 continue;
             if (!k.resolved) {
-                if (!k.place.empty()) {
+                if (k.category >= 0) {
+                    continue; // random: rolled when the mission starts (rollRandom)
+                } else if (!k.place.empty()) {
                     auto it = m_mapPlaces.find(lower(k.place));
                     if (it == m_mapPlaces.end()) // a close enough name will do ("Crook County Jail" ~ "crook county jail")
                         for (auto i = m_mapPlaces.begin(); i != m_mapPlaces.end(); ++i)
@@ -196,7 +214,8 @@ void MissionSystem::resolveMarkers(Mission& m)
                         m_errors.push_back(m.file + ": no place on the map called \"" + k.place + "\"");
                         k.at = {eye.x, eye.z};
                     } else {
-                        k.at = it->second + k.offset;
+                        k.at = it->second.at + k.offset;
+                        k.name = it->second.name;
                     }
                     k.resolved = true;
                 } else if (!k.near.empty()) {
@@ -206,7 +225,7 @@ void MissionSystem::resolveMarkers(Mission& m)
                         continue;
                     }
                     if (!other->resolved || other->kerb) {
-                        left = true;
+                        left = other->category < 0 || other->resolved; // (a random one waits for its roll)
                         continue;
                     }
                     // By a kerb: the offset is along the traffic (x) and toward the pavement (z).
@@ -251,6 +270,149 @@ float MissionSystem::markerYaw(const Mission& m, const std::string& id) const
     return k ? k->kerbYaw : 0.0f;
 }
 
+void MissionSystem::rollRandom(Simulation& sim, Mission& m)
+{
+    m_castNames.clear();
+    m_castVoices.clear();
+    for (const CastMember& c : m.cast) {
+        if (c.randomName)
+            m_castNames[c.id] = std::string(kFirstNames[m_rng() % std::size(kFirstNames)]) + " " +
+                                kLastNames[m_rng() % std::size(kLastNames)];
+        if (c.voice < 0)
+            m_castVoices[c.id] = int(m_rng() % 4u);
+    }
+    // The random markers, and every marker placed near one, are worked out again.
+    std::set<std::string> rolled;
+    for (Marker& k : m.markers)
+        if (k.category >= 0) {
+            k.resolved = false;
+            rolled.insert(k.id);
+        }
+    if (rolled.empty())
+        return;
+    for (bool more = true; more;) {
+        more = false;
+        for (Marker& k : m.markers)
+            if (!k.near.empty() && rolled.count(k.near) && !rolled.count(k.id)) {
+                rolled.insert(k.id);
+                k.resolved = false;
+                k.kerb = k.wantKerb;
+                more = true;
+            }
+    }
+    const glm::vec3 me = playerAt(sim);
+    std::vector<glm::vec2> taken;
+    for (Marker& k : m.markers) {
+        if (k.category < 0)
+            continue;
+        glm::vec2 from(me.x, me.z);
+        if (k.from != "teo")
+            if (const Marker* o = m.marker(k.from); o && o->resolved)
+                from = o->at;
+        const std::string type = lower(k.type);
+        std::vector<const PlaceRef*> fits, inRange;
+        for (const PlaceRef& p : m_placeList) {
+            if (p.category != k.category || (!type.empty() && lower(p.type).find(type) == std::string::npos &&
+                                              lower(p.name).find(type) == std::string::npos))
+                continue;
+            bool near = false;
+            for (glm::vec2 t : taken)
+                near = near || glm::length(t - p.at) < 40.0f;
+            if (near)
+                continue;
+            // On dry land, and by a street when it's a kerb marker (not out on a pier or in the lake).
+            glm::vec2 spot;
+            float spotYaw = 0.0f;
+            if (m_world.groundHeight(p.at) < -0.5f || (k.wantKerb && (!kerbSpot(m_world, p.at, spot, spotYaw) ||
+                                                                      glm::length(spot - p.at) > 60.0f ||
+                                                                      m_world.groundHeight(spot) < -0.5f)))
+                continue;
+            fits.push_back(&p);
+            const float d = glm::length(p.at - from);
+            if (d >= k.minDist && d <= k.maxDist)
+                inRange.push_back(&p);
+        }
+        const PlaceRef* pick = nullptr;
+        if (!inRange.empty()) {
+            pick = inRange[m_rng() % inRange.size()];
+        } else { // nothing in range: the one closest to it
+            const float want = std::min(k.maxDist, std::max(k.minDist, 1.0f));
+            float best = 1e30f;
+            for (const PlaceRef* p : fits) {
+                const float e = std::abs(glm::length(p->at - from) - want);
+                if (e < best) {
+                    best = e;
+                    pick = p;
+                }
+            }
+        }
+        if (pick) {
+            k.at = pick->at;
+            k.name = pick->name;
+            redline::log::info("Mission " + m.id + ": " + k.id + " is " + pick->name + " (" + std::to_string(int(pick->at.x)) + ", " +
+                               std::to_string(int(pick->at.y)) + ")");
+        } else {
+            k.at = from;
+            k.name = "there";
+            m_errors.push_back(m.file + ": no place for the random marker \"" + k.id + "\"");
+        }
+        k.resolved = true;
+        k.kerb = k.wantKerb;
+        taken.push_back(k.at);
+    }
+    resolveMarkers(m);
+}
+
+std::string MissionSystem::castName(const std::string& id) const
+{
+    if (const auto it = m_castNames.find(id); it != m_castNames.end())
+        return it->second;
+    const Mission* m = current();
+    const CastMember* c = m ? m->member(id) : nullptr;
+    return c ? c->name : id;
+}
+
+std::string MissionSystem::fill(const std::string& text) const
+{
+    const Mission* m = current();
+    if (!m || text.find('{') == std::string::npos)
+        return text;
+    std::string out;
+    size_t i = 0;
+    while (i < text.size()) {
+        const size_t open = text.find('{', i);
+        const size_t close = open == std::string::npos ? std::string::npos : text.find('}', open);
+        if (close == std::string::npos) {
+            out += text.substr(i);
+            break;
+        }
+        out += text.substr(i, open - i);
+        const std::string key = text.substr(open + 1, close - open - 1);
+        std::string value = "{" + key + "}";
+        if (m->member(key)) {
+            value = castName(key);
+        } else {
+            const Marker* k = m->marker(key);
+            for (int hops = 0; k && k->name.empty() && !k->near.empty() && hops < 8; ++hops)
+                k = m->marker(k->near);
+            if (k && !k->name.empty())
+                value = k->name;
+        }
+        out += value;
+        i = close + 1;
+    }
+    return out;
+}
+
+Car* MissionSystem::jobCar(Simulation& sim, const std::string& name)
+{
+    if (name != "any")
+        return findCar(sim, carId(name));
+    if (const Car* c = sim.playerCar())
+        return findCar(sim, c->id);
+    return findCar(sim, m_lastCar);
+}
+
 void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
 {
     const Mission* m = current();
@@ -260,6 +422,14 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
     if (m_stepTime < 1.5f && s.op != Op::Choice && s.op != Op::LoseCops)
         return; // a moment on each objective, as a player would take
     auto moveCar = [&](Car& car, glm::vec2 at, float yaw) {
+        // Parked cars standing there make way (teleporting into one would wreck both).
+        std::vector<Car*> inTheWay;
+        for (const auto& c : sim.cars().cars())
+            if (c.get() != &car && !c->driven && !c->keep && c.get() != sim.playerCar() &&
+                glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.y)) < 7.0f)
+                inTheWay.push_back(c.get());
+        for (Car* c : inTheWay)
+            sim.cars().remove(c);
         const float ground = m_world.groundHeight(at);
         sim.dropPlayerAt(at.x, at.y, yaw); // loads the collision there first
         car.vehicle->teleport({at.x, std::max(ground, 0.0f) + 0.9f, at.y}, glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
@@ -285,16 +455,37 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
             Car* c = sim.playerCar() ? findCar(sim, sim.playerCar()->id) : nullptr;
             if (s.b == "in")
                 c = findCar(sim, carId(s.c));
+            glm::vec2 lane = p; // a kerb marker is in the parking lane: pull up in the traffic lane beside it
+            if (const Marker* k = m->marker(s.a); k && k->hasKerb) {
+                const glm::vec2 fwd(std::sin(k->kerbYaw), std::cos(k->kerbYaw));
+                lane -= glm::vec2(-fwd.y, fwd.x) * 3.5f;
+            }
             if (c && s.b != "on_foot")
-                moveCar(*c, p, markerYaw(*m, s.a));
+                moveCar(*c, lane, markerYaw(*m, s.a));
             else
                 sim.dropPlayerAt(p.x, p.y, 0.0f);
         }
         break;
     }
+    case Op::Catch: {
+        if (const Pedestrian* p = actorId(s.a) ? sim.pedestrians().find(actorId(s.a)) : nullptr) {
+            const glm::vec3 me = sim.player().feet();
+            if (sim.playerCar() || glm::length(glm::vec2(me.x - p->position.x, me.z - p->position.z)) > 1.2f)
+                sim.dropPlayerAt(p->position.x + 0.8f, p->position.z, 0.0f);
+        }
+        break;
+    }
     case Op::Pickup: {
         const uint32_t ped = actorId(s.a);
-        Car* c = findCar(sim, carId(s.b));
+        Car* c = jobCar(sim, s.b);
+        if (!c && s.b == "any") { // on foot with no car of his own: one turns up
+            const float y = sim.player().yaw();
+            const glm::vec3 p = sim.player().feet() + glm::vec3(std::cos(y), 0.0f, -std::sin(y)) * 4.0f;
+            if (Car* fresh = sim.spawnCar(0, 1, p, y)) {
+                sim.putPlayerInCar(*fresh);
+                c = fresh;
+            }
+        }
         if (ped && c) {
             if (const Pedestrian* p = sim.pedestrians().find(ped)) {
                 const glm::vec2 at(p->position.x, p->position.z);
@@ -338,6 +529,15 @@ std::vector<int> MissionSystem::available(const StoryState& story) const
         beatsTaken.push_back(beat);
         out.push_back(int(i));
     }
+    return out;
+}
+
+std::vector<int> MissionSystem::phoneJobs(const StoryState& story) const
+{
+    std::vector<int> out;
+    for (int i : available(story))
+        if (!m_missions[size_t(i)].app.empty())
+            out.push_back(i);
     return out;
 }
 
@@ -390,8 +590,8 @@ std::vector<SpokenLine> MissionSystem::allLines(const std::string& id) const
         if (s.op == Op::Say)
             if (const CastMember* c = m.member(s.a)) {
                 SpokenLine l;
-                l.who = c->name;
-                l.text = s.text;
+                l.who = castName(c->id);
+                l.text = fill(s.text);
                 l.voice = c->voice;
                 l.phone = s.flag;
                 out.push_back(l);
@@ -404,9 +604,11 @@ void MissionSystem::say(const std::string& who, const std::string& text, bool ph
     const Mission* m = current();
     const CastMember* c = m ? m->member(who) : nullptr;
     SpokenLine l;
-    l.who = c ? c->name : who;
+    l.who = castName(who);
     l.voice = c ? c->voice : 0;
-    l.text = text;
+    if (const auto v = m_castVoices.find(who); v != m_castVoices.end())
+        l.voice = v->second;
+    l.text = fill(text);
     l.phone = phone;
     int words = 1;
     for (char ch : text)
@@ -475,6 +677,17 @@ void MissionSystem::begin(Simulation& sim, StoryState& story, int index)
     m_lineActive = false;
     m_choice = ChoiceView();
     m_runTime = 0.0f;
+    m_timerOn = false;
+    m_borrowed.clear();
+    {
+        Mission& mm = m_missions[size_t(index)];
+        // A job played again starts clean: last run's rolls, catches and answers go.
+        story.erasePrefix("roll." + mm.id + ".");
+        story.erasePrefix("caught." + mm.id + ".");
+        if (mm.repeatable)
+            story.erasePrefix("choice." + mm.id + ".");
+        rollRandom(sim, mm);
+    }
     takeSnapshot(sim, story, 0);
     m_startState = std::move(m_checkpoint);
     takeSnapshot(sim, story, 0);
@@ -491,12 +704,14 @@ void MissionSystem::cleanup(Simulation& sim)
     m_actors.clear();
     for (auto& [name, id] : m_cars)
         if (Car* c = findCar(sim, id)) {
-            if (sim.playerCar() == c)
-                c->keep = false; // Teo keeps driving it
+            if (sim.playerCar() == c || m_borrowed.count(name))
+                c->keep = false; // Teo keeps driving it (or it was his to begin with)
             else
                 sim.cars().remove(c);
         }
     m_cars.clear();
+    m_borrowed.clear();
+    m_timerOn = false;
 }
 
 void MissionSystem::abandon(Simulation& sim, StoryState& story)
@@ -535,7 +750,7 @@ void MissionSystem::takeSnapshot(Simulation& sim, const StoryState& story, int p
                 s->inCar = name;
     }
     for (const auto& [name, id] : m_cars)
-        if (Car* c = findCar(sim, id)) {
+        if (Car* c = m_borrowed.count(name) ? nullptr : findCar(sim, id)) {
             const glm::vec3 fwd = c->current.rotation * glm::vec3(0, 0, 1);
             s->cars.push_back({name, c->model, c->paintPick, c->current.position, std::atan2(fwd.x, fwd.z)});
         }
@@ -543,7 +758,8 @@ void MissionSystem::takeSnapshot(Simulation& sim, const StoryState& story, int p
         Snapshot::ActorSnap as;
         as.name = name;
         as.look = a->look;
-        as.state = a->state == Actor::State::WalkingToCar ? Actor::State::Standing
+        as.state = a->state == Actor::State::WalkingToCar || a->state == Actor::State::Fleeing ||
+                           a->state == Actor::State::Fighting ? Actor::State::Standing
                  : a->state == Actor::State::WalkingAway ? Actor::State::Gone : a->state;
         as.pos = a->lastPos;
         as.yaw = a->lastYaw;
@@ -556,6 +772,9 @@ void MissionSystem::takeSnapshot(Simulation& sim, const StoryState& story, int p
     }
     s->failures = m_failures;
     s->objective = m_objective;
+    s->timerOn = m_timerOn;
+    s->timerLeft = m_timerLeft;
+    s->timerLabel = m_timerLabel;
     m_checkpoint = std::move(s);
 }
 
@@ -579,7 +798,9 @@ void MissionSystem::restore(Simulation& sim, StoryState& story, const Snapshot& 
         a->car = as.car;
         a->lastPos = as.pos;
         a->lastYaw = as.yaw;
-        if (as.state == Actor::State::Standing) {
+        if (a->state == Actor::State::Fleeing || a->state == Actor::State::Fighting)
+            a->state = Actor::State::Standing;
+        if (a->state == Actor::State::Standing) {
             a->ped = sim.pedestrians().spawnStaff(as.pos, as.yaw, as.look);
             if (Pedestrian* p = sim.pedestrians().find(a->ped))
                 p->keep = true;
@@ -594,6 +815,9 @@ void MissionSystem::restore(Simulation& sim, StoryState& story, const Snapshot& 
     sim.changeHealth(100.0f - sim.health());
     m_failures = s.failures;
     m_objective = s.objective;
+    m_timerOn = s.timerOn;
+    m_timerLeft = s.timerLeft;
+    m_timerLabel = s.timerLabel;
     m_objectiveAge = 0.0f;
     m_pc = s.pc;
     m_stepTime = 0.0f;
@@ -618,6 +842,7 @@ void MissionSystem::failNow(const std::string& why)
     m_fadeTarget = 0.0f;
     m_cutsceneTitle.clear();
     m_hint.clear();
+    m_timerOn = false;
     setBanner("MISSION FAILED", why, false);
     redline::log::info("Mission failed: " + why);
 }
@@ -626,6 +851,8 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
 {
     const Mission& m = m_missions[size_t(m_mission)];
     story.set("done." + m.id, 1);
+    if (m.repeatable)
+        story.add("jobs." + m.id, 1); // how many times (the phone's job list shows it)
     std::string sub;
     const int reward = story.get("reward.pending"); // (rewards are paid on passing; see Op::Cash)
     story.erase("reward.pending");
@@ -648,6 +875,8 @@ void MissionSystem::passNow(Simulation& sim, StoryState& story)
         if (Car* c = findCar(sim, id))
             c->keep = false;
     m_cars.clear();
+    m_borrowed.clear();
+    m_timerOn = false;
     m_mission = -1;
     m_passed = true;
     m_failures.clear();
@@ -679,6 +908,7 @@ bool MissionSystem::checkFailures(Simulation& sim)
                 hit = glm::length(c->current.position - sim.player().feet()) > f.x;
             break;
         }
+        case FailKind::Late: hit = m_timerOn && m_timerLeft <= 0.0f; break;
         case FailKind::ActorDead: {
             const auto it = m_actors.find(f.a);
             if (it != m_actors.end() && it->second->ped) {
@@ -726,7 +956,7 @@ void MissionSystem::stepActors(Simulation& sim, float dt)
         }
         switch (a->state) {
         case Actor::State::WalkingToCar: {
-            Car* car = findCar(sim, carId(a->car));
+            Car* car = jobCar(sim, a->car);
             a->timer += dt;
             if (!car || !p) {
                 a->state = Actor::State::InCar;
@@ -765,6 +995,32 @@ void MissionSystem::stepActors(Simulation& sim, float dt)
             }
             break;
         }
+        case Actor::State::Fleeing: {
+            a->timer += dt;
+            if (!p || p->wounds.dead)
+                break; // (catch sees it)
+            const glm::vec3 me = playerAt(sim);
+            const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
+            const bool knocked = p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Down ||
+                                 p->state == Pedestrian::State::GettingUp;
+            if (a->timer > 28.0f && !knocked) { // winded: they stop and give up
+                p->stationed = true;
+                p->post = p->position;
+                p->postYaw = p->yaw;
+                p->state = Pedestrian::State::HandsUp;
+                p->stateTime = 0.0f;
+                a->state = Actor::State::Standing;
+                break;
+            }
+            if (!knocked && d < 60.0f) {
+                if (p->state != Pedestrian::State::Fleeing)
+                    sim.pedestrians().flee(m_world, *p, me);
+                p->threat = me;
+                p->fear = 1.0f;
+                p->calmIn = 6.0f;
+            }
+            break;
+        }
         default: break;
         }
     }
@@ -784,6 +1040,8 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
     ease(m_fade, m_fadeTarget, 1.0f);
     ease(m_letterbox, m_letterboxTarget, 2.5f);
 
+    if (const Car* c = sim.playerCar())
+        m_lastCar = c->id;
     if (m_mission < 0) {
         freeRoam(sim, story);
         return;
@@ -800,6 +1058,19 @@ void MissionSystem::update(Simulation& sim, StoryState& story, const MissionInpu
             abandon(sim, story);
         }
         return;
+    }
+    if (m_timerOn)
+        m_timerLeft = std::max(0.0f, m_timerLeft - dt);
+    // A mission car waiting far from Teo can stand where the ground's collision
+    // isn't loaded (it streams around him) and sink through: hold it up.
+    for (const auto& [name, id] : m_cars) {
+        Car* c = m_borrowed.count(name) ? nullptr : findCar(sim, id);
+        if (!c || c == sim.playerCar())
+            continue;
+        const glm::vec3 p = c->current.position;
+        const float ground = std::max(m_world.groundHeight({p.x, p.z}), 0.0f);
+        if (p.y < ground - 1.5f)
+            c->vehicle->teleport({p.x, ground + 0.8f, p.z}, c->current.rotation);
     }
     stepDialogue(in, dt);
     stepActors(sim, dt);
@@ -887,7 +1158,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
     switch (s.op) {
     case Op::Nop: return true;
     case Op::Objective:
-        m_objective = s.text;
+        m_objective = fill(s.text);
         m_objectiveAge = 0.0f;
         return true;
     case Op::Say: say(s.a, s.text, s.flag); return true;
@@ -973,10 +1244,10 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         const glm::vec2 p = markerPosition(m, s.b);
         auto a = std::make_unique<Actor>();
         a->cast = s.a;
-        a->look = s.n;
+        a->look = s.n >= 0 ? s.n : int(m_rng() % uint32_t(std::max<size_t>(pedLooks().size(), 1))); // (random: any look)
         a->state = Actor::State::Standing;
         const float y = sim.pedestrians().groundHeight(m_world, p);
-        a->ped = sim.pedestrians().spawnStaff({p.x, y, p.y}, yawFromHeading(s.x), s.n);
+        a->ped = sim.pedestrians().spawnStaff({p.x, y, p.y}, yawFromHeading(s.x), a->look);
         if (Pedestrian* ped = sim.pedestrians().find(a->ped))
             ped->keep = true;
         a->lastPos = {p.x, y, p.y};
@@ -1004,13 +1275,16 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         Actor& a = *it->second;
         if (a.state == Actor::State::InCar)
             return true;
-        Car* car = findCar(sim, carId(s.b));
+        Car* car = jobCar(sim, s.b);
         if (!car) {
+            if (s.b == "any") {
+                m_hint = "Get a car";
+                return false;
+            }
             failNow("The car is gone.");
             return false;
         }
-        const CastMember* who = m.member(s.a);
-        const std::string name = who ? who->name : s.a;
+        const std::string name = castName(s.a);
         Pedestrian* p = a.ped ? sim.pedestrians().find(a.ped) : nullptr;
         const glm::vec3 at = p ? p->position : a.lastPos;
         MissionBlip b;
@@ -1036,6 +1310,10 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
                 a.state = Actor::State::WalkingToCar;
                 a.car = s.b;
                 a.timer = 0.0f;
+                if (s.b == "any") { // Teo's own car: the mission borrows it, never takes it away
+                    m_cars["any"] = car->id;
+                    m_borrowed.insert("any");
+                }
             } else if (d < 12.0f) {
                 m_hint = "Stop to pick up " + name;
             }
@@ -1060,12 +1338,11 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         if (it == m_actors.end() || it->second->state != Actor::State::InCar)
             return true;
         Actor& a = *it->second;
-        Car* car = findCar(sim, carId(s.b));
+        Car* car = jobCar(sim, s.b);
         if (!car)
             return true;
         if (carSpeed(*car) > 1.5f) {
-            const CastMember* who = m.member(s.a);
-            m_hint = "Stop to let " + (who ? who->name : s.a) + " out";
+            m_hint = "Stop to let " + castName(s.a) + " out";
             return false;
         }
         const CarModelData& model = sim.carModels()[size_t(car->model)];
@@ -1086,6 +1363,97 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         a.timer = 0.0f;
         a.state = Actor::State::WalkingAway;
         return true;
+    }
+    case Op::Timer:
+        if (s.a == "stop") {
+            m_timerOn = false;
+        } else {
+            m_timerOn = true;
+            m_timerLeft = s.x;
+            if (s.a == "route") { // city blocks there, at a fair 11 m/s, plus a moment to get going
+                const glm::vec2 to = markerPosition(m, s.b);
+                const float blocks = std::abs(to.x - me.x) + std::abs(to.y - me.z);
+                m_timerLeft = std::round(15.0f + blocks / 11.0f * std::max(s.x, 0.1f));
+            }
+            m_timerLabel = fill(s.text);
+        }
+        return true;
+    case Op::CashLeft:
+        if (m_timerOn)
+            story.add("reward.pending", int(std::floor(m_timerLeft)) * int(std::lround(s.x)));
+        return true;
+    case Op::Roll:
+        story.set("roll." + m.id + "." + s.a, 1 + int(m_rng() % uint32_t(std::max(s.n, 1))));
+        return true;
+    case Op::Flee:
+    case Op::Fight: {
+        auto it = m_actors.find(s.a);
+        Pedestrian* p = it == m_actors.end() || !it->second->ped ? nullptr : sim.pedestrians().find(it->second->ped);
+        if (!p)
+            return true;
+        p->stationed = false;
+        p->keep = true;
+        it->second->timer = 0.0f;
+        if (s.op == Op::Flee) {
+            sim.pedestrians().flee(m_world, *p, playerAt(sim));
+            it->second->state = Actor::State::Fleeing;
+        } else {
+            sim.fight().engage(*p, 0, true, false);
+            it->second->state = Actor::State::Fighting;
+        }
+        return true;
+    }
+    case Op::Catch: {
+        auto it = m_actors.find(s.a);
+        if (it == m_actors.end() || !it->second->ped) {
+            story.set("caught." + m.id + "." + s.a, 2); // nobody there to catch: as good as gone
+            return true;
+        }
+        Actor& a = *it->second;
+        Pedestrian* p = sim.pedestrians().find(a.ped);
+        const std::string name = castName(s.a);
+        if (!p || p->wounds.dead) {
+            story.set("caught." + m.id + "." + s.a, 2);
+            a.state = Actor::State::Gone; // the body stays where it fell
+            if (p)
+                p->keep = false;
+            a.ped = 0;
+            redline::log::info("Caught " + name + ": dead");
+            return true;
+        }
+        MissionBlip b;
+        b.kind = MissionBlip::Kind::Person;
+        b.at = {p->position.x, p->position.z};
+        b.at3 = p->position + glm::vec3(0, 2.2f, 0);
+        b.route = true;
+        b.label = name;
+        m_blips.push_back(b);
+        const glm::vec3 me = sim.player().feet();
+        const float d = glm::length(glm::vec2(p->position.x - me.x, p->position.z - me.z));
+        const bool down = p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll ||
+                          (a.state == Actor::State::Fighting && p->state == Pedestrian::State::GettingUp);
+        if ((!sim.playerCar() && d < 1.9f) || (down && d < 4.0f)) {
+            story.set("caught." + m.id + "." + s.a, 1);
+            if (a.state == Actor::State::Fighting) {
+                p->inFight = false; // the fight lets go of them next step
+                p->held = false;
+            }
+            p->stationed = true;
+            p->post = p->position;
+            p->postYaw = p->yaw;
+            if (!down) {
+                p->state = Pedestrian::State::HandsUp;
+                p->stateTime = 0.0f;
+            }
+            a.state = Actor::State::Standing;
+            redline::log::info("Caught " + name + ": alive");
+            return true;
+        }
+        if (down)
+            m_hint = name + " is down: get over there";
+        else if (sim.playerCar() && d < 25.0f)
+            m_hint = "Get out and grab " + name;
+        return false;
     }
     case Op::Wanted: sim.setWanted(s.n); return true;
     case Op::LoseCops: {
@@ -1124,7 +1492,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
     case Op::Set: story.set(s.a, s.n); return true;
     case Op::Add: story.add(s.a, s.n); return true;
     case Op::Cash: story.add("reward.pending", s.n); return true; // paid when the mission's passed
-    case Op::Log: story.log(s.text); return true;
+    case Op::Log: story.log(fill(s.text)); return true;
     case Op::Checkpoint:
         takeSnapshot(sim, story, m_pc + 1);
         return true;
@@ -1132,7 +1500,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_failures.erase(std::remove_if(m_failures.begin(), m_failures.end(),
                                         [&](const Failure& f) { return f.kind == s.fail && f.a == s.a; }),
                          m_failures.end());
-        m_failures.push_back({s.fail, s.a, s.text.empty() ? "Mission failed." : s.text, s.x});
+        m_failures.push_back({s.fail, s.a, s.text.empty() ? "Mission failed." : fill(s.text), s.x});
         return true;
     }
     case Op::ClearFail:
@@ -1148,7 +1516,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
             m_pc = s.target;
         return true;
     case Op::Pass: passNow(sim, story); return false;
-    case Op::Fail: failNow(s.text.empty() ? "Mission failed." : s.text); return false;
+    case Op::Fail: failNow(s.text.empty() ? "Mission failed." : fill(s.text)); return false;
     }
     return true;
 }

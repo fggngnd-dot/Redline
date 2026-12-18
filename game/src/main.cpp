@@ -445,6 +445,7 @@ struct Options {
     bool freshGame = false; // --fresh: don't load the saved game
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
+    std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
     bool missionAutoplay = false;
     int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
@@ -708,6 +709,9 @@ Options parseOptions(int argc, char** argv)
             o.mission = argv[++i];
         } else if (!std::strcmp(argv[i], "--new-story")) {
             o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--story-set") && i + 2 < argc) {
+            const std::string key = argv[++i];
+            o.storyFlags.push_back({key, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
             o.missionAutoplay = true;
         } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
@@ -1571,6 +1575,34 @@ int run(int argc, char** argv)
         };
         hooks.newStory = [&] { newStory(); };
         hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.jobs = [&] {
+            std::vector<sandbox::ui::JobView> out;
+            if (!missions)
+                return out;
+            for (int i : missions->phoneJobs(story)) {
+                const sandbox::story::Mission& m = missions->missions()[size_t(i)];
+                sandbox::ui::JobView v;
+                v.id = m.id;
+                std::string app = m.app;
+                for (char& ch : app)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                v.title = app + "  |  " + m.title;
+                const int done = story.get("jobs." + m.id);
+                v.detail = m.blurb + (done > 0 ? "  (done " + std::to_string(done) + "x)" : "");
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.jobsBlocked = [&]() -> std::string {
+            if (missions && missions->active())
+                return "FINISH THE MISSION YOU'RE ON FIRST";
+            if (sim.services().wanted().stars() > 0)
+                return "NO GIGS WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "NOT RIGHT NOW";
+            return "";
+        };
+        hooks.startJob = [&](const std::string& id) { return missions && missions->start(sim, story, id); };
         frontEnd.setGameHooks(std::move(hooks));
     }
     // Dev menu: the story.
@@ -2255,6 +2287,8 @@ int run(int argc, char** argv)
     bool wasTitle = false;
     size_t shotsHeard = 0;      // gunshots already captioned
     double lastShotTime = -1.0;
+    for (const auto& [key, value] : opt.storyFlags)
+        story.set(key, value);
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
@@ -2916,6 +2950,9 @@ int run(int argc, char** argv)
         // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
         sandbox::story::MissionInput missionIn;
         {
+            if (frame == 2)
+                for (const auto& [key, value] : opt.storyFlags)
+                    story.set(key, value);
             if (frame == 2 && opt.newStory)
                 newStory();
             else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))

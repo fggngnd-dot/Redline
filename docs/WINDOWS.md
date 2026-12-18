@@ -73,6 +73,7 @@ File Explorer and double-click one of these:
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
 | `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
+| `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
@@ -148,6 +149,13 @@ and copy the console text into the chat.
 - [ ] Wreck the car or get killed mid-mission: **MISSION FAILED**, **Enter** retries from the last checkpoint, **Backspace** gives up.
 - [ ] Pause → **SAVE GAME** to a slot, then **LOAD GAME** it back: same place, money, weapons. (Saving is refused during a mission or while wanted.)
 - [ ] Quit and restart: the main menu shows **CONTINUE**, which loads the newest save. Saves live in `%APPDATA%\Redline\saves`.
+
+**Side jobs** (`11-side-jobs.bat`)
+- [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.
+- [ ] DoorDosh: a countdown under the compass once the food's picked up; late = failed, early = a bigger tip.
+- [ ] Lyfted: the fare walks to your car and talks; one kind is in a hurry (timer + tip), one has a "package".
+- [ ] Brandt Bail Bonds ("A" blip, for Augie, down the block from Crook County Jail): the skip gives up, runs (chase them on foot and grab them) or fights (put them down). Bring them to the jail in any car for $2,400, or dead for $600.
+- [ ] "Two-Wheel Mabel" (the "M" blip at the Printers Row Diner): take or refuse her bet, drive her old car through her route against her times without wrecking it.
 
 ## 6. The automatic Windows check
 
