@@ -92,6 +92,7 @@ int main()
                                   : demo == 1 ? sandbox::combat::renderGunAudioDemo(path) : sandbox::ui::renderMenuAudioDemo(path);
         std::ifstream f(path, std::ios::binary);
         std::vector<char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        f.close(); // Windows can't delete a file that's still open
         std::vector<float> samples;
         for (size_t i = 44; i + 1 < bytes.size(); i += 2)
             samples.push_back(float(int16_t(uint16_t(uint8_t(bytes[i])) | uint16_t(uint8_t(bytes[i + 1])) << 8)) / 32768.0f);
@@ -101,7 +102,8 @@ int main()
             clipped += std::abs(s) > 0.999f ? 1 : 0;
         check(ok && level > 0.01f, "demo " + std::to_string(demo) + " makes sound", double(level));
         check(clipped < samples.size() / 2000 + 1, "demo " + std::to_string(demo) + " doesn't clip", double(clipped));
-        std::filesystem::remove(path);
+        std::error_code gone;
+        std::filesystem::remove(path, gone);
     }
 
     {
