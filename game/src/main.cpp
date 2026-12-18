@@ -500,6 +500,7 @@ Options parseOptions(int argc, char** argv)
 {
     Options o;
     for (int i = 1; i < argc; ++i) {
+        bool matched = true;
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
             o.hasCamera = true;
@@ -646,7 +647,13 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
-        } else if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
+        } else {
+            matched = false;
+        }
+        // Two chains, not one: MSVC limits how deeply if/else can nest (C1061).
+        if (matched)
+            continue;
+        if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
             o.mapAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--map-view") && i + 3 < argc) {
             o.hasMapView = true;
