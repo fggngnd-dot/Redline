@@ -185,6 +185,8 @@ add_library(RedlineGame STATIC
     src/wildlife/AnimalMeshes.h
     src/wildlife/AnimalRagdoll.cpp
     src/wildlife/AnimalRagdoll.h
+    src/wildlife/Critters.cpp
+    src/wildlife/Critters.h
     src/wildlife/Species.cpp
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp

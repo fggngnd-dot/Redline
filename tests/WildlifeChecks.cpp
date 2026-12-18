@@ -9,7 +9,13 @@
 //   * holding E over the carcass skins it into a pelt;
 //   * at Bass Ackwards' counter the pelt sells for cash, and a licence and a
 //     bow can be bought;
-//   * walking into Old Ironjaw's country brings out the legendary bear.
+//   * walking into Old Ironjaw's country brings out the legendary bear;
+//   * every one of the 53 species builds a sound body (both levels of
+//     detail, standing on the ground, a sane triangle count);
+//   * Big Ernie's escapees (tigers, elephants...) never turn up near towns,
+//     but do out in the back country;
+//   * a rattlesnake coils when you walk up and bites if you keep coming;
+//   * ostriches run from you; a tiger stalks and attacks; an elephant charges.
 //
 // Run RedlineWildlifeChecks; it prints what happened and returns non-zero
 // if any check failed.
@@ -17,6 +23,7 @@
 #include "Simulation.h"
 #include "World.h"
 #include "wild/WildCountry.h"
+#include "wildlife/AnimalBody.h"
 
 #include <redline/Log.h>
 
@@ -217,6 +224,182 @@ int main()
             legend = legend || a->legendary == 0;
     }
     check(legend, "Old Ironjaw is out there", legend ? 1.0 : 0.0);
+
+    // ---- The dense roster ----
+    std::printf("Every species builds a body:\n");
+    {
+        int good = 0;
+        size_t most = 0;
+        std::string worst;
+        for (int i = 0; i < wildlife::kSpeciesCount; ++i)
+            for (int male = 0; male < 2; ++male) {
+                wildlife::AnimalLook look;
+                look.species = SpeciesId(i);
+                look.male = male == 1;
+                const wildlife::AnimalSkeleton sk(look);
+                bool ok = true;
+                for (int detailed = 0; detailed < 2; ++detailed) {
+                    const redline::SkinnedMeshData m = wildlife::buildAnimalMesh(sk, detailed == 1);
+                    const size_t tris = m.bindPose.indices.size() / 3;
+                    if (detailed == 1 && tris > most) {
+                        most = tris;
+                        worst = wildlife::species(i).name;
+                    }
+                    ok = ok && tris > 200 && tris < 40000 && m.weights.size() == m.bindPose.vertices.size();
+                    float lowest = 1e9f, highest = -1e9f;
+                    for (const redline::Vertex& v : m.bindPose.vertices) {
+                        ok = ok && std::isfinite(v.position.x) && std::isfinite(v.position.y) && std::isfinite(v.position.z) &&
+                             std::isfinite(v.color.r);
+                        lowest = std::min(lowest, v.position.y);
+                        highest = std::max(highest, v.position.y);
+                    }
+                    // Standing on the ground (feet within a few cm of it), no taller than it should be.
+                    ok = ok && lowest > -0.12f * sk.height() - 0.03f && lowest < 0.1f * sk.height() + 0.03f;
+                    ok = ok && highest < sk.height() * 3.0f + 1.0f;
+                    if (!ok) {
+                        std::printf("    bad body: %s %s (lowest %.3f, highest %.3f, %zu tris)\n", wildlife::species(i).name,
+                                    male ? "male" : "female", double(lowest), double(highest), tris);
+                        break;
+                    }
+                }
+                good += ok ? 1 : 0;
+            }
+        std::printf("    heaviest: %s, %zu triangles\n", worst.c_str(), most);
+        check(good == wildlife::kSpeciesCount * 2, "all species, both sexes, both levels of detail", good);
+        check(wildlife::kSpeciesCount >= 50, "a dense roster", wildlife::kSpeciesCount);
+    }
+
+    std::printf("Big Ernie's escapees keep to the back country:\n");
+    {
+        sim.wildlife().autoSpawn = true;
+        sim.wildlife().clear();
+        // Just outside a town: nothing exotic.
+        int exoticNearTown = 0, nearTown = 0;
+        for (const Settlement& st : world->settlements()) {
+            if (st.isCity)
+                continue;
+            const glm::vec2 at = st.centre + glm::vec2(st.radius + 250.0f, 0.0f);
+            sim.dropPlayerAt(at.x, at.y, 0.0f);
+            sim.wildlife().clear();
+            run(sim, idle, 4.0f);
+            for (const auto& a : sim.wildlife().animals()) {
+                ++nearTown;
+                exoticNearTown += wildlife::species(a->species).exotic ? 1 : 0;
+            }
+        }
+        check(nearTown > 0 && exoticNearTown == 0, "none near the towns", exoticNearTown);
+        // Deep in the Ironbacks and the far woods: some.
+        int exotic = 0, seen = 0;
+        std::set<int> exoticKinds;
+        const glm::vec2 spots[] = {den->position, meadow->position, den->position + glm::vec2(-900.0f, 500.0f),
+                                   meadow->position + glm::vec2(700.0f, -900.0f), den->position + glm::vec2(400.0f, 1200.0f)};
+        for (const glm::vec2& at : spots) {
+            sim.dropPlayerAt(at.x, at.y, 0.0f);
+            sim.wildlife().clear();
+            run(sim, idle, 5.0f);
+            for (const auto& a : sim.wildlife().animals()) {
+                ++seen;
+                if (wildlife::species(a->species).exotic) {
+                    ++exotic;
+                    exoticKinds.insert(int(a->species));
+                }
+            }
+        }
+        std::printf("    %d of %d animals out there were escapees, %zu kinds\n", exotic, seen, exoticKinds.size());
+        check(exotic > 0, "some out in the back country", exotic);
+    }
+
+    sim.wildlife().autoSpawn = false;
+    sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+    sim.wildlife().clear();
+    run(sim, idle, 0.5f);
+
+    std::printf("A rattlesnake in the grass:\n");
+    {
+        const glm::vec3 f0 = sim.player().feet();
+        const float y0 = sim.player().yaw();
+        const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        sim.wildlife().spawnSnake(*world, wildlife::SnakeKind::TimberRattler, flat(f0) + fw * 12.0f, y0);
+        const float health0 = sim.hunting().playerHealth();
+        SimInput walk;
+        walk.move = {0.0f, 1.0f};
+        walk.cameraYaw = std::atan2(fw.x, -fw.y);
+        bool coiled = false;
+        for (int i = 0; i < 10 * 60; ++i) {
+            sim.update(walk, Simulation::kStep);
+            for (const wildlife::Snake& sn : sim.wildlife().snakes())
+                coiled = coiled || sn.state == wildlife::SnakeState::Coil;
+            if (sim.hunting().playerHealth() < health0)
+                break;
+        }
+        check(coiled, "it coiled and rattled", coiled ? 1.0 : 0.0);
+        check(sim.hunting().playerHealth() < health0, "and bit when you kept coming", double(health0 - sim.hunting().playerHealth()));
+        run(sim, idle, 6.0f); // the venom works
+        std::printf("    health after the venom: %.0f\n", double(sim.hunting().playerHealth()));
+        sim.wildlife().clear();
+    }
+
+    std::printf("Ostriches run for it:\n");
+    {
+        run(sim, idle, 30.0f); // heal up
+        const glm::vec3 f0 = sim.player().feet();
+        const float y0 = sim.player().yaw();
+        const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        sim.wildlife().spawnFlock(*world, wildlife::BirdKind::Ostrich, flat(f0) + fw * 22.0f, 4, true);
+        SimInput go;
+        go.move = {0.0f, 1.0f};
+        go.sprint = true;
+        go.cameraYaw = std::atan2(fw.x, -fw.y);
+        float fastest = 0.0f;
+        for (int i = 0; i < 5 * 60; ++i) {
+            sim.update(go, Simulation::kStep);
+            for (const wildlife::Bird& b : sim.wildlife().birds())
+                if (b.kind == wildlife::BirdKind::Ostrich)
+                    fastest = std::max(fastest, b.walkSpeed);
+        }
+        check(fastest > 8.0f, "ran off at speed (m/s)", fastest);
+        sim.wildlife().clear();
+    }
+
+    std::printf("A tiger stalks you:\n");
+    {
+        sim.godMode = false;
+        const glm::vec3 f0 = sim.player().feet();
+        const float y0 = sim.player().yaw();
+        const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        sim.wildlife().spawnGroup(*world, SpeciesId::Tiger, flat(f0) + fw * 35.0f, 1);
+        bool hunted = false, attacked = false;
+        for (int i = 0; i < 25 * 60 && !attacked; ++i) {
+            sim.update(idle, Simulation::kStep);
+            for (const auto& a : sim.wildlife().animals())
+                if (a->species == SpeciesId::Tiger) {
+                    hunted = hunted || ((a->state == AnimalState::Stalk || a->state == AnimalState::Chase) && a->targetPlayer);
+                    attacked = attacked || a->state == AnimalState::Attack;
+                }
+        }
+        check(hunted, "it came for you", hunted ? 1.0 : 0.0);
+        check(attacked, "and attacked", attacked ? 1.0 : 0.0);
+        sim.wildlife().clear();
+        run(sim, idle, 3.0f);
+    }
+
+    std::printf("An elephant charges:\n");
+    {
+        const glm::vec3 f0 = sim.player().feet();
+        const float y0 = sim.player().yaw();
+        const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        sim.wildlife().spawnGroup(*world, SpeciesId::Elephant, flat(f0) + fw * 18.0f, 1);
+        bool charged = false;
+        SimInput walk;
+        walk.move = {0.0f, 1.0f};
+        walk.cameraYaw = std::atan2(fw.x, -fw.y);
+        for (int i = 0; i < 10 * 60 && !charged; ++i) {
+            sim.update(walk, Simulation::kStep);
+            for (const auto& a : sim.wildlife().animals())
+                charged = charged || (a->species == SpeciesId::Elephant && (a->state == AnimalState::Chase || a->state == AnimalState::Attack));
+        }
+        check(charged, "too close: it charged", charged ? 1.0 : 0.0);
+    }
 
     std::printf(g_failures == 0 ? "\nAll wildlife checks passed\n" : "\n%d wildlife check(s) FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;

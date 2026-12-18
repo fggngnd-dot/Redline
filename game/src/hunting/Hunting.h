@@ -54,6 +54,8 @@ struct Pelt {
     bool poached = false;
     bool bird = false;
     wildlife::BirdKind birdKind = wildlife::BirdKind::Crow;
+    bool snake = false;
+    wildlife::SnakeKind snakeKind = wildlife::SnakeKind::RatSnake;
     int value = 0; // what the store pays, dollars
     std::string name() const;
 };
@@ -87,7 +89,7 @@ public:
 
     // Health (animals bite).
     float playerHealth() const { return m_health; }
-    void playerHurt(float damage, wildlife::SpeciesId by);
+    void playerHurt(float damage, wildlife::SpeciesId by, const char* what = nullptr);
     void mauled();
 
     // The calendar.

@@ -331,7 +331,10 @@ bool writeRadioDemo(const std::string& path)
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
-//   --animals D                frame 1: every species posing in a row D m ahead (screenshots)
+//   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
+//   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
+//   --snake K D                frame 1: a snake of kind K (0 rattler .. 5 cobra) D m ahead
+//   --birds K N D              frame 1: a flock of N birds of kind K (0..19) landed D m ahead
 //   --herd S N D               frame 1: a group of N of species S (0 deer, 1 elk, 2 wolf, 3 coyote, 4 bear,
 //                              5 fox, 6 rabbit, 7 boar) D m ahead
 //   --legend I D               frame 1: legendary animal I (0 Old Ironjaw, 1 the Kessick Ghost) D m ahead
@@ -490,6 +493,9 @@ struct Options {
     float playerAt[3] = {};
     float animals = -1.0f;
     int herdSpecies = -1, herdCount = 0;
+    int animalsPage = -1;
+    int snakeKind = -1, birdKind = -1, birdCount = 0;
+    float snakeDistance = 0.0f, birdDistance = 0.0f;
     float herdDistance = 40.0f;
     int legend = -1;
     float legendDistance = 40.0f;
@@ -811,6 +817,15 @@ Options parseOptions(int argc, char** argv)
             o.hasPlayerAt = true;
         } else if (!std::strcmp(argv[i], "--animals") && i + 1 < argc) {
             o.animals = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--animals-page") && i + 1 < argc) {
+            o.animalsPage = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--snake") && i + 2 < argc) {
+            o.snakeKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.snakeDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--birds") && i + 3 < argc) {
+            o.birdKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.birdCount = int(std::strtol(argv[++i], nullptr, 10));
+            o.birdDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--herd") && i + 3 < argc) {
             o.herdSpecies = int(std::strtol(argv[++i], nullptr, 10));
             o.herdCount = int(std::strtol(argv[++i], nullptr, 10));
@@ -1702,10 +1717,36 @@ int run(int argc, char** argv)
                 const glm::vec3 at = playerAhead(25.0f);
                 sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(devSpecies % sandbox::wildlife::kSpeciesCount), {at.x, at.z}, 4);
             });
-            dev.addButton("SPAWN", "Every species in a row", "", [&] {
-                const float y = sim.player().yaw();
-                sim.wildlife().spawnShowcase(*world.world, playerAhead(14.0f), std::atan2(-std::sin(y), -std::cos(y)));
-            });
+            {
+                static const char* pageNames[] = {"Small animals in a row", "Woods and hills animals in a row",
+                                                  "Big game in a row", "Big Ernie's hunters in a row", "Big Ernie's giants in a row"};
+                for (int pg = 0; pg < 5; ++pg)
+                    dev.addButton("SPAWN", pageNames[pg], "Posing side on, about 20 m ahead.", [&, pg] {
+                        const float y = sim.player().yaw();
+                        sim.wildlife().spawnShowcase(*world.world, playerAhead(20.0f), std::atan2(-std::sin(y), -std::cos(y)), pg);
+                    });
+            }
+            {
+                std::vector<std::string> snakes, birds;
+                for (int i = 0; i < sandbox::wildlife::kSnakeKindCount; ++i)
+                    snakes.push_back(sandbox::wildlife::snakeName(sandbox::wildlife::SnakeKind(i)));
+                for (int i = 0; i < sandbox::wildlife::kBirdKindCount; ++i)
+                    birds.push_back(sandbox::wildlife::birdName(sandbox::wildlife::BirdKind(i)));
+                static int devSnake = 0, devBird = 0;
+                dev.addChoice("SPAWN", "Snake", "", snakes, [&] { return devSnake; }, [&](int v) { devSnake = v; });
+                dev.addButton("SPAWN", "Put the snake 6 m ahead", "", [&] {
+                    const glm::vec3 at = playerAhead(6.0f);
+                    sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(devSnake % sandbox::wildlife::kSnakeKindCount), {at.x, at.z},
+                                              sim.player().yaw() + 1.5f);
+                });
+                dev.addChoice("SPAWN", "Bird", "", birds, [&] { return devBird; }, [&](int v) { devBird = v; });
+                dev.addButton("SPAWN", "A flock 20 m ahead", "", [&] {
+                    const glm::vec3 at = playerAhead(20.0f);
+                    const auto k = sandbox::wildlife::BirdKind(devBird % sandbox::wildlife::kBirdKindCount);
+                    const auto& bi = sandbox::wildlife::birdInfo(k);
+                    sim.wildlife().spawnFlock(*world.world, k, {at.x, at.z}, std::max(bi.flockMin, 3), true);
+                });
+            }
             dev.addHeader("SPAWN", "PROPS");
             dev.addButton("SPAWN", "A heap of crates and barrels", "", [&] {
                 for (int i = 0; i < 24; ++i) {
@@ -2844,7 +2885,13 @@ int run(int argc, char** argv)
                 const glm::vec2 me(feet.x, feet.z);
                 if (opt.animals > 0.0f)
                     sim.wildlife().spawnShowcase(*world.world, feet + glm::vec3(fwd.x, 0.0f, fwd.y) * opt.animals,
-                                                 std::atan2(-fwd.x, -fwd.y));
+                                                 std::atan2(-fwd.x, -fwd.y), opt.animalsPage);
+                if (opt.snakeKind >= 0)
+                    sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(opt.snakeKind % sandbox::wildlife::kSnakeKindCount),
+                                              me + fwd * opt.snakeDistance, std::atan2(-fwd.x, -fwd.y) + 1.2f);
+                if (opt.birdKind >= 0)
+                    sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
+                                              me + fwd * opt.birdDistance, std::max(opt.birdCount, 1), true);
                 if (opt.herdSpecies >= 0)
                     sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
                                               me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));

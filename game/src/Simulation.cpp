@@ -174,6 +174,8 @@ public:
     {
         if (who & wildlife::WildlifeSystem::kBirdBit)
             return m_w.hurtBird(who, impulse);
+        if (who & wildlife::WildlifeSystem::kSnakeBit)
+            return m_w.hurtSnake(who, damage);
         wildlife::Animal* a = m_w.find(who);
         if (!a)
             return false;
@@ -799,11 +801,14 @@ void Simulation::stepWildlife(const SimInput& input)
             continue;
         if (godMode)
             continue;
-        m_hunting->playerHurt(a.damage, a.species);
-        for (const auto& animal : m_wildlife->animals())
-            if (animal->id == a.animal)
-                noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
-                            0x40000000u | a.animal});
+        m_hunting->playerHurt(a.damage, a.species, a.name);
+        if (a.name && !a.venom) // a snake bite
+            noteAttack({a.from, hud::AttackKind::Melee, a.damage, 0x40000000u | a.animal});
+        else if (!a.venom)
+            for (const auto& animal : m_wildlife->animals())
+                if (animal->id == a.animal)
+                    noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
+                                0x40000000u | a.animal});
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
