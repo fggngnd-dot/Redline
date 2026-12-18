@@ -192,12 +192,13 @@ bool streetPropCollider(const StreetProp& p, glm::vec3& min, glm::vec3& max)
     case StreetPropKind::UtilityBox: half = {0.45f, 0, 0.3f}; height = 1.15f; break;
     case StreetPropKind::Payphone: half = {0.3f, 0, 0.22f}; height = 1.8f; break;
     case StreetPropKind::Dumpster: half = {1.0f, 0, 0.64f}; height = 1.35f; break;
-    case StreetPropKind::Newsboxes: half = {0.78f, 0, 0.22f}; height = 1.1f; break;
-    case StreetPropKind::ParkingMeter: half = {0.1f, 0, 0.1f}; height = 1.45f; break;
-    case StreetPropKind::BikeRack: half = {1.25f, 0, 0.06f}; height = 0.95f; break;
-    case StreetPropKind::Mailbox: half = {0.27f, 0, 0.27f}; height = 1.4f; break;
     case StreetPropKind::Pallets: half = {0.62f, 0, 0.55f}; height = 1.15f; break;
-    default: return false; // manholes, and trash bags (soft: walked and driven over)
+    // Not solid (yet): manholes; trash bags (soft: walked and driven over);
+    // and the kerbside dressing (parking meters every few metres, bike racks,
+    // newspaper boxes, mailboxes), which as solid posts walled off the kerb:
+    // cars could no longer mount the sidewalk and emergency vehicles got
+    // stuck pulling over. Until they can be knocked over, cars pass them.
+    default: return false;
     }
     if (std::abs(std::sin(p.yaw)) > 0.7f) // turned a quarter: swap the sides
         std::swap(half.x, half.z);
