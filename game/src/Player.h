@@ -26,11 +26,12 @@ struct PlayerInput {
     bool walk = false;
     bool jump = false;        // pressed this step
     bool toggleRagdoll = false;
+    bool crouch = false;      // pressed this step: crouch (sneak) or stand back up
 };
 
 class Player {
 public:
-    enum class State { OnFoot, Ragdoll, GettingUp, InCar };
+    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden };
 
     Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
            float yaw);
@@ -43,6 +44,18 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+
+    // Stealth (stealth/). Crouched: slower, lower, quieter and harder to see.
+    bool crouched() const { return m_crouched && m_state == State::OnFoot; }
+    void setCrouched(bool c) { m_crouched = c; }
+    // Hiding (in a dumpster): the body is out of sight and the walking
+    // capsule waits out of the way until you climb out at `feet`.
+    void hide(const glm::vec3& spot, float yaw);
+    void unhide(const glm::vec3& feet, float yaw);
+    // A takedown from behind: for `seconds` the player holds still, arms
+    // locked round someone's neck (or swinging what's in their hand).
+    void startTakedown(float yaw, float seconds);
+    bool inTakedown() const { return m_takedown > 0.0f; }
 
     // Cars. While in one, the body sits in the seat (call sitIn every step
     // with where the seat is) and the walking capsule waits out of the way.
@@ -109,6 +122,10 @@ private:
     float m_stillTime = 0.0f;         // ragdoll: how long it has lain still
     float m_landing = 0.0f;           // hardest landing not yet taken (takeLanding)
     bool m_wantsUp = false;
+    bool m_crouched = false;
+    glm::vec3 m_hideSpot{0.0f};
+    float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
+    float m_takedown = 0.0f, m_takedownLength = 1.0f;
 
     // Getting up: blend from where the ragdoll ended to standing.
     redline::physics::HumanoidPose m_getUpFrom;

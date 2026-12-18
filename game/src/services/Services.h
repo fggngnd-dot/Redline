@@ -52,6 +52,10 @@ struct PlayerStatus {
     SuspectDescription description; // what they look like right now
     bool inWater = false;    // wading (leaves no scent)
     glm::vec2 wind{1.5f, 0.5f}; // where the wind blows toward (m/s), for the dogs
+    // Stealth (stealth/): how much the player stands out (light, crouching,
+    // moving; 1 = plainly visible) and whether they're out of sight in a hiding place.
+    float visibility = 1.0f;
+    bool hidden = false;
 };
 
 struct CarFire {
@@ -157,6 +161,12 @@ public:
     // The player was arrested or died: the manhunt is over, everyone goes back to work.
     void standDown();
 
+    // How sure this officer is that they've spotted the suspect (0..1; stealth/ shows it as their meter).
+    float spotted(uint32_t personId) const
+    {
+        auto it = m_crew.find(personId);
+        return it == m_crew.end() ? 0.0f : it->second.spotted;
+    }
     WantedLevel& wanted() { return m_wanted; }
     const WantedLevel& wanted() const { return m_wanted; }
     const std::vector<std::unique_ptr<ServiceUnit>>& units() const { return m_units; }

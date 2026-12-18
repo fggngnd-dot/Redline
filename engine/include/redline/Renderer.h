@@ -66,7 +66,9 @@ struct MeshInstance {
     // Per-instance values the shaders read. Cars: rgb = paint colour
     // (linear), w = flags added up: 1 headlights + tail lights, 2 brake
     // lights, 4 reversing lights, 8 metallic paint. 16 on anything: a horizon
-    // mesh (distant land, the sea) that ignores Environment::fogEnd. Zero for everything else.
+    // mesh (distant land, the sea) that ignores Environment::fogEnd. 32: see-through glass.
+    // 64: on the city's power grid (blackouts put its lights out; the static world has it).
+    // Zero for everything else.
     glm::vec4 params{0.0f};
 
     // Where the instance's mesh ends up in the world (for culling).
@@ -101,6 +103,13 @@ struct LocalLight {
     glm::vec3 direction{0, -1, 0}; // spot lights: the way the cone points
     float cosOuter = -2.0f;        // cos of the cone's half angle at its edge (below -1: no cone)
     float cosInner = -2.0f;        // ... where it reaches full brightness
+};
+
+// A district with its power out: a box on the ground (world X/Z) and how
+// dark it is (0 normal .. 1 out; it flickers on the way out and back).
+struct BlackoutArea {
+    glm::vec2 min{0.0f}, max{0.0f};
+    float level = 1.0f;
 };
 
 // One corner of a 2D triangle drawn over the finished frame (the HUD:
@@ -190,6 +199,12 @@ public:
     // Street lamps, headlights: the nearest kMaxLocalLights are used.
     static constexpr size_t kMaxLocalLights = 32;
     std::vector<LocalLight> localLights;
+    // Districts with no power (a blacked-out grid): lit windows, signs, glows
+    // and room lights of the static world (params.w flag 64) go dark in them.
+    static constexpr size_t kMaxBlackouts = 8;
+    std::vector<BlackoutArea> blackouts;
+    // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
+    void packBlackouts(glm::vec4* areas, float* levels) const;
 
     // The lights the shaders get: the nearest kMaxLocalLights (counting from
     // the edge of each one's reach), packed as three vec4s each:

@@ -441,6 +441,11 @@ int main()
                         k9StateName(d.state), d.lostWhy.c_str(), d.trackedMetres, d.position.x, d.position.z,
                         (unsigned long long)d.trailAt, (unsigned long long)sim.services().scent().firstIndex(),
                         (unsigned long long)sim.services().scent().endIndex());
+        for (const auto& u : sim.services().units())
+            if (u->k9)
+                std::printf("    K9 unit %u: phase %d for %.0f s, crew out %d, scene %.0f,%.0f, last known %.0f,%.0f, seen %.0f s ago\n", u->id,
+                            int(u->phase), u->phaseTime, int(u->crewOut), u->scene.x, u->scene.y, sim.services().wanted().lastKnown().x,
+                            sim.services().wanted().lastKnown().z, sim.services().wanted().sinceSeen(sim.time()));
     };
     auto dogState = [&]() {
         for (const auto& u : sim.services().units())
@@ -502,7 +507,7 @@ int main()
         sim.reportPlayer(2);
         layTrail(start, {{0.0f, -50.0f}, {40.0f, 0.0f}}, 2.0f, false, true); // ends where they got into a car
         sim.dropPlayerAt(start.x - 400.0f, start.z + 300.0f, 0.0f);   // long gone
-        took = run(sim, 300.0f, [&] { return heard("vehicle") || dogState() == K9Dog::State::Lost; });
+        took = run(sim, 300.0f, [&] { return heard("got into a vehicle") || dogState() == K9Dog::State::Lost; });
         check(heard("may have got into a vehicle"), "the dog followed the trail to where it ended at a car", took);
         if (!heard("may have got into a vehicle"))
             dogReport();
