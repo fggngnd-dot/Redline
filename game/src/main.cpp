@@ -3244,6 +3244,8 @@ int run(int argc, char** argv)
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
                 instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+                if (near && !bodyOverride)
+                    instances.back().shadowMesh = cm.bodyFar.get(); // far shadow cascades: the far model
                 if (near && cm.glass)
                     instances.push_back({cm.glass.get(), r, pos, glm::vec4(0.0f, 0.0f, 0.0f, 32.0f)}); // see-through
             }
@@ -3314,6 +3316,8 @@ int run(int argc, char** argv)
                 const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
                 instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                if (near)
+                    instances.back().shadowMesh = cm.wheelFar.get();
                 if (near)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
             }
@@ -3567,6 +3571,8 @@ int run(int argc, char** argv)
                         const bool near = glm::dot(d, d) < detail * detail;
                         instances.push_back({(near ? streetPropMeshes : streetPropFarMeshes)[size_t(p.kind)].get(), rot, p.position,
                                              glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)}); // on the grid: lamps go out in a blackout
+                        if (near)
+                            instances.back().shadowMesh = streetPropFarMeshes[size_t(p.kind)].get(); // far cascades: the simple one
                     }
                 }
             if (streetPropCache.size() > 4000) // wandered far: forget the old streets
