@@ -17,14 +17,21 @@
 //   variant_of chase_out              story beats with variants: only one of a beat's missions is offered
 //   start jail 6                      where it starts: a marker and the trigger radius (metres)
 //   repeatable                        side jobs that can be played again
+//   app "DoorDosh"                    a gig job: offered on Teo's phone (pause menu > JOBS), not by a start marker
 //
 //   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 Ozzie-ish, 1 Teo-ish, 2 Roz-ish)
+//   cast fare random voice random     a stranger: a new name (and voice) each run
 //   marker jail place "Crook County Jail"        a place on the map by name (map/MapPlaces)
 //   marker jail place "Crook County Jail" kerb   ... moved to the kerb of the nearest street
 //   marker spot at 120.5 -804                    world metres (x z)
 //   marker spot near bank 10 4                   another marker plus an offset (x z metres); when
 //                                                that one is at a kerb: 10 m along the traffic, 4 m
 //                                                toward the pavement (negative: out into the road)
+//   marker shop random food from teo within 300 1200 kerb
+//                                                a different map place each run: a category (rob, shop, food,
+//                                                gas, garage, home, activity, landmark, parking, dive...),
+//                                                optionally `type "Pizza"`, measured from Teo or a marker
+//   Text can name markers and cast: "Pick up the order at {shop}", "{fare} is waiting".
 //
 // Steps (the mission runs them in order; the ones marked "waits" hold until done):
 //   objective "Get to the garage"     the line at the bottom of the screen
@@ -55,8 +62,18 @@
 //   fail_if dead "Teo died."          fail states, until `clear_fail <kind>`:
 //   fail_if busted "Teo was arrested." /  fail_if wrecked getaway "The car is wrecked."
 //   fail_if far getaway 120 "You left the crew behind."  / fail_if actor_dead roz "Roz died."
+//   timer 150 "Deliver it"            a countdown on screen (`timer stop` hides it); with
+//   fail_if late "The food went cold."    ... the mission fails when it runs out
+//   cash_left 2                       reward: 2 per whole second left on the timer (tips)
+//   roll mood 3                       a dice roll: roll.mood is 1, 2 or 3 (for random variety)
+//   flee skip                         a cast member runs from Teo (gives up after a while, winded)
+//   fight skip                        ... or squares up and fights him
+//   catch skip                        waits: Teo gets hold of them (on foot, close), or they're down;
+//                                     caught.skip is then alive or dead
+//   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
-//                                     plus choice.<name> == <option name> inside this mission)
+//                                     plus choice.<name> == <option name>, roll.<name> == 2 and
+//                                     caught.<cast> == dead inside this mission)
 //   label x / jump x
 //   pass                              mission passed (marks done.<id>, autosaves)
 //   fail "reason"                     mission failed
@@ -74,7 +91,8 @@ const char* kindName(MissionKind k);
 
 struct CastMember {
     std::string id, name;
-    int voice = 0; // which of the dialogue voices
+    int voice = 0; // which of the dialogue voices (-1: a random one each run)
+    bool randomName = false; // a new name each run (strangers: fares, skips)
 };
 
 struct Marker {
@@ -87,17 +105,24 @@ struct Marker {
     float kerbYaw = 0.0f;   // with kerb: the way traffic on that side drives (radians, 0 = +Z)
     bool hasKerb = false;   // kerbYaw is set (also for markers near a kerb marker)
     bool resolved = false;
+    // Random markers (a new place each run):
+    int category = -1;      // map::PlaceCategory (-1: not random)
+    std::string type;       // ... of this type only ("Pizza")
+    std::string from;       // measured from: "teo" (default) or a marker
+    float minDist = 0.0f, maxDist = 1e9f;
+    bool wantKerb = false;  // (kerb, kept for re-rolling)
+    std::string name;       // the place's name, for {marker} in text
 };
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,
 };
 
-enum class FailKind { Dead, Busted, Wrecked, Far, ActorDead };
+enum class FailKind { Dead, Busted, Wrecked, Far, ActorDead, Late };
 
 struct Step {
     Op op = Op::Nop;
@@ -118,6 +143,7 @@ struct Mission {
     MissionKind kind = MissionKind::Side;
     int act = 0;
     bool repeatable = false;
+    std::string app; // gig jobs: the phone app that offers it
     std::string startMarker;
     float startRadius = 5.0f;
     std::vector<CastMember> cast;

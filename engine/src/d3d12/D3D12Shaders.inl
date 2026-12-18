@@ -49,6 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
+    float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -92,14 +93,87 @@ SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
 SamplerState sAniso : register(s3);
 
+// The clustered light grid (Renderer::LightGrid, root SRV t17): street
+// lamps, headlights, signs... Each cluster lists the lights that can reach
+// it. Light rows hold float bits; positions are camera-relative.
+StructuredBuffer<uint4> gLights : register(t17);
+uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
+// (first index, count) of the cluster at this pixel and distance along the view.
+uint2 lightCluster(float depth, float2 pixel)
+{
+    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
+    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
+    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
+    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
+    return uint2(h >> 12, h & 4095u);
+}
+// Light `li` arriving at rel: colour x brightness (0 outside its reach or cone); L toward it.
+float3 lightAt(uint li, float3 rel, out float3 L)
+{
+    float4 P = asfloat(gLights[li * 3u]);
+    float3 Lv = P.xyz - rel;
+    float d2 = dot(Lv, Lv);
+    L = Lv * rsqrt(max(d2, 1e-6));
+    if (d2 >= P.w * P.w)
+        return 0.0;
+    float fall = 1.0 - d2 / (P.w * P.w);
+    float atten = fall * fall / (d2 + 0.5);
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w > -1.5) {
+        float4 D = asfloat(gLights[li * 3u + 2u]);
+        atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+    }
+    return C.rgb * atten;
+}
+
+// Light `li` scattered toward the eye by the air along the ray dir * s
+// (camera-relative), a <= s <= b: the 1 / distance^2 integral in closed form
+// (no noise), with the light's reach and cone taken where the ray passes closest.
+float3 lightHalo(uint li, float3 dir, float a, float b)
+{
+    float4 P = asfloat(gLights[li * 3u]);
+    float tc = dot(P.xyz, dir);
+    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.15; // a soft core (a lamp seen through the haze is a glow, not a hard disc)
+    float h = sqrt(h2);
+    float sc = clamp(tc, a, b);
+    float3 Lv = P.xyz - dir * sc;
+    float d2 = dot(Lv, Lv);
+    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    if (d2 >= r2)
+        return 0.0;
+    float fall = 1.0 - d2 / r2;
+    float k = fall * fall * (atan((b - tc) / h) - atan((a - tc) / h)) / h;
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w > -1.5) {
+        float4 D = asfloat(gLights[li * 3u + 2u]);
+        k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
+    }
+    return C.rgb * k;
+}
+
+// The sky's shape from single scattering: air (Rayleigh, blue, even all
+// round) and haze (Mie, white, bright toward the sun), relative to the same
+// height 90 degrees round from the sun (see the OpenGL skyColor).
+float3 skyScatter(float c)
+{
+    const float3 tauR = float3(0.0464, 0.108, 0.265);
+    const float tauM = 0.05, g = 0.76;
+    float pR = 0.0596831 * (1.0 + c * c);
+    float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
+    return tauR * pR + tauM * pM;
+}
+
 float3 skyColor(float3 dir)
 {
     float up = saturate(dir.y);
     float3 sky = lerp(gSkyHorizon, gSkyZenith, pow(up, 0.55));
     float down = saturate(-dir.y * 4.0);
     sky = lerp(sky, gSkyHorizon * 0.75 + gGroundBounce * 0.25, down);
-    float s = max(dot(dir, gSunDir), 0.0);
-    sky += gSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(gSunIntensity, 1.0); // the moon: a much smaller glow
+    float3 sd = normalize(gSunDir);
+    float3 shape = pow(skyScatter(dot(dir, sd)) / skyScatter(max(dir.y, 0.0) * sd.y), 0.35) * 0.85;
+    sky *= lerp(float3(1.0, 1.0, 1.0), shape, (1.0 - 0.8 * gCloudCover) * saturate(gSunIntensity));
+    float s = max(dot(dir, sd), 0.0);
+    sky += gSunColor * pow(s, 64.0) * 0.4 * min(gSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -356,7 +430,7 @@ float3 relFromDepth(float2 uv, float depth)
 }
 
 // Height fog, integrated along the view ray (thick near the ground, thin up high).
-float fogAmount(float3 rel, bool horizon = false)
+float3 fogAmount(float3 rel, bool horizon = false)
 {
     float dist = length(rel);
     float3 P = rel + gCameraPos;
@@ -365,7 +439,9 @@ float fogAmount(float3 rel, bool horizon = false)
     float amount = gFogDensity * exp(-k * max(gCameraPos.y, 0.0)) * dist;
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
-    float fog = 1.0 - exp(-amount);
+    // Aerial perspective: the air scatters blue more than red, so distance
+    // goes blue-grey (per channel).
+    float3 fog = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
     if (gFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
     return fog;
 }
@@ -630,6 +706,42 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // into a box behind the glass, so you see walls, floor and ceiling with
 // real perspective, from any angle, at the cost of a few instructions.
 // uv: 0..1 across the pane (v down). seed: 0..1. size: pane width/height (m).
+// One window's light (look step 5): who is in, and what lamp they use.
+// building: a seed per building (or face), cell: the window's (bay, storey),
+// night: 0 day .. 1 night, t: seconds. Offices light whole floors (a few
+// desks dark), homes light rooms one by one; every few minutes someone
+// switches a light on or off; a stairwell column stays lit at night; lamps
+// run warm incandescent to cool fluorescent, with the odd flickering TV or
+// coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+float4 windowLight(float building, float2 cell, float night, float t)
+{
+    bool office = frac(building * 5.31) > 0.62;
+    float rnd = hash12(cell + float2(building * 71.0, building * 29.0));
+    float period = 180.0 + 420.0 * frac(rnd * 31.7);
+    float flip = hash12(float2(rnd * 97.0, floor(t / period + frac(rnd * 3.1))));
+    float on;
+    if (office) {
+        float occ = lerp(0.75, 0.32, night) * lerp(0.7, 1.3, frac(building * 9.73));
+        on = step(hash12(float2(cell.y, building * 113.0)), occ) * step(0.1, frac(rnd * 17.3));
+        on = max(on, step(0.985, lerp(rnd, flip, 0.5)));
+    } else {
+        float occ = lerp(0.08, 0.5, night) * lerp(0.6, 1.4, frac(building * 9.73));
+        on = step(lerp(rnd, flip, 0.3), occ);
+    }
+    on = max(on, step(0.94, hash12(float2(cell.x, building * 7.0))) * step(0.5, night)); // the stairwell
+    float p = frac(rnd * 37.0 + building * 3.3);
+    float3 c;
+    if (office)
+        c = p < 0.55 ? float3(0.80, 0.90, 1.0) : (p < 0.85 ? float3(0.96, 0.95, 0.90) : float3(1.0, 0.82, 0.60));
+    else if (p < 0.42) c = float3(1.0, 0.62, 0.32);
+    else if (p < 0.70) c = float3(1.0, 0.78, 0.52);
+    else if (p < 0.84) c = float3(0.95, 0.93, 0.86);
+    else if (p < 0.93) c = float3(0.78, 0.88, 1.0);
+    else if (p < 0.975) c = float3(0.30, 0.45, 1.0) * (0.6 + 0.4 * sin(t * 7.0 + rnd * 40.0) * sin(t * 2.3 + rnd * 9.0)); // a TV
+    else c = frac(rnd * 7.7) < 0.5 ? float3(0.9, 0.3, 1.0) : float3(1.0, 0.3, 0.4);
+    return float4(c * (0.35 + 0.65 * frac(rnd * 13.0)) * on, on);
+}
+
 float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
 {
     float3 dp1 = ddx(P), dp2 = ddy(P);
@@ -676,8 +788,10 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
     }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
-    lit = step(lerp(0.88, 0.45, night), frac(seed * 17.31));
-    float3 lamp = lerp(float3(1.0, 0.72, 0.45), float3(0.85, 0.9, 1.0), step(0.75, frac(seed * 41.7)));
+    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
+    lit = wl.a;
+    float3 lamp = wl.rgb * 1.3;
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
     float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
@@ -725,8 +839,6 @@ float groundOcclusion(float3 rel, float3 N)
 // Street lamps, headlights, signs... (Renderer::localLights), read from the
 // clustered light grid (Renderer::LightGrid, root SRV t17): this pixel's
 // cluster lists the lights that can reach it. Light rows hold float bits.
-StructuredBuffer<uint4> gLights : register(t17);
-uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
 
 #ifdef PROBE
 static const bool kNoLocalLights = true; // the grid's cells are the main camera's screen tiles
@@ -738,37 +850,17 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     float3 sum = 0.0;
     if (kNoLocalLights || gLightGrid.w < 0.5)
         return sum;
-    float depth = dot(rel, gCameraForward);
-    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
-    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
-    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
-    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
-    uint first = h >> 12, count = h & 4095u;
-    for (uint k = 0; k < count; ++k) {
-        uint li = gridUint(first + k, (uint)gLightGrid.y);
-        float4 P = asfloat(gLights[li * 3u]);
-        float3 Lv = P.xyz - rel;
-        float r = P.w;
-        float d2 = dot(Lv, Lv);
-        if (d2 >= r * r)
-            continue;
-        float3 L = Lv * rsqrt(max(d2, 1e-6));
+    uint2 cl = lightCluster(dot(rel, gCameraForward), pixel);
+    for (uint k = 0; k < cl.y; ++k) {
+        float3 L;
+        float3 radiance = lightAt(gridUint(cl.x + k, (uint)gLightGrid.y), rel, L);
         float NdotL = dot(N, L);
-        if (NdotL <= 0.0)
-            continue;
-        float fall = 1.0 - d2 / (r * r);
-        float atten = fall * fall / (d2 + 0.5);
-        float4 C = asfloat(gLights[li * 3u + 1u]);
-        if (C.w > -1.5) {
-            float4 D = asfloat(gLights[li * 3u + 2u]);
-            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
-        }
-        if (atten <= 0.0)
+        if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
         float3 H = normalize(L + V);
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
-        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
 }
@@ -921,11 +1013,12 @@ LitOut LitPS(LitVSOut i)
         metal *= 1.0 - w;
         mirror = w * (0.2 + 0.35 * frac(rnd * 7.31)); // some panes catch the sky, some show the room
         // Lights on inside: a few by day, most at night, warm or cool.
-        float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
-        if (storefront) lit = window ? lerp(0.15, 1.0, gNightLights) : 0.0;
-        float3 lamp = lerp(float3(1.0, 0.70, 0.40), float3(0.80, 0.88, 1.0), step(0.8, frac(rnd * 37.0)));
-        emissive = lamp * lit * lerp(0.05, 0.45, gNightLights) * (0.35 + 0.65 * frac(rnd * 13.0));
-        emissive += lamp * w * (1.0 - detail) * gNightLights * 0.12; // far away: the average glow
+        float4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, gNightLights, gTime);
+        float3 lamp = wl.rgb;
+        if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
+        else if (!window) lamp = float3(0.0, 0.0, 0.0);
+        emissive = lamp * lerp(0.05, 0.45, gNightLights);
+        emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
@@ -945,9 +1038,9 @@ LitOut LitPS(LitVSOut i)
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
-        float rnd = hash12(floor(float2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
-        float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
-        emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
+        float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
+        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
+        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
@@ -1241,8 +1334,9 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     }
 
-    float fog = fogAmount(i.rel, horizon);
-    color = lerp(color, skyColor(-V) * 0.95, fog);
+    float3 fog3 = fogAmount(i.rel, horizon);
+    float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
+    color = lerp(color, skyColor(-V) * 0.95, fog3);
 
     LitOut o;
     o.color = float4(color, paneAlpha);
@@ -1258,8 +1352,37 @@ LitOut LitPS(LitVSOut i)
 // ---------------------------------------------------------------------------
 // Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
 constexpr const char* kPost = R"HLSL(
-// t0 = lit colour, t1 = depth, t2 = surface (normal + reflection weight)
-float4 CompositePS(FullscreenOut i) : SV_Target
+// Contact shadows (look step 7): a short march toward the sun in screen
+// space catches the small shadows the shadow map is too coarse for (feet,
+// kerbs, props, window reveals). Only the direct light is darkened:
+// colour minus the ambient part (t7).
+float3 applyContactShadow(float3 color, float3 ambient, float3 rel, float3 N, float2 pixel)
+{
+    float3 L = normalize(gSunDir);
+    float sunUp = saturate(gSunIntensity) * smoothstep(-0.02, 0.1, L.y);
+    float dist = length(rel);
+    if (sunUp <= 0.0 || dist > 60.0 || dot(N, L) <= 0.0 || gShadowsEnabled < 0.5)
+        return color;
+    float reach = min(0.4 + dist * 0.012, 1.2);
+    float jitter = hash12(pixel + frac(gTime * 5.3) * 517.0);
+    float3 start = rel + N * (0.02 + dist * 0.001);
+    float hit = 0.0;
+    [loop] for (int k = 0; k < 8; ++k) {
+        float3 S = start + L * reach * (k + jitter) / 8.0;
+        float4 c = mul(gViewProj, float4(S, 1.0));
+        if (c.w <= gNearPlane) break;
+        float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
+        if (any(uv < 0.0) || any(uv > 1.0)) break;
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        if (d <= 0.0) continue;
+        float behind = c.w - gNearPlane / d;
+        if (behind > 0.02 && behind < 0.6) { hit = 1.0; break; }
+    }
+    float shade = hit * sunUp * (1.0 - smoothstep(40.0, 60.0, dist)) * 0.85;
+    return color - max(color - ambient, 0.0) * shade;
+}
+
+float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
     float depth = tSrc1.Load(px).r;
@@ -1275,6 +1398,8 @@ float4 CompositePS(FullscreenOut i) : SV_Target
     float3 color = tSrc0.Load(px).rgb;
     if (gAoEnabled > 0.5) // t3 = ambient light, t4 = ambient occlusion
         color = max(color - tSrc3.Load(px).rgb * (1.0 - tSrc4.Load(px).r), 0.0);
+    color = applyContactShadow(color, tSrc3.Load(px).rgb, relFromDepth(i.uv, depth),
+                               normalize(tSrc2.Load(px).xyz), i.pos.xy);
     float4 surf = tSrc2.Load(px);
     float weight = surf.w;
     if (weight > 0.002) {
@@ -1325,6 +1450,64 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         color += refl * weight;
     }
     return float4(color, 1.0);
+}
+
+// Volumetric light (look step 6): sun shafts through the haze (the sun's
+// shadow cascades, t3) and halos round lamps (the light grid), marched along
+// each pixel's ray through the height fog, jittered per frame for TAA.
+float volumeShadow(float3 rel, float viewDepth)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 3; ++k)
+        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
+    float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    return tShadowMap.SampleCmpLevelZero(sShadow, float3(uv, c), ls.z - 0.0002);
+}
+
+float3 volumetricLight(float3 dir, float reach, float2 pixel)
+{
+    float g = gVolume.w;
+    float cosS = dot(dir, normalize(gSunDir));
+    float hg = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosS, 1e-4), 1.5);
+    float3 sun = gSunColor * gSunIntensity * smoothstep(-0.05, 0.1, gSunDir.y) * hg * gVolume.x;
+    float jitter = hash12(pixel + float2(frac(gTime * 7.31) * 913.0, frac(gTime * 3.17) * 577.0));
+    float fwd = dot(dir, gCameraForward);
+    float3 sum = 0.0;
+    float T = 1.0, prev = 0.0;
+    [loop] for (int i = 0; i < 12; ++i) {
+        float x = (float(i) + jitter) / 12.0;
+        float t = reach * x * x; // more steps near the camera
+        float dt = t - prev;
+        prev = t;
+        float3 rel = dir * t;
+        float dens = gFogDensity * exp(-gFogFalloff * max(rel.y + gCameraPos.y, 0.0));
+        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd);
+        if (gLightGrid.w > 0.5 && gVolume.y > 0.0) {
+            uint2 cl = lightCluster(t * fwd, pixel);
+            float3 halo = 0.0;
+            [loop] for (uint k = 0; k < min(cl.y, 12u); ++k)
+                halo += lightHalo(gridUint(cl.x + k, (uint)gLightGrid.y), dir, t - dt, t);
+            sum += T * dens * halo * (0.0795775 * gVolume.y);
+        }
+        T *= exp(-dens * dt);
+    }
+    return sum;
+}
+
+// t0 = lit colour, t1 = depth, t2 = surface (normal + reflection weight)
+float4 CompositePS(FullscreenOut i) : SV_Target
+{
+    float4 c = CompositeScene(i);
+    if (gVolume.x > 0.0 || gVolume.y > 0.0) {
+        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
+        float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
+        float dist = depth > 0.0 ? length(rel) : gVolume.z;
+        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy);
+    }
+    return c;
 }
 
 // Scene probe face, before the scene: the sky. gDrawParams.xyz = the face's
@@ -1615,41 +1798,74 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
 // depth around it on screen (corners, the foot of a wall, under a car are
 // darker). Samples a hemisphere over the surface and checks each sample
 // against what the screen shows there. t1 = depth, t2 = surface (normal).
+float3 relAt(float2 uv, out bool sky)
+{
+    float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+    sky = d <= 0.0;
+    return relFromDepth(uv, max(d, 1e-7));
+}
+
+// Ground-truth ambient occlusion (GTAO; see the OpenGL kSsaoFragment): in a
+// few slices through the view direction, find the highest horizon on each
+// side and integrate the cosine-weighted sky the normal can still see.
 float4 SsaoPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float depth = tSrc1.Load(px).r;
     if (depth <= 0.0) return 1.0;
-    float3 rel = relFromDepth(i.uv, depth);
+    float3 P = relFromDepth(i.uv, depth);
     float viewDist = gNearPlane / depth; // along the view axis
     if (viewDist > 250.0) return 1.0;
+    float dist = length(P);
+    float3 dir = P / dist;
+    float3 V = -dir;
     float3 N = normalize(tSrc2.Load(px).xyz);
     float radius = clamp(0.5 + viewDist * 0.035, 0.5, 3.5);
-    float3 T = normalize(abs(N.y) < 0.9 ? cross(N, float3(0.0, 1.0, 0.0)) : cross(N, float3(1.0, 0.0, 0.0)));
-    float3 B = cross(N, T);
-    float spin = hash12(i.pos.xy) * 6.2831853;
-    const int COUNT = 12;
-    float occlusion = 0.0;
-    [loop] for (int k = 0; k < COUNT; ++k) {
-        float f = (k + 0.5) / COUNT;
-        float a = spin + k * 2.39996;
-        float r = sqrt(f);
-        float3 h = float3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - r * r, 0.0)));
-        float scale = lerp(0.12, 1.0, f * f);
-        float3 S = rel + (T * h.x + B * h.y + N * h.z) * radius * scale + N * 0.03;
-        float4 c = mul(gViewProj, float4(S, 1.0));
-        if (c.w <= gNearPlane) continue;
-        float2 uv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
-        if (any(uv < 0.0) || any(uv > 1.0)) continue;
-        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
-        if (d <= 0.0) continue;
-        float sceneDist = gNearPlane / d;
-        float inFront = c.w - sceneDist;
-        float range = smoothstep(0.0, 1.0, radius / max(abs(viewDist - sceneDist), 1e-3));
-        occlusion += step(0.02 + viewDist * 0.0015, inFront) * range;
+    float3 side = normalize(abs(dir.y) < 0.99 ? cross(dir, float3(0.0, 1.0, 0.0)) : cross(dir, float3(1.0, 0.0, 0.0)));
+    float4 c0 = mul(gViewProj, float4(P, 1.0)), c1 = mul(gViewProj, float4(P + side * radius, 1.0));
+    float radiusPx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * gScreenSize);
+    if (radiusPx < 1.0) return 1.0;
+    radiusPx = min(radiusPx, 160.0);
+    float noise = hash12(i.pos.xy);
+    float spin = noise * 3.14159265;
+    float visibility = 0.0;
+    [unroll] for (int s = 0; s < 2; ++s) {
+        float phi = spin + s * 1.5707963;
+        float2 d = float2(cos(phi), sin(phi));
+        bool skyD;
+        float3 Pd = relAt(i.uv + d * 4.0 * gInvScreenSize, skyD);
+        float3 dir3 = normalize(Pd) * dist - P;
+        dir3 = normalize(dir3 - V * dot(dir3, V) + 1e-6);
+        float3 axis = normalize(cross(dir3, V));
+        float3 projN = N - axis * dot(N, axis);
+        float projLen = length(projN);
+        float cosN = clamp(dot(projN, V) / max(projLen, 1e-4), -1.0, 1.0);
+        float n = sign(dot(projN, dir3)) * acos(cosN);
+        float h[2];
+        [unroll] for (int side2 = 0; side2 < 2; ++side2) {
+            float2 sd2 = side2 == 0 ? d : -d;
+            float best = -1.0;
+            [loop] for (int k = 0; k < 6; ++k) {
+                float f = (k + frac(noise * 7.0 + k * 0.618)) / 6.0;
+                float2 uv = i.uv + sd2 * (f * f * radiusPx + 1.5) * gInvScreenSize;
+                if (any(uv < 0.0) || any(uv > 1.0)) break;
+                bool sky;
+                float3 S = relAt(uv, sky) - P;
+                if (sky) continue;
+                float len = length(S);
+                float cosH = dot(S / max(len, 1e-4), V);
+                best = max(best, lerp(cosH, -1.0, saturate(len / radius - 1.0)));
+            }
+            h[side2] = best;
+        }
+        float h0 = n + max(-acos(h[1]) - n, -1.5707963);
+        float h1 = n + min(acos(h[0]) - n, 1.5707963);
+        float a0 = (cosN + 2.0 * h0 * sin(n) - cos(2.0 * h0 - n)) * 0.25;
+        float a1 = (cosN + 2.0 * h1 * sin(n) - cos(2.0 * h1 - n)) * 0.25;
+        visibility += projLen * (a0 + a1);
     }
-    float ao = saturate(1.0 - 1.5 * occlusion / COUNT);
-    ao = lerp(ao * ao, 1.0, smoothstep(120.0, 250.0, viewDist));
+    float ao = pow(saturate(visibility * 0.5), 1.3); // a little extra punch in the creases
+    ao = lerp(ao, 1.0, smoothstep(120.0, 250.0, viewDist));
     return float4(ao, ao, ao, 1.0);
 }
 

@@ -1,0 +1,587 @@
+#include "WorldAudio.h"
+
+#include "Pedestrians.h"
+#include "Player.h"
+#include "Simulation.h"
+#include "World.h"
+#include "services/Services.h"
+#include "wildlife/Wildlife.h"
+
+#include <redline/Audio.h>
+
+#include <glm/geometric.hpp>
+#include <algorithm>
+#include <cmath>
+
+namespace sandbox {
+
+using redline::audio::ClipPtr;
+using redline::audio::LoopVoice;
+using redline::audio::OneShotVoice;
+using redline::audio::SoundBank;
+
+namespace {
+
+constexpr float kPi = 3.14159265358979f;
+
+uint32_t hashStep(uint32_t& s)
+{
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    return s;
+}
+float unit(uint32_t& s) { return float(hashStep(s) >> 8) * (1.0f / 16777216.0f); }
+
+float smooth(float a, float b, float x)
+{
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// 1 at night, 0 by day, easing over dawn (5-7) and dusk (19-21).
+float nightAmount(float hour)
+{
+    const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
+    if (h < 12.0f)
+        return 1.0f - smooth(5.0f, 7.0f, h);
+    return smooth(19.0f, 21.0f, h);
+}
+
+bool insidePlace(const World& world, const glm::vec3& p)
+{
+    for (const PlaceSite& s : world.placeSites())
+        if (s.valid() && p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && p.y < 12.0f)
+            return true;
+    return false;
+}
+
+// Which species' calls, from assets/sounds/animals/.
+const char* callName(wildlife::SpeciesId s)
+{
+    using wildlife::SpeciesId;
+    switch (s) {
+    case SpeciesId::Elk: return "animals/elk_bugle";
+    case SpeciesId::Wolf: return "animals/wolf_howl";
+    case SpeciesId::Coyote: return "animals/coyote";
+    case SpeciesId::BlackBear: return "animals/bear_growl";
+    case SpeciesId::RedFox: return "animals/fox_scream";
+    case SpeciesId::Boar: return "animals/boar_grunt";
+    default: return nullptr; // deer and rabbits keep quiet
+    }
+}
+
+// How far each call carries (metres): a howl crosses a valley, a grunt doesn't.
+float callReach(wildlife::SpeciesId s)
+{
+    using wildlife::SpeciesId;
+    switch (s) {
+    case SpeciesId::Wolf: return 1200.0f;
+    case SpeciesId::Elk: return 900.0f;
+    case SpeciesId::Coyote: return 700.0f;
+    case SpeciesId::RedFox: return 350.0f;
+    case SpeciesId::BlackBear: return 120.0f;
+    case SpeciesId::Whitetail: return 140.0f;
+    case SpeciesId::Boar: return 90.0f;
+    default: return 0.0f;
+    }
+}
+
+} // namespace
+
+const char* stepSurfaceName(StepSurface s)
+{
+    switch (s) {
+    case StepSurface::Concrete: return "concrete";
+    case StepSurface::Wood: return "wood";
+    case StepSurface::Gravel: return "gravel";
+    case StepSurface::Grass: return "grass";
+    case StepSurface::Sand: return "sand";
+    default: return "concrete";
+    }
+}
+
+StepSurface stepSurfaceAt(const World& world, const glm::vec3& feet, bool indoors)
+{
+    if (indoors)
+        return StepSurface::Wood;
+    const glm::vec2 p(feet.x, feet.z);
+    const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+    const glm::vec2 lo = world.blockMin(bx, bz);
+    const float size = world.settings().blockSize;
+    const bool inRoad = p.x < lo.x || p.y < lo.y || p.x > lo.x + size || p.y > lo.y + size;
+    if (inRoad) {
+        // The strip we're on: along X (low-Z side) or along Z (low-X side).
+        const bool alongX = p.y < lo.y;
+        const bool alongZ = p.x < lo.x;
+        const bool road = (alongX && world.roadAlongX(bx, bz)) || (alongZ && world.roadAlongZ(bx, bz)) ||
+                          (alongX && alongZ && world.intersection(bx, bz));
+        if (road)
+            return StepSurface::Concrete;
+    }
+    const Island& island = world.island();
+    if (island.shoreDistance(p) < 30.0f && island.heightAt(p) < 3.0f)
+        return StepSurface::Sand;
+    switch (world.blockKind(bx, bz)) {
+    case BlockKind::Urban:
+    case BlockKind::Landmark: return StepSurface::Concrete;
+    case BlockKind::Park: return StepSurface::Grass;
+    case BlockKind::Shore: return StepSurface::Grass;
+    case BlockKind::River: return StepSurface::Gravel;
+    case BlockKind::Water: return StepSurface::Sand;
+    case BlockKind::Rural:
+    default: return island.mountainAmount(p) > 0.4f ? StepSurface::Gravel : StepSurface::Grass;
+    }
+}
+
+const char* ambienceName(AmbienceBed b)
+{
+    switch (b) {
+    case AmbienceBed::CityDay: return "amb/city_day";
+    case AmbienceBed::CityNight: return "amb/city_night";
+    case AmbienceBed::Park: return "amb/park";
+    case AmbienceBed::Woods: return "amb/woods";
+    case AmbienceBed::Night: return "amb/night";
+    case AmbienceBed::Wind: return "amb/wind";
+    case AmbienceBed::Lake: return "amb/lake";
+    default: return "";
+    }
+}
+
+const char* gunTailAt(const World& world, const glm::vec3& at)
+{
+    for (const PlaceSite& s : world.placeSites())
+        if (s.valid() && at.x > s.x0 && at.x < s.x1 && at.z > s.z0 && at.z < s.z1 && at.y < 12.0f) {
+            const float area = (s.x1 - s.x0) * (s.z1 - s.z0);
+            return area > 900.0f ? "guns/tail_stairwell" : "guns/tail_room"; // big halls ring long
+        }
+    const glm::vec2 p(at.x, at.z);
+    if (world.density(p) < 0.15f)
+        return nullptr;
+    const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+    const BlockKind kind = world.blockKind(bx, bz);
+    if (kind != BlockKind::Urban && kind != BlockKind::Landmark)
+        return nullptr; // parks and the lakefront: open
+    // Deep inside a block, between the buildings: an alley. On the street or
+    // its pavement: the street's walls.
+    const glm::vec2 lo = world.blockMin(bx, bz);
+    const float size = world.settings().blockSize;
+    const float inside = std::min(std::min(p.x - lo.x, lo.x + size - p.x), std::min(p.y - lo.y, lo.y + size - p.y));
+    return inside > 7.0f ? "guns/tail_alley" : "guns/tail_street";
+}
+
+AmbienceMix ambienceAt(const World& world, const glm::vec3& listener, float hour, bool indoors, bool inCar)
+{
+    AmbienceMix m;
+    const glm::vec2 p(listener.x, listener.z);
+    const float night = nightAmount(hour);
+    const float day = 1.0f - night;
+    const float urban = smooth(0.12f, 0.45f, world.density(p));
+    const float rural = 1.0f - urban;
+    const BlockKind kind = world.blockKind(world.blockX(p.x), world.blockZ(p.y));
+    const float park = (kind == BlockKind::Park || kind == BlockKind::Shore) ? 1.0f : 0.0f;
+    const Island& island = world.island();
+    const float mountain = smooth(0.15f, 0.6f, island.mountainAmount(p));
+    const float shore = island.inLake(p) ? 1.0f : smooth(160.0f, 15.0f, std::abs(island.shoreDistance(p)));
+    // Height above the street: up on a roof or a mountain the street noise falls away.
+    const float high = smooth(25.0f, 120.0f, listener.y - world.groundHeight(p));
+
+    auto& g = m.gain;
+    const float city = urban * (1.0f - 0.45f * park) * (1.0f - 0.6f * high);
+    g[size_t(AmbienceBed::CityDay)] = city * day;
+    g[size_t(AmbienceBed::CityNight)] = city * night;
+    g[size_t(AmbienceBed::Park)] = day * std::max(park * 0.9f, rural * (1.0f - mountain) * 0.25f);
+    g[size_t(AmbienceBed::Woods)] = day * rural * (1.0f - 0.5f * mountain) * (1.0f - 0.5f * shore);
+    g[size_t(AmbienceBed::Night)] = night * std::clamp(rural + park * 0.6f + urban * 0.12f, 0.0f, 1.0f) * (1.0f - 0.6f * mountain);
+    g[size_t(AmbienceBed::Wind)] = std::clamp(mountain * rural + high * 0.7f + shore * 0.15f, 0.0f, 1.0f);
+    g[size_t(AmbienceBed::Lake)] = shore;
+    for (float& x : g)
+        x = std::clamp(x, 0.0f, 1.0f);
+    if (indoors)
+        m.muffle = 0.35f;
+    else if (inCar)
+        m.muffle = 0.55f;
+    return m;
+}
+
+WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
+{
+    SoundBank& bank = SoundBank::shared();
+    for (int i = 0; i < kAmbienceBeds; ++i) {
+        if (ClipPtr clip = bank.get(ambienceName(AmbienceBed(i)))) {
+            // Start each bed somewhere different so two places never line up.
+            m_beds[size_t(i)] = std::make_shared<LoopVoice>(clip, redline::audio::Bus::Effects, clip->seconds() * 0.13f * float(i));
+            m_device.add(m_beds[size_t(i)]);
+        }
+    }
+    for (int s = 0; s < int(StepSurface::Count); ++s)
+        for (int r = 0; r < 2; ++r) {
+            if (StepSurface(s) == StepSurface::Sand && r == 1)
+                continue; // nobody recorded running on sand: the walking steps stand in
+            m_steps[size_t(s)][size_t(r)] =
+                bank.takes(std::string("steps/") + stepSurfaceName(StepSurface(s)) + (r ? "_run" : "_walk"));
+        }
+    m_el = bank.takes("amb/el_train");
+    m_bang = bank.takes("fire/explosion");
+    m_bangFar = bank.takes("fire/explosion_far");
+    for (FireVoice& f : m_fires) {
+        f.crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
+        f.roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"), redline::audio::Bus::Effects, 7.0f);
+        m_device.add(f.crackle);
+        m_device.add(f.roar);
+    }
+    m_calls.resize(size_t(wildlife::kSpeciesCount));
+    for (int s = 0; s < wildlife::kSpeciesCount; ++s)
+        if (const char* name = callName(wildlife::SpeciesId(s)))
+            m_calls[size_t(s)] = bank.takes(name);
+}
+
+WorldAudio::~WorldAudio()
+{
+    for (auto& b : m_beds)
+        if (b)
+            m_device.remove(b.get());
+    for (FireVoice& f : m_fires) {
+        m_device.remove(f.crackle.get());
+        m_device.remove(f.roar.get());
+    }
+}
+
+void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right)
+{
+    for (const Blast& b : blasts) {
+        const float size = std::clamp(b.radius * b.strength / 140.0f, 0.15f, 1.2f); // a car's tank ~1
+        const float dist = glm::length(b.position - listener);
+        const bool far = dist > 280.0f;
+        const auto& takes = far && !m_bangFar.empty() ? m_bangFar : m_bang;
+        oneShot(takes, b.position, (far ? 2.2f : 1.3f) * size, 1.05f - 0.15f * size, listener, right, 3000.0f);
+    }
+}
+
+void WorldAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
+                         const glm::vec3& listener, const glm::vec3& right, float reach)
+{
+    if (takes.empty())
+        return;
+    const glm::vec3 d = at - listener;
+    const float dist = glm::length(d);
+    const float ref = std::max(2.0f, reach * 0.12f);
+    const float g = gain / (1.0f + (dist / ref) * (dist / ref) * 0.5f);
+    if (g < 0.004f || dist > reach)
+        return;
+    OneShotVoice::Params p;
+    p.gain = g;
+    p.pan = dist > 0.5f ? glm::dot(d / dist, right) * 0.75f : 0.0f;
+    p.pitch = pitch;
+    p.cutoffHz = 18000.0f / (1.0f + dist / 180.0f); // the air takes the top off far sounds
+    p.delay = dist / 343.0f;
+    m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
+}
+
+void WorldAudio::footstep(const glm::vec3& at, StepSurface surface, bool running, float gain, const glm::vec3& listener,
+                          const glm::vec3& right)
+{
+    const auto& takes = m_steps[size_t(surface)][running ? 1 : 0];
+    const auto& fallback = m_steps[size_t(surface)][running ? 0 : 1];
+    oneShot(takes.empty() ? fallback : takes, at, gain, 0.94f + 0.12f * unit(m_seed), listener, right, 45.0f);
+    ++m_stepsPlayed;
+}
+
+void WorldAudio::update(const Simulation& sim, const World& world, const glm::vec3& listener,
+                        const glm::vec3& listenerRight, float hour, bool paused, float dt)
+{
+    m_stepsPlayed = 0;
+    m_callsPlayed = 0;
+    if (paused)
+        return;
+    m_time += dt;
+    const Player& player = sim.player();
+    const bool inCar = sim.playerCar() != nullptr;
+    const bool indoors = insidePlace(world, listener);
+
+    // Ambience.
+    const AmbienceMix mix = ambienceAt(world, listener, hour, indoors, inCar);
+    for (int i = 0; i < kAmbienceBeds; ++i) {
+        if (!m_beds[size_t(i)])
+            continue;
+        m_beds[size_t(i)]->gain = mix.gain[size_t(i)] * (0.35f + 0.65f * mix.muffle) * 0.9f;
+        m_beds[size_t(i)]->cutoffHz = mix.muffle < 1.0f ? 600.0f + 4000.0f * mix.muffle : 20000.0f;
+    }
+
+    // Burning cars: the nearest two crackle, and roar once they're well alight.
+    {
+        std::vector<std::pair<float, const CarFire*>> burning;
+        for (const CarFire& f : sim.services().fires())
+            if (!f.out && f.smoulder <= 0.0f && f.burning > 0.0f) {
+                const float d = glm::length(f.position - listener);
+                if (d < 160.0f)
+                    burning.emplace_back(d, &f);
+            }
+        std::sort(burning.begin(), burning.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < 2; ++i) {
+            FireVoice& v = m_fires[i];
+            if (i >= burning.size()) {
+                v.crackle->gain = 0.0f;
+                v.roar->gain = 0.0f;
+                continue;
+            }
+            const auto& [d, f] = burning[i];
+            const glm::vec3 off = f->position - listener;
+            const float near01 = 1.0f / (1.0f + (d / 8.0f) * (d / 8.0f));
+            const float pan = d > 0.5f ? glm::dot(off / d, listenerRight) * 0.7f : 0.0f;
+            const float muffle = 0.4f + 0.6f * mix.muffle;
+            v.crackle->gain = std::min(1.0f, 0.3f + f->intensity) * near01 * 1.2f * muffle;
+            v.roar->gain = smooth(0.4f, 1.0f, f->intensity) * near01 * 1.4f * muffle;
+            v.crackle->pan = pan;
+            v.roar->pan = pan;
+            v.crackle->cutoffHz = v.roar->cutoffHz = 16000.0f / (1.0f + d / 60.0f);
+        }
+    }
+
+    // The El: a train every minute or two when you're near its tracks.
+    m_elTimer -= dt;
+    if (m_elTimer <= 0.0f) {
+        m_elTimer = 70.0f + 90.0f * unit(m_seed);
+        const int bx = world.blockX(listener.x), bz = world.blockZ(listener.z);
+        const float size = world.settings().blockSize, road = world.roadWidth();
+        float best = 1e30f;
+        glm::vec3 at(0.0f);
+        for (int dz = -2; dz <= 2; ++dz)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const int x = bx + dx, z = bz + dz;
+                const glm::vec2 lo = world.blockMin(x, z);
+                if (world.elX(x, z)) { // runs along X on the block's low-Z side
+                    const glm::vec3 p(std::clamp(listener.x, lo.x, lo.x + size), 7.0f, lo.y - road * 0.5f);
+                    const float d = glm::length(p - listener);
+                    if (d < best) { best = d; at = p; }
+                }
+                if (world.elZ(x, z)) {
+                    const glm::vec3 p(lo.x - road * 0.5f, 7.0f, std::clamp(listener.z, lo.y, lo.y + size));
+                    const float d = glm::length(p - listener);
+                    if (d < best) { best = d; at = p; }
+                }
+            }
+        if (best < 220.0f)
+            oneShot(m_el, at, 1.1f * (0.35f + 0.65f * mix.muffle), 0.97f + 0.06f * unit(m_seed), listener, listenerRight, 400.0f);
+    }
+
+    // Footsteps: a step lands each half stride cycle.
+    auto stepFor = [&](uint32_t id, const LocomotionState& loco, const glm::vec3& feet, float gain, bool inside) {
+        Feet& f = m_feet[id];
+        const int before = int(std::floor(f.phase / kPi));
+        const int now = int(std::floor(loco.phase / kPi));
+        const bool moved = f.known && before != now && loco.grounded && loco.speed > 0.35f;
+        f.phase = loco.phase;
+        f.known = true;
+        if (!moved)
+            return;
+        const bool running = loco.speed > 2.8f;
+        const float g = gain * (running ? 1.0f : 0.55f + 0.2f * std::min(1.0f, loco.speed / 1.5f));
+        footstep(feet, stepSurfaceAt(world, feet, inside), running, g, listener, listenerRight);
+    };
+    if (player.state() == Player::State::OnFoot) {
+        const float gain = player.crouched() ? 0.18f : 0.5f;
+        stepFor(0, player.locomotion(), player.feet(), gain, indoors);
+    }
+    // The nearest people (a crowd of steps further off is part of the street ambience).
+    std::vector<std::pair<float, const Pedestrian*>> near;
+    for (const auto& p : sim.pedestrians().people()) {
+        const float d = glm::length(p->position - listener);
+        if (d < 30.0f)
+            near.emplace_back(d, p.get());
+    }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (near.size() > 10)
+        near.resize(10);
+    for (const auto& [d, p] : near)
+        stepFor(p->id + 1, p->loco, p->position, 0.32f, insidePlace(world, p->position));
+    if (m_feet.size() > 400) { // forget people long gone
+        std::unordered_map<uint32_t, Feet> keep;
+        for (const auto& [d, p] : near)
+            if (auto it = m_feet.find(p->id + 1); it != m_feet.end())
+                keep.emplace(it->first, it->second);
+        if (auto it = m_feet.find(0); it != m_feet.end())
+            keep.emplace(0, it->second);
+        m_feet.swap(keep);
+    }
+
+    // The animals.
+    using wildlife::AnimalState;
+    using wildlife::SpeciesId;
+    const float night = nightAmount(hour);
+    for (const auto& a : sim.wildlife().animals()) {
+        const SpeciesId sp = a->species;
+        const auto& takes = m_calls[size_t(sp)];
+        if (takes.empty() || a->state == AnimalState::Dead)
+            continue;
+        const float reach = callReach(sp);
+        const float dist = glm::length(a->position - listener);
+        if (dist > reach)
+            continue;
+        const int last = m_lastState.count(a->id) ? m_lastState[a->id] : -1;
+        m_lastState[a->id] = int(a->state);
+        const bool startled = last != int(a->state) &&
+                              (a->state == AnimalState::Alert || a->state == AnimalState::Flee);
+        const bool angry = a->state == AnimalState::Attack || a->state == AnimalState::Chase;
+        float& next = m_nextCall.try_emplace(a->id, 5.0f + 40.0f * unit(m_seed)).first->second;
+        next -= dt;
+        bool call = false;
+        float gain = 1.0f;
+        switch (sp) {
+        case SpeciesId::Wolf: // the pack's leader howls, mostly at night
+            call = (a->leader || a->group < 0) && next <= 0.0f && unit(m_seed) < 0.25f + 0.75f * night;
+            if (next <= 0.0f) next = 45.0f + 60.0f * unit(m_seed);
+            break;
+        case SpeciesId::Coyote:
+            call = next <= 0.0f && unit(m_seed) < 0.15f + 0.85f * night;
+            if (next <= 0.0f) next = 50.0f + 90.0f * unit(m_seed);
+            break;
+        case SpeciesId::Elk: // bulls bugle
+            call = a->male && next <= 0.0f;
+            if (next <= 0.0f) next = 35.0f + 60.0f * unit(m_seed);
+            break;
+        case SpeciesId::RedFox:
+            call = next <= 0.0f && unit(m_seed) < night;
+            if (next <= 0.0f) next = 70.0f + 120.0f * unit(m_seed);
+            break;
+        case SpeciesId::Boar: // grunting as they root about, squealing when chased or charging
+            call = next <= 0.0f;
+            if (next <= 0.0f) next = (angry || startled ? 1.5f : 6.0f) + 8.0f * unit(m_seed);
+            gain = angry ? 1.0f : 0.6f;
+            break;
+        case SpeciesId::BlackBear: // only when it's had enough of you
+            call = (angry || (startled && a->threatIsPlayer)) && next <= 0.0f;
+            if (call) next = 5.0f + 5.0f * unit(m_seed);
+            break;
+        default: break;
+        }
+        if (!call)
+            continue;
+        const float pitch = (a->legendary >= 0 ? 0.9f : 1.0f) * (0.95f + 0.1f * unit(m_seed));
+        oneShot(takes, a->position + glm::vec3(0, 1.0f, 0), gain * (0.4f + 0.6f * mix.muffle), pitch, listener,
+                listenerRight, reach);
+        ++m_callsPlayed;
+    }
+    if (m_lastState.size() > 2000) {
+        m_lastState.clear();
+        m_nextCall.clear();
+    }
+}
+
+bool renderWorldAudioDemo(const std::string& path)
+{
+    redline::audio::AudioDevice mixer(false);
+    const int sr = int(mixer.sampleRate());
+    SoundBank& bank = SoundBank::shared();
+    std::vector<float> all, block(size_t(512 * 2));
+    auto run = [&](float seconds) {
+        for (int b = 0; b < int(seconds * float(sr) / 512.0f); ++b) {
+            std::fill(block.begin(), block.end(), 0.0f);
+            mixer.mix(block.data(), 512);
+            all.insert(all.end(), block.begin(), block.end());
+        }
+    };
+    uint32_t seed = 77;
+    // Each ambience bed for a few seconds, crossfading into the next.
+    std::vector<std::shared_ptr<LoopVoice>> beds;
+    for (int i = 0; i < kAmbienceBeds; ++i)
+        if (ClipPtr c = bank.get(ambienceName(AmbienceBed(i)))) {
+            beds.push_back(std::make_shared<LoopVoice>(c));
+            mixer.add(beds.back());
+        }
+    for (size_t i = 0; i < beds.size(); ++i) {
+        for (size_t j = 0; j < beds.size(); ++j)
+            beds[j]->gain = j == i ? 0.9f : 0.0f;
+        run(7.0f);
+    }
+    for (auto& b : beds)
+        b->gain = 0.0f;
+    // Footsteps on each surface: walking, then running, over a quiet city bed.
+    if (!beds.empty())
+        beds[0]->gain = 0.25f;
+    for (int s = 0; s < int(StepSurface::Count); ++s)
+        for (int r = 0; r < 2; ++r) {
+            if (StepSurface(s) == StepSurface::Sand && r == 1)
+                continue;
+            const auto takes = bank.takes(std::string("steps/") + stepSurfaceName(StepSurface(s)) + (r ? "_run" : "_walk"));
+            for (int k = 0; k < 8 && !takes.empty(); ++k) {
+                OneShotVoice::Params p;
+                p.gain = r ? 0.6f : 0.45f;
+                p.pitch = 0.94f + 0.12f * unit(seed);
+                p.pan = (k % 2 ? 0.08f : -0.08f);
+                mixer.add(std::make_shared<OneShotVoice>(takes[hashStep(seed) % takes.size()], p));
+                run(r ? 0.34f : 0.52f);
+            }
+            run(0.4f);
+        }
+    if (!beds.empty())
+        beds[0]->gain = 0.0f;
+    // The El overhead, then every animal (over the night bed).
+    for (const ClipPtr& c : bank.takes("amb/el_train")) {
+        OneShotVoice::Params p;
+        p.gain = 0.9f;
+        mixer.add(std::make_shared<OneShotVoice>(c, p));
+        run(c->seconds() + 0.5f);
+    }
+    if (beds.size() > size_t(AmbienceBed::Night))
+        beds[size_t(AmbienceBed::Night)]->gain = 0.5f;
+    for (int s = 0; s < wildlife::kSpeciesCount; ++s) {
+        const char* name = callName(wildlife::SpeciesId(s));
+        if (!name)
+            continue;
+        for (const ClipPtr& c : bank.takes(name)) {
+            OneShotVoice::Params p;
+            p.gain = 0.8f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(std::min(c->seconds(), 9.0f) + 0.4f);
+        }
+    }
+    if (beds.size() > size_t(AmbienceBed::Night))
+        beds[size_t(AmbienceBed::Night)]->gain = 0.0f;
+    // A pistol shot in the open, then in a street, an alley, a room and a stairwell.
+    const auto pistol = bank.takes("guns/pistol");
+    for (const char* space : {"", "guns/tail_street", "guns/tail_alley", "guns/tail_room", "guns/tail_stairwell"}) {
+        if (pistol.empty())
+            break;
+        OneShotVoice::Params p;
+        p.gain = 0.7f;
+        mixer.add(std::make_shared<OneShotVoice>(pistol[0], p));
+        for (const ClipPtr& c : *space ? bank.takes(space) : bank.takes("guns/distant")) {
+            OneShotVoice::Params t;
+            t.gain = *space ? 0.45f : 0.2f;
+            t.delay = *space ? 0.004f : 0.045f;
+            mixer.add(std::make_shared<OneShotVoice>(c, t));
+            break;
+        }
+        run(2.5f);
+    }
+    // A car fire taking hold, then going up; a blast far off.
+    {
+        auto crackle = std::make_shared<LoopVoice>(bank.get("fire/car_fire"));
+        auto roar = std::make_shared<LoopVoice>(bank.get("fire/large_fire"));
+        mixer.add(crackle);
+        mixer.add(roar);
+        crackle->gain = 0.6f;
+        run(4.0f);
+        roar->gain = 0.8f;
+        run(4.0f);
+        for (const ClipPtr& c : bank.takes("fire/explosion")) {
+            OneShotVoice::Params p;
+            p.gain = 0.9f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(std::min(c->seconds(), 6.0f));
+        }
+        crackle->gain = 0.0f;
+        roar->gain = 0.0f;
+        for (const ClipPtr& c : bank.takes("fire/explosion_far")) {
+            OneShotVoice::Params p;
+            p.gain = 0.9f;
+            mixer.add(std::make_shared<OneShotVoice>(c, p));
+            run(c->seconds());
+        }
+    }
+    run(1.0f);
+    return redline::audio::writeWav(path, all, sr);
+}
+
+} // namespace sandbox

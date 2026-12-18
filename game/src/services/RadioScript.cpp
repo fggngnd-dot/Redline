@@ -372,4 +372,76 @@ std::string sayable(const std::string& text)
     return out;
 }
 
+namespace {
+void replaceAll(std::string& s, const std::string& from, const std::string& to)
+{
+    for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+        s.replace(at, from.size(), to);
+}
+bool startsWith(const std::string& s, const std::string& p) { return s.compare(0, p.size(), p) == 0; }
+} // namespace
+
+std::string relayed(const std::string& callsign, const std::string& unitText)
+{
+    std::string t = unitText;
+    // Peel the radio etiquette off the front: "Dispatch, Squad 12, copy. ..."
+    for (bool again = true; again;) {
+        again = false;
+        for (const std::string& p : {std::string("Dispatch, "), std::string("Dispatch: "), callsign + ", ", callsign + ". ", callsign,
+                                     std::string("copy, "), std::string("Copy, "), std::string("copy. "), std::string("Copy. "), std::string(", ")})
+            if (!p.empty() && startsWith(t, p)) {
+                t.erase(0, p.size());
+                again = true;
+            }
+    }
+    // Their first person becomes her third person.
+    static const std::pair<const char*, const char*> kSwap[] = {
+        {"I'm going to", "they're going to"}, {"I'm ", "they're "}, {"I've got", "they've got"}, {"I've ", "they've "},
+        {"I have ", "they have "}, {"I don't ", "they don't "}, {"I can't ", "they can't "}, {"so we don't spoil the track", "so the track isn't spoiled"}, {"I'll ", "they'll "}, {"my partner", "their partner"}, {"We're ", "They're "},
+        {"we're ", "they're "}, {"We've ", "They've "}, {"we've ", "they've "}, {"We'll ", "They'll "}, {"we'll ", "they'll "},
+        {"we lost", "they lost"}, {"We lost", "They lost"}, {"We have ", "They have "}, {"we have ", "they have "},
+        {"Get me a", "They need a"}, {"get me a", "they need a"}, {"Need EMS", "Needs EMS"}, {"Show me ", ""}, {"show me ", ""},
+        {"Step it up!", "Requesting backup!"}, {" me ", " them "}, {"Is dispatch down?", ""},
+    };
+    for (const auto& [from, to] : kSwap)
+        replaceAll(t, from, to);
+    while (!t.empty() && (t.back() == ' ' || t.back() == ','))
+        t.pop_back();
+    if (t.empty())
+        return callsign + ".";
+    // Short fragments read as status ("en route."), the rest as "<unit> advises".
+    t[0] = char(std::tolower(static_cast<unsigned char>(t[0])));
+    if (startsWith(t, "they're "))
+        return callsign + " is " + t.substr(8);
+    if (startsWith(t, "they've got "))
+        return callsign + " has " + t.substr(12);
+    if (startsWith(t, "they've "))
+        return callsign + " has " + t.substr(8);
+    if (startsWith(t, "en route") || startsWith(t, "responding") || startsWith(t, "on scene") || startsWith(t, "transporting") ||
+        startsWith(t, "out at") || startsWith(t, "still in pursuit") || startsWith(t, "in pursuit"))
+        return callsign + ", " + t;
+    return callsign + " advises, " + t;
+}
+
+std::string withoutAck(const std::string& text)
+{
+    for (const char* lead : {"Copy, ", "Ten-four, "}) {
+        if (!startsWith(text, lead))
+            continue;
+        std::string rest = text.substr(std::strlen(lead));
+        for (const char* who : {"Squad ", "K9 ", "Unit "}) {
+            if (!startsWith(rest, who))
+                continue;
+            const size_t end = rest.find_first_of(".!?");
+            if (end == std::string::npos)
+                return {};
+            size_t next = end + 1;
+            while (next < rest.size() && rest[next] == ' ')
+                ++next;
+            return rest.substr(next);
+        }
+    }
+    return text;
+}
+
 } // namespace sandbox::radio

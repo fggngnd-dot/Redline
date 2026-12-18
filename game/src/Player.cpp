@@ -62,6 +62,9 @@ Player::Player(PhysicsWorld& world, const HumanoidRig& rig, const glm::vec3& fee
       m_controller(world, CharacterSettings{.height = rig.height(), .mass = rig.mass()}, feet),
       m_ragdoll(world, rig), m_active(m_ragdoll), m_yaw(yaw)
 {
+    // Teo keeps his feet better than anyone on the street, and gets up under fire.
+    m_active.setToughness(1.8f);
+    m_active.setHitsKeepDown(false);
     m_rig.poseToWorld(locomotionPose(m_loco), feet, yawRotation(m_yaw), m_bones);
 }
 
@@ -137,6 +140,30 @@ void Player::stagger(const motion::Hit& hit)
     m_active.hit(hit);
 }
 
+bool Player::shot(const motion::Hit& hit, bool knocks)
+{
+    using Mode = motion::ActiveRagdoll::Mode;
+    if (m_state == State::InCar || m_state == State::Hidden)
+        return false;
+    m_flinch = 0.35f;
+    if (m_state == State::Ragdoll) {
+        // Already reeling: it shakes him (a balance he may still catch). Down
+        // or falling: the body jerks, but it doesn't keep him on the ground.
+        motion::Hit h = hit;
+        if (m_active.mode() != Mode::Balancing || m_staggerGuard > 0.0f)
+            h.severity = 0.0f, h.impulse *= 0.3f;
+        if (m_active.mode() == Mode::Balancing && m_staggerGuard > 0.0f)
+            h.impulse = glm::vec3(0.0f); // a flinch only: no stacking up into a fall
+        m_active.hit(h);
+        return false;
+    }
+    if (m_state == State::GettingUp || !knocks || m_staggerGuard > 0.0f)
+        return false; // flinches and keeps going
+    m_staggerGuard = 2.5f;
+    stagger(hit);
+    return true;
+}
+
 void Player::startStagger()
 {
     m_ragdoll.activate(m_bones, velocity());
@@ -209,6 +236,9 @@ void Player::step(const PlayerInput& input, float dt)
         weaponHold.posed = false; // limp, getting up or sitting: the hands aren't holding a pose
     m_time += dt;
     m_stateTime += dt;
+    m_flinch = std::max(0.0f, m_flinch - dt);
+    if (m_state == State::OnFoot)
+        m_staggerGuard = std::max(0.0f, m_staggerGuard - dt); // (counts once he's back on his feet)
     switch (m_state) {
     case State::OnFoot: stepOnFoot(input, dt); break;
     case State::Ragdoll: stepRagdoll(input, dt); break;
@@ -306,6 +336,8 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     if (m_crouched)
         maxSpeed = input.walk ? kSneakSlow : kSneakSpeed;
     maxSpeed *= body.speed;
+    if (m_flinch > 0.0f)
+        maxSpeed *= 1.0f - 0.5f * (m_flinch / 0.35f); // jolted by a hit: a half step, then on
     if (aiming)
         maxSpeed = std::min(maxSpeed, kAimMoveSpeed * std::min(body.speed, 1.0f)); // careful steps with a weapon up
     glm::vec3 target = wish * maxSpeed;
@@ -551,6 +583,7 @@ void Player::startGettingUp()
     m_horizontalVelocity = glm::vec3(0.0f);
     m_state = State::GettingUp;
     m_stateTime = 0.0f;
+    m_staggerGuard = std::max(m_staggerGuard, 1.5f); // a moment on his feet before the next one can floor him
 }
 
 void Player::stepGettingUp(float dt)

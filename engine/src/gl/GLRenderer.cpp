@@ -901,6 +901,28 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_resolveShader->set("uAo", 2);
     static const bool showAo = std::getenv("REDLINE_SHOW_AO") != nullptr; // debugging: draw only the occlusion
     m_resolveShader->set("uAoEnabled", ambientOcclusion ? (showAo ? 2 : 1) : 0);
+    // Volumetric light: the haze, the sun's shadow map and the light grid.
+    applyEnvironment(*m_resolveShader, env);
+    bindTexture(3, m_sceneSurface);
+    m_resolveShader->set("uSurface", 3);
+    glActiveTexture(GL_TEXTURE0 + 4);
+    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+    m_resolveShader->set("uShadowMap", 4);
+    m_resolveShader->set("uShadowsEnabled", shadowsEnabled ? 1 : 0);
+    m_resolveShader->set("uLightViewProj", lightViewProj);
+    m_resolveShader->set("uInvViewProj", glm::inverse(viewProj));
+    m_resolveShader->set("uViewProj", viewProj);
+    m_resolveShader->set("uCameraPos", camera.position);
+    m_resolveShader->set("uFogDensity", env.fogDensity);
+    m_resolveShader->set("uFogFalloff", env.fogHeightFalloff);
+    m_resolveShader->set("uTime", env.time);
+    m_resolveShader->set("uVolume", glm::vec4(std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f),
+                                              volumetricReach, volumetricForward));
+    m_resolveShader->set("uLightGrid", 9);
+    m_resolveShader->set("uLightGridInfo", glm::vec4(float(m_lightGrid.headerRow), float(m_lightGrid.indexRow),
+                                                     LightGrid::sliceScale(), m_lightGrid.lights > 0 ? 1.0f : 0.0f));
+    m_resolveShader->set("uViewForward", -glm::vec3(glm::transpose(unjittered.view)[2]));
+    m_resolveShader->set("uScreenSize", glm::vec2(viewportSize));
     drawFullscreen();
 
     // 3b) Temporal AA: blend with last frame's result, moved to where it is now.

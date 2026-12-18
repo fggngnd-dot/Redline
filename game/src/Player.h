@@ -51,6 +51,17 @@ public:
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);
+    // Teo shot (by the police or anyone else). He is tougher than the people
+    // on the street: a round to the body makes him flinch and slows him for a
+    // moment but he keeps his feet and can shoot back or run; only a hit to
+    // the legs or head (`knocks`) staggers him, at most once every couple of
+    // seconds, and lying down he isn't kept pinned by more hits. Returns true
+    // if it staggered him.
+    bool shot(const motion::Hit& hit, bool knocks);
+    // Seconds left of the brief slow-down from the last flinch (0 = none).
+    float flinch() const { return m_flinch; }
+    // Seconds before another bullet can stagger him.
+    float staggerGuard() const { return m_staggerGuard; }
     // The active ragdoll (staggering, falling, down) while state() is Ragdoll.
     const motion::ActiveRagdoll& activeRagdoll() const { return m_active; }
 
@@ -85,6 +96,7 @@ public:
     // A good point for the camera to look at (upper chest).
     glm::vec3 focus() const;
     bool onGround() const { return m_controller.onGround(); }
+    const LocomotionState& locomotion() const { return m_loco; } // stride phase (footsteps)
 
     // What's in the player's hands and whether they're aiming (set by the
     // combat system before each step). While aiming, the body faces
@@ -145,6 +157,8 @@ private:
     glm::vec3 m_hideSpot{0.0f};
     float m_crouchBlend = 0.0f;       // 0 standing .. 1 fully crouched (eases between)
     float m_takedown = 0.0f, m_takedownLength = 1.0f;
+    float m_flinch = 0.0f;       // a bullet flinch: brief slow-down
+    float m_staggerGuard = 0.0f; // no bullet stagger until this runs out
 
     // Getting up: blend from where the ragdoll ended to standing (motion
     // capture when the clips are there).

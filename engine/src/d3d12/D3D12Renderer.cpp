@@ -93,6 +93,7 @@ struct FrameConstants {
     glm::mat4 viewProjNoJitter;  // motion vectors
     glm::vec4 cameraFx;        // motion blur strength, max length (px), reprojection valid, lens effects
     glm::vec4 focus;           // depth of field: focus distance, aperture, near scale, on
+    glm::vec4 volume;          // volumetric light: sun strength, lamp strength, reach (m), haze forward scatter
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -1070,6 +1071,7 @@ void D3D12Renderer::createShadowMaps()
         m_device->CreateDepthStencilView(m_shadowMap.resource.Get(), &dv, dsvHandle(DSV_SHADOW0 + c));
     }
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
+    writeSrv(T_COMPOSITE, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades); // volumetric light
     m_allocatedShadowSize = shadowMapSize;
 }
 
@@ -1268,6 +1270,7 @@ void D3D12Renderer::releaseSizeDependentTargets()
     fillTablesWithNulls();
     writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
+    writeSrv(T_COMPOSITE, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades); // volumetric light
     writeSurfaceTextureViews();
     writeProbeViews();
 }
@@ -1298,6 +1301,7 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     fillTablesWithNulls();
     writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
+    writeSrv(T_COMPOSITE, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades); // volumetric light
     if (m_width > 0) // the size-dependent tables were wiped too
         writeSizeDependentViews();
     else
@@ -1617,6 +1621,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.cameraFx = {motionBlur ? motionBlurStrength * std::min(perFrame, 2.0f) : 0.0f,
                        48.0f * float(m_height) / 1080.0f, m_taa.motionValid ? 1.0f : 0.0f, lensEffects ? 1.0f : 0.0f};
         const DepthOfField& dof = depthOfField;
+        fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

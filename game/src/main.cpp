@@ -56,6 +56,7 @@
 //   F10               traffic and people on/off
 
 #include "CarAudio.h"
+#include "WorldAudio.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -191,13 +192,14 @@ bool writeRadioDemo(const std::string& path)
     const std::vector<RadioLine> script = {
         line(RadioVoice::Dispatcher, 0, "Dispatch",
              sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
-        line(RadioVoice::Officer, 2, "Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District."),
-        line(RadioVoice::Dispatcher, 0, "Dispatch", "Copy, Squad 12."),
-        line(RadioVoice::Chatter, 41, "Unit 41", "41, show me out on a traffic stop, Wacky Drive near Wells Street.", true),
-        line(RadioVoice::Officer, 3, "Squad 13",
-             "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup."),
+        // One voice on the scanner (vvslov): she retells the units herself.
+        line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::relayed("Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District.")),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", "Unit 41, copy, you're out on a traffic stop, Wacky Drive near Wells Street.", true),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
-        line(RadioVoice::Officer, 3, "Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60.")),
     };
     sandbox::SpeechEngine engine;
     redline::log::info("Radio demo voice: " + engine.backend());
@@ -280,6 +282,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
+//   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
@@ -351,6 +354,7 @@ bool writeRadioDemo(const std::string& path)
 //   --menu-row N               with --menu: move the selection down N rows
 //   --menu-time S              with --menu intro: start the intro S seconds in
 //   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
+//   --world-audio-demo FILE.wav write every ambience bed, footsteps on each surface, the El and the animals, then quit
 //   --settings-file PATH       read and write settings here instead of the usual place
 //   --substation N D           start on foot D m in front of substation N's gate (0-10), facing it
 //   --blackout N               at frame 3, substation N trips (its district goes dark; a crew comes to fix it)
@@ -412,6 +416,7 @@ struct Options {
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
+    bool volumetrics = true;           // --no-volumetrics
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -445,6 +450,7 @@ struct Options {
     bool freshGame = false; // --fresh: don't load the saved game
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
+    std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
     bool missionAutoplay = false;
     int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
@@ -509,6 +515,7 @@ struct Options {
     int menuRow = 0;
     float menuTime = 0.0f;
     std::string menuAudioDemo;
+    std::string worldAudioDemo;
     std::string settingsFile;
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
@@ -609,6 +616,8 @@ Options parseOptions(int argc, char** argv)
             o.motionBlur = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-lens")) {
             o.lens = false;
+        } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
+            o.volumetrics = false;
         } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
             o.dofFocus = std::strtof(argv[++i], nullptr);
             o.dofAperture = std::strtof(argv[++i], nullptr);
@@ -710,6 +719,9 @@ Options parseOptions(int argc, char** argv)
             o.mission = argv[++i];
         } else if (!std::strcmp(argv[i], "--new-story")) {
             o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--story-set") && i + 2 < argc) {
+            const std::string key = argv[++i];
+            o.storyFlags.push_back({key, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
             o.missionAutoplay = true;
         } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
@@ -852,6 +864,8 @@ Options parseOptions(int argc, char** argv)
             o.menuTime = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--menu-audio-demo") && i + 1 < argc) {
             o.menuAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--world-audio-demo") && i + 1 < argc) {
+            o.worldAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
             o.devTest = argv[++i];
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
@@ -1023,6 +1037,11 @@ int run(int argc, char** argv)
     if (!opt.menuAudioDemo.empty()) {
         const bool ok = sandbox::ui::renderMenuAudioDemo(opt.menuAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.menuAudioDemo : "Could not write " + opt.menuAudioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.worldAudioDemo.empty()) {
+        const bool ok = sandbox::renderWorldAudioDemo(opt.worldAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.worldAudioDemo : "Could not write " + opt.worldAudioDemo);
         return ok ? 0 : 1;
     }
 
@@ -1247,10 +1266,15 @@ int run(int argc, char** argv)
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
     sandbox::CarAudio carAudio(*audio);
+    // Ambience, footsteps, the El, the animals (WorldAudio.h).
+    sandbox::WorldAudio worldAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
         combatView.bonePalette = &renderer.bonePalette;
+    // Gunshots ring with the space they're fired in (WorldAudio.h: gunTailAt).
+    combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
+    carAudio.tailAt = combatView.audio().tailAt;
     combatView.loadHud(renderer);
     // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
     sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
@@ -1462,6 +1486,12 @@ int run(int argc, char** argv)
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
+        {
+            static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
+            const bool on = settings.volumetricLight && opt.volumetrics;
+            renderer.volumetricSun = on ? sun : 0.0f;
+            renderer.volumetricLamps = on ? lamps : 0.0f;
+        }
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
@@ -1575,6 +1605,34 @@ int run(int argc, char** argv)
         };
         hooks.newStory = [&] { newStory(); };
         hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.jobs = [&] {
+            std::vector<sandbox::ui::JobView> out;
+            if (!missions)
+                return out;
+            for (int i : missions->phoneJobs(story)) {
+                const sandbox::story::Mission& m = missions->missions()[size_t(i)];
+                sandbox::ui::JobView v;
+                v.id = m.id;
+                std::string app = m.app;
+                for (char& ch : app)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                v.title = app + "  |  " + m.title;
+                const int done = story.get("jobs." + m.id);
+                v.detail = m.blurb + (done > 0 ? "  (done " + std::to_string(done) + "x)" : "");
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.jobsBlocked = [&]() -> std::string {
+            if (missions && missions->active())
+                return "FINISH THE MISSION YOU'RE ON FIRST";
+            if (sim.services().wanted().stars() > 0)
+                return "NO GIGS WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "NOT RIGHT NOW";
+            return "";
+        };
+        hooks.startJob = [&](const std::string& id) { return missions && missions->start(sim, story, id); };
         frontEnd.setGameHooks(std::move(hooks));
     }
     // Dev menu: the story.
@@ -2259,6 +2317,8 @@ int run(int argc, char** argv)
     bool wasTitle = false;
     size_t shotsHeard = 0;      // gunshots already captioned
     double lastShotTime = -1.0;
+    for (const auto& [key, value] : opt.storyFlags)
+        story.set(key, value);
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
@@ -2937,6 +2997,9 @@ int run(int argc, char** argv)
         // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
         sandbox::story::MissionInput missionIn;
         {
+            if (frame == 2)
+                for (const auto& [key, value] : opt.storyFlags)
+                    story.set(key, value);
             if (frame == 2 && opt.newStory)
                 newStory();
             else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
@@ -3800,6 +3863,12 @@ int run(int argc, char** argv)
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
+            carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
+            worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            std::vector<sandbox::WorldAudio::Blast> blasts;
+            for (const auto& e : sim.takeExplosions())
+                blasts.push_back({e.position, e.radius, e.strength});
+            worldAudio.explosions(blasts, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

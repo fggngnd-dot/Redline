@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Cuts Redline's recorded sounds (assets/sounds/*.flac) out of real recordings.
+
+Redline's rule: every sound is a real-life recording (voices may be TTS). No
+synthesiser, no generated tones. Each sound below names the Freesound
+recordings it is cut from (CC0 or CC-BY only, never NC) and where to cut.
+
+    FREESOUND_API_KEY=... python3 tools/sounds/build_sounds.py [--cache DIR]
+
+It downloads each recording's high-quality preview (an OAuth login would be
+needed for the original files), cuts, fades, levels and loops them with numpy
+and ffmpeg, writes assets/sounds/**.flac plus the engine tables, and rewrites
+assets/sounds/CREDITS.md. The game never runs this: the results are committed.
+Needs: python3, numpy, ffmpeg.
+"""
+import argparse, json, os, subprocess, sys, time, urllib.parse, urllib.request
+import numpy as np
+
+SR = 48000
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, 'assets', 'sounds')
+UA = {'User-Agent': 'curl/8.5.0'}
+
+
+class T:
+    """One take: a Freesound recording, cut from `a` to `b` seconds (None = auto)."""
+    def __init__(self, fs, a=None, b=None, db=0.0, rate=1.0):
+        self.fs, self.a, self.b, self.db, self.rate = fs, a, b, db, rate
+
+
+# ---- What each sound is made of -------------------------------------------------
+# kind: shot (gunshot: keep the whole tail), hit (one-shot), loop (seamless loop),
+#       music (stereo loop), amb (stereo loop, quieter), pass (a long one-shot
+#       that fades in and out: a train going by), steps (the take is a run of
+#       footsteps: each step is found and cut out, see slice_steps), conv (a real
+#       impulse response recorded in a space: a close pistol shot is played
+#       through it and only the reflections kept, the tail a shot has there)
+SOUNDS = [
+    # Guns, close (the player's and nearby shooters')
+    ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
+    ('guns/smg', 'shot', [T(427598, 0.0), T(828786, 0.0, db=-1, rate=1.06)]),
+    ('guns/rifle', 'shot', [T(427596, 0.04), T(378204, 0.0), T(702225, 0.0, 1.55)]),
+    ('guns/shotgun', 'shot', [T(427595, 0.03), T(159710, 0.04, 1.18)]),
+    # Far-off gunfire (heard across the city)
+    ('guns/distant', 'shot', [T(435407, 0.0, 3.0), T(435407, 5.5, 7.6), T(435407, 7.65, 10.6), T(417345, 0.2, 4.7)]),
+    # Handling
+    ('guns/dry_click', 'hit', [T(674568), T(467183)]),
+    ('guns/mag_out', 'hit', [T(854460, 0.24, 0.56), T(854460, 3.48, 3.76)]),
+    ('guns/mag_in', 'hit', [T(854460, 1.70, 2.22), T(854460, 4.35, 4.98)]),
+    ('guns/slide_rack', 'hit', [T(442560, 0.88, 1.50), T(674744, 0.06, 0.58), T(674744, 1.84, 2.32), T(674744, 3.84, 4.36)]),
+    ('guns/pump', 'hit', [T(159710, 1.20, 1.80), T(387190, 1.40, 1.88), T(387190, 2.82, 3.42)]),
+    ('guns/shell_in', 'hit', [T(500293, 0.0, 0.40), T(500293, 0.55, 0.86), T(108793, 0.08, 0.34)]),
+    ('guns/holster', 'hit', [T(388819, 0.04, 0.50), T(688765, 0.0, 0.45)]),
+    # What bullets hit
+    ('guns/ricochet', 'hit', [T(148840, 0.0, 0.40), T(148840, 0.42, 0.82), T(148840, 0.84, 1.30), T(148840, 1.35, 1.78)]),
+    ('guns/impact_hard', 'hit', [T(25844, 0.05, 0.40), T(25844, 1.51, 1.90), T(25844, 3.00, 3.36), T(25844, 4.43, 4.80), T(25844, 5.87, 6.24)]),
+    ('guns/impact_metal', 'hit', [T(351371), T(399550, 0.0, 0.95)]),
+    ('guns/impact_glass', 'hit', [T(587928, 0.05, 1.28)]),
+    ('guns/tyre_pop', 'hit', [T(523065, 0.0, 2.0)]),
+    ('guns/impact_flesh', 'hit', [T(423301, 1.40, 1.70), T(423301, 1.75, 2.05), T(423301, 2.10, 2.47)]),
+    ('guns/casing', 'hit', [T(210102, 0.05, 0.45), T(210102, 2.52, 2.95), T(210102, 4.29, 4.85), T(210102, 5.74, 6.40), T(210102, 7.60, 8.10)]),
+    ('guns/shell_casing', 'hit', [T(620929, 0.05, 0.95)]),
+    # Fights
+    ('fight/whoosh', 'hit', [T(60013), T(60009)]),
+    ('fight/big_whoosh', 'hit', [T(216675, 0.0, 0.49)]),
+    ('fight/punch', 'hit', [T(460509, 0.36, 0.80), T(460509, 1.66, 2.10), T(503277, 0.30, 0.80), T(503277, 1.88, 2.40), T(503277, 3.40, 3.95)]),
+    ('fight/bat_hit', 'hit', [T(257929, 0.28, 1.20)]),
+    ('fight/knife', 'hit', [T(179222, 0.12, 0.80)]),
+    # Cars
+    ('cars/crash_heavy', 'hit', [T(237375, 0.0, 3.4)]),
+    ('cars/crash_glass', 'hit', [T(592388, 0.0, 2.2)]),
+    ('cars/crash_light', 'hit', [T(329516, 0.12, 1.70), T(321482, 0.08, 1.30)]),
+    ('cars/tyre_squeal', 'loop', [T(71739, 5.0, 8.0)]),
+    ('cars/road', 'loop', [T(591079, 30.0, 38.0)]),
+    ('cars/horn_hold', 'loop', [T(217138, 0.40, 1.20)]),
+    ('cars/horn_start', 'hit', [T(217138, 0.02, 0.42)]),
+    ('cars/honk', 'hit', [T(719428, 0.98, 1.30), T(719428, 1.98, 2.48), T(217138, 0.02, 1.50), T(553150, 0.0, 4.4), T(553149, 0.0, 3.0)]),
+    ('cars/siren_police', 'loop', [T(159753, 1.0, 13.0)]),
+    ('cars/siren_ambulance', 'loop', [T(445344, 14.0, 26.0)]),
+    ('cars/siren_fire', 'loop', [T(619087, 13.0, 21.0)]),
+    # Front end
+    ('ui/move', 'hit', [T(278204, 0.0, 0.14)]),
+    ('ui/confirm', 'hit', [T(278205, 0.0, 0.16)]),
+    ('ui/back', 'hit', [T(448394, 0.38, 0.84)]),
+    ('ui/slider', 'hit', [T(516486, 0.47, 0.60)]),
+    ('ui/error', 'hit', [T(25844, 0.05, 0.40, db=-6, rate=0.8)]),
+    ('ui/sting_hit', 'hit', [T(329515, 0.0, 2.6)]),
+    ('ui/sting_rev', 'hit', [T(162525, 0.0, 8.2)]),
+    ('music/menu_theme', 'music', [T(58493, 0.4, 29.6)]),
+    # Police radio
+    ('radio/key_up', 'hit', [T(522164, 0.0, 0.30)]),
+    ('radio/squelch_tail', 'hit', [T(760245), T(47646), T(524205, 0.0, 0.40)]),
+    ('radio/static', 'amb', [T(23503, 4.0, 16.0)]),
+    # Footsteps (one recording per surface and pace, cut into single steps)
+    ('steps/concrete_walk', 'steps', [T(565711, 2.0, 40.0)]),
+    ('steps/concrete_run', 'steps', [T(565708, 1.0, 30.0)]),
+    ('steps/wood_walk', 'steps', [T(565716, 2.0, 40.0)]),
+    ('steps/wood_run', 'steps', [T(565713, 1.0, 21.0)]),
+    ('steps/gravel_walk', 'steps', [T(565720, 1.0, 50.0)]),
+    ('steps/gravel_run', 'steps', [T(565706, 1.0, 40.0)]),
+    ('steps/grass_walk', 'steps', [T(389625, 0.3, 19.0)]),
+    ('steps/grass_run', 'steps', [T(575317, 24.0, 35.0)]),
+    ('steps/sand_walk', 'steps', [T(383490, 0.0, 70.0)]),
+    # The El overhead
+    ('amb/el_train', 'pass', [T(413387, 3.0, 47.0)]),
+    # Ambience beds
+    ('amb/city_day', 'amb', [T(214319, 360.0, 391.0)]),
+    ('amb/city_night', 'amb', [T(237329, 1.0, 24.0)]),
+    ('amb/night', 'amb', [T(333221, 168.0, 194.0)]),
+    ('amb/park', 'amb', [T(345852, 10.0, 41.0)]),
+    ('amb/woods', 'amb', [T(816601, 1.0, 32.0)]),
+    ('amb/wind', 'amb', [T(165526, 150.0, 176.0)]),
+    ('amb/lake', 'amb', [T(326097, 34.0, 60.0)]),
+    # How a gunshot rings in each kind of space: reflections from real impulse
+    # responses (a clap between five-storey blocks, a clap in an alley, a
+    # balloon in a big room, one in a concrete stairwell)
+    ('guns/tail_street', 'conv', [T(816877, 0.0, 3.4)]),
+    ('guns/tail_alley', 'conv', [T(579190, 0.0, 2.5)]),
+    ('guns/tail_room', 'conv', [T(164887, 0.0, 1.4)]),
+    ('guns/tail_stairwell', 'conv', [T(128089, 0.0, 6.0)]),
+    # Explosions (real ones: land mines, a railway cutting, black powder) and fire
+    ('fire/explosion', 'shot', [T(165808, 2.0, 12.0), T(73005, 0.08, 3.8), T(35643, 0.0, 5.6)]),
+    ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
+    ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
+    ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
+    # Animals
+    ('animals/elk_bugle', 'hit', [T(250188), T(250190, 0.3, 4.6), T(250190, 17.8, 23.6), T(250190, 55.8, 64.6)]),
+    ('animals/coyote', 'hit', [T(256533, 12.4, 17.6), T(256533, 31.0, 35.4), T(256533, 41.0, 46.2), T(69584, 27.4, 33.0)]),
+    ('animals/wolf_howl', 'hit', [T(500646, 1.6, 20.0), T(500646, 28.8, 38.5), T(500646, 40.3, 49.5)]),
+    ('animals/boar_grunt', 'hit', [T(492655, 0.4, 3.4), T(492655, 11.5, 14.5), T(492655, 22.8, 25.8), T(492655, 36.5, 39.5),
+                                   T(492654, 0.4, 3.4), T(492654, 8.0, 11.0)]),
+    ('animals/bear_growl', 'hit', [T(763026, 1.2, 5.8)]),
+    ('animals/fox_scream', 'hit', [T(537586, 0.4, 1.6), T(537586, 13.0, 14.4), T(537586, 17.6, 18.9), T(537586, 63.5, 65.0)]),
+]
+
+# ---- Engines ----------------------------------------------------------------------
+# Points: short windows of real engine recordings at a known RPM and load. The
+# game plays grains from the two windows around the current RPM, pitched the
+# small way to match it. 'steady' = a constant-RPM recording (RPM from its
+# label); 'ramp' = a smooth rev, its RPM followed from how far the harmonics
+# move (tools/sounds/build_sounds.py: ramp_ratio), anchored by the label.
+ENGINES = {
+    'inline4': {  # Mercedes-Benz 190E 2.3-16V on a dyno, mic behind the exhaust (Chippy569, CC0)
+        'idle': (162515, 0.5, 7.5, 900),
+        'points': [
+            ('steady', 162506, 0.1, 1.8, 900, 1), ('steady', 162509, 0.2, 4.6, 2500, 1), ('steady', 162512, 0.1, 1.5, 6500, 1),
+            ('steady', 162515, 0.5, 7.5, 900, 0), ('steady', 162518, 0.2, 3.8, 2500, 0), ('steady', 162521, 0.1, 1.8, 6500, 0),
+        ]},
+    'v8': {  # Chrysler V8 idle at the tailpipe (lonemonk); hot-rod V8 revved idle->6000 (lonemonk);
+             # Chevrolet V8 on a dyno pull (Ears68, CC0)
+        'idle': (240671, 6.0, 16.0, 780),
+        'points': [('ramp', 238847, 2.0, 32.0, 6000, 0, 'end'), ('ramp', 177185, 10.0, 63.0, 6400, 1, 'end'),
+                   ('ramp', 238847, 2.0, 12.0, 2600, 1, 'end')],
+    },
+    # The six-cylinders: their own real idle, and (until real constant-RPM recordings of a
+    # six are added) the Mercedes four's dyno recordings retuned: a six fires 1.5x as
+    # often per turn, so at N rpm it sounds like the four at 1.5 N.
+    'v6': {  # Honda 3.2 V6 VTEC idling at the exhaust (EvanBoyerman)
+        'idle': (754777, 2.0, 12.0, 750), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'flat6': {  # Porsche 911 idle (mharo, CC0)
+        'idle': (55727, 0.2, 2.8, 900), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'inline6': {  # Toyota 1G-FE straight six idling (qopsinonstudios)
+        'idle': (768641, 0.2, 3.4, 700), 'borrow': ('inline4', 1.5), 'points': [],
+    },
+    'electric': {  # Tesla Model S Plaid, full-throttle launch (justVova, CC0)
+        'idle': None,
+        'points': [('ramp', 761685, 0.0, 5.0, 12000, 1, 'end'), ('ramp', 761685, 0.0, 5.0, 12000, 0, 'end')],
+    },
+}
+
+
+# ---- Downloading ----------------------------------------------------------------
+def api(path, params, key):
+    params = dict(params, token=key)
+    url = 'https://freesound.org/apiv2/' + path + '?' + urllib.parse.urlencode(params)
+    for attempt in range(5):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60))
+        except Exception as e:  # rate limits: wait and retry
+            print('  retry', e)
+            time.sleep(5 + attempt * 5)
+    raise RuntimeError('Freesound API failed: ' + path)
+
+
+def fetch_all(ids, cache, key, meta):
+    need = [i for i in sorted(ids) if not (os.path.exists(os.path.join(cache, f'{i}.ogg')) and str(i) in meta)]
+    for k in range(0, len(need), 30):
+        chunk = [str(i) for i in need[k:k + 30]]
+        r = api('search/text/', {'filter': 'id:(' + ' OR '.join(chunk) + ')', 'page_size': 30,
+                                 'fields': 'id,name,license,username,url,previews'}, key)
+        for s in r['results']:
+            path = os.path.join(cache, f"{s['id']}.ogg")
+            if not os.path.exists(path):
+                data = urllib.request.urlopen(urllib.request.Request(s['previews']['preview-hq-ogg'], headers=UA)).read()
+                open(path, 'wb').write(data)
+            meta[str(s['id'])] = {k2: s[k2] for k2 in ('name', 'license', 'username', 'url')}
+            print('  got', s['id'], s['name'])
+        time.sleep(2)
+    for i in ids:
+        lic = meta[str(i)]['license']
+        if 'nc' in lic.lower() or not ('zero' in lic or '/by/' in lic):
+            raise SystemExit(f'{i}: licence {lic} is not CC0/CC-BY')
+
+
+_audio = {}
+def load(fs, cache, stereo=False):
+    k = (fs, stereo)
+    if k not in _audio:
+        raw = subprocess.run(['ffmpeg', '-v', 'quiet', '-i', os.path.join(cache, f'{fs}.ogg'), '-ac', '2' if stereo else '1',
+                              '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, np.float32).astype(np.float64)
+        _audio[k] = x.reshape(-1, 2) if stereo else x
+    return _audio[k]
+
+
+# ---- Processing -------------------------------------------------------------------
+def highpass(x, hz):
+    a = np.exp(-2 * np.pi * hz / SR); y = np.zeros_like(x); prev_x = 0.0; prev_y = 0.0
+    for i in range(len(x)):  # one-pole high-pass (removes rumble/DC)
+        prev_y = a * (prev_y + x[i] - prev_x); prev_x = x[i]; y[i] = prev_y
+    return y
+
+
+def fade(x, fin, fout):
+    n = len(x); fi = min(int(fin * SR), n // 2); fo = min(int(fout * SR), n // 2)
+    env = np.ones(n)
+    if fi: env[:fi] = np.linspace(0, 1, fi)
+    if fo: env[n - fo:] = np.linspace(1, 0, fo) ** 2
+    return x * (env[:, None] if x.ndim == 2 else env)
+
+
+def trim_tail(x, floor_db):
+    m = np.abs(x) if x.ndim == 1 else np.abs(x).max(1)
+    peak = m.max() + 1e-12
+    h = int(0.01 * SR)
+    blocks = [m[i:i + h].max() for i in range(0, len(m), h)]
+    last = 0
+    for i, b in enumerate(blocks):
+        if 20 * np.log10(b / peak + 1e-12) > floor_db:
+            last = i
+    return x[:min(len(x), (last + 2) * h)]
+
+
+def resample(x, rate):
+    if abs(rate - 1.0) < 1e-6:
+        return x
+    n = int(len(x) / rate); t = np.arange(n) * rate
+    if x.ndim == 1:
+        return np.interp(t, np.arange(len(x)), x)
+    return np.stack([np.interp(t, np.arange(len(x)), x[:, c]) for c in range(x.shape[1])], 1)
+
+
+def make_loop(x, xfade):
+    """Seamless loop: the tail is crossfaded (equal power) into the head."""
+    n = int(xfade * SR)
+    body, tail = x[:-n], x[-n:]
+    t = np.linspace(0, 1, n)
+    fin, fout = np.sin(t * np.pi / 2), np.cos(t * np.pi / 2)
+    if x.ndim == 2:
+        fin, fout = fin[:, None], fout[:, None]
+    body = body.copy()
+    body[:n] = body[:n] * fin + tail * fout
+    return body
+
+
+def level(x, kind):
+    if kind in ('shot', 'hit'):
+        return x * (10 ** (-1 / 20) / (np.abs(x).max() + 1e-12))
+    rms = np.sqrt(np.mean(x ** 2)) + 1e-12
+    target = {'loop': -18, 'music': -20, 'amb': -24}[kind]
+    y = x * (10 ** (target / 20) / rms)
+    peak = np.abs(y).max()
+    return y * (0.95 / peak) if peak > 0.95 else y
+
+
+def write(name, x):
+    path = os.path.join(OUT, name + '.flac')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ch = 2 if x.ndim == 2 else 1
+    subprocess.run(['ffmpeg', '-v', 'quiet', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', str(ch), '-i', '-',
+                    '-sample_fmt', 's16', '-compression_level', '12', path],
+                   input=np.clip(x, -1, 1).astype(np.float32).tobytes(), check=True)
+    return path
+
+
+def cut(t, cache, stereo=False):
+    x = load(t.fs, cache, stereo)
+    a = int((t.a or 0.0) * SR); b = int(t.b * SR) if t.b else len(x)
+    return resample(x[a:b] * (10 ** (t.db / 20)), t.rate)
+
+
+def onsets(x, gap):
+    """Where each footstep lands: the energy jumps by > 3 dB in 5 ms, at most every `gap` s."""
+    h = int(0.005 * SR); n = len(x) // h
+    e = np.sqrt(np.mean(x[:n * h].reshape(n, h) ** 2, 1)) + 1e-9
+    db = 20 * np.log10(e / e.max())
+    rise = np.maximum(0, np.diff(db, prepend=db[0]))
+    out, last = [], -1e9
+    for i in range(2, n - 2):
+        if db[i] > -18 and rise[i] > 3 and i * h / SR - last > gap:
+            out.append(i * h); last = i * h / SR
+    return out
+
+
+def slice_steps(x, running, count=8):
+    """Cuts single footsteps out of a run of them, and keeps `count` of the most
+    typical ones (loudness near the median), spread over the recording."""
+    on = onsets(x, 0.2 if running else 0.3)
+    steps = []
+    for k, a in enumerate(on):
+        b = on[k + 1] if k + 1 < len(on) else len(x)
+        a0 = max(0, a - int(0.012 * SR)); b0 = min(b - int(0.02 * SR), a + int(0.42 * SR))
+        if b0 - a0 < int(0.12 * SR):
+            continue
+        y = x[a0:b0].copy()
+        steps.append((np.abs(y).max(), y))
+    if not steps:
+        raise SystemExit('no footsteps found')
+    med = np.median([p for p, _ in steps])
+    typical = [s for s in steps if abs(20 * np.log10(s[0] / med)) < 3.0] or steps
+    pick = [typical[int(i * len(typical) / count)] for i in range(min(count, len(typical)))]
+    return [y for _, y in pick]
+
+
+CONV_SOURCE = T(427592, 0.08, 0.30)  # the close pistol shot the space tails are made from
+
+
+def space_tail(t, cache):
+    """A gunshot's reflections in a recorded space (stereo)."""
+    ir = cut(t, cache, stereo=True)
+    ir = ir / (np.abs(ir).max() + 1e-12)
+    onset = int(np.argmax(np.abs(ir).max(1) > 0.5))
+    ir = ir[onset:]
+    keep = int(0.012 * SR)  # the clap itself is the direct sound: the shot already has it
+    ramp = np.linspace(0, 1, keep)[:, None]
+    ir = np.concatenate([np.zeros((keep, 2)), ir[keep:]]) * 1.0
+    ir[keep:2 * keep] *= ramp
+    src = cut(CONV_SOURCE, cache)
+    n = len(src) + len(ir) - 1
+    m = 1 << int(np.ceil(np.log2(n)))
+    S = np.fft.rfft(src, m)
+    y = np.stack([np.fft.irfft(S * np.fft.rfft(ir[:, c], m), m)[:n] for c in range(2)], 1)
+    y = trim_tail(fade(y, 0.0, 0.3), -60)
+    return y * (10 ** (-6 / 20) / (np.abs(y).max() + 1e-12))
+
+
+def build_sound(name, kind, takes, cache):
+    stereo = kind in ('music', 'amb')
+    outs = []
+    if kind == 'conv':
+        for i, t in enumerate(takes):
+            outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
+            write(outs[-1], space_tail(t, cache))
+        return outs
+    if kind == 'steps':
+        for t in takes:
+            for y in slice_steps(cut(t, cache), name.endswith('_run')):
+                y = highpass(y - np.mean(y[:200]), 40.0)
+                y = fade(y, 0.002, 0.05)
+                outs.append(f'{name}_{len(outs) + 1}')
+                write(outs[-1], level(y, 'hit'))
+        return outs
+    for i, t in enumerate(takes):
+        x = cut(t, cache, stereo)
+        if kind == 'pass':
+            x = fade(highpass(x, 25.0), 1.5, 3.0)
+            x = x * (10 ** (-1 / 20) / (np.abs(x).max() + 1e-12))
+        elif kind in ('shot', 'hit'):
+            x = x - np.mean(x[:min(len(x), 2400)])
+            x = highpass(x, 25.0)
+            x = trim_tail(x, -60 if kind == 'shot' else -48)
+            x = fade(x, 0.001, 0.03 if kind == 'hit' else 0.08)
+        else:
+            x = make_loop(x, {'loop': 0.35, 'music': 2.5, 'amb': 1.0}[kind])
+        if kind != 'pass':
+            x = level(x, kind)
+        fname = name if len(takes) == 1 else f'{name}_{i + 1}'
+        write(fname, x)
+        outs.append(fname)
+    return outs
+
+
+# ---- Engines ----------------------------------------------------------------------
+def logspec(x, hop=0.02, win=4096, f0=60, f1=4000, bpo=96):
+    nb = int(np.log2(f1 / f0) * bpo); edges = f0 * 2 ** (np.arange(nb + 1) / bpo)
+    idx = np.searchsorted(np.fft.rfftfreq(win, 1 / SR), edges); w = np.hanning(win); out = []
+    for i in range(0, max(1, len(x) - win), int(hop * SR)):
+        S = np.abs(np.fft.rfft(x[i:i + win] * w)) ** 2
+        b = np.array([S[idx[k]:max(idx[k + 1], idx[k] + 1)].mean() for k in range(nb)])
+        l = np.log10(b + 1e-12); out.append(l - np.convolve(l, np.ones(48) / 48, 'same'))
+    return np.array(out)
+
+
+def rel_shift(a, b, maxs):
+    cs = []
+    for s in range(-maxs, maxs + 1):
+        cs.append(np.dot(a[s:], b[:len(b) - s]) / (len(b) - s) if s >= 0 else np.dot(a[:s], b[-s:]) / (len(b) + s))
+    cs = np.array(cs); i = int(np.argmax(cs)); off = 0.0
+    if 0 < i < len(cs) - 1:
+        d = cs[i - 1] - 2 * cs[i] + cs[i + 1]
+        off = 0.5 * (cs[i - 1] - cs[i + 1]) / d if d < 0 else 0.0
+    return i - maxs + off
+
+
+def ramp_ratio(x, hop=0.02, k=5):
+    """How far the engine's harmonics move over a rev, as a pitch ratio per hop (1 = start)."""
+    L = logspec(x, hop); cum = np.zeros(len(L))
+    for t in range(k, len(L)):
+        cum[t] = cum[t - k] + rel_shift(L[t], L[t - k], 16) / 96.0
+    r = 2 ** cum
+    r = np.convolve(np.pad(r, 5, mode='edge'), np.ones(11) / 11, 'valid')  # smooth out wobble
+    return r, hop
+
+
+def build_engine(name, spec, cache):
+    pieces, rows = [], []
+    pos = 0
+    win = 0.16
+    if spec['idle']:
+        fs, a, b, rpm = spec['idle']
+        x = load(fs, cache)[int(a * SR):int(b * SR)]
+        x = highpass(x, 20.0)
+        write(f'engines/{name}_idle', level(make_loop(x, 0.3), 'loop'))
+    if spec.get('borrow'):
+        src, ratio = spec['borrow']
+        with open(os.path.join(OUT, 'engines', f'{name}.txt'), 'w') as f:
+            f.write(f'# {name}: real idle in engines/{name}_idle.flac; grains borrowed from {src}, retuned x{ratio}\n')
+            f.write(f"idle {spec['idle'][3]}\nborrow {src} {ratio}\n")
+        return [(0, 0, spec['idle'][3], 0)]
+    for p in spec['points']:
+        mode, fs, a, b, rpm, loadflag = p[:6]
+        x = load(fs, cache)[int(a * SR):int(b * SR)]
+        x = highpass(x, 20.0)
+        if mode == 'steady':
+            seg = x
+            rows.append((pos / SR, len(seg) / SR, rpm, loadflag))
+            pieces.append(seg); pos += len(seg)
+            continue
+        r, hop = ramp_ratio(x)
+        anchor = p[6]
+        # Only the rising part (from the lowest point to the highest after it).
+        lo = int(np.argmin(r[:max(1, int(np.argmax(r)))])) if np.argmax(r) > 0 else 0
+        hi = lo + int(np.argmax(r[lo:]))
+        scale = rpm / (r[hi] if anchor == 'end' else r[lo])
+        grid = r[lo] * scale
+        while grid <= r[hi] * scale * 1.001:
+            j = lo + int(np.argmax(r[lo:hi + 1] * scale >= grid))
+            c = int(j * hop * SR + 2048)  # the spectrum frame's middle
+            s0 = max(0, min(len(x) - int(win * SR), c - int(win * SR / 2)))
+            seg = x[s0:s0 + int(win * SR)]
+            rows.append((pos / SR, len(seg) / SR, float(r[j] * scale), loadflag))
+            pieces.append(seg); pos += len(seg)
+            grid *= 1.06
+    allx = np.concatenate(pieces)
+    allx = allx * (10 ** (-3 / 20) / (np.abs(allx).max() + 1e-12))
+    # level each point to the same loudness, so the crossfades don't pump
+    for (st, ln, rpm, lf) in rows:
+        s0, s1 = int(st * SR), int((st + ln) * SR)
+        rms = np.sqrt(np.mean(allx[s0:s1] ** 2)) + 1e-9
+        allx[s0:s1] *= min(0.12 / rms, 8.0)
+    allx = np.clip(allx, -1, 1)
+    write(f'engines/{name}', allx)
+    with open(os.path.join(OUT, 'engines', f'{name}.txt'), 'w') as f:
+        f.write(f'# {name}: grain windows in engines/{name}.flac. start_s length_s rpm load(1 on, 0 off)\n')
+        if spec['idle']:
+            f.write(f"idle {spec['idle'][3]}\n")
+        for st, ln, rpm, lf in sorted(rows, key=lambda r: (r[3], r[2])):
+            f.write(f'point {st:.4f} {ln:.4f} {rpm:.0f} {lf}\n')
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cache', default=os.path.expanduser('~/.cache/redline-sounds'))
+    ap.add_argument('--only', default='')
+    args = ap.parse_args()
+    key = os.environ.get('FREESOUND_API_KEY', '')
+    os.makedirs(args.cache, exist_ok=True)
+    meta_path = os.path.join(args.cache, 'meta.json')
+    meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
+    ids = {t.fs for _, _, takes in SOUNDS for t in takes}
+    for e in ENGINES.values():
+        ids |= {p[1] for p in e['points']}
+        if e['idle']:
+            ids.add(e['idle'][0])
+    missing = [i for i in ids if str(i) not in meta or not os.path.exists(os.path.join(args.cache, f'{i}.ogg'))]
+    if missing:
+        if not key:
+            raise SystemExit('Set FREESOUND_API_KEY (https://freesound.org/apiv2/apply) to download the recordings')
+        fetch_all(ids, args.cache, key, meta)
+        json.dump(meta, open(meta_path, 'w'), indent=1)
+    used = {}
+    for name, kind, takes in SOUNDS:
+        if args.only and not name.startswith(args.only):
+            continue
+        files = build_sound(name, kind, takes, args.cache)
+        for t in takes:
+            used.setdefault(t.fs, set()).add(name)
+        if kind == 'conv':
+            used.setdefault(CONV_SOURCE.fs, set()).add(name)
+        print(f'{name}: {len(files)} file(s)')
+    for name, spec in ENGINES.items():
+        if args.only and not ('engines/' + name).startswith(args.only):
+            continue
+        rows = build_engine(name, spec, args.cache)
+        if spec.get('borrow'):
+            used.setdefault(spec['idle'][0], set()).add('engines/' + name)
+            print(f'engines/{name}: idle + borrowed {spec["borrow"][0]}')
+            continue
+        for p in spec['points']:
+            used.setdefault(p[1], set()).add('engines/' + name)
+        if spec['idle']:
+            used.setdefault(spec['idle'][0], set()).add('engines/' + name)
+        print(f'engines/{name}: {len(rows)} points, rpm {min(r[2] for r in rows):.0f}-{max(r[2] for r in rows):.0f}')
+    if not args.only:
+        write_credits(used, meta)
+
+
+def write_credits(used, meta):
+    lines = ['# Sound credits', '',
+             'Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones;',
+             'only the police radio voices are text-to-speech). The recordings come from',
+             '[Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for',
+             'commercial use, with credit). Never NC. They were cut, levelled and looped by',
+             '`tools/sounds/build_sounds.py` from the Freesound high-quality previews.', '',
+             '| Used for | Recording | By | Licence |', '|---|---|---|---|']
+    for fs in sorted(used, key=lambda i: sorted(used[i])[0]):
+        m = meta[str(fs)]
+        lic = 'CC0' if 'zero' in m['license'] else ('CC BY 4.0' if '4.0' in m['license'] else 'CC BY 3.0')
+        lic = f"[{lic}]({m['license']})"
+        name = m['name'].replace('|', '/')
+        lines.append(f"| {', '.join(sorted(used[fs]))} | [{name}]({m['url']}) | {m['username']} | {lic} |")
+    open(os.path.join(OUT, 'CREDITS.md'), 'w').write('\n'.join(lines) + '\n')
+
+
+if __name__ == '__main__':
+    main()
