@@ -391,7 +391,7 @@ struct VSIn
 
 #ifdef SKINNED
 // This frame's bones: three float4 rows (a 3x4 matrix) per bone.
-StructuredBuffer<float4> gBones : register(t0, space1);
+StructuredBuffer<float4> gBones : register(t16); // root SRV (shader model 5.0 has no register spaces)
 
 // Bends the bind-pose vertex by its bones (GPU skinning).
 void skinVertex(inout VSIn i)

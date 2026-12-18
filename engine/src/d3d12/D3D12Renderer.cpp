@@ -584,10 +584,10 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[2].DescriptorTable.NumDescriptorRanges = 1;
     params[2].DescriptorTable.pDescriptorRanges = &range;
     params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    // 3: this frame's bone palette (t0, space1) for GPU skinning.
+    // 3: this frame's bone palette (t16, past the texture table) for GPU skinning.
     params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-    params[3].Descriptor.ShaderRegister = 0;
-    params[3].Descriptor.RegisterSpace = 1;
+    params[3].Descriptor.ShaderRegister = 16;
+    params[3].Descriptor.RegisterSpace = 0;
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
     D3D12_STATIC_SAMPLER_DESC samplers[4]{};
