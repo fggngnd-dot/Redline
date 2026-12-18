@@ -1,0 +1,736 @@
+// The Dept. of Transportation's pothole crews and Animal Scare & Control
+// (city/CityServices.h). Split from CityServices.cpp to keep that file to the
+// Streets & Sanitization side of things.
+//
+// Pothole crew, as Chicago's CDOT runs them: a hot-patch truck parks just
+// short of the hole, amber beacons and the arrow board on; one worker sets a
+// taper of cones behind it to close the lane and then flags the traffic
+// squeezing past; the other shovels hot asphalt from the hot box at the back
+// of the truck, carries it to the hole, rakes it in (three loads) and sweeps
+// it down. Then the cones come back up and they drive off. Out of sight the
+// city fixes potholes on the clock, three to six days after they open.
+//
+// Animal control: a dog whose owner is dead or lying hurt for a while gets a
+// kennel van. The officer walks up, crouches to calm it, slips the catch pole
+// on and walks it back to the van.
+
+#include "CityServices.h"
+
+#include "../Random.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+
+namespace sandbox::city {
+
+namespace {
+
+constexpr uint32_t kCityUnitBase = 0x20000000u; // as CityServices.cpp
+
+glm::vec2 flat(const glm::vec3& p) { return {p.x, p.z}; }
+glm::vec2 forwardOf(float yaw) { return {std::sin(yaw), std::cos(yaw)}; }
+
+void goTo(Pedestrian& p, glm::vec2 goal, float speed, float within = 0.35f)
+{
+    p.orders.goal = goal;
+    p.orders.hasGoal = true;
+    p.orders.speed = speed;
+    p.orders.arriveWithin = within;
+}
+
+void faceTo(Pedestrian& p, glm::vec2 at)
+{
+    p.orders.face = {at.x, p.position.y + 1.0f, at.y};
+    p.orders.hasFace = true;
+}
+
+void doing(Pedestrian& p, Pedestrian::Action a, motion::Activity act = motion::Activity::None)
+{
+    if (p.activity != act) {
+        p.activity = act;
+        p.activityTime = 0.0f;
+        p.activityBlend = 0.0f;
+    }
+    p.orders.action = a;
+}
+
+bool working(const Pedestrian* p) { return p && p->state == Pedestrian::State::Responding && !p->hidden; }
+
+bool near(const Pedestrian& p, glm::vec2 at, float within) { return glm::length(flat(p.position) - at) < within; }
+
+// Stages of a pothole worker's job.
+enum ConeStage { SetCones, Flag, PickUp, ConeBoard, ConeDone };
+enum PatchStage { WaitCones = 10, ToHotBox, Load, Carry, Rake, Tamp, PatchBoard, PatchDone };
+// ... and the animal control officer's.
+enum DogStage { ToDog = 20, Calm, Lead, Load2, DogBoard, DogDone };
+
+} // namespace
+
+// ---- Potholes ------------------------------------------------------------------------------
+
+const std::vector<Pothole>& CityServices::potholes(const World& w, int bx, int bz) const
+{
+    const uint64_t key = blockKey(bx, bz);
+    auto it = m_potholeCache.find(key);
+    if (it != m_potholeCache.end())
+        return it->second;
+    if (m_potholeCache.size() > 4000)
+        m_potholeCache.clear();
+    std::vector<Pothole> list;
+    potholesForBlock(w, bx, bz, list);
+    return m_potholeCache.emplace(key, std::move(list)).first->second;
+}
+
+bool CityServices::potholeOpen(const World&, const Pothole& p) const
+{
+    const PotholeTimes t = potholeTimes(p.id, m_clock);
+    const int day = dayIndex(m_clock);
+    if (day < t.openDay)
+        return false; // last cycle's patch
+    const uint64_t key = potholeKey(p.id, t.cycle);
+    if (m_potholesFixed.count(key))
+        return false;
+    const bool due = day > t.fixDay || (day == t.fixDay && m_hour >= t.fixHour);
+    if (!due)
+        return true;
+    // Due: out of sight a crew came on time; in sight it waits for a real one.
+    return m_potholesWatched.count(key) != 0 || m_potholesClaimed.count(key) != 0;
+}
+
+bool CityServices::potholeUnder(const World& w, glm::vec2 at, float& depth) const
+{
+    if (!enabled)
+        return false;
+    const int bx = w.blockX(at.x), bz = w.blockZ(at.y);
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx)
+            for (const Pothole& p : potholes(w, bx + dx, bz + dz)) {
+                const float d = glm::length(p.at - at);
+                if (d > p.radius || !potholeOpen(w, p))
+                    continue;
+                // A crew's patch fills it as they go.
+                float fill = 0.0f;
+                for (const auto& c : m_crews)
+                    if (c->kind == CrewKind::Pothole && c->pothole == p.id)
+                        fill = c->patch;
+                depth = p.depth * (1.0f - fill) * (1.0f - 0.5f * d / p.radius);
+                return depth > 0.005f;
+            }
+    return false;
+}
+
+void CityServices::watchPotholes(const World& w, const CityInput& in)
+{
+    const glm::vec2 me = flat(in.player);
+    const float r = noticeRange;
+    std::unordered_set<uint64_t> seen;
+    const int day = dayIndex(m_clock);
+    for (int bz = w.blockZ(me.y - r); bz <= w.blockZ(me.y + r); ++bz)
+        for (int bx = w.blockX(me.x - r); bx <= w.blockX(me.x + r); ++bx)
+            for (const Pothole& p : potholes(w, bx, bz)) {
+                if (glm::length(p.at - me) > r)
+                    continue;
+                const PotholeTimes t = potholeTimes(p.id, m_clock);
+                if (day < t.openDay)
+                    continue;
+                const uint64_t key = potholeKey(p.id, t.cycle);
+                const bool due = day > t.fixDay || (day == t.fixDay && m_hour >= t.fixHour);
+                // Just come into view after its crew was due: they came while you were away.
+                if (due && !m_potholesWatched.count(key) && !m_potholesClaimed.count(key))
+                    m_potholesFixed.insert(key);
+                seen.insert(key);
+            }
+    m_potholesWatched.swap(seen);
+}
+
+void CityServices::roadDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
+{
+    if (m_hour < kRoadShiftStart || m_hour >= kRoadShiftEnd || crewsOut(CrewKind::Pothole) > 0)
+        return;
+    const glm::vec2 me = flat(in.player);
+    const int day = dayIndex(m_clock);
+    const Pothole* best = nullptr;
+    float bestD = 1e30f;
+    for (int bz = w.blockZ(me.y - noticeRange); bz <= w.blockZ(me.y + noticeRange); ++bz)
+        for (int bx = w.blockX(me.x - noticeRange); bx <= w.blockX(me.x + noticeRange); ++bx)
+            for (const Pothole& p : potholes(w, bx, bz)) {
+                const PotholeTimes t = potholeTimes(p.id, m_clock);
+                const uint64_t key = potholeKey(p.id, t.cycle);
+                if (!m_potholesWatched.count(key) || m_potholesFixed.count(key) || m_potholesClaimed.count(key))
+                    continue;
+                if (day < t.fixDay || (day == t.fixDay && m_hour < t.fixHour))
+                    continue;
+                const float d = glm::length(p.at - me);
+                if (d < bestD) {
+                    bestD = d;
+                    best = &p;
+                }
+            }
+    if (best) {
+        const Pothole hole = *best; // (the cache may move while the crew is set up)
+        startPotholeCrew(w, traffic, people, hole);
+    }
+}
+
+bool CityServices::sendPotholeCrew(const World& w, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 at)
+{
+    const Pothole* best = nullptr;
+    float bestD = 1e30f;
+    const float r = 200.0f;
+    for (int bz = w.blockZ(at.y - r); bz <= w.blockZ(at.y + r); ++bz)
+        for (int bx = w.blockX(at.x - r); bx <= w.blockX(at.x + r); ++bx)
+            for (const Pothole& p : potholes(w, bx, bz)) {
+                const PotholeTimes t = potholeTimes(p.id, m_clock);
+                const uint64_t key = potholeKey(p.id, t.cycle);
+                if (m_potholesClaimed.count(key) || !potholeOpen(w, p))
+                    continue;
+                const float d = glm::length(p.at - at);
+                if (d < bestD) {
+                    bestD = d;
+                    best = &p;
+                }
+            }
+    if (!best) {
+        // None open near here: the nearest one at all breaks open now (dev menu, tests).
+        for (int bz = w.blockZ(at.y - r); bz <= w.blockZ(at.y + r); ++bz)
+            for (int bx = w.blockX(at.x - r); bx <= w.blockX(at.x + r); ++bx)
+                for (const Pothole& p : potholes(w, bx, bz)) {
+                    const PotholeTimes t = potholeTimes(p.id, m_clock);
+                    if (m_potholesClaimed.count(potholeKey(p.id, t.cycle)))
+                        continue;
+                    const float d = glm::length(p.at - at);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = &p;
+                    }
+                }
+    }
+    if (!best)
+        return false;
+    const Pothole hole = *best;
+    return startPotholeCrew(w, traffic, people, hole);
+}
+
+bool CityServices::startPotholeCrew(const World& w, TrafficSystem& traffic, PedestrianSystem&, const Pothole& hole)
+{
+    if (m_roadModel < 0)
+        return false;
+    const PotholeTimes t = potholeTimes(hole.id, m_clock);
+    const uint64_t key = potholeKey(hole.id, t.cycle);
+    m_potholesFixed.erase(key); // (sent by hand to one already filled: it's broken open again)
+    const FaceGeometry g = faceGeometry(w, hole.face);
+    const float truckHalf = 4.35f; // (the WorkStir Patcher is 8.7 m)
+    // The truck stops a couple of metres short of the hole, in the lane.
+    const float stopAlong = std::max(truckHalf + 1.0f, hole.along - 2.5f - truckHalf);
+    const glm::vec2 target = g.lane(stopAlong);
+    glm::vec2 away = -g.drive;
+    const glm::vec2 from = target + away * 170.0f;
+    Crew& c = newCrew(CrewKind::Pothole);
+    TrafficAgent* a = traffic.spawnService(w, m_roadModel, 0, from, target, kCityUnitBase | c.id);
+    if (!a) {
+        m_crews.pop_back();
+        return false;
+    }
+    c.agent = a->id;
+    c.pothole = hole.id;
+    c.potholeKey = key;
+    c.holeAt = hole.at;
+    c.holeRadius = hole.radius;
+    c.face = hole.face;
+    c.along = stopAlong;
+    // The cones: a taper behind the truck from the kerb side out to the lane line, two by the hole.
+    const float rear = stopAlong - truckHalf;
+    const float laneOut = g.kerbToLane + 1.5f;
+    for (int k = 0; k < 4; ++k) {
+        const float along = rear - 18.0f + float(k) * 5.0f;
+        const float lateral = g.kerbToLane - 1.0f + (laneOut - (g.kerbToLane - 1.0f)) * float(k + 1) / 4.0f;
+        c.coneSpots.push_back(g.from + g.drive * std::max(0.5f, along) + g.out * lateral);
+    }
+    c.coneSpots.push_back(g.from + g.drive * (hole.along + 1.6f) + g.out * laneOut);
+    c.coneSpots.push_back(g.from + g.drive * (hole.along + 3.0f) + g.out * (g.kerbToLane + 0.4f));
+    // The flagger stands on the lane line at the start of the taper, facing oncoming traffic.
+    c.flagSpot = g.from + g.drive * std::max(0.5f, rear - 20.0f) + g.out * (laneOut + 0.6f);
+    c.flagFace = c.flagSpot - g.drive * 10.0f;
+    m_potholesClaimed.insert(key);
+    a->lightsOn = true;
+    a->orders.speedCap = 10.0f;
+    a->orders.pullOver = 0.0f;
+    traffic.setDestination(w, *a, target, true);
+    return true;
+}
+
+size_t CityServices::tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base)
+{
+    size_t onJob = 0;
+    for (size_t i = 0; i < c.people.size();) {
+        Pedestrian* p = people.find(c.people[i]);
+        const bool gone = !p || p->wounds.dead || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried ||
+                          glm::length(flat(p->position) - base) > 150.0f;
+        if (gone) {
+            if (p)
+                p->keep = false, p->riding = false;
+            c.people.erase(c.people.begin() + std::ptrdiff_t(i));
+            c.jobs.erase(c.jobs.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        if (!working(p)) {
+            p->activity = motion::Activity::None;
+            const bool calm = (p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle ||
+                               p->state == Pedestrian::State::WaitingToCross || p->state == Pedestrian::State::Crossing) &&
+                              p->sinceScare > 6.0f;
+            if (calm && c.phase != Crew::Phase::Leaving) {
+                p->state = Pedestrian::State::Responding;
+                p->orders = {};
+                p->keep = true;
+            }
+        }
+        onJob += working(p) ? 1 : 0;
+        ++i;
+    }
+    return onJob;
+}
+
+void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
+{
+    TrafficAgent* a = truckOf(traffic, c);
+    if (!a) {
+        for (uint32_t id : c.people)
+            if (Pedestrian* p = people.find(id); p && p->state == Pedestrian::State::Responding) {
+                p->keep = false;
+                p->state = Pedestrian::State::Walking;
+                p->orders = {};
+                p->activity = motion::Activity::None;
+            }
+        c.people.clear();
+        c.conesOut = 0;
+        if (c.phase != Crew::Phase::Leaving)
+            m_potholesClaimed.erase(c.potholeKey);
+        c.phase = Crew::Phase::Leaving;
+        return;
+    }
+    if (c.phase == Crew::Phase::Leaving) {
+        a->hold = false;
+        a->orders.active = false;
+        a->lightsOn = false;
+        return;
+    }
+    const FaceGeometry g = faceGeometry(w, c.face);
+    if (c.phase == Crew::Phase::Driving) {
+        if (!a->arrived)
+            return;
+        a->hold = true;
+        c.phase = Crew::Phase::Working;
+        c.phaseTime = 0.0f;
+        // Out of the cab on the kerb side.
+        const ResponderLook looks[2] = {ResponderLook::RoadCrew, ResponderLook::RoadCrewFemale};
+        const glm::vec2 f = forwardOf(a->yaw), toKerb = -g.out;
+        for (int k = 0; k < 2; ++k) {
+            const glm::vec2 at = flat(a->position) + f * (a->halfLength - 1.2f - float(k) * 0.8f) + toKerb * (a->halfWidth + 0.5f);
+            if (Pedestrian* p = people.spawnResponder(w, Pedestrian::Role::Civilian, responderLook(looks[(c.id + uint32_t(k)) % 2]),
+                                                      glm::vec3(at.x, 0.0f, at.y), a->yaw, kCityUnitBase | c.id)) {
+                c.people.push_back(p->id);
+                Crew::Job j;
+                j.stage = k == 0 ? int(SetCones) : int(WaitCones);
+                c.jobs.push_back(j);
+            }
+        }
+        if (c.people.empty()) {
+            m_potholesClaimed.erase(c.potholeKey);
+            c.phase = Crew::Phase::Leaving;
+        }
+        return;
+    }
+
+    c.phaseTime += dt;
+    const size_t onJob = tendCrew(c, people, flat(a->position));
+    c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
+    if (c.lostCrew > 45.0f || c.people.empty()) {
+        // Nobody left to finish: the hole waits for another crew (the cones stay till then... no: they're collected).
+        c.conesOut = 0;
+        m_potholesClaimed.erase(c.potholeKey);
+        c.phase = Crew::Phase::Leaving;
+        for (uint32_t id : c.people)
+            if (Pedestrian* p = people.find(id))
+                p->keep = false;
+        return;
+    }
+    const glm::vec2 fwd = forwardOf(a->yaw);
+    const glm::vec2 hotBox = flat(a->position) - fwd * (a->halfLength + 0.7f);
+    const glm::vec2 door = flat(a->position) + fwd * (a->halfLength - 1.4f) - g.out * (a->halfWidth + 0.5f);
+    const glm::vec2 holeSide = c.holeAt - fwd * (c.holeRadius + 0.6f);
+    bool patchDone = false;
+    for (size_t i = 0; i < c.people.size(); ++i)
+        if (c.jobs[i].stage == PatchBoard || c.jobs[i].stage == PatchDone)
+            patchDone = true;
+    bool allAboard = true;
+    for (size_t i = 0; i < c.people.size(); ++i) {
+        Pedestrian* p = people.find(c.people[i]);
+        Crew::Job& j = c.jobs[i];
+        if (p && (j.stage == ConeDone || j.stage == PatchDone)) {
+            p->hidden = true; // in the cab
+            continue;
+        }
+        if (!working(p)) {
+            allAboard = false;
+            continue;
+        }
+        j.time += dt;
+        switch (j.stage) {
+        // ---- The cone setter, then flagger ----
+        case SetCones: {
+            if (c.conesOut >= int(c.coneSpots.size())) {
+                j.stage = Flag;
+                j.time = 0.0f;
+                break;
+            }
+            const glm::vec2 spot = c.coneSpots[size_t(c.conesOut)];
+            goTo(*p, spot, 1.6f, 0.6f);
+            p->orders.hasFace = false;
+            doing(*p, Pedestrian::Action::None);
+            if (near(*p, spot, 0.7f))
+                ++c.conesOut;
+            break;
+        }
+        case Flag:
+            goTo(*p, c.flagSpot, 1.5f, 0.4f);
+            faceTo(*p, c.flagFace);
+            doing(*p, near(*p, c.flagSpot, 0.6f) ? Pedestrian::Action::Work : Pedestrian::Action::None,
+                  near(*p, c.flagSpot, 0.6f) ? motion::Activity::DirectTraffic : motion::Activity::None);
+            if (patchDone) {
+                j.stage = PickUp;
+                j.time = 0.0f;
+            }
+            break;
+        case PickUp: {
+            doing(*p, Pedestrian::Action::None);
+            p->orders.hasFace = false;
+            if (c.conesOut <= 0) {
+                j.stage = ConeBoard;
+                break;
+            }
+            // Last down, first up: from the hole back along the taper.
+            const glm::vec2 spot = c.coneSpots[size_t(c.conesOut - 1)];
+            goTo(*p, spot, 1.6f, 0.6f);
+            if (near(*p, spot, 0.7f))
+                --c.conesOut;
+            break;
+        }
+        case ConeBoard:
+            goTo(*p, door, 1.6f, 0.5f);
+            if (near(*p, door, 0.7f)) {
+                p->hidden = true;
+                j.stage = ConeDone;
+            }
+            break;
+        case ConeDone: p->hidden = true; break;
+
+        // ---- The patcher ----
+        case WaitCones:
+            goTo(*p, hotBox - g.out * 1.0f, 1.4f, 0.5f);
+            faceTo(*p, c.holeAt);
+            doing(*p, Pedestrian::Action::None);
+            if (c.conesOut >= 2) {
+                j.stage = ToHotBox;
+                j.time = 0.0f;
+            }
+            break;
+        case ToHotBox:
+            goTo(*p, hotBox, 1.5f, 0.45f);
+            p->orders.hasFace = false;
+            doing(*p, Pedestrian::Action::None);
+            if (near(*p, hotBox, 0.6f)) {
+                j.stage = Load;
+                j.time = 0.0f;
+            }
+            break;
+        case Load:
+            // Shovelling hot patch out of the box's back door.
+            faceTo(*p, flat(a->position));
+            p->orders.hasGoal = false;
+            doing(*p, Pedestrian::Action::Work, motion::Activity::Rake);
+            if (j.time > 3.0f) {
+                j.stage = Carry;
+                j.time = 0.0f;
+            }
+            break;
+        case Carry:
+            goTo(*p, holeSide, 1.2f, 0.4f);
+            p->orders.hasFace = false;
+            doing(*p, Pedestrian::Action::Carry);
+            if (near(*p, holeSide, 0.55f)) {
+                j.stage = Rake;
+                j.time = 0.0f;
+            }
+            break;
+        case Rake:
+            p->orders.hasGoal = false;
+            faceTo(*p, c.holeAt);
+            doing(*p, Pedestrian::Action::Work, motion::Activity::Rake);
+            c.patch = std::min(0.85f, c.patch + dt / 18.0f);
+            if (j.time > 6.0f) {
+                ++j.count;
+                j.time = 0.0f;
+                j.stage = j.count >= 3 ? Tamp : ToHotBox;
+            }
+            break;
+        case Tamp:
+            // Swept and stamped down: no roller for a pothole, the truck's tyre does the rest.
+            p->orders.hasGoal = false;
+            faceTo(*p, c.holeAt);
+            doing(*p, Pedestrian::Action::Work, motion::Activity::Sweep);
+            c.patch = std::min(1.0f, c.patch + dt / 8.0f);
+            if (j.time > 8.0f) {
+                c.patch = 1.0f;
+                if (!m_potholesFixed.count(c.potholeKey)) {
+                    m_potholesFixed.insert(c.potholeKey);
+                    ++m_potholesFilled;
+                }
+                j.stage = PatchBoard;
+                j.time = 0.0f;
+            }
+            break;
+        case PatchBoard:
+            doing(*p, Pedestrian::Action::None);
+            p->orders.hasFace = false;
+            goTo(*p, door, 1.5f, 0.5f);
+            if (near(*p, door, 0.7f)) {
+                p->hidden = true;
+                j.stage = PatchDone;
+            }
+            break;
+        case PatchDone: p->hidden = true; break;
+        default: break;
+        }
+        if (j.stage != ConeDone && j.stage != PatchDone)
+            allAboard = false;
+    }
+    if (allAboard) {
+        for (uint32_t id : c.people)
+            people.remove(id);
+        c.people.clear();
+        c.jobs.clear();
+        m_potholesClaimed.erase(c.potholeKey);
+        c.phase = Crew::Phase::Leaving;
+        a->hold = false;
+    }
+    // The lane's closed from the first cone to just past the hole.
+    if (c.conesOut > 0) {
+        const glm::vec2 first = c.coneSpots.front();
+        const glm::vec2 last = c.holeAt + g.drive * 2.0f;
+        WorkZone z;
+        const float a0 = glm::dot(first - g.from, g.drive), a1 = glm::dot(last - g.from, g.drive);
+        z.forward = g.drive;
+        z.centre = g.lane(0.5f * (a0 + a1));
+        z.halfLength = 0.5f * std::max(2.0f, a1 - a0);
+        z.halfWidth = 1.5f;
+        m_workZones.push_back(z);
+    }
+}
+
+// ---- Animal control --------------------------------------------------------------------------
+
+void CityServices::animalDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people)
+{
+    // A dog's been on its own a while (its owner dead, or down and nobody's come): someone calls 311.
+    const glm::vec2 me = flat(in.player);
+    std::unordered_map<uint32_t, float> alone;
+    for (const auto& pp : people.people()) {
+        const Pedestrian* p = pp.get();
+        const uint32_t id = p->id;
+        if (!p->dog || p->dogHandler || m_dogsClaimed.count(id))
+            continue;
+        const bool lost = p->wounds.dead || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried;
+        if (!lost || glm::length(flat(p->position) - me) > crewRange)
+            continue;
+        auto it = m_dogAlone.find(id);
+        alone[id] = (it == m_dogAlone.end() ? 0.0f : it->second) + 1.0f; // (once a second)
+    }
+    m_dogAlone.swap(alone);
+    if (crewsOut(CrewKind::AnimalControl) > 0)
+        return;
+    for (const auto& [id, secs] : m_dogAlone)
+        if (secs > 40.0f) {
+            sendAnimalControl(w, traffic, people, id);
+            return;
+        }
+}
+
+bool CityServices::sendAnimalControl(const World& w, TrafficSystem& traffic, PedestrianSystem& people, uint32_t ownerId)
+{
+    const Pedestrian* owner = people.find(ownerId);
+    if (!owner || !owner->dog || m_animalModel < 0 || m_dogsClaimed.count(ownerId))
+        return false;
+    const glm::vec2 dog = flat(owner->dogPos);
+    Face f;
+    glm::vec2 target = dog;
+    if (faceAt(w, dog, f, 30.0f)) {
+        const FaceGeometry g = faceGeometry(w, f);
+        target = g.lane(std::clamp(glm::dot(dog - g.from, g.drive), 6.0f, g.length() - 6.0f));
+    }
+    glm::vec2 away = target - flat(m_player);
+    if (glm::length(away) < 1.0f)
+        away = {1.0f, 0.0f};
+    const glm::vec2 from = target + glm::normalize(away) * 160.0f;
+    Crew& c = newCrew(CrewKind::AnimalControl);
+    TrafficAgent* a = traffic.spawnService(w, m_animalModel, 0, from, target, kCityUnitBase | c.id);
+    if (!a) {
+        m_crews.pop_back();
+        return false;
+    }
+    c.agent = a->id;
+    c.dogOwner = ownerId;
+    m_dogsClaimed.insert(ownerId);
+    a->lightsOn = true;
+    a->orders.speedCap = 12.0f;
+    a->orders.pullOver = 1.2f;
+    a->orders.stopShort = 2.0f;
+    traffic.setDestination(w, *a, target, true);
+    return true;
+}
+
+void CityServices::stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt)
+{
+    TrafficAgent* a = truckOf(traffic, c);
+    Pedestrian* owner = people.find(c.dogOwner);
+    auto letGo = [&]() {
+        if (owner && owner->dogHandler)
+            owner->dogHandler = 0;
+    };
+    if (!a) {
+        letGo();
+        for (uint32_t id : c.people)
+            if (Pedestrian* p = people.find(id); p && p->state == Pedestrian::State::Responding) {
+                p->keep = false;
+                p->state = Pedestrian::State::Walking;
+                p->orders = {};
+            }
+        c.people.clear();
+        c.phase = Crew::Phase::Leaving;
+        return;
+    }
+    if (c.phase == Crew::Phase::Leaving) {
+        a->hold = false;
+        a->orders.active = false;
+        a->lightsOn = false;
+        return;
+    }
+    if (!owner || !owner->dog) {
+        // The dog's gone (taken off with its owner's body, or it was never there): nothing to do.
+        if (!c.dogAboard) {
+            letGo();
+            for (uint32_t id : c.people)
+                people.remove(id);
+            c.people.clear();
+            c.phase = Crew::Phase::Leaving;
+            return;
+        }
+    }
+    if (c.phase == Crew::Phase::Driving) {
+        if (!a->arrived)
+            return;
+        a->hold = true;
+        c.phase = Crew::Phase::Working;
+        const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
+        const glm::vec2 at = flat(a->position) + f * (a->halfLength - 1.3f) + right * (a->halfWidth + 0.5f);
+        if (Pedestrian* p = people.spawnResponder(w, Pedestrian::Role::Civilian, responderLook(ResponderLook::AnimalControl),
+                                                  glm::vec3(at.x, 0.0f, at.y), a->yaw, kCityUnitBase | c.id)) {
+            c.people.push_back(p->id);
+            c.jobs.push_back({});
+            c.jobs.back().stage = ToDog;
+        } else {
+            c.phase = Crew::Phase::Leaving;
+        }
+        return;
+    }
+    c.phaseTime += dt;
+    const size_t onJob = tendCrew(c, people, flat(a->position));
+    c.lostCrew = onJob ? 0.0f : c.lostCrew + dt;
+    if (c.people.empty() || c.lostCrew > 45.0f) {
+        letGo();
+        m_dogsClaimed.erase(c.dogOwner);
+        c.phase = Crew::Phase::Leaving;
+        return;
+    }
+    Pedestrian* p = people.find(c.people.front());
+    Crew::Job& j = c.jobs.front();
+    if (!working(p)) {
+        letGo(); // scared off: drops the pole
+        if (j.stage == Lead)
+            j.stage = ToDog;
+        return;
+    }
+    j.time += dt;
+    const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
+    const glm::vec2 kennel = flat(a->position) - f * (a->halfLength + 0.8f) + right * 0.6f;
+    const glm::vec2 door = flat(a->position) + f * (a->halfLength - 1.3f) + right * (a->halfWidth + 0.5f);
+    switch (j.stage) {
+    case ToDog: {
+        const glm::vec2 dog = flat(owner->dogPos);
+        // Slowly, the last few metres, so it doesn't bolt.
+        const float d = glm::length(flat(p->position) - dog);
+        goTo(*p, dog, d > 6.0f ? 1.5f : 0.8f, 1.2f);
+        faceTo(*p, dog);
+        doing(*p, Pedestrian::Action::None);
+        if (d < 1.4f) {
+            j.stage = Calm;
+            j.time = 0.0f;
+        }
+        break;
+    }
+    case Calm:
+        // Crouched, a hand out, talking to it; then the catch pole goes on.
+        p->orders.hasGoal = false;
+        faceTo(*p, flat(owner->dogPos));
+        doing(*p, Pedestrian::Action::Kneel);
+        if (j.time > 5.0f) {
+            owner->dogHandler = p->id;
+            j.stage = Lead;
+            j.time = 0.0f;
+        }
+        break;
+    case Lead:
+        goTo(*p, kennel, 1.1f, 0.4f);
+        p->orders.hasFace = false;
+        doing(*p, Pedestrian::Action::None);
+        if (near(*p, kennel, 0.6f)) {
+            j.stage = Load2;
+            j.time = 0.0f;
+        }
+        break;
+    case Load2:
+        // Into a kennel at the back of the van.
+        p->orders.hasGoal = false;
+        faceTo(*p, flat(a->position));
+        doing(*p, Pedestrian::Action::Kneel);
+        if (j.time > 2.5f) {
+            owner->dogHandler = 0;
+            owner->dog = false;
+            c.dogAboard = true;
+            ++m_dogsTaken;
+            CityEvent e;
+            e.kind = CityEvent::Kind::Message;
+            e.position = a->position;
+            e.text = "Animal Scare & Control took the dog to the shelter";
+            m_events.push_back(e);
+            j.stage = DogBoard;
+            j.time = 0.0f;
+        }
+        break;
+    case DogBoard:
+        doing(*p, Pedestrian::Action::None);
+        p->orders.hasFace = false;
+        goTo(*p, door, 1.4f, 0.5f);
+        if (near(*p, door, 0.7f) || j.time > 30.0f) {
+            for (uint32_t id : c.people)
+                people.remove(id);
+            c.people.clear();
+            c.jobs.clear();
+            c.phase = Crew::Phase::Leaving;
+        }
+        break;
+    default: break;
+    }
+}
+
+} // namespace sandbox::city

@@ -28,6 +28,7 @@
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
+#include <array>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -255,6 +256,13 @@ public:
     bool cityEnabled = true;
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
+    // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
+    struct PotholeThump {
+        glm::vec3 position{0.0f};
+        float strength = 0.0f;
+    };
+    int potholeHits() const { return m_potholeHits; }
+    const PotholeThump& lastPotholeThump() const { return m_lastThump; }
     // Dev menu: a tow truck for the nearest parked car (not yours) within 60 m.
     bool towNearestCar();
     void impoundAfterArrest();
@@ -374,6 +382,11 @@ private:
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
+    void potholeJolts();
+    PotholeThump m_lastThump;
+    std::array<bool, 4> m_wheelInHole{};
+    uint32_t m_potholeCar = 0;
+    int m_potholeHits = 0;
     uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;

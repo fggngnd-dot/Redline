@@ -92,6 +92,33 @@ constexpr float kSweepFrom = 9.0f, kSweepTo = 15.0f; // the orange signs: no par
 // The odd driver who didn't move their car for the sweeper (gets the ticket, maybe the tow).
 bool scofflaw(uint64_t slotId);
 
+// ---- Potholes ---------------------------------------------------------------------
+// Modelled on Chicago's Dept. of Transportation: potholes open up on side streets
+// all year (worst after a freeze), residents report them to 311, and a crew with a
+// hot-patch truck fills most of them three to six days later, on the day shift
+// (7 AM to 3:30 PM). A filled one leaves a darker square of new asphalt; weeks
+// later the road may break up again nearby.
+struct Pothole {
+    uint64_t id = 0;
+    Face face;
+    float along = 0.0f;     // metres along the face
+    glm::vec2 at{0.0f};     // middle, in the near lane (where the right-hand wheels run)
+    float radius = 0.35f;   // metres
+    float depth = 0.06f;    // metres
+};
+void potholesForBlock(const World& world, int bx, int bz, std::vector<Pothole>& out);
+// Each pothole lives through cycles of kPotholeCycle days: it opens on openDay and the
+// crew is due on fixDay at fixHour (absolute day indices, as dayIndex()).
+constexpr int kPotholeCycle = 21;
+struct PotholeTimes {
+    int cycle = 0;
+    int openDay = 0, fixDay = 0;
+    float fixHour = 9.0f;
+};
+PotholeTimes potholeTimes(uint64_t id, double clockHours);
+uint64_t potholeKey(uint64_t id, int cycle);
+constexpr float kRoadShiftStart = 7.0f, kRoadShiftEnd = 15.5f;
+
 // The city's prices.
 constexpr int kStreetCleaningTicket = 60;
 constexpr int kTowFee = 150;

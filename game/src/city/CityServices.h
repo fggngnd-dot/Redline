@@ -41,6 +41,8 @@ enum class CrewKind : uint8_t {
     Sweeper,     // a street sweeper on its route
     ParkingAide, // writing tickets on foot along a sweeping-day block
     Tow,         // Untied Road Towing's rollback, after one car
+    Pothole,     // Dept. of Transportation: a hot-patch truck and two workers, cones and a flagger
+    AnimalControl, // Animal Scare & Control: a kennel van and an officer, for a dog left on its own
     Count
 };
 const char* crewName(CrewKind k);
@@ -81,6 +83,8 @@ struct Crew {
     struct Job {
         enum class Step { Riding, ToCart, Wheel, Tip, Return, ToTruck };
         Step step = Step::Riding;
+        int stage = 0; // road and animal crews: where they are in their own job
+        int count = 0; // ... and how many times round (cones placed, loads shovelled)
         uint64_t cart = 0;
         float time = 0.0f;
         glm::vec2 cartHome{0.0f}; // where to put it back
@@ -101,6 +105,21 @@ struct Crew {
     int towModel = -1;
     uint32_t towPaint = 0;
     float towDamage = 0.0f;
+
+    // Pothole: the hole, the cones out on the road (in the order they go down), how
+    // far the patch has got (0 open .. 1 filled and tamped).
+    uint64_t pothole = 0;
+    uint64_t potholeKey = 0;
+    glm::vec2 holeAt{0.0f};
+    float holeRadius = 0.35f;
+    std::vector<glm::vec2> coneSpots; // where they go
+    int conesOut = 0;                 // how many of coneSpots are standing
+    float patch = 0.0f;
+    glm::vec2 flagSpot{0.0f}, flagFace{0.0f};
+
+    // Animal control: the dog's owner (the dog is drawn with them), whether it's in the van.
+    uint32_t dogOwner = 0;
+    bool dogAboard = false;
 };
 
 // A car of yours in the city impound.
@@ -132,6 +151,12 @@ struct CityEvent {
     int amount = 0;
     glm::vec3 position{0.0f};
     std::string text;
+};
+
+// A stretch of lane closed by a crew's cones (traffic drives round it).
+struct WorkZone {
+    glm::vec2 centre{0.0f}, forward{0.0f, 1.0f};
+    float halfLength = 4.0f, halfWidth = 1.4f;
 };
 
 struct CityInput {
@@ -193,6 +218,20 @@ public:
     // Arrested out of your own car: the police have it towed straight to the nearest auto pound
     // (Chicago's rule for a DUI or an arrest at a stop). The car is taken off the street.
     void impoundAfterArrest(const World& world, CarSystem& cars, Car& car);
+    // ---- Road crews ----
+    const std::vector<Pothole>& potholes(const World& w, int bx, int bz) const;
+    // Is this pothole open right now (else: a patch of newer asphalt)?
+    bool potholeOpen(const World& world, const Pothole& p) const;
+    // An open pothole under `p` (its depth, and how close to its middle 0..1). False if none.
+    bool potholeUnder(const World& world, glm::vec2 p, float& depth) const;
+    // A pothole crew to the nearest open pothole to `near` (due or not). False if none in reach.
+    bool sendPotholeCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    const std::vector<WorkZone>& workZones() const { return m_workZones; }
+    int potholesFilled() const { return m_potholesFilled; }
+    // ---- Animal control ----
+    // The kennel van for the dog of `ownerId` (its owner dead or down). False if it can't come.
+    bool sendAnimalControl(const World& world, TrafficSystem& traffic, PedestrianSystem& people, uint32_t ownerId);
+    int dogsTaken() const { return m_dogsTaken; }
     // Empties every pending block now (dev menu).
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -218,6 +257,14 @@ private:
     void stepTow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
                  float dt);
     void stepImpound(const World& w, const CityInput& in, CarSystem& cars);
+    void stepPothole(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepAnimal(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void watchPotholes(const World& w, const CityInput& in);
+    void roadDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void animalDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startPotholeCrew(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const Pothole& hole);
+    // Crew members scared off or hurt: drop them, bring the calm ones back. Returns how many are on the job.
+    size_t tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base);
     void impoundRecord(const World& w, CarSystem& cars, const Car& car, const std::string& what);
     void checkPlayerCar(const World& w, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars);
     bool planGarbage(const World& w, Crew& c, int bx, int bz);
@@ -226,7 +273,7 @@ private:
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
 
     const std::vector<CarModelData>& m_models;
-    int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1;
+    int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1;
     const World* m_world = nullptr;
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
@@ -263,6 +310,15 @@ private:
     std::string m_prompt;
     std::vector<CityEvent> m_events;
     int m_cartsEmptied = 0, m_ticketsWritten = 0, m_carsTowed = 0;
+    // Potholes: per block (cached), filled this cycle (by potholeKey), watched, claimed by a crew.
+    mutable std::unordered_map<uint64_t, std::vector<Pothole>> m_potholeCache;
+    std::unordered_set<uint64_t> m_potholesFixed, m_potholesWatched, m_potholesClaimed;
+    std::vector<WorkZone> m_workZones;
+    int m_potholesFilled = 0;
+    // Animal control: owners whose dog a van has come for (or already taken).
+    std::unordered_set<uint32_t> m_dogsClaimed;
+    std::unordered_map<uint32_t, float> m_dogAlone; // owner id -> seconds their dog's been on its own
+    int m_dogsTaken = 0;
 };
 
 } // namespace sandbox::city

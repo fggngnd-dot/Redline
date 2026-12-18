@@ -883,6 +883,16 @@ void Simulation::lookAround(const SimInput& input)
         me.player = true;
         m_scratchObstacles.push_back(me);
     }
+    // Lanes a city crew has coned off: drivers go round, as round a stalled car.
+    for (const city::WorkZone& z : m_city->workZones()) {
+        TrafficObstacle o;
+        o.position = z.centre;
+        o.forward = z.forward;
+        o.halfLength = z.halfLength;
+        o.halfWidth = z.halfWidth;
+        o.stalled = true;
+        m_scratchObstacles.push_back(o);
+    }
 
     if (trafficEnabled)
         m_traffic->beforePhysics(*m_world, centre, m_scratchObstacles, m_time, kStep);
@@ -918,8 +928,44 @@ void Simulation::stepCity(const SimInput& input)
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
         m_cityEvents.push_back(std::move(e));
+    potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
+}
+
+void Simulation::potholeJolts()
+{
+    // Your car's wheels dropping into an open pothole: a thump through the suspension.
+    Car* car = m_playerCar;
+    if (!car || !car->vehicle || car->id != m_potholeCar) {
+        m_wheelInHole = {};
+        m_potholeCar = car ? car->id : 0;
+        if (!car || !car->vehicle)
+            return;
+    }
+    const CarDesign& d = carCatalogue()[size_t(car->model)];
+    const glm::vec3 pos = car->current.position;
+    const glm::quat rot = car->current.rotation;
+    const glm::vec3 vel = car->vehicle->state().velocity;
+    const float speed = glm::length(glm::vec2(vel.x, vel.z));
+    const float front = d.length * 0.5f - d.frontOverhang, rear = front - d.wheelbase;
+    const glm::vec3 wheels[4] = {{d.frontTrack * 0.5f, 0.0f, front}, {-d.frontTrack * 0.5f, 0.0f, front},
+                                 {d.rearTrack * 0.5f, 0.0f, rear}, {-d.rearTrack * 0.5f, 0.0f, rear}};
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec3 at = pos + rot * wheels[i];
+        float depth = 0.0f;
+        const bool in = m_city->potholeUnder(*m_world, {at.x, at.z}, depth);
+        if (in && !m_wheelInHole[size_t(i)] && speed > 2.0f) {
+            // A sharp push down at that corner, harder the deeper the hole and the faster you hit it.
+            const float mass = d.physics.mass;
+            const float hit = std::min(1.0f, depth / 0.1f) * std::min(1.0f, speed / 15.0f);
+            auto& bi = m_physics->bodies();
+            bi.AddImpulse(car->vehicle->body(), toJolt(glm::vec3(0.0f, -mass * (0.6f + 2.2f * hit), 0.0f)), toJolt(at));
+            m_lastThump = {at, hit};
+            ++m_potholeHits;
+        }
+        m_wheelInHole[size_t(i)] = in;
+    }
 }
 
 bool Simulation::sendCityCrew(city::CrewKind kind)
@@ -933,6 +979,23 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
     case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
     case city::CrewKind::Tow: return towNearestCar();
+    case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::AnimalControl: {
+        // The nearest dog whose owner is dead or down.
+        uint32_t best = 0;
+        float bestD = 250.0f;
+        for (const auto& p : m_peds->people())
+            if (p->dog && !p->dogHandler &&
+                (p->wounds.dead || p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Carried)) {
+                const float d = glm::length(glm::vec2(p->position.x - near.x, p->position.z - near.y));
+                if (d < bestD) {
+                    bestD = d;
+                    best = p->id;
+                }
+            }
+        return best && m_city->sendAnimalControl(*m_world, *m_traffic, *m_peds, best);
+    }
+    default: break;
     }
     return false;
 }

@@ -1033,7 +1033,13 @@ void PedestrianSystem::stepDog(const World& w, Pedestrian& p, float dt)
     glm::vec2 dog = flat(p.dogPos);
     glm::vec2 target;
     float maxSpeed = std::max(1.3f, ownerSpeed * 1.25f);
-    if (p.state == S::Down || p.state == S::Ragdoll || p.wounds.dead) {
+    const Pedestrian* handler = p.dogHandler ? find(p.dogHandler) : nullptr;
+    if (handler) {
+        // On the catch pole: walks at the officer's side, a pole's length off.
+        const glm::vec2 hf = heading(handler->yaw), hr(hf.y, -hf.x);
+        target = flat(handler->position) + hf * 0.5f + hr * 1.1f;
+        maxSpeed = std::max(1.2f, glm::length(handler->velocity) * 1.4f);
+    } else if (p.state == S::Down || p.state == S::Ragdoll || p.wounds.dead) {
         // Stays by them.
         target = flat(p.bones[Pelvis].position) + right * 0.8f;
         maxSpeed = 1.0f;
@@ -1052,11 +1058,13 @@ void PedestrianSystem::stepDog(const World& w, Pedestrian& p, float dt)
     const float speed = std::min(maxSpeed, dist * 2.2f);
     glm::vec2 v = dist > 1e-3f ? d / dist * speed : glm::vec2(0.0f);
     dog += v * dt;
-    // The lead.
-    const glm::vec2 lead = dog - owner;
+    // The lead (or the catch pole).
+    const glm::vec2 holder = handler ? flat(handler->position) : owner;
+    const float reach = handler ? 1.5f : 1.9f;
+    const glm::vec2 lead = dog - holder;
     const float len = glm::length(lead);
-    if (len > 1.9f)
-        dog = owner + lead / len * 1.9f;
+    if (len > reach)
+        dog = holder + lead / len * reach;
     const float moved = glm::length(dog - flat(p.dogPos));
     p.dogSpeed = dt > 0.0f ? moved / dt : 0.0f;
     if (p.dogSpeed > 0.15f) {

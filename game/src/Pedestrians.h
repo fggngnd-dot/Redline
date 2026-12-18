@@ -274,6 +274,7 @@ struct Pedestrian {
     int dogBuild = 0;
     glm::vec3 dogPos{0.0f};
     float dogYaw = 0.0f, dogPhase = 0.0f, dogSpeed = 0.0f, dogSniff = 0.0f;
+    uint32_t dogHandler = 0; // an animal control officer leading it on a catch pole (city/), 0 = none
     // At a scenario point (ScenarioPoints.h): walking over to it, then using it.
     uint32_t pointKey = 0;      // the point (0: none)
     bool toPoint = false;       // still on the way over

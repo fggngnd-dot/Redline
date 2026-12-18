@@ -303,7 +303,8 @@ bool writeRadioDemo(const std::string& path)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
-//                              2 parking aide, 3 tow truck for the nearest parked car (city/CityServices.h)
+//                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
+//                              for the nearest dog left on its own (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -512,7 +513,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control
     long cityCrewAt = -1;
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
@@ -2191,7 +2192,7 @@ int run(int argc, char** argv)
                 frontEnd.dev().notify("Power restored everywhere");
             });
             // City services (city/CityServices.h): garbage, sweeping, parking tickets, tows, the impound.
-            dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides and tow trucks.",
+            dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides, tow trucks, pothole crews and animal control.",
                           [&] { return sim.cityEnabled; }, [&](bool v) { sim.cityEnabled = v; });
             dev.addButton("CITY SERVICES", "Send a garbage truck", "To the nearest block with carts out (or any houses, off pickup day).", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Garbage) ? "Garbage truck on its way" : "No houses near here");
@@ -2201,6 +2202,13 @@ int run(int argc, char** argv)
             });
             dev.addButton("CITY SERVICES", "Send a parking aide", "Walks the nearest street writing street-cleaning tickets.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::ParkingAide) ? "Parking aide on foot nearby" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Send a pothole crew", "Dept. of Transportation fills the nearest open pothole (cones, a flagger, hot patch).", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Pothole) ? "Pothole crew on its way" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Send animal control", "For the nearest dog whose owner is dead or down.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::AnimalControl) ? "Animal Scare & Control on its way"
+                                                                                              : "No dog on its own near here");
             });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
@@ -3215,7 +3223,7 @@ int run(int argc, char** argv)
         if (opt.hasGo && frame == 2)
             sim.dropPlayerAt(opt.goX, opt.goZ, sim.player().yaw());
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
-            const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, 3)));
+            const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
         }
         if (opt.crashDemo >= 0 && frame > opt.crashDemo && (frame - opt.crashDemo) % 30 == 0)

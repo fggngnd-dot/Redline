@@ -98,6 +98,62 @@ CityView::CityView()
         mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f}, {0.62f, 0.58f, 0.50f}, Material::Plain, 12, 8);
         m_dust = upload(mb.data());
     }
+    {
+        // A 28-inch traffic cone: orange, two white reflective collars, a square black base.
+        MeshBuilder mb;
+        const glm::vec3 orange{0.98f, 0.36f, 0.03f}, white{0.94f, 0.94f, 0.92f}, black{0.04f, 0.04f, 0.045f};
+        mb.box({-0.19f, 0.0f, -0.19f}, {0.19f, 0.035f, 0.19f}, black, Material::Plain);
+        const int rings = 7;
+        for (int i = 0; i < rings; ++i) {
+            const float y0 = 0.035f + float(i) * 0.09f, y1 = y0 + 0.09f;
+            const float r = 0.14f - float(i) * 0.016f;
+            const bool collar = i == 3 || i == 5;
+            mb.cylinder({0.0f, y0, 0.0f}, r, y1 - y0, collar ? white : orange, Material::Plain, 14);
+        }
+        m_cone = upload(mb.data());
+    }
+    {
+        // A pothole: a ragged dark hollow with loose stones round its lip (unit radius; scaled).
+        MeshBuilder mb;
+        mb.cylinder({0.0f, 0.0f, 0.0f}, 1.0f, 0.006f, {0.025f, 0.024f, 0.023f}, Material::Plain, 11);
+        mb.cylinder({0.12f, 0.006f, -0.05f}, 0.62f, 0.002f, {0.012f, 0.012f, 0.012f}, Material::Plain, 9);
+        for (int k = 0; k < 9; ++k) {
+            const float a = float(k) * 0.7f + 0.3f, r = 1.05f + 0.12f * std::sin(float(k) * 2.3f);
+            mb.box({std::cos(a) * r - 0.05f, 0.0f, std::sin(a) * r - 0.04f}, {std::cos(a) * r + 0.05f, 0.012f, std::sin(a) * r + 0.04f},
+                   {0.22f, 0.21f, 0.2f}, Material::Plain);
+        }
+        m_hole = upload(mb.data());
+    }
+    {
+        // A patch: a square of newer, blacker asphalt, a little proud of the road (unit half size).
+        MeshBuilder mb;
+        mb.box({-1.0f, 0.0f, -1.0f}, {1.0f, 0.006f, 1.0f}, {0.035f, 0.035f, 0.037f}, Material::Plain);
+        m_patch = upload(mb.data());
+        // Hot patch being raked in: a heap, steaming black (scaled by how much is in).
+        MeshBuilder fill;
+        fill.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.06f, 1.0f}, {0.03f, 0.03f, 0.03f}, Material::Plain, 12, 6);
+        m_fill = upload(fill.data());
+    }
+    {
+        // The arrow board's lamps: a row of amber lights pointing left (drawn lit, flashing).
+        MeshBuilder mb;
+        const glm::vec3 amber{1.0f, 0.55f, 0.08f};
+        for (int i = 0; i < 6; ++i)
+            mb.box({-0.75f + float(i) * 0.22f, -0.03f, 0.0f}, {-0.69f + float(i) * 0.22f, 0.03f, 0.02f}, amber, Material::Emissive);
+        for (int i = 1; i < 3; ++i) {
+            mb.box({-0.75f + float(i) * 0.12f, float(i) * 0.1f - 0.03f, 0.0f}, {-0.69f + float(i) * 0.12f, float(i) * 0.1f + 0.03f, 0.02f},
+                   amber, Material::Emissive);
+            mb.box({-0.75f + float(i) * 0.12f, -float(i) * 0.1f - 0.03f, 0.0f},
+                   {-0.69f + float(i) * 0.12f, -float(i) * 0.1f + 0.03f, 0.02f}, amber, Material::Emissive);
+        }
+        m_arrow = upload(mb.data());
+    }
+    {
+        // A catch pole: an aluminium pole with a cable loop at the end (along +Y, 0..1, scaled).
+        MeshBuilder mb;
+        mb.cylinder({0.0f, 0.0f, 0.0f}, 0.016f, 1.0f, {0.72f, 0.73f, 0.75f}, Material::Metal, 8);
+        m_pole = upload(mb.data());
+    }
 }
 
 CityView::~CityView() = default;
@@ -186,6 +242,80 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
         const glm::quat rot = glm::slerp(car->previous.rotation, car->current.rotation, blend);
         const glm::vec3 local(-0.35f, d.cowlHeight + 0.03f, d.length * 0.5f - d.windshieldBase - 0.08f);
         out.push_back({m_ticket.get(), glm::mat3_cast(rot) * pitchMat(-0.5f), pos + rot * local});
+    }
+
+    // Potholes: open ones (some with a crew's hot patch going in), filled ones as patches.
+    for (int bz = w.blockZ(eye.y - potholeDistance); bz <= w.blockZ(eye.y + potholeDistance); ++bz)
+        for (int bx = w.blockX(eye.x - potholeDistance); bx <= w.blockX(eye.x + potholeDistance); ++bx)
+            for (const Pothole& h : cs.potholes(w, bx, bz)) {
+                if (glm::length(h.at - eye) > potholeDistance)
+                    continue;
+                const float y = std::max(0.0f, w.groundHeight(h.at)) + 0.004f;
+                const FaceGeometry g = faceGeometry(w, h.face);
+                const float yaw = std::atan2(g.drive.x, g.drive.y);
+                float fill = 0.0f;
+                for (const auto& c : cs.crews())
+                    if (c->kind == CrewKind::Pothole && c->pothole == h.id)
+                        fill = c->patch;
+                if (cs.potholeOpen(w, h) && fill < 1.0f) {
+                    out.push_back({m_hole.get(), yawMat(yaw + float(h.id % 7u)) * glm::mat3(glm::vec3(h.radius, 1.0f, 0.0f),
+                                                                                         glm::vec3(0.0f, 1.0f, 0.0f),
+                                                                                         glm::vec3(0.0f, 0.0f, h.radius * 0.8f)),
+                                   glm::vec3(h.at.x, y, h.at.y)});
+                    if (fill > 0.0f)
+                        out.push_back({m_fill.get(), yawMat(yaw) * glm::mat3(glm::vec3(h.radius * 0.95f, 0.0f, 0.0f),
+                                                                             glm::vec3(0.0f, fill, 0.0f),
+                                                                             glm::vec3(0.0f, 0.0f, h.radius * 0.8f)),
+                                       glm::vec3(h.at.x, y, h.at.y)});
+                } else {
+                    // Cut square and filled.
+                    const float half = h.radius + 0.2f;
+                    out.push_back({m_patch.get(), yawMat(yaw) * glm::mat3(half), glm::vec3(h.at.x, y - 0.002f, h.at.y)});
+                }
+            }
+
+    // Road crews' cones and arrow boards; animal control's catch pole.
+    for (const auto& c : cs.crews()) {
+        if (c->kind == CrewKind::Pothole) {
+            for (int i = 0; i < c->conesOut && i < int(c->coneSpots.size()); ++i) {
+                const glm::vec2 p = c->coneSpots[size_t(i)];
+                if (glm::length(p - eye) > 150.0f)
+                    continue;
+                out.push_back({m_cone.get(), yawMat(float(i) * 0.9f), glm::vec3(p.x, std::max(0.0f, w.groundHeight(p)), p.y)});
+            }
+            if (c->phase != Crew::Phase::Working || std::fmod(time, 1.0f) > 0.6f)
+                continue;
+            for (const auto& ag : sim.traffic().agents()) {
+                if (ag->id != c->agent)
+                    continue;
+                glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
+                glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
+                if (ag->car) {
+                    pos = glm::mix(ag->car->previous.position, ag->car->current.position, blend);
+                    rot = glm::slerp(ag->car->previous.rotation, ag->car->current.rotation, blend);
+                }
+                // On the back of the board behind the cab (CarModels: RoadCrew kit), facing back down the road.
+                const CarDesign& d = carCatalogue()[size_t(ag->model)];
+                const float z = d.length * 0.5f - d.backlightBase - 0.2f - 0.13f;
+                out.push_back({m_arrow.get(), glm::mat3_cast(rot) * yawMat(kPi), pos + rot * glm::vec3(0.0f, 2.75f, z)});
+            }
+        }
+        if (c->kind == CrewKind::AnimalControl && c->dogOwner && !c->people.empty()) {
+            const Pedestrian* owner = sim.pedestrians().find(c->dogOwner);
+            const Pedestrian* officer = sim.pedestrians().find(c->people.front());
+            if (!owner || !officer || !owner->dog || owner->dogHandler != officer->id)
+                continue;
+            const glm::vec3 from = officer->position + glm::vec3(0.0f, 0.95f, 0.0f);
+            const glm::vec3 to = owner->dogPos + glm::vec3(0.0f, 0.45f, 0.0f);
+            const glm::vec3 d = to - from;
+            const float len = glm::length(d);
+            if (len < 0.1f)
+                continue;
+            const glm::vec3 up = d / len;
+            const glm::vec3 side = std::abs(up.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::normalize(glm::cross(up, glm::vec3(0, 1, 0)));
+            const glm::vec3 fwd = glm::cross(side, up);
+            out.push_back({m_pole.get(), glm::mat3(side, up * len, fwd), from});
+        }
     }
 
     // Street sweepers: brooms spinning, dust off the gutter while they work.
