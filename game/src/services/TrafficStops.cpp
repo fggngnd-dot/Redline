@@ -242,7 +242,7 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
         const bool felony = m_stopRequest == 2;
         m_stopRequest = 0;
         const glm::vec3 fwd = player.car->current.rotation * glm::vec3(0, 0, 1);
-        const glm::vec2 behind = xz(player.feet - fwd * 15.0f);
+        const glm::vec2 behind = xz(player.feet - fwd * 12.0f);
         auto fresh = std::make_unique<ServiceUnit>();
         fresh->id = m_nextUnit++;
         fresh->kind = UnitKind::Police;
@@ -600,8 +600,16 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
     auto cuff = [&](float within) {
         if (!contact || player.car || flatDistance(contact->position, player.feet) > within)
             return false;
-        walk(contact, player.feet, 2.4f, Pedestrian::Action::Cuff, true);
-        if (flatDistance(contact->position, player.feet) < 1.6f && speed < 2.0f)
+        // To his side, not into him (a person can't walk into the spot he's standing on, or
+        // through the car he just got out of: they'd circle).
+        // Next to the stopped car he's just out of: from behind him (the open door is ahead of him).
+        const bool byCar = flatDistance(player.feet, st.carAt) < 4.0f;
+        const glm::vec3 away = contact->position - player.feet;
+        const float awayLen = glm::length(glm::vec2(away.x, away.z));
+        const glm::vec3 beside = byCar ? player.feet - carFwd * 0.9f
+                                       : player.feet + (awayLen > 0.01f ? away * (0.8f / awayLen) : glm::vec3(0.8f, 0.0f, 0.0f));
+        walk(contact, beside, 2.4f, Pedestrian::Action::Cuff, true);
+        if (flatDistance(contact->position, player.feet) < 2.0f && speed < 2.0f)
             st.cuffing += dt;
         else
             st.cuffing = std::max(0.0f, st.cuffing - dt);
@@ -665,7 +673,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
         a->orders.chase = true;
         a->orders.destination = xz(st.carAt - carFwd * 5.0f);
         a->orders.targetVelocity = {0.0f, 0.0f};
-        if ((a->speed < 0.8f && st.phaseTime > 1.0f && flatDistance(me, st.carAt) < 12.0f) || st.phaseTime > 14.0f) {
+        if ((st.plateBack && a->speed < 0.8f && st.phaseTime > 1.0f && flatDistance(me, st.carAt) < 16.0f) || st.phaseTime > 10.0f) {
             a->hold = true;
             a->orders.chase = false;
             u.phase = ServiceUnit::Phase::OnScene;

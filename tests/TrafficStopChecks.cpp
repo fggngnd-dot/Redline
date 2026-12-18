@@ -375,6 +375,31 @@ int main()
         check(heard("custody"), "the dispatcher hears one in custody", 0);
     }
 
+    std::printf(" Drunk at the wheel (an ordinary stop that ends in an arrest):\n");
+    {
+        g_heard.clear();
+        run(sim, 12.0f, idleInput, [&] { return !sim.busted(); });
+        services.standDown();
+        services.wanted().clear();
+        services.record().clear();
+        sim.dropPlayerAt(home.x, home.z, 0.0f);
+        run(sim, 2.0f, idleInput);
+        sim.body().devCommand("drunk 6");
+        startAt(10.0f);
+        const float asked = sim.time();
+        services.requestTrafficStop(false);
+        run(sim, 90.0f, brakeInput, [&] { return services.trafficStop().phase == TrafficStop::Phase::StepOut; });
+        check(services.trafficStop().phase == TrafficStop::Phase::StepOut, "the officer smells it: step out of the car", int(services.trafficStop().phase));
+        SimInput out;
+        out.enterExit = true;
+        sim.update(out, Simulation::kStep);
+        const float took = run(sim, 60.0f, idleInput, [&] { return sim.busted(); });
+        check(sim.busted(), "out of the car: cuffed and taken in", took);
+        check(services.lastVerdictAt() > asked && services.lastVerdict().kind == law::Verdict::Kind::Arrest, "arrested for driving under the influence",
+              int(services.lastVerdict().kind));
+        std::printf("    charge: %s\n", services.lastVerdict().reason.c_str());
+    }
+
     std::printf("\n%s (%d failed)\n", g_failures ? "SOME CHECKS FAILED" : "all traffic stop checks passed", g_failures);
     return g_failures ? 1 : 0;
 }
