@@ -29,7 +29,7 @@ public:
 
 private:
     struct SiteMeshes {
-        std::unique_ptr<redline::Mesh> base, lights, canopy, canopyBurnt;
+        std::unique_ptr<redline::Mesh> base, slab, lights, canopy, canopyBurnt;
         std::unique_ptr<redline::Mesh> pump, pumpBurnt;
     };
     std::vector<SiteMeshes> m_sites;

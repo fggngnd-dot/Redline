@@ -23,6 +23,7 @@
 
 #include <redline/SoundBank.h>
 #include "fuel/FuelSystem.h"
+#include "construction/Construction.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -114,6 +115,12 @@ public:
     void nuclear(const Simulation& sim, const glm::vec3& listener, const glm::vec3& listenerRight, bool dosimeter,
                  float doseRate, bool paused, float dt);
 
+    // Building sites (construction/): the nearest one at work (7 AM - 5 PM)
+    // within ~150 m: the site itself, the excavator while digging, nail guns
+    // and hammers while framing and finishing.
+    void construction(const construction::ConstructionSystem& sites, double clockHours, const glm::vec3& listener,
+                      const glm::vec3& listenerRight, bool paused);
+
     // The places' doors swinging open and shut (after PlaceSystem::update).
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -162,6 +169,7 @@ private:
     FireVoice m_fuelFires[2];                              // the nearest burning gas stations
     std::shared_ptr<redline::audio::LoopVoice> m_reliefValve, m_jetFire; // propane blowing off / its jet alight
     std::shared_ptr<redline::audio::LoopVoice> m_siren, m_sirenFar; // nearest siren pole / the rest across town
+    std::shared_ptr<redline::audio::LoopVoice> m_siteBed, m_excavator, m_framing; // the nearest working building site
     std::shared_ptr<redline::audio::LoopVoice> m_geigerStorm;         // a counter too fast to hear single clicks
     std::vector<redline::audio::ClipPtr> m_geigerClick;
     float m_nextClick = 0.0f;

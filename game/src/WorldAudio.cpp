@@ -403,6 +403,20 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         }
         m_geigerClick = bank.takes("nuclear/geiger_click");
     }
+    {
+        auto loop = [&](const char* name, float offset) -> std::shared_ptr<LoopVoice> {
+            const auto t = bank.takes(name);
+            if (t.empty())
+                return nullptr;
+            auto v = std::make_shared<LoopVoice>(t[0], redline::audio::Bus::Effects, offset);
+            v->gain = 0.0f;
+            m_device.add(v);
+            return v;
+        };
+        m_siteBed = loop("construction/site_bed", 0.0f);
+        m_excavator = loop("construction/excavator", 7.0f);
+        m_framing = loop("construction/framing", 3.0f);
+    }
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
     for (int k = 0; k < wildlife::kBirdKindCount; ++k)
         if (const char* name = birdCallName(wildlife::BirdKind(k)))
@@ -440,7 +454,7 @@ WorldAudio::~WorldAudio()
         m_device.remove(m_reliefValve.get());
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
-    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm})
+    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing})
         if (*v)
             m_device.remove(v->get());
 }
@@ -502,6 +516,46 @@ void WorldAudio::nuclear(const Simulation& sim, const glm::vec3& listener, const
         m_device.add(std::make_shared<OneShotVoice>(c, p));
         m_nextClick += -std::log(std::max(1.0e-4f, unit(m_seed))) / single;
     }
+}
+
+void WorldAudio::construction(const construction::ConstructionSystem& sites, double clockHours, const glm::vec3& listener,
+                              const glm::vec3& right, bool paused)
+{
+    using construction::Stage;
+    const float hour = float(std::fmod(clockHours, 24.0));
+    const bool working = !paused && hour >= construction::ConstructionSystem::kWorkStart && hour < construction::ConstructionSystem::kWorkEnd;
+    const construction::Site* best = nullptr;
+    float bestD = 150.0f;
+    if (working)
+        for (const construction::Site& s : sites.sites()) {
+            if (s.stage == Stage::Done || (s.worked & s.needs) != s.needs)
+                continue; // nobody there yet
+            const glm::vec2 d = glm::max(glm::abs(glm::vec2(listener.x, listener.z) - s.centre) - s.halfSize, glm::vec2(0.0f));
+            const float dist = glm::length(d);
+            if (dist < bestD)
+                bestD = dist, best = &s;
+        }
+    float bed = 0.0f, dig = 0.0f, frame = 0.0f, pan = 0.0f, cutoff = 16000.0f;
+    if (best) {
+        const glm::vec3 at(best->centre.x, best->baseY + 2.0f, best->centre.y);
+        const float d = std::max(1.0f, glm::length(at - listener));
+        const float fall = 1.0f / (1.0f + (d / 25.0f) * (d / 25.0f));
+        const float edge = std::clamp((150.0f - bestD) / 30.0f, 0.0f, 1.0f); // fades in, never pops
+        pan = glm::dot((at - listener) / d, right) * 0.6f;
+        cutoff = 16000.0f / (1.0f + d / 60.0f);
+        const Stage st = best->stage;
+        bed = 0.8f * fall * edge;
+        if (st == Stage::Debris || st == Stage::Cleared || st == Stage::Foundation)
+            dig = 1.0f * fall * edge;
+        if (st == Stage::Frame || st == Stage::Enclosed || st == Stage::Finishing)
+            frame = 0.9f * fall * edge;
+    }
+    for (auto [v, g] : {std::pair{m_siteBed.get(), bed}, std::pair{m_excavator.get(), dig}, std::pair{m_framing.get(), frame}})
+        if (v) {
+            v->gain = g;
+            v->pan = pan;
+            v->cutoffHz = cutoff;
+        }
 }
 
 void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec3& listener, const glm::vec3& right)

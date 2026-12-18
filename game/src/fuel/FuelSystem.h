@@ -198,6 +198,15 @@ public:
     bool loadLine(const std::string& line);
     void clear();
 
+    // Construction (construction/): a station that's done burning but left
+    // wrecked, its rebuild's stage (construction::Stage, -1 none: FuelView
+    // draws only the slab from the cleared lot to the frame), and the rebuild
+    // finished: the station as new.
+    bool wrecked(const Station& s) const;
+    void setRebuildStage(int site, int stage);
+    int rebuildStage(int site) const;
+    void restore(int site);
+
     // Time scale for every fire here (tests, screenshots). 1 = real.
     float timeScale = 1.0f;
 
@@ -212,6 +221,7 @@ private:
     void bleve(Station& s);
     void rupture(Station& s, Cylinder& c);
     float stationHeat(const Station& s, const glm::vec3& local) const;
+    std::vector<int8_t> m_rebuild; // per fuel site: construction stage, -1 none
 
     const World& m_world;
     std::vector<Station> m_stations; // only stations where something happened

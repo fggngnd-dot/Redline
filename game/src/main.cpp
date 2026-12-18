@@ -77,6 +77,7 @@
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
 #include "nuclear/NuclearView.h"
+#include "construction/ConstructionView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -422,6 +423,10 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
+    long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
+    int rebuildStage = 0;
+    bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
+    float buildSpeed = 1.0f;   // --build-speed S: construction work S times faster
     long pumpFireAt = -1;      // --pump-fire FRAME: knock over the nearest gas pump and light the spill
     long meltdownAt = -1;      // --meltdown FRAME: Unit 0 at Kaskaw Point loses offsite power
     float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
@@ -860,7 +865,13 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         matched = true;
-        if (!std::strcmp(argv[i], "--go") && i + 2 < argc) {
+        if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
+            o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
+            o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
+            o.rebuildStage = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 6);
+        } else if (!std::strcmp(argv[i], "--build-speed") && i + 1 < argc) {
+            o.buildSpeed = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--go") && i + 2 < argc) {
             o.goX = std::strtof(argv[++i], nullptr);
             o.goZ = std::strtof(argv[++i], nullptr);
             o.hasGo = true;
@@ -1326,6 +1337,7 @@ int run(int argc, char** argv)
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::nuclear::NuclearView nuclearView;
+    sandbox::construction::ConstructionView constructionView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -1508,10 +1520,11 @@ int run(int argc, char** argv)
             sim.destruction().save(f);       // buildings blown open or brought down
             sim.fuel().save(f);              // gas stations burnt out
             sim.reactor().save(f);           // Unit 0 and its fallout
+            sim.construction().save(f);      // rebuilds and the city's own building sites
         };
         places->loadExtra = [&sim](const std::string& line) {
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line))
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -1522,6 +1535,7 @@ int run(int argc, char** argv)
             places->ownAllHomes();
         } else if (!opt.freshGame) {
             places->load(places->savePath);
+            sim.applyConstructionLots(); // lots mid-rebuild come off the map again
         }
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
@@ -1788,6 +1802,7 @@ int run(int argc, char** argv)
         sandbox::story::SaveExtras e;
         if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
             return false;
+        sim.applyConstructionLots();
         playSeconds = e.playSeconds;
         timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
         applyEnvironment();
@@ -2185,6 +2200,12 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No gas station within 80 m");
                           });
+            dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
+                          "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
+                          "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
+                              if (!sim.finishNearestConstructionStage(80.0f))
+                                  frontEnd.dev().notify("No construction site within 80 m");
+                          });
             dev.addButton("WORLD", "Start the Unit 0 meltdown",
                           "Kaskaw Point's Unit 0 loses offsite power: scram, diesels, station blackout, the core uncovered (~3 h), "
                           "fuel damage (~4 h), a hydrogen explosion, the plume. Runs 12x real time. Open the cooling valve at Unit 0's "
@@ -2424,6 +2445,7 @@ int run(int argc, char** argv)
                 destructionView.clear();
                 fuelView.clear();
                 nuclearView.clear();
+                constructionView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
@@ -3518,6 +3540,12 @@ int run(int argc, char** argv)
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
         if (frame == 0)
+            sim.construction().speed = opt.buildSpeed;
+        if (frame == opt.rebuildAt) {
+            const uint32_t site = opt.rebuildGas ? sim.startGasRebuildNear(120.0f, opt.rebuildStage) : sim.startRebuildNear(60.0f, opt.rebuildStage);
+            std::printf("Construction: %s site %u at stage %d\n", opt.rebuildGas ? "gas station" : "building", site, opt.rebuildStage);
+        }
+        if (frame == 0)
             sim.reactor().timeScale = opt.meltdownSpeed;
         if (frame == opt.meltdownAt) {
             sim.reactor().unseal();
@@ -4031,6 +4059,10 @@ int run(int argc, char** argv)
             redline::profile::Scope fuelScope("draw list: gas stations");
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
+        }
+        {
+            redline::profile::Scope constructionScope("draw list: construction");
+            constructionView.draw(sim.construction(), sim.world(), viewPos, instances, &renderer.localLights, night);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -4597,6 +4629,8 @@ int run(int argc, char** argv)
                 }
             }
             worldAudio.fuel(std::move(fuelEvents), viewPos, right);
+            sim.takeConstructionEvents(); // (the site loops follow the sites themselves)
+            worldAudio.construction(sim.construction(), sim.body().clock(), viewPos, right, paused);
             {
                 const float rate = sim.radiationRate();
                 const bool dosimeter = rate > 1.0e-6f || sim.radiationDose() > 1.0e-4f ||
