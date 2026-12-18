@@ -66,3 +66,10 @@ target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
 # Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
 add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
 target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
+
+# Missions and saving: the mission file format, story conditions, every
+# mission file's places on the island, the opening mission ("Out") played
+# through once per answer to its choice, failing and retrying from a
+# checkpoint, and a save written and read back.
+add_executable(RedlineMissionChecks MissionChecks.cpp)
+target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)

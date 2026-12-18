@@ -1,0 +1,213 @@
+#pragma once
+// Running missions: story missions, side jobs, strangers and oddballs,
+// bounties, all from the .mission files (story/MissionScript.h).
+//
+//   * Free roam: every mission whose conditions hold shows a blip on the map
+//     at its start; walk (or pull up) into the marker there to start it.
+//   * On a mission: the steps run in order. Objectives at the bottom of the
+//     screen, a marker and a GPS route to where you're going, dialogue
+//     (voiced, with subtitles), timed choices, the cast getting in and out of
+//     the car, the police after you, checkpoints, and the ways it can fail.
+//   * Failed: "MISSION FAILED" and why; Enter retries from the last
+//     checkpoint, Backspace gives up (the story's flags go back to how they
+//     were when it started).
+//   * Passed: done.<mission> is set, the reward paid, the game autosaves.
+//
+// Nothing here draws: story/MissionView.h does, from what this exposes.
+
+#include "story/MissionScript.h"
+#include "story/StoryState.h"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+class Simulation;
+class World;
+} // namespace sandbox
+
+namespace sandbox::story {
+
+struct MissionInput {
+    int choose = 0;       // a choice's option picked this frame (1, 2, 3...; 0 none)
+    bool retry = false;   // failed: retry from the checkpoint (Enter)
+    bool giveUp = false;  // failed: back to free roam (Backspace)
+    bool skipLine = false; // cut the current line short (Space in a cutscene)
+};
+
+// Something on the map and compass for the mission.
+struct MissionBlip {
+    enum class Kind { Start, Destination, Car, Person };
+    Kind kind = Kind::Destination;
+    glm::vec2 at{0.0f};
+    glm::vec3 at3{0.0f};
+    std::string label;
+    float radius = 0.0f; // a marker on the ground there (0: none)
+    bool route = false;  // the GPS route goes here
+    char letter = 0;     // a start blip's letter (the giver's initial)
+};
+
+// A line being said right now.
+struct SpokenLine {
+    std::string who;   // subtitle name
+    std::string text;
+    int voice = 0;
+    bool phone = false;
+    float duration = 3.0f;
+    uint32_t serial = 0; // new line = new serial
+};
+
+struct ChoiceView {
+    bool open = false;
+    std::string prompt;
+    std::vector<std::string> options;
+    float timeLeft = 0.0f, timeTotal = 1.0f;
+    int defaultOption = 0; // 1.. (0: none)
+};
+
+class MissionSystem {
+public:
+    explicit MissionSystem(const World& world);
+    ~MissionSystem();
+
+    // Reads every .mission in the folder (again: missions in progress are dropped).
+    void load(const std::string& folder);
+    void loadText(const std::string& text, const std::string& name); // one mission from text (tests)
+    const std::vector<Mission>& missions() const { return m_missions; }
+    const std::vector<std::string>& errors() const { return m_errors; }
+    int find(const std::string& id) const;
+
+    void update(Simulation& sim, StoryState& story, const MissionInput& in, float dt);
+
+    // Starts a mission now (the dev menu, "new story"). False if there's no such mission.
+    bool start(Simulation& sim, StoryState& story, const std::string& id);
+    // Drops the mission in progress (everything it spawned goes, the story's flags go back).
+    void abandon(Simulation& sim, StoryState& story);
+    // Dev menu, screenshots and tests: plays the step in progress like a very
+    // fast player (puts the car where the objective is, gets in, answers the
+    // choice with `answer`, calls the police off after a few seconds).
+    void autopilot(Simulation& sim, MissionInput& in, int answer);
+    // Missions offered right now (their start blips).
+    std::vector<int> available(const StoryState& story) const;
+
+    // --- What the game hooks in ---
+    std::function<void(int)> setTimeOfDay;  // "time" steps
+    std::function<void(int)> giveCash;      // rewards (negative: costs)
+    std::function<void()> autosave;         // after a mission is passed
+    // True while the voice is still saying the current line (dialogue waits for it).
+    std::function<bool()> speaking;
+
+    // --- State, for the HUD ---
+    bool active() const { return m_mission >= 0; }
+    const Mission* current() const { return m_mission >= 0 ? &m_missions[size_t(m_mission)] : nullptr; }
+    bool failed() const { return m_failed; }
+    const std::string& failReason() const { return m_failReason; }
+    const std::string& objective() const { return m_objective; }
+    float objectiveAge() const { return m_objectiveAge; }
+    const SpokenLine* line() const { return m_lineActive ? &m_line : nullptr; }
+    const ChoiceView& choice() const { return m_choice; }
+    const std::vector<MissionBlip>& blips() const { return m_blips; }
+    // 0..1 each: the screen going black; the cutscene bars.
+    float fade() const { return m_fade; }
+    float letterbox() const { return m_letterbox; }
+    const std::string& cutsceneTitle() const { return m_cutsceneTitle; }
+    float cutsceneAge() const { return m_cutsceneAge; }
+    // A big banner ("MISSION PASSED", "MISSION FAILED", the mission's title as it starts).
+    const std::string& banner() const { return m_banner; }
+    const std::string& bannerSub() const { return m_bannerSub; }
+    float bannerAge() const { return m_bannerAge; }
+    bool bannerGood() const { return m_bannerGood; }
+    // A short status line ("Roz is getting in", "Lose the cops: 2 stars").
+    const std::string& hint() const { return m_hint; }
+    // Saving isn't allowed mid-mission (the pause menu's Save says why).
+    bool canSave() const { return m_mission < 0; }
+    // The car the mission cares about most right now (for "far" fails, the HUD).
+    uint32_t carId(const std::string& name) const;
+    // Pedestrian id of a cast member standing in the world (0: none / in a car).
+    uint32_t actorId(const std::string& name) const;
+    bool actorInCar(const std::string& name) const;
+    // For tests: which step is running, and the line of the file it's on.
+    int step() const { return m_pc; }
+    int stepLine() const;
+    // Lines said since the last call (for the voice and the log).
+    std::vector<SpokenLine> takeLines();
+    // Every line a mission can say (to make the voices ahead of time).
+    std::vector<SpokenLine> allLines(const std::string& id) const;
+
+    // Where a marker is (resolved against the map; kerb markers moved to the kerb).
+    glm::vec2 markerPosition(const Mission& m, const std::string& id) const;
+    float markerYaw(const Mission& m, const std::string& id) const;
+
+private:
+    struct Actor;
+    struct Snapshot;
+    struct Failure {
+        FailKind kind;
+        std::string a, text;
+        float x = 0.0f;
+    };
+
+    void resolveMarkers(Mission& m);
+    void begin(Simulation& sim, StoryState& story, int index);
+    void run(Simulation& sim, StoryState& story, const MissionInput& in, float dt);
+    bool stepOnce(Simulation& sim, StoryState& story, const MissionInput& in, float dt); // true: go on to the next step now
+    void stepDialogue(const MissionInput& in, float dt);
+    void stepActors(Simulation& sim, float dt);
+    bool checkFailures(Simulation& sim);
+    void failNow(const std::string& why);
+    void passNow(Simulation& sim, StoryState& story);
+    void cleanup(Simulation& sim);
+    void takeSnapshot(Simulation& sim, const StoryState& story, int pc);
+    void restore(Simulation& sim, StoryState& story, const Snapshot& s);
+    void say(const std::string& who, const std::string& text, bool phone);
+    void setBanner(const std::string& big, const std::string& small, bool good);
+    void freeRoam(Simulation& sim, StoryState& story);
+    glm::vec3 playerAt(const Simulation& sim) const;
+    uint32_t spawnCar(Simulation& sim, int model, uint32_t paint, glm::vec2 at, float yaw);
+    void putIn(Simulation& sim, uint32_t carId);
+
+    const World& m_world;
+    std::vector<Mission> m_missions;
+    std::vector<std::string> m_errors;
+    std::map<std::string, glm::vec2> m_mapPlaces; // map place name -> world (x, z)
+
+    int m_mission = -1;
+    int m_pc = 0;
+    float m_stepTime = 0.0f; // seconds on this step
+    int m_phase = 0;         // a waiting step's own progress
+    bool m_failed = false, m_passed = false;
+    float m_endTime = 0.0f;
+    std::string m_failReason;
+    std::string m_objective, m_hint;
+    float m_objectiveAge = 0.0f;
+    std::map<std::string, uint32_t> m_cars;
+    std::map<std::string, std::unique_ptr<Actor>> m_actors;
+    std::vector<Failure> m_failures;
+    std::unique_ptr<Snapshot> m_checkpoint, m_startState;
+    std::deque<SpokenLine> m_talk;
+    SpokenLine m_line;
+    bool m_lineActive = false;
+    float m_lineTime = 0.0f;
+    uint32_t m_lineSerial = 0;
+    std::vector<SpokenLine> m_said;
+    ChoiceView m_choice;
+    std::vector<MissionBlip> m_blips;
+    float m_fade = 0.0f, m_fadeTarget = 0.0f;
+    float m_letterbox = 0.0f, m_letterboxTarget = 0.0f;
+    std::string m_cutsceneTitle;
+    float m_cutsceneAge = 0.0f;
+    std::string m_banner, m_bannerSub;
+    float m_bannerAge = 100.0f;
+    bool m_bannerGood = true;
+    std::map<int, bool> m_armed; // free roam: a start marker is armed once you've been away from it
+    float m_runTime = 0.0f;
+};
+
+} // namespace sandbox::story

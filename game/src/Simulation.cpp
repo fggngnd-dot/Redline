@@ -365,18 +365,44 @@ glm::vec3 Simulation::seatPosition(const Car& car) const
 
 void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float yaw)
 {
+    if (Car* car = spawnCar(model, uint32_t(model * 7 + 3), position, yaw))
+        putPlayerInCar(*car);
+}
+
+Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
+{
     m_collision->preload(position, 60.0f);
     const RayHit hit = m_physics->castRay(position + glm::vec3(0, 3.0f, 0), position - glm::vec3(0, 5.0f, 0));
     const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
-    Car* car = m_cars->spawn(model, uint32_t(model * 7 + 3), at, yaw);
-    if (!car)
+    return m_cars->spawn(model, paint, at, yaw);
+}
+
+void Simulation::putPlayerInCar(Car& car)
+{
+    if (m_playerCar == &car)
         return;
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
     m_player->enterCar();
-    m_playerCar = car;
-    m_cars->playerCarId = car->id;
-    m_player->sitIn(seatPosition(*car), car->current.rotation);
+    m_playerCar = &car;
+    m_cars->playerCarId = car.id;
+    m_playerCarVelocity = car.vehicle->state().velocity;
+    m_player->sitIn(seatPosition(car), car.current.rotation);
     for (int b = 0; b < BoneCount; ++b)
         m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+}
+
+void Simulation::setWanted(int stars)
+{
+    if (!m_services)
+        return;
+    if (stars <= 0) {
+        m_services->standDown();
+        return;
+    }
+    reportPlayer(stars);
 }
 
 void Simulation::getInOrOut()

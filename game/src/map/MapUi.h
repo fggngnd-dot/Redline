@@ -49,8 +49,20 @@ struct MapInput {
     bool clearKey = false;    // Backspace
 };
 
+// A mission's mark on the map (story/Missions.h): where a mission starts, or
+// where the one you're on wants you (with its own GPS route, in gold).
+struct MapBlip {
+    glm::vec2 at{0.0f};          // world (x, z)
+    redline::Rgba colour{1.0f, 0.8f, 0.2f, 1.0f};
+    char letter = 0;             // a start: the giver's initial in a circle
+    bool route = false;          // the mission's GPS route goes here
+    bool edge = false;           // kept on the minimap's edge when off it
+    std::string label;           // the full map's hover card
+};
+
 // What's going on in the game, for the map to show.
 struct MapLive {
+    std::vector<MapBlip> blips;   // missions (story/Missions.h)
     glm::vec2 player{0.0f};       // world (x, z)
     glm::vec2 heading{0.0f, -1.0f}; // the way the player (or their car) faces
     glm::vec2 cameraForward{0.0f, -1.0f}; // the minimap turns with this
@@ -115,6 +127,7 @@ private:
     // The map itself, under `view`. full: the pause map (labels, El, more detail).
     void drawTerrain(MapPainter& p, bool full);
     void drawRoute(MapPainter& p, float width);
+    void drawBlips(const MapPainter& p, const MapLive& live, float size, bool minimap, glm::vec2 frameMin, glm::vec2 frameMax);
     // The minimap's 3D buildings round `centre` (world), leaning away from `eye` (screen).
     void drawBuildings3d(MapPainter& p, glm::vec2 eye, float lift);
     void drawWanted(MapPainter& p, const MapLive& live);
@@ -154,6 +167,7 @@ private:
     bool m_hasWaypoint = false;
     glm::vec2 m_waypoint{0.0f};
     GpsRoute m_route;
+    GpsRoute m_missionRoute; // to the mission's mark (gold), next to the waypoint's
     float m_miniScale = 1.0f;   // minimap pixels per metre (at 1080p), eased with speed
     float m_time = 0.0f;
     std::string m_here, m_hereArea; // the street you're on, the district / town

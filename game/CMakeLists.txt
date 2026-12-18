@@ -3,6 +3,19 @@
 add_library(RedlineGame STATIC
     src/HumanBody.cpp
     src/HumanBody.h
+    # Story: missions from data files, the story's flags, saving and loading
+    src/story/MissionScript.cpp
+    src/story/MissionScript.h
+    src/story/Missions.cpp
+    src/story/Missions.h
+    src/story/MissionView.cpp
+    src/story/MissionView.h
+    src/story/MissionVoice.cpp
+    src/story/MissionVoice.h
+    src/story/SaveGame.cpp
+    src/story/SaveGame.h
+    src/story/StoryState.cpp
+    src/story/StoryState.h
     src/Animation.cpp
     src/Animation.h
     # Motion capture and active ragdolls

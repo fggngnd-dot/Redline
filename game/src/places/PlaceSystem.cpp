@@ -494,7 +494,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
                 p.furniture = p.design.starterFurniture;
                 p.furnitureDirty = true;
                 say(std::string("It's yours. Welcome home to ") + info.name + ".");
-                save(savePath);
+                persist();
             }
         }
         break;
@@ -503,7 +503,7 @@ void PlaceSystem::interact(Simulation& sim, PlaceState& p, int index, const Plac
             break;
         if (press("sleep 8 hours (saves the game)")) {
             const std::string slept = sim.body().sleep(8.0f);
-            if (save(savePath))
+            if (persist())
                 say(slept + " Game saved.");
             else
                 say(slept + " (Couldn't write the save file.)");
@@ -604,7 +604,7 @@ void PlaceSystem::updateGarage(Simulation& sim, PlaceState& p, float distance)
         }
     }
     if (changed)
-        save(savePath);
+        persist();
 }
 
 // ---------------------------------------------------------------------------
@@ -708,7 +708,7 @@ void PlaceSystem::decorate(Simulation& /*sim*/, PlaceState& p, const PlaceInput&
     }
     if (in.interact) {
         m_decorating = false;
-        save(savePath);
+        persist();
         say("Furniture mode off. Saved.");
     }
 }
@@ -753,6 +753,14 @@ bool PlaceSystem::save(const std::string& path) const
     if (!f)
         return false;
     f << "redline-save 1\n";
+    writeLines(f);
+    if (saveExtra)
+        saveExtra(f);
+    return bool(f);
+}
+
+void PlaceSystem::writeLines(std::ostream& f) const
+{
     f << "cash " << m_cash << "\n";
     for (int i = 0; i < kPlaceCount; ++i) {
         const PlaceState& p = m_places[size_t(i)];
@@ -766,9 +774,6 @@ bool PlaceSystem::save(const std::string& path) const
             f << "car " << i << " " << c.bay << " " << c.model << " " << c.paint << " " << c.position.x << " "
               << c.position.y << " " << c.position.z << " " << c.yaw << "\n";
     }
-    if (saveExtra)
-        saveExtra(f);
-    return bool(f);
 }
 
 void PlaceSystem::ownAllHomes()
@@ -788,40 +793,60 @@ bool PlaceSystem::load(const std::string& path)
         return false;
     std::string line;
     bool any = false;
+    beginLoad();
+    while (std::getline(f, line)) {
+        if (loadExtra)
+            loadExtra(line);
+        if (readLine(line) && line.rfind("cash ", 0) == 0)
+            any = true;
+    }
+    if (any)
+        redline::log::info("Loaded the saved game from " + path);
+    return any;
+}
+
+void PlaceSystem::beginLoad()
+{
     for (PlaceState& p : m_places) {
         p.owned = false;
         p.furniture.clear();
         p.cars.clear();
         p.furnitureDirty = true;
     }
-    while (std::getline(f, line)) {
-        if (loadExtra)
-            loadExtra(line);
-        std::istringstream s(line);
-        std::string what;
-        s >> what;
-        int i = -1;
-        if (what == "cash") {
-            s >> m_cash;
-            any = true;
-        } else if (what == "home" && (s >> i) && i >= 0 && i < kPlaceCount) {
-            m_places[size_t(i)].owned = m_places[size_t(i)].design.id != PlaceId::None;
-        } else if (what == "furniture" && (s >> i) && i >= 0 && i < kPlaceCount) {
-            int model = 0;
-            Fitting ft;
-            if (s >> model >> ft.position.x >> ft.position.y >> ft.position.z >> ft.yaw && model >= 0 && model < kFurnitureCount) {
-                ft.model = FurnitureId(model);
-                m_places[size_t(i)].furniture.push_back(ft);
-            }
-        } else if (what == "car" && (s >> i) && i >= 0 && i < kPlaceCount) {
-            StoredCar c;
-            if (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw)
-                m_places[size_t(i)].cars.push_back(c);
-        }
+}
+
+bool PlaceSystem::readLine(const std::string& line)
+{
+    std::istringstream s(line);
+    std::string what;
+    s >> what;
+    int i = -1;
+    if (what == "cash") {
+        s >> m_cash;
+        return true;
     }
-    if (any)
-        redline::log::info("Loaded the saved game from " + path);
-    return any;
+    if (what == "home") {
+        if ((s >> i) && i >= 0 && i < kPlaceCount)
+            m_places[size_t(i)].owned = m_places[size_t(i)].design.id != PlaceId::None;
+        return true;
+    }
+    if (what == "furniture") {
+        int model = 0;
+        Fitting ft;
+        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> model >> ft.position.x >> ft.position.y >> ft.position.z >> ft.yaw) &&
+            model >= 0 && model < kFurnitureCount) {
+            ft.model = FurnitureId(model);
+            m_places[size_t(i)].furniture.push_back(ft);
+        }
+        return true;
+    }
+    if (what == "car") {
+        StoredCar c;
+        if ((s >> i) && i >= 0 && i < kPlaceCount && (s >> c.bay >> c.model >> c.paint >> c.position.x >> c.position.y >> c.position.z >> c.yaw))
+            m_places[size_t(i)].cars.push_back(c);
+        return true;
+    }
+    return false;
 }
 
 } // namespace sandbox

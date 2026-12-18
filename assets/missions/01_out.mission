@@ -1,0 +1,197 @@
+# Redline, Act 1, mission 1: "Out"
+#
+# Teo Marisol walks out of Crook County Jail after four years, takes the
+# first ride he can find, gets his own car back from the Mill Ave garages,
+# and drives his first job for Ozzie Kowalczyk with Roz Kincaid: the Bank of
+# Americant branch in Kowal Park. Teo stays at the wheel; when the teller
+# hits the alarm, Roz asks him over the earpiece what to do, and the
+# answer follows him through the story:
+#   choice.out.teller   1 shoot  2 hostage  3 run (left the money)
+#   loyalty.roz         starts at 50; shoot -20, hostage -5, run +10
+#   teller.alive / teller.hostage / teller.ally
+#   heat.bank           the wanted level the job left behind (Act 2 reads it)
+# Writers: change anything below, then the dev menu's STORY > Reload missions.
+
+mission out
+title "Out"
+kind story
+act 1
+giver "Ozzie Kowalczyk"
+blurb "Four years inside. One good car in a rented garage. One job to get back on your feet."
+requires !done.out
+start jail 5
+
+cast teo "Teo" voice 1
+cast roz "Roz" voice 2
+cast ozzie "Ozzie" voice 0
+cast teller "Teller" voice 3
+
+marker jail place "Crook County Jail" kerb
+marker gate near jail -3 5        # on the pavement outside the gate
+marker garage place "Mill Ave Rental Garages" kerb
+marker hideout near garage 0 0
+marker market place "Kowalski's Market" kerb
+marker shopfront near market 0 5  # the crew waits on the pavement
+marker shopfront2 near market 1.5 5
+marker bank place "Bank of Americant, Kowal Park" kerb
+marker bankdoor near bank 0 5    # the pavement at the bank's door
+marker bankdoor2 near bank 1.5 5
+marker bankdoor3 near bank -1.5 5
+marker quiet place "Kowal Towing" kerb
+marker home near garage 9 0      # Teo's car, parked by the garages
+
+# ---- Out of the gate -------------------------------------------------------
+time 1
+teleport gate 0
+cutscene "Crook County Jail. Four years later."
+say teo "Four years. Same sky. Smells worse."
+say ozzie phone "Teodoro. You're out. Good. Don't say anything, just listen."
+say ozzie phone "Your car's where you left it. Mill Avenue garages. Nobody touched it, I made sure."
+say ozzie phone "I've got a job tonight that needs a driver. A real one. Get the car, then come get us at Kowalski's."
+say teo phone "Us?"
+say ozzie phone "You'll like her. Probably. Go."
+wait_talk
+cutscene end
+set loyalty.roz 50
+set alive.roz 1
+set alive.ozzie 1
+checkpoint gate
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested. Back inside on his first day."
+
+objective "Find a ride. Any car will do."
+enter any
+say teo "Sorry, pal. I'll bring it back. Probably not."
+objective "Drive to the Mill Ave garages."
+reach hideout in_car 12 stop
+say teo "Still here. Still mine."
+
+# ---- His own car ---------------------------------------------------------
+car getaway 2 at home paint 5
+objective "Get in your car."
+enter getaway
+say teo "Hello, beautiful."
+fail_if wrecked getaway "The getaway car is wrecked."
+checkpoint car
+
+objective "Pick up the crew at Kowalski's Market."
+actor ozzie 5 at shopfront 0
+actor roz 7 at shopfront2 0
+reach market in getaway 25
+pickup ozzie getaway
+pickup roz getaway
+fail_if far getaway 120 "Teo left the crew behind."
+say ozzie "Teo, Roz. Roz, Teo. Play nice."
+say roz "Four years, and Ozzie says you still drive like you're late for church."
+say teo "Depends who's chasing me."
+say roz "The tellers change shifts at quarter to. We're in and out in two minutes. You keep the engine warm."
+say ozzie "Bank of Americant on Mill. Easy money."
+objective "Drive to the bank. Park out front."
+reach bank in getaway 10 stop
+checkpoint bank
+
+# ---- The job ---------------------------------------------------------------
+say ozzie "Two minutes. Count them."
+drop ozzie getaway at bankdoor
+drop roz getaway at bankdoor
+wait_talk
+objective "Wait in the car. Keep the engine running."
+fail_if far getaway 30 "Teo walked away from the getaway car."
+wait 8
+say roz phone "We're in. Ozzie's at the drawer. Nice and quiet."
+wait 7
+say roz phone "Teo. The teller hit the alarm. Cops in two minutes, maybe less."
+say roz phone "Ozzie's got the bag. She's looking right at me. What do I do?"
+wait_talk
+choice teller "Roz, on the earpiece: the teller hit the alarm." 10 3
+  option shoot "Shoot her. No witnesses."
+  option hostage "Bring her with you."
+  option run "Leave the money. Get out now."
+
+if choice.teller == shoot
+  say roz phone "Teo... okay. Okay."
+  say roz phone "God. It's done. We're coming out."
+  set teller.alive 0
+  add loyalty.roz -20
+  add standing.unit9 5
+  set heat.bank 3
+  cash 6000
+  log "Out: told Roz to shoot the teller."
+elif choice.teller == hostage
+  say roz phone "You want a hostage? Fine. Ma'am, you're coming with us. Move."
+  set teller.alive 1
+  set teller.hostage 1
+  add loyalty.roz -5
+  set heat.bank 2
+  cash 6000
+  log "Out: took the teller hostage."
+else
+  say roz phone "Leaving the bag. Ozzie, leave it! We're out!"
+  say ozzie phone "Four years I waited for this kid and he's a saint now."
+  set teller.alive 1
+  set teller.ally 1
+  add loyalty.roz 10
+  set heat.bank 1
+  cash 500
+  log "Out: left the money and ran."
+end
+wait_talk
+
+# ---- Getting away --------------------------------------------------------
+actor ozzie 5 at bankdoor 0
+actor roz 7 at bankdoor2 0
+if choice.teller == hostage
+  actor teller 9 at bankdoor3 0
+end
+objective "Get the crew in the car."
+pickup ozzie getaway
+pickup roz getaway
+if choice.teller == hostage
+  pickup teller getaway
+end
+clear_fail far
+fail_if far getaway 120 "Teo left the crew behind."
+if heat.bank >= 3
+  wanted 3
+elif heat.bank == 2
+  wanted 2
+else
+  wanted 1
+end
+checkpoint escape
+say roz "Go, go, go!"
+objective "Lose the cops."
+lose_cops
+say ozzie "Ha! Still got it, kid."
+
+if choice.teller == hostage
+  say teller "Please. Please just let me out. I won't say anything."
+  say roz "Teo. We let her go. Somewhere quiet."
+  objective "Let the teller out somewhere quiet."
+  reach quiet in getaway 14 stop
+  drop teller getaway at quiet
+  say teller "Thank you. I... thank you."
+  say roz "She saw all our faces, you know."
+  set teller.hostage 0
+  set teller.released 1
+end
+
+objective "Take the crew to the Mill Ave garages."
+reach hideout in getaway 12 stop
+clear_fail far
+if choice.teller == shoot
+  say roz "Don't talk to me for a while, Teo."
+  say ozzie "It's a job. Jobs go wrong. Your share's in the glovebox."
+elif choice.teller == hostage
+  say roz "That woman is going to remember us. Next time, we plan for the alarm."
+  say ozzie "We got the money. Your share's in the glovebox."
+else
+  say roz "No money. But nobody's dead, and I can live with that."
+  say ozzie "Gas money, kid. Gas money and a lesson."
+end
+drop ozzie getaway at hideout
+drop roz getaway at hideout
+wait_talk
+say ozzie phone "Get some sleep, Teodoro. Roz will call you."
+wait_talk
+pass
