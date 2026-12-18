@@ -102,6 +102,8 @@ const char* pick(uint32_t seed, std::initializer_list<const char*> options)
     return *(options.begin() + i);
 }
 
+std::string capitalisedPlace(const std::string& place) { return capitalised(place); }
+
 std::string phoneticPlate(const std::string& plate)
 {
     std::vector<std::string> parts;
@@ -132,51 +134,45 @@ std::string spokenHeight(const std::string& height)
     return std::string(kNumbers[feet]) + " foot" + (inches ? std::string(" ") + kNumbers[inches] : std::string());
 }
 
+// The way scanner dispatchers read a suspect out: short clipped sentences, one
+// thing at a time (who, hair and face, clothes top to bottom, what they carry,
+// the weapon), each a beat on its own so it can be taken down. Nothing is left
+// out; only the filler words are.
 std::string describeSuspect(const SuspectDescription& d, float time, uint32_t seed)
 {
     const Who w = whoOf(d, time);
-    std::string out;
+    std::vector<std::string> sentences;
 
-    // Who: sex, age, build, height.
+    // Who: sex and age, then build and height.
+    std::string who;
+    if (w.known)
+        who = std::string(d.shaky(Trait::Sex, time) ? "possibly " : "") + d.get(Trait::Sex);
+    if (d.usable(Trait::Age, time))
+        who += (who.empty() ? "" : ", ") + std::string(d.shaky(Trait::Age, time) ? "possibly " : "") + "in " + w.his() + " " +
+               d.get(Trait::Age);
     std::vector<std::string> body;
     if (const std::string b = detail(d, Trait::Build, time); !b.empty())
         body.push_back(b);
     if (d.usable(Trait::Height, time))
         body.push_back(std::string(d.shaky(Trait::Height, time) ? "possibly " : "") + "about " + spokenHeight(d.get(Trait::Height)));
-    std::string age;
-    if (d.usable(Trait::Age, time))
-        age = std::string(d.shaky(Trait::Age, time) ? "possibly " : "") + "in " + w.his() + " " + d.get(Trait::Age);
-    if (w.known || !body.empty() || !age.empty()) {
-        std::string who = w.known ? std::string(d.shaky(Trait::Sex, time) ? "possibly a " : "a ") + d.get(Trait::Sex) : "";
-        if (!age.empty())
-            who += (who.empty() ? "" : " ") + age;
-        std::vector<std::string> parts;
-        if (!who.empty())
-            parts.push_back(who);
-        parts.insert(parts.end(), body.begin(), body.end());
-        std::string lead = pick(mix(seed, 1), {"Suspect is described as ", "Suspect is ", "Caller describes the suspect as ",
-                                               "We're looking for "});
-        if (who.empty())
-            lead = "Suspect is ";
-        std::string line = lead + join(parts, ", ");
-        if (who.empty() && !body.empty() && line.find("Suspect is medium") != std::string::npos)
-            line = "Suspect is of " + join(parts, ", ");
-        out += line + ". ";
+    if (!who.empty()) {
+        const uint32_t k = mix(seed, 1) % (w.known ? 3u : 2u);
+        sentences.push_back(k == 0 ? "Suspect is " + std::string(w.known ? (d.shaky(Trait::Sex, time) ? "" : "a ") : "") + who
+                            : k == 1 ? "Suspect, " + who
+                                     : "Looking for " + std::string(w.known && !d.shaky(Trait::Sex, time) ? "a " : "") + who);
+        if (!body.empty())
+            sentences.push_back(capitalised(join(body, ", ")));
+    } else if (!body.empty()) {
+        sentences.push_back("Suspect is " + join(body, ", "));
     }
 
     // Hair and face.
-    const std::string hair = detail(d, Trait::Hair, time), face = detail(d, Trait::FacialHair, time);
-    if (!hair.empty() || !face.empty()) {
-        std::vector<std::string> parts;
-        if (!hair.empty())
-            parts.push_back(hair);
-        if (!face.empty())
-            parts.push_back(face);
-        if (mix(seed, 2) % 2u == 0u)
-            out += capitalised(std::string(w.he()) + (w.known ? " has " : " has ")) + join(parts) + ". ";
-        else
-            out += capitalised(join(parts)) + ". ";
-    }
+    std::vector<std::string> head;
+    for (Trait t : {Trait::Hair, Trait::FacialHair})
+        if (const std::string h = detail(d, t, time); !h.empty())
+            head.push_back(h);
+    if (!head.empty())
+        sentences.push_back(capitalised(join(head, ", ")));
 
     // Clothes, top to bottom.
     std::vector<std::string> clothes;
@@ -190,26 +186,18 @@ std::string describeSuspect(const SuspectDescription& d, float time, uint32_t se
     for (Trait t : {Trait::Bottoms, Trait::Shoes})
         if (const std::string c = detail(d, t, time); !c.empty())
             clothes.push_back(withArticle(c));
-    if (!clothes.empty()) {
-        const uint32_t k = mix(seed, 3) % 3u;
-        const std::string lead = k == 0 ? std::string(w.hes()) + " wearing " : k == 1 ? std::string(w.heWas()) + " last seen wearing "
-                                                                                    : std::string(w.hes()) + " dressed in ";
-        out += capitalised(lead) + join(clothes) + ". ";
-    }
+    if (!clothes.empty())
+        sentences.push_back(std::string(pick(mix(seed, 3), {"Wearing ", "Last seen wearing ", "Dressed in "})) + join(clothes, ", "));
 
-    // What they're carrying.
+    // What they're carrying, and the weapon.
     if (const std::string c = detail(d, Trait::Carrying, time); !c.empty())
-        out += std::string(pick(mix(seed, 4), {"Suspect is carrying ", "Be advised, suspect is carrying ",
-                                               "Suspect was seen carrying "})) +
-               withArticle(c) + ". ";
-
-    // The weapon.
+        sentences.push_back(std::string(pick(mix(seed, 4), {"Carrying ", "Seen carrying "})) + withArticle(c));
     if (const std::string wpn = detail(d, Trait::Weapon, time); !wpn.empty())
-        out += std::string(pick(mix(seed, 5), {"Suspect is armed with ", "Caller reports the suspect has ",
-                                               "Suspect is believed to be armed with "})) +
-               withArticle(wpn) + ". " + pick(mix(seed, 6), {"Use caution.", "Approach with caution.", "Officers use caution."}) + " ";
-    while (!out.empty() && out.back() == ' ')
-        out.pop_back();
+        sentences.push_back(std::string(pick(mix(seed, 5), {"Armed with ", "Suspect is armed with ", "Caller reports "})) + withArticle(wpn));
+
+    std::string out;
+    for (const std::string& line : sentences)
+        out += (out.empty() ? "" : " ") + line + ".";
     return out;
 }
 
@@ -220,24 +208,20 @@ std::string describeVehicle(const SuspectDescription& d, float time, uint32_t se
     if (colour.empty() && model.empty())
         return {};
     const bool unsure = (!colour.empty() && d.shaky(Trait::VehicleColour, time)) || (!model.empty() && d.shaky(Trait::Vehicle, time));
-    std::string car = colour.empty() ? model : model.empty() ? colour + " vehicle" : colour + " " + model;
-    std::string out = std::string(pick(mix(seed, 11), {"Suspect vehicle is ", "Suspect is driving ", "Vehicle is "})) +
-                      (unsure ? "possibly " : "") + withArticle(car);
+    const std::string car = colour.empty() ? model : model.empty() ? colour + " vehicle" : colour + " " + model;
+    std::string out = std::string(pick(mix(seed, 11), {"Vehicle is ", "Suspect vehicle, ", "In "})) + (unsure ? "possibly " : "") +
+                      withArticle(car) + ".";
     if (d.usable(Trait::Plate, time)) {
         const std::string& plate = d.get(Trait::Plate);
-        if (plate.size() >= 7)
-            out += ", Kaskaw plate " + phoneticPlate(plate);
-        else
-            out += ", partial plate " + phoneticPlate(plate);
+        out += (plate.size() >= 7 ? " Kaskaw plate " : " Partial plate ") + phoneticPlate(plate) + ".";
     }
-    out += ".";
     if (const std::string s = detail(d, Trait::VehicleState, time); !s.empty()) {
         if (s.find("stolen") != std::string::npos)
             out += " Vehicle was just taken in a carjacking.";
         else if (s.find("flat") != std::string::npos)
-            out += " Vehicle is running on a flat tire.";
+            out += " Running on a flat tire.";
         else if (s.find("smashed") != std::string::npos)
-            out += " Vehicle has heavy front end damage.";
+            out += " Heavy front end damage.";
         else
             out += " Vehicle is " + s + ".";
     }
@@ -258,44 +242,114 @@ std::string describeMovement(const SuspectDescription& d, float time, uint32_t s
         if (bar != std::string::npos)
             toward = v.substr(bar + 1);
     }
-    std::string out = pick(mix(seed, 21), {"Last seen ", "Suspect was last seen ", "Last known direction, "});
+    std::string out = pick(mix(seed, 21), {"Last seen ", "Suspect last seen ", "Last known, "});
     if (d.inCar)
         out += heading ? d.get(Trait::Heading) + "bound" : std::string("on");
     else
-        out += heading ? "on foot, running " + d.get(Trait::Heading) : std::string("on foot");
+        out += heading ? "on foot, heading " + d.get(Trait::Heading) : std::string("on foot");
     if (!onStreet.empty())
-        out += (d.inCar && heading ? " on " : " on ") + onStreet;
+        out += " on " + onStreet;
     if (!toward.empty() && heading)
-        out += " toward " + toward;
+        out += ", toward " + toward;
     return out + ".";
+}
+
+CallCode callCode(const std::string& what)
+{
+    auto has = [&](const char* part) { return what.find(part) != std::string::npos; };
+    if (has("robbery") || has("hold-up") || has("stick-up"))
+        return {"two-eleven", "armed robbery", true, true};
+    if (has("carjacking"))
+        return {"two-fifteen", "carjacking", false, true};
+    if (has("shots fired"))
+        return {"ten seventy-one", "shots fired", false, true};
+    if (has("someone shot"))
+        return {"two-forty-five", "shooting, victim down", false, true};
+    if (has("stabbed"))
+        return {"two-forty-five", "stabbing", false, true};
+    if (has("with a bat") || has("smashed into"))
+        return {"two-forty-five", "assault with a deadly weapon", true, true};
+    if (has("gun around") || has("with a gun"))
+        return {"four-seventeen", "person with a gun", false, true};
+    if (has("with a weapon"))
+        return {"four-seventeen", "person brandishing a weapon", false, true};
+    if (has("beaten") || has("thrown to the ground") || has("attacking"))
+        return {"two-forty-two", "assault", true, false};
+    if (has("fight"))
+        return {"four-fifteen", "fight", true, false};
+    if (has("hit-and-run"))
+        return {"twenty-oh-oh-one", "hit and run, pedestrian struck", false, true};
+    if (has("prowler"))
+        return {"four-fifty-nine", "possible burglary, prowler on the property", true, false};
+    if (has("creeping"))
+        return {"", "suspicious person", false, false};
+    return {"", what, false, false};
 }
 
 std::string crimeCall(const std::string& what, const std::string& place, const SuspectDescription& d, float time, uint32_t seed)
 {
-    std::string crime = what;
-    for (char& c : crime)
-        if (c == ':')
-            c = ',';
-    if (crime.rfind("a ", 0) == 0 || crime.rfind("someone", 0) == 0)
-        crime = "report of " + crime;
-    if (crime.find("armed robbery at") != std::string::npos)
-        crime.replace(crime.find("armed robbery at"), 16, "armed robbery in progress at");
-    std::string out = std::string(pick(mix(seed, 31), {"All units, ", "Any unit in the area, ", "Attention all units, "})) + crime;
+    // How it came in ("silent alarm: ...", "caught on a security camera: ...") and where it is ("... at Chased Bank").
+    std::string source, body = what;
+    if (const size_t colon = body.find(':'); colon != std::string::npos) {
+        source = body.substr(0, colon);
+        body = body.substr(colon + 1);
+        while (!body.empty() && body.front() == ' ')
+            body.erase(body.begin());
+    }
+    std::string at;
+    if (const size_t a = body.find(" at "); a != std::string::npos)
+        at = body.substr(a + 4);
+    const CallCode code = callCode(body);
+
+    // Who it's for: the district's cars by name, or everyone.
+    std::string district = place;
+    if (const size_t comma = place.rfind(", "); comma != std::string::npos)
+        district = place.substr(comma + 2);
+    else
+        district.clear();
+    if (district.rfind("The ", 0) == 0)
+        district = district.substr(4);
+    std::string out;
+    const uint32_t h = mix(seed, 31) % 4u;
+    out = h == 0 || district.empty() ? "All units." : h == 1 ? "Attention, " + district + " units." : h == 2 ? district + " units." : "Any unit in the area.";
+
+    // The call: the code first, then the plain words, then where.
+    if (!source.empty())
+        out += " " + capitalised(source) + ".";
+    std::string call;
+    if (!code.code.empty())
+        call = std::string(pick(mix(seed, 32), {"We have a ", "Report of a "})) + code.code + ", " + code.plain;
+    else
+        call = "Report of " + (code.plain.rfind("a ", 0) == 0 || code.plain.rfind("someone", 0) == 0 ? code.plain : withArticle(code.plain));
+    if (code.inProgress)
+        call += " in progress";
+    if (!at.empty())
+        call += ", " + at;
+    out += " " + call + ".";
     if (!place.empty())
-        out += (crime.find(" at ") == std::string::npos ? ", " : ", near ") + place;
-    out += ".";
+        out += " " + capitalised(at.empty() ? place : "near " + place) + ".";
+
+    // Everything known about the suspect.
     const std::string s = describeSuspect(d, time, seed), v = describeVehicle(d, time, seed), m = describeMovement(d, time, seed);
     if (s.empty() && v.empty() && m.empty())
-        out += pick(mix(seed, 32), {" No suspect description at this time.", " No further description at this time."});
+        out += pick(mix(seed, 33), {" No suspect description at this time.", " No further description at this time."});
     for (const std::string& part : {s, v, m})
         if (!part.empty())
             out += " " + part;
+
+    // How to roll.
+    const bool armed = d.usable(Trait::Weapon, time);
+    if (armed || code.serious)
+        out += " " + std::string(pick(mix(seed, 34), {"Code three.", "Proceed with caution.", "Code three, use caution.",
+                                                       "Units respond code three."}));
+    else
+        out += " " + std::string(pick(mix(seed, 34), {"Units respond.", "Please investigate.", "Unit to respond, code two."}));
     return out;
 }
 
 std::string descriptionUpdate(const SuspectDescription& d, float time, uint32_t seed)
 {
-    std::string out = pick(mix(seed, 41), {"All units, updated description.", "All units, be advised, updated suspect information.",
+    std::string out = pick(mix(seed, 41), {"All units, updated description.", "All units, be advised. Updated suspect information.",
                                            "Update on the suspect."});
     for (const std::string& part : {describeSuspect(d, time, seed), describeVehicle(d, time, seed), describeMovement(d, time, seed)})
         if (!part.empty())

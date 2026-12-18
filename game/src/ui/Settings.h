@@ -31,6 +31,7 @@ struct GameSettings {
     bool reflections = true;
     bool bloom = true;
     bool antiAliasing = true;
+    bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
 
     // --- Audio ---

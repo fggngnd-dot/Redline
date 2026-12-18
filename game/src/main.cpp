@@ -264,6 +264,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-label TEXT         ... naming the scene in the report
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
+//   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
@@ -381,6 +382,7 @@ struct Options {
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
+    bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
@@ -548,6 +550,8 @@ Options parseOptions(int argc, char** argv)
             o.instancing = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-taa")) {
+            o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
             o.autoExposure = false;
         } else if (!std::strcmp(argv[i], "--no-grade")) {
@@ -1265,6 +1269,7 @@ int run(int argc, char** argv)
         renderer.reflectionsEnabled = settings.reflections;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
+        renderer.temporalAA = settings.temporalAA && opt.temporalAA;
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;

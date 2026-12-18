@@ -1379,6 +1379,94 @@ void main()
 )GLSL";
 
 // FXAA: finds jagged edges by their brightness and blends along them.
+// Temporal anti-aliasing: this frame (drawn shifted by a sub-pixel jitter)
+// blended with the history (last frames' result), found where each pixel
+// was last frame: from its distance and the camera's movement. History that
+// doesn't fit this frame's 3x3 neighbourhood (something moved, or came out
+// from behind something) is pulled back into its colour range (variance
+// clipping in YCoCg), so it doesn't smear.
+constexpr const char* kTaaFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uCurrent; // this frame, HDR
+uniform sampler2D uHistory; // last frame's result, HDR
+uniform sampler2D uSurface; // w = distance from the camera (0 = sky)
+uniform mat4 uInvViewProj;  // this frame, with the jitter
+uniform mat4 uPrevViewProj; // last frame, without
+uniform vec3 uCameraPos;
+uniform vec2 uTexel;
+uniform float uHistoryValid;
+out vec4 fragColor;
+
+vec3 toYCoCg(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 fromYCoCg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+// Squash bright HDR values while blending, so one hot pixel can't dominate.
+vec3 squash(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 unsquash(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+
+// Sharp history: Catmull-Rom from 5 bilinear taps.
+vec3 historyAt(vec2 uv)
+{
+    vec2 size = 1.0 / uTexel;
+    vec2 pos = uv * size;
+    vec2 c = floor(pos - 0.5) + 0.5;
+    vec2 f = pos - c;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = (c - 1.0) * uTexel, t3 = (c + 2.0) * uTexel, t12 = (c + w2 / w12) * uTexel;
+    vec3 r = texture(uHistory, vec2(t12.x, t0.y)).rgb * w12.x * w0.y
+           + texture(uHistory, vec2(t0.x, t12.y)).rgb * w0.x * w12.y
+           + texture(uHistory, t12).rgb * w12.x * w12.y
+           + texture(uHistory, vec2(t3.x, t12.y)).rgb * w3.x * w12.y
+           + texture(uHistory, vec2(t12.x, t3.y)).rgb * w12.x * w3.y;
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, vec3(0.0));
+}
+
+void main()
+{
+    vec3 current = texture(uCurrent, vUv).rgb;
+    vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec3 s = toYCoCg(squash(texture(uCurrent, vUv + vec2(x, y) * uTexel).rgb));
+            m1 += s;
+            m2 += s * s;
+        }
+    vec3 mean = m1 / 9.0;
+    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
+    vec3 lo = mean - 1.25 * sigma, hi = mean + 1.25 * sigma;
+
+    // Where this pixel was last frame.
+    float dist = texture(uSurface, vUv).w;
+    vec4 f = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 dir = normalize(f.xyz / f.w - uCameraPos);
+    vec4 prev = dist > 0.0 ? uPrevViewProj * vec4(uCameraPos + dir * dist, 1.0) : uPrevViewProj * vec4(dir, 0.0);
+    vec2 prevUv = prev.xy / prev.w * 0.5 + 0.5;
+    if (uHistoryValid < 0.5 || prev.w <= 0.0 || prevUv.x < 0.0 || prevUv.y < 0.0 || prevUv.x > 1.0 || prevUv.y > 1.0) {
+        fragColor = vec4(current, 1.0);
+        return;
+    }
+    vec3 history = toYCoCg(squash(historyAt(prevUv)));
+    // Clip towards the mean, into the neighbourhood's box.
+    vec3 d = history - mean;
+    vec3 ext = max(hi - mean, vec3(1e-5));
+    vec3 a = abs(d / ext);
+    float m = max(a.x, max(a.y, a.z));
+    if (m > 1.0)
+        history = mean + d / m;
+    // Moving fast across the screen: trust this frame a little more.
+    float motion = length((prevUv - vUv) / uTexel);
+    float keep = mix(0.9, 0.8, clamp(motion / 8.0, 0.0, 1.0));
+    vec3 result = mix(squash(current), fromYCoCg(history), keep);
+    // Blending frames softens a little: give back some of this frame's fine detail.
+    result = clamp(result + 0.25 * (squash(current) - fromYCoCg(mean)), vec3(0.0), vec3(0.999));
+    fragColor = vec4(unsquash(result), 1.0);
+}
+)GLSL";
+
 constexpr const char* kFxaaFragment = R"GLSL(
 in vec2 vUv;
 uniform sampler2D uImage;

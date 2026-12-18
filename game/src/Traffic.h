@@ -101,6 +101,7 @@ struct TrafficAgent {
     float distraction = 0.0f;     // > 0: looking at their phone (not watching the car ahead)
     float stoppedAt = 0.0f;       // seconds stopped at the stop line (all-way stops)
     float blockedTime = 0.0f;     // seconds held up by someone who isn't moving
+    float wedgedTime = 0.0f;      // an emergency vehicle not moving with nothing in its way (stuck after a crash)
     float crawlTime = 0.0f;       // seconds an emergency vehicle has crept along behind a slow car
     float hornCooldown = 0.0f;
     float swerve = 0.0f;          // metres to the side, dodging (decays)
