@@ -70,6 +70,8 @@ struct Car {
     bool traffic = false;       // owned by the traffic system (not tidied away as a parked car)
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
+    bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.
     std::shared_ptr<softbody::CarCrash> crash;
 };

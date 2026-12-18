@@ -107,6 +107,12 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
+    Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
+    // Puts the player at the wheel of this car, wherever they are.
+    void putPlayerInCar(Car& car);
+    // The police after the player: `stars` (1-5) as if somebody called it in, or 0 to call them off.
+    void setWanted(int stars);
     void setNight(bool night) { m_cars->setNightLights(night); }
     // Where the driver's hips are in this car (world).
     glm::vec3 seatPosition(const Car& car) const;

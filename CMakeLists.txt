@@ -19,7 +19,10 @@ include(cmake/Assets.cmake)
 include(cmake/Voices.cmake)
 # Motion capture clips (kept in the repository), copied next to the game.
 include(cmake/Motion.cmake)
+# Recorded sounds (FLAC), next to the game.
 include(cmake/Sounds.cmake)
+# Missions (plain-text mission files), next to the game.
+include(cmake/Missions.cmake)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it

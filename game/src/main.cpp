@@ -121,6 +121,11 @@
 #include <redline/WorldStreamer.h>
 #include "map/MapUi.h"
 #include "hud/Hud.h"
+#include "story/MissionView.h"
+#include "story/MissionVoice.h"
+#include "story/Missions.h"
+#include "story/SaveGame.h"
+#include "story/StoryState.h"
 
 #include <algorithm>
 #include <atomic>
@@ -272,6 +277,9 @@ bool writeRadioDemo(const std::string& path)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
+//   --motion-blur S            motion blur strength (0 off; default: the setting)
+//   --no-lens                  no lens dirt, colour fringing or ghosts
+//   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
@@ -333,6 +341,9 @@ bool writeRadioDemo(const std::string& path)
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
+//   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
+//   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
+//   --choose N                 answer mission choices with option N (0: wait at the choice, for screenshots)
 //   --skip-menu                straight into the game (test runs with --frames, --pause-at, --camera... skip it anyway)
 //   --menu SCREEN              screenshots of the front end: intro, title, main, settings, pause, credits, dev
 //   --settings-tab N           with --menu settings: which tab (0 display .. 6 accessibility)
@@ -397,6 +408,9 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
+    float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
+    bool lens = true;                  // --no-lens
+    float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
@@ -426,6 +440,10 @@ struct Options {
     bool dummies = false;
     int place = -1;         // --place N: start at a place's front door
     bool freshGame = false; // --fresh: don't load the saved game
+    std::string mission;    // --mission ID
+    bool newStory = false;  // --new-story
+    bool missionAutoplay = false;
+    int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
     std::string bodyCommands; // --body "drunk 6;break leg": body dev commands at frame 2
     int vendor = -1;          // --vendor N: stand at a body vendor's counter (frame 3)
@@ -580,6 +598,13 @@ Options parseOptions(int argc, char** argv)
             o.autoExposure = false;
         } else if (!std::strcmp(argv[i], "--no-grade")) {
             o.grade = false;
+        } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
+            o.motionBlur = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-lens")) {
+            o.lens = false;
+        } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
+            o.dofFocus = std::strtof(argv[++i], nullptr);
+            o.dofAperture = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -646,7 +671,13 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
-        } else if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
+        } else {
+            matched = false;
+        }
+        // Two chains, not one: MSVC limits how deeply if/else can nest (C1061).
+        if (matched)
+            continue;
+        if (!std::strcmp(argv[i], "--map-at") && i + 1 < argc) {
             o.mapAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--map-view") && i + 3 < argc) {
             o.hasMapView = true;
@@ -668,6 +699,14 @@ Options parseOptions(int argc, char** argv)
             o.place = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--fresh")) {
             o.freshGame = true;
+        } else if (!std::strcmp(argv[i], "--mission") && i + 1 < argc) {
+            o.mission = argv[++i];
+        } else if (!std::strcmp(argv[i], "--new-story")) {
+            o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
+            o.missionAutoplay = true;
+        } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
+            o.missionAnswer = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--own-homes")) {
             o.ownHomes = true;
         } else if (!std::strcmp(argv[i], "--body") && i + 1 < argc) {
@@ -1061,6 +1100,7 @@ int run(int argc, char** argv)
     struct BlockExtras {
         std::vector<sandbox::StreetProp> props;
         std::vector<redline::Bounds> shopRooms;
+        std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
@@ -1117,6 +1157,7 @@ int run(int argc, char** argv)
         sim.hunting().giveLicence();
     // Traffic lights: the pole, and its lamps lit red, amber or green.
     auto trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(*world.world));
+    const glm::vec3 trafficGlowPoint = sandbox::trafficLightGlowPoint(*world.world);
     std::unique_ptr<redline::Mesh> trafficLightLamps[3];
     for (int i = 0; i < 3; ++i)
         trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
@@ -1231,6 +1272,15 @@ int run(int argc, char** argv)
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
         settings.minimap3d = true;
+    // The story: missions from assets/missions, their flags, the cast's voices, saving.
+    sandbox::story::StoryState story;
+    std::unique_ptr<sandbox::story::MissionSystem> missions;
+    sandbox::story::MissionView missionView;
+    missionView.loadFonts();
+    sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    float playSeconds = 0.0f;
+    std::string missionShown; // the mission whose lines were last made ahead of time
+    bool missionWasFailed = false;
     int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
     const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
@@ -1264,8 +1314,63 @@ int run(int argc, char** argv)
         mapUi->loadFont();
         if (opt.hasWaypoint)
             mapUi->setWaypoint({opt.waypoint[0], opt.waypoint[1]});
+        if (missions)
+            missions->abandon(sim, story);
+        missions = std::make_unique<sandbox::story::MissionSystem>(*world.world);
+        missions->load(redline::assetPath("missions"));
     };
     makePlaces();
+    // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
+    auto storyProgress = [&]() -> std::string {
+        if (!missions)
+            return "Free roam";
+        std::string last;
+        int act = 0;
+        for (const sandbox::story::Mission& m : missions->missions())
+            if (m.kind == sandbox::story::MissionKind::Story && story.get("done." + m.id)) {
+                last = m.title;
+                act = m.act;
+            }
+        if (last.empty())
+            return story.flags().empty() ? "Free roam" : "Story: just started";
+        return "Story: " + last + (act > 0 ? " (Act " + std::to_string(act) + ")" : "") + " done";
+    };
+    auto saveExtras = [&] {
+        sandbox::story::SaveExtras e;
+        e.timeOfDay = timeOfDay;
+        e.playSeconds = playSeconds;
+        e.place = placeName(*world.world, sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet());
+        e.progress = storyProgress();
+        return e;
+    };
+    auto saveToSlot = [&](int slot) {
+        return sandbox::story::writeSave(sandbox::story::slotPath(slot), sim, *places, story, saveExtras());
+    };
+    auto autosave = [&] {
+        if (opt.ownHomes || (missions && !missions->canSave()))
+            return false;
+        places->save(places->savePath); // (the free-roam file that's read at start-up)
+        const bool ok = saveToSlot(sandbox::story::kAutosaveSlot);
+        if (ok)
+            frontEnd.toast("AUTOSAVED");
+        return ok;
+    };
+    auto hookMissions = [&] {
+        places->onPersist = autosave;
+        missions->setTimeOfDay = [&](int t) {
+            timeOfDay = std::clamp(t, 0, int(TimeOfDay::Count) - 1);
+            applyEnvironment();
+        };
+        missions->giveCash = [&](int d) {
+            if (d >= 0)
+                places->addCash(d);
+            else
+                places->spend(std::min(-d, places->cash()));
+        };
+        missions->autosave = [&] { autosave(); };
+        missions->speaking = [&] { return missionVoice.speaking(); };
+    };
+    hookMissions();
     sandbox::ServiceView serviceView;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
@@ -1291,6 +1396,7 @@ int run(int argc, char** argv)
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
+    glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
     auto faceCameraBehindPlayer = [&] {
         follow.yaw = glm::degrees(sim.player().yaw()) * -1.0f + 180.0f; // look the way the player faces
         follow.pitch = -10.0f;
@@ -1344,6 +1450,9 @@ int run(int argc, char** argv)
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;
+        renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
+        renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
+        renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
@@ -1397,6 +1506,105 @@ int run(int argc, char** argv)
         streamer.preload(sim.player().focus(), 400.0f);
         frontEnd.dev().notify("Teleported to " + name);
     };
+    // Saving, loading and the story from the menus.
+    auto loadSlot = [&](int slot) {
+        missions->abandon(sim, story);
+        missionVoice.stop();
+        sandbox::story::SaveExtras e;
+        if (!sandbox::story::readSave(sandbox::story::slotPath(slot), sim, *places, story, e))
+            return false;
+        playSeconds = e.playSeconds;
+        timeOfDay = std::clamp(e.timeOfDay, 0, int(TimeOfDay::Count) - 1);
+        applyEnvironment();
+        flying = false;
+        faceCameraBehindPlayer();
+        streamer.preload(sim.player().focus(), 400.0f);
+        return true;
+    };
+    auto newStory = [&] {
+        missions->abandon(sim, story);
+        missionVoice.stop();
+        story.clear();
+        playSeconds = 0.0f;
+        flying = false;
+        if (!missions->start(sim, story, "out"))
+            frontEnd.toast("THE STORY'S MISSION FILES ARE MISSING");
+    };
+    {
+        sandbox::ui::GameHooks hooks;
+        hooks.slots = [] {
+            std::vector<sandbox::ui::SaveSlotView> out;
+            for (int i = 0; i < sandbox::story::kSaveSlots; ++i) {
+                const sandbox::story::SlotSummary sum = sandbox::story::readSummary(i);
+                sandbox::ui::SaveSlotView v;
+                v.title = i == sandbox::story::kAutosaveSlot ? "AUTOSAVE" : "SLOT " + std::to_string(i);
+                v.exists = sum.exists;
+                if (sum.exists) {
+                    std::string d = sum.place;
+                    for (const std::string& part : {sum.progress, sum.when, sandbox::story::playTimeText(sum.playSeconds)})
+                        if (!part.empty())
+                            d += (d.empty() ? "" : "  |  ") + part;
+                    for (char& ch : d)
+                        ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                    v.detail = d;
+                }
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.save = [&](int slot) { return saveToSlot(slot); };
+        hooks.load = [&](int slot) { return loadSlot(slot); };
+        hooks.saveBlocked = [&]() -> std::string {
+            if (missions && !missions->canSave())
+                return "CAN'T SAVE DURING A MISSION";
+            if (sim.services().wanted().stars() > 0)
+                return "CAN'T SAVE WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "CAN'T SAVE RIGHT NOW";
+            return "";
+        };
+        hooks.newStory = [&] { newStory(); };
+        hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        frontEnd.setGameHooks(std::move(hooks));
+    }
+    // Dev menu: the story.
+    int devMissionPick = 0, devMissionAnswer = 3;
+    bool devMissionAutoplay = false;
+    {
+        sandbox::ui::DevMenu& dev = frontEnd.dev();
+        std::vector<std::string> names;
+        for (const sandbox::story::Mission& m : missions->missions())
+            names.push_back(m.title + " (" + sandbox::story::kindName(m.kind) + ")");
+        if (names.empty())
+            names.push_back("(no mission files found)");
+        dev.addHeader("STORY", "MISSIONS");
+        dev.addChoice("STORY", "Mission", "Every mission in assets/missions.", names, [&] { return devMissionPick; },
+                      [&](int v) { devMissionPick = v; });
+        dev.addButton("STORY", "Start that mission", "Starts it right now, wherever you are.", [&] {
+            if (devMissionPick < int(missions->missions().size()))
+                missions->start(sim, story, missions->missions()[size_t(devMissionPick)].id);
+        });
+        dev.addButton("STORY", "Start a new story", "Clears every story flag and starts the opening mission.", [&] { newStory(); });
+        dev.addButton("STORY", "Give up this mission", "", [&] {
+            missions->abandon(sim, story);
+            missionVoice.stop();
+        });
+        dev.addToggle("STORY", "Autoplay the mission", "Plays it like a very fast player: teleports to each objective.",
+                      [&] { return devMissionAutoplay; }, [&](bool v) { devMissionAutoplay = v; });
+        dev.addChoice("STORY", "Autoplay answers", "Which option autoplay picks at a choice.", {"Wait", "Option 1", "Option 2", "Option 3"},
+                      [&] { return devMissionAnswer; }, [&](int v) { devMissionAnswer = v; });
+        dev.addButton("STORY", "Reload mission files", "Reads assets/missions again (edit a .mission, reload, replay).", [&] {
+            missions->abandon(sim, story);
+            missions->load(redline::assetPath("missions"));
+            frontEnd.dev().notify(std::to_string(missions->missions().size()) + " missions, " +
+                                  std::to_string(missions->errors().size()) + " problems (see the log)");
+        });
+        dev.addButton("STORY", "Forget every story flag", "Done missions, choices, loyalty: all gone.", [&] {
+            missions->abandon(sim, story);
+            story.clear();
+        });
+        dev.addButton("STORY", "Autosave now", "", [&] { autosave(); });
+    }
     {
         sandbox::ui::DevMenu& dev = frontEnd.dev();
         // World: places.
@@ -2022,6 +2230,7 @@ int run(int argc, char** argv)
     long frame = 0;
     size_t nextTown = 1;
     float waveClock = 0.0f; // seconds, for the waves
+    float aimFocus = 10.0f; // depth of field while aiming: the focus distance, eased
     float worstFrameMs = 0.0f;
     sandbox::Bench benchReport;
     glm::vec3 liveCamera{0.0f}, liveForward{0.0f, 0.0f, -1.0f}; // this frame's view, for the live stats
@@ -2184,6 +2393,7 @@ int run(int argc, char** argv)
             grass.clear();
             sim.setWorld(world.world);
             makePlaces();
+            hookMissions();
             if (opt.props)
                 sim.spawnPlayground();
             goToSpawn();
@@ -2690,6 +2900,29 @@ int run(int argc, char** argv)
                 in.combat.select = int(stowed);
             }
         }
+        // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
+        sandbox::story::MissionInput missionIn;
+        {
+            if (frame == 2 && opt.newStory)
+                newStory();
+            else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
+                redline::log::warn("No mission called " + opt.mission);
+            const sandbox::story::ChoiceView& choice = missions->choice();
+            if (choice.open) {
+                for (int k = 0; k < std::min(int(choice.options.size()), 9); ++k)
+                    if (window.wasKeyPressed(redline::Key(int(redline::Key::Num1) + k)))
+                        missionIn.choose = k + 1;
+                in.combat.select = -1;
+            }
+            if (missions->failed()) {
+                missionIn.retry = window.wasKeyPressed(redline::Key::Enter);
+                missionIn.giveUp = window.wasKeyPressed(redline::Key::Backspace);
+            }
+            if (missions->letterbox() > 0.5f)
+                missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);
+            if (opt.missionAutoplay || devMissionAutoplay)
+                missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
+        }
         in.cameraYaw = follow.yawRadians();
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
@@ -2719,6 +2952,8 @@ int run(int argc, char** argv)
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
             bodyShops->update(sim, *places, shopIn, step);
             bodyView.update(sim, pocketIn, dt * speed);
+            missions->update(sim, story, missionIn, step);
+            playSeconds += step;
         }
         {
             const bool zoom = !flying && !driving && sim.combat().aiming() &&
@@ -2744,13 +2979,24 @@ int run(int argc, char** argv)
             const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
             const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
             const glm::quat rot = glm::slerp(car->previous.rotation, car->current.rotation, blend);
-            if (chaseCar != car->id) {
+            // Moved a long way at once (a mission checkpoint, a load): the camera jumps with it.
+            const bool jumped = glm::length(pos - lastFollowed) > 40.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 400.0f);
+            if (chaseCar != car->id || jumped) {
                 chase.snapBehind(pos, rot, {d.length, d.roofHeight});
                 chaseCar = car->id;
             }
             chase.update(window, paused ? 0.0f : dt, pos, rot, car->vehicle->state().velocity, {d.length, d.roofHeight},
                          sim.physics());
         } else {
+            if (glm::length(sim.player().feet() - lastFollowed) > 40.0f) {
+                // Moved a long way at once (a mission's teleport, a checkpoint, a load).
+                faceCameraBehindPlayer();
+                streamer.preload(sim.player().focus(), 400.0f);
+            }
+            lastFollowed = sim.player().feet();
             if (chaseCar != 0) {
                 // Just got out: carry on looking the same way.
                 follow.yaw = chase.yaw;
@@ -2903,17 +3149,34 @@ int run(int argc, char** argv)
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
-            if ((int(params.w + 0.5f) & 1) && dist < 140.0f) {
-                // Headlights: one beam from the middle of the nose, a little down.
-                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
-                redline::LocalLight beam;
-                beam.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.55f, md.halfExtents.z + 0.05f);
-                beam.direction = glm::normalize(fwd + glm::vec3(0.0f, -0.09f, 0.0f));
-                beam.radius = 38.0f;
-                beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 130.0f;
-                beam.cosOuter = 0.78f; // about 39 degrees
-                beam.cosInner = 0.95f;
-                renderer.localLights.push_back(beam);
+            const int carLights = int(params.w + 0.5f);
+            if ((carLights & 1) && dist < 260.0f) {
+                // Headlights: a beam from each lamp, a little down and splayed out.
+                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
+                for (int s = -1; s <= 1; s += 2) {
+                    redline::LocalLight beam;
+                    beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
+                                                          md.halfExtents.z + 0.05f);
+                    beam.direction = glm::normalize(fwd + side * (float(s) * 0.05f) + glm::vec3(0.0f, -0.09f, 0.0f));
+                    beam.radius = 40.0f;
+                    beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 75.0f;
+                    beam.cosOuter = 0.78f; // about 39 degrees
+                    beam.cosInner = 0.95f;
+                    renderer.localLights.push_back(beam);
+                }
+            }
+            if ((carLights & 7) && dist < 160.0f) {
+                // Tail lights (brighter when braking) and reversing lights: a red
+                // (or white) glow on the road and the car behind.
+                redline::LocalLight tail;
+                tail.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.7f, -md.halfExtents.z - 0.25f);
+                tail.direction = rot * glm::vec3(0, 0, -1);
+                tail.cosOuter = -0.2f;
+                tail.cosInner = 0.5f;
+                tail.radius = (carLights & 2) ? 9.0f : 5.5f;
+                tail.color = (carLights & 4) ? glm::vec3(1.0f, 0.95f, 0.9f) * 14.0f
+                                             : glm::vec3(1.0f, 0.04f, 0.02f) * ((carLights & 2) ? 16.0f : 5.0f);
+                renderer.localLights.push_back(tail);
             }
             if (dist < 120.0f) {
                 // A soft dark patch on the road under the car.
@@ -3035,6 +3298,17 @@ int run(int argc, char** argv)
                 continue; // no power: the lamps are dark
             const int lamp = t.signal == sandbox::Signal::Red ? 0 : t.signal == sandbox::Signal::Yellow ? 1 : 2;
             instances.push_back({trafficLightLamps[lamp].get(), rot, t.position});
+            if (night && glm::length(t.position - viewPos) < 240.0f) {
+                // The signal's colour on the wet road and the cars waiting at it.
+                redline::LocalLight glow;
+                glow.position = t.position + rot * trafficGlowPoint;
+                glow.direction = glm::normalize(rot * glm::vec3(0.0f, -0.5f, -1.0f));
+                glow.cosOuter = -0.3f;
+                glow.cosInner = 0.4f;
+                glow.radius = 14.0f;
+                glow.color = sandbox::trafficLightGlowColour(t.signal);
+                renderer.localLights.push_back(glow);
+            }
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
@@ -3045,7 +3319,7 @@ int run(int argc, char** argv)
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
-        serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Animals, birds, and their tracks.
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
@@ -3098,6 +3372,23 @@ int run(int argc, char** argv)
                                 room.min = {lot.x0 + 0.25f, k - 0.5f, lot.z0 + 0.25f};
                                 room.max = {lot.x1 - 0.25f, k + 3.9f, lot.z1 - 0.25f};
                                 extras.shopRooms.push_back(room);
+                                // Its sign over the door: neon or a lit box, each shop its own colour.
+                                static const glm::vec3 kSignColours[] = {
+                                    {1.0f, 0.12f, 0.45f}, {0.15f, 0.55f, 1.0f}, {1.0f, 0.55f, 0.1f}, {0.3f, 1.0f, 0.45f},
+                                    {0.75f, 0.25f, 1.0f}, {1.0f, 0.9f, 0.7f},   {1.0f, 0.2f, 0.1f},  {0.2f, 0.95f, 1.0f}};
+                                const glm::vec2 mid{(lot.x0 + lot.x1) * 0.5f, (lot.z0 + lot.z1) * 0.5f};
+                                const glm::vec2 out = lot.facing == 0 ? glm::vec2(0, -1) : lot.facing == 1 ? glm::vec2(0, 1)
+                                                    : lot.facing == 2 ? glm::vec2(-1, 0) : glm::vec2(1, 0);
+                                const glm::vec2 half{(lot.x1 - lot.x0) * 0.5f, (lot.z1 - lot.z0) * 0.5f};
+                                const glm::vec2 front = mid + out * (std::abs(out.x) > 0.5f ? half.x : half.y);
+                                redline::LocalLight sign;
+                                sign.position = {front.x + out.x * 0.9f, k + 3.6f, front.y + out.y * 0.9f};
+                                sign.direction = glm::normalize(glm::vec3(out.x, -0.35f, out.y));
+                                sign.cosOuter = -0.1f; // lights the pavement in front, not the wall above
+                                sign.cosInner = 0.45f;
+                                sign.radius = 11.0f;
+                                sign.color = kSignColours[lot.seed % 8] * 9.0f;
+                                extras.shopSigns.push_back(sign);
                             }
                         it = streetPropCache.emplace(std::pair{bx, bz}, std::move(extras)).first;
                     }
@@ -3118,6 +3409,16 @@ int run(int argc, char** argv)
                             renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
                             renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * std::max(power, 0.04f)});
                     }
+                    if (night)
+                        for (const redline::LocalLight& sign : it->second.shopSigns) {
+                            const glm::vec3 d = sign.position - viewPos;
+                            const float power = sim.grid().power({sign.position.x, sign.position.z});
+                            if (power > 0.05f && glm::dot(d, d) < 220.0f * 220.0f) {
+                                redline::LocalLight l = sign;
+                                l.color *= power;
+                                renderer.localLights.push_back(l);
+                            }
+                        }
                     // Parked cars that aren't real (physics) cars yet: just drawn.
                     for (const sandbox::ParkedSlot& s : it->second.parked) {
                         if (sim.cars().slotTaken(s.id))
@@ -3137,7 +3438,7 @@ int run(int argc, char** argv)
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
                         const float lampPower = p.kind == sandbox::StreetPropKind::Lamp ? sim.grid().power({p.position.x, p.position.z}) : 1.0f;
-                        if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 180.0f * 180.0f) {
+                        if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 255.0f * 255.0f) {
                             // A warm pool of light on the pavement and road below.
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
@@ -3175,7 +3476,27 @@ int run(int argc, char** argv)
                   [&](const redline::GroundOccluder& a, const redline::GroundOccluder& b) {
                       return glm::length(a.center - viewPos) < glm::length(b.center - viewPos);
                   });
-        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot;
+        const bool hideHud = !settings.hud || !frontEnd.playing() || titleShot || missions->letterbox() > 0.5f;
+        // The cast's lines: out loud, in order (made ahead of time as a mission starts).
+        {
+            for (const sandbox::story::SpokenLine& l : missions->takeLines()) {
+                redline::log::info("[" + l.who + (l.phone ? ", phone" : "") + "] " + l.text);
+                if (!warming)
+                    missionVoice.say(l);
+            }
+            if (missions->failed() && !missionWasFailed)
+                missionVoice.stop();
+            missionWasFailed = missions->failed();
+            const std::string id = missions->current() ? missions->current()->id : "";
+            if (id != missionShown) {
+                missionShown = id;
+                if (!id.empty() && !warming)
+                    missionVoice.prefetch(missions->allLines(id));
+                else
+                    missionVoice.stop();
+            }
+            missionVoice.update(float(dt));
+        }
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
         for (const std::string& m : sim.takeMessages()) {
@@ -3235,6 +3556,9 @@ int run(int argc, char** argv)
             if (mapUi->hasWaypoint())
                 hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
             huntingView.compassMarks(sim, hf.marks);
+            for (const sandbox::story::MissionBlip& b : missions->blips())
+                if (b.route)
+                    hf.marks.push_back({b.at, redline::Rgba{1.0f, 0.74f, 0.12f, 1.0f}, b.label.empty() ? "MISSION" : b.label, 1e9f});
             const float realTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
             if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
                 mainHud.addDemo(hf, float(sim.time()));
@@ -3318,6 +3642,19 @@ int run(int argc, char** argv)
             live.showHealth = false; // (the main HUD's bars, top left)
             live.buildings3d = settings.minimap3d;
             live.time = sim.time();
+            for (const sandbox::story::MissionBlip& b : missions->blips()) {
+                sandbox::map::MapBlip mb;
+                mb.at = b.at;
+                mb.route = b.route;
+                mb.label = b.label;
+                if (b.kind == sandbox::story::MissionBlip::Kind::Start) {
+                    mb.letter = b.letter;
+                } else if (b.kind != sandbox::story::MissionBlip::Kind::Destination) {
+                    mb.colour = {0.35f, 0.75f, 1.0f, 1.0f};
+                    mb.edge = true;
+                }
+                live.blips.push_back(mb);
+            }
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();
             if (live.stars > 0) {
@@ -3350,6 +3687,11 @@ int run(int argc, char** argv)
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
             mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud);
         }
+        {
+            const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
+            missionView.draw(*missions, renderer, size, view.projection * view.view, viewPos, missionClock,
+                             (flying && !shotCam) || warming || !frontEnd.playing() || titleShot);
+        }
         fightView.drawCurtain(sim, renderer, size, "SPACE");
         frontEnd.draw(renderer, size, true);
         const bool shadows = renderer.shadowsEnabled;
@@ -3377,6 +3719,23 @@ int run(int argc, char** argv)
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)
                 cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
+            // Depth of field: aiming on foot focuses on what's under the crosshair and softens the
+            // background a little (scopes keep their own look); --dof forces it for screenshots.
+            {
+                redline::DepthOfField& dof = renderer.depthOfField;
+                const float aim = follow.aimZoom * (1.0f - follow.scope);
+                if (opt.dofFocus > 0.0f) {
+                    dof = {true, opt.dofFocus, opt.dofAperture, 1.0f};
+                } else if (settings.depthOfField && aim > 0.05f && !freeCamera && !chasing) {
+                    const glm::vec3 from = viewPos + viewFwd * 1.5f;
+                    const redline::physics::RayHit hit = sim.physics().castRay(from, from + viewFwd * 400.0f, false);
+                    const float want = hit.hit ? std::max(1.5f + hit.fraction * 400.0f, 2.0f) : 400.0f;
+                    aimFocus = dof.enabled ? aimFocus + (want - aimFocus) * (1.0f - std::exp(-10.0f * dt)) : want;
+                    dof = {true, aimFocus, 3.5f * aim, 0.0f};
+                } else {
+                    dof.enabled = false;
+                }
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }

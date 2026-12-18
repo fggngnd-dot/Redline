@@ -76,6 +76,13 @@ target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
 add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
 target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 
+# Missions and saving: the mission file format, story conditions, every
+# mission file's places on the island, the opening mission ("Out") played
+# through once per answer to its choice, failing and retrying from a
+# checkpoint, and a save written and read back.
+add_executable(RedlineMissionChecks MissionChecks.cpp)
+target_link_libraries(RedlineMissionChecks PRIVATE RedlineGame)
+
 # How the picture is developed: the filmic curve matches the old look by
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)

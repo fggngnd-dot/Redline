@@ -11,6 +11,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace redline {
@@ -46,6 +47,16 @@ struct ColorGrade {
     glm::vec4 curve() const;
     // Blends toward another grade (0 = this one, 1 = other).
     ColorGrade mixedWith(const ColorGrade& other, float t) const;
+};
+
+// Depth of field: things nearer or farther than the focus blur into soft
+// discs, like a real lens. The game sets the focus (aiming, cutscenes, the
+// photo camera); off in normal play.
+struct DepthOfField {
+    bool enabled = false;
+    float focusDistance = 10.0f; // metres from the camera that are sharp
+    float aperture = 6.0f;       // blur disc (pixels at 1080p) for something infinitely far; bigger = shallower focus
+    float nearScale = 1.0f;      // how much things nearer than the focus blur (0 = only the background)
 };
 
 struct Environment {
@@ -254,6 +265,18 @@ public:
     // they are now on screen). Smooths edges, shimmering windows, wires and
     // grass far better than FXAA, which it replaces while on.
     bool temporalAA = true;
+    // Motion blur: things moving across the screen (and everything, when the
+    // camera turns) smear along their motion, like a film camera's shutter.
+    // Per-pixel motion comes from the camera and from each moving copy of a
+    // mesh (matched to where it was last frame: cars, people). Strength is
+    // how long the shutter stays open, as a fraction of a 60 fps frame, so
+    // the blur looks the same at any frame rate.
+    bool motionBlur = true;
+    float motionBlurStrength = 0.5f;
+    DepthOfField depthOfField;
+    // Lens dirt lit up by bright lights, slight colour fringing at the edges
+    // and faint ghost reflections of bright lights (the lens, not the eye).
+    bool lensEffects = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -287,8 +310,12 @@ public:
     // is drawn (relative to the instance's position). MeshInstance::bones
     // indexes bones, not vec4s. Fill it every frame; render() empties it.
     std::vector<glm::vec4> bonePalette;
-    // Street lamps, headlights: the nearest kMaxLocalLights are used.
-    static constexpr size_t kMaxLocalLights = 32;
+    // Street lamps, headlights, shop signs, tail lights...: thousands are
+    // fine. Each frame the nearest kMaxLocalLights (counting from the edge of
+    // each one's reach) are sorted into a grid of screen tiles x depth slices
+    // (clustered shading), so every pixel only tests the few lights that can
+    // reach it.
+    static constexpr size_t kMaxLocalLights = 2048;
     std::vector<LocalLight> localLights;
     // Districts with no power (a blacked-out grid): lit windows, signs, glows
     // and room lights of the static world (params.w flag 64) go dark in them.
@@ -297,12 +324,32 @@ public:
     // The first kMaxBlackouts as the shaders get them: (min x, min z, max x, max z) and levels, zero-filled.
     void packBlackouts(glm::vec4* areas, float* levels) const;
 
-    // The lights the shaders get: the nearest kMaxLocalLights (counting from
-    // the edge of each one's reach), packed as three vec4s each:
-    // (position, radius), (colour, cosOuter), (direction, cosInner).
-    // `origin` is subtracted from positions (camera-relative renderers).
-    size_t packLocalLights(const glm::vec3& camera, const glm::vec3& origin, glm::vec4* pos, glm::vec4* color,
-                           glm::vec4* dir) const;
+    // The light grid the shaders read, as one array of 16-byte rows (uvec4;
+    // light rows hold float bits):
+    //   rows [0, 3 * lights): per light (position - origin, radius),
+    //       (colour, cosOuter), (direction, cosInner);
+    //   rows [headerRow, ...): one uint per cluster, 4 per row: first index
+    //       (high 20 bits) and count (low 12 bits) into the index list;
+    //   rows [indexRow, ...): light numbers, 4 per row.
+    // Cluster (x, y, z): x across in kTilesX tiles, y up from the bottom in
+    // kTilesY tiles, z by distance along the view direction: slice 0 below
+    // kNear metres, then kSlices - 1 slices spaced logarithmically to kFar
+    // (everything farther lands in the last one).
+    struct LightGrid {
+        static constexpr int kTilesX = 16, kTilesY = 9, kSlices = 24;
+        static constexpr int kClusters = kTilesX * kTilesY * kSlices;
+        static constexpr float kNear = 1.0f, kFar = 800.0f;
+        std::vector<glm::uvec4> rows;
+        uint32_t lights = 0, headerRow = 0, indexRow = 0, indices = 0;
+        // The shader's slice from a distance: 1 + floor(log(d) * sliceScale) for d >= kNear.
+        static float sliceScale() { return float(kSlices - 1) / 6.684612f; } // log(kFar / kNear)
+    };
+    // Builds `grid` for this camera (unjittered) and picture size.
+    // Positions in it are relative to `origin`.
+    static void buildLightGrid(const std::vector<LocalLight>& lights, const CameraView& camera, glm::ivec2 size,
+                               const glm::vec3& origin, LightGrid& grid);
+    // This frame's grid (both renderers fill it before the lit pass).
+    LightGrid m_lightGrid;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
@@ -348,8 +395,9 @@ public:
         glm::vec4 rows[3];
         glm::vec4 params;
         glm::vec4 extra; // x: first bone in the bone palette (skinned meshes)
+        glm::vec4 motion; // xyz: how far this copy moved since last frame (motion vectors)
     };
-    static_assert(sizeof(InstanceRecord) == 80, "the shaders' instance layout assumes 80 bytes");
+    static_assert(sizeof(InstanceRecord) == 96, "the shaders' instance layout assumes 96 bytes");
     // `count` copies of one mesh, records [first, first + count): one draw call.
     struct DrawBatch {
         const Mesh* mesh = nullptr;
@@ -372,6 +420,7 @@ protected:
         glm::vec4 params{0.0f}; // MeshInstance::params
         int32_t bones = -1;     // MeshInstance::bones
         float fade = 0.0f;      // MeshInstance::fade
+        glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
     };
     // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
     static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
@@ -416,10 +465,21 @@ protected:
         glm::vec3 prevCamera{0.0f};
         glm::ivec2 prevSize{0};
         bool prevActive = false;
+        bool havePrev = false;     // prevViewProj is last frame's (any frame drawn before)
+        bool motionValid = false;  // last frame can be reprojected to (no cut): motion blur
         uint32_t frame = 0;
         int history = 0; // which of the two history images is last frame's
     } m_taa;
     bool hiddenByOccluders(const DrawEntry& d);
+    // Motion vectors without help from the game: each moving copy of a mesh
+    // (MeshInstance) is matched to the nearest copy of the same mesh last
+    // frame (within a few metres) and DrawEntry::motion set to the difference.
+    void matchMotion(size_t firstInstance);
+    std::unordered_map<const Mesh*, std::vector<glm::vec3>> m_prevOrigins; // last frame's copies, sorted by x
+    // Seconds since the last frame (from Environment::time; 0 on the first
+    // frame or after a jump). stepClock() at the start of render().
+    float stepClock(float time);
+    float m_frameDt = 0.0f, m_lastClock = -1.0f;
     OcclusionBuffer m_occlusion;
 
     RenderStats m_stats;
