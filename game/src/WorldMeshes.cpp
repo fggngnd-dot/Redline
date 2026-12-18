@@ -1,5 +1,6 @@
 #include "WorldMeshes.h"
 #include "fuel/Forecourt.h"
+#include "nuclear/Plant.h"
 #include "PowerLines.h"
 #include "IndustrialYards.h"
 #include "power/Yard.h"
@@ -1604,9 +1605,20 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             case BlockKind::River: riverBlock(mb, world, plan, far); break;
             case BlockKind::Water: waterBlock(mb, world, plan); break;
             case BlockKind::Landmark:
-                for (const LandmarkPlacement& l : world.landmarks())
-                    if (l.id == plan.landmark && l.anchorX == bx && l.anchorZ == bz)
+                for (const LandmarkPlacement& l : world.landmarks()) {
+                    if (l.id != plan.landmark)
+                        continue;
+                    if (l.id == LandmarkId::KaskawPoint) {
+                        // Too big for one chunk's collision: each block builds the parts standing on it
+                        // (the block and the roads on its low sides).
+                        const glm::vec2 lo = world.blockMin(bx, bz) - glm::vec2(world.roadWidth()) - glm::vec2(bx == l.bx0 ? 50.0f : 0.0f, bz == l.bz0 ? 50.0f : 0.0f);
+                        const glm::vec2 hi = world.blockMin(bx, bz) + glm::vec2(world.settings().blockSize) +
+                                             glm::vec2(bx == l.bx1 ? 50.0f : 0.0f, bz == l.bz1 ? 50.0f : 0.0f);
+                        nuclear::buildPlant(mb, world, l, far, &lo, &hi);
+                    } else if (l.anchorX == bx && l.anchorZ == bz) {
                         buildLandmark(mb, world, l, far);
+                    }
+                }
                 break;
             }
         }
@@ -1704,6 +1716,17 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             const size_t first = boxes.vertexCount();
             boxes.box(b.min, b.max, glm::vec3(1.0f), Material::Plain, false);
             boxes.transformFrom(first, R, o - out.origin);
+        }
+    }
+    // Unit 0 at Kaskaw Point (drawn by NuclearView, so not in the chunk's own mesh).
+    if (const LandmarkPlacement* pl = nuclear::plantPlacement(world)) {
+        const nuclear::PlantLayout p = nuclear::plantLayout(world, *pl);
+        if (p.unit0.x >= out.origin.x && p.unit0.x < out.origin.x + world.chunkSize() && p.unit0.y >= out.origin.z &&
+            p.unit0.y < out.origin.z + world.chunkSize()) {
+            std::vector<redline::Bounds> parts;
+            nuclear::unit0Colliders(p, parts);
+            for (const redline::Bounds& b : parts)
+                boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
         }
     }
     for (const redline::Vertex& v : boxes.data().vertices) {

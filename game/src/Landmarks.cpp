@@ -1,4 +1,5 @@
 #include "Landmarks.h"
+#include "nuclear/Plant.h"
 #include "Foliage.h"
 #include "GroundMeshes.h"
 #include "Random.h"
@@ -774,6 +775,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     case LandmarkId::AddledPlanetarium: addledPlanetarium(mb, w, l, 0.05f, far); break;
     case LandmarkId::WrigglyField: wrigglyField(mb, l, k, far); break;
     case LandmarkId::ShoulderField: shoulderField(mb, l, k, far); break;
+    case LandmarkId::KaskawPoint: nuclear::buildPlant(mb, w, l, far); break;
     default: break;
     }
     mb.texture = -1;

@@ -1,5 +1,4 @@
 #include "hud/Hud.h"
-
 #include "../Pedestrians.h"
 #include "../Simulation.h"
 #include "../Traffic.h"
@@ -182,6 +181,36 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
     drawBars(f, u, realTime);
     drawTopRight(f, W, u, realTime);
     drawCompass(f, W, u);
+    if (f.dosimeter)
+        drawDosimeter(f, u, realTime);
+}
+
+namespace {
+std::string svText(float sv, bool perHour)
+{
+    char buf[48];
+    const char* unit = perHour ? "/h" : "";
+    if (sv >= 1.0f)
+        std::snprintf(buf, sizeof buf, "%.2f Sv%s", sv, unit);
+    else if (sv >= 1e-3f)
+        std::snprintf(buf, sizeof buf, "%.1f mSv%s", sv * 1e3f, unit);
+    else
+        std::snprintf(buf, sizeof buf, "%.2f uSv%s", sv * 1e6f, unit);
+    return buf;
+}
+} // namespace
+
+void Hud::drawDosimeter(const HudFrame& f, float u, float t)
+{
+    // Under the bars: the rate (yellow, orange past 1 mSv/h, red flashing past 100 mSv/h) and the dose so far.
+    const glm::vec2 at{42.0f * u, kBarsBottom * u + 26.0f * u};
+    const bool high = f.doseRate > 0.1f;
+    const Rgba col = f.doseRate > 0.1f ? Rgba{0.95f, 0.2f, 0.15f, (std::fmod(t, 0.6f) < 0.3f) ? 1.0f : 0.55f}
+                   : f.doseRate > 1e-3f ? Rgba{1.0f, 0.55f, 0.12f, 1.0f}
+                                        : Rgba{0.98f, 0.86f, 0.25f, 0.95f};
+    m_canvas.rect(at - glm::vec2(6.0f * u, 22.0f * u), {300.0f * u, 54.0f * u}, Rgba::black(high ? 0.55f : 0.38f));
+    m_canvas.shadowedText("RADIATION  " + svText(f.doseRate, true), at, 22.0f * u, col, TextAlign::Left);
+    m_canvas.shadowedText("dose " + svText(f.dose, false), at + glm::vec2(0.0f, 24.0f * u), 18.0f * u, Rgba::white(0.85f), TextAlign::Left);
 }
 
 void Hud::icon(int which, glm::vec2 c, float r, Rgba col)

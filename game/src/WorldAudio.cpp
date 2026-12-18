@@ -387,6 +387,22 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_jetFire->gain = 0.0f;
         m_device.add(m_jetFire);
     }
+    {
+        const auto sirens = bank.takes("nuclear/warning_siren");
+        if (!sirens.empty()) {
+            m_siren = std::make_shared<LoopVoice>(sirens[0], redline::audio::Bus::Effects, 0.0f);
+            m_sirenFar = std::make_shared<LoopVoice>(sirens.size() > 1 ? sirens[1] : sirens[0], redline::audio::Bus::Effects, 13.0f);
+            m_siren->gain = m_sirenFar->gain = 0.0f;
+            m_device.add(m_siren);
+            m_device.add(m_sirenFar);
+        }
+        if (const ClipPtr storm = bank.get("nuclear/geiger_storm")) {
+            m_geigerStorm = std::make_shared<LoopVoice>(storm, redline::audio::Bus::Effects, 0.0f);
+            m_geigerStorm->gain = 0.0f;
+            m_device.add(m_geigerStorm);
+        }
+        m_geigerClick = bank.takes("nuclear/geiger_click");
+    }
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
     for (int k = 0; k < wildlife::kBirdKindCount; ++k)
         if (const char* name = birdCallName(wildlife::BirdKind(k)))
@@ -424,6 +440,68 @@ WorldAudio::~WorldAudio()
         m_device.remove(m_reliefValve.get());
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
+    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm})
+        if (*v)
+            m_device.remove(v->get());
+}
+
+void WorldAudio::nuclear(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool dosimeter,
+                         float doseRate, bool paused, float dt)
+{
+    // Sirens: poles on a 1.6 km grid around the plant out to 16 km (10 miles).
+    // A rotating siren carries ~1.5-2 km; the far loop is the others across
+    // town, softer and duller, that sound together with the nearest one.
+    const nuclear::Reactor* r = sim.hasReactor() ? &sim.reactor() : nullptr;
+    const bool sounding = r && r->sirensFor() > 0.0f && !paused;
+    if (m_siren) {
+        if (!sounding) {
+            m_siren->gain = m_sirenFar->gain = 0.0f;
+        } else {
+            const glm::vec3 plant = r->unit0Position();
+            const glm::vec2 rel(listener.x - plant.x, listener.z - plant.z);
+            const float spacing = 1600.0f, zone = 16093.0f;
+            glm::vec2 pole = glm::round(rel / spacing) * spacing;
+            if (glm::length(pole) > zone)
+                pole = glm::normalize(rel) * (zone - 200.0f);
+            const glm::vec3 at(plant.x + pole.x, listener.y + 15.0f, plant.z + pole.y);
+            const float d = glm::length(at - listener);
+            const float fromPlant = glm::length(rel);
+            const float inZone = std::clamp(1.0f - (fromPlant - zone) / 4000.0f, 0.0f, 1.0f);
+            // Ramp in and out over the 3-minute run instead of snapping.
+            const float ramp = std::min(1.0f, std::min(r->sirensFor(), 180.0f - r->sirensFor() + 4.0f) / 4.0f);
+            m_siren->gain = 1.3f * inZone * ramp / (1.0f + (d / 450.0f) * (d / 450.0f));
+            m_siren->pan = d > 0.5f ? glm::dot((at - listener) / d, right) * 0.6f : 0.0f;
+            m_siren->cutoffHz = 16000.0f / (1.0f + d / 400.0f);
+            m_sirenFar->gain = 0.28f * inZone * ramp;
+            m_sirenFar->pan = 0.0f;
+            m_sirenFar->cutoffHz = 2500.0f;
+        }
+    }
+
+    // Geiger counter: a pancake probe clicks ~2 times a second per uSv/h
+    // (plus ~15 a minute of background). Single clicks up to ~25/s, above
+    // that the real counter's own roar (the storm loop) takes over.
+    const float uSvh = std::max(doseRate, 0.0f) * 1.0e6f;
+    const float rate = dosimeter && !paused ? 0.25f + 2.0f * uSvh : 0.0f;
+    const float single = std::min(rate, 25.0f);
+    if (m_geigerStorm)
+        m_geigerStorm->gain = rate > 15.0f ? std::min(0.9f, 0.25f * std::log2(rate / 15.0f) + 0.15f) : 0.0f;
+    if (single <= 0.0f || m_geigerClick.empty()) {
+        m_nextClick = 0.0f;
+        return;
+    }
+    m_nextClick -= dt;
+    int n = 0;
+    while (m_nextClick <= 0.0f && n++ < 4) { // Poisson: exponential gaps
+        const float quiet = rate > 15.0f ? std::max(0.2f, 1.0f - (rate - 15.0f) / 40.0f) : 1.0f;
+        const ClipPtr& c = m_geigerClick[size_t(unit(m_seed) * float(m_geigerClick.size())) % m_geigerClick.size()];
+        OneShotVoice::Params p;
+        p.gain = 0.45f * quiet;
+        p.pitch = 0.95f + 0.1f * unit(m_seed);
+        p.cutoffHz = 18000.0f;
+        m_device.add(std::make_shared<OneShotVoice>(c, p));
+        m_nextClick += -std::log(std::max(1.0e-4f, unit(m_seed))) / single;
+    }
 }
 
 void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec3& listener, const glm::vec3& right)

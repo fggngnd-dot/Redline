@@ -78,6 +78,8 @@ const std::vector<LandmarkSite>& landmarks()
         {LandmarkId::AddledPlanetarium, "Addled Planetarium", {841, 729}, {60, 60}},
         {LandmarkId::WrigglyField, "Wriggly Field", {601, 257}, {130, 130}},
         {LandmarkId::ShoulderField, "Shoulder Field", {785, 769}, {130, 130}},
+        // Out on the shore east of the city: ~650 x 520 m inside its fence, like Byron or Braidwood.
+        {LandmarkId::KaskawPoint, "Kaskaw Point Nuclear Generating Station", {1790, 880}, {650, 520}},
     };
     return list;
 }

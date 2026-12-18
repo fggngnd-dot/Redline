@@ -72,6 +72,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "nuclear/NuclearView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -408,6 +409,9 @@ struct Options {
     long blastAt = -1;
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long pumpFireAt = -1;      // --pump-fire FRAME: knock over the nearest gas pump and light the spill
+    long meltdownAt = -1;      // --meltdown FRAME: Unit 0 at Kaskaw Point loses offsite power
+    float meltdownSpeed = 12.0f; // --meltdown-speed S: how much faster than real the reactor runs
+    float meltdownSkip = 0.0f;   // --meltdown-skip S: at --meltdown, run the reactor S of its seconds ahead at once
     long houseFireAt = -1;     // --house-fire FRAME: set the nearest breakable building on fire
     float fireTimeScale = 1.0f; // --fire-speed S: building fires grow S times faster (screenshots)
     bool props = true;
@@ -697,6 +701,12 @@ Options parseOptions(int argc, char** argv)
             }
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--meltdown") && i + 1 < argc) {
+            o.meltdownAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--meltdown-skip") && i + 1 < argc) {
+            o.meltdownSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--meltdown-speed") && i + 1 < argc) {
+            o.meltdownSpeed = std::max(0.1f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--pump-fire") && i + 1 < argc) {
             o.pumpFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--house-fire") && i + 1 < argc) {
@@ -1271,6 +1281,7 @@ int run(int argc, char** argv)
     sandbox::gore::GoreView goreView;
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
+    sandbox::nuclear::NuclearView nuclearView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -1449,9 +1460,11 @@ int run(int argc, char** argv)
             sim.services().record().save(f); // fines owed, warrants
             sim.destruction().save(f);       // buildings blown open or brought down
             sim.fuel().save(f);              // gas stations burnt out
+            sim.reactor().save(f);           // Unit 0 and its fallout
         };
         places->loadExtra = [&sim](const std::string& line) {
-            if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line))
+            if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
+                sim.reactor().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2117,6 +2130,18 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No gas station within 80 m");
                           });
+            dev.addButton("WORLD", "Start the Unit 0 meltdown",
+                          "Kaskaw Point's Unit 0 loses offsite power: scram, diesels, station blackout, the core uncovered (~3 h), "
+                          "fuel damage (~4 h), a hydrogen explosion, the plume. Runs 12x real time. Open the cooling valve at Unit 0's "
+                          "annex door (E) to stop it.", [&] {
+                              sim.reactor().unseal();
+                              sim.reactor().startAccident();
+                              frontEnd.dev().notify("Unit 0: loss of offsite power");
+                          });
+            dev.addButton("WORLD", "Skip the meltdown ahead 30 minutes", "Runs Unit 0's reactor 30 minutes of its time forward at once.", [&] {
+                sim.reactor().advance(1800.0f);
+                frontEnd.dev().notify(std::string("Unit 0: ") + sandbox::nuclear::phaseName(sim.reactor().phase()));
+            });
             dev.addButton("WORLD", "Blast a hole in the nearest building", "A strong blast against its nearest wall.", [&] {
                 const glm::vec3 at = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
                 const int i = sim.destruction().wakeNear(at, 40.0f);
@@ -2304,6 +2329,7 @@ int run(int argc, char** argv)
                 goreView.clear();
                 destructionView.clear();
                 fuelView.clear();
+                nuclearView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
@@ -3225,6 +3251,11 @@ int run(int argc, char** argv)
             }
         }
         // A substation: E (held) cuts the padlock or trips the breakers while its prompt is up.
+        if (!flying && !driving && !sim.reactorPrompt().empty()) {
+            in.reactorValve = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+        }
         if (!flying && !driving && !sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
             in.payphone = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             placeIn.interact = placeIn.interactHeld = false;
@@ -3328,6 +3359,14 @@ int run(int argc, char** argv)
         }
         if (frame == opt.demolishAt)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
+        if (frame == 0)
+            sim.reactor().timeScale = opt.meltdownSpeed;
+        if (frame == opt.meltdownAt) {
+            sim.reactor().unseal();
+            sim.reactor().startAccident();
+            if (opt.meltdownSkip > 0.0f)
+                sim.reactor().advance(opt.meltdownSkip);
+        }
         if (frame == opt.pumpFireAt) {
             sim.fuel().timeScale = opt.fireTimeScale;
             if (sim.setNearestPumpOnFire(150.0f) < 0)
@@ -3750,6 +3789,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -4008,6 +4048,9 @@ int run(int argc, char** argv)
             hf.hot = hudWanted.hot(sim.time());
             hf.searching = hudWanted.searching(sim.time());
             hf.cash = places->cash();
+            hf.doseRate = sim.radiationRate();
+            hf.dose = sim.radiationDose();
+            hf.dosimeter = hf.doseRate > 1.0e-6f || hf.dose > 1.0e-4f || (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
             hf.metric = settings.units == sandbox::ui::Units::Metric;
             if (sim.servicesEnabled || sim.stealthEnabled)
                 sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
@@ -4258,6 +4301,12 @@ int run(int argc, char** argv)
             }
             worldAudio.destruction(crumbles, viewPos, right, paused ? 0.0f : dt);
             worldAudio.fuel(sim.takeFuelEvents(), viewPos, right);
+            {
+                const float rate = sim.radiationRate();
+                const bool dosimeter = rate > 1.0e-6f || sim.radiationDose() > 1.0e-4f ||
+                                       (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
+                worldAudio.nuclear(sim, viewPos, right, dosimeter, rate, paused, paused ? 0.0f : dt);
+            }
             if (places && !paused)
                 worldAudio.doors(*places, viewPos, right);
         }

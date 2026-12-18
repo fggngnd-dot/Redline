@@ -35,6 +35,7 @@
 #include "destruction/Structure.h"
 #include "fuel/Forecourt.h"
 #include "fuel/FuelSystem.h"
+#include "nuclear/Reactor.h"
 
 #include <algorithm>
 #include <chrono>
@@ -381,6 +382,173 @@ void fireChecks(const char* name, StructureSpec spec)
         std::printf("    three hose lines: out %.0f s after flashover, standing %.3f\n", t, s.standingFraction());
         check(!fire.burning() && t < 240.0f, "hoses put it out in a few minutes", t);
         check(s.standingFraction() > 0.95f, "caught early, the building stands", s.standingFraction());
+    }
+}
+
+// ---- Kaskaw Point Unit 0 (nuclear/) -----------------------------------------------
+// Timings from Fukushima Daiichi Unit 1 (station blackout at 15:37 on 11 March
+// 2011, core uncovered ~3 h later, fuel damage ~4 h, the reactor building's
+// hydrogen explosion the next afternoon: Unit 0 is smaller and goes faster)
+// and the NRC's emergency classifications.
+void reactorChecks(const std::shared_ptr<const World>& world)
+{
+    const World& w = *world;
+    using namespace sandbox::nuclear;
+    std::printf("\nKaskaw Point Unit 0\n");
+    const glm::vec3 wind(5.0f, 0.0f, 0.0f); // 5 m/s toward +X
+    Reactor r(w);
+    r.timeScale = 1.0f;
+    check(r.plant().valid, "the plant is in the world", 1.0);
+    const glm::vec3 u0 = r.unit0Position();
+    const glm::vec3 down1k = u0 + glm::vec3(1000.0f, 1.5f, 0.0f), up3k = u0 + glm::vec3(-3000.0f, 1.5f, 0.0f);
+    for (int i = 0; i < 600; ++i)
+        r.step(1.0f, wind);
+    check(r.phase() == Phase::Sealed && r.ecl() == Ecl::None, "sealed, nothing happens", double(r.phase()));
+    check(r.doseRate(down1k) < 2.0f * Reactor::kBackground, "sealed: only background radiation", r.doseRate(down1k));
+
+    r.unseal();
+    float loop = -1.0f, sbo = -1.0f, uncovered = -1.0f, damage = -1.0f, boom = -1.0f;
+    float at[5] = {-1.0f, -1.0f, -1.0f, -1.0f, -1.0f};
+    int sirens = 0, alerts = 0;
+    size_t longestAlert = 0;
+    float peakDown = 0.0f, upAtPeak = 0.0f;
+    for (int i = 0; i < 9 * 3600; ++i) {
+        r.step(1.0f, wind);
+        const float t = r.sinceStart();
+        for (const ReactorEvent& e : r.takeEvents()) {
+            using K = ReactorEvent::Kind;
+            switch (e.kind) {
+            case K::Scram: loop = float(i); break;
+            case K::DieselsFailed: sbo = t; break;
+            case K::CoreUncovered: uncovered = t; break;
+            case K::CoreDamage: damage = t; break;
+            case K::HydrogenExplosion: boom = t; break;
+            case K::Sirens: ++sirens; break;
+            case K::PhoneAlert: ++alerts; longestAlert = std::max(longestAlert, e.text.size()); break;
+            case K::Classification: if (e.value >= 1 && e.value <= 4) at[e.value] = t; break;
+            default: break;
+            }
+        }
+        const float d = r.doseRate(down1k);
+        if (d > peakDown) {
+            peakDown = d;
+            upAtPeak = r.doseRate(up3k);
+        }
+    }
+    std::printf("    offsite power lost %.0f s after waking; blackout %.0f s, uncovered %.1f h, fuel damage %.1f h, explosion %.1f h\n", loop,
+                sbo, uncovered / 3600.0f, damage / 3600.0f, boom / 3600.0f);
+    std::printf("    UE %.0f s, Alert %.0f s, SAE %.0f s, GE %.1f h; peak 1 km downwind %.2f mSv/h (3 km upwind %.4f mSv/h)\n", at[1], at[2], at[3],
+                at[4] / 3600.0f, peakDown * 1e3f, upAtPeak * 1e3f);
+    check(loop > 60.0f && loop < 300.0f, "awake, the grid drops it within minutes", loop);
+    check(at[1] >= 0.0f && at[1] < 60.0f, "Unusual Event as soon as offsite power is lost", at[1]);
+    check(sbo > 300.0f && sbo < 3600.0f, "the diesels run a while, then fail: station blackout", sbo);
+    check(at[2] >= sbo && at[2] < sbo + 60.0f, "Alert at the station blackout", at[2]);
+    check(at[3] > sbo + 600.0f && at[3] < sbo + 1200.0f, "Site Area Emergency ~15 min without cooling", at[3] - sbo);
+    check(uncovered > 1.5f * 3600.0f && uncovered < 4.5f * 3600.0f, "the core is uncovered after 1.5-4.5 h", uncovered / 3600.0f);
+    check(damage > uncovered && damage < uncovered + 2.0f * 3600.0f, "fuel damage within 2 h of uncovery", (damage - uncovered) / 3600.0f);
+    check(at[4] >= damage && at[4] < damage + 60.0f, "General Emergency with the fuel damage", at[4] - damage);
+    check(boom > damage && boom < damage + 4.0f * 3600.0f, "the hydrogen blows the building open", (boom - damage) / 3600.0f);
+    check(r.buildingBlown(), "the building stays blown", 1.0);
+    check(sirens == 2, "sirens at the Site Area and the General Emergency", sirens);
+    check(alerts >= 2 && longestAlert <= 90, "phone alerts fit the 90-character limit", double(longestAlert));
+    check(peakDown > 1.0e-3f && peakDown < 0.2f, "1 km downwind: 1-200 mSv/h at worst", peakDown);
+    check(upAtPeak < peakDown * 0.01f, "upwind it's a small fraction of that", upAtPeak / std::max(peakDown, 1e-12f));
+    check(r.groundActivity({u0.x + 1500.0f, u0.z}) > 100.0f * std::max(1.0f, r.groundActivity({u0.x - 1500.0f, u0.z})),
+          "fallout lands downwind", r.groundActivity({u0.x + 1500.0f, u0.z}));
+    check(r.inEvacuationZone({u0.x + 2000.0f, u0.z + 1000.0f}) && r.inEvacuationZone({u0.x + 6000.0f, u0.z}) &&
+              !r.inEvacuationZone({u0.x - 6000.0f, u0.z}) && !r.inEvacuationZone({u0.x + 9000.0f, u0.z}),
+          "evacuate: 2-mile ring + 5 miles downwind", 1.0);
+
+    // Save and load.
+    std::stringstream saved;
+    r.save(saved);
+    Reactor back(w);
+    std::string line;
+    int lines = 0;
+    while (std::getline(saved, line))
+        lines += back.loadLine(line) ? 1 : 0;
+    check(lines >= 1 && back.phase() == r.phase() && back.ecl() == r.ecl() && back.buildingBlown(), "the meltdown saves and loads", lines);
+    const float a = r.doseRate(down1k), b = back.doseRate(down1k);
+    check(std::abs(a - b) <= 0.02f * a + 1e-9f, "the same radiation after loading", b / std::max(a, 1e-12f));
+    back.clear();
+    check(back.phase() == Phase::Sealed && back.doseRate(down1k) < 2.0f * Reactor::kBackground, "clear() puts it back as it was", 1.0);
+
+    // Water back in before the fuel fails: no damage, no explosion.
+    Reactor saved1(w);
+    saved1.timeScale = 1.0f;
+    saved1.startAccident();
+    bool injected = false, melted = false;
+    for (int i = 0; i < 9 * 3600; ++i) {
+        saved1.step(1.0f, wind);
+        if (!injected && saved1.waterAboveCore() < 2.0f && saved1.phase() == Phase::StationBlackout) {
+            saved1.inject(1);
+            injected = saved1.injecting();
+        }
+        for (const ReactorEvent& e : saved1.takeEvents())
+            melted |= e.kind == ReactorEvent::Kind::CoreDamage || e.kind == ReactorEvent::Kind::HydrogenExplosion;
+    }
+    check(injected, "the emergency cooling valve can be opened in the blackout", 1.0);
+    check(!melted && saved1.coreDamage() < 0.01f, "water in time: no fuel damage", saved1.coreDamage());
+    check(saved1.phase() == Phase::Stabilised, "and it's stabilised", double(saved1.phase()));
+
+    // Skipping ahead (dev menu / --meltdown-skip) lands where stepping does.
+    Reactor skip(w);
+    skip.startAccident();
+    skip.advance(2.0f * 3600.0f);
+    check(skip.phase() == Phase::StationBlackout || skip.phase() == Phase::CoreUncovering, "skipping 2 h: in the blackout", double(skip.phase()));
+    // In the game: the valve by Unit 0's annex door, and the fire department.
+    {
+        const PlantLayout& pl = r.plant();
+        const glm::vec2 door{pl.unit0Annex.x, pl.unit0Annex.y + pl.unit0AnnexHalf.y + 0.8f};
+        SimInput idle;
+        Simulation g(world);
+        g.dropPlayerAt(door.x, door.y, 0.0f);
+        for (int i = 0; i < 20; ++i)
+            g.update(idle, Simulation::kStep);
+        g.reactor().timeScale = 60.0f;
+        g.reactor().startAccident();
+        std::string prompt;
+        for (int i = 0; i < 60 * 60 && !g.reactor().injecting(); ++i) {
+            SimInput in;
+            if (prompt.empty())
+                prompt = g.reactorPrompt();
+            in.reactorValve = !prompt.empty();
+            g.update(in, Simulation::kStep);
+        }
+        check(!prompt.empty(), "at the annex door in the blackout: the valve prompt", double(prompt.size()));
+        check(g.reactor().injecting(), "E opens it: water goes back in", 1.0);
+        check(g.radiationRate() >= Reactor::kBackground * 0.5f, "the dosimeter reads at least background", g.radiationRate());
+        bool told = false;
+        for (const std::string& m : g.takeMessages())
+            told |= m.find("Kaskaw Point") != std::string::npos || m.find("Unit 0") != std::string::npos;
+        check(told, "the player is told what's happening", 1.0);
+
+        // Nobody at the valve: the Site Area Emergency brings the fire department,
+        // who pump lake water in (Fukushima's fire engines, 12 March 2011).
+        Simulation f(world);
+        f.dropPlayerAt(pl.gate.x, pl.gate.y + 60.0f, 0.0f); // outside the main gate
+        for (int i = 0; i < 20; ++i)
+            f.update(idle, Simulation::kStep);
+        f.reactor().startAccident();
+        float sae = -1.0f, onScene = -1.0f, inject = -1.0f;
+        for (int i = 0; i < 60 * 60 * 40 && inject < 0.0f; ++i) {
+            f.update(idle, Simulation::kStep);
+            const float t = float(i) * Simulation::kStep;
+            if (sae < 0.0f && int(f.reactor().ecl()) >= int(Ecl::SiteAreaEmergency))
+                sae = t;
+            for (const auto& u : f.services().units())
+                if (u->kind == UnitKind::FireEngine && u->phase == ServiceUnit::Phase::OnScene && onScene < 0.0f && sae >= 0.0f)
+                    onScene = t;
+            if (f.reactor().injecting())
+                inject = t;
+        }
+        std::printf("    fire department: Site Area Emergency at %.0f s, engine on scene %.0f s, pumping %.0f s (reactor %.1f h, %s)\n", sae,
+                    onScene, inject, f.reactor().sinceStart() / 3600.0f, phaseName(f.reactor().phase()));
+        check(sae > 0.0f, "the Site Area Emergency is declared", sae);
+        check(onScene > sae, "a fire engine gets to Unit 0", onScene);
+        check(inject > 0.0f && f.reactor().injecting(), "the firefighters get water into it", inject);
+        const float hours = f.reactor().sinceStart() / 3600.0f;
+        check(hours > 2.5f && hours < 4.5f, "but it takes them hours (a race with the core)", hours);
     }
 }
 
@@ -854,6 +1022,8 @@ int main()
             check(g.health() > 99.0f, "25 m off, the player isn't burned", g.health());
         }
     }
+
+    reactorChecks(world);
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll destruction checks passed\n", g_failures);
     return g_failures ? 1 : 0;

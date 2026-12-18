@@ -15,6 +15,7 @@
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
 #include "fuel/FuelSystem.h"
+#include "nuclear/Reactor.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -31,6 +32,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <optional>
 #include <vector>
 
 namespace sandbox {
@@ -47,6 +49,7 @@ struct SimInput : PlayerInput {
     fight::FightInput fight;             // hand to hand: strike, kick, guard, slip, style (grab comes from enterExit)
     bool enterHeld = false;              // the enter / grab key (F) is held down
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
+    bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -253,6 +256,16 @@ public:
     int setNearestPumpOnFire(float reach);
     // What happened at the gas stations since the last call (sounds, messages).
     std::vector<fuel::FuelEvent> takeFuelEvents();
+    // Kaskaw Point's Unit 0 (nuclear/): the meltdown, the plume, the fallout.
+    bool hasReactor() const { return m_reactor != nullptr; }
+    nuclear::Reactor& reactor() { return *m_reactor; }
+    const nuclear::Reactor& reactor() const { return *m_reactor; }
+    std::vector<nuclear::ReactorEvent> takeReactorEvents();
+    // The player's radiation: dose so far (Sv) and the rate where they stand (Sv/h).
+    float radiationDose() const { return m_dose; }
+    float radiationRate() const { return m_doseRate; }
+    // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
+    std::string reactorPrompt() const;
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
     power::PowerGrid& grid() { return *m_grid; }
@@ -308,6 +321,16 @@ private:
     std::vector<std::pair<uint32_t, int>> m_fuelFireIds; // services' fire id -> station
     std::vector<uint32_t> m_fuelCarsLit;                 // cars a burning spill already set alight
     void stepFuel(const std::vector<CrashEvent>& crashes);
+    std::unique_ptr<nuclear::Reactor> m_reactor;
+    std::vector<nuclear::ReactorEvent> m_reactorEvents;
+    float m_dose = 0.0f, m_doseRate = 0.0f;
+    std::optional<glm::vec2> m_reactorScene;
+    float m_reactorRig = 0.0f; // reactor seconds the fire crews have worked at getting water into Unit 0
+    static constexpr float kReactorRigSeconds = 2.75f * 3600.0f; // the street the fire engines pump Unit 0 from
+    int m_doseStage = 0;        // the dose milestones the player was told about
+    float m_evacuateTimer = 0.0f;
+    uint32_t m_reactorFireId = 0x9F000001u;
+    void stepReactor(const SimInput& input);
     // Building fires handed to the fire department (their short ids -> lot seeds).
     std::vector<std::pair<uint32_t, uint64_t>> m_structureFireIds;
     std::vector<uint32_t> m_carFiresSpread; // burning cars that already set a building alight

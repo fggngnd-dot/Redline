@@ -108,6 +108,12 @@ public:
     // are loops kept up in update().
     void fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec3& listener, const glm::vec3& listenerRight);
 
+    // Kaskaw Point (nuclear/): the outdoor warning sirens while they sound (a
+    // pole every ~1.6 km out to 10 miles, like a real emergency planning
+    // zone) and the dosimeter's Geiger clicks at doseRate (Sv/h) when shown.
+    void nuclear(const Simulation& sim, const glm::vec3& listener, const glm::vec3& listenerRight, bool dosimeter,
+                 float doseRate, bool paused, float dt);
+
     // The places' doors swinging open and shut (after PlaceSystem::update).
     void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight);
 
@@ -155,6 +161,10 @@ private:
     FireVoice m_buildingFires[2];                          // the nearest burning buildings
     FireVoice m_fuelFires[2];                              // the nearest burning gas stations
     std::shared_ptr<redline::audio::LoopVoice> m_reliefValve, m_jetFire; // propane blowing off / its jet alight
+    std::shared_ptr<redline::audio::LoopVoice> m_siren, m_sirenFar; // nearest siren pole / the rest across town
+    std::shared_ptr<redline::audio::LoopVoice> m_geigerStorm;         // a counter too fast to hear single clicks
+    std::vector<redline::audio::ClipPtr> m_geigerClick;
+    float m_nextClick = 0.0f;
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;

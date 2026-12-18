@@ -190,6 +190,12 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/nuclear/Plant.cpp
+    src/nuclear/Plant.h
+    src/nuclear/Reactor.cpp
+    src/nuclear/NuclearView.h
+    src/nuclear/NuclearView.cpp
+    src/nuclear/Reactor.h
     src/damage/BloodEvents.h
     src/damage/Scene.cpp
     src/damage/Scene.h
