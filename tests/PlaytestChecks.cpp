@@ -1,0 +1,204 @@
+// Headless checks of fixes from vvslov's first Windows playtest (no window).
+//
+//   * walking into a parked car doesn't fling Teo (it used to read as the car
+//     hitting him at walking pace with all its mass);
+//   * a car blowing up with Teo inside kills him; wasted, the world goes on and
+//     the game waits (as long as you like) until you choose to wake up at the
+//     hospital; a big blast at his feet kills him too;
+//   * after gunshots, people who ran calm down about 15 s after the last shot.
+//
+// Run RedlinePlaytestChecks; non-zero exit if any check failed.
+
+#include "Simulation.h"
+#include "World.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <glm/geometric.hpp>
+#include <memory>
+#include <string>
+
+using namespace sandbox;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+std::vector<std::string> run(Simulation& sim, const SimInput& in, float seconds)
+{
+    std::vector<std::string> said;
+    const int steps = int(seconds * 60.0f);
+    for (int i = 0; i < steps; ++i) {
+        sim.update(in, Simulation::kStep);
+        for (std::string& m : sim.takeMessages())
+            said.push_back(std::move(m));
+    }
+    return said;
+}
+
+bool saidAny(const std::vector<std::string>& said, const std::string& what)
+{
+    for (const std::string& m : said)
+        if (m.find(what) != std::string::npos)
+            return true;
+    return false;
+}
+
+const Car* nearestParked(Simulation& sim)
+{
+    const Car* car = nullptr;
+    float best = 1e9f;
+    for (const auto& c : sim.cars().cars()) {
+        const float d = glm::length(c->current.position - sim.player().feet());
+        if (d < best && glm::length(c->vehicle->state().velocity) < 0.3f && !c->aiDriving) {
+            best = d;
+            car = c.get();
+        }
+    }
+    return car;
+}
+
+int fleeingNear(Simulation& sim, float radius)
+{
+    int n = 0;
+    for (const auto& p : sim.pedestrians().people())
+        if (p->state == Pedestrian::State::Fleeing && glm::length(p->position - sim.player().feet()) < radius)
+            ++n;
+    return n;
+}
+
+} // namespace
+
+int main()
+{
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
+    Simulation sim(world);
+    sim.fight().ambient = false;
+    sim.holdWhenWasted = true;
+    SimInput idle;
+    run(sim, idle, 6.0f);
+    const glm::vec3 home = sim.player().feet(); // a busy street (where the game starts)
+
+    // --- Walking into a parked car ---
+    {
+        const Car* car = nearestParked(sim);
+        check(car != nullptr, "a parked car nearby", car ? 1 : 0);
+        if (car) {
+            const glm::vec3 side = car->current.rotation * glm::vec3(1, 0, 0);
+            const glm::vec3 c = car->current.position;
+            const glm::vec3 start = c + side * 3.2f;
+            sim.dropPlayerAt(start.x, start.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
+            run(sim, idle, 1.0f);
+            const glm::vec3 to = c - sim.player().feet();
+            SimInput walk;
+            walk.cameraYaw = std::atan2(to.x, -to.z);
+            walk.move = {0.0f, 1.0f};
+            bool flung = false;
+            float closest = 1e9f;
+            for (int i = 0; i < 60 * 4; ++i) {
+                walk.sprint = i > 60;
+                sim.update(walk, Simulation::kStep);
+                flung = flung || sim.player().state() == Player::State::Ragdoll;
+                closest = std::min(closest, glm::length(glm::vec2(sim.player().feet().x - c.x, sim.player().feet().z - c.z)));
+            }
+            check(closest < 1.6f, "Teo walked right up to the car (m from its middle)", closest);
+            check(!flung, "and running into it didn't fling him", flung);
+        }
+    }
+
+    // --- Blown up in a car: wasted, watch as long as you like, wake up at the hospital ---
+    {
+        sim.takeMessages();
+        SimInput in;
+        in.enterExit = true;
+        sim.update(in, Simulation::kStep);
+        run(sim, idle, 3.0f);
+        const Car* car = sim.playerCar();
+        check(car != nullptr, "Teo got in the car", car ? 1 : 0);
+        if (car) {
+            sim.blastAt(car->current.position + glm::vec3(0.0f, 0.5f, 0.0f), 9.0f, 16.0f);
+            sim.update(idle, Simulation::kStep);
+            check(sim.wasted(), "the car blew up with him in it: wasted", sim.health());
+            run(sim, idle, 20.0f);
+            check(sim.wasted() && sim.wastedWaiting(), "20 s later the game still waits on the aftermath", sim.wasted());
+            check(sim.wastedFade() == 0.0f, "with the screen clear", sim.wastedFade());
+            SimInput wake;
+            wake.wakeUp = true;
+            sim.update(wake, Simulation::kStep);
+            float darkest = 0.0f;
+            std::vector<std::string> said;
+            for (int i = 0; i < 60 * 3; ++i) {
+                sim.update(idle, Simulation::kStep);
+                darkest = std::max(darkest, sim.wastedFade());
+                for (std::string& m : sim.takeMessages())
+                    said.push_back(std::move(m));
+            }
+            check(!sim.wasted() && saidAny(said, "Wasted: taken to"), "Space: he wakes up at the hospital", !sim.wasted());
+            check(darkest > 0.9f, "through a fade to black", darkest);
+            check(sim.health() > 99.0f, "patched up", sim.health());
+        }
+    }
+
+    // --- A big blast at his feet ---
+    {
+        run(sim, idle, 3.0f);
+        sim.blastAt(sim.player().feet() + glm::vec3(0.8f, 0.3f, 0.0f), 9.0f, 16.0f);
+        sim.update(idle, Simulation::kStep);
+        check(sim.wasted(), "a car blowing up next to him kills him too", sim.health());
+        SimInput wake;
+        wake.wakeUp = true;
+        run(sim, idle, 5.0f);
+        sim.update(wake, Simulation::kStep);
+        run(sim, idle, 3.0f);
+        check(!sim.wasted(), "and he wakes up again", !sim.wasted());
+    }
+
+    // --- Panic after gunshots fades ---
+    {
+        // Away from the burning wreck (people keep clear of a fire, rightly).
+        sim.dropPlayerAt(home.x, home.z, 0.0f);
+        run(sim, idle, 10.0f);
+        sim.combat().give(combat::WeaponId::Pistol, 60);
+        sim.combat().select(combat::WeaponId::Pistol);
+        run(sim, idle, 1.0f);
+        int peak = 0;
+        for (int shot = 0; shot < 4; ++shot) {
+            SimInput fire;
+            fire.combat.aim = true;
+            fire.combat.fire = fire.combat.firePressed = true;
+            fire.combat.cameraPos = sim.player().feet() + glm::vec3(0.0f, 1.7f, 0.0f);
+            fire.combat.cameraDir = glm::normalize(glm::vec3(0.3f, 1.0f, -0.2f)); // into the air
+            sim.update(fire, Simulation::kStep);
+            SimInput hold;
+            hold.combat.aim = true;
+            hold.combat.cameraPos = fire.combat.cameraPos;
+            hold.combat.cameraDir = fire.combat.cameraDir;
+            run(sim, hold, 0.6f);
+            peak = std::max(peak, fleeingNear(sim, 80.0f));
+        }
+        sim.combat().select(combat::WeaponId::Fists);
+        run(sim, idle, 3.0f);
+        peak = std::max(peak, fleeingNear(sim, 80.0f));
+        check(peak > 0, "shots fired: people run", peak);
+        run(sim, idle, 25.0f);
+        const int still = fleeingNear(sim, 80.0f);
+        if (std::getenv("PLAYTEST_VERBOSE"))
+            for (const auto& p : sim.pedestrians().people())
+                if (p->state == Pedestrian::State::Fleeing && glm::length(p->position - sim.player().feet()) < 80.0f)
+                    std::printf("    fleeing %u (%d %s): %.1f s since scared, %.0f m from threat, state time %.1f\n", p->id, int(p->pending.kind), p->pending.what.c_str(),
+                                double(p->sinceScare), double(glm::length(p->position - p->threat)), double(p->stateTime));
+        check(still <= peak / 5, "half a minute after the last shot they've calmed down (still running)", still);
+    }
+
+    return g_failures == 0 ? 0 : 1;
+}

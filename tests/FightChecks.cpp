@@ -154,6 +154,7 @@ int main()
     std::printf("On the island:\n");
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     sim.fight().ambient = false;
     sim.trafficEnabled = true;
@@ -343,6 +344,11 @@ int main()
             if (const Pedestrian* q = sim.pedestrians().find(id))
                 hurt += q->wounds.hurt() ? 1 : 0;
         check(hurt > 0, "they land blows on each other", hurt);
+        if (hurt == 0)
+            for (uint32_t id : pair)
+                if (const Pedestrian* q = sim.pedestrians().find(id))
+                    std::printf("    (fighter %u: state %d, in the fight %d, temper %d, %zu wounds)\n", id, int(q->state), int(q->inFight),
+                                int(sim.fight().temper(*q)), q->wounds.wounds.size());
         check(watching > 0, "people stop to watch (and film)", watching);
     }
 

@@ -21,10 +21,61 @@ float msSince(Clock::time_point start)
 
 bool WorldStreamer::LoadedChunk::any() const
 {
-    for (const auto& m : layers)
-        if (m) return true;
+    for (bool l : loaded)
+        if (l) return true;
     return false;
 }
+
+namespace {
+// Cuts a chunk's geometry (positions relative to its corner) into cells x
+// cells squares, by each triangle's middle. Each piece gets its own bounds.
+std::vector<MeshData> splitMesh(MeshData data, int cells, float chunkSize)
+{
+    std::vector<MeshData> out;
+    if (cells <= 1 || data.empty() || !data.skin.empty()) {
+        out.push_back(std::move(data));
+        return out;
+    }
+    const float cell = chunkSize / float(cells);
+    const size_t triangles = data.indices.size() / 3;
+    std::vector<int> cellOf(triangles);
+    std::vector<size_t> count(size_t(cells * cells), 0);
+    for (size_t t = 0; t < triangles; ++t) {
+        const glm::vec3 c = (data.vertices[data.indices[t * 3]].position + data.vertices[data.indices[t * 3 + 1]].position +
+                             data.vertices[data.indices[t * 3 + 2]].position) /
+                            3.0f;
+        const int cx = std::clamp(int(std::floor(c.x / cell)), 0, cells - 1);
+        const int cz = std::clamp(int(std::floor(c.z / cell)), 0, cells - 1);
+        cellOf[t] = cz * cells + cx;
+        ++count[size_t(cellOf[t])];
+    }
+    std::vector<uint32_t> remap(data.vertices.size());
+    std::vector<int> stamp(data.vertices.size(), -1);
+    for (int k = 0; k < cells * cells; ++k) {
+        if (count[size_t(k)] == 0)
+            continue;
+        MeshData part;
+        part.origin = data.origin;
+        part.indices.reserve(count[size_t(k)] * 3);
+        for (size_t t = 0; t < triangles; ++t) {
+            if (cellOf[t] != k)
+                continue;
+            for (int j = 0; j < 3; ++j) {
+                const uint32_t v = data.indices[t * 3 + size_t(j)];
+                if (stamp[v] != k) {
+                    stamp[v] = k;
+                    remap[v] = uint32_t(part.vertices.size());
+                    part.vertices.push_back(data.vertices[v]);
+                    part.bounds.include(data.vertices[v].position + data.origin);
+                }
+                part.indices.push_back(remap[v]);
+            }
+        }
+        out.push_back(std::move(part));
+    }
+    return out;
+}
+} // namespace
 
 uint64_t WorldStreamer::key(ChunkCoord c)
 {
@@ -112,16 +163,25 @@ void WorldStreamer::workerLoop()
         }
 
         Result result{job.chunk, job.layer, generation, {}};
+        MeshData data;
+        const auto buildStart = Clock::now();
         try {
-            result.data = (*generator)(job.chunk, job.layer);
+            data = (*generator)(job.chunk, job.layer);
         } catch (const std::exception& e) {
             log::error(std::string("Chunk generation failed: ") + e.what());
         }
         // Store positions relative to the chunk's corner (see MeshData::origin).
-        result.data.rebase({m_settings.origin.x + float(job.chunk.x) * m_settings.chunkSize, 0.0f,
-                            m_settings.origin.y + float(job.chunk.z) * m_settings.chunkSize});
+        data.rebase({m_settings.origin.x + float(job.chunk.x) * m_settings.chunkSize, 0.0f,
+                     m_settings.origin.y + float(job.chunk.z) * m_settings.chunkSize});
+        const int split = size_t(job.layer) < m_settings.layerSplit.size() ? m_settings.layerSplit[size_t(job.layer)] : 1;
+        const double mb = double(data.vertices.size() * sizeof(GpuVertex) + data.indices.size() * sizeof(uint32_t)) / (1024.0 * 1024.0);
+        result.parts = splitMesh(std::move(data), split, m_settings.chunkSize);
+        const double ms = msSince(buildStart);
 
         std::lock_guard lock(m_mutex);
+        ++m_built[size_t(job.layer)];
+        m_buildMs[size_t(job.layer)] += ms;
+        m_builtMB[size_t(job.layer)] += mb;
         if (generation == m_generation)
             m_finished.push_back(std::move(result));
         else
@@ -177,7 +237,7 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
             for (int l = 0; l < layers; ++l) {
                 if (d >= layerRange(l))
                     continue;
-                if (found != m_loaded.end() && found->second.layers[size_t(l)])
+                if (found != m_loaded.end() && found->second.loaded[size_t(l)])
                     continue;
                 if (m_inFlight.count(jobKey(c, l)))
                     continue;
@@ -226,7 +286,12 @@ void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)
             continue; // we've moved away while it was being built
         LoadedChunk& slot = m_loaded[key(r.chunk)];
         m_coords[key(r.chunk)] = r.chunk;
-        slot.layers[size_t(r.layer)] = std::make_unique<Mesh>(r.data);
+        LayerMeshes& meshes = slot.layers[size_t(r.layer)];
+        meshes.clear();
+        for (const MeshData& part : r.parts)
+            if (!part.empty())
+                meshes.push_back(std::make_unique<Mesh>(part));
+        slot.loaded[size_t(r.layer)] = true;
     }
 
     std::lock_guard lock(m_mutex);
@@ -242,8 +307,10 @@ void WorldStreamer::unloadFar(const glm::vec3& cameraPos)
         const ChunkCoord c = m_coords[it->first];
         const float d = distanceToChunk(cameraPos, c);
         for (int l = 0; l < layerCount(); ++l)
-            if (it->second.layers[size_t(l)] && d > layerRange(l) + m_settings.unloadMargin)
-                it->second.layers[size_t(l)].reset();
+            if (it->second.loaded[size_t(l)] && d > layerRange(l) + m_settings.unloadMargin) {
+                it->second.layers[size_t(l)].clear();
+                it->second.loaded[size_t(l)] = false;
+            }
         if (!it->second.any()) {
             m_coords.erase(it->first);
             it = m_loaded.erase(it);
@@ -251,6 +318,17 @@ void WorldStreamer::unloadFar(const glm::vec3& cameraPos)
             ++it;
         }
     }
+}
+
+bool WorldStreamer::chunkShown(ChunkCoord c) const
+{
+    const auto it = m_loaded.find(key(c));
+    if (it == m_loaded.end())
+        return false;
+    for (size_t l = 0; l < m_settings.lodRanges.size(); ++l)
+        if (it->second.loaded[l])
+            return true;
+    return false;
 }
 
 void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out) const
@@ -267,17 +345,20 @@ void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const 
                 break;
             }
         // If it isn't loaded yet, show a coarser one, or failing that a finer one.
-        const Mesh* pick = nullptr;
-        for (int l = want; l < lods && !pick; ++l)
-            pick = chunk.layers[size_t(l)].get();
-        for (int l = want - 1; l >= 0 && !pick; --l)
-            pick = chunk.layers[size_t(l)].get();
-        if (pick && d < m_settings.lodRanges.back() + m_settings.unloadMargin)
-            out.push_back(pick);
+        int pick = -1;
+        for (int l = want; l < lods && pick < 0; ++l)
+            if (chunk.loaded[size_t(l)])
+                pick = l;
+        for (int l = want - 1; l >= 0 && pick < 0; --l)
+            if (chunk.loaded[size_t(l)])
+                pick = l;
+        if (pick >= 0 && d < m_settings.lodRanges.back() + m_settings.unloadMargin)
+            for (const auto& m : chunk.layers[size_t(pick)])
+                out.push_back(m.get());
 
         for (int l = lods; l < layerCount(); ++l)
-            if (const Mesh* m = chunk.layers[size_t(l)].get())
-                out.push_back(m);
+            for (const auto& m : chunk.layers[size_t(l)])
+                out.push_back(m.get());
     }
 }
 
@@ -304,7 +385,7 @@ void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSec
                 for (int l = 0; l < layerCount() && ready; ++l) {
                     const bool wanted = l < lods ? (d < layerRange(l) && (l == 0 || d >= layerRange(l - 1)))
                                                  : d < layerRange(l);
-                    if (wanted && (it == m_loaded.end() || !it->second.layers[size_t(l)]))
+                    if (wanted && (it == m_loaded.end() || !it->second.loaded[size_t(l)]))
                         ready = false;
                 }
             }
@@ -340,10 +421,10 @@ StreamerStats WorldStreamer::stats() const
     s.chunksLoaded = m_loaded.size();
     size_t bytes = 0;
     for (const auto& [k, c] : m_loaded)
-        for (const auto& m : c.layers)
-            if (m) {
+        for (const auto& layer : c.layers)
+            for (const auto& m : layer) {
                 ++s.meshesLoaded;
-                bytes += m->vertexCount() * sizeof(Vertex) + m->triangleCount() * 3 * sizeof(uint32_t);
+                bytes += m->vertexCount() * sizeof(GpuVertex) + m->triangleCount() * 3 * sizeof(uint32_t);
             }
     s.gpuMegabytes = float(double(bytes) / (1024.0 * 1024.0));
     {
@@ -351,6 +432,11 @@ StreamerStats WorldStreamer::stats() const
         s.queued = m_queue.size();
         s.readyToUpload = m_finished.size();
         s.generating = m_inFlight.size() - m_finished.size();
+        for (size_t l = 0; l < size_t(kMaxLayers) && l < s.built.size(); ++l) {
+            s.built[l] = m_built[l];
+            s.buildMs[l] = m_buildMs[l];
+            s.builtMegabytes[l] = m_builtMB[l];
+        }
     }
     s.lastUpdateMs = m_lastUpdateMs;
     s.worstUpdateMs = m_worstUpdateMs;

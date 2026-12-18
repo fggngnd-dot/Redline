@@ -67,3 +67,6 @@ target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
 # heavy when wet, gets messy and settles, never stretches or enters the skull.
 add_executable(RedlineHairChecks HairChecks.cpp)
 target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
+# Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
+add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
+target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)

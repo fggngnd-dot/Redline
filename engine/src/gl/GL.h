@@ -95,6 +95,7 @@ constexpr GLenum GL_ONE = 1;
 constexpr GLenum GL_SRC_ALPHA = 0x0302;
 constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 constexpr GLenum GL_UNSIGNED_BYTE = 0x1401;
+constexpr GLenum GL_SHORT = 0x1402;
 constexpr GLenum GL_RGBA = 0x1908;
 constexpr GLenum GL_PACK_ALIGNMENT = 0x0D05;
 constexpr GLenum GL_RGBA8 = 0x8058;

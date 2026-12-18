@@ -1714,6 +1714,36 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
     return out;
 }
 
+void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<BuildingBox>& out)
+{
+    if (block.kind != BlockKind::Urban)
+        return;
+    constexpr float kInset = 0.6f; // window reveals and recesses go this deep at most
+    for (const Lot& lot : block.lots) {
+        if (lot.utility || lot.house || lot.place != PlaceId::None || isYardLot(block, lot))
+            continue;
+        const Massing m = massingFor(lot, 0.0f, block.density);
+        auto add = [&](BuildingBox b) {
+            if (b.max.x - b.min.x > 1.0f && b.max.y - b.min.y > 1.0f && b.y1 - b.y0 > 1.5f)
+                out.push_back(b);
+        };
+        float bottom = 0.0f;
+        if (lot.shop != ShopKind::None) {
+            // You can see into the shop through its window, but not out the other side.
+            bottom = kShopHeight + 0.3f;
+            add({glm::vec2(lot.x0, lot.z0) + kInset, glm::vec2(lot.x1, lot.z1) - kInset, kerbHeight, kerbHeight + kShopHeight,
+                 true});
+        } else if (m.glass) {
+            // The lobby's office glass (painted rooms, not see-through) is set back 1.6 m behind its columns.
+            bottom = m.floors > 24 ? kGroundH + kFloorH : kGroundH + 1.2f;
+            const Massing::Tier& t = m.tiers.front();
+            add({t.min + (kInset + 1.6f), t.max - (kInset + 1.6f), kerbHeight, kerbHeight + bottom});
+        }
+        for (const Massing::Tier& t : m.tiers)
+            add({t.min + kInset, t.max - kInset, std::max(t.y0, bottom) + kerbHeight, t.y1 - 0.3f + kerbHeight});
+    }
+}
+
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
 {
     if (lot.utility || lot.place != PlaceId::None)

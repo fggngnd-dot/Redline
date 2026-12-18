@@ -43,6 +43,12 @@ struct StreamerSettings {
     float unloadMargin = 100.0f;     // keep things this much past their range, so they don't flicker in and out
     int workerThreads = 0;           // background threads; 0 = pick from the CPU core count
     float uploadBudgetMs = 2.0f;     // time per frame spent moving finished chunks to the GPU
+
+    // Cuts a layer's geometry into this many squares per side (by where each
+    // triangle's middle is), one mesh each, indexed like the layers (missing
+    // = 1). Smaller pieces are culled better (off screen, or hidden behind
+    // buildings) at the cost of more draw calls.
+    std::vector<int> layerSplit;
 };
 
 // Makes the geometry for one layer of one chunk. Runs on background threads,
@@ -54,6 +60,10 @@ struct StreamerStats {
     size_t chunksLoaded = 0;   // chunks with something on the GPU
     size_t meshesLoaded = 0;
     float gpuMegabytes = 0.0f; // geometry memory used by loaded chunks
+    // Background work so far, per layer: chunk layers built, total ms building them, MB made.
+    std::array<size_t, 8> built{};
+    std::array<double, 8> buildMs{};
+    std::array<double, 8> builtMegabytes{};
     size_t queued = 0;         // waiting for a background thread
     size_t generating = 0;     // being built right now
     size_t readyToUpload = 0;  // built, waiting for the GPU
@@ -97,6 +107,8 @@ public:
     }
 
     ChunkCoord chunkAt(const glm::vec3& worldPos) const;
+    // True once some detail level of the chunk is on the GPU (it is drawn).
+    bool chunkShown(ChunkCoord c) const;
     // Distance from a point to the nearest point of a chunk's square (with height).
     float distanceToChunk(const glm::vec3& pos, ChunkCoord c) const;
 
@@ -112,10 +124,12 @@ private:
         ChunkCoord chunk;
         int layer = 0;
         uint64_t generation = 0;
-        MeshData data;
+        std::vector<MeshData> parts;
     };
+    using LayerMeshes = std::vector<std::unique_ptr<Mesh>>; // empty = not loaded
     struct LoadedChunk {
-        std::array<std::unique_ptr<Mesh>, kMaxLayers> layers;
+        std::array<LayerMeshes, kMaxLayers> layers;
+        std::array<bool, kMaxLayers> loaded{};
         bool any() const;
     };
 
@@ -147,6 +161,9 @@ private:
     std::shared_ptr<const ChunkGenerator> m_generator;
     uint64_t m_generation = 1;
     bool m_stopping = false;
+    std::array<size_t, kMaxLayers> m_built{};       // guarded by m_mutex
+    std::array<double, kMaxLayers> m_buildMs{};
+    std::array<double, kMaxLayers> m_builtMB{};
 
     std::vector<std::thread> m_workers;
 };

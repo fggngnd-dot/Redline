@@ -24,6 +24,7 @@ public:
 
 private:
     GLuint m_vao = 0, m_vbo = 0, m_ibo = 0, m_skinVbo = 0;
+    std::vector<GpuVertex> m_packed; // scratch for updateVertices
     GLsizei m_indexCount = 0;
 };
 
