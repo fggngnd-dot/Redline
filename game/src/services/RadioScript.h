@@ -31,6 +31,12 @@ namespace radio {
 
 // A plate as read over the radio: "7KX" -> "seven, King, X-ray".
 std::string phoneticPlate(const std::string& plate);
+// The dispatcher is the only voice on the scanner (vvslov): a unit's own words,
+// retold by her. "Squad 12, I'm in foot pursuit" -> "Squad 12 is in foot pursuit."
+std::string relayed(const std::string& callsign, const std::string& unitText);
+// Drops a bare "Copy, Squad 12." style acknowledgement off the front of a
+// dispatcher line (pointless once she relays the unit herself). Empty if nothing's left.
+std::string withoutAck(const std::string& text);
 // "5'10\"" -> "five foot ten".
 std::string spokenHeight(const std::string& height);
 

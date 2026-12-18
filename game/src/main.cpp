@@ -191,13 +191,14 @@ bool writeRadioDemo(const std::string& path)
     const std::vector<RadioLine> script = {
         line(RadioVoice::Dispatcher, 0, "Dispatch",
              sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
-        line(RadioVoice::Officer, 2, "Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District."),
-        line(RadioVoice::Dispatcher, 0, "Dispatch", "Copy, Squad 12."),
-        line(RadioVoice::Chatter, 41, "Unit 41", "41, show me out on a traffic stop, Wacky Drive near Wells Street.", true),
-        line(RadioVoice::Officer, 3, "Squad 13",
-             "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup."),
+        // One voice on the scanner (vvslov): she retells the units herself.
+        line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::relayed("Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District.")),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", "Unit 41, copy, you're out on a traffic stop, Wacky Drive near Wells Street.", true),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
-        line(RadioVoice::Officer, 3, "Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60.")),
     };
     sandbox::SpeechEngine engine;
     redline::log::info("Radio demo voice: " + engine.backend());
