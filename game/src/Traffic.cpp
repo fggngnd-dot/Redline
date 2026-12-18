@@ -317,14 +317,14 @@ float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
     return field->at(fx, fz);
 }
 
-void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination)
+void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination, bool planned)
 {
     a.orders.active = true;
     a.orders.destination = destination;
     // Far off: a planned route. Close by (a chase, the last few blocks), turning toward it is enough.
     const bool far = glm::length(glm::vec2(a.position.x, a.position.z) - destination) > 250.0f;
     if (a.unit)
-        a.route = far ? routeTo(w, destination) : nullptr;
+        a.route = far || planned ? routeTo(w, destination) : nullptr;
     a.arrived = false;
     // Pick the turn at the next junction again (unless already turning through it).
     if (a.pathS.size() >= 2 && a.s < a.pathS[1] - 6.0f) {
@@ -892,6 +892,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     const bool siren = a.unit && a.orders.siren;
     const float limit = siren ? std::min(streets::speedLimit(a.road) * 1.55f, 26.0f) : streets::speedLimit(a.road) * a.speedFactor;
     float target = limit;
+    if (a.unit && a.orders.speedCap > 0.0f)
+        target = std::min(target, a.orders.speedCap);
     const float front = a.s + a.halfLength; // the front bumper, along the path
 
     // Slow for the turn.

@@ -1,0 +1,100 @@
+#pragma once
+// When and where Shy Town's city crews work: which blocks get their garbage
+// picked up on which weekday, which side of which street is swept on which
+// day, and where every house's garbage cart stands. All of it is worked out
+// from the world plan (the same block always has the same day), so nothing
+// needs saving and every part of the game agrees.
+//
+// Modelled on how Chicago's Department of Streets and Sanitation runs it:
+//   * garbage: weekly, Monday to Friday, crews out from about 4:30 AM, one
+//     driver and a laborer or two per truck, 95-gallon black carts. City
+//     crews serve houses and two- to four-flats; bigger buildings and shops
+//     pay private haulers (so downtown towers get no city carts);
+//   * street sweeping: April to November, each side of a street on its own
+//     day (two dates a month), orange "no parking" signs go up the day
+//     before, $60 ticket, and cars still there get towed.
+// Kaskaw has no seasons yet, so sweeping runs all year in the game.
+
+#include "../World.h"
+
+#include <cstdint>
+#include <glm/vec2.hpp>
+#include <vector>
+
+namespace sandbox::city {
+
+// ---- The calendar ----------------------------------------------------------------
+// The game clock is game hours since the start (body::Body::clock: day 1, 8 AM = 8).
+// Day 1 is a Monday.
+inline int dayIndex(double clockHours) { return int(clockHours / 24.0); } // 0 = day 1
+inline int weekday(double clockHours) { return dayIndex(clockHours) % 7; } // 0 Monday .. 6 Sunday
+inline float hourOf(double clockHours)
+{
+    const double h = clockHours - 24.0 * double(dayIndex(clockHours));
+    return float(h);
+}
+const char* weekdayName(int weekday);
+
+// ---- Block faces ------------------------------------------------------------------
+// One side of a city block: the block and which side (0 low Z, 1 high Z, 2 low X,
+// 3 high X), the same numbering as ParkedSlot's face.
+struct Face {
+    int bx = 0, bz = 0, side = 0;
+    bool operator==(const Face& o) const { return bx == o.bx && bz == o.bz && side == o.side; }
+};
+uint64_t faceKey(const Face& f);
+uint64_t blockKey(int bx, int bz);
+
+struct FaceGeometry {
+    bool street = false;     // a city street runs along it (not a park edge, river or country road)
+    glm::vec2 from{0.0f}, to{0.0f}; // the kerb, in the direction traffic in the near lane drives
+    glm::vec2 out{0.0f};     // from the block toward the street
+    glm::vec2 drive{0.0f};   // the way traffic in the lane next to the kerb goes (block on its right)
+    float kerbToLane = 0.0f; // kerb to the middle of the near lane (metres)
+    // A point in the near lane level with `along` metres from `from`.
+    glm::vec2 lane(float along) const { return from + drive * along + out * kerbToLane; }
+    glm::vec2 kerb(float along, float inset = 0.0f) const { return from + drive * along - out * inset; }
+    float length() const;
+};
+FaceGeometry faceGeometry(const World& world, const Face& f);
+// The block face whose kerb lane `p` is in (within `reach` metres of the kerb, on the road side). False if none.
+bool faceAt(const World& world, glm::vec2 p, Face& out, float reach = 4.5f);
+
+// ---- Garbage --------------------------------------------------------------------
+// Does the city pick up this block's garbage (houses, two-flats)? Which weekday
+// (0..4), and roughly when in the shift its truck gets there (hours, 5.5 .. 14).
+bool cityPickup(const World& world, int bx, int bz);
+int pickupWeekday(const World& world, int bx, int bz);
+float pickupHour(const World& world, int bx, int bz);
+constexpr float kShiftStart = 5.0f, kShiftEnd = 14.5f;
+
+// A garbage cart: where it stands on collection day (at the kerb) and the
+// rest of the week (beside the house).
+struct CartSpot {
+    uint64_t id = 0;
+    glm::vec2 kerb{0.0f}, home{0.0f};
+    float yaw = 0.0f;   // facing the street
+    Face face;
+    float along = 0.0f; // metres along the face from its start
+    int lid = 0;        // which cart colour variant (0 black, 1 a faded one, 2 green: an old one)
+};
+void cartsForBlock(const World& world, int bx, int bz, std::vector<CartSpot>& out);
+
+// ---- Street sweeping ------------------------------------------------------------
+// Which day of the fortnight a face is swept (0..13, never a weekend), when the
+// sweeper gets there (hours, 9 .. 14.5), and whether it's today.
+int sweepDay(const World& world, const Face& f);
+bool sweepToday(const World& world, const Face& f, double clockHours);
+bool sweepTomorrow(const World& world, const Face& f, double clockHours);
+float sweepHour(const World& world, const Face& f);
+constexpr float kSweepFrom = 9.0f, kSweepTo = 15.0f; // the orange signs: no parking 9 AM - 3 PM
+
+// The odd driver who didn't move their car for the sweeper (gets the ticket, maybe the tow).
+bool scofflaw(uint64_t slotId);
+
+// The city's prices.
+constexpr int kStreetCleaningTicket = 60;
+constexpr int kTowFee = 150;
+constexpr int kStoragePerDay = 25;
+
+} // namespace sandbox::city

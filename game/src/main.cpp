@@ -102,6 +102,7 @@
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
+#include "city/CityView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
 #include "gore/GoreSettings.h"
@@ -276,6 +277,8 @@ bool writeRadioDemo(const std::string& path)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
 //   --showroom                 line every car model up along the street by the start
+//   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
+//                              2 parking aide, 3 tow truck for the nearest parked car (city/CityServices.h)
 //   --crash-demo N             crash test scene by the start: at frame N, cars hit a concrete barrier, each
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
@@ -449,6 +452,8 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car
+    long cityCrewAt = -1;
     long injureAt = -1;
     int goreLevel = -1; // --gore: overrides the menu setting
     int goreDemo = 0;
@@ -708,7 +713,10 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         matched = true;
-        if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
+        if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
+            o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
+            o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
             o.pedCamAngle = std::strtof(argv[++i], nullptr);
@@ -1267,6 +1275,7 @@ int run(int argc, char** argv)
     };
     makePlaces();
     sandbox::ServiceView serviceView;
+    sandbox::city::CityView cityView;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
     std::vector<const redline::Mesh*> debrisWheels;
@@ -1620,6 +1629,31 @@ int run(int argc, char** argv)
                 for (const auto& st : sim.grid().substations())
                     sim.grid().restore(st.index, sim.time());
                 frontEnd.dev().notify("Power restored everywhere");
+            });
+            // City services (city/CityServices.h): garbage, sweeping, parking tickets, tows, the impound.
+            dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides and tow trucks.",
+                          [&] { return sim.cityEnabled; }, [&](bool v) { sim.cityEnabled = v; });
+            dev.addButton("CITY SERVICES", "Send a garbage truck", "To the nearest block with carts out (or any houses, off pickup day).", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Garbage) ? "Garbage truck on its way" : "No houses near here");
+            });
+            dev.addButton("CITY SERVICES", "Send a street sweeper", "Sweeps the street face nearest you.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Sweeper) ? "Sweeper on its way" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Send a parking aide", "Walks the nearest street writing street-cleaning tickets.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::ParkingAide) ? "Parking aide on foot nearby" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
+                frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
+            });
+            dev.addButton("CITY SERVICES", "Go to the nearest auto pound", "", [&] {
+                const auto& lots = sandbox::city::impoundLots(*world.world);
+                const glm::vec3 me = sim.player().feet();
+                const sandbox::city::ImpoundLot* best = nullptr;
+                for (const auto& l : lots)
+                    if (!best || glm::length(l.gate - glm::vec2(me.x, me.z)) < glm::length(best->gate - glm::vec2(me.x, me.z)))
+                        best = &l;
+                if (best)
+                    teleport(best->gate + glm::vec2(2.0f, 2.0f), best->name);
             });
             dev.addToggle("WORLD", "Detection meters", "Off: people and police see you the instant you're in view (the old way).",
                           [&] { return sim.stealthEnabled; }, [&](bool v) { sim.stealthEnabled = v; });
@@ -2548,6 +2582,10 @@ int run(int argc, char** argv)
             if (opt.vendorPick > 0 && frame == 6)
                 shopIn.browse = opt.vendorPick;
         }
+        if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
+            const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, 3)));
+            redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
+        }
         if (opt.crashDemo >= 0 && frame > opt.crashDemo && (frame - opt.crashDemo) % 30 == 0)
             for (const CrashRun& run : crashRuns) {
                 const glm::vec3 p = run.car->current.position;
@@ -2645,6 +2683,13 @@ int run(int argc, char** argv)
                     for (const auto& a : sim.wildlife().animals())
                         a->posing = true;
             }
+        }
+        // The auto pound's gate: E pays the fees and gets your car back.
+        in.cash = places->cash();
+        if (!flying && !driving && sim.city().keysTaken() && sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
+            in.cityAct = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
         }
         // A substation: E (held) cuts the padlock or trips the breakers while its prompt is up.
         if (!flying && !driving && !sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
@@ -3046,6 +3091,12 @@ int run(int argc, char** argv)
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
+        cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        for (const auto& t : cityView.towedCars(sim, blend)) {
+            const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
+            drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
+        }
         // Animals, birds, and their tracks.
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
@@ -3190,6 +3241,23 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
+        // The city: tickets and impound fees come out of the wallet.
+        for (const sandbox::city::CityEvent& e : sim.takeCityEvents()) {
+            using K = sandbox::city::CityEvent::Kind;
+            std::string line = e.text;
+            if ((e.kind == K::Ticket || e.kind == K::Paid) && e.amount > 0) {
+                places->spend(std::min(e.amount, places->cash()));
+                if (line.empty())
+                    line = (e.kind == K::Ticket ? "Parking ticket: $" : "Paid the auto pound: $") + std::to_string(e.amount);
+            }
+            if (line.empty())
+                continue;
+            serviceView.message(line, float(sim.time()));
+            cityView.notice(line, float(sim.time()));
+            char stamp[64];
+            std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] city: ", double(sim.time()), long(frame));
+            redline::log::info(stamp + line);
+        }
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -3242,6 +3310,7 @@ int run(int argc, char** argv)
         }
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        cityView.drawHud(combatView.hud(), size, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
             if (!warming && frontEnd.playing()) {

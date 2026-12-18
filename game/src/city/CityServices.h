@@ -1,0 +1,264 @@
+#pragma once
+// Shy Town's city services: the crews that keep the city running, out on
+// the streets around the player like the police and the paramedics.
+//
+//   * Streets & Sanitization garbage trucks work their weekly routes from
+//     5 AM: a driver and two laborers riding the back step, who hop off at
+//     each stop, wheel the black carts from the kerb to the truck, hook them
+//     on the tipper, and wheel them back empty.
+//   * Street sweepers brush the kerb lane of each side of a street on its
+//     day (orange "no parking" signs the day before). The Dept. of
+//     Fine-ance's parking aides walk the block writing $60 tickets, and
+//     Untied Road Towing hauls the cars still there off to the city impound,
+//     yours included: pay the tow and storage at the impound to get it back.
+//
+// The world goes on whether you're there or not: away from the player the
+// work happens on the clock (each block's garbage is picked up at its own
+// time of the morning); near the player it's acted out by real trucks and
+// people, so nothing changes while you watch.
+//
+// Pure simulation: nothing in here draws (CityView does) or plays sound.
+
+#include "CitySchedule.h"
+
+#include "../CarModels.h"
+#include "../Cars.h"
+#include "../Pedestrians.h"
+#include "../Traffic.h"
+
+#include <cstdint>
+#include <glm/vec3.hpp>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace sandbox::city {
+
+enum class CrewKind : uint8_t {
+    Garbage,     // Streets & Sanitization packer + two laborers
+    Sweeper,     // a street sweeper on its route
+    ParkingAide, // writing tickets on foot along a sweeping-day block
+    Tow,         // Untied Road Towing's rollback, after one car
+    Count
+};
+const char* crewName(CrewKind k);
+
+// Where a garbage cart is right now, while a crew has it (the rest of the
+// time it's at CartSpot::kerb or ::home).
+struct CartLive {
+    glm::vec2 position{0.0f};
+    float yaw = 0.0f;
+    float tip = 0.0f;      // 0 on its wheels .. 1 upside down over the hopper
+    glm::vec3 tipAt{0.0f}; // where the tipper holds it (while tip > 0)
+    float tipYaw = 0.0f;   // the way the truck faces
+    bool wheeling = false; // tilted back on its wheels, being pushed
+};
+
+struct Crew {
+    enum class Phase { Driving, Working, Leaving };
+    uint32_t id = 0;
+    CrewKind kind = CrewKind::Garbage;
+    Phase phase = Phase::Driving;
+    float phaseTime = 0.0f;
+    uint32_t agent = 0;           // its truck (a traffic agent); 0 = on foot
+    std::vector<uint32_t> people; // pedestrian ids
+    float lostCrew = 0.0f;        // seconds nobody's been left to do the work (scared off)
+    float waitTime = 0.0f;        // seconds the truck's waited for its crew to get back on
+
+    // Garbage: the block it's working, its stops (carts grouped where the truck halts).
+    struct Stop {
+        Face face;
+        float along = 0.0f;           // where the truck's back end stops
+        std::vector<uint64_t> carts;
+    };
+    int bx = 0, bz = 0;
+    std::vector<Stop> stops;
+    size_t stop = 0;
+    bool atStop = false;
+    // Each laborer's job (index matches `people`).
+    struct Job {
+        enum class Step { Riding, ToCart, Wheel, Tip, Return, ToTruck };
+        Step step = Step::Riding;
+        uint64_t cart = 0;
+        float time = 0.0f;
+        glm::vec2 cartHome{0.0f}; // where to put it back
+        float cartYaw = 0.0f;
+    };
+    std::vector<Job> jobs;
+
+    // Sweeper / parking aide: the face being worked and how far along it.
+    Face face;
+    float along = 0.0f;
+    std::vector<Face> faces; // the next ones (sweeper)
+
+    // Tow: the car it's after, and the car on its bed once loaded.
+    uint32_t carId = 0;
+    bool playerCar = false;
+    bool loaded = false;
+    float hook = 0.0f; // seconds hooking up
+    int towModel = -1;
+    uint32_t towPaint = 0;
+    float towDamage = 0.0f;
+};
+
+// A car of yours in the city impound.
+struct ImpoundedCar {
+    int model = 0;
+    uint32_t paint = 0;
+    float damage = 0.0f;
+    int lot = 0;      // index into impoundLots()
+    int dayTowed = 0; // dayIndex
+};
+
+struct ImpoundLot {
+    std::string name;
+    glm::vec2 gate{0.0f}; // where you walk up and pay
+};
+// The city's auto pounds (from the map draft's impounds).
+const std::vector<ImpoundLot>& impoundLots(const World& world);
+
+// Things the rest of the game hears about.
+struct CityEvent {
+    enum class Kind {
+        Ticket,   // a ticket on your car (amount: the fine, charged to your wallet)
+        Towed,    // your car's been towed (text: where to)
+        Paid,     // you paid at the impound (amount)
+        Released, // your car is waiting outside the impound gate
+        Message,  // something for the screen
+    };
+    Kind kind = Kind::Message;
+    int amount = 0;
+    glm::vec3 position{0.0f};
+    std::string text;
+};
+
+struct CityInput {
+    double clock = 8.0;         // game hours (body::Body::clock)
+    glm::vec3 player{0.0f};     // feet (or the car, when driving)
+    bool onFoot = true;
+    const Car* playerCar = nullptr; // the car the player is in, if any
+    bool interact = false;      // E pressed (the impound gate)
+    int cash = 0;               // in the wallet (what the impound can take)
+};
+
+class CityServices {
+public:
+    explicit CityServices(const std::vector<CarModelData>& models);
+    ~CityServices();
+
+    // Drops every crew and their trucks and people (a new world, a reset).
+    void clear(TrafficSystem* traffic, PedestrianSystem* people);
+    void step(const World& world, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars,
+              float dt);
+    std::vector<CityEvent> takeEvents();
+
+    // ---- What CityView draws ----
+    const std::vector<std::unique_ptr<Crew>>& crews() const { return m_crews; }
+    // A block's garbage carts (cached).
+    const std::vector<CartSpot>& carts(const World& w, int bx, int bz) const;
+    // Is this cart at the kerb right now (collection day), and has it been emptied?
+    bool cartOut(const World& world, const CartSpot& c) const;
+    bool cartEmptied(const World& world, const CartSpot& c) const;
+    const CartLive* cartLive(uint64_t id) const;
+    bool ticketed(uint32_t carId) const { return m_tickets.count(carId) != 0; }
+    bool swept(const World& world, const Face& f) const; // swept today already
+    // The impound prompt ("E: pay $175 and take your Toyoyo Calmly"), or empty.
+    const std::string& prompt() const { return m_prompt; }
+    bool keysTaken() const { return !m_prompt.empty(); }
+    const std::vector<ImpoundedCar>& impounded() const { return m_impounded; }
+    double clock() const { return m_clock; }
+
+    // The last car the player drove (towed if they leave it on a sweeping-day block).
+    void setPlayerCar(uint32_t carId) { m_playerCarId = carId; }
+
+    // ---- Dev menu and tests ----
+    // A garbage truck (with its crew) to the nearest served block to `near`, now. False if none in reach.
+    bool sendGarbageTruck(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    // A sweeper to the nearest street faces to `near` (force: whether or not they're due today).
+    bool sendSweeper(const World& world, TrafficSystem& traffic, glm::vec2 near, bool force = true);
+    // Is a tow truck already on its way for this car?
+    bool towComing(uint32_t carId) const
+    {
+        for (const auto& t : m_pendingTows)
+            if (t.carId == carId)
+                return true;
+        return m_towClaimed.count(carId) != 0;
+    }
+    // A parking aide walking the face nearest `near`.
+    bool sendParkingAide(const World& world, PedestrianSystem& people, glm::vec2 near);
+    // A tow truck for this car.
+    bool sendTowTruck(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const Car& car, bool playerCar);
+    // Empties every pending block now (dev menu).
+    int crewsOut(CrewKind k) const;
+    int cartsEmptied() const { return m_cartsEmptied; }
+    int ticketsWritten() const { return m_ticketsWritten; }
+    int carsTowed() const { return m_carsTowed; }
+
+    // Tuning.
+    bool enabled = true;
+    float crewRange = 220.0f;   // crews are acted out within this of the player
+    float noticeRange = 180.0f; // blocks this close count as "watched": their work waits for a real truck
+    // The parking filter (Cars.h): on sweeping day only scofflaws' cars stay parked.
+    static bool parkingFilter(const void* context, const ParkedSlot& slot);
+    void setWorld(const World* world) { m_world = world; }
+
+private:
+    Crew& newCrew(CrewKind kind);
+    void removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem* people);
+    void director(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars);
+    void watchBlocks(const World& w, const CityInput& in);
+    void stepGarbage(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepSweeper(const World& w, Crew& c, TrafficSystem& traffic, float dt);
+    void stepAide(const World& w, Crew& c, PedestrianSystem& people, CarSystem& cars, float dt);
+    void stepTow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, CarSystem& cars,
+                 float dt);
+    void stepImpound(const World& w, const CityInput& in, CarSystem& cars);
+    void checkPlayerCar(const World& w, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars);
+    bool planGarbage(const World& w, Crew& c, int bx, int bz);
+    bool blockDone(const World& w, int bx, int bz) const;
+    void ticket(const World& w, const Car& car, bool playerCar);
+    TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
+
+    const std::vector<CarModelData>& m_models;
+    int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1;
+    const World* m_world = nullptr;
+    std::vector<std::unique_ptr<Crew>> m_crews;
+    uint32_t m_nextCrew = 1;
+    double m_clock = 8.0;
+    int m_day = 0;
+    float m_hour = 8.0f;
+    float m_scanTimer = 0.0f;
+    glm::vec3 m_player{0.0f};
+
+    // Garbage: blocks done today (by key), carts emptied today, carts out of place.
+    std::unordered_set<uint64_t> m_blocksDone;
+    std::unordered_set<uint64_t> m_blocksWatched; // in noticeRange (their work waits for a truck)
+    std::unordered_set<uint64_t> m_blocksClaimed; // a truck is on it
+    std::unordered_set<uint64_t> m_cartsDone;
+    std::unordered_map<uint64_t, CartLive> m_live;
+    mutable std::unordered_map<uint64_t, std::vector<CartSpot>> m_cartCache;
+    // Street sweeping: faces swept today, watched faces.
+    std::unordered_set<uint64_t> m_facesSwept;
+    std::unordered_set<uint64_t> m_facesWatched;
+    std::unordered_set<uint64_t> m_facesClaimed;
+    // Tickets on cars (by car id) and towed slots (by slot id, today).
+    std::unordered_map<uint32_t, int> m_tickets; // car id -> day ticketed
+    std::unordered_set<uint64_t> m_towedSlots;
+    std::unordered_set<uint32_t> m_towClaimed;   // cars a tow truck is after
+    struct PendingTow {
+        uint32_t carId = 0;
+        bool playerCar = false;
+    };
+    std::vector<PendingTow> m_pendingTows;       // ticketed, waiting for the tow truck
+    std::unordered_set<uint64_t> m_forcedPickup; // blocks the dev menu sent a truck to (collection day today)
+    uint32_t m_playerCarId = 0;
+    float m_playerCarParked = 0.0f;              // seconds it's stood on a sweeping block in the no-parking hours
+    std::vector<ImpoundedCar> m_impounded;
+    std::string m_prompt;
+    std::vector<CityEvent> m_events;
+    int m_cartsEmptied = 0, m_ticketsWritten = 0, m_carsTowed = 0;
+};
+
+} // namespace sandbox::city

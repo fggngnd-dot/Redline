@@ -26,7 +26,13 @@ enum class Livery {
     Police,     // Shy Town P.D.: white, with the blue checkered band along the sides, push bar, light bar
     Ambulance,  // a box-bodied van: white, red stripe, light bar
     FireEngine, // fire-engine red, white stripe, equipment body, ladder, light bar
+    // The city's own trucks (city/CityServices.h): amber beacons, not red and blue.
+    Garbage,    // Streets & Sanitization packer: white cab, blue packer body with the hopper at the back
+    Sweeper,    // a street sweeper: white with an orange band, hopper behind the cab, gutter brooms out front
+    TowTruck,   // Untied Road Towing's rollback: white cab, red stripe, a flatbed that carries a car
 };
+// The city's trucks have amber beacons and never run lights and siren.
+inline bool cityLivery(Livery l) { return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck; }
 
 // What the engine sounds like (the audio synthesiser reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };

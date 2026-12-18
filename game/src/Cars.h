@@ -36,10 +36,19 @@ struct ParkedSlot {
     float yaw = 0.0f;         // radians, the way its nose points (0 = +Z)
     int model = 0;            // index into carCatalogue()
     uint32_t paint = 0;       // for carPaint()
+    // The block face it's parked against: the block, and which side of it
+    // (0 low Z, 1 high Z, 2 low X, 3 high X). Street cleaning goes by face.
+    int faceBx = 0, faceBz = 0, faceSide = 0;
 };
 
 // Parked cars along the roads on the low-X and low-Z sides of a block.
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out);
+
+// Who decides a slot stays empty today (city/CityServices.h: on street
+// cleaning day people move their cars, apart from the odd one who forgot).
+// Return false to leave the slot empty. nullptr: every slot is used.
+using ParkingFilter = bool (*)(const void* context, const ParkedSlot& slot);
+void setParkingFilter(ParkingFilter filter, const void* context);
 
 // A dent: where the body was hit (car frame), which way it was pushed, how deep and how wide.
 struct Dent {
@@ -124,6 +133,18 @@ public:
 
     void setNightLights(bool on) { m_night = on; }
     uint32_t playerCarId = 0; // whose crashes count as the player's
+    uint32_t lastCarId = 0;   // the car the player last got out of: kept wherever they go (it can still be towed: city/)
+    // The last car while the player is far from it (not a physics car then: put back as they come near).
+    struct RememberedCar {
+        bool active = false;
+        int model = 0;
+        uint32_t paint = 0;
+        glm::vec3 position{0.0f};
+        float yaw = 0.0f;
+        float damage = 0.0f;
+    };
+    const RememberedCar& rememberedLastCar() const { return m_remembered; }
+    void forgetLastCar() { m_remembered.active = false; lastCarId = 0; }
 
 private:
     void addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed);
@@ -138,6 +159,7 @@ private:
     std::vector<CrashEvent> m_crashes;
     std::vector<CrashEvent> m_stepCrashes;
     std::vector<ParkedSlot> m_scratch;
+    RememberedCar m_remembered;
     uint32_t m_nextId = 1;
     int m_scanCountdown = 0;
     bool m_night = false;

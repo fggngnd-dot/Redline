@@ -123,6 +123,7 @@ struct TrafficAgent {
         glm::vec2 targetVelocity{0.0f};
         float pullOver = 1.4f;        // how far right of the lane to stop (toward the kerb)
         float stopShort = 0.0f;       // stop this far before the destination (not on top of a patient)
+        float speedCap = 0.0f;        // > 0: never faster than this (m/s): a street sweeper brushing the kerb, a garbage truck between stops
     };
     Orders orders;
     uint32_t unit = 0;      // 0: everyday traffic
@@ -145,6 +146,7 @@ struct TrafficStats {
 };
 
 class TrafficSystem {
+
 public:
     TrafficSystem(redline::physics::PhysicsWorld& physics, CarSystem& cars, const std::vector<CarModelData>& models);
     ~TrafficSystem();
@@ -170,7 +172,9 @@ public:
     TrafficAgent* findAgent(uint32_t id);
     void removeAgent(uint32_t id);
     // New orders take effect at once (the turn at the next junction is picked again).
-    void setDestination(const World& world, TrafficAgent& a, glm::vec2 destination);
+    // planned: follow the quickest route even when close (otherwise only beyond 250 m;
+    // nearer, it just turns toward the destination at each junction).
+    void setDestination(const World& world, TrafficAgent& a, glm::vec2 destination, bool planned = false);
     // The quickest routes to the junction nearest `destination` (worked out once, then cached).
     std::shared_ptr<const RouteField> routeTo(const World& world, glm::vec2 destination);
     // Drive time (seconds, at the speed limits) from `from` to `to` by road; 1e30 if there's no way.

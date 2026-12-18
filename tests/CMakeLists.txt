@@ -80,3 +80,9 @@ target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
+
+# City services: the garbage and sweeping calendar, block faces, a garbage
+# truck emptying a block's carts, a sweeper, a parking aide's ticket, a tow,
+# and your own car towed to the auto pound and bought back.
+add_executable(RedlineCityServicesChecks CityServicesChecks.cpp)
+target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
