@@ -255,7 +255,7 @@ FightSystem::EnvTarget FightSystem::findEnvironment(const Pedestrian& victim, Co
         if (!h.hit || std::abs(h.normal.y) > 0.5f)
             continue;
         const RayHit h2 = ctx.physics.castRay(head, head + dir * 1.9f, true);
-        const float d = h.distance * 1.7f;
+        const float d = h.fraction * 1.7f;
         if (d < bestDist) {
             bestDist = d;
             best.found = true;
@@ -1496,7 +1496,8 @@ void FightSystem::hitPlayer(Fighter& a, Pedestrian& who, const MoveInfo& mi, Con
     }
     const StyleInfo& st = styleInfo(a.style);
     const bool kick = mi.limb == Limb::RearFoot || mi.limb == Limb::LeadFoot || mi.limb == Limb::RearKnee || mi.limb == Limb::LeadKnee;
-    float dmg = mi.damage * (kick ? st.kickPower : st.power) * (0.75f + 0.5f * a.skill);
+    // (Teo can take a beating: bare hands wear him down over a whole fight, weapons don't mess about.)
+    float dmg = mi.damage * (kick ? st.kickPower : st.power) * (0.75f + 0.5f * a.skill) * (mi.limb == Limb::Weapon ? 1.0f : 0.45f);
     if (blocked)
         dmg *= 0.2f / styleInfo(m_style).defence;
     PlayerHit h;

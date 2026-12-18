@@ -253,7 +253,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                                  glm::slerp(p.previousBones[size_t(b)].rotation, p.bones[size_t(b)].rotation, blend)};
         };
         using A = Pedestrian::Action;
-        if (p.role == Pedestrian::Role::Officer && (p.orders.action == A::AimPistol || p.orders.action == A::PistolLow)) {
+        if (p.role == Pedestrian::Role::Officer && !p.disarmed && (p.orders.action == A::AimPistol || p.orders.action == A::PistolLow)) {
             const BoneTransform fore = bone(ForeArmR);
             const float len = sim.pedestrians().rigOf(p).boneLength(ForeArmR);
             // The gun's +Z (muzzle) down the forearm, its +Y along the bone's +Z.

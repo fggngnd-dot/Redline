@@ -1170,7 +1170,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 o.speed = 3.2f;
                 o.arriveWithin = 18.0f;
                 cs.shootIn -= dt;
-                if (cs.shootIn <= 0.0f && dist < 45.0f && canSee(physics, eye, player.chest)) {
+                if (cs.shootIn <= 0.0f && dist < 45.0f && !p->disarmed && canSee(physics, eye, player.chest)) {
                     Random rng(hashOf(p->id, uint64_t(time * 100.0f)));
                     cs.shootIn = rng.range(0.55f, 1.3f);
                     const glm::vec3 muzzle = p->bones[ForeArmR].position +

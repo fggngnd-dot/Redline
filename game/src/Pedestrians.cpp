@@ -1490,8 +1490,8 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
             pitch = std::atan2(d.y, std::max(0.1f, glm::length(glm::vec2(d.x, d.z))));
         }
         switch (p.orders.action) {
-        case A::AimPistol: aimTwoHands(pose, std::clamp(pitch, -0.8f, 0.8f)); break;
-        case A::PistolLow: pistolLowReady(pose); break;
+        case A::AimPistol: if (!p.disarmed) aimTwoHands(pose, std::clamp(pitch, -0.8f, 0.8f)); break;
+        case A::PistolLow: if (!p.disarmed) pistolLowReady(pose); break;
         case A::Kneel:
             if (!moving)
                 pose = kneelPose(p.loco.time);

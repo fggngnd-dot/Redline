@@ -13,6 +13,8 @@ add_library(RedlineGame STATIC
     src/fight/FightSystem.h
     src/fight/Styles.cpp
     src/fight/Styles.h
+    src/fight/FightView.cpp
+    src/fight/FightView.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp
