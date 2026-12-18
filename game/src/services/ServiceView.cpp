@@ -235,9 +235,9 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             const float size = (0.5f + age * 3.2f) * thick * (1.0f - age * 0.35f);
             if (size < 0.05f)
                 continue;
-            // Flags 32 + 64: see-through with soft edges (x = opacity), thinning as it rises.
-            const float opacity = 0.85f * (1.0f - age) * std::min(1.0f, age * 6.0f);
-            out.push_back({m_smoke.get(), glm::mat3(size * 1.25f), at, glm::vec4(opacity, 0, 0, 96)});
+            // Flags 32 + 256: see-through with soft edges (x = opacity), thinning as it rises.
+            const float opacity = 0.9f * (1.0f - age * age) * std::min(1.0f, age * 6.0f);
+            out.push_back({m_smoke.get(), glm::mat3(size * 1.25f), at, glm::vec4(opacity, 0, 0, 288)});
         }
     }
 
