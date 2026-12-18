@@ -263,6 +263,8 @@ MeshData buildForecourt(const FuelSite& site, ForecourtPart part, int seed)
     mb.box({-L.half.x, -0.05f, -L.half.y}, {L.half.x, 0.03f, L.half.y}, kConcrete, Material::Concrete);
     for (float x = -L.half.x + 4.0f; x < L.half.x; x += 4.0f)
         mb.box({x - 0.015f, 0.03f, -L.half.y}, {x + 0.015f, 0.032f, L.half.y}, kConcrete * 0.6f, Material::Plain);
+    if (part == ForecourtPart::Slab)
+        return mb.data();
     // Kiosk: block walls, a glass front, a flat roof with the brand band.
     const glm::vec3 k0 = L.kioskMin, k1 = L.kioskMax;
     const glm::vec3 wall{0.72f, 0.68f, 0.62f};

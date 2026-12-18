@@ -58,6 +58,45 @@ int FuelSystem::siteNear(const glm::vec3& p, float margin) const
     return -1;
 }
 
+bool FuelSystem::wrecked(const Station& s) const
+{
+    if (s.alarm > 0 || s.kioskBurning || s.since < 60.0f)
+        return false; // still burning (or only just out)
+    for (const Pool& p : s.pools)
+        if (p.flameHeight() > 0.0f)
+            return false;
+    for (const Cylinder& c : s.cylinders)
+        if (c.venting && !c.gone)
+            return false;
+    bool hurt = s.canopyDown || s.kioskBurnt || s.bleve || s.bulk.gone;
+    for (const Dispenser& d : s.dispensers)
+        hurt |= d.broken || d.burnt;
+    for (const Cylinder& c : s.cylinders)
+        hurt |= c.gone;
+    return hurt;
+}
+
+void FuelSystem::setRebuildStage(int site, int stage)
+{
+    if (site < 0)
+        return;
+    if (m_rebuild.size() <= size_t(site))
+        m_rebuild.resize(size_t(site) + 1, -1);
+    m_rebuild[size_t(site)] = int8_t(stage);
+}
+
+int FuelSystem::rebuildStage(int site) const
+{
+    return site >= 0 && size_t(site) < m_rebuild.size() ? m_rebuild[size_t(site)] : -1;
+}
+
+void FuelSystem::restore(int site)
+{
+    m_stations.erase(std::remove_if(m_stations.begin(), m_stations.end(), [&](const Station& s) { return s.site == site; }),
+                     m_stations.end());
+    setRebuildStage(site, -1);
+}
+
 Station& FuelSystem::station(int site)
 {
     for (Station& s : m_stations)
@@ -806,6 +845,7 @@ void FuelSystem::clear()
     m_blasts.clear();
     m_fireballs.clear();
     m_flyers.clear();
+    m_rebuild.clear();
 }
 
 } // namespace sandbox::fuel

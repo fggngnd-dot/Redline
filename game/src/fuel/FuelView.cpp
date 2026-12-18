@@ -109,6 +109,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
         if (!m.base) {
             m.base = std::make_unique<redline::Mesh>(buildForecourt(site, ForecourtPart::Base, int(si)));
             m.lights = std::make_unique<redline::Mesh>(buildForecourt(site, ForecourtPart::Lights, int(si)));
+            m.slab = std::make_unique<redline::Mesh>(buildForecourt(site, ForecourtPart::Slab, int(si)));
             m.canopy = std::make_unique<redline::Mesh>(buildCanopy(site, false));
             m.canopyBurnt = std::make_unique<redline::Mesh>(buildCanopy(site, true));
             m.pump = std::make_unique<redline::Mesh>(buildDispenser(brand, false));
@@ -117,6 +118,13 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
         const glm::mat3 R = forecourtRotation(site);
         const ForecourtLayout L = st ? st->layout : forecourtLayout(site);
         auto at = [&](const glm::vec3& local) { return origin + R * local; };
+        // Being rebuilt (construction/): from the cleared lot to the canopy's steel going
+        // up, only the slab is the station's; ConstructionView draws the rest.
+        const int rebuild = fs.rebuildStage(int(si));
+        if (rebuild >= 1 && rebuild <= 4) {
+            out.push_back({m.slab.get(), R, origin});
+            continue;
+        }
         out.push_back({m.base.get(), R, origin});
         const bool powered = sim.grid().powered(site.centre);
         if (powered && !(st && (st->canopyDown || st->kioskBurnt || st->bleve)))

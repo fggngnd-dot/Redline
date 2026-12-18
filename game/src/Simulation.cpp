@@ -375,6 +375,7 @@ Simulation::~Simulation()
     m_combat.reset();
     m_services.reset();
     m_destruction.reset();
+    m_construction.reset();
     m_fuel.reset();
     m_reactor.reset();
     m_wildlife.reset();
@@ -411,6 +412,9 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_stealth->clear(*m_physics);
     m_fight->clear();
     m_fuel.reset(); // it looks at the old world
+    m_construction.reset();
+    m_constructionEvents.clear();
+    m_ruinQuiet.clear();
     m_fuelEvents.clear();
     m_reactor.reset();
     m_reactorScene.reset();
@@ -458,6 +462,7 @@ void Simulation::resetAfterStressTest()
     m_weaponShown = false;
     m_stealth->clear(*m_physics);
     m_fight->clear();
+    clearConstruction();        // no sites (lots they took come back)
     m_destruction->clear(true); // every building stands again
     m_fuel->clear();           // and every gas station is back open
     m_fuelEvents.clear();
@@ -1237,6 +1242,7 @@ void Simulation::step(const SimInput& rawInput)
     }
     m_cars->updateParked(*m_world, m_player->feet());
     stepDestruction();
+    stepConstruction();
     stepReactor(input);
 
     // Traffic law: how the player is driving (TrafficLaw.h). The police only
@@ -1772,6 +1778,7 @@ void Simulation::makeDestruction()
 {
     m_fuel = std::make_unique<fuel::FuelSystem>(*m_world);
     m_reactor = std::make_unique<nuclear::Reactor>(*m_world);
+    m_construction = std::make_unique<construction::ConstructionSystem>(*m_world);
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     // A woken building's pieces may only move once the baked walls' collision is gone.
     m_destruction->collisionClear = [this](glm::vec2 lo, glm::vec2 hi) {
@@ -2529,6 +2536,237 @@ std::vector<HornEvent> Simulation::takeHorns()
     for (const HornEvent& h : horns)
         m_peds->shock(Shock::Horn, h.position);
     return horns;
+}
+
+// ---- Construction: wrecked things rebuilt over in-game days (construction/) ----
+
+void Simulation::rebuildChunksAround(glm::vec2 lo, glm::vec2 hi)
+{
+    const World& w = *m_world;
+    const float cs = w.chunkSize();
+    const int x0 = int(std::floor((lo.x - 2.0f - w.origin().x) / cs)), x1 = int(std::floor((hi.x + 2.0f - w.origin().x) / cs));
+    const int z0 = int(std::floor((lo.y - 2.0f - w.origin().y) / cs)), z1 = int(std::floor((hi.y + 2.0f - w.origin().y) / cs));
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const redline::ChunkCoord c{x, z};
+            m_collision->rebuild(c);
+            if (std::find(m_chunkRebuilds.begin(), m_chunkRebuilds.end(), c) == m_chunkRebuilds.end())
+                m_chunkRebuilds.push_back(c);
+        }
+}
+
+namespace {
+// Does the baked building stand on this lot while the site is at this stage?
+// (false: taken off the map, the site's own meshes stand in for it.)
+bool lotStandsDuring(construction::SiteKind kind, construction::Stage stage)
+{
+    using construction::SiteKind;
+    using construction::Stage;
+    switch (kind) {
+    case SiteKind::Rebuild: return stage == Stage::Debris || stage >= Stage::Finishing; // Debris: the ruin itself
+    case SiteKind::NewBuild: return stage >= Stage::Finishing;
+    default: return true;
+    }
+}
+} // namespace
+
+void Simulation::clearConstruction()
+{
+    if (!m_construction)
+        return;
+    for (const construction::Site& s : m_construction->sites()) {
+        if (s.kind == construction::SiteKind::GasStation) {
+            if (m_fuel)
+                m_fuel->setRebuildStage(int(s.building), -1);
+            continue;
+        }
+        if (!lotStandsDuring(s.kind, s.stage)) {
+            setLotRemoved(s.building, false);
+            rebuildChunksAround(s.centre - s.halfSize, s.centre + s.halfSize);
+        }
+    }
+    m_construction->clear();
+    m_constructionEvents.clear();
+    m_ruinQuiet.clear();
+}
+
+void Simulation::applyConstructionLots()
+{
+    if (!m_construction)
+        return;
+    for (const construction::Site& s : m_construction->sites()) {
+        if (s.kind == construction::SiteKind::GasStation) {
+            if (m_fuel)
+                m_fuel->setRebuildStage(int(s.building), int(s.stage));
+            continue;
+        }
+        if (!lotStandsDuring(s.kind, s.stage) && !lotRemoved(s.building)) {
+            // A ruin that's already been hauled away: gone from destruction too.
+            m_destruction->removeRuin(s.building, false);
+            setLotRemoved(s.building, true);
+            rebuildChunksAround(s.centre - s.halfSize, s.centre + s.halfSize);
+        }
+    }
+    forwardChunkRebuilds();
+}
+
+bool Simulation::finishNearestConstructionStage(float reach)
+{
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const construction::Site* best = nullptr;
+    float bestD = reach;
+    for (const construction::Site& s : m_construction->sites()) {
+        const glm::vec2 d = glm::max(glm::abs(glm::vec2(me.x, me.z) - s.centre) - s.halfSize, glm::vec2(0.0f));
+        if (glm::length(d) < bestD)
+            bestD = glm::length(d), best = &s;
+    }
+    if (!best || !m_construction->advance(best->id))
+        return false;
+    stepConstruction(); // apply it now
+    return true;
+}
+
+uint32_t Simulation::startRebuildNear(float reach, int stage)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const int idx = m_destruction->wakeNear(at, reach);
+    if (idx < 0)
+        return 0;
+    const std::vector<destruction::DestructionSystem::Ruin> ruins = m_destruction->ruins();
+    if (idx >= int(ruins.size()))
+        return 0;
+    const destruction::DestructionSystem::Ruin& r = ruins[size_t(idx)];
+    const uint32_t id = m_construction->addBuilding(r.id, r.lo, r.hi, r.baseY, r.topY, r.floors, r.house, false);
+    for (int guard = 0; guard < 8; ++guard) {
+        const construction::Site* s = nullptr;
+        for (const construction::Site& o : m_construction->sites())
+            if (o.id == id)
+                s = &o;
+        if (!s || int(s->stage) >= stage || !m_construction->advance(id))
+            break;
+    }
+    m_constructionQuiet = true;
+    stepConstruction();
+    m_constructionQuiet = false;
+    return id;
+}
+
+uint32_t Simulation::startGasRebuildNear(float reach, int stage)
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    int best = -1;
+    float bestD = reach;
+    const std::vector<FuelSite>& sites = m_world->fuelSites();
+    for (size_t i = 0; i < sites.size(); ++i) {
+        const float d = glm::distance(glm::vec2(at.x, at.z), sites[i].centre) - glm::length(sites[i].half);
+        if (d < bestD)
+            bestD = d, best = int(i);
+    }
+    if (best < 0)
+        return 0;
+    const FuelSite& fs = sites[size_t(best)];
+    const uint32_t id = m_construction->addGasStation(best, fs.centre, fs.half, fs.yaw);
+    for (int guard = 0; guard < 8; ++guard) {
+        const construction::Site* s = nullptr;
+        for (const construction::Site& o : m_construction->sites())
+            if (o.id == id)
+                s = &o;
+        if (!s || int(s->stage) >= stage || !m_construction->advance(id))
+            break;
+    }
+    m_constructionQuiet = true;
+    stepConstruction();
+    m_constructionQuiet = false;
+    return id;
+}
+
+void Simulation::stepConstruction()
+{
+    if (!m_construction)
+        return;
+    // New sites: once every couple of seconds, wrecks that have gone quiet.
+    m_constructionScan -= kStep;
+    if (m_constructionScan <= 0.0f) {
+        m_constructionScan = 2.0f;
+        std::vector<std::pair<uint64_t, float>> seen;
+        for (const destruction::DestructionSystem::Ruin& r : m_destruction->ruins()) {
+            if (!r.quiet || !r.damaged || m_construction->siteFor(r.id, false))
+                continue;
+            float since = m_time;
+            for (const auto& q : m_ruinQuiet)
+                if (q.first == r.id)
+                    since = q.second;
+            seen.push_back({r.id, since});
+            // Quiet for half a minute: the dust has settled, the fire's out.
+            if (m_time - since >= 30.0f)
+                m_construction->addBuilding(r.id, r.lo, r.hi, r.baseY, r.topY, r.floors, r.house, r.standing >= 0.6f && r.charred < 0.5f);
+        }
+        m_ruinQuiet = std::move(seen);
+        if (m_fuel)
+            for (const fuel::Station& st : m_fuel->stations())
+                if (m_fuel->wrecked(st) && !m_construction->siteFor(uint64_t(st.site), true) && st.site >= 0 &&
+                    st.site < int(m_world->fuelSites().size())) {
+                    const FuelSite& fs = m_world->fuelSites()[size_t(st.site)];
+                    m_construction->addGasStation(st.site, fs.centre, fs.half, fs.yaw);
+                }
+    }
+    const glm::vec3 me = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    m_construction->keepCityBusy(me, m_body->clock());
+    m_construction->step(m_body->clock());
+
+    using construction::SiteKind;
+    using construction::Stage;
+    for (const construction::ConstructionEvent& e : m_construction->takeEvents()) {
+        const construction::Site* s = nullptr;
+        for (const construction::Site& o : m_construction->sites())
+            if (o.id == e.site)
+                s = &o;
+        const glm::vec2 c(e.position.x, e.position.z);
+        const glm::vec2 half = s ? s->halfSize : glm::vec2(12.0f);
+        switch (e.kind) {
+        case SiteKind::Rebuild:
+            if (e.stage == Stage::Cleared)
+                m_destruction->removeRuin(e.building, false); // hauled away: a bare lot
+            else if (e.stage == Stage::Finishing)
+                m_destruction->removeRuin(e.building, true);  // up again (scaffolding still on it)
+            break;
+        case SiteKind::Repair:
+            if (e.stage == Stage::Finishing)
+                m_destruction->removeRuin(e.building, true);
+            break;
+        case SiteKind::NewBuild:
+            if (e.stage < Stage::Finishing && !lotRemoved(e.building)) {
+                setLotRemoved(e.building, true);
+                rebuildChunksAround(c - half, c + half);
+            } else if (e.stage >= Stage::Finishing && lotRemoved(e.building)) {
+                setLotRemoved(e.building, false);
+                rebuildChunksAround(c - half, c + half);
+            }
+            break;
+        case SiteKind::GasStation:
+            if (e.stage == Stage::Finishing) {
+                m_fuel->restore(int(e.building)); // pumps, canopy and kiosk back
+                m_fuel->setRebuildStage(int(e.building), int(Stage::Finishing));
+            } else {
+                m_fuel->setRebuildStage(int(e.building), e.stage == Stage::Done ? -1 : int(e.stage));
+            }
+            break;
+        default: break;
+        }
+        // Tell the player about their own wrecks, if they're about.
+        const bool theirs = e.kind == SiteKind::Rebuild || e.kind == SiteKind::Repair || e.kind == SiteKind::GasStation;
+        if (theirs && !m_constructionQuiet && glm::distance(glm::vec2(me.x, me.z), c) < 250.0f) {
+            const char* what = e.kind == SiteKind::GasStation ? "gas station" : "building";
+            if (e.stage == Stage::Debris)
+                m_messages.push_back(std::string("A wrecking crew is coming for what's left of the ") + what + ".");
+            else if (e.stage == Stage::Fenced && e.kind == SiteKind::Repair)
+                m_messages.push_back("The damaged building is fenced off for repairs.");
+            else if (e.stage == Stage::Done)
+                m_messages.push_back(std::string("The ") + what + " is open again.");
+        }
+        m_constructionEvents.push_back(e);
+    }
+    forwardChunkRebuilds();
 }
 
 } // namespace sandbox
