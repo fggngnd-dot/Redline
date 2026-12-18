@@ -183,6 +183,8 @@ struct RenderStats {
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
     size_t occluders = 0;      // boxes drawn into the occlusion buffer
     size_t trianglesOccluded = 0; // triangles those skipped meshes would have drawn
+    size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
+    size_t probeTriangles = 0; // triangles drawn into them
     // How long each pass took on the graphics card (Direct3D 12, a few frames
     // late: measured with GPU timestamps). Empty where it isn't measured.
     struct GpuPass {
@@ -227,7 +229,7 @@ public:
 
     bool shadowsEnabled = true;
     bool wireframe = false;
-    bool reflectionsEnabled = true; // screen-space reflections (Direct3D 12)
+    bool reflectionsEnabled = true; // reflections of the scene (probe below; plus screen-space ones on Direct3D 12)
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
@@ -254,6 +256,16 @@ public:
     // they are now on screen). Smooths edges, shimmering windows, wires and
     // grass far better than FXAA, which it replaces while on.
     bool temporalAA = true;
+    // The scene probe (reflections, both renderers, while reflectionsEnabled):
+    // a small cube of the world around the camera, six faces of kProbeSize
+    // pixels, a few of them redrawn every frame, plus blurrier copies (mips)
+    // for rough surfaces. Car paint, shop windows and wet streets reflect the
+    // street and the buildings instead of only the sky. Direct3D 12 still
+    // prefers its screen-space reflections and uses the probe where they miss.
+    bool sceneProbe = true;
+    int probeFacesPerFrame = 2;          // all six after a cut or a long jump
+    static constexpr int kProbeSize = 128;
+    static constexpr int kProbeMips = 5; // 128, 64, 32, 16, 8 pixels
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -421,6 +433,27 @@ protected:
     } m_taa;
     bool hiddenByOccluders(const DrawEntry& d);
     OcclusionBuffer m_occlusion;
+
+    // Scene probe (see sceneProbe). Face f looks along kProbeFaces[f].forward
+    // with .up up (the shaders' probeLookup() uses the same table).
+    struct ProbeFace {
+        glm::vec3 forward, up;
+    };
+    static const ProbeFace kProbeFaces[6];
+    static glm::mat4 probeView(int face);  // rotation only (the probe sits at the camera)
+    static glm::mat4 probeProjection();    // 90 degrees, square, OpenGL-style
+    // The faces to redraw this frame (appended to `faces`); empty when the probe is off.
+    void planProbeFaces(const glm::vec3& camera, std::vector<int>& faces);
+    // The draws worth drawing into one face seen from `center`: in its view,
+    // not glass, people or a copy fading in, not under ~2 of its pixels, and
+    // not small things right at the camera (the player's own car would fill
+    // every reflection). Appends indices into m_draws; counts the triangles.
+    void pickProbeDraws(int face, const glm::vec3& center, std::vector<uint32_t>& out);
+    struct ProbeState {
+        bool valid = false;  // every face drawn since the last cut
+        glm::vec3 center{0.0f};
+        int next = 0;        // the face to redraw next
+    } m_probe;
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;

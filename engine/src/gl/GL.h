@@ -194,7 +194,11 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                                    \
     X(void, VertexAttribIPointer, (GLuint index, GLint size, GLenum type, GLsizei stride, const void* ptr)) \
     X(void, TexBuffer, (GLenum target, GLenum internalFormat, GLuint buffer))                       \
-    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances))
+    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances)) \
+    X(void, TexImage3D, (GLenum target, GLint level, GLint internalFormat, GLsizei w, GLsizei h, GLsizei d,        \
+                         GLint border, GLenum format, GLenum type, const void* data))                             \
+    X(void, FramebufferTextureLayer, (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer)) \
+    X(void, GenerateMipmap, (GLenum target))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
 #define RL_GL_DECLARE(ret, name, params)                    \
@@ -274,6 +278,9 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glVertexAttribIPointer rlgl_VertexAttribIPointer
 #define glTexBuffer rlgl_TexBuffer
 #define glDrawElementsInstanced rlgl_DrawElementsInstanced
+#define glTexImage3D rlgl_TexImage3D
+#define glFramebufferTextureLayer rlgl_FramebufferTextureLayer
+#define glGenerateMipmap rlgl_GenerateMipmap
 
 namespace redline::gl {
 

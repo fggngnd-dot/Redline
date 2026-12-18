@@ -134,6 +134,8 @@ private:
     void createSizeDependentTargets(uint32_t width, uint32_t height);
     void writeSizeDependentViews();
     void createShadowMaps();
+    void createProbe();
+    void writeProbeViews();
     void releaseSizeDependentTargets();
     void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
                        bool depth, const float* clearColor);
@@ -186,6 +188,7 @@ private:
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
         m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
+    ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.
@@ -205,6 +208,8 @@ private:
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade
+    Texture m_probeImage;        // scene probe (Renderer::sceneProbe): 6 slices (faces) x kProbeMips; between passes all in PIXEL_SHADER_RESOURCE
+    Texture m_probeDepth;   // its depth while a face is drawn (reversed-Z)
     // Surface textures: colour, normal and ARM arrays (one layer per texture set).
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
     std::vector<TextureLayerParams> m_layerParams;

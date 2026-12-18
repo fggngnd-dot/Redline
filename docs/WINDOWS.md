@@ -133,6 +133,7 @@ and copy the console text into the chat.
 - [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
 - [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
 - [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
+- [ ] Reflections: parked cars, shop windows and wet streets mirror the buildings and street around them (not just the sky). The dev menu (~) DEBUG > *Scene probe* turns it off to compare; the stats show "Reflection probe: N faces" and the GPU line a "reflection probe" time.
 - [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
 - [ ] Sound: footsteps, car engines, gunshots, crashes (all through your speakers/headset).
 - [ ] Gamepad: driving and on foot, rumble.

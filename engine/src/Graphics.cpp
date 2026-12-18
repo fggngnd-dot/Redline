@@ -1,5 +1,6 @@
 #include "redline/Graphics.h"
 #include "redline/Log.h"
+#include "redline/Frustum.h"
 #include "redline/Profiler.h"
 
 #include "gl/GLRenderer.h"
@@ -15,6 +16,7 @@
 #include <exception>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <string>
 
 namespace redline {
@@ -163,6 +165,70 @@ void Renderer::finishTaaFrame()
     m_taa.prevCamera = m_taa.camera;
     m_taa.history ^= 1;
     ++m_taa.frame;
+}
+
+// Scene probe faces. Must match probeLookup() in both renderers' shaders.
+const Renderer::ProbeFace Renderer::kProbeFaces[6] = {
+    {{1, 0, 0}, {0, 1, 0}},  {{-1, 0, 0}, {0, 1, 0}}, {{0, 1, 0}, {0, 0, 1}},
+    {{0, -1, 0}, {0, 0, -1}}, {{0, 0, 1}, {0, 1, 0}},  {{0, 0, -1}, {0, 1, 0}},
+};
+
+glm::mat4 Renderer::probeView(int face)
+{
+    return glm::lookAt(glm::vec3(0.0f), kProbeFaces[face].forward, kProbeFaces[face].up);
+}
+
+glm::mat4 Renderer::probeProjection()
+{
+    return glm::perspective(glm::radians(90.0f), 1.0f, 0.3f, 16000.0f);
+}
+
+void Renderer::planProbeFaces(const glm::vec3& camera, std::vector<int>& faces)
+{
+    faces.clear();
+    if (!sceneProbe || !reflectionsEnabled) {
+        m_probe.valid = false;
+        return;
+    }
+    const glm::vec3 moved = camera - m_probe.center;
+    if (!m_probe.valid || glm::dot(moved, moved) > 40.0f * 40.0f) {
+        for (int f = 0; f < 6; ++f)
+            faces.push_back(f);
+        m_probe.valid = true;
+        m_probe.next = 0;
+    } else {
+        const int n = std::clamp(probeFacesPerFrame, 1, 6);
+        for (int k = 0; k < n; ++k) {
+            faces.push_back(m_probe.next);
+            m_probe.next = (m_probe.next + 1) % 6;
+        }
+    }
+    m_probe.center = camera;
+    m_stats.probeFaces = faces.size();
+}
+
+void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uint32_t>& out)
+{
+    const Frustum frustum(probeProjection() * glm::translate(probeView(face), -center));
+    // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
+    const float pixel = 2.0f / float(kProbeSize);
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d))
+            continue;
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        const float extent = std::max({size.x, size.y, size.z});
+        const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
+        const float dist = glm::length(nearest - center);
+        if (extent < dist * pixel * 2.0f)
+            continue; // under ~2 pixels
+        if (extent < 9.0f && dist < 4.0f)
+            continue; // the player's car, the player, things brushing the camera
+        if (!frustum.intersects(d.bounds))
+            continue;
+        out.push_back(i);
+        m_stats.probeTriangles += d.mesh->triangleCount();
+    }
 }
 
 bool Renderer::prepareOcclusion(const CameraView& camera)

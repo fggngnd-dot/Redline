@@ -393,6 +393,22 @@ flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
 
+// The scene probe (Renderer::sceneProbe): six square faces of the world
+// around the camera, one array layer each, with mips for rough surfaces.
+// Face f looks along kProbeFwd[f] with kProbeUp[f] up (Renderer::kProbeFaces).
+uniform sampler2DArray uProbe;
+uniform int uProbeOn;
+const vec3 kProbeFwd[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
+const vec3 kProbeUp[6] = vec3[6](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), vec3(0, 1, 0));
+vec3 probeLookup(vec3 d, float lod)
+{
+    vec3 a = abs(d);
+    int f = a.x >= a.y && a.x >= a.z ? (d.x > 0.0 ? 0 : 1) : a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5);
+    vec3 F = kProbeFwd[f], U = kProbeUp[f];
+    vec2 ndc = vec2(dot(d, cross(F, U)), dot(d, U)) / max(dot(d, F), 1e-4);
+    return textureLod(uProbe, vec3(ndc * 0.5 + 0.5, float(f)), lod).rgb;
+}
+
 float sunShadow()
 {
     if (uShadowsEnabled == 0) return 1.0;
@@ -978,16 +994,24 @@ void main()
         ambientPart = ambient;
     }
 
-    // Reflections: the sky (OpenGL has no screen-space reflections).
+    // Reflections: the scene probe (the streets and buildings around), or just the sky.
     if (!indoors) {
         vec2 brdf = envBRDF(NdotV, roughness);
         vec3 envSpec = f0 * brdf.x + brdf.y;
         vec3 R = reflect(-V, N);
-        vec3 refl = mirror > 0.05 ? skyWithClouds(R, uTime) : skyColor(R);
-        refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
-        refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
-        if (vMaterial == MAT_CARGLASS)
-            refl *= 0.55; // the street and buildings reflected in it are darker than open sky
+        vec3 refl;
+#ifndef PROBE
+        if (uProbeOn != 0) {
+            refl = probeLookup(R, clamp(roughness * 5.0, 0.0, 4.0));
+        } else
+#endif
+        {
+            refl = mirror > 0.05 ? skyWithClouds(R, uTime) : skyColor(R);
+            refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+            refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
+            if (vMaterial == MAT_CARGLASS)
+                refl *= 0.55; // the street and buildings reflected in it are darker than open sky
+        }
         float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
         float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
         color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;
@@ -1002,6 +1026,10 @@ void main()
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
+#ifndef PROBE
+        if (!indoors && uProbeOn != 0)
+            refl = probeLookup(reflect(-V, N), 0.0);
+#endif
         color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (vMaterial == MAT_CARGLASS) {

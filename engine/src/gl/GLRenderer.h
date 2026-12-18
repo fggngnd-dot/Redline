@@ -51,8 +51,11 @@ private:
     void drawFullscreen();
     glm::mat4 computeLightViewProj(const Environment& env) const;
     void drawOverlay(glm::ivec2 viewportSize);
+    void createProbe();
 
     std::unique_ptr<Shader> m_litShader;
+    std::unique_ptr<Shader> m_probeShader; // the lit shader built with PROBE (draws the scene probe)
+    GLuint m_probeFbo = 0, m_probeTexture = 0, m_probeDepth = 0; // Renderer::sceneProbe: 6 layers + mips
     std::unique_ptr<Shader> m_depthShader;
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
