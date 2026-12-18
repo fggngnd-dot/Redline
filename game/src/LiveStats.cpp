@@ -17,9 +17,9 @@ namespace sandbox {
 namespace {
 constexpr const char* kHeader =
     "time_s,clock,event,fps,frame_ms_avg,frame_ms_p50,frame_ms_p95,frame_ms_p99,frame_ms_max,frames,"
-    "cpu_simulation_ms,cpu_streaming_ms,cpu_draw_list_ms,cpu_render_ms,cpu_present_ms,cpu_sections,"
+    "cpu_simulation_ms,cpu_streaming_ms,cpu_draw_list_ms,cpu_render_ms,cpu_present_ms,cpu_gpu_wait_ms,cpu_sections,"
     "gpu_ms,gpu_passes,draw_calls,instanced_batches,triangles,shadow_triangles,meshes_drawn,meshes_culled,"
-    "meshes_occluded,vram_mb,vram_budget_mb,chunks,chunk_mb,people,cars,cars_physics,"
+    "meshes_occluded,probe_triangles,vram_mb,vram_budget_mb,chunks,chunk_mb,people,cars,cars_physics,"
     "physics_bodies,physics_active,player_x,player_y,player_z,camera_x,camera_y,camera_z,heading_deg,in_car,"
     "stress_test,stress_s";
 
@@ -137,7 +137,7 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
     const float fps = span > 0.0 ? float(double(f.size()) / span) : 0.0f;
 
     // CPU: the usual sections in their own columns, every section in one cell too.
-    float sim = 0.0f, stream = 0.0f, drawList = 0.0f, render = 0.0f, present = 0.0f;
+    float sim = 0.0f, stream = 0.0f, drawList = 0.0f, render = 0.0f, present = 0.0f, gpuWait = 0.0f;
     std::string sections;
     for (const redline::profile::Section& s : redline::profile::averages()) {
         const std::string n = s.name;
@@ -146,6 +146,7 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
         else if (n == "draw list") drawList = s.ms;
         else if (n == "render") render = s.ms;
         else if (n == "present") present = s.ms;
+        else if (n == "gpu wait") gpuWait = s.ms;
         char v[64];
         std::snprintf(v, sizeof v, "%s%s=%.2f", sections.empty() ? "" : ";", s.name, double(s.ms));
         sections += v;
@@ -159,16 +160,16 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
 
     std::fprintf(m_file,
                  "%.2f,%s,,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%zu,"
-                 "%.2f,%.2f,%.2f,%.2f,%.2f,%s,"
+                 "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s,"
                  "%.2f,%s,%zu,%zu,%zu,%zu,%zu,%zu,"
-                 "%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
+                 "%zu,%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
                  "%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%d,"
                  "%s,%.1f\n",
                  t, wallClock().c_str(), double(fps), double(avg), double(percentile(f, 0.5f)),
                  double(percentile(f, 0.95f)), double(percentile(f, 0.99f)), double(f.empty() ? 0.0f : f.back()), f.size(),
-                 double(sim), double(stream), double(drawList), double(render), double(present), csvText(sections).c_str(),
+                 double(sim), double(stream), double(drawList), double(render), double(present), double(gpuWait), csvText(sections).c_str(),
                  double(rs.gpuFrameMs), csvText(gpu).c_str(), rs.drawCalls, rs.batches, rs.triangles, rs.shadowTriangles,
-                 rs.meshesDrawn, rs.meshesCulled, rs.meshesOccluded, double(rs.gpuMemoryMB),
+                 rs.meshesDrawn, rs.meshesCulled, rs.meshesOccluded, rs.probeTriangles, double(rs.gpuMemoryMB),
                  double(rs.gpuBudgetMB), w.chunks, double(w.chunkMegabytes), w.people, w.cars, w.carsPhysics, w.bodies,
                  w.activeBodies, double(w.player.x), double(w.player.y), double(w.player.z), double(w.camera.x),
                  double(w.camera.y), double(w.camera.z), double(w.headingDeg), w.inCar ? 1 : 0,

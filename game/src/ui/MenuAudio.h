@@ -1,8 +1,9 @@
 #pragma once
-// The front end's sound, all made in code like the rest of Redline's audio:
-//   * the logo sting: an engine revving up to the red line, then a hit
-//   * the menu theme: a slow dusk synth track that loops (music volume)
-//   * little interface clicks (interface volume)
+// The front end's sound, all real recordings like the rest of Redline's audio:
+//   * the logo sting: a real engine starting and revving, then a heavy metal hit
+//   * the menu theme: a slide-guitar blues riff played on an acoustic guitar,
+//     looping (music volume): Shy Town is a blues town
+//   * interface clicks: real switches and levers (interface volume)
 
 #include <redline/Audio.h>
 

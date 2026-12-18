@@ -1,15 +1,19 @@
 #pragma once
-// Gun and fight sounds, synthesised (no recordings), like the cars: each
-// shot is a sharp supersonic crack, the muzzle blast and a low thump,
-// the action cycling, and the street throwing echoes back. Plus empty
-// clicks, reloads, ricochets, glass, tyres going, punches and swings.
+// Gun and fight sounds, all real recordings (see assets/sounds/CREDITS.md):
+// pistols, rifles and shotguns fired at ranges and in fields, with the
+// woods and streets throwing the report back as a tail; real magazine,
+// slide and pump handling, dry clicks, ricochets, bullets into concrete,
+// metal, glass and tyres, brass on pavement, punches, bats and knives.
 //
-// Every sound is worked out once at start-up (a few variations of each)
-// and played back with distance (quieter, duller) and left/right panning.
+// Each sound has a few takes; every play picks one and nudges its pitch,
+// so no two shots are quite the same. Distance makes them quieter, duller
+// and later (sound travels 343 m/s), and they pan left/right.
 
 #include "Combat.h"
 
 #include <glm/vec3.hpp>
+
+#include <redline/SoundBank.h>
 
 #include <array>
 #include <memory>
@@ -34,17 +38,17 @@ public:
     enum class Sound {
         PistolShot, SmgShot, RifleShot, ShotgunShot, DryClick, MagOut, MagIn, SlideRack, ShellIn, Holster,
         Ricochet, ImpactHard, ImpactMetal, ImpactGlass, TyrePop, ImpactFlesh, Whoosh, BigWhoosh, Punch, BatHit,
-        KnifeHit, Casing, ShellCasing, Count
+        KnifeHit, Casing, ShellCasing, Pump, Count
     };
-    static constexpr int kVariations = 4;
-    // The sound itself (mono samples at `sampleRate`), for the demo and tests.
-    static std::vector<float> bake(Sound sound, int variation, float sampleRate);
+    // The recordings' name in assets/sounds ("guns/pistol" -> guns/pistol_1.flac, _2...).
+    static const char* recording(Sound sound);
 
 private:
     void play(Sound sound, const glm::vec3& at, float gain, float delay = 0.0f);
 
     redline::audio::AudioDevice& m_device;
-    std::array<std::array<std::shared_ptr<const std::vector<float>>, kVariations>, size_t(Sound::Count)> m_bank{};
+    std::array<std::vector<redline::audio::ClipPtr>, size_t(Sound::Count)> m_bank{};
+    std::vector<redline::audio::ClipPtr> m_tails;
     glm::vec3 m_listener{0.0f}, m_right{1.0f, 0.0f, 0.0f};
     uint32_t m_counter = 0;
     float m_lastReload = -1.0f;

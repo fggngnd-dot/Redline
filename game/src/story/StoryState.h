@@ -33,6 +33,12 @@ public:
     void set(const std::string& key, int value);
     void add(const std::string& key, int delta);
     void erase(const std::string& key) { m_flags.erase(key); }
+    // Forgets every flag whose name starts with `prefix` (a repeatable job's last run).
+    void erasePrefix(const std::string& prefix)
+    {
+        for (auto it = m_flags.lower_bound(prefix); it != m_flags.end() && it->first.compare(0, prefix.size(), prefix) == 0;)
+            it = m_flags.erase(it);
+    }
     const std::map<std::string, int>& flags() const { return m_flags; }
 
     // Companions: alive unless a flag says they died.

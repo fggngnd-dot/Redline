@@ -191,13 +191,14 @@ bool writeRadioDemo(const std::string& path)
     const std::vector<RadioLine> script = {
         line(RadioVoice::Dispatcher, 0, "Dispatch",
              sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
-        line(RadioVoice::Officer, 2, "Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District."),
-        line(RadioVoice::Dispatcher, 0, "Dispatch", "Copy, Squad 12."),
-        line(RadioVoice::Chatter, 41, "Unit 41", "41, show me out on a traffic stop, Wacky Drive near Wells Street.", true),
-        line(RadioVoice::Officer, 3, "Squad 13",
-             "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup."),
+        // One voice on the scanner (vvslov): she retells the units herself.
+        line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::relayed("Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District.")),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", "Unit 41, copy, you're out on a traffic stop, Wacky Drive near Wells Street.", true),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
-        line(RadioVoice::Officer, 3, "Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60.")),
     };
     sandbox::SpeechEngine engine;
     redline::log::info("Radio demo voice: " + engine.backend());
@@ -273,6 +274,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
+//   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
@@ -407,6 +409,7 @@ struct Options {
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
+    bool probe = true;                 // --no-probe: reflections of the sky only
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
@@ -445,6 +448,7 @@ struct Options {
     bool freshGame = false; // --fresh: don't load the saved game
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
+    std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
     bool missionAutoplay = false;
     int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
@@ -594,6 +598,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-probe")) {
+            o.probe = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
@@ -709,6 +715,9 @@ Options parseOptions(int argc, char** argv)
             o.mission = argv[++i];
         } else if (!std::strcmp(argv[i], "--new-story")) {
             o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--story-set") && i + 2 < argc) {
+            const std::string key = argv[++i];
+            o.storyFlags.push_back({key, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
             o.missionAutoplay = true;
         } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
@@ -1492,6 +1501,7 @@ int run(int argc, char** argv)
         }
     };
     applySettings();
+    renderer.sceneProbe = opt.probe;
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
@@ -1580,6 +1590,34 @@ int run(int argc, char** argv)
         };
         hooks.newStory = [&] { newStory(); };
         hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.jobs = [&] {
+            std::vector<sandbox::ui::JobView> out;
+            if (!missions)
+                return out;
+            for (int i : missions->phoneJobs(story)) {
+                const sandbox::story::Mission& m = missions->missions()[size_t(i)];
+                sandbox::ui::JobView v;
+                v.id = m.id;
+                std::string app = m.app;
+                for (char& ch : app)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                v.title = app + "  |  " + m.title;
+                const int done = story.get("jobs." + m.id);
+                v.detail = m.blurb + (done > 0 ? "  (done " + std::to_string(done) + "x)" : "");
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.jobsBlocked = [&]() -> std::string {
+            if (missions && missions->active())
+                return "FINISH THE MISSION YOU'RE ON FIRST";
+            if (sim.services().wanted().stars() > 0)
+                return "NO GIGS WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "NOT RIGHT NOW";
+            return "";
+        };
+        hooks.startJob = [&](const std::string& id) { return missions && missions->start(sim, story, id); };
         frontEnd.setGameHooks(std::move(hooks));
     }
     // Dev menu: the story.
@@ -1896,6 +1934,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
+            dev.addToggle("DEBUG", "Scene probe", "Reflections show the streets and buildings around you (a small cube drawn around the camera). Off = only the sky.",
+                          [&] { return renderer.sceneProbe; }, [&](bool v) { renderer.sceneProbe = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
         }
         // Stress tests: each one turns the stats on so you can watch the frame time.
@@ -2066,6 +2106,11 @@ int run(int argc, char** argv)
                 char v[128];
                 std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.probeFaces > 0) {
+                char v[96];
+                std::snprintf(v, sizeof v, "Reflection probe: %zu faces, %.0fk tris", rs.probeFaces, double(rs.probeTriangles) / 1000.0);
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
@@ -2283,6 +2328,8 @@ int run(int argc, char** argv)
     bool wasTitle = false;
     size_t shotsHeard = 0;      // gunshots already captioned
     double lastShotTime = -1.0;
+    for (const auto& [key, value] : opt.storyFlags)
+        story.set(key, value);
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
@@ -2950,6 +2997,9 @@ int run(int argc, char** argv)
         // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
         sandbox::story::MissionInput missionIn;
         {
+            if (frame == 2)
+                for (const auto& [key, value] : opt.storyFlags)
+                    story.set(key, value);
             if (frame == 2 && opt.newStory)
                 newStory();
             else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
@@ -3135,6 +3185,11 @@ int run(int argc, char** argv)
             static std::vector<std::pair<const redline::Mesh*, float>> fading;
             fading.clear();
             streamer.collectMeshes(viewPos, drawList, &fading);
+            // A simpler copy for the reflection probe (128 px a face: no window frames needed) and for the
+            // far shadow cascades, whose receivers are all past the detailed level anyway.
+            const auto& ranges = streamer.settings().lodRanges;
+            streamer.collectCoarse(viewPos, sandbox::LayerMid, ranges[sandbox::LayerMid], renderer.coarseMeshes, renderer.coarseReplaced);
+            renderer.coarseCastersFrom = ranges[0] + streamer.settings().lodFadeBand;
             for (const auto& [mesh, fade] : fading) {
                 redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
                 mi.fade = fade;
@@ -3892,7 +3947,9 @@ int run(int argc, char** argv)
 
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
-            std::printf("[frame] %ld\n", long(frame));
+            const redline::RenderStats& rs = renderer.stats();
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
+                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)

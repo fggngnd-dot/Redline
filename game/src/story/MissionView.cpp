@@ -1,5 +1,8 @@
 #include "story/MissionView.h"
 
+#include <cmath>
+#include <cstdio>
+
 #include <redline/Textures.h>
 
 #include <algorithm>
@@ -113,6 +116,25 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
                                Rgba::white(0.9f * a), TextAlign::Center);
             }
         }
+    }
+
+    // A countdown, under the compass: "DELIVER IT  1:42" (red in the last 15 seconds).
+    if (ms.timerLeft() >= 0.0f && !ms.failed() && ms.letterbox() < 0.5f) {
+        const int secs = int(std::ceil(ms.timerLeft()));
+        char clock[16];
+        std::snprintf(clock, sizeof clock, "%d:%02d", secs / 60, secs % 60);
+        const bool late = ms.timerLeft() < 15.0f;
+        const bool blink = late && std::fmod(ms.timerLeft(), 1.0f) < 0.35f;
+        const float y = 168.0f * u;
+        c.setFont(0);
+        const std::string label = upper(ms.timerLabel());
+        const float lw = label.empty() ? 0.0f : c.textWidth(label + "  ", 40.0f * u);
+        const float cw = c.textWidth(clock, 60.0f * u);
+        const float x0 = W * 0.5f - (lw + cw) * 0.5f;
+        c.rect({x0 - 18.0f * u, y - 58.0f * u}, {lw + cw + 36.0f * u, 72.0f * u}, Rgba::black(0.4f));
+        if (!label.empty())
+            c.shadowedText(label, {x0, y - 4.0f * u}, 40.0f * u, Rgba::white(0.85f));
+        c.shadowedText(clock, {x0 + lw, y}, 60.0f * u, late ? kBad.withAlpha(blink ? 0.55f : 1.0f) : Rgba::white());
     }
 
     // The objective (when it changes), and the hint under it.

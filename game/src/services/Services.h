@@ -285,6 +285,7 @@ private:
     // The dispatcher, and a unit, on the radio (`when`: game time it's said).
     void dispatchSays(float when, const std::string& text, bool urgent = false, bool overlap = false);
     void unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent = false, bool overlap = false);
+    void crewDispatch(float when, const ServiceUnit& u, const std::string& text, bool urgent = false, bool overlap = false);
     // Background traffic from other units now and then, so the radio's never dead air.
     void chatter(const World& world, const PlayerStatus& player, float time);
     // A unit arriving tells dispatch what it's looking at (who's down, how bad, what it needs).

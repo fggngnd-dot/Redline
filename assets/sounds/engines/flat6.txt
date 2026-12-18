@@ -1,0 +1,3 @@
+# flat6: real idle in engines/flat6_idle.flac; grains borrowed from inline4, retuned x1.5
+idle 900
+borrow inline4 1.5

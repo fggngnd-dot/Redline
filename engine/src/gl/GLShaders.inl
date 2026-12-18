@@ -403,6 +403,22 @@ flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
 
+// The scene probe (Renderer::sceneProbe): six square faces of the world
+// around the camera, one array layer each, with mips for rough surfaces.
+// Face f looks along kProbeFwd[f] with kProbeUp[f] up (Renderer::kProbeFaces).
+uniform sampler2DArray uProbe;
+uniform int uProbeOn;
+const vec3 kProbeFwd[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
+const vec3 kProbeUp[6] = vec3[6](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), vec3(0, 1, 0));
+vec3 probeLookup(vec3 d, float lod)
+{
+    vec3 a = abs(d);
+    int f = a.x >= a.y && a.x >= a.z ? (d.x > 0.0 ? 0 : 1) : a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5);
+    vec3 F = kProbeFwd[f], U = kProbeUp[f];
+    vec2 ndc = vec2(dot(d, cross(F, U)), dot(d, U)) / max(dot(d, F), 1e-4);
+    return textureLod(uProbe, vec3(ndc * 0.5 + 0.5, float(f)), lod).rgb;
+}
+
 float sunShadow()
 {
     if (uShadowsEnabled == 0) return 1.0;
@@ -505,6 +521,42 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
     return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
 }
 
+// One window's light (look step 5): who is in, and what lamp they use.
+// building: a seed per building (or face), cell: the window's (bay, storey),
+// night: 0 day .. 1 night, t: seconds. Offices light whole floors (a few
+// desks dark), homes light rooms one by one; every few minutes someone
+// switches a light on or off; a stairwell column stays lit at night; lamps
+// run warm incandescent to cool fluorescent, with the odd flickering TV or
+// coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+vec4 windowLight(float building, vec2 cell, float night, float t)
+{
+    bool office = fract(building * 5.31) > 0.62;
+    float rnd = hash12(cell + vec2(building * 71.0, building * 29.0));
+    float period = 180.0 + 420.0 * fract(rnd * 31.7);
+    float flip = hash12(vec2(rnd * 97.0, floor(t / period + fract(rnd * 3.1))));
+    float on;
+    if (office) {
+        float occ = mix(0.75, 0.32, night) * mix(0.7, 1.3, fract(building * 9.73));
+        on = step(hash12(vec2(cell.y, building * 113.0)), occ) * step(0.1, fract(rnd * 17.3));
+        on = max(on, step(0.985, mix(rnd, flip, 0.5)));
+    } else {
+        float occ = mix(0.08, 0.5, night) * mix(0.6, 1.4, fract(building * 9.73));
+        on = step(mix(rnd, flip, 0.3), occ);
+    }
+    on = max(on, step(0.94, hash12(vec2(cell.x, building * 7.0))) * step(0.5, night)); // the stairwell
+    float p = fract(rnd * 37.0 + building * 3.3);
+    vec3 c;
+    if (office)
+        c = p < 0.55 ? vec3(0.80, 0.90, 1.0) : (p < 0.85 ? vec3(0.96, 0.95, 0.90) : vec3(1.0, 0.82, 0.60));
+    else if (p < 0.42) c = vec3(1.0, 0.62, 0.32);
+    else if (p < 0.70) c = vec3(1.0, 0.78, 0.52);
+    else if (p < 0.84) c = vec3(0.95, 0.93, 0.86);
+    else if (p < 0.93) c = vec3(0.78, 0.88, 1.0);
+    else if (p < 0.975) c = vec3(0.30, 0.45, 1.0) * (0.6 + 0.4 * sin(t * 7.0 + rnd * 40.0) * sin(t * 2.3 + rnd * 9.0)); // a TV
+    else c = fract(rnd * 7.7) < 0.5 ? vec3(0.9, 0.3, 1.0) : vec3(1.0, 0.3, 0.4);
+    return vec4(c * (0.35 + 0.65 * fract(rnd * 13.0)) * on, on);
+}
+
 vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float night, out float lit)
 {
     vec3 dp1 = dFdx(P), dp2 = dFdy(P);
@@ -546,8 +598,10 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
         shade = 0.75;
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && fract(seed * 9.7) > 0.4) c = vec3(0.25, 0.2, 0.18);
     }
-    lit = step(mix(0.88, 0.45, night), fract(seed * 17.31));
-    vec3 lamp = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.9, 1.0), step(0.75, fract(seed * 41.7)));
+    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    vec4 wl = windowLight(fract(qs * 3.7), vec2(floor(fract(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, uTime);
+    lit = wl.a;
+    vec3 lamp = wl.rgb * 1.3;
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - vec2(0.5, 0.4), h.xz - vec2(0.5, 0.4)));
     vec3 daylight = (uSkyHorizon * 0.6 + uSkyZenith * 0.4) * uAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     vec3 light = daylight + lamp * lit * mix(0.9, 2.2, night) * lampFall;
@@ -741,11 +795,12 @@ void main()
         roughness = mix(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
         mirror = w * (0.2 + 0.35 * fract(rnd * 7.31)); // some panes catch the sky, some show the room
-        float lit = step(mix(0.9, 0.62, uNightLights), rnd) * (window ? 1.0 : 0.0);
-        if (storefront) lit = window ? mix(0.15, 1.0, uNightLights) : 0.0;
-        vec3 lamp = mix(vec3(1.0, 0.70, 0.40), vec3(0.80, 0.88, 1.0), step(0.8, fract(rnd * 37.0)));
-        emissive = lamp * lit * mix(0.05, 0.45, uNightLights) * (0.35 + 0.65 * fract(rnd * 13.0));
-        emissive += lamp * w * (1.0 - detail) * uNightLights * 0.12;
+        vec4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, uNightLights, uTime);
+        vec3 lamp = wl.rgb;
+        if (storefront) lamp = window ? vec3(1.0, 0.78, 0.55) * mix(0.15, 1.0, uNightLights) : vec3(0.0);
+        else if (!window) lamp = vec3(0.0);
+        emissive = lamp * mix(0.05, 0.45, uNightLights);
+        emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
         vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
@@ -764,9 +819,9 @@ void main()
         albedo = mix(vAlbedo * 0.25, vec3(0.12), frame);
         roughness = mix(0.03, 0.4, frame);
         mirror = 1.0 - frame;
-        float rnd = hash12(floor(vec2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
-        vec3 office = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.8, 0.55), step(0.7, fract(rnd * 23.0)));
-        emissive = office * step(mix(0.97, 0.72, uNightLights), rnd) * uNightLights * 0.3 * (1.0 - frame);
+        float tower = hash12(floor(vAlbedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
+        vec4 wl = windowLight(tower, floor(vec2(across / 4.8, P.y / 3.4)), uNightLights, uTime);
+        emissive = wl.rgb * uNightLights * 0.2 * (1.0 - frame);
     } else if (vMaterial == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);
@@ -1005,16 +1060,24 @@ void main()
         ambientPart = ambient;
     }
 
-    // Reflections: the sky (OpenGL has no screen-space reflections).
+    // Reflections: the scene probe (the streets and buildings around), or just the sky.
     if (!indoors) {
         vec2 brdf = envBRDF(NdotV, roughness);
         vec3 envSpec = f0 * brdf.x + brdf.y;
         vec3 R = reflect(-V, N);
-        vec3 refl = mirror > 0.05 ? skyWithClouds(R, uTime) : skyColor(R);
-        refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
-        refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
-        if (vMaterial == MAT_CARGLASS)
-            refl *= 0.55; // the street and buildings reflected in it are darker than open sky
+        vec3 refl;
+#ifndef PROBE
+        if (uProbeOn != 0) {
+            refl = probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0));
+        } else
+#endif
+        {
+            refl = mirror > 0.05 ? skyWithClouds(R, uTime) : skyColor(R);
+            refl = mix(refl, uGroundBounce * 0.5, smoothstep(0.05, -0.3, R.y));
+            refl = mix(refl, uSkyHorizon * 0.5 + uGroundBounce * 0.5, clamp(roughness * 1.2, 0.0, 1.0));
+            if (vMaterial == MAT_CARGLASS)
+                refl *= 0.55; // the street and buildings reflected in it are darker than open sky
+        }
         float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
         float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
         color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;
@@ -1029,6 +1092,10 @@ void main()
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
+#ifndef PROBE
+        if (!indoors && uProbeOn != 0)
+            refl = probeLookup(reflect(-V, N), 0.0);
+#endif
         color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (vMaterial == MAT_CARGLASS) {

@@ -41,7 +41,7 @@ cbuffer FrameConstants : register(b0)
     float gShadowsEnabled; float gShadowTexel; float gWetness; float gNightLights;
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
     float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
-    float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
+    float gCloudCover; float gCloudDensity; float gAurora; float gProbeOn; // gProbeOn: the scene probe holds the world (1) or nothing yet (0)
     float4 gGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
     float4 gGradeBalance;    // rgb white balance, w saturation
     float4 gGradeShadows;    // rgb tint at black, w S-curve amount
@@ -85,6 +85,7 @@ Texture2DArray tShadowMap : register(t3);
 Texture2DArray tAlbedo : register(t4);    // surface textures, one layer per texture set
 Texture2DArray tNormalMap : register(t5);
 Texture2DArray tArm : register(t6);       // ambient occlusion, roughness, metalness
+Texture2DArray tProbe : register(t9);     // the scene probe: one slice per face, with mips (probe-down passes: one face, one mip)
 
 SamplerState sLinear : register(s0);
 SamplerState sPoint : register(s1);
@@ -150,6 +151,21 @@ float3 skyWithClouds(float3 dir)
     cloud += gSunColor * gSunIntensity * pow(s, 12.0) * (1.0 - cover) * 0.6 * cover * 4.0; // silver lining
     float fade = smoothstep(0.0, 0.22, dir.y);
     return lerp(sky, lerp(cloud, sky, 1.0 - fade), cover * fade * 0.92);
+}
+
+// The scene probe (Renderer::sceneProbe): six square faces of the world
+// around the camera, with mips for rough surfaces. Face f looks along
+// kProbeFwd[f] with kProbeUp[f] up (Renderer::kProbeFaces). Rows run top
+// down here (v = 0 is the face's top), the other way round from OpenGL.
+static const float3 kProbeFwd[6] = {float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1)};
+static const float3 kProbeUp[6] = {float3(0, 1, 0), float3(0, 1, 0), float3(0, 0, 1), float3(0, 0, -1), float3(0, 1, 0), float3(0, 1, 0)};
+float3 probeLookup(float3 d, float lod)
+{
+    float3 a = abs(d);
+    int f = (a.x >= a.y && a.x >= a.z) ? (d.x > 0.0 ? 0 : 1) : (a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5));
+    float3 F = kProbeFwd[f], U = kProbeUp[f];
+    float2 ndc = float2(dot(d, cross(F, U)), dot(d, U)) / max(dot(d, F), 1e-4);
+    return tProbe.SampleLevel(sLinear, float3(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, float(f)), lod).rgb;
 }
 
 // What a mirror sees in direction R when the screen doesn't show it.
@@ -499,7 +515,13 @@ LitVSOut LitVS(VSIn i)
     o.uv = i.uv;
     o.mat = (uint)(i.mat + 0.5);
     o.layer = (int)floor(i.layer + 0.5);
+#ifdef PROBE
+    // A scene probe face: its view-projection's rows come in the draw constants.
+    float4 p = float4(o.rel, 1.0);
+    o.svPos = float4(dot(gDrawParams, p), dot(gMeshRot0, p), dot(gMeshRot1, p), dot(gMeshRot2, p));
+#else
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
+#endif
     o.curClip = mul(gViewProjNoJitter, float4(o.rel, 1.0));
     o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz, 1.0));
     return o;
@@ -608,6 +630,42 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // into a box behind the glass, so you see walls, floor and ceiling with
 // real perspective, from any angle, at the cost of a few instructions.
 // uv: 0..1 across the pane (v down). seed: 0..1. size: pane width/height (m).
+// One window's light (look step 5): who is in, and what lamp they use.
+// building: a seed per building (or face), cell: the window's (bay, storey),
+// night: 0 day .. 1 night, t: seconds. Offices light whole floors (a few
+// desks dark), homes light rooms one by one; every few minutes someone
+// switches a light on or off; a stairwell column stays lit at night; lamps
+// run warm incandescent to cool fluorescent, with the odd flickering TV or
+// coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+float4 windowLight(float building, float2 cell, float night, float t)
+{
+    bool office = frac(building * 5.31) > 0.62;
+    float rnd = hash12(cell + float2(building * 71.0, building * 29.0));
+    float period = 180.0 + 420.0 * frac(rnd * 31.7);
+    float flip = hash12(float2(rnd * 97.0, floor(t / period + frac(rnd * 3.1))));
+    float on;
+    if (office) {
+        float occ = lerp(0.75, 0.32, night) * lerp(0.7, 1.3, frac(building * 9.73));
+        on = step(hash12(float2(cell.y, building * 113.0)), occ) * step(0.1, frac(rnd * 17.3));
+        on = max(on, step(0.985, lerp(rnd, flip, 0.5)));
+    } else {
+        float occ = lerp(0.08, 0.5, night) * lerp(0.6, 1.4, frac(building * 9.73));
+        on = step(lerp(rnd, flip, 0.3), occ);
+    }
+    on = max(on, step(0.94, hash12(float2(cell.x, building * 7.0))) * step(0.5, night)); // the stairwell
+    float p = frac(rnd * 37.0 + building * 3.3);
+    float3 c;
+    if (office)
+        c = p < 0.55 ? float3(0.80, 0.90, 1.0) : (p < 0.85 ? float3(0.96, 0.95, 0.90) : float3(1.0, 0.82, 0.60));
+    else if (p < 0.42) c = float3(1.0, 0.62, 0.32);
+    else if (p < 0.70) c = float3(1.0, 0.78, 0.52);
+    else if (p < 0.84) c = float3(0.95, 0.93, 0.86);
+    else if (p < 0.93) c = float3(0.78, 0.88, 1.0);
+    else if (p < 0.975) c = float3(0.30, 0.45, 1.0) * (0.6 + 0.4 * sin(t * 7.0 + rnd * 40.0) * sin(t * 2.3 + rnd * 9.0)); // a TV
+    else c = frac(rnd * 7.7) < 0.5 ? float3(0.9, 0.3, 1.0) : float3(1.0, 0.3, 0.4);
+    return float4(c * (0.35 + 0.65 * frac(rnd * 13.0)) * on, on);
+}
+
 float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
 {
     float3 dp1 = ddx(P), dp2 = ddy(P);
@@ -654,8 +712,10 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
     }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
-    lit = step(lerp(0.88, 0.45, night), frac(seed * 17.31));
-    float3 lamp = lerp(float3(1.0, 0.72, 0.45), float3(0.85, 0.9, 1.0), step(0.75, frac(seed * 41.7)));
+    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
+    lit = wl.a;
+    float3 lamp = wl.rgb * 1.3;
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
     float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
@@ -672,8 +732,10 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
 struct LitOut
 {
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
+#ifndef PROBE // a scene probe face has only the colour
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
+#endif
     float2 motion : SV_Target3;  // screen motion since last frame (uv units)
 };
 
@@ -704,10 +766,15 @@ float groundOcclusion(float3 rel, float3 N)
 StructuredBuffer<uint4> gLights : register(t17);
 uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
 
+#ifdef PROBE
+static const bool kNoLocalLights = true; // the grid's cells are the main camera's screen tiles
+#else
+static const bool kNoLocalLights = false;
+#endif
 float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
-    if (gLightGrid.w < 0.5)
+    if (kNoLocalLights || gLightGrid.w < 0.5)
         return sum;
     float depth = dot(rel, gCameraForward);
     uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
@@ -892,11 +959,12 @@ LitOut LitPS(LitVSOut i)
         metal *= 1.0 - w;
         mirror = w * (0.2 + 0.35 * frac(rnd * 7.31)); // some panes catch the sky, some show the room
         // Lights on inside: a few by day, most at night, warm or cool.
-        float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
-        if (storefront) lit = window ? lerp(0.15, 1.0, gNightLights) : 0.0;
-        float3 lamp = lerp(float3(1.0, 0.70, 0.40), float3(0.80, 0.88, 1.0), step(0.8, frac(rnd * 37.0)));
-        emissive = lamp * lit * lerp(0.05, 0.45, gNightLights) * (0.35 + 0.65 * frac(rnd * 13.0));
-        emissive += lamp * w * (1.0 - detail) * gNightLights * 0.12; // far away: the average glow
+        float4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, gNightLights, gTime);
+        float3 lamp = wl.rgb;
+        if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
+        else if (!window) lamp = float3(0.0, 0.0, 0.0);
+        emissive = lamp * lerp(0.05, 0.45, gNightLights);
+        emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
@@ -916,9 +984,9 @@ LitOut LitPS(LitVSOut i)
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
-        float rnd = hash12(floor(float2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
-        float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
-        emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
+        float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
+        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
+        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
@@ -1176,9 +1244,16 @@ LitOut LitPS(LitVSOut i)
     float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
+#ifdef PROBE
+    bool deferReflection = false; // no composite pass after a probe face
+    bool probeOn = false;
+#else
     bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
+    bool probeOn = gProbeOn > 0.5;
+#endif
     if (!deferReflection) {
-        float3 rough = lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
+        float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
+                               : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
         color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
     } else {
@@ -1194,7 +1269,7 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
-        float3 refl = indoors ? color * 0.6 + 0.03 : skyReflection(R);
+        float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
         color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
@@ -1210,8 +1285,10 @@ LitOut LitPS(LitVSOut i)
 
     LitOut o;
     o.color = float4(color, paneAlpha);
+#ifndef PROBE
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+#endif
     o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
     return o;
 }
@@ -1245,7 +1322,7 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         float3 V = -rel / dist;
         float3 N = normalize(surf.xyz);
         float3 R = reflect(-V, N);
-        float3 refl = skyReflection(R);
+        float3 refl = gProbeOn > 0.5 ? probeLookup(R, 2.0) : skyReflection(R); // where the screen has nothing
 
         // Screen-space reflection: walk along the mirrored ray and look for
         // the first point where it goes behind something on screen.
@@ -1287,6 +1364,25 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         color += refl * weight;
     }
     return float4(color, 1.0);
+}
+
+// Scene probe face, before the scene: the sky. gDrawParams.xyz = the face's
+// forward direction, gMeshRot0.xyz its up (Renderer::kProbeFaces).
+float4 ProbeSkyPS(FullscreenOut i) : SV_Target
+{
+    float3 F = gDrawParams.xyz, U = gMeshRot0.xyz;
+    float2 ndc = float2(i.uv.x * 2.0 - 1.0, 1.0 - i.uv.y * 2.0);
+    float3 dir = normalize(F + cross(F, U) * ndc.x + U * ndc.y);
+    float3 c = volumetricSky(dir, gCameraPos, gTime, i.pos.xy);
+    float s = dot(dir, normalize(gSunDir));
+    c += gSunColor * gSunIntensity * 6.0 * smoothstep(0.9993, 0.9997, s);
+    return float4(c, 1.0);
+}
+
+// Scene probe mips: the next level of one face, half the size (t9 = that face's level above).
+float4 ProbeDownPS(FullscreenOut i) : SV_Target
+{
+    return float4(tProbe.SampleLevel(sLinear, float3(i.uv, 0.0), 0).rgb, 1.0);
 }
 
 // Bloom, going down: each level is half the size of the one before.

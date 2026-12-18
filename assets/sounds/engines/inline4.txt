@@ -1,0 +1,8 @@
+# inline4: grain windows in engines/inline4.flac. start_s length_s rpm load(1 on, 0 off)
+idle 900
+point 7.5000 7.0000 900 0
+point 14.5000 3.6000 2500 0
+point 18.1000 1.7000 6500 0
+point 0.0000 1.7000 900 1
+point 1.7000 4.4000 2500 1
+point 6.1000 1.4000 6500 1

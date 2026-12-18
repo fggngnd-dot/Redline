@@ -1068,7 +1068,9 @@ void Simulation::applyFight(const fight::FightEvents& ev)
             hit.impulse = h.impulse * 0.6f;
             hit.severity = std::min(1.0f, h.damage / 60.0f);
             // Light blows are shrugged off on the feet (Teo is tough); proper ones rock him.
-            if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
+            if (h.gun)
+                m_player->shot(hit, h.zone == 0 || h.zone == 3); // same rules as police fire
+            else if (h.damage > 6.0f || glm::length(h.impulse) > 70.0f)
                 m_player->stagger(hit);
         }
     }
@@ -1347,7 +1349,9 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
                     back = glm::normalize(glm::vec3(away.x, 0.0f, away.z));
                 hit.impulse = back * (10.0f + h.damage * 0.4f);
                 hit.severity = std::min(1.0f, h.damage / 90.0f);
-                m_player->stagger(hit);
+                // A round to the body: he flinches and keeps going. The legs or
+                // the head: a stagger (not more often than every couple of seconds).
+                m_player->shot(hit, h.zone == 0 || h.zone == 3);
             }
         }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {

@@ -576,9 +576,9 @@ Shy Town's kerbs fill up with real cars, and you can get in and drive any of the
   out through the windscreen as a ragdoll. Jumping out of a moving car
   rolls you along the road.
 - **Sound** (a small audio engine on **miniaudio**, public domain): every
-  engine is synthesised from its own firing pulses (four-cylinder buzz,
-  V8 burble, flat-six wail, electric whine), with overrun pops, plus tyre
-  squeal, road and wind noise, the horn (H) and crash sounds.
+  sound is a real recording (see "Real sound" below). Engines are grains of
+  real engines recorded at known revs, retuned to follow the revs, plus tyre
+  squeal, road noise, the horn (H), sirens and crash sounds.
   `--audio-demo out.wav` writes a sample of all of it to a file.
 - Parked cars sit along the kerbs of every town street; the ones near you
   are real physics cars you can push, hit or steal.
@@ -586,6 +586,37 @@ Shy Town's kerbs fill up with real cars, and you can get in and drive any of the
 Driving controls are in the table further down. Test flags:
 `--drive N` starts you in car model N (0-7), `--showroom` lines every model
 up along the street, `--mute` turns the sound off.
+
+## Real sound
+
+Redline's standing rule: **no synthesised sound**. Every sound is a real
+recording (only the police radio's voices are text-to-speech):
+
+- **Engines**: short windows of real engines recorded at known revs and load
+  (a Mercedes 190E 2.3-16V on a dyno, on and off throttle; a hot-rod V8 revved
+  from idle to 6000; a Chevy V8 dyno pull; a Tesla launch), played as
+  overlapping grains, crossfaded and retuned to the exact revs, with each
+  car's own recorded idle underneath. The six-cylinders have their own real
+  idles and, for now, borrow the four's dyno grains retuned 1.5x (a six fires
+  1.5x as often per turn).
+- **Guns**: a 9 mm pistol and a Glock 19X, an AR-15, a SCAR-H, a 20-gauge and
+  a Mossberg 500 fired at ranges and in fields, with a tail of real far-off
+  gunfire under each shot; real magazines, slides, pumps, shells, brass on
+  concrete, ricochets, and bullets into concrete, metal, glass and tyres.
+- **Streets**: sirens recorded in Manhattan and on US streets, horns on a
+  Brooklyn corner, tyres squealing round a microphone, a car rolling on asphalt,
+  real car crashes.
+- **Menus**: real switches and a camera lever for clicks, a Mercedes starting
+  and revving into a heavy metal hit for the logo, and a slide-guitar blues
+  riff on an acoustic guitar for the theme.
+- **Police radio**: a real walkie-talkie keying up and its squelch tail, and
+  real static between stations under the voice.
+
+They are FLAC files in `assets/sounds` (about 11 MB, copied next to the game
+on configure), cut from Freesound recordings under CC0 or CC BY (never NC) by
+`tools/sounds/build_sounds.py`, which also writes the credits in
+`assets/sounds/CREDITS.md`. `RedlineSoundChecks` fails if any `Voice` in the
+code is not one that plays recordings.
 
 ## Milestone 5: the realistic look
 
@@ -911,7 +942,8 @@ engine/              The Redline engine: a reusable library. Future games link t
     WorldStreamer.h  Loads/unloads world chunks around the camera on background threads
     Frustum.h        Skips drawing things that are off screen
     FlyCamera.h      Free-fly camera
-    Audio.h          Sound output (miniaudio) and a mixer for synthesised voices
+    Audio.h          Sound output (miniaudio) and the mixer
+    SoundBank.h      Recorded sounds (assets/sounds/*.flac): one-shots and loops
     physics/         Physics on Jolt: PhysicsWorld (bodies, ray casts, impacts), CollisionStreamer
                      (solid world around you), CharacterController (walking), Humanoid
                      (skeleton, joint limits, ragdoll with muscles), Vehicle (cars:

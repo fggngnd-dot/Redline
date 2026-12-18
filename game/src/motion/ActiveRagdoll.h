@@ -85,6 +85,12 @@ public:
     float facing() const { return m_facing; }
     // How long to lie there before getting up (seconds; hurt people stay longer).
     void setStayDown(float seconds) { m_stayDown = seconds; }
+    // How hard they are to knock off balance (1 = anyone on the street; Teo
+    // is tougher): every hit's loss of balance is divided by it.
+    void setToughness(float t) { m_toughness = t > 0.1f ? t : 0.1f; }
+    // Lying down, does a hit keep them down longer? (Yes for passers-by; not
+    // for Teo, who would otherwise never get up under steady fire.)
+    void setHitsKeepDown(bool keep) { m_hitsKeepDown = keep; }
     // Where a hand is clutching (a wound): bone and point local to it. -1 = none.
     int woundBone() const { return m_woundBone; }
 
@@ -125,6 +131,8 @@ private:
     bool m_fatal = false;      // m_dying ends in death (else they lie hurt)
     int m_steps = 0;
     int m_lastSwing = 0;
+    float m_toughness = 1.0f;
+    bool m_hitsKeepDown = true;
     std::array<Leg, 2> m_legs; // 0 left, 1 right
     glm::vec3 m_fallDir{0.0f, 0.0f, 1.0f};
     // The balance model: where the hips are heading (horizontal), and the

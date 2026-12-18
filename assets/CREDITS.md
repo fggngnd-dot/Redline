@@ -1,5 +1,7 @@
 # Asset credits
 
+Sounds: every sound is a real recording, credited in [sounds/CREDITS.md](sounds/CREDITS.md).
+
 Every texture, model and body below is **CC0** (public domain): free to use in a commercial game,
 change and redistribute, with no credit required. We credit the makers anyway, with thanks.
 The sign fonts are under the **SIL Open Font License**, which also allows use in a commercial game;

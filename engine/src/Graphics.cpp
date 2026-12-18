@@ -1,5 +1,6 @@
 #include "redline/Graphics.h"
 #include "redline/Log.h"
+#include "redline/Frustum.h"
 #include "redline/Profiler.h"
 
 #include "gl/GLRenderer.h"
@@ -15,6 +16,7 @@
 #include <exception>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <string>
 
 namespace redline {
@@ -56,6 +58,13 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
     matchMotion(firstInstance);
+    for (const Mesh* m : coarseMeshes)
+        if (m && m->gpu())
+            m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f), -1, 0.0f, true});
+    m_coarseHidden.clear();
+    m_coarseHidden.insert(coarseReplaced.begin(), coarseReplaced.end());
+    coarseMeshes.clear();
+    coarseReplaced.clear();
 }
 
 void Renderer::matchMotion(size_t firstInstance)
@@ -212,6 +221,82 @@ void Renderer::finishTaaFrame()
         return;
     m_taa.history ^= 1;
     ++m_taa.frame;
+}
+
+// Scene probe faces. Must match probeLookup() in both renderers' shaders.
+const Renderer::ProbeFace Renderer::kProbeFaces[6] = {
+    {{1, 0, 0}, {0, 1, 0}},  {{-1, 0, 0}, {0, 1, 0}}, {{0, 1, 0}, {0, 0, 1}},
+    {{0, -1, 0}, {0, 0, -1}}, {{0, 0, 1}, {0, 1, 0}},  {{0, 0, -1}, {0, 1, 0}},
+};
+
+glm::mat4 Renderer::probeView(int face)
+{
+    return glm::lookAt(glm::vec3(0.0f), kProbeFaces[face].forward, kProbeFaces[face].up);
+}
+
+glm::mat4 Renderer::probeProjection()
+{
+    return glm::perspective(glm::radians(90.0f), 1.0f, 0.3f, 16000.0f);
+}
+
+void Renderer::planProbeFaces(const glm::vec3& camera, std::vector<int>& faces)
+{
+    faces.clear();
+    if (!sceneProbe || !reflectionsEnabled) {
+        m_probe.valid = false;
+        return;
+    }
+    const glm::vec3 moved = camera - m_probe.center;
+    if (!m_probe.valid || glm::dot(moved, moved) > 40.0f * 40.0f) {
+        for (int f = 0; f < 6; ++f)
+            faces.push_back(f);
+        m_probe.valid = true;
+        m_probe.next = 0;
+    } else {
+        const int n = std::clamp(probeFacesPerFrame, 1, 6);
+        for (int k = 0; k < n; ++k) {
+            faces.push_back(m_probe.next);
+            m_probe.next = (m_probe.next + 1) % 6;
+        }
+    }
+    m_probe.center = camera;
+    m_stats.probeFaces = faces.size();
+}
+
+void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uint32_t>& out)
+{
+    const Frustum frustum(probeProjection() * glm::translate(probeView(face), -center));
+    // One probe pixel at distance d is about d * 2 / kProbeSize metres across.
+    const float pixel = 2.0f / float(kProbeSize);
+    static const bool dbg = std::getenv("REDLINE_PROBE_LOG") != nullptr;
+    size_t tris[5] = {}, count[5] = {};
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh))
+            continue;
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        const float extent = std::max({size.x, size.y, size.z});
+        const glm::vec3 nearest = glm::clamp(center, d.bounds.min, d.bounds.max);
+        const float dist = glm::length(nearest - center);
+        if (!d.coarseOnly && extent < dist * pixel * 4.0f)
+            continue; // props, trees and cars under ~4 pixels
+        if (extent < 9.0f && dist < 4.0f)
+            continue; // the player's car, the player, things brushing the camera
+        if (!frustum.intersects(d.bounds))
+            continue;
+        out.push_back(i);
+        m_stats.probeTriangles += d.mesh->triangleCount();
+        if (dbg) {
+            const int bucket = isHorizonDraw(d.params) ? 4 : d.coarseOnly ? 3 : dist < 200.0f ? 0 : dist < 1000.0f ? 1 : 2;
+            tris[bucket] += d.mesh->triangleCount();
+            ++count[bucket];
+        }
+    }
+    if (dbg)
+        std::fprintf(stderr, "probe face %d: near %zu/%zuk, mid %zu/%zuk, far %zu/%zuk, coarse %zu/%zuk, horizon %zu/%zuk\n", face,
+                     count[0], tris[0] / 1000, count[1], tris[1] / 1000, count[2], tris[2] / 1000, count[3], tris[3] / 1000,
+                     count[4], tris[4] / 1000);
 }
 
 bool Renderer::prepareOcclusion(const CameraView& camera)
