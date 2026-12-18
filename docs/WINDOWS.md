@@ -183,6 +183,12 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Walk a downtown street: litter along the kerbs, nothing floating or sunk into the road, and paper skittering in a gust.
 - [ ] `--time 3 --wet`: a low mist in the streets with halos round the lamps.
 
+**Who's out, where and when (perf step 9).** How busy the sidewalks are, who is out and what they get up to now follow a population table by kind of district and hour, in `assets/population/population.txt`. Office workers fill downtown in the morning and at lunch, older people keep to the neighbourhoods and parks in the day, joggers come out early and after work, the industrial streets empty at night, and the whole city thins out after midnight. Edit the file while the game runs and the streets change within a second (or dev menu WORLD > Reload population). Streets also have scenario points, worked out from the street furniture and shop fronts: people walking by step over to make a call at a payphone, read the papers, post a letter, feed a meter, look in a shop window or sit on a bench (they sit down properly now), have a smoke by the dumpsters in working hours, or a smoke and a beer outside the diners and corner stores at night. People also step aside for an ambulance that wants to get through, and wait at the crossing for a siren.
+
+- [ ] Stand on a downtown corner at 8-9 AM and again at 3 AM: a busy, suited crowd, then a few stragglers.
+- [ ] Watch a payphone, a bench or a shop window for a minute: someone stops to use it, then walks on.
+- [ ] Change `people=` for `[downtown]` in the file while playing: the streets fill or empty.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on

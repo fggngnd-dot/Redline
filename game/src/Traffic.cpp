@@ -725,6 +725,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
                 if (o.carId == a->car->id) {
                     o.siren = a->orders.siren && !a->hold;
                     o.parkedService = a->hold || a->arrived;
+                    o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
                 }
     for (const auto& a : m_agents)
         if (!a->car) {
@@ -756,6 +757,13 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             makeGhost(a);
             a.squeeze = 8.0f;
             a.wedgedTime = 0.0f;
+        } else if (a.car && a.unit && !a.hold && !a.arrived && a.stillTime > 75.0f && dist > 12.0f) {
+            // Boxed in for over a minute (a crowd, a fight in the road, wrecks all round):
+            // it finds a way through rather than wait there all day.
+            makeGhost(a);
+            a.squeeze = 8.0f;
+            a.stillTime = 0.0f;
+            a.blockedTime = 0.0f;
         } else if (a.car && a.unit && a.blockedTime > 20.0f && dist > 30.0f && !a.hold) {
             // An emergency vehicle stuck in a jam away from the player: it slips through as a ghost.
             makeGhost(a);
@@ -797,6 +805,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     a.previousPosition = a.position;
     a.previousYaw = a.yaw;
     a.modeTime += dt;
+    a.stillTime = (a.unit && !a.hold && !a.arrived && a.speed < 0.8f) ? a.stillTime + dt : 0.0f;
     a.hornCooldown = std::max(0.0f, a.hornCooldown - dt);
     Random rng(hashOf(a.driverSeed, a.id, uint64_t(time * 10.0f)));
 
@@ -1076,6 +1085,8 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                 if (!oncoming)
                     a.overtake = 3.0f + alongMe / 6.0f;
             }
+            if (o.person && a.unit && a.car && a.blockedTime > 8.0f && alongMe < 15.0f && a.overtake <= 0.0f && !a.orders.chase)
+                a.overtake = 3.0f + alongMe / 6.0f; // people who won't move (a fight in the road): go round them
             if (o.person)
                 obstacleStop = std::min(obstacleStop, edge - 2.5f);
             else if (edge - a.gap < obstacleStop) {

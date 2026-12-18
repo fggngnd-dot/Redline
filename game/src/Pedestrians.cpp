@@ -364,7 +364,9 @@ void PedestrianSystem::chooseNext(const World& w, Pedestrian& p, const glm::vec3
 void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool initial)
 {
     const glm::vec2 c{centre.x, centre.z};
-    const float busy = std::clamp(w.density(c) * 1.25f + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
+    // How full the sidewalks are here at this hour (the population table, Population.h).
+    const float people = populationAt(w, c).people;
+    const float busy = std::clamp(w.density(c) * 1.25f * people + (w.settlementAt(c) ? 0.1f : 0.0f), 0.04f, 1.0f);
     const int target = std::max(2, int(float(maxPeople) * busy));
     if (int(m_people.size()) >= target)
         return;
@@ -399,7 +401,8 @@ void PedestrianSystem::spawnAround(const World& w, const glm::vec3& centre, bool
         if (!clear)
             continue;
         p.id = m_nextId++;
-        p.look = rng.range(0, std::min(kCivilianLooks, int(looks.size())) - 1);
+        // Who's about here at this hour: office workers downtown on weekday hours, older people in the day...
+        p.look = pickLook(populationAt(w, at), p.seed, std::min(kCivilianLooks, int(looks.size())));
         p.walkSpeed = looks[size_t(p.look)].walkSpeed;
         p.position = {at.x, groundY(w, at), at.y};
         p.yaw = yawToward(b - a);
@@ -1211,6 +1214,33 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                                 damage::mobility(p.wounds);
             if (!fleeing && p.follow && followLeader(p, want, faceYaw, faceSet))
                 break; // beside their friend (who picks the way)
+            if (p.toPoint && p.state == S::Walking) {
+                // Over to a scenario point (ScenarioPoints.h), then stop and use it.
+                const glm::vec2 to = p.pointAt - pos;
+                const float dist = glm::length(to);
+                if (dist < 0.3f) {
+                    p.toPoint = false;
+                    p.state = S::Idle;
+                    p.stateTime = 0.0f;
+                    p.facePoint = true;
+                    p.faceTo = pos + glm::vec2(std::sin(p.pointYaw), std::cos(p.pointYaw)) * 4.0f;
+                    if (p.pointSeat >= 0.0f) {
+                        // Backing onto the seat: on the spot, facing out.
+                        p.position.x = p.pointAt.x;
+                        p.position.z = p.pointAt.y;
+                        p.yaw = p.pointYaw;
+                        p.seatHeight = p.pointSeat;
+                        p.sitBlend = 0.0f;
+                    }
+                    p.activity = p.pointAct;
+                    p.activityTime = 0.0f;
+                    p.activityBlend = 0.0f;
+                    p.activityFor = p.pointStay;
+                    break;
+                }
+                want = to / dist * std::min(speed, 0.45f + dist * 1.1f);
+                break;
+            }
             if (len < (fleeing ? 1.2f : 0.45f)) {
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
@@ -1259,6 +1289,14 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 for (const TrafficObstacle& car : cars)
                     if (!car.person && glm::length(car.velocity) > 1.0f && glm::length(car.position - mid) < 26.0f &&
                         glm::dot(mid - car.position, car.velocity) > 0.0f)
+                        go = false;
+            }
+            if (go) {
+                // Lights and siren coming (or waiting at the crossing): hold back and let it through.
+                const glm::vec2 mid = (pos + t) * 0.5f;
+                for (const TrafficObstacle& car : cars)
+                    if (car.siren && glm::length(car.position - mid) < 32.0f &&
+                        (glm::length(car.velocity) < 1.0f || glm::dot(mid - car.position, car.velocity) > 0.0f))
                         go = false;
             }
             if (go && p.stateTime > 0.4f + float(p.id % 5) * 0.15f) {
@@ -1520,6 +1558,33 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         if (!onFoot(p.state))
             continue;
 
+        // Standing or milling about in front of an emergency vehicle that wants to get by
+        // (a crowd in the road, a panic): they step aside out of its way.
+        if (p.role == Pedestrian::Role::Civilian && !p.stationed &&
+            (p.state == S::Walking || p.state == S::Crossing || p.state == S::WaitingToCross || p.state == S::Idle ||
+             p.state == S::Fleeing || p.state == S::Startled || p.state == S::Fighting || p.state == S::Watching) &&
+            p.seatHeight < 0.0f) {
+            for (const TrafficObstacle& car : cars) {
+                if (car.person || !car.serviceDriving)
+                    continue;
+                const glm::vec2 rel = pos - car.position;
+                if (glm::dot(rel, rel) > 100.0f)
+                    continue;
+                const glm::vec2 fwd = glm::length(car.forward) > 1e-3f ? glm::normalize(car.forward) : glm::vec2(0.0f, 1.0f);
+                const glm::vec2 right(fwd.y, -fwd.x);
+                const float along = glm::dot(rel, fwd), across = glm::dot(rel, right);
+                // (Drivers stop for anyone within about 2 m of their path and 8 m ahead.)
+                if (along > car.halfLength - 0.6f && along < car.halfLength + 10.0f && std::abs(across) < car.halfWidth + 1.8f) {
+                    want = right * ((across >= 0.0f ? 1.0f : -1.0f) * 2.4f);
+                    if (p.state == S::Idle || p.state == S::WaitingToCross) {
+                        endActivity(p, false);
+                        p.state = S::Walking;
+                        p.stateTime = 0.0f;
+                    }
+                    break;
+                }
+            }
+        }
         // Keep a little room from the people around them.
         if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
             ((p.state == S::Responding || p.state == S::Investigating || p.state == S::Watching) && glm::length(want) > 0.3f)) {

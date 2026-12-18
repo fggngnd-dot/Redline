@@ -822,6 +822,17 @@ void Simulation::lookAround(const SimInput& input)
         o.player = car.get() == m_playerCar;
         m_scratchCars.push_back(o);
     }
+    // Emergency vehicles among them: people hold back at crossings for a siren and
+    // step out of the way of one that wants to get by.
+    for (const auto& a : m_traffic->agents())
+        if (a->unit && a->car)
+            for (TrafficObstacle& o : m_scratchCars)
+                if (o.carId == a->car->id) {
+                    o.siren = a->orders.siren && !a->hold;
+                    o.parkedService = a->hold || a->arrived;
+                    o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
+                    break;
+                }
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);

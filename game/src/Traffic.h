@@ -35,6 +35,7 @@ struct TrafficObstacle {
     bool player = false;   // the player, or the player's car
     uint32_t carId = 0;    // a car's id (so a car doesn't see itself)
     bool siren = false;          // an emergency vehicle on lights and siren: pull over
+    bool serviceDriving = false; // an emergency vehicle on its way somewhere (people step out of its way)
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
 };
@@ -103,6 +104,7 @@ struct TrafficAgent {
     float blockedTime = 0.0f;     // seconds held up by someone who isn't moving
     float wedgedTime = 0.0f;      // an emergency vehicle not moving with nothing in its way (stuck after a crash)
     float crawlTime = 0.0f;       // seconds an emergency vehicle has crept along behind a slow car
+    float stillTime = 0.0f;       // seconds an emergency vehicle on its way has hardly moved (whatever the reason)
     float hornCooldown = 0.0f;
     float swerve = 0.0f;          // metres to the side, dodging (decays)
     float lostTime = 0.0f;        // seconds off its route (after a crash)
