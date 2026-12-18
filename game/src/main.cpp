@@ -2009,6 +2009,12 @@ int run(int argc, char** argv)
             if (opt.vendorPick > 0 && frame == 6)
                 shopIn.browse = opt.vendorPick;
         }
+        if (opt.crashDemo >= 0 && frame > opt.crashDemo && (frame - opt.crashDemo) % 30 == 0)
+            for (const CrashRun& run : crashRuns) {
+                const glm::vec3 p = run.car->current.position;
+                redline::log::info("Crash demo frame " + std::to_string(frame) + ": model " + std::to_string(run.car->model) +
+                                   " at " + std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z));
+            }
         if (frame == opt.crashDemo)
             for (const CrashRun& run : crashRuns) {
                 JPH::BodyInterface& bi = sim.physics().bodies();

@@ -73,7 +73,7 @@ DamageView::DamageView(const std::vector<CarModelData>& models, const CrashSyste
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.07f, 0.07f, 0.075f}, Material::Plain, 10, 7);
+        mb.ellipsoid({0, 0, 0}, {0.5f, 0.42f, 0.5f}, {0.11f, 0.11f, 0.115f}, Material::Plain, 10, 7);
         m_smoke = std::make_unique<redline::Mesh>(mb.data());
     }
     {
@@ -323,7 +323,9 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             const float size = (0.25f + age * (smoke ? 1.8f : 1.1f)) * rate * (1.0f - age * 0.45f);
             if (size < 0.04f)
                 continue;
-            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size), at});
+            // Flags 32 + 64: drawn see-through with soft edges, x = opacity, fading as the puff spreads.
+            const float opacity = (smoke ? 0.8f : 0.55f) * (1.0f - age) * std::min(1.0f, age * 8.0f);
+            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 96)});
         }
     }
     return true;

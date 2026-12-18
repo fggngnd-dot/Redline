@@ -760,7 +760,7 @@ void CrashSystem::apply(Car& car, CarCrash& c)
     if (r.crashed) {
         ++car.damageVersion;
         car.damage = std::max(car.damage, std::max(c.severity, std::clamp(c.lastCrush / 0.9f, 0.0f, 1.0f)));
-        if (!r.hull.empty() && !std::getenv("REDLINE_NO_HULL"))
+        if (!r.hull.empty())
             v.setHull(r.hull);
         if (glm::length(r.shift) > 0.01f) {
             const glm::vec3 move = car.current.rotation * r.shift;
@@ -783,7 +783,7 @@ void CrashSystem::apply(Car& car, CarCrash& c)
                     e.involvesPlayer = car.driven;
                     m_events.push_back(e);
                 }
-            } else if (!std::getenv("REDLINE_NO_ALIGN")) {
+            } else {
                 v.setWheelAlignment(w, wd.offset, wd.tilt);
             }
         }
