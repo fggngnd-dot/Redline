@@ -1066,6 +1066,14 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     ps.aimDirection = noise.aimDirection;
     ps.fired = !noise.recent.empty() && noise.recent.back().time > noise.now - 0.05;
     ps.description = describePlayer();
+    {
+        const glm::vec2 at{ps.feet.x, ps.feet.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(at, &level);
+        ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
+                     (inland || m_world->groundHeight(at) < kWaterLevel);
+        ps.wind = m_wildlife->wind();
+    }
 
     // Attacking officers: the heat goes way up, and they've seen you do it.
     if (m_officersHit > 0) {

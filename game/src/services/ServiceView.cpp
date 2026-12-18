@@ -119,6 +119,59 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
                        std::vector<MeshInstance>& out)
 {
+    // Police dogs out of their cars.
+    {
+        using namespace wildlife;
+        if (!m_dogSkeleton) {
+            AnimalLook look;
+            look.species = SpeciesId::Wolf;
+            look.male = true;
+            look.scale = 0.92f;                   // a working shepherd, a bit under a big wolf
+            look.tint = glm::vec3(1.05f, 0.78f, 0.5f); // tan over the dark saddle
+            look.seed = 9;
+            m_dogSkeleton = std::make_unique<AnimalSkeleton>(look);
+            m_dogSkin = buildAnimalMesh(*m_dogSkeleton, true);
+        }
+        std::map<uint32_t, bool> seen;
+        for (const K9Dog& d : sim.services().dogs()) {
+            if (d.state == K9Dog::State::InCar)
+                continue;
+            const glm::vec3 feet = glm::mix(d.previousPosition, d.position, blend);
+            if (glm::length(feet - viewPos) > 150.0f)
+                continue;
+            AnimalMotion m;
+            m.phase = d.phase;
+            m.speed = d.speed;
+            m.graze = d.nose * 0.55f; // nose to the ground, not grazing
+            m.alert = d.state == K9Dog::State::Indicating ? 1.0f : 0.3f;
+            m.tailUp = d.state == K9Dog::State::Tracking || d.state == K9Dog::State::Indicating ? 0.6f : 0.2f;
+            m.lunge = d.state == K9Dog::State::Holding ? 0.5f + 0.5f * std::sin(time * 9.0f)
+                      : d.bark > 0.0f                 ? 0.25f
+                                                      : 0.0f;
+            m.time = time;
+            AnimalPose pose;
+            animate(*m_dogSkeleton, m, pose);
+            float yaw = d.previousYaw + std::remainder(d.yaw - d.previousYaw, 2.0f * kPi) * blend;
+            AnimalBones bones;
+            poseToWorld(*m_dogSkeleton, pose, feet, glm::angleAxis(yaw, glm::vec3(0, 1, 0)), bones);
+            const glm::vec3 anchor = bones[Chest].position;
+            m_dogBones.resize(AnimalBoneCount);
+            for (int b = 0; b < AnimalBoneCount; ++b)
+                m_dogBones[size_t(b)] = glm::translate(glm::mat4(1.0f), bones[size_t(b)].position - anchor) *
+                                        glm::mat4_cast(bones[size_t(b)].rotation);
+            redline::Bounds bounds;
+            redline::skinVertices(m_dogSkin, m_dogBones, m_dogVertices, bounds);
+            auto& mesh = m_dogMeshes[d.unit];
+            if (!mesh)
+                mesh = std::make_unique<redline::Mesh>(m_dogSkin.bindPose, redline::MeshUsage::Dynamic);
+            mesh->updateVertices(m_dogVertices, bounds);
+            out.push_back({mesh.get(), glm::mat3(1.0f), anchor});
+            seen[d.unit] = true;
+        }
+        for (auto it = m_dogMeshes.begin(); it != m_dogMeshes.end();)
+            it = seen.count(it->first) ? std::next(it) : m_dogMeshes.erase(it);
+    }
+
     // Light bars on emergency vehicles.
     for (const auto& a : sim.traffic().agents()) {
         if (!a->unit || !sim.carModels()[size_t(a->model)].hasLightBar)

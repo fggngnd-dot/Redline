@@ -61,7 +61,9 @@ add_library(RedlineGame STATIC
     src/services/Places.cpp
     src/services/Places.h
     src/services/RadioScript.cpp
+    src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
     src/services/Stations.cpp
