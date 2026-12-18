@@ -337,6 +337,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_hunting = std::make_unique<hunting::Hunting>();
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    m_city = std::make_unique<city::CityServices>(m_carModels);
+    m_city->setWorld(m_world.get());
+    setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -364,6 +367,8 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     streets::setPowerQuery(nullptr, nullptr);
+    setParkingFilter(nullptr, nullptr);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
@@ -390,6 +395,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_playerCar = nullptr;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -404,6 +410,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_fuel.reset(); // it looks at the old world
     m_fuelEvents.clear();
     m_world = std::move(world);
+    m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
@@ -431,6 +438,7 @@ void Simulation::resetAfterStressTest()
     m_cars->playerCarId = 0;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -538,6 +546,7 @@ void Simulation::getInOrOut()
             feet.y = ground.point.y + 0.03f;
         const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
         m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
+        m_cars->lastCarId = m_playerCar->id; // left where you parked it (towed if it's in the street cleaning's way)
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
         redline::log::info("Out of the car");
@@ -887,11 +896,84 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->clear();
     }
     serviceStep(m_disturbances);
+    stepCity(input);
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
     m_serviceDisturbances.clear();
     m_time += kStep;
+}
+
+void Simulation::stepCity(const SimInput& input)
+{
+    m_city->enabled = cityEnabled;
+    city::CityInput in;
+    in.clock = m_body->clock();
+    in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    in.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
+    in.playerCar = m_playerCar;
+    in.interact = input.cityAct;
+    in.cash = input.cash;
+    m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
+                 kStep);
+    for (city::CityEvent& e : m_city->takeEvents())
+        m_cityEvents.push_back(std::move(e));
+    if (m_cityEvents.size() > 64)
+        m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
+}
+
+bool Simulation::sendCityCrew(city::CrewKind kind)
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const glm::vec2 near{at.x, at.z};
+    switch (kind) {
+    case city::CrewKind::Garbage: return m_city->sendGarbageTruck(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
+    case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
+    case city::CrewKind::Tow: return towNearestCar();
+    }
+    return false;
+}
+
+bool Simulation::towNearestCar()
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const Car* best = nullptr;
+    float bestD = 60.0f;
+    for (const auto& c : m_cars->cars()) {
+        if (c.get() == m_playerCar || c->traffic || !c->slot || c->id == m_cars->lastCarId || m_city->towComing(c->id))
+            continue;
+        const float d = glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.z));
+        if (d < bestD) {
+            bestD = d;
+            best = c.get();
+        }
+    }
+    return best && m_city->sendTowTruck(*m_world, *m_traffic, *m_peds, *best, false);
+}
+
+void Simulation::impoundAfterArrest()
+{
+    // Arrested in or beside your own car: it goes to the auto pound. A stolen one goes back to
+    // its owner (it just isn't yours to come back for).
+    const uint32_t id = m_arrestCarId;
+    m_arrestCarId = 0;
+    if (!id)
+        return;
+    if (m_cars->lastCarId == id)
+        m_cars->lastCarId = 0;
+    for (const auto& c : m_cars->cars()) {
+        if (c->id != id)
+            continue;
+        if (c->keep || c->traffic || c->slot != 0 || m_services->record().stolen(c->id, 1e30f))
+            return;
+        m_city->impoundAfterArrest(*m_world, *m_cars, *c);
+        return;
+    }
 }
 
 void Simulation::stepWildlife(const SimInput& input)
@@ -1555,6 +1637,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
         m_bustedTimer = 3.0f;
         m_carrying.clear(); // evidence
+        // The car Teo was arrested in or beside (dealt with once he's been taken in).
+        m_arrestCarId = 0;
+        if (m_playerCar)
+            m_arrestCarId = m_playerCar->id;
+        else
+            for (const auto& c : m_cars->cars())
+                if (c->id == m_cars->lastCarId && glm::length(glm::vec2(c->current.position.x - m_player->feet().x,
+                                                                         c->current.position.z - m_player->feet().z)) < 40.0f)
+                    m_arrestCarId = c->id;
         m_combat->select(combat::WeaponId::Fists);
         m_messages.push_back("BUSTED");
     }
@@ -1576,8 +1667,10 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     if (m_bustedTimer > 0.0f) {
         m_bustedTimer -= kStep;
-        if (m_bustedTimer <= 0.0f)
+        if (m_bustedTimer <= 0.0f) {
             respawnAt(StationKind::Police, "Busted: released from");
+            impoundAfterArrest();
+        }
     }
 }
 

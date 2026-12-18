@@ -1,0 +1,193 @@
+#include "CityAudio.h"
+
+#include "CityServices.h"
+#include "../Simulation.h"
+
+#include <redline/Audio.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+
+namespace sandbox::city {
+
+using redline::audio::ClipPtr;
+using redline::audio::LoopVoice;
+using redline::audio::OneShotVoice;
+using redline::audio::SoundBank;
+
+namespace {
+
+float unit(uint32_t& s)
+{
+    s = s * 1664525u + 1013904223u;
+    return float(s >> 8) / float(1u << 24);
+}
+
+// How loud a sound `reach` metres across is at `dist` (the same law as WorldAudio's).
+float falloff(float dist, float reach)
+{
+    const float ref = std::max(2.0f, reach * 0.12f);
+    return dist > reach ? 0.0f : 1.0f / (1.0f + (dist / ref) * (dist / ref) * 0.5f);
+}
+
+} // namespace
+
+CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
+{
+    SoundBank& bank = SoundBank::shared();
+    m_tip = bank.takes("city/cart_tip");
+    m_brake = bank.takes("city/air_brake");
+    m_bed = bank.takes("city/tow_bed");
+    auto make = [&](Loop& l, const char* name) {
+        if (ClipPtr clip = bank.get(name)) {
+            l.voice = std::make_shared<LoopVoice>(clip);
+            l.voice->gain = 0.0f;
+            m_device.add(l.voice);
+        }
+    };
+    make(m_packer, "city/packer");
+    make(m_brooms, "city/brooms");
+    make(m_winch, "city/winch");
+    make(m_beeper, "city/beeper");
+}
+
+float CityAudio::packerGain() const { return m_packer.level; }
+float CityAudio::broomGain() const { return m_brooms.level; }
+float CityAudio::winchGain() const { return m_winch.level; }
+float CityAudio::beeperGain() const { return m_beeper.level; }
+
+void CityAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
+                        const glm::vec3& right, float reach)
+{
+    if (takes.empty())
+        return;
+    const glm::vec3 d = at - listener;
+    const float dist = glm::length(d);
+    const float g = gain * falloff(dist, reach);
+    if (g < 0.004f)
+        return;
+    OneShotVoice::Params p;
+    p.gain = g;
+    p.pan = dist > 0.5f ? glm::dot(d / dist, right) * 0.75f : 0.0f;
+    p.pitch = 0.95f + 0.1f * unit(m_seed);
+    p.cutoffHz = 18000.0f / (1.0f + dist / 180.0f);
+    p.delay = dist / 343.0f;
+    m_device.add(std::make_shared<OneShotVoice>(takes[size_t(unit(m_seed) * float(takes.size())) % takes.size()], p));
+}
+
+void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach,
+                     float dt)
+{
+    // Machinery spins up and down over a second or so.
+    l.level += (target - l.level) * std::min(1.0f, dt * 2.5f);
+    if (!l.voice)
+        return;
+    const glm::vec3 d = at - listener;
+    const float dist = glm::length(d);
+    l.voice->gain = l.level * falloff(dist, reach);
+    l.voice->pan = dist > 0.5f ? glm::dot(d / dist, right) * 0.75f : 0.0f;
+    l.voice->cutoffHz = 18000.0f / (1.0f + dist / 180.0f);
+}
+
+void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
+{
+    if (paused) {
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper})
+            if (l->voice)
+                l->voice->gain = 0.0f;
+        return;
+    }
+    const float muffle = sim.playerCar() ? 0.6f : 1.0f; // heard through the car's body
+    const TrafficSystem& traffic = sim.traffic();
+    const PedestrianSystem& people = sim.pedestrians();
+
+    // Each loop follows the loudest crew making that sound.
+    struct Best {
+        float gain = 0.0f, heard = 0.0f;
+        glm::vec3 at{0.0f};
+    };
+    Best packer, brooms, winch, beeper;
+    auto consider = [&](Best& b, float gain, const glm::vec3& at, float reach) {
+        const float heard = gain * falloff(glm::length(at - listener), reach);
+        if (gain > 0.0f && heard >= b.heard) {
+            b.gain = gain;
+            b.heard = heard;
+            b.at = at;
+        }
+    };
+
+    std::unordered_map<uint32_t, Seen> seen;
+    for (const auto& cp : sim.city().crews()) {
+        const Crew& c = *cp;
+        Seen was = m_seen.count(c.id) ? m_seen[c.id] : Seen{};
+        Seen now = was;
+        now.atStop = c.atStop;
+        now.phase = int(c.phase);
+        const TrafficAgent* a = c.agent ? traffic.findAgent(c.agent) : nullptr;
+        const glm::vec3 truck = a ? (a->car ? a->car->current.position : a->position) : glm::vec3(0.0f);
+        const bool near = a && glm::length(truck - listener) < 160.0f;
+
+        switch (c.kind) {
+        case CrewKind::Garbage: {
+            if (near && now.atStop && !was.atStop) {
+                oneShot(m_brake, truck + glm::vec3(0, 1.0f, 0), 0.7f * muffle, listener, right, 120.0f);
+                ++m_brakes;
+            }
+            now.steps.resize(c.jobs.size(), 0);
+            for (size_t k = 0; k < c.jobs.size(); ++k) {
+                const int step = int(c.jobs[k].step);
+                const bool tipping = c.jobs[k].step == Crew::Job::Step::Tip;
+                const bool wasTipping = k < was.steps.size() && was.steps[k] == int(Crew::Job::Step::Tip);
+                if (tipping && !wasTipping && near) {
+                    glm::vec3 at = truck;
+                    if (k < c.people.size())
+                        if (const Pedestrian* p = people.find(c.people[k]))
+                            at = p->position;
+                    oneShot(m_tip, at + glm::vec3(0, 1.0f, 0), 0.8f * muffle, listener, right, 90.0f);
+                    ++m_tips;
+                    now.packing = 7.0f; // the blade cycles the load in after the cart
+                }
+                now.steps[k] = step;
+            }
+            now.packing = std::max(0.0f, now.packing - dt);
+            if (a && now.packing > 0.0f)
+                consider(packer, std::min(1.0f, now.packing * 0.8f) * 0.55f, truck, 110.0f);
+            break;
+        }
+        case CrewKind::Sweeper:
+            if (a && c.phase == Crew::Phase::Working)
+                consider(brooms, 0.6f, truck, 110.0f);
+            break;
+        case CrewKind::Tow: {
+            const bool working = c.phase == Crew::Phase::Working;
+            now.hooking = working && c.hook > 0.0f && !c.loaded;
+            now.loaded = c.loaded;
+            if (near && working && was.phase == int(Crew::Phase::Driving)) {
+                oneShot(m_brake, truck + glm::vec3(0, 1.0f, 0), 0.6f * muffle, listener, right, 120.0f);
+                ++m_brakes;
+            }
+            // The bed tilts down as the hook-up starts, and back up once the car's on.
+            if (near && ((now.hooking && !was.hooking) || (now.loaded && !was.loaded))) {
+                oneShot(m_bed, truck + glm::vec3(0, 1.0f, 0), 0.6f * muffle, listener, right, 90.0f);
+                ++m_bedMoves;
+            }
+            if (a && working && !c.loaded && c.phaseTime < 6.0f)
+                consider(beeper, 0.45f, truck, 140.0f); // backing up to the car
+            if (a && now.hooking)
+                consider(winch, 0.5f, truck, 80.0f);
+            break;
+        }
+        case CrewKind::ParkingAide: break;
+        }
+        seen[c.id] = std::move(now);
+    }
+    m_seen = std::move(seen);
+
+    loop(m_packer, packer.gain * muffle, packer.at, listener, right, 110.0f, dt);
+    loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
+    loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);
+    loop(m_beeper, beeper.gain * muffle, beeper.at, listener, right, 140.0f, dt);
+}
+
+} // namespace sandbox::city

@@ -403,6 +403,101 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 6;
         list.push_back(d);
     }
+
+    // ---- The city's trucks (city/): never in everyday traffic either ----
+    const CarDesign pumper = list.back();
+    { // Streets & Sanitization's garbage truck: a cab-forward rear-loading packer.
+        CarDesign d = pumper;
+        d.make = "Autoscar";
+        d.model = "Xpeditious Packer";
+        d.livery = Livery::Garbage;
+        d.length = 10.20f; d.width = 2.50f; d.frontOverhang = 1.20f; d.wheelbase = 5.30f;
+        d.frontTrack = 2.04f; d.rearTrack = 1.86f;
+        d.roofHeight = 2.92f;
+        d.chromeTrim = false;
+        d.spokes = 10;
+        d.rimColor = {0.80f, 0.81f, 0.83f};
+        d.physics.mass = 13500.0f;
+        d.physics.engineTorque = 2600.0f;
+        d.physics.centerOfMassHeight = 0.85f;
+        d.physics.centerOfMassForward = 0.0f;
+        d.physics.frontalArea = 8.0f;
+        d.physics.brakeTorque = 19000.0f;
+        d.physics.handbrakeTorque = 21000.0f;
+        list.push_back(d);
+    }
+    { // A street sweeper: short, tall, slow, brooms out front and a hopper behind the cab.
+        CarDesign d = pumper;
+        d.make = "Elgone";
+        d.model = "Pelicant Sweeper";
+        d.livery = Livery::Sweeper;
+        d.length = 6.30f; d.width = 2.44f; d.frontOverhang = 1.05f; d.wheelbase = 3.45f;
+        d.wheelRadius = 0.46f; d.rimRadius = 0.27f; d.tyreWidth = 0.28f; d.frontTrack = 1.96f; d.rearTrack = 1.84f;
+        d.clearance = 0.26f; d.bumperFront = 0.45f; d.bumperRear = 0.60f;
+        d.beltFront = 1.70f; d.beltRear = 1.70f; d.noseHeight = 1.50f; d.cowlHeight = 1.70f;
+        d.deckHeight = 1.60f; d.tailHeight = 1.60f; d.roofHeight = 2.82f;
+        d.windshieldBase = 0.30f; d.roofFront = 0.72f; d.roofBack = 2.15f; d.backlightBase = 2.22f;
+        d.chromeTrim = false;
+        d.spokes = 8;
+        d.physics.mass = 8200.0f;
+        d.physics.engineTorque = 1300.0f;
+        d.physics.redlineRpm = 2600.0f;
+        d.physics.shiftUpRpm = 2300.0f;
+        d.physics.centerOfMassHeight = 0.75f;
+        d.physics.centerOfMassForward = 0.2f;
+        d.physics.frontalArea = 6.2f;
+        d.physics.maxSteerDegrees = 45.0f;
+        d.physics.brakeTorque = 11000.0f;
+        d.physics.handbrakeTorque = 12000.0f;
+        d.sound = EngineSound::V6;
+        d.cylinders = 6;
+        list.push_back(d);
+    }
+    { // Untied Road Towing's rollback: a medium-duty conventional cab and a flatbed.
+        CarDesign d;
+        d.make = "Fraud";
+        d.model = "F-650 Rollback";
+        d.style = BodyStyle::Pickup;
+        d.livery = Livery::TowTruck;
+        d.length = 8.70f; d.width = 2.44f; d.frontOverhang = 1.05f; d.wheelbase = 4.80f;
+        d.wheelRadius = 0.50f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 2.02f; d.rearTrack = 1.84f;
+        d.clearance = 0.30f; d.bumperFront = 0.50f; d.bumperRear = 0.70f;
+        d.beltFront = 1.78f; d.beltRear = 1.80f; d.noseHeight = 1.58f; d.cowlHeight = 1.80f;
+        d.deckHeight = 1.42f; d.tailHeight = 1.42f; d.roofHeight = 2.62f;
+        d.windshieldBase = 1.62f; d.roofFront = 2.20f; d.roofBack = 3.05f; d.backlightBase = 3.12f;
+        d.tumblehome = 0.92f; d.planRoundness = 11.0f; d.noseRake = 0.05f; d.tailRake = 0.0f;
+        d.blackCladding = true;
+        d.chromeTrim = true;
+        d.bed = true;
+        d.twoDoors = true;
+        d.spokes = 10;
+        d.rimColor = {0.82f, 0.83f, 0.85f};
+        d.paints = {{1.0f, 1.0f, 1.0f}};
+        d.metallicShare = 0.0f;
+        d.physics.mass = 8800.0f;
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = 1600.0f;
+        d.physics.redlineRpm = 3200.0f;
+        d.physics.idleRpm = 650.0f;
+        d.physics.shiftUpRpm = 2800.0f;
+        d.physics.shiftDownRpm = 1300.0f;
+        d.physics.gearRatios = {3.49f, 1.86f, 1.41f, 1.0f, 0.75f, 0.65f};
+        d.physics.finalDrive = 4.9f;
+        d.physics.centerOfMassHeight = 0.75f; // low: a light truck mustn't lift a wheel in a hard turn
+        d.physics.centerOfMassForward = 0.5f;
+        d.physics.frontalArea = 6.0f;
+        d.physics.dragCoefficient = 0.65f;
+        d.physics.suspensionTravel = 0.22f;
+        d.physics.antiRollStiffness = 22000.0f;
+        d.physics.maxPitchRollDegrees = 35.0f;
+        d.physics.frontSpringHz = 1.5f;
+        d.physics.rearSpringHz = 1.7f;
+        d.physics.brakeTorque = 14000.0f;
+        d.physics.handbrakeTorque = 16000.0f;
+        d.sound = EngineSound::V8;
+        d.cylinders = 8;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1818,6 +1913,9 @@ glm::vec3 liveryBase(Livery l)
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
 }
 
+// Streets & Sanitization blue, sweeper orange, tow-truck red.
+const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}, kTowRed{0.70f, 0.05f, 0.04f};
+
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
 void paintLivery(MeshData& m, const CarDesign& d)
@@ -1863,6 +1961,18 @@ void paintLivery(MeshData& m, const CarDesign& d)
             if (side && p.y > belt - 0.3f && p.y < belt - 0.12f)
                 c = white;
             break;
+        case Livery::Garbage:
+            if (side && p.y > belt - 0.34f && p.y < belt - 0.16f)
+                c = kSanBlue; // a blue band round the white cab
+            break;
+        case Livery::Sweeper:
+            if (side && p.y > belt - 0.36f && p.y < belt - 0.14f)
+                c = kSweepOrange;
+            break;
+        case Livery::TowTruck:
+            if (side && p.y > belt - 0.40f && p.y < belt - 0.22f)
+                c = kTowRed;
+            break;
         default:
             break;
         }
@@ -1902,6 +2012,94 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         // Spotlight by the driver's mirror.
         mb.box({hw - 0.05f, d.beltFront + 0.38f, half - d.windshieldBase - 0.35f},
                {hw + 0.06f, d.beltFront + 0.5f, half - d.windshieldBase - 0.15f}, alloy, Material::Metal);
+    }
+    if (d.livery == Livery::Garbage) {
+        // The packer body: a tall blue box behind the cab, a hopper at the back
+        // (its mouth low, where the carts are tipped in) and the tipper bar.
+        const float zFront = half - d.roofBack - 0.15f, zBack = -half + 1.35f;
+        const float yLo = 1.05f, yHi = 3.55f;
+        mb.box({-hw + 0.02f, yLo, zBack}, {hw - 0.02f, yHi, zFront}, kSanBlue, Material::Paint);
+        // A white band along the body (where the department's name goes).
+        mb.box({-hw + 0.012f, 2.45f, zBack + 0.1f}, {hw - 0.012f, 2.75f, zFront - 0.1f}, {0.95f, 0.95f, 0.94f}, Material::Paint);
+        // The hopper (tailgate): leans back from the body's rear, open at the bottom back.
+        const float tz = -half - 0.15f;
+        mb.box({-hw + 0.05f, 1.55f, tz + 0.25f}, {hw - 0.05f, 3.40f, zBack}, kSanBlue * 0.92f, Material::Paint);
+        mb.box({-hw + 0.05f, 0.95f, tz}, {-hw + 0.25f, 1.55f, zBack}, kSanBlue * 0.9f, Material::Paint);
+        mb.box({hw - 0.25f, 0.95f, tz}, {hw - 0.05f, 1.55f, zBack}, kSanBlue * 0.9f, Material::Paint);
+        mb.box({-hw + 0.25f, 0.70f, tz + 0.05f}, {hw - 0.25f, 0.95f, zBack}, black, Material::Plain); // hopper sill
+        if (!far) {
+            // The hopper's dark mouth and the packer blade inside it.
+            mb.box({-hw + 0.25f, 0.95f, tz + 0.3f}, {hw - 0.25f, 1.55f, tz + 0.35f}, {0.02f, 0.02f, 0.02f}, Material::Plain);
+            // Tipper bar and arms (carts hook on here), riding steps and grab handles both sides.
+            mb.box({-0.75f, 0.62f, tz - 0.12f}, {0.75f, 0.70f, tz - 0.02f}, alloy, Material::Metal);
+            for (float sx : {-1.0f, 1.0f}) {
+                mb.box({sx * hw - 0.45f * sx - 0.25f, 0.42f, tz - 0.32f}, {sx * hw - 0.45f * sx + 0.25f, 0.48f, tz + 0.02f}, alloy,
+                       Material::Metal);
+                const float x = sx * (hw - 0.12f);
+                mb.box({x - 0.02f, 1.1f, tz - 0.06f}, {x + 0.02f, 2.2f, tz - 0.02f}, alloy, Material::Metal);
+            }
+            // Ribs down the body sides.
+            for (int i = 1; i < 6; ++i) {
+                const float z = zBack + (zFront - zBack) * float(i) / 6.0f;
+                for (float sx : {-1.0f, 1.0f})
+                    mb.box({sx > 0 ? hw - 0.03f : -hw - 0.005f, yLo + 0.05f, z - 0.04f},
+                           {sx > 0 ? hw + 0.005f : -hw + 0.03f, yHi - 0.05f, z + 0.04f}, kSanBlue * 0.8f, Material::Paint);
+            }
+        }
+        for (float x : {-hw, hw})
+            for (float y : {yLo, yHi})
+                for (float z : {tz, zFront})
+                    out.physics.hullPoints.push_back({x, y, z});
+    }
+    if (d.livery == Livery::Sweeper) {
+        // The debris hopper behind the cab, the main broom's housing under the middle,
+        // the water tank, and the two gutter-broom arms reaching out in front (the
+        // brooms themselves are drawn by the game, spinning).
+        const float zFront = half - d.roofBack - 0.1f, zBack = -half + 0.05f;
+        const glm::vec3 white{0.96f, 0.96f, 0.95f};
+        mb.box({-hw + 0.02f, 1.0f, zBack}, {hw - 0.02f, 2.62f, zFront}, white, Material::Paint);
+        mb.box({-hw + 0.01f, 1.62f, zBack + 0.05f}, {hw - 0.01f, 1.84f, zFront - 0.05f}, kSweepOrange, Material::Paint);
+        mb.box({-hw + 0.3f, 2.62f, zBack + 0.3f}, {hw - 0.3f, 2.78f, zFront - 0.3f}, white * 0.85f, Material::Paint);
+        // Main broom housing between the axles.
+        const float zMid = half - d.frontOverhang - d.wheelbase * 0.55f;
+        mb.box({-hw + 0.25f, 0.18f, zMid - 0.45f}, {hw - 0.25f, 0.70f, zMid + 0.45f}, black, Material::Plain);
+        if (!far)
+            for (float sx : {-1.0f, 1.0f}) {
+                const float x = sx * (hw - 0.15f);
+                mb.box({std::min(x, x + sx * 0.5f), 0.35f, half - 0.3f}, {std::max(x, x + sx * 0.5f), 0.45f, half + 0.25f}, black,
+                       Material::Plain);
+            }
+        for (float x : {-hw, hw})
+            for (float y : {1.0f, 2.78f})
+                for (float z : {zBack, zFront})
+                    out.physics.hullPoints.push_back({x, y, z});
+    }
+    if (d.livery == Livery::TowTruck) {
+        // The flatbed: a steel deck behind the cab (it tilts and slides back to winch a car
+        // on; the game draws the car riding on it), the headboard and the wheel-lift.
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half - 0.05f;
+        const float deck = 1.38f;
+        const glm::vec3 deckCol{0.10f, 0.10f, 0.11f};
+        mb.box({-hw + 0.05f, deck - 0.12f, zBack}, {hw - 0.05f, deck, zFront}, deckCol, Material::Metal);
+        // Side rails.
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx > 0 ? hw - 0.12f : -hw + 0.05f, deck, zBack}, {sx > 0 ? hw - 0.05f : -hw + 0.12f, deck + 0.10f, zFront},
+                   kTowRed, Material::Paint);
+        // Headboard with its light bar mount.
+        mb.box({-hw + 0.05f, deck, zFront - 0.12f}, {hw - 0.05f, deck + 1.05f, zFront}, deckCol, Material::Metal);
+        if (!far) {
+            for (int i = 0; i < 5; ++i) {
+                const float x = -hw + 0.25f + float(i) * (2.0f * hw - 0.5f) / 4.0f;
+                mb.box({x - 0.02f, deck + 0.05f, zFront - 0.14f}, {x + 0.02f, deck + 1.0f, zFront - 0.12f}, alloy, Material::Metal);
+            }
+            // Winch drum and the wheel-lift under the tail.
+            mb.box({-0.32f, deck + 0.12f, zFront - 0.48f}, {0.32f, deck + 0.38f, zFront - 0.22f}, deckCol, Material::Metal);
+            mb.box({-0.9f, 0.45f, zBack - 0.45f}, {0.9f, 0.6f, zBack - 0.2f}, black, Material::Plain);
+            mb.box({-0.08f, 0.45f, zBack - 0.2f}, {0.08f, 0.6f, zBack + 0.6f}, black, Material::Plain);
+        }
+        for (float x : {-hw, hw})
+            for (float z : {zBack, zFront})
+                out.physics.hullPoints.push_back({x, deck, z});
     }
     if (d.livery == Livery::FireEngine) {
         const glm::vec3 red = liveryBase(Livery::FireEngine), white{0.96f, 0.96f, 0.95f};

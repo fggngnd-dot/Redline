@@ -148,6 +148,10 @@ int main()
     check(!bank.takes("doors/open").empty() && !bank.takes("doors/close").empty() && bank.get("doors/shop_bell"),
           "doors opening and shutting, a shop bell");
     check(bank.takes("power/spark").size() >= 2 && bank.get("power/hum"), "sparks and a transformer's hum");
+    check(bank.takes("city/cart_tip").size() >= 2 && bank.takes("city/air_brake").size() >= 2 && bank.get("city/packer"),
+          "a garbage truck: carts tipped, air brakes, the packer");
+    check(bank.get("city/brooms") && bank.get("city/beeper") && bank.get("city/winch") && !bank.takes("city/tow_bed").empty(),
+          "a sweeper's brooms, a tow truck's beeper, bed and winch");
     int calling = 0, birdsCalling = 0;
     for (int sp = 0; sp < sandbox::wildlife::kSpeciesCount; ++sp)
         if (const char* name = sandbox::animalCallRecording(sp)) {

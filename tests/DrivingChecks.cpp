@@ -105,8 +105,8 @@ int main()
         const std::string name = d.make + " " + d.model;
         if (only && name.find(only) == std::string::npos)
             continue;
-        // Ambulances and fire engines are trucks: slower, and they don't corner like cars.
-        const bool truck = d.livery == sandbox::Livery::Ambulance || d.livery == sandbox::Livery::FireEngine;
+        // Ambulances, fire engines and the city's trucks: slower, and they don't corner like cars.
+        const bool truck = sandbox::heavyLivery(d.livery);
 
         // Sits on its wheels: body at its design height, wheels inside the arches.
         float ride = 0.0f;

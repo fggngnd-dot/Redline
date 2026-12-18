@@ -100,6 +100,11 @@ target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
 add_executable(RedlineSoundChecks SoundChecks.cpp)
 target_link_libraries(RedlineSoundChecks PRIVATE RedlineGame)
 target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# City services: the garbage and sweeping calendar, block faces, a garbage
+# truck emptying a block's carts, a sweeper, a parking aide's ticket, a tow,
+# and your own car towed to the auto pound and bought back.
+add_executable(RedlineCityServicesChecks CityServicesChecks.cpp)
+target_link_libraries(RedlineCityServicesChecks PRIVATE RedlineGame)
 
 # Breakable buildings: Voronoi cuts that fill their pieces, houses and walk-ups
 # that stand on their own, hold when one wall goes and fall when the ground

@@ -11,6 +11,7 @@
 #include "Props.h"
 #include "Traffic.h"
 #include "body/Body.h"
+#include "city/CityServices.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -49,6 +50,8 @@ struct SimInput : PlayerInput {
     fight::FightInput fight;             // hand to hand: strike, kick, guard, slip, style (grab comes from enterExit)
     bool enterHeld = false;              // the enter / grab key (F) is held down
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
+    bool cityAct = false;                // E at the impound gate: pay and get your car back
+    int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -245,6 +248,17 @@ public:
     int startBrawl(int people) { return m_fight->startBrawl(*m_peds, m_player->feet(), people, 25.0f); }
     bool pickFight(uint8_t weapon) { return m_fight->pickFightWithPlayer(*m_peds, m_player->feet(), weapon, 35.0f); }
 
+    // The city's own crews (city/CityServices.h): garbage trucks, sweepers, parking aides, tow trucks, the impound.
+    city::CityServices& city() { return *m_city; }
+    const city::CityServices& city() const { return *m_city; }
+    std::vector<city::CityEvent> takeCityEvents() { std::vector<city::CityEvent> o; o.swap(m_cityEvents); return o; }
+    bool cityEnabled = true;
+    // Dev menu: a city crew to the player's block now (false if none could come).
+    bool sendCityCrew(city::CrewKind kind);
+    // Dev menu: a tow truck for the nearest parked car (not yours) within 60 m.
+    bool towNearestCar();
+    void impoundAfterArrest();
+
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
@@ -302,6 +316,9 @@ private:
     uint32_t m_assaultIncident = 0;
     bool m_fightGrab = false;
     std::unique_ptr<power::PowerGrid> m_grid;
+    std::unique_ptr<city::CityServices> m_city;
+    std::vector<city::CityEvent> m_cityEvents;
+    void stepCity(const SimInput& input);
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
@@ -357,6 +374,7 @@ private:
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
+    uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
