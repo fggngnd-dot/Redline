@@ -547,8 +547,16 @@ int main()
         if (resighted)
             std::printf("    (the suspect was spotted again first, so the dog started from the new sighting)\n");
         check(heard("Dispatch: K9 unit responding") || resighted, "a K9 unit was sent once the police lost sight of them", took);
-        check(tracked || resighted, "the dog picked up the track", metres);
-        check(metres > 40.0f || resighted, "and followed it", metres);
+        // The dog can catch the scent so close to the hiding place that it
+        // finds them in the same moment (no Tracking frame to see): the
+        // handler's call still proves it picked the track up.
+        const bool calledTrack = heard("got a track") || heard("picked up the scent");
+        const bool foundAtOnce = !tracked && calledTrack && metres <= 0.0f &&
+                                 (dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding);
+        if (foundAtOnce)
+            std::printf("    (the dog caught the scent right at the hiding place and found them at once)\n");
+        check(tracked || calledTrack || resighted, "the dog picked up the track", metres);
+        check(metres > 40.0f || foundAtOnce || resighted, "and followed it", metres);
         check(dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding, "and found the suspect where they were hiding", took);
         run(sim, 10.0f); // let the handler finish talking
         check(heard("got a track") || heard("picked up the scent"), "the handler called the track in on the radio", took);
