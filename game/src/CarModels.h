@@ -28,7 +28,7 @@ enum class Livery {
     FireEngine, // fire-engine red, white stripe, equipment body, ladder, light bar
 };
 
-// What the engine sounds like (the audio synthesiser reads this).
+// Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
 
 struct CarDesign {

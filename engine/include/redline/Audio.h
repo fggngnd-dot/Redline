@@ -1,7 +1,8 @@
 #pragma once
-// Sound output. Every sound in Redline is a Voice: a little program that
-// writes its samples on the fly (an engine whose pitch follows the revs, a
-// tyre squeal that follows the slide), rather than a recording played back.
+// Sound output. Every sound playing is a Voice; Redline's voices only play
+// real recordings (see SoundBank.h and assets/sounds/CREDITS.md): no
+// synthesiser, no generated tones. A voice can still follow the game live
+// (an engine's grains follow the revs, a squeal follows the slide).
 // Voices are mixed together and sent to the speakers by miniaudio
 // (https://miniaud.io, public domain), which uses WASAPI on Windows.
 //

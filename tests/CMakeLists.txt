@@ -80,3 +80,9 @@ target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
 # default, time-of-day grades stay sane, weather greys/cools/warms the grade.
 add_executable(RedlineLookChecks LookChecks.cpp)
 target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
+
+# Recorded sound: every recording the game names loads, engines cover the rev
+# range, the demos render cleanly, and no Voice in the code synthesises sound.
+add_executable(RedlineSoundChecks SoundChecks.cpp)
+target_link_libraries(RedlineSoundChecks PRIVATE RedlineGame)
+target_compile_definitions(RedlineSoundChecks PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
