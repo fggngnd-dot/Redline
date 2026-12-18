@@ -1,0 +1,76 @@
+# Bounty: Brandt Bail Bonds, across the street from Crook County Jail.
+#
+# Augie Brandt names a skip (a new one each time) and where they're hiding.
+# They give up, run (flee, then catch them) or fight (put them down), by
+# roll.nerve. Bring them to the jail alive for the full fee, or dead for a
+# small one; standing.bail goes up or down with it.
+
+mission bail_skip
+title "Bail jumper"
+kind bounty
+giver "Augie Brandt"
+blurb "Brandt Bail Bonds pays for skips. Alive pays better."
+requires done.out
+repeatable
+start bail 4
+
+cast augie "Augie Brandt" voice 0
+cast teo "Teo" voice 1
+cast skip random voice random
+
+marker jail place "Crook County Jail" kerb
+marker bail near jail 34 5      # Brandt's door, down the block from the jail
+marker augiespot near jail 35.5 6
+marker lockup near jail 0 5     # the jail's door
+marker hide random home from bail within 600 1800 kerb
+marker hidespot near hide 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+actor augie 17 at augiespot 270
+cutscene "Brandt Bail Bonds"
+say augie "{skip}. Skipped court Tuesday, and I'm on the hook for the whole bond."
+say augie "Word is they're laying low at {hide}. Bring 'em to the jail. Breathing, preferably."
+say teo "Breathing costs extra?"
+say augie "Breathing pays extra. Go."
+wait_talk
+cutscene end
+checkpoint start
+objective "Find {skip} at {hide}"
+actor skip random at hidespot 0
+reach hidespot any 30
+roll nerve 3
+if roll.nerve == 1
+  say skip "Oh no. No, no, no."
+  flee skip
+  objective "Catch {skip}"
+elif roll.nerve == 2
+  say skip "You want me? Come and get me."
+  fight skip
+  objective "Take {skip} down"
+else
+  say skip "Alright. Alright. I'm done running."
+  objective "Grab {skip}"
+end
+catch skip
+if caught.skip == dead
+  say augie phone "Dead? I said breathing. Bring me the ID, you get the small cut."
+  cash 600
+  add standing.bail -5
+  log "Bounty: brought {skip} in dead"
+  wait_talk
+  pass
+end
+fail_if actor_dead skip "{skip} died. No fee for a body now."
+say skip "These cuffs are too tight."
+objective "Put {skip} in a car"
+pickup skip any
+objective "Take {skip} to Crook County Jail"
+reach lockup in_car 10 stop
+drop skip any at lockup
+say augie phone "Desk just called. {skip}'s booked. Nice work, kid."
+cash 2400
+add standing.bail 5
+log "Bounty: brought {skip} in alive"
+wait_talk
+pass

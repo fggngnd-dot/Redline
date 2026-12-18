@@ -112,6 +112,17 @@ std::string rest(const std::vector<Token>& t, size_t from)
     return s;
 }
 
+// map::PlaceCategory's order (map/MapPlaces.h).
+int categoryIndex(const std::string& name)
+{
+    static const char* kNames[] = {"rob", "shop", "food", "gas", "garage", "home", "activity", "landmark",
+                                   "car_storage", "impound", "parking", "dive", "water", "services", "wild"};
+    for (int i = 0; i < int(sizeof(kNames) / sizeof(kNames[0])); ++i)
+        if (name == kNames[i])
+            return i;
+    return -1;
+}
+
 struct Branch {
     int pending = -1;          // the if/elif's JumpIfNot still to point past its block
     std::vector<int> toEnd;    // jumps from the ends of blocks to the end
@@ -163,6 +174,7 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         else if (w == "blurb") { isStep = false; if (need(2)) m.blurb = arg(1); }
         else if (w == "act") { isStep = false; if (need(2)) whole(arg(1), m.act); }
         else if (w == "repeatable") { isStep = false; m.repeatable = true; }
+        else if (w == "app") { isStep = false; if (need(2)) m.app = arg(1); }
         else if (w == "variant_of") { isStep = false; if (need(2)) m.variantOf = arg(1); }
         else if (w == "requires") {
             isStep = false;
@@ -192,8 +204,13 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 CastMember c;
                 c.id = arg(1);
                 c.name = arg(2);
-                if (arg(3) == "voice")
-                    whole(arg(4), c.voice);
+                c.randomName = c.name == "random" && !t[2].quoted;
+                if (arg(3) == "voice") {
+                    if (arg(4) == "random")
+                        c.voice = -1;
+                    else
+                        whole(arg(4), c.voice);
+                }
                 m.cast.push_back(c);
             }
         } else if (w == "marker") {
@@ -223,9 +240,27 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                         error("marker ... near needs an x and z offset");
                     if (arg(t.size() - 1) == "kerb")
                         k.kerb = true;
+                } else if (how == "random") {
+                    // marker <id> random <category> [type "X"] [from teo|<marker>] [within MIN MAX] [kerb]
+                    k.category = categoryIndex(arg(3));
+                    if (k.category < 0)
+                        error("marker ... random: no place category \"" + arg(3) + "\"");
+                    k.from = "teo";
+                    for (size_t i = 4; i < t.size(); ++i) {
+                        const std::string& v = arg(i);
+                        if (v == "type") k.type = arg(++i);
+                        else if (v == "from") k.from = arg(++i);
+                        else if (v == "within") {
+                            if (!number(arg(i + 1), k.minDist) || !number(arg(i + 2), k.maxDist))
+                                error("marker ... within needs two distances");
+                            i += 2;
+                        } else if (v == "kerb") k.kerb = k.wantKerb = true;
+                        else error("marker ... random: don't know \"" + v + "\"");
+                    }
                 } else {
-                    error("marker: \"place\", \"at\" or \"near\"");
+                    error("marker: \"place\", \"at\", \"near\" or \"random\"");
                 }
+                k.wantKerb = k.kerb;
                 m.markers.push_back(k);
             }
         }
@@ -293,7 +328,10 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             s.op = Op::Actor;
             if (need(5)) {
                 s.a = arg(1);
-                whole(arg(2), s.n);
+                if (arg(2) == "random")
+                    s.n = -1; // a different look each run
+                else
+                    whole(arg(2), s.n);
                 s.b = arg(4);
                 number(arg(5), s.x);
             }
@@ -307,6 +345,37 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                     s.c = arg(4);
             }
         } else if (w == "board") { s.op = Op::Board; if (need(2)) s.a = arg(1); }
+        else if (w == "timer") {
+            s.op = Op::Timer;
+            if (need(2)) {
+                if (arg(1) == "stop") {
+                    s.a = "stop";
+                } else if (arg(1) == "route") {
+                    // timer route <marker> <pace> "label": enough time to drive there (pace 1 = fair, less = tight)
+                    s.a = "route";
+                    s.b = arg(2);
+                    if (!number(arg(3), s.x))
+                        error("timer route <marker> <pace> \"label\"");
+                    s.text = arg(4);
+                } else {
+                    if (!number(arg(1), s.x))
+                        error("timer: seconds (or stop, or route)");
+                    s.text = arg(2);
+                }
+            }
+        } else if (w == "cash_left") { s.op = Op::CashLeft; if (need(2)) number(arg(1), s.x); }
+        else if (w == "roll") {
+            s.op = Op::Roll;
+            if (need(3)) {
+                s.a = arg(1);
+                if (!whole(arg(2), s.n) || s.n < 1)
+                    error("roll: how many sides (2 or more)");
+            }
+        } else if (w == "flee" || w == "fight" || w == "catch") {
+            s.op = w == "flee" ? Op::Flee : w == "fight" ? Op::Fight : Op::Catch;
+            if (need(2))
+                s.a = arg(1);
+        }
         else if (w == "wanted") { s.op = Op::Wanted; if (need(2)) whole(arg(1), s.n); }
         else if (w == "lose_cops") { s.op = Op::LoseCops; }
         else if (w == "choice") {
@@ -348,7 +417,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             else if (k == "wrecked") s.fail = FailKind::Wrecked;
             else if (k == "far") s.fail = FailKind::Far;
             else if (k == "actor_dead") s.fail = FailKind::ActorDead;
-            else error(w + ": dead, busted, wrecked, far or actor_dead");
+            else if (k == "late") s.fail = FailKind::Late;
+            else error(w + ": dead, busted, wrecked, far, actor_dead or late");
             if (s.op == Op::FailIf) {
                 size_t i = 2;
                 if (s.fail == FailKind::Wrecked || s.fail == FailKind::Far || s.fail == FailKind::ActorDead)
@@ -435,6 +505,25 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             m.steps[size_t(at)].target = it->second;
     }
 
+    // Conditions can name this mission's dice rolls and catches: roll.mood -> roll.<id>.mood, caught.skip == dead -> caught.<id>.skip == 2
+    static const std::regex kScoped(R"(\b(roll|caught)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
+    for (Step& s : m.steps) {
+        if (s.op != Op::JumpIfNot)
+            continue;
+        std::string out;
+        std::sregex_iterator it(s.text.begin(), s.text.end(), kScoped), endIt;
+        size_t last = 0;
+        for (; it != endIt; ++it) {
+            const std::smatch& mt = *it;
+            out += s.text.substr(last, size_t(mt.position(0)) - last);
+            last = size_t(mt.position(0) + mt.length(0));
+            out += mt[1].str() + "." + m.id + "." + mt[2].str();
+            if (mt[3].matched)
+                out += " " + mt[4].str() + " " + (mt[5].str() == "dead" ? "2" : "1");
+        }
+        out += s.text.substr(last);
+        s.text = out;
+    }
     // Conditions can name this mission's choices and their options:
     //   choice.teller == hostage   ->   choice.out.teller == 2
     std::map<std::string, std::vector<std::string>> choices;
@@ -497,8 +586,9 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         case Op::Teleport: needMarker(s.a); break;
         case Op::Car: needMarker(s.b); break;
         case Op::Reach: needMarker(s.a); break;
+        case Op::Timer: if (s.a == "route") needMarker(s.b); break;
         case Op::Actor: needCast(s.a); needMarker(s.b); break;
-        case Op::Pickup: case Op::Board: needCast(s.a); break;
+        case Op::Pickup: case Op::Board: case Op::Flee: case Op::Fight: case Op::Catch: needCast(s.a); break;
         case Op::Drop: needCast(s.a); needMarker(s.c); break;
         case Op::Choice:
             if (s.options.size() < 2)
@@ -507,6 +597,9 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         default: break;
         }
     }
+    for (const Marker& k : m.markers)
+        if (k.category >= 0 && k.from != "teo" && !m.marker(k.from))
+            errors.push_back(file + ": marker \"" + k.id + "\" is measured from \"" + k.from + "\", which isn't a marker");
     for (const Marker& k : m.markers)
         if (!k.near.empty() && !m.marker(k.near))
             errors.push_back(file + ": marker \"" + k.id + "\" is near \"" + k.near + "\", which isn't a marker");
