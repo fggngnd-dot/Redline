@@ -43,7 +43,6 @@ const LegendaryInfo kLegendaries[kLegendaryCount] = {
      SpeciesId::Elk, 1.1f, glm::vec3(1.0f), true, 7, 1.6f, 1500},
 };
 
-const char* const kBirdNames[] = {"Crow", "Kaskaw goose", "Red-tailed hawk"};
 
 } // namespace
 
@@ -65,7 +64,6 @@ const char* stateName(AnimalState s)
 }
 
 const LegendaryInfo& legendary(int index) { return kLegendaries[std::clamp(index, 0, kLegendaryCount - 1)]; }
-const char* birdName(BirdKind kind) { return kBirdNames[std::clamp(int(kind), 0, 2)]; }
 
 WildlifeSystem::WildlifeSystem(redline::physics::PhysicsWorld& physics) : m_physics(physics) {}
 
@@ -76,6 +74,8 @@ void WildlifeSystem::clear()
     m_animals.clear(); // ragdolls leave the physics world with them
     m_birds.clear();
     m_flocks.clear();
+    m_snakes.clear();
+    m_venom = 0.0f;
     m_tracks.clear();
     m_attacks.clear();
     m_deaths.clear();
@@ -125,7 +125,7 @@ int WildlifeSystem::buildFor(SpeciesId species, bool male, int legend)
         b->look.albino = L.albino;
         b->look.antlerPoints = L.antlerPoints;
     } else {
-        b->look.antlerPoints = species == SpeciesId::Elk ? 6 : 4;
+        b->look.antlerPoints = species == SpeciesId::Elk ? 6 : species == SpeciesId::MuleDeer ? 5 : 4;
     }
     b->skeleton = AnimalSkeleton(b->look);
     b->ragdoll = std::make_unique<AnimalRagdollSettings>(b->skeleton);
@@ -151,6 +151,15 @@ bool WildlifeSystem::walkable(const World& world, glm::vec2 p) const
     return rel.x > 10.0f && rel.y > 10.0f && rel.x < bs - 10.0f && rel.y < bs - 10.0f;
 }
 
+float WildlifeSystem::remoteness(const World& world, glm::vec2 p) const
+{
+    // How far into the back country: 0 at a town's edge, 1 a good walk from the nearest one.
+    float nearest = 1e9f;
+    for (const Settlement& st : world.settlements())
+        nearest = std::min(nearest, glm::distance(st.centre, p) - st.radius);
+    return std::clamp((nearest - 700.0f) / 1300.0f, 0.0f, 1.0f);
+}
+
 float WildlifeSystem::habitat(const World& world, SpeciesId id, glm::vec2 p) const
 {
     const SpeciesInfo& s = species(id);
@@ -161,14 +170,28 @@ float WildlifeSystem::habitat(const World& world, SpeciesId id, glm::vec2 p) con
     float score = s.likesForest * forest + s.likesOpen * (1.0f - forest);
     score *= m > 0.25f ? s.likesMountains : (1.0f - 0.6f * s.likesMountains * s.likesMountains);
     const RiverInfo r = island.river(p);
-    if (r.distance < r.halfWidth + 220.0f)
+    const bool nearWater = r.distance < r.halfWidth + 220.0f || island.inlandWater(p + glm::vec2(25.0f, 0.0f)) ||
+                           island.inlandWater(p - glm::vec2(25.0f, 0.0f)) || island.inlandWater(p + glm::vec2(0.0f, 25.0f)) ||
+                           island.inlandWater(p - glm::vec2(0.0f, 25.0f)) || island.shoreDistance(p) < 120.0f;
+    if (nearWater)
         score *= 1.0f + s.likesWater;
-    if (h > 470.0f && id != SpeciesId::Elk && id != SpeciesId::Wolf)
+    else if (s.likesWater >= 0.95f)
+        score *= 0.03f; // gators, hippos, beavers and otters stay by the water
+    const bool highCountry = id == SpeciesId::Elk || id == SpeciesId::Wolf || id == SpeciesId::Bighorn ||
+                             id == SpeciesId::MountainGoat || id == SpeciesId::SnowLeopard || id == SpeciesId::Grizzly ||
+                             id == SpeciesId::Lynx || id == SpeciesId::Wolverine || id == SpeciesId::Llama;
+    if (h > 470.0f && !highCountry)
         score *= 0.1f;
-    if (id == SpeciesId::Wolf && m < 0.3f)
-        score *= 0.05f; // wolves keep to the Ironbacks
-    if (id == SpeciesId::BlackBear && forest < 0.35f)
+    if (s.likesMountains >= 0.95f && m < 0.3f)
+        score *= 0.05f; // wolves, goats, bighorn, snow leopards keep to the Ironbacks
+    if ((id == SpeciesId::BlackBear || id == SpeciesId::Cougar || id == SpeciesId::Porcupine || id == SpeciesId::Squirrel) &&
+        forest < 0.35f)
         score *= 0.2f;
+    if (s.sprawl && h > 300.0f)
+        score *= 0.05f; // cold-blooded: the lowlands
+    // Big Ernie's escapees only live out in the back country, far from any town.
+    if (s.exotic)
+        score *= remoteness(world, p);
     return std::max(score, 0.0f) * s.spawnWeight;
 }
 
@@ -251,7 +274,8 @@ void WildlifeSystem::spawnGroup(const World& world, SpeciesId id, const glm::vec
             }
         // Herds: one antlered male among the females; packs: a mix.
         bool male = rand01() < 0.5f;
-        if (species(id).antlersOnMales)
+        const SpeciesInfo& si = species(id);
+        if (si.horns == Horns::Antlers || si.horns == Horns::Palmate || si.mane == Mane::Lion || si.horns == Horns::Curl)
             male = (i == 0 && rand01() < 0.55f) || (count == 1 && rand01() < 0.5f);
         const uint32_t who = spawn(world, id, p, yaw + randRange(-0.6f, 0.6f), male, group);
         if (i == 0)
@@ -271,24 +295,65 @@ uint32_t WildlifeSystem::spawnLegendary(const World& world, int which, const glm
     return id;
 }
 
-void WildlifeSystem::spawnShowcase(const World& world, const glm::vec3& centre, float yaw)
+void WildlifeSystem::spawnShowcase(const World& world, const glm::vec3& centre, float yaw, int page)
 {
-    // Biggest in the middle, males and females, side on to the viewer.
+    // Side on to the viewer, in a row (or a few rows when showing everything), males unless marked.
+    using S = SpeciesId;
+    struct Pick {
+        S s;
+        bool male;
+    };
+    static const std::vector<Pick> kPages[] = {
+        {{S::Cottontail, true}, {S::Squirrel, true}, {S::Jackrabbit, true}, {S::Groundhog, true}, {S::Opossum, true},
+         {S::Skunk, true}, {S::Raccoon, true}, {S::Armadillo, true}, {S::Porcupine, true}, {S::Beaver, true}, {S::Otter, true},
+         {S::Badger, true}, {S::RedFox, true}, {S::GrayFox, true}, {S::SnappingTurtle, true}, {S::Iguana, true}},
+        {{S::Coyote, true}, {S::Bobcat, true}, {S::Lynx, true}, {S::Wolverine, true}, {S::Wolf, true}, {S::Cougar, true},
+         {S::Whitetail, true}, {S::MuleDeer, true}, {S::Pronghorn, true}, {S::Bighorn, true}, {S::MountainGoat, true},
+         {S::Boar, false}, {S::BlackBear, true}, {S::Grizzly, true}},
+        {{S::Whitetail, false}, {S::Elk, true}, {S::Moose, true}, {S::Bison, true}, {S::WildHorse, true}, {S::Burro, true},
+         {S::Alligator, true}},
+        {{S::Tiger, true}, {S::Lion, true}, {S::Lion, false}, {S::Jaguar, true}, {S::SnowLeopard, true}, {S::Hyena, true},
+         {S::Komodo, true}, {S::Crocodile, true}},
+        {{S::Kangaroo, true}, {S::Capybara, true}, {S::Llama, true}, {S::Zebra, true}, {S::Camel, true}, {S::Giraffe, true},
+         {S::WaterBuffalo, true}, {S::Rhino, true}, {S::Hippo, true}, {S::Elephant, true}},
+    };
+    constexpr int kPageCount = int(sizeof(kPages) / sizeof(kPages[0]));
+    std::vector<std::vector<Pick>> rows;
+    if (page >= 0 && page < kPageCount) {
+        rows.push_back(kPages[page]);
+    } else if (page == -2) { // the original eight, as before
+        rows.push_back({{S::Cottontail, true}, {S::RedFox, true}, {S::Coyote, true}, {S::Whitetail, true}, {S::Elk, true},
+                        {S::BlackBear, true}, {S::Wolf, true}, {S::Boar, false}, {S::Whitetail, false}});
+    } else {
+        for (const auto& p : kPages)
+            rows.push_back(p);
+    }
     const glm::vec2 along = heading(yaw + kPi * 0.5f);
-    const SpeciesId order[] = {SpeciesId::Cottontail, SpeciesId::RedFox, SpeciesId::Coyote, SpeciesId::Whitetail, SpeciesId::Elk,
-                               SpeciesId::BlackBear, SpeciesId::Wolf, SpeciesId::Boar, SpeciesId::Whitetail};
-    float x = -15.0f;
-    int i = 0;
-    for (SpeciesId s : order) {
-        const float w = species(s).bodyLength * 1.6f + 1.2f;
-        x += w * 0.5f;
-        const glm::vec2 p = flat(centre) + along * x;
-        const uint32_t id = spawn(world, s, p, yaw + kPi * 0.5f, i != 8 && s != SpeciesId::Boar, m_nextGroup++);
-        Animal* a = find(id);
-        a->state = AnimalState::Graze;
-        a->posing = true;
-        x += w * 0.5f;
-        ++i;
+    const glm::vec2 back = heading(yaw);
+    float rowOffset = 0.0f;
+    for (const auto& row : rows) {
+        auto lengthOf = [](S s) {
+            const SpeciesInfo& i = species(s);
+            return i.bodyLength + i.headLength + i.neckLength * std::cos(i.neckAngle) * 0.8f +
+                   (i.sprawl || i.tail == TailKind::Thick ? i.tailLength * 0.9f : 0.2f);
+        };
+        float total = 0.0f;
+        for (const Pick& p : row)
+            total += lengthOf(p.s) * 1.15f + 0.9f;
+        float x = -total * 0.5f;
+        float deepest = 0.0f;
+        for (const Pick& p : row) {
+            const float w = lengthOf(p.s) * 1.15f + 0.9f;
+            x += w * 0.5f;
+            const glm::vec2 at = flat(centre) + along * x + back * rowOffset;
+            const uint32_t id = spawn(world, p.s, at, yaw + kPi * 0.5f, p.male, m_nextGroup++);
+            Animal* a = find(id);
+            a->state = AnimalState::Graze;
+            a->posing = true;
+            x += w * 0.5f;
+            deepest = std::max(deepest, species(p.s).bodyWidth * 2.0f + 2.0f);
+        }
+        rowOffset += deepest + 4.0f;
     }
 }
 
@@ -381,6 +446,7 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         m_tracks.pop_front();
 
     stepBirds(world, in, dt);
+    stepSnakes(world, in, dt);
     if (in.noise && !in.noise->recent.empty())
         m_heardUpTo = in.noise->recent.back().time;
 }
@@ -504,8 +570,8 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 // Fox and coyote: a rabbit nearby is dinner.
                 if (s.temperament == Temperament::Skittish && a.stateTime > 3.0f) {
                     for (const auto& op : m_animals)
-                        if (op->species == SpeciesId::Cottontail && op->state != AnimalState::Dead &&
-                            glm::distance(op->position, a.position) < 45.0f) {
+                        if (smallPrey(op->species) && op.get() != &a && op->state != AnimalState::Dead &&
+                            species(op->species).massKg < s.massKg * 0.8f && glm::distance(op->position, a.position) < 45.0f) {
                             a.target = op->id;
                             a.targetPlayer = false;
                             setState(a, AnimalState::Chase);
@@ -573,7 +639,10 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 if (op->leader)
                     leader = op.get();
             }
-        const bool bold = packSize >= 3 && a.health > a.maxHealth * 0.5f;
+        // A pack of three is bold; so is a big cat on its own (its aggression).
+        const bool bold = (packSize >= 3 || s.aggression >= 0.5f) && a.health > a.maxHealth * 0.5f;
+        const float engage = packSize >= 3 ? 24.0f : 8.0f + 40.0f * s.aggression; // how close before it comes for you
+        const float reach = 1.1f + build(a.build).skeleton.length() * 0.6f;
         switch (a.state) {
         case AnimalState::Graze:
         case AnimalState::Wander:
@@ -583,9 +652,10 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 setState(a, AnimalState::Flee);
                 break;
             }
-            if (!in.playerInCar && !in.playerDown && dPlayer < 24.0f && noticed && bold) {
+            if (!in.playerInCar && !in.playerDown && dPlayer < engage && noticed && bold) {
                 a.targetPlayer = true;
-                setState(a, AnimalState::Chase);
+                // A cat stalks in close first; a pack just comes.
+                setState(a, packSize >= 3 || dPlayer < 20.0f ? AnimalState::Chase : AnimalState::Stalk);
                 for (const auto& op : m_animals)
                     if (op->group == a.group && op->state != AnimalState::Dead && op.get() != &a) {
                         op->targetPlayer = true;
@@ -601,6 +671,9 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                     const SpeciesId k = op->species;
                     if (op->state == AnimalState::Dead || op.get() == &a || species(k).temperament != Temperament::Prey ||
                         op->legendary >= 0)
+                        continue;
+                    // Nothing far too big for the hunters to bring down (no lion takes on a giraffe alone).
+                    if (species(k).massKg > s.massKg * float(std::max(packSize, 1)) * 2.5f || species(k).massKg < s.massKg * 0.05f)
                         continue;
                     const float d = glm::distance(op->position, a.position);
                     if (d < bestD) {
@@ -645,7 +718,9 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                     a.threat = in.player;
                     break;
                 }
-                if (dPlayer < 1.9f) {
+                if (a.state == AnimalState::Stalk && dPlayer < 20.0f)
+                    setState(a, AnimalState::Chase);
+                if (dPlayer < reach) {
                     setState(a, AnimalState::Attack);
                 }
                 break;
@@ -677,15 +752,16 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 a.targetPlayer = false;
                 setState(a, AnimalState::Retreat);
                 a.threat = in.player;
-            } else if (dPlayer > 2.6f) {
+            } else if (dPlayer > reach + 0.7f) {
                 setState(a, AnimalState::Chase);
             } else if (a.attackCooldown <= 0.0f) {
                 a.attackCooldown = randRange(0.9f, 1.4f);
                 AnimalAttack hit;
                 hit.animal = a.id;
                 hit.species = a.species;
-                hit.damage = 9.0f;
+                hit.damage = std::clamp(s.massKg * 0.18f, 6.0f, 45.0f);
                 hit.push = glm::vec3(-toPlayer.x, 0.0f, -toPlayer.y) / std::max(dPlayer, 0.1f) * -40.0f;
+                hit.knockDown = s.massKg > 80.0f && rand01() < 0.5f; // a big cat bowls you over
                 m_attacks.push_back(hit);
             }
             break;
@@ -708,8 +784,15 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         break;
     }
     case Temperament::Defensive: { // bears and boar
-        const bool bear = a.species == SpeciesId::BlackBear;
-        const float space = legendaryBear ? 45.0f : bear ? 15.0f : 10.0f;
+        const bool bear = s.rears;
+        // How close you can get before it charges: a skunk lets you near, a bull elephant doesn't.
+        float space = s.massKg < 20.0f ? 4.0f : std::clamp(6.0f + 6.0f * std::sqrt(s.massKg / 100.0f), 6.0f, 30.0f);
+        if (bear)
+            space = 15.0f;
+        if (legendaryBear)
+            space = 45.0f;
+        const float reach = (bear ? 1.4f : 0.9f) + build(a.build).skeleton.length() * 0.6f;
+        const float chaseLimit = std::max(40.0f, space * 2.5f);
         switch (a.state) {
         case AnimalState::Graze:
         case AnimalState::Wander:
@@ -735,10 +818,10 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             }
             break;
         case AnimalState::Chase:
-            if (in.playerInCar || in.playerDown || dPlayer > (legendaryBear ? 90.0f : 40.0f) || a.stateTime > 20.0f) {
+            if (in.playerInCar || in.playerDown || dPlayer > (legendaryBear ? 90.0f : chaseLimit) || a.stateTime > 20.0f) {
                 setState(a, AnimalState::Retreat);
                 a.threat = in.player;
-            } else if (dPlayer < (bear ? 2.3f : 1.7f) * build(a.build).skeleton.size()) {
+            } else if (dPlayer < reach) {
                 setState(a, AnimalState::Attack);
             }
             break;
@@ -746,17 +829,18 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             if (in.playerDown || in.playerInCar) {
                 setState(a, AnimalState::Retreat);
                 a.threat = in.player;
-            } else if (dPlayer > 3.2f * build(a.build).skeleton.size()) {
+            } else if (dPlayer > reach + 1.0f) {
                 setState(a, AnimalState::Chase);
             } else if (a.attackCooldown <= 0.0f && a.stateTime > 0.25f) {
                 a.attackCooldown = bear ? 1.6f : 1.2f;
                 AnimalAttack hit;
                 hit.animal = a.id;
                 hit.species = a.species;
-                hit.damage = (bear ? 30.0f : 18.0f) * (legendaryBear ? 1.6f : 1.0f);
+                // A boar's slash, a bear's swipe, a moose's kick, a bull elephant's charge.
+                hit.damage = std::clamp(s.massKg * 0.12f + 6.0f, 4.0f, 70.0f) * (bear ? 1.3f : 1.0f) * (legendaryBear ? 1.6f : 1.0f);
                 const glm::vec2 dir = dPlayer > 0.01f ? toPlayer / dPlayer : heading(a.yaw);
-                hit.push = glm::vec3(dir.x, 0.35f, dir.y) * (bear ? 9.0f : 6.0f);
-                hit.knockDown = true;
+                hit.push = glm::vec3(dir.x, 0.35f, dir.y) * (6.0f + std::min(s.massKg / 100.0f, 10.0f));
+                hit.knockDown = s.massKg > 25.0f;
                 m_attacks.push_back(hit);
             }
             break;
@@ -941,22 +1025,22 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
         alert = 1.0f;
         const glm::vec2 to = flat(a.threat) - flat(a.position);
         look = wrapAngle(yawOf(to) - a.yaw);
-        tail = a.species == SpeciesId::Whitetail ? 0.35f : 0.0f;
-        if (a.species == SpeciesId::BlackBear && a.targetPlayer)
+        tail = s.tail == TailKind::Flag ? 0.35f : 0.0f;
+        if (s.rears && a.targetPlayer)
             rear = std::min(a.stateTime / 0.6f, 1.0f) * (a.stateTime < 1.4f ? 1.0f : std::max(0.0f, 1.0f - (a.stateTime - 1.4f) / 0.4f));
         break;
     }
-    case AnimalState::Flee: tail = a.species == SpeciesId::Whitetail ? 1.0f : 0.3f; alert = 0.5f; break;
+    case AnimalState::Flee: tail = s.tail == TailKind::Flag ? 1.0f : 0.3f; alert = 0.5f; break;
     case AnimalState::Attack: {
         const float t = std::clamp(1.0f - a.attackCooldown / 0.4f, 0.0f, 1.0f);
         lunge = a.attackCooldown > 0.0f ? std::sin(t * kPi) : 0.0f;
-        if (a.species == SpeciesId::BlackBear)
+        if (s.rears)
             rear = 0.55f * lunge;
-        tail = s.canid ? 0.6f : 0.0f;
+        tail = s.tail == TailKind::Bushy || s.tail == TailKind::Long ? 0.6f : 0.0f;
         break;
     }
     case AnimalState::Chase:
-    case AnimalState::Stalk: tail = s.canid ? 0.2f : 0.0f; alert = 0.3f; break;
+    case AnimalState::Stalk: tail = s.tail == TailKind::Bushy ? 0.2f : 0.0f; alert = 0.3f; break;
     default: break;
     }
     const float rate = 3.0f * dt;
@@ -1003,9 +1087,19 @@ void WildlifeSystem::hitByCars(Animal& a, const WildlifeInputs& in)
         const glm::vec3 local = inv * rel;
         const float r = sk.radius(Chest);
         if (std::abs(local.x) < 1.0f + r && std::abs(local.z) < 2.3f + sk.length() * 0.3f) {
+            const float m = sk.mass();
+            if (m > 600.0f) {
+                // Hitting a bison, a rhino or an elephant is like hitting a wall: the car stops, the animal is hurt.
+                if (m_time - a.lastCarHit > 2.0f) {
+                    a.lastCarHit = m_time;
+                    m_physics.bodies().AddImpulse(c->vehicle->body(), redline::physics::toJolt(-v * 1500.0f));
+                    hurt(a, Chest, speed * 3.0f, v * m * 0.05f, a.position + glm::vec3(0, sk.height() * 0.6f, 0),
+                         combat::WeaponClass::None, true);
+                }
+                return;
+            }
             a.roadkill = true;
             a.killedByPlayer = c->id != 0 && !c->traffic;
-            const float m = sk.mass();
             kill(a, (v * 0.9f + glm::vec3(0.0f, 2.5f, 0.0f)) * m, Chest, a.position + glm::vec3(0, sk.height() * 0.6f, 0), in.player);
             // The car feels it: a deer is a thump, an elk stops you dead.
             m_physics.bodies().AddImpulse(c->vehicle->body(), redline::physics::toJolt(-v * std::min(m, 350.0f) * 0.6f));
@@ -1152,7 +1246,7 @@ bool WildlifeSystem::raycast(const glm::vec3& from, const glm::vec3& dir, float 
     for (const Bird& b : m_birds) {
         if (b.dead && b.landed)
             continue;
-        const float r = b.kind == BirdKind::Goose ? 0.3f : 0.2f;
+        const float r = std::max(0.15f, birdInfo(b.kind).size * 0.5f);
         const glm::vec3 oc = from - b.position;
         const float bb = glm::dot(oc, dir), cc = glm::dot(oc, oc) - r * r;
         const float disc = bb * bb - cc;
@@ -1165,6 +1259,26 @@ bool WildlifeSystem::raycast(const glm::vec3& from, const glm::vec3& dir, float 
             bone = 0;
             who = b.id | kBirdBit;
             found = true;
+        }
+    }
+    for (const Snake& sn : m_snakes) {
+        if (glm::distance(sn.points[size_t(kSnakePoints / 2)], from) > distance + 6.0f)
+            continue;
+        const float r = std::max(0.05f, snakeInfo(sn.kind).girth * sn.scale * 1.6f);
+        for (int i = 0; i < kSnakePoints; i += 1) {
+            const glm::vec3 oc = from - sn.points[size_t(i)];
+            const float bb = glm::dot(oc, dir), cc = glm::dot(oc, oc) - r * r;
+            const float disc = bb * bb - cc;
+            if (disc < 0.0f)
+                continue;
+            const float t = -bb - std::sqrt(disc);
+            if (t > 0.0f && t < distance) {
+                distance = t;
+                normal = glm::normalize(from + dir * t - sn.points[size_t(i)]);
+                bone = i;
+                who = sn.id | kSnakeBit;
+                found = true;
+            }
         }
     }
     return found;
@@ -1224,50 +1338,146 @@ std::vector<AnimalDeath> WildlifeSystem::takeDeaths()
 // ---------------------------------------------------------------------------
 // Birds
 
+bool WildlifeSystem::nearWater(const World& world, glm::vec2 p) const
+{
+    const Island& island = world.island();
+    const RiverInfo r = island.river(p);
+    if (r.distance < r.halfWidth + 60.0f || island.shoreDistance(p) < 60.0f)
+        return true;
+    for (int i = 0; i < 8; ++i) {
+        const float ang = float(i) * kPi * 0.25f;
+        if (island.inlandWater(p + glm::vec2(std::cos(ang), std::sin(ang)) * 30.0f))
+            return true;
+    }
+    return false;
+}
+
+namespace {
+// How high a landed bird's body rides above the ground (on its legs).
+float hipHeight(const BirdInfo& b) { return b.legLength * 0.9f + b.size * 0.12f; }
+} // namespace
+
+void WildlifeSystem::spawnFlock(const World& world, BirdKind kind, const glm::vec2& at, int count, bool landed)
+{
+    const BirdInfo& info = birdInfo(kind);
+    Flock f;
+    f.kind = kind;
+    const float ground = std::max(world.groundHeight(at), 0.0f);
+    f.target = {at.x, landed ? ground : ground + randRange(35.0f, 70.0f), at.y};
+    f.landing = landed;
+    f.retarget = landed ? randRange(20.0f, 60.0f) : 0.0f;
+    const int flockIndex = int(m_flocks.size());
+    m_flocks.push_back(f);
+    const float spread = landed ? 2.0f + info.size * 4.0f : 12.0f;
+    for (int i = 0; i < std::max(count, 1); ++i) {
+        Bird b;
+        b.id = m_nextId++;
+        b.kind = kind;
+        b.flock = flockIndex;
+        b.position = f.target + glm::vec3(randRange(-spread, spread), landed ? 0.0f : randRange(-4.0f, 4.0f), randRange(-spread, spread));
+        if (landed) {
+            b.landed = true;
+            b.position.y = world.groundHeight(flat(b.position)) + hipHeight(info);
+            b.yaw = randRange(-kPi, kPi);
+            b.velocity = glm::vec3(0.0f);
+        } else {
+            b.velocity = glm::vec3(randRange(-1.0f, 1.0f), 0.0f, randRange(-1.0f, 1.0f)) * 8.0f;
+        }
+        b.previousPosition = b.position;
+        b.previousYaw = b.yaw;
+        b.flap = rand01();
+        b.walk = rand01();
+        m_birds.push_back(b);
+    }
+}
+
 void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, float dt)
 {
     const glm::vec2 pp = flat(in.player);
     const bool wildHere = world.density(pp) < 0.1f;
-    // Keep three flocks around when out in the country.
-    if (m_flocks.size() < 3 && wildHere && m_time > 1.0f) {
-        Flock f;
-        const float r = rand01();
-        f.kind = r < 0.5f ? BirdKind::Crow : r < 0.85f ? BirdKind::Goose : BirdKind::Hawk;
+    // Keep several flocks around when out in the country: what kind depends on the place.
+    if (int(m_flocks.size()) < maxFlocks && wildHere && m_time > 1.0f) {
         const float ang = randRange(0.0f, 2.0f * kPi);
-        const glm::vec2 c = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(120.0f, 300.0f);
-        const float ground = world.groundHeight(c);
-        f.target = {c.x, std::max(ground, 0.0f) + randRange(35.0f, 70.0f), c.y};
-        const int flockIndex = int(m_flocks.size());
-        m_flocks.push_back(f);
-        const int n = f.kind == BirdKind::Hawk ? 1 : f.kind == BirdKind::Goose ? int(randRange(6.0f, 14.0f)) : int(randRange(5.0f, 11.0f));
-        for (int i = 0; i < n; ++i) {
-            Bird b;
-            b.id = m_nextId++;
-            b.kind = f.kind;
-            b.flock = flockIndex;
-            b.position = f.target + glm::vec3(randRange(-12.0f, 12.0f), randRange(-4.0f, 4.0f), randRange(-12.0f, 12.0f));
-            b.previousPosition = b.position;
-            b.velocity = glm::vec3(randRange(-1.0f, 1.0f), 0.0f, randRange(-1.0f, 1.0f)) * 8.0f;
-            b.flap = rand01();
-            m_birds.push_back(b);
+        const glm::vec2 c = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(90.0f, 300.0f);
+        const float forest = wild::forestCover(world, c);
+        const float m = world.island().mountainAmount(c);
+        const bool wet = nearWater(world, c);
+        const float remote = std::pow(remoteness(world, c), 1.5f);
+        float weights[kBirdKindCount], total = 0.0f;
+        for (int k = 0; k < kBirdKindCount; ++k) {
+            const BirdInfo& b = birdInfo(BirdKind(k));
+            float w = b.forest * forest + b.open * (1.0f - forest) + b.mountains * m;
+            if (wet)
+                w += b.wet * 1.5f;
+            else if (b.wader || b.water)
+                w *= 0.08f;
+            if (b.exotic)
+                w *= remote;
+            weights[k] = std::max(0.0f, w) * b.weight;
+            total += weights[k];
         }
+        float pick = randRange(0.0f, total);
+        int chosen = 0;
+        for (int k = 0; k < kBirdKindCount; ++k) {
+            pick -= weights[k];
+            if (pick <= 0.0f) {
+                chosen = k;
+                break;
+            }
+        }
+        const BirdInfo& info = birdInfo(BirdKind(chosen));
+        const int n = info.flockMin + int(rand01() * float(info.flockMax - info.flockMin + 1) * 0.999f);
+        const bool landed = (info.ground || info.wader) && walkable(world, c);
+        spawnFlock(world, BirdKind(chosen), c, n, landed);
     }
     const bool gunshot = in.noise && in.noise->heardShot(in.player, 0.5f) != nullptr;
     for (size_t fi = 0; fi < m_flocks.size(); ++fi) {
         Flock& f = m_flocks[fi];
+        const BirdInfo& info = birdInfo(f.kind);
         f.retarget -= dt;
         const glm::vec2 c = flat(f.target);
         if (f.landing) {
             f.landedFor += dt;
-            const bool spooked = gunshot || glm::distance(c, pp) < (f.kind == BirdKind::Goose ? 40.0f : 25.0f);
-            if (spooked || f.landedFor > 40.0f) {
+            float closest = 1e9f;
+            for (const Bird& b : m_birds)
+                if (b.flock == int(fi) && !b.dead)
+                    closest = std::min(closest, glm::distance(flat(b.position), pp));
+            const float wary = info.ground ? 30.0f : info.size > 0.55f ? 40.0f : 25.0f;
+            const bool spooked = gunshot || closest < wary || (in.playerInCar && closest < 60.0f);
+            const bool bored = f.landedFor > (info.ground || info.wader ? 120.0f : 40.0f);
+            if (info.flightless) {
+                // An ostrich doesn't fly: the flock runs flat out away from you.
+                if (spooked)
+                    f.landedFor = 0.0f;
+                f.retarget = spooked ? 6.0f : f.retarget;
+                for (Bird& b : m_birds)
+                    if (b.flock == int(fi) && !b.dead) {
+                        if (spooked) {
+                            const glm::vec2 away = flat(b.position) - pp;
+                            b.yaw = yawOf(glm::length(away) > 0.1f ? away : glm::vec2(0.0f, 1.0f)) + randRange(-0.3f, 0.3f);
+                            b.walkSpeed = info.cruise * randRange(0.85f, 1.0f);
+                        }
+                    }
+            } else if (spooked || bored) {
                 f.landing = false;
-                f.retarget = 0.0f;
+                f.retarget = info.ground && !bored ? 0.0f : 0.0f;
                 for (Bird& b : m_birds)
                     if (b.flock == int(fi) && !b.dead) {
                         b.landed = false;
+                        b.walkSpeed = 0.0f;
                         b.velocity += glm::vec3(randRange(-3.0f, 3.0f), randRange(5.0f, 8.0f), randRange(-3.0f, 3.0f));
                     }
+                // Ground birds flush a short way and come down again.
+                if (info.ground) {
+                    const glm::vec2 away = glm::length(c - pp) > 1.0f ? glm::normalize(c - pp) : glm::vec2(1.0f, 0.0f);
+                    const glm::vec2 n = c + away * randRange(70.0f, 140.0f);
+                    if (walkable(world, n)) {
+                        f.target = {n.x, std::max(world.groundHeight(n), 0.0f), n.y};
+                        f.landing = true;
+                        f.landedFor = 0.0f;
+                        f.retarget = 30.0f;
+                    }
+                }
             }
         } else if (f.retarget <= 0.0f) {
             f.retarget = randRange(8.0f, 20.0f);
@@ -1275,14 +1485,18 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
             const float ang = randRange(0.0f, 2.0f * kPi);
             const glm::vec2 n = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(60.0f, 280.0f);
             const float ground = std::max(world.groundHeight(n), 0.0f);
-            const bool land = f.kind != BirdKind::Hawk && rand01() < 0.3f && walkable(world, n) && wild::forestCover(world, n) < 0.3f;
+            bool land = !info.soars && rand01() < (info.ground || info.wader ? 0.8f : 0.3f) && walkable(world, n) &&
+                        wild::forestCover(world, n) < (info.forest > 0.7f ? 0.8f : 0.3f);
+            if ((info.water || info.wader) && !nearWater(world, n))
+                land = land && rand01() < 0.15f;
             f.landing = land;
             f.landedFor = 0.0f;
-            f.target = {n.x, land ? ground : ground + randRange(30.0f, 80.0f), n.y};
+            f.target = {n.x, land ? ground : ground + randRange(30.0f, 80.0f) * (info.soars ? 1.6f : 1.0f), n.y};
         }
     }
     // Each bird: steer toward the flock's target, keep apart, keep with the flock.
     for (Bird& b : m_birds) {
+        const BirdInfo& info = birdInfo(b.kind);
         b.previousPosition = b.position;
         b.previousYaw = b.yaw;
         if (b.dead) {
@@ -1301,19 +1515,38 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         }
         const Flock& f = m_flocks[size_t(b.flock)];
         if (b.landed) {
-            // Walking about pecking.
+            // Walking about pecking (or running, for an ostrich), legs going.
             b.flapRate = 0.0f;
             b.flap = 0.25f;
-            b.position.y = world.groundHeight(flat(b.position)) + 0.02f;
-            if (rand01() < dt * 0.4f)
+            const float wantSpeed = info.flightless && b.walkSpeed > 2.0f ? b.walkSpeed : (rand01() < dt * 0.25f ? 0.0f : 0.35f);
+            if (b.walkSpeed > 2.0f)
+                b.walkSpeed = std::max(0.0f, b.walkSpeed - dt * 1.2f); // a run slows when nothing's chasing
+            else if (rand01() < dt * 0.3f)
+                b.walkSpeed = info.wader && rand01() < 0.7f ? 0.0f : wantSpeed * randRange(0.5f, 1.3f) * (0.6f + info.size);
+            if (rand01() < dt * 0.4f && b.walkSpeed < 2.0f)
                 b.yaw += randRange(-1.0f, 1.0f);
-            b.position += glm::vec3(std::sin(b.yaw), 0.0f, std::cos(b.yaw)) * 0.25f * dt;
+            // Keep near the flock's spot.
+            const glm::vec2 home = flat(f.target) - flat(b.position);
+            if (glm::length(home) > 12.0f + info.size * 10.0f && b.walkSpeed < 2.0f)
+                b.yaw = yawOf(home);
+            glm::vec2 step = glm::vec2(std::sin(b.yaw), std::cos(b.yaw)) * b.walkSpeed * dt;
+            if (!walkable(world, flat(b.position) + step * 8.0f) && !(info.wader && nearWater(world, flat(b.position)))) {
+                b.yaw += kPi * 0.5f;
+                step = glm::vec2(0.0f);
+            }
+            b.position += glm::vec3(step.x, 0.0f, step.y);
+            b.position.y = world.groundHeight(flat(b.position)) + hipHeight(info);
+            b.walk += b.walkSpeed * dt / std::max(0.12f, info.legLength * 1.2f + 0.08f);
+            // Turkeys and peacocks show off now and then.
+            const bool show = info.fanTail && std::fmod(m_time * 0.05f + float(b.id) * 0.37f, 1.0f) < 0.25f && b.walkSpeed < 1.0f;
+            b.display = approach(b.display, show ? 1.0f : 0.0f, dt * 1.5f);
             continue;
         }
-        const float cruise = b.kind == BirdKind::Goose ? 14.0f : b.kind == BirdKind::Hawk ? 9.0f : 11.0f;
+        b.display = approach(b.display, 0.0f, dt * 3.0f);
+        const float cruise = info.cruise;
         glm::vec3 to = f.target - b.position;
-        if (b.kind == BirdKind::Hawk) // circling on a thermal
-            to += glm::vec3(std::cos(m_time * 0.25f) * 40.0f, 0.0f, std::sin(m_time * 0.25f) * 40.0f);
+        if (info.soars) // circling on a thermal
+            to += glm::vec3(std::cos(m_time * 0.25f + float(b.id)) * 40.0f, 0.0f, std::sin(m_time * 0.25f + float(b.id)) * 40.0f);
         glm::vec3 desired = glm::length(to) > 0.1f ? glm::normalize(to) * cruise : glm::vec3(0.0f);
         if (f.landing && glm::length(flat(to)) < 25.0f)
             desired = to * 0.8f; // drop in
@@ -1335,10 +1568,11 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
         b.velocity += (desired - b.velocity) * std::min(1.0f, 1.2f * dt);
         b.position += b.velocity * dt;
         const float ground = world.groundHeight(flat(b.position));
-        if (f.landing && b.position.y < ground + 0.4f && glm::length(flat(to)) < 30.0f) {
+        if (f.landing && b.position.y < ground + hipHeight(info) + 0.4f && glm::length(flat(to)) < 30.0f) {
             b.landed = true;
             b.velocity = glm::vec3(0.0f);
-            b.position.y = ground;
+            b.walkSpeed = 0.0f;
+            b.position.y = ground + hipHeight(info);
         }
         if (!b.landed && b.position.y < ground + 2.0f && !f.landing)
             b.velocity.y += 6.0f * dt;
@@ -1348,10 +1582,10 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
             b.bank = std::clamp(wrapAngle(ny - b.yaw) / std::max(dt, 1e-3f) * 0.15f, -0.7f, 0.7f);
             b.yaw = ny;
         }
-        // Flap climbing, glide when cruising level (hawks soar).
+        // Flap climbing, glide when cruising level (soaring birds barely flap).
         const float climb = b.velocity.y;
-        b.flapRate = b.kind == BirdKind::Hawk ? (climb > 0.5f ? 2.5f : 0.0f)
-                                              : (climb > -0.5f || std::fmod(m_time + float(b.id), 4.0f) < 2.8f ? (b.kind == BirdKind::Goose ? 2.8f : 4.5f) : 0.0f);
+        b.flapRate = info.soars ? (climb > 0.5f ? info.flapRate : 0.0f)
+                                : (climb > -0.5f || std::fmod(m_time + float(b.id), 4.0f) < 2.8f ? info.flapRate : 0.0f);
         if (b.flapRate > 0.0f)
             b.flap += b.flapRate * dt;
         else
@@ -1383,6 +1617,291 @@ void WildlifeSystem::stepBirds(const World& world, const WildlifeInputs& in, flo
     if (m_flocks.empty())
         for (Bird& b : m_birds)
             b.flock = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Snakes
+
+uint32_t WildlifeSystem::spawnSnake(const World& world, SnakeKind kind, const glm::vec2& at, float yaw)
+{
+    const SnakeInfo& info = snakeInfo(kind);
+    Snake s;
+    s.id = m_nextId++;
+    s.kind = kind;
+    s.scale = randRange(0.8f, 1.1f);
+    s.yaw = yaw;
+    s.health = 8.0f + info.length * 6.0f;
+    s.goal = at;
+    s.state = rand01() < 0.4f ? SnakeState::Bask : SnakeState::Slither;
+    const float segLen = info.length * s.scale / float(kSnakePoints - 1);
+    const glm::vec2 back = -heading(yaw);
+    for (int i = 0; i < kSnakePoints; ++i) {
+        const glm::vec2 p = at + back * (segLen * float(i)) + glm::vec2(back.y, -back.x) * (std::sin(float(i) * 0.7f) * segLen * 0.8f);
+        s.points[size_t(i)] = {p.x, world.groundHeight(p) + info.girth * s.scale, p.y};
+    }
+    s.previous = s.points;
+    m_snakes.push_back(s);
+    return s.id;
+}
+
+Snake* WildlifeSystem::findSnake(uint32_t id)
+{
+    id &= ~kSnakeBit;
+    for (Snake& s : m_snakes)
+        if (s.id == id)
+            return &s;
+    return nullptr;
+}
+
+void WildlifeSystem::removeSnake(uint32_t id)
+{
+    id &= ~kSnakeBit;
+    m_snakes.erase(std::remove_if(m_snakes.begin(), m_snakes.end(), [id](const Snake& s) { return s.id == id; }), m_snakes.end());
+}
+
+bool WildlifeSystem::hurtSnake(uint32_t id, float damage)
+{
+    Snake* s = findSnake(id);
+    if (!s || s->state == SnakeState::Dead)
+        return false;
+    s->health -= damage;
+    if (s->health > 0.0f) {
+        s->state = SnakeState::Flee;
+        s->stateTime = 0.0f;
+        return false;
+    }
+    s->state = SnakeState::Dead;
+    s->deadTime = 0.0f;
+    AnimalDeath d;
+    d.animal = s->id | kSnakeBit;
+    d.byPlayer = true;
+    d.where = s->points[0];
+    m_deaths.push_back(d);
+    return true;
+}
+
+void WildlifeSystem::stepSnakes(const World& world, const WildlifeInputs& in, float dt)
+{
+    const glm::vec2 pp = flat(in.player);
+    const bool wildHere = world.density(pp) < 0.08f;
+    // A few snakes in the grass close around the player: easy to miss, easy to step on.
+    m_snakeTimer -= dt;
+    int alive = 0;
+    for (const Snake& s : m_snakes)
+        alive += s.state != SnakeState::Dead ? 1 : 0;
+    if (wildHere && m_snakeTimer <= 0.0f && alive < maxSnakes && autoSpawn) {
+        m_snakeTimer = 2.0f;
+        const float ang = randRange(0.0f, 2.0f * kPi);
+        const glm::vec2 c = pp + glm::vec2(std::cos(ang), std::sin(ang)) * randRange(25.0f, 90.0f);
+        if (walkable(world, c) && world.groundHeight(c) < 420.0f) {
+            const float forest = wild::forestCover(world, c);
+            const float m = world.island().mountainAmount(c);
+            const bool wet = nearWater(world, c);
+            const float remote = std::pow(remoteness(world, c), 1.5f);
+            float weights[kSnakeKindCount], total = 0.0f;
+            for (int k = 0; k < kSnakeKindCount; ++k) {
+                const SnakeInfo& si = snakeInfo(SnakeKind(k));
+                float w = si.forest * forest + si.open * (1.0f - forest) + si.mountains * m + (wet ? si.wet * 1.5f : 0.0f);
+                if (!wet && si.wet >= 1.0f)
+                    w *= 0.1f;
+                if (si.exotic)
+                    w *= remote;
+                weights[k] = std::max(0.0f, w) * si.weight;
+                total += weights[k];
+            }
+            float pick = randRange(0.0f, total);
+            int chosen = 0;
+            for (int k = 0; k < kSnakeKindCount; ++k) {
+                pick -= weights[k];
+                if (pick <= 0.0f) {
+                    chosen = k;
+                    break;
+                }
+            }
+            if (total > 0.01f)
+                spawnSnake(world, SnakeKind(chosen), c, randRange(-kPi, kPi));
+        }
+    }
+    const bool gunshot = in.noise && in.noise->heardShot(in.player, 0.5f) != nullptr;
+    for (Snake& s : m_snakes) {
+        const SnakeInfo& info = snakeInfo(s.kind);
+        s.previous = s.points;
+        s.stateTime += dt;
+        s.strikeCooldown -= dt;
+        const float len = info.length * s.scale;
+        const float segLen = len / float(kSnakePoints - 1);
+        const float girth = info.girth * s.scale;
+        if (s.state == SnakeState::Dead) {
+            s.deadTime += dt;
+            continue;
+        }
+        const glm::vec2 head = flat(s.points[0]);
+        const glm::vec2 toPlayer = pp - head;
+        const float dPlayer = glm::length(toPlayer);
+        const bool onFoot = !in.playerInCar;
+        // A snake feels you coming through the ground long before it sees you.
+        const float warn = (info.rattle || info.hood ? 6.0f : 3.0f) + len * 0.6f;
+        switch (s.state) {
+        case SnakeState::Slither:
+        case SnakeState::Bask:
+            if (onFoot && dPlayer < warn && !in.playerDown) {
+                s.state = info.venomous || info.constrictor || info.hood ? SnakeState::Coil : SnakeState::Flee;
+                s.stateTime = 0.0f;
+            } else if (gunshot && dPlayer < 40.0f) {
+                s.state = SnakeState::Flee;
+                s.stateTime = 0.0f;
+            } else if (s.state == SnakeState::Bask && s.stateTime > randRange(20.0f, 60.0f)) {
+                s.state = SnakeState::Slither;
+                s.stateTime = 0.0f;
+            } else if (s.state == SnakeState::Slither && (glm::distance(head, s.goal) < 1.0f || s.stateTime > 30.0f)) {
+                if (rand01() < 0.4f) {
+                    s.state = SnakeState::Bask;
+                } else {
+                    for (int t = 0; t < 5; ++t) {
+                        const glm::vec2 g = head + glm::vec2(randRange(-15.0f, 15.0f), randRange(-15.0f, 15.0f));
+                        if (walkable(world, g)) {
+                            s.goal = g;
+                            break;
+                        }
+                    }
+                }
+                s.stateTime = 0.0f;
+            }
+            break;
+        case SnakeState::Coil:
+            // Rattling or hooded, head up, facing you. Keep coming and it strikes.
+            if (!onFoot || dPlayer > warn * 1.6f || s.stateTime > 25.0f) {
+                s.state = SnakeState::Flee;
+                s.stateTime = 0.0f;
+            } else if (dPlayer < len * 0.55f + 0.5f && s.strikeCooldown <= 0.0f && !in.playerDown) {
+                s.state = SnakeState::Strike;
+                s.stateTime = 0.0f;
+            }
+            break;
+        case SnakeState::Strike:
+            if (s.stateTime > 0.12f && s.strikeCooldown <= 0.0f) {
+                s.strikeCooldown = 1.6f;
+                if (dPlayer < len * 0.6f + 0.8f && onFoot) {
+                    AnimalAttack hit;
+                    hit.animal = s.id | kSnakeBit;
+                    hit.name = info.name;
+                    hit.damage = info.bite;
+                    hit.from = s.points[0];
+                    hit.knockDown = info.constrictor; // a python's coils take you off your feet
+                    hit.push = glm::vec3(toPlayer.x, 0.0f, toPlayer.y) / std::max(dPlayer, 0.1f) * 2.0f;
+                    m_attacks.push_back(hit);
+                    if (info.venom > 0.0f) {
+                        m_venom += info.venom;
+                        m_venomFrom = info.name;
+                    }
+                }
+            }
+            if (s.stateTime > 0.5f) {
+                s.state = SnakeState::Coil;
+                s.stateTime = 0.0f;
+            }
+            break;
+        case SnakeState::Flee:
+            if (s.stateTime > 8.0f || dPlayer > 30.0f) {
+                s.state = SnakeState::Slither;
+                s.stateTime = 0.0f;
+                s.goal = head;
+            }
+            break;
+        case SnakeState::Dead: break;
+        }
+
+        // The head steers; the body follows the path it took, wiggling side to side.
+        float speed = 0.0f;
+        glm::vec2 want = heading(s.yaw);
+        if (s.state == SnakeState::Slither) {
+            const glm::vec2 to = s.goal - head;
+            if (glm::length(to) > 0.2f)
+                want = glm::normalize(to);
+            speed = info.speed * 0.6f;
+        } else if (s.state == SnakeState::Flee) {
+            if (dPlayer > 0.1f)
+                want = -toPlayer / dPlayer;
+            speed = info.speed * 1.3f;
+        } else if (s.state == SnakeState::Coil || s.state == SnakeState::Strike) {
+            if (dPlayer > 0.1f)
+                want = toPlayer / dPlayer;
+        }
+        const float desired = yawOf(want);
+        const float turn = std::clamp(wrapAngle(desired - s.yaw), -2.5f * dt, 2.5f * dt);
+        s.yaw = wrapAngle(s.yaw + turn);
+        s.rattle = approach(s.rattle, s.state == SnakeState::Coil || s.state == SnakeState::Strike ? 1.0f : 0.0f, dt * 3.0f);
+        if (speed > 0.0f) {
+            s.wiggle += speed * dt / std::max(0.15f, len * 0.35f);
+            const glm::vec2 fwd = heading(s.yaw + std::sin(s.wiggle * 2.0f * kPi) * 0.6f);
+            glm::vec2 next = head + fwd * speed * dt;
+            if (!walkable(world, next) && !nearWater(world, next)) {
+                s.yaw = wrapAngle(s.yaw + 1.2f);
+                next = head;
+            }
+            s.points[0] = {next.x, world.groundHeight(next) + girth, next.y};
+            for (int i = 1; i < kSnakePoints; ++i) { // follow the leader
+                glm::vec3& p = s.points[size_t(i)];
+                const glm::vec3& q = s.points[size_t(i - 1)];
+                glm::vec3 d = p - q;
+                d.y = 0.0f;
+                const float l = glm::length(d);
+                if (l > segLen && l > 1e-4f)
+                    p = q + d / l * segLen;
+                p.y = world.groundHeight(flat(p)) + girth;
+            }
+        } else if (s.state == SnakeState::Coil || s.state == SnakeState::Strike) {
+            // Pull the body into a coil round the middle, the front third raised in an S, head toward you.
+            const glm::vec3 centre = s.points[size_t(kSnakePoints / 2)];
+            const glm::vec2 face = heading(s.yaw);
+            const float coilR = std::max(0.08f, len * 0.07f);
+            const int raised = kSnakePoints / 4;
+            for (int i = 0; i < kSnakePoints; ++i) {
+                glm::vec3 target;
+                if (i <= raised) {
+                    const float t = float(i) / float(raised); // 0 head .. 1 base of the neck
+                    float lift = info.hood ? len * 0.32f * (1.0f - t) : len * 0.12f * (1.0f - t * t);
+                    glm::vec2 xz = flat(centre) + face * (coilR + segLen * float(raised - i) * 0.5f);
+                    if (s.state == SnakeState::Strike) { // the lunge
+                        const float k = std::sin(std::min(s.stateTime / 0.25f, 1.0f) * kPi);
+                        xz += face * (len * 0.45f * k * (1.0f - t));
+                        lift *= 1.0f - 0.6f * k;
+                    }
+                    target = {xz.x, world.groundHeight(xz) + girth + lift, xz.y};
+                } else {
+                    const float t = float(i - raised) / float(kSnakePoints - 1 - raised);
+                    const float a = s.yaw + kPi + t * 4.0f * kPi;
+                    const float r = coilR * (1.0f + 1.4f * t);
+                    const glm::vec2 xz = flat(centre) + glm::vec2(std::sin(a), std::cos(a)) * r;
+                    target = {xz.x, world.groundHeight(xz) + girth * (1.0f + 0.6f * float(i % 2)), xz.y};
+                }
+                glm::vec3& p = s.points[size_t(i)];
+                p = glm::mix(p, target, std::min(1.0f, dt * (s.state == SnakeState::Strike && i <= raised ? 25.0f : 5.0f)));
+            }
+        }
+    }
+    // Venom: a little damage every second until it has worked through.
+    if (m_venom > 0.0f) {
+        m_venomTick -= dt;
+        if (m_venomTick <= 0.0f) {
+            m_venomTick = 1.0f;
+            const float d = std::min(m_venom, 2.0f);
+            m_venom -= d;
+            AnimalAttack hit;
+            hit.damage = d;
+            hit.name = m_venomFrom ? m_venomFrom : "Venom";
+            hit.venom = true;
+            hit.from = in.player;
+            m_attacks.push_back(hit);
+        }
+    }
+    // Tidy up.
+    m_snakes.erase(std::remove_if(m_snakes.begin(), m_snakes.end(),
+                                  [&](const Snake& s) {
+                                      return glm::distance(flat(s.points[0]), pp) > 220.0f ||
+                                             (s.state == SnakeState::Dead && s.deadTime > 300.0f);
+                                  }),
+                   m_snakes.end());
 }
 
 void WildlifeSystem::removeBird(uint32_t id)
