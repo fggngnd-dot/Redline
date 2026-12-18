@@ -55,9 +55,7 @@ cbuffer FrameConstants : register(b0)
     float4 gIndoorInfo;      // x: how many rooms, y: surface textures loaded, z: ground occluders, w: local lights
     float4 gOccluderA[24];   // cars' footprints: xyz centre at ground height (camera-relative), w yaw
     float4 gOccluderB[24];   // xy half width and length, z strength
-    float4 gLocalPos[32];    // street lamps, headlights: xyz position (camera-relative), w reach
-    float4 gLocalColor[32];  // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
-    float4 gLocalDir[32];    // xyz cone direction, w cos where it's at full brightness
+    float4 gLightGrid;       // clustered lights (Renderer::LightGrid): header row, index row, slice scale, 1 = any
     float4 gBlackout[8];     // districts without power: xy min corner, zw max corner (world X/Z)
     float4 gBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
     TextureLayerParams gLayers[128];
@@ -610,6 +608,42 @@ float3 perturbNormal(float3 N, float3 p, float2 uv, float3 tn)
 // into a box behind the glass, so you see walls, floor and ceiling with
 // real perspective, from any angle, at the cost of a few instructions.
 // uv: 0..1 across the pane (v down). seed: 0..1. size: pane width/height (m).
+// One window's light (look step 5): who is in, and what lamp they use.
+// building: a seed per building (or face), cell: the window's (bay, storey),
+// night: 0 day .. 1 night, t: seconds. Offices light whole floors (a few
+// desks dark), homes light rooms one by one; every few minutes someone
+// switches a light on or off; a stairwell column stays lit at night; lamps
+// run warm incandescent to cool fluorescent, with the odd flickering TV or
+// coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+float4 windowLight(float building, float2 cell, float night, float t)
+{
+    bool office = frac(building * 5.31) > 0.62;
+    float rnd = hash12(cell + float2(building * 71.0, building * 29.0));
+    float period = 180.0 + 420.0 * frac(rnd * 31.7);
+    float flip = hash12(float2(rnd * 97.0, floor(t / period + frac(rnd * 3.1))));
+    float on;
+    if (office) {
+        float occ = lerp(0.75, 0.32, night) * lerp(0.7, 1.3, frac(building * 9.73));
+        on = step(hash12(float2(cell.y, building * 113.0)), occ) * step(0.1, frac(rnd * 17.3));
+        on = max(on, step(0.985, lerp(rnd, flip, 0.5)));
+    } else {
+        float occ = lerp(0.08, 0.5, night) * lerp(0.6, 1.4, frac(building * 9.73));
+        on = step(lerp(rnd, flip, 0.3), occ);
+    }
+    on = max(on, step(0.94, hash12(float2(cell.x, building * 7.0))) * step(0.5, night)); // the stairwell
+    float p = frac(rnd * 37.0 + building * 3.3);
+    float3 c;
+    if (office)
+        c = p < 0.55 ? float3(0.80, 0.90, 1.0) : (p < 0.85 ? float3(0.96, 0.95, 0.90) : float3(1.0, 0.82, 0.60));
+    else if (p < 0.42) c = float3(1.0, 0.62, 0.32);
+    else if (p < 0.70) c = float3(1.0, 0.78, 0.52);
+    else if (p < 0.84) c = float3(0.95, 0.93, 0.86);
+    else if (p < 0.93) c = float3(0.78, 0.88, 1.0);
+    else if (p < 0.975) c = float3(0.30, 0.45, 1.0) * (0.6 + 0.4 * sin(t * 7.0 + rnd * 40.0) * sin(t * 2.3 + rnd * 9.0)); // a TV
+    else c = frac(rnd * 7.7) < 0.5 ? float3(0.9, 0.3, 1.0) : float3(1.0, 0.3, 0.4);
+    return float4(c * (0.35 + 0.65 * frac(rnd * 13.0)) * on, on);
+}
+
 float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size, float night, out float lit)
 {
     float3 dp1 = ddx(P), dp2 = ddy(P);
@@ -656,8 +690,10 @@ float3 fakeRoom(float3 P, float3 V, float3 N, float2 uv, float seed, float2 size
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && frac(seed * 9.7) > 0.4) c = float3(0.25, 0.2, 0.18);
     }
     // Light: lamps on in some rooms (more at night); daylight from the window otherwise.
-    lit = step(lerp(0.88, 0.45, night), frac(seed * 17.31));
-    float3 lamp = lerp(float3(1.0, 0.72, 0.45), float3(0.85, 0.9, 1.0), step(0.75, frac(seed * 41.7)));
+    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    float4 wl = windowLight(frac(qs * 3.7), float2(floor(frac(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, gTime);
+    lit = wl.a;
+    float3 lamp = wl.rgb * 1.3;
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - float2(0.5, 0.4), h.xz - float2(0.5, 0.4)));
     float3 daylight = (gSkyHorizon * 0.6 + gSkyZenith * 0.4) * gAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     float3 light = daylight + lamp * lit * lerp(0.9, 2.2, night) * lampFall;
@@ -700,14 +736,28 @@ float groundOcclusion(float3 rel, float3 N)
     return occ;
 }
 
-// Street lamps and headlights near the camera.
-float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
+// Street lamps, headlights, signs... (Renderer::localLights), read from the
+// clustered light grid (Renderer::LightGrid, root SRV t17): this pixel's
+// cluster lists the lights that can reach it. Light rows hold float bits.
+StructuredBuffer<uint4> gLights : register(t17);
+uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
+
+float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
-    uint n = (uint)gIndoorInfo.w;
-    for (uint k = 0; k < n; ++k) {
-        float3 Lv = gLocalPos[k].xyz - rel;
-        float r = gLocalPos[k].w;
+    if (gLightGrid.w < 0.5)
+        return sum;
+    float depth = dot(rel, gCameraForward);
+    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
+    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
+    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
+    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
+    uint first = h >> 12, count = h & 4095u;
+    for (uint k = 0; k < count; ++k) {
+        uint li = gridUint(first + k, (uint)gLightGrid.y);
+        float4 P = asfloat(gLights[li * 3u]);
+        float3 Lv = P.xyz - rel;
+        float r = P.w;
         float d2 = dot(Lv, Lv);
         if (d2 >= r * r)
             continue;
@@ -717,9 +767,11 @@ float3 localLights(float3 rel, float3 N, float3 V, float3 diffuseColor, float3 f
             continue;
         float fall = 1.0 - d2 / (r * r);
         float atten = fall * fall / (d2 + 0.5);
-        float4 C = gLocalColor[k];
-        if (C.w > -1.5)
-            atten *= smoothstep(C.w, gLocalDir[k].w, dot(-L, gLocalDir[k].xyz));
+        float4 C = asfloat(gLights[li * 3u + 1u]);
+        if (C.w > -1.5) {
+            float4 D = asfloat(gLights[li * 3u + 2u]);
+            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+        }
         if (atten <= 0.0)
             continue;
         float3 H = normalize(L + V);
@@ -878,11 +930,12 @@ LitOut LitPS(LitVSOut i)
         metal *= 1.0 - w;
         mirror = w * (0.2 + 0.35 * frac(rnd * 7.31)); // some panes catch the sky, some show the room
         // Lights on inside: a few by day, most at night, warm or cool.
-        float lit = step(lerp(0.9, 0.62, gNightLights), rnd) * (window ? 1.0 : 0.0);
-        if (storefront) lit = window ? lerp(0.15, 1.0, gNightLights) : 0.0;
-        float3 lamp = lerp(float3(1.0, 0.70, 0.40), float3(0.80, 0.88, 1.0), step(0.8, frac(rnd * 37.0)));
-        emissive = lamp * lit * lerp(0.05, 0.45, gNightLights) * (0.35 + 0.65 * frac(rnd * 13.0));
-        emissive += lamp * w * (1.0 - detail) * gNightLights * 0.12; // far away: the average glow
+        float4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, gNightLights, gTime);
+        float3 lamp = wl.rgb;
+        if (storefront) lamp = window ? float3(1.0, 0.78, 0.55) * lerp(0.15, 1.0, gNightLights) : float3(0.0, 0.0, 0.0);
+        else if (!window) lamp = float3(0.0, 0.0, 0.0);
+        emissive = lamp * lerp(0.05, 0.45, gNightLights);
+        emissive += float3(1.0, 0.8, 0.6) * w * (1.0 - detail) * gNightLights * 0.1; // far away: the average glow
     } else if (i.mat == MAT_WINDOW) {
         // Real glass with a room behind it. The vertex colour holds
         // (room seed, pane width / 4 m, pane height / 4 m).
@@ -902,9 +955,9 @@ LitOut LitPS(LitVSOut i)
         albedo = lerp(i.albedo * 0.25, float3(0.12, 0.12, 0.12), frame);
         roughness = lerp(0.03, 0.4, frame);
         mirror = 1.0 - frame;
-        float rnd = hash12(floor(float2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
-        float3 office = lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.8, 0.55), step(0.7, frac(rnd * 23.0)));
-        emissive = office * step(lerp(0.97, 0.72, gNightLights), rnd) * gNightLights * 0.3 * (1.0 - frame);
+        float tower = hash12(floor(i.albedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
+        float4 wl = windowLight(tower, floor(float2(across / 4.8, P.y / 3.4)), gNightLights, gTime);
+        emissive = wl.rgb * gNightLights * 0.2 * (1.0 - frame);
     } else if (i.mat == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
@@ -1149,7 +1202,7 @@ LitOut LitPS(LitVSOut i)
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(i.rel, N, V, diffuseColor, f0, a, NdotV) * ao;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
         ambientPart = ambient;
     }
 

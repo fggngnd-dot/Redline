@@ -95,9 +95,7 @@ struct FrameConstants {
     glm::vec4 indoorInfo;                              // x: how many boxes, y: textures loaded (1/0), z: ground occluders
     glm::vec4 occluderA[Renderer::kMaxGroundOccluders]; // xyz: footprint centre (camera-relative), w: yaw
     glm::vec4 occluderB[Renderer::kMaxGroundOccluders]; // xy: half size, z: strength
-    glm::vec4 localPos[Renderer::kMaxLocalLights];      // xyz: position (camera-relative), w: reach
-    glm::vec4 localColor[Renderer::kMaxLocalLights];    // rgb: colour x brightness, w: cos of the cone's edge
-    glm::vec4 localDir[Renderer::kMaxLocalLights];      // xyz: cone direction, w: cos where it's at full brightness
+    glm::vec4 lightGrid; // clustered lights: x header row, y index row, z slice scale, w 1 = any (rows in root SRV t17)
     glm::vec4 blackout[Renderer::kMaxBlackouts];        // xy: min corner, zw: max corner (world X/Z)
     glm::vec4 blackoutLevel[Renderer::kMaxBlackouts / 4];
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
@@ -593,7 +591,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     range.BaseShaderRegister = 0;
     range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER params[4]{};
+    D3D12_ROOT_PARAMETER params[5]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].Descriptor.ShaderRegister = 0;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -610,6 +608,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[3].Descriptor.ShaderRegister = 16;
     params[3].Descriptor.RegisterSpace = 0;
     params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    // 4: this frame's clustered light grid (t17) for street lamps, headlights, signs.
+    params[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[4].Descriptor.ShaderRegister = 17;
+    params[4].Descriptor.RegisterSpace = 0;
+    params[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC samplers[4]{};
     for (uint32_t i = 0; i < 4; ++i) {
@@ -633,7 +636,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     D3D12_ROOT_SIGNATURE_DESC rs{};
-    rs.NumParameters = 4;
+    rs.NumParameters = 5;
     rs.pParameters = params;
     rs.NumStaticSamplers = 4;
     rs.pStaticSamplers = samplers;
@@ -1515,9 +1518,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.occluderA[o] = glm::vec4(groundOccluders[o].center - camPos, groundOccluders[o].yaw);
             fc.occluderB[o] = glm::vec4(groundOccluders[o].halfSize, groundOccluders[o].strength, 0.0f);
         }
-        const size_t nl = packLocalLights(camPos, camPos, fc.localPos, fc.localColor, fc.localDir);
+        buildLightGrid(localLights, unjittered, viewportSize, camPos, m_lightGrid);
+        fc.lightGrid = {float(m_lightGrid.headerRow), float(m_lightGrid.indexRow), LightGrid::sliceScale(),
+                        m_lightGrid.lights > 0 ? 1.0f : 0.0f};
         packBlackouts(fc.blackout, &fc.blackoutLevel[0].x);
-        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(nl)};
+        fc.indoorInfo = {float(n), m_surfaceTextures[0] ? 1.0f : 0.0f, float(no), float(m_lightGrid.lights)};
         for (size_t l = 0; l < m_layerParams.size() && l < size_t(TextureLibrary::kMaxLayers); ++l)
             fc.layerParams[l] = m_layerParams[l];
     }
@@ -1627,6 +1632,25 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         std::memcpy(frame.bonesPtr, bonePalette.data(), bonePalette.size() * sizeof(glm::vec4));
     bonePalette.clear();
     cl->SetGraphicsRootShaderResourceView(3, frame.bones->GetGPUVirtualAddress());
+    // The clustered light grid (always bound, like the bones).
+    const size_t gridBytes = std::max<size_t>(m_lightGrid.rows.size(), 4) * sizeof(glm::uvec4);
+    if (gridBytes > frame.lightGridBytes) {
+        if (frame.lightGrid)
+            retire(std::move(frame.lightGrid));
+        const size_t capacity = std::max<size_t>(gridBytes * 3 / 2, 256 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.lightGrid)),
+              "Creating the light grid buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.lightGrid->Map(0, &noRead, reinterpret_cast<void**>(&frame.lightGridPtr)),
+              "Mapping the light grid buffer");
+        frame.lightGridBytes = capacity;
+    }
+    if (!m_lightGrid.rows.empty())
+        std::memcpy(frame.lightGridPtr, m_lightGrid.rows.data(), m_lightGrid.rows.size() * sizeof(glm::uvec4));
+    cl->SetGraphicsRootShaderResourceView(4, frame.lightGrid->GetGPUVirtualAddress());
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();

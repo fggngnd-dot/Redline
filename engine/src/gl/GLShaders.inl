@@ -432,18 +432,33 @@ float V_SmithGGX(float NdotV, float NdotL, float a)
 
 vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 
-// Street lamps and headlights near the camera (see Renderer::localLights).
-uniform int uLocalCount;
-uniform vec4 uLocalPos[32];   // xyz position, w how far it reaches
-uniform vec4 uLocalColor[32]; // rgb colour x brightness, w cos of the cone's edge (below -1: all round)
-uniform vec4 uLocalDir[32];   // xyz the way the cone points, w cos where it's at full brightness
+// Street lamps, headlights, signs... (Renderer::localLights), read from the
+// clustered light grid (Renderer::LightGrid): this pixel's cluster lists the
+// lights that can reach it.
+uniform usamplerBuffer uLightGrid; // rows of uvec4
+uniform vec4 uLightGridInfo;       // header row, index row, slice scale, 1 = any lights
+uniform vec3 uViewForward;
+uniform vec2 uScreenSize;
+
+vec4 gridRow(int row) { return uintBitsToFloat(texelFetch(uLightGrid, row)); }
+uint gridUint(int at, int base) { return texelFetch(uLightGrid, base + at / 4)[at % 4]; }
 
 vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
 {
     vec3 sum = vec3(0.0);
-    for (int k = 0; k < uLocalCount; ++k) {
-        vec3 Lv = uLocalPos[k].xyz - P;
-        float r = uLocalPos[k].w;
+    if (uLightGridInfo.w < 0.5)
+        return sum;
+    float depth = dot(P - uCameraPos, uViewForward);
+    int x = min(int(gl_FragCoord.x / uScreenSize.x * 16.0), 15);
+    int y = min(int(gl_FragCoord.y / uScreenSize.y * 9.0), 8);
+    int z = depth < 1.0 ? 0 : min(1 + int(floor(log(depth) * uLightGridInfo.z)), 23);
+    uint h = gridUint((z * 9 + y) * 16 + x, int(uLightGridInfo.x));
+    int first = int(h >> 12u), count = int(h & 4095u);
+    for (int k = 0; k < count; ++k) {
+        int li = int(gridUint(first + k, int(uLightGridInfo.y)));
+        vec4 Pr = gridRow(li * 3);
+        vec3 Lv = Pr.xyz - P;
+        float r = Pr.w;
         float d2 = dot(Lv, Lv);
         if (d2 >= r * r)
             continue;
@@ -453,9 +468,11 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
             continue;
         float fall = 1.0 - d2 / (r * r);
         float atten = fall * fall / (d2 + 0.5);
-        vec4 C = uLocalColor[k];
-        if (C.w > -1.5)
-            atten *= smoothstep(C.w, uLocalDir[k].w, dot(-L, uLocalDir[k].xyz));
+        vec4 C = gridRow(li * 3 + 1);
+        if (C.w > -1.5) {
+            vec4 D = gridRow(li * 3 + 2);
+            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+        }
         if (atten <= 0.0)
             continue;
         vec3 H = normalize(L + V);
@@ -486,6 +503,42 @@ vec3 perturbNormal(vec3 N, vec3 p, vec2 uv, vec3 tn)
     if (m < 1e-20) return N;
     float invmax = inversesqrt(m);
     return normalize(tn.x * T * invmax - tn.y * B * invmax + tn.z * N);
+}
+
+// One window's light (look step 5): who is in, and what lamp they use.
+// building: a seed per building (or face), cell: the window's (bay, storey),
+// night: 0 day .. 1 night, t: seconds. Offices light whole floors (a few
+// desks dark), homes light rooms one by one; every few minutes someone
+// switches a light on or off; a stairwell column stays lit at night; lamps
+// run warm incandescent to cool fluorescent, with the odd flickering TV or
+// coloured party light. rgb = colour x brightness (0 = dark), a = 1 if lit.
+vec4 windowLight(float building, vec2 cell, float night, float t)
+{
+    bool office = fract(building * 5.31) > 0.62;
+    float rnd = hash12(cell + vec2(building * 71.0, building * 29.0));
+    float period = 180.0 + 420.0 * fract(rnd * 31.7);
+    float flip = hash12(vec2(rnd * 97.0, floor(t / period + fract(rnd * 3.1))));
+    float on;
+    if (office) {
+        float occ = mix(0.75, 0.32, night) * mix(0.7, 1.3, fract(building * 9.73));
+        on = step(hash12(vec2(cell.y, building * 113.0)), occ) * step(0.1, fract(rnd * 17.3));
+        on = max(on, step(0.985, mix(rnd, flip, 0.5)));
+    } else {
+        float occ = mix(0.08, 0.5, night) * mix(0.6, 1.4, fract(building * 9.73));
+        on = step(mix(rnd, flip, 0.3), occ);
+    }
+    on = max(on, step(0.94, hash12(vec2(cell.x, building * 7.0))) * step(0.5, night)); // the stairwell
+    float p = fract(rnd * 37.0 + building * 3.3);
+    vec3 c;
+    if (office)
+        c = p < 0.55 ? vec3(0.80, 0.90, 1.0) : (p < 0.85 ? vec3(0.96, 0.95, 0.90) : vec3(1.0, 0.82, 0.60));
+    else if (p < 0.42) c = vec3(1.0, 0.62, 0.32);
+    else if (p < 0.70) c = vec3(1.0, 0.78, 0.52);
+    else if (p < 0.84) c = vec3(0.95, 0.93, 0.86);
+    else if (p < 0.93) c = vec3(0.78, 0.88, 1.0);
+    else if (p < 0.975) c = vec3(0.30, 0.45, 1.0) * (0.6 + 0.4 * sin(t * 7.0 + rnd * 40.0) * sin(t * 2.3 + rnd * 9.0)); // a TV
+    else c = fract(rnd * 7.7) < 0.5 ? vec3(0.9, 0.3, 1.0) : vec3(1.0, 0.3, 0.4);
+    return vec4(c * (0.35 + 0.65 * fract(rnd * 13.0)) * on, on);
 }
 
 vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float night, out float lit)
@@ -529,8 +582,10 @@ vec3 fakeRoom(vec3 P, vec3 V, vec3 N, vec2 uv, float seed, vec2 size, float nigh
         shade = 0.75;
         if (h.y > 0.6 && h.z > 0.3 && h.z < 0.8 && fract(seed * 9.7) > 0.4) c = vec3(0.25, 0.2, 0.18);
     }
-    lit = step(mix(0.88, 0.45, night), fract(seed * 17.31));
-    vec3 lamp = mix(vec3(1.0, 0.72, 0.45), vec3(0.85, 0.9, 1.0), step(0.75, fract(seed * 41.7)));
+    float qs = floor(seed * 4096.0 + 0.5) / 4096.0; // steady across the pane (the colour is interpolated)
+    vec4 wl = windowLight(fract(qs * 3.7), vec2(floor(fract(qs * 517.0) * 64.0), floor(P.y / 3.6)), night, uTime);
+    lit = wl.a;
+    vec3 lamp = wl.rgb * 1.3;
     float lampFall = 1.0 / (1.0 + 2.0 * dot(h.xz - vec2(0.5, 0.4), h.xz - vec2(0.5, 0.4)));
     vec3 daylight = (uSkyHorizon * 0.6 + uSkyZenith * 0.4) * uAmbientIntensity * 0.55 * (1.0 - h.z * 0.6);
     vec3 light = daylight + lamp * lit * mix(0.9, 2.2, night) * lampFall;
@@ -724,11 +779,12 @@ void main()
         roughness = mix(textured ? roughness : 0.85, 0.06, w);
         metal *= 1.0 - w;
         mirror = w * (0.2 + 0.35 * fract(rnd * 7.31)); // some panes catch the sky, some show the room
-        float lit = step(mix(0.9, 0.62, uNightLights), rnd) * (window ? 1.0 : 0.0);
-        if (storefront) lit = window ? mix(0.15, 1.0, uNightLights) : 0.0;
-        vec3 lamp = mix(vec3(1.0, 0.70, 0.40), vec3(0.80, 0.88, 1.0), step(0.8, fract(rnd * 37.0)));
-        emissive = lamp * lit * mix(0.05, 0.45, uNightLights) * (0.35 + 0.65 * fract(rnd * 13.0));
-        emissive += lamp * w * (1.0 - detail) * uNightLights * 0.12;
+        vec4 wl = windowLight(sty + round(N.x) * 0.37 + round(N.z) * 0.73, id, uNightLights, uTime);
+        vec3 lamp = wl.rgb;
+        if (storefront) lamp = window ? vec3(1.0, 0.78, 0.55) * mix(0.15, 1.0, uNightLights) : vec3(0.0);
+        else if (!window) lamp = vec3(0.0);
+        emissive = lamp * mix(0.05, 0.45, uNightLights);
+        emissive += vec3(1.0, 0.8, 0.6) * w * (1.0 - detail) * uNightLights * 0.1; // far away: the average glow
     } else if (vMaterial == MAT_WINDOW) {
         float lit;
         vec3 room = fakeRoom(P, V, N, vUV, vRawColor.r, max(vRawColor.gb * 4.0, vec2(0.2)), uNightLights, lit);
@@ -747,9 +803,9 @@ void main()
         albedo = mix(vAlbedo * 0.25, vec3(0.12), frame);
         roughness = mix(0.03, 0.4, frame);
         mirror = 1.0 - frame;
-        float rnd = hash12(floor(vec2(across / 4.8, P.y / 3.4)) + N.xz * 5.0);
-        vec3 office = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.8, 0.55), step(0.7, fract(rnd * 23.0)));
-        emissive = office * step(mix(0.97, 0.72, uNightLights), rnd) * uNightLights * 0.3 * (1.0 - frame);
+        float tower = hash12(floor(vAlbedo.rg * 255.0 + 0.5) + round(N.xz) * 5.0) * 0.068 + 0.119; // x 5.31 lands in (0.63, 0.99): glass towers are offices
+        vec4 wl = windowLight(tower, floor(vec2(across / 4.8, P.y / 3.4)), uNightLights, uTime);
+        emissive = wl.rgb * uNightLights * 0.2 * (1.0 - frame);
     } else if (vMaterial == MAT_SIGN) {
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * mix(0.3, 2.4, uNightLights);

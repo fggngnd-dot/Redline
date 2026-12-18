@@ -310,7 +310,7 @@ int main()
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
-    check(heard("[radio] Medic") && heard("transporting one to"), "the ambulance crew called it in on the radio", took);
+    check(!heard("[radio] Medic") && !heard("[radio] Engine") && !heard("transporting one to"), "paramedics and firefighters stay off the police scanner", took);
 
     std::printf("Shots fired, someone hurt, the shooter still there:\n");
     g_heard.clear();
@@ -328,7 +328,7 @@ int main()
     check(heard("seventy-one, shots fired") || heard("four-seventeen, person with a gun"), "the dispatcher put the call out on the radio", took);
     check(heard("Suspect is") || heard("Suspect, ") || heard("Looking for") || heard("No suspect description") || heard("No further description"),
           "the callout gave a description", took);
-    check(heard("[radio] Squad"), "a unit called in on the radio", took);
+    check(heard("Dispatch: Squad") && !heard("[radio] Squad"), "the dispatcher relayed a unit's call (hers is the only voice)", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);
     // Police now drive all the way from their station, so sometimes the suspect is in
     // custody before the ambulance gets there: then there's nothing to stage back from.
@@ -394,7 +394,7 @@ int main()
         run(sim, 20.0f);
         g_heard.clear();
         run(sim, 240.0f);
-        check(!heard("[radio] Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+        check(!heard(": Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
     }
 
     std::printf("Officer down:\n");

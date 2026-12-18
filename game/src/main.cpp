@@ -191,13 +191,14 @@ bool writeRadioDemo(const std::string& path)
     const std::vector<RadioLine> script = {
         line(RadioVoice::Dispatcher, 0, "Dispatch",
              sandbox::radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street, The Ring", d, t, 3)),
-        line(RadioVoice::Officer, 2, "Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District."),
-        line(RadioVoice::Dispatcher, 0, "Dispatch", "Copy, Squad 12."),
-        line(RadioVoice::Chatter, 41, "Unit 41", "41, show me out on a traffic stop, Wacky Drive near Wells Street.", true),
-        line(RadioVoice::Officer, 3, "Squad 13",
-             "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup."),
+        // One voice on the scanner (vvslov): she retells the units herself.
+        line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::relayed("Squad 12", "Squad 12, show me responding from Shy Town P.D. 1st District.")),
+        line(RadioVoice::Dispatcher, 0, "Dispatch", "Unit 41, copy, you're out on a traffic stop, Wacky Drive near Wells Street.", true),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, I'm in pursuit of a silver Toyoyo Calmly, northbound on Michigain Avenue toward Madcap Street. Requesting backup.")),
         line(RadioVoice::Dispatcher, 0, "Dispatch", sandbox::radio::descriptionUpdate(car, t, 5)),
-        line(RadioVoice::Officer, 3, "Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60."),
+        line(RadioVoice::Dispatcher, 0, "Dispatch",
+             sandbox::radio::relayed("Squad 13", "Squad 13, still in pursuit, now westbound on Madcap Street approaching Wells Street, speeds about 60.")),
     };
     sandbox::SpeechEngine engine;
     redline::log::info("Radio demo voice: " + engine.backend());
@@ -1104,6 +1105,7 @@ int run(int argc, char** argv)
     struct BlockExtras {
         std::vector<sandbox::StreetProp> props;
         std::vector<redline::Bounds> shopRooms;
+        std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
@@ -1160,6 +1162,7 @@ int run(int argc, char** argv)
         sim.hunting().giveLicence();
     // Traffic lights: the pole, and its lamps lit red, amber or green.
     auto trafficLightPole = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightPole(*world.world));
+    const glm::vec3 trafficGlowPoint = sandbox::trafficLightGlowPoint(*world.world);
     std::unique_ptr<redline::Mesh> trafficLightLamps[3];
     for (int i = 0; i < 3; ++i)
         trafficLightLamps[i] = std::make_unique<redline::Mesh>(sandbox::buildTrafficLightLamps(
@@ -3184,17 +3187,34 @@ int run(int argc, char** argv)
             if (dist > 300.0f)
                 return;
             const sandbox::CarModelData& md = sim.carModels()[size_t(model)];
-            if ((int(params.w + 0.5f) & 1) && dist < 140.0f) {
-                // Headlights: one beam from the middle of the nose, a little down.
-                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
-                redline::LocalLight beam;
-                beam.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.55f, md.halfExtents.z + 0.05f);
-                beam.direction = glm::normalize(fwd + glm::vec3(0.0f, -0.09f, 0.0f));
-                beam.radius = 38.0f;
-                beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 130.0f;
-                beam.cosOuter = 0.78f; // about 39 degrees
-                beam.cosInner = 0.95f;
-                renderer.localLights.push_back(beam);
+            const int carLights = int(params.w + 0.5f);
+            if ((carLights & 1) && dist < 260.0f) {
+                // Headlights: a beam from each lamp, a little down and splayed out.
+                const glm::vec3 fwd = rot * glm::vec3(0, 0, 1), side = rot * glm::vec3(1, 0, 0);
+                for (int s = -1; s <= 1; s += 2) {
+                    redline::LocalLight beam;
+                    beam.position = pos + rot * glm::vec3(float(s) * md.halfExtents.x * 0.62f, md.center.y * 0.55f,
+                                                          md.halfExtents.z + 0.05f);
+                    beam.direction = glm::normalize(fwd + side * (float(s) * 0.05f) + glm::vec3(0.0f, -0.09f, 0.0f));
+                    beam.radius = 40.0f;
+                    beam.color = glm::vec3(1.0f, 0.95f, 0.85f) * 75.0f;
+                    beam.cosOuter = 0.78f; // about 39 degrees
+                    beam.cosInner = 0.95f;
+                    renderer.localLights.push_back(beam);
+                }
+            }
+            if ((carLights & 7) && dist < 160.0f) {
+                // Tail lights (brighter when braking) and reversing lights: a red
+                // (or white) glow on the road and the car behind.
+                redline::LocalLight tail;
+                tail.position = pos + rot * glm::vec3(0.0f, md.center.y * 0.7f, -md.halfExtents.z - 0.25f);
+                tail.direction = rot * glm::vec3(0, 0, -1);
+                tail.cosOuter = -0.2f;
+                tail.cosInner = 0.5f;
+                tail.radius = (carLights & 2) ? 9.0f : 5.5f;
+                tail.color = (carLights & 4) ? glm::vec3(1.0f, 0.95f, 0.9f) * 14.0f
+                                             : glm::vec3(1.0f, 0.04f, 0.02f) * ((carLights & 2) ? 16.0f : 5.0f);
+                renderer.localLights.push_back(tail);
             }
             if (dist < 120.0f) {
                 // A soft dark patch on the road under the car.
@@ -3316,6 +3336,17 @@ int run(int argc, char** argv)
                 continue; // no power: the lamps are dark
             const int lamp = t.signal == sandbox::Signal::Red ? 0 : t.signal == sandbox::Signal::Yellow ? 1 : 2;
             instances.push_back({trafficLightLamps[lamp].get(), rot, t.position});
+            if (night && glm::length(t.position - viewPos) < 240.0f) {
+                // The signal's colour on the wet road and the cars waiting at it.
+                redline::LocalLight glow;
+                glow.position = t.position + rot * trafficGlowPoint;
+                glow.direction = glm::normalize(rot * glm::vec3(0.0f, -0.5f, -1.0f));
+                glow.cosOuter = -0.3f;
+                glow.cosInner = 0.4f;
+                glow.radius = 14.0f;
+                glow.color = sandbox::trafficLightGlowColour(t.signal);
+                renderer.localLights.push_back(glow);
+            }
         }
         // Weapons, bullet holes, sparks, spent cases, range dummies.
         combatView.draw(sim, blend, viewPos, viewFwd, instances);
@@ -3326,7 +3357,7 @@ int run(int argc, char** argv)
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
-        serviceView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Animals, birds, and their tracks.
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
@@ -3379,6 +3410,23 @@ int run(int argc, char** argv)
                                 room.min = {lot.x0 + 0.25f, k - 0.5f, lot.z0 + 0.25f};
                                 room.max = {lot.x1 - 0.25f, k + 3.9f, lot.z1 - 0.25f};
                                 extras.shopRooms.push_back(room);
+                                // Its sign over the door: neon or a lit box, each shop its own colour.
+                                static const glm::vec3 kSignColours[] = {
+                                    {1.0f, 0.12f, 0.45f}, {0.15f, 0.55f, 1.0f}, {1.0f, 0.55f, 0.1f}, {0.3f, 1.0f, 0.45f},
+                                    {0.75f, 0.25f, 1.0f}, {1.0f, 0.9f, 0.7f},   {1.0f, 0.2f, 0.1f},  {0.2f, 0.95f, 1.0f}};
+                                const glm::vec2 mid{(lot.x0 + lot.x1) * 0.5f, (lot.z0 + lot.z1) * 0.5f};
+                                const glm::vec2 out = lot.facing == 0 ? glm::vec2(0, -1) : lot.facing == 1 ? glm::vec2(0, 1)
+                                                    : lot.facing == 2 ? glm::vec2(-1, 0) : glm::vec2(1, 0);
+                                const glm::vec2 half{(lot.x1 - lot.x0) * 0.5f, (lot.z1 - lot.z0) * 0.5f};
+                                const glm::vec2 front = mid + out * (std::abs(out.x) > 0.5f ? half.x : half.y);
+                                redline::LocalLight sign;
+                                sign.position = {front.x + out.x * 0.9f, k + 3.6f, front.y + out.y * 0.9f};
+                                sign.direction = glm::normalize(glm::vec3(out.x, -0.35f, out.y));
+                                sign.cosOuter = -0.1f; // lights the pavement in front, not the wall above
+                                sign.cosInner = 0.45f;
+                                sign.radius = 11.0f;
+                                sign.color = kSignColours[lot.seed % 8] * 9.0f;
+                                extras.shopSigns.push_back(sign);
                             }
                         it = streetPropCache.emplace(std::pair{bx, bz}, std::move(extras)).first;
                     }
@@ -3399,6 +3447,16 @@ int run(int argc, char** argv)
                             renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes)
                             renderer.indoorVolumes.push_back({room, glm::vec3(1.0f, 0.9f, 0.76f) * std::max(power, 0.04f)});
                     }
+                    if (night)
+                        for (const redline::LocalLight& sign : it->second.shopSigns) {
+                            const glm::vec3 d = sign.position - viewPos;
+                            const float power = sim.grid().power({sign.position.x, sign.position.z});
+                            if (power > 0.05f && glm::dot(d, d) < 220.0f * 220.0f) {
+                                redline::LocalLight l = sign;
+                                l.color *= power;
+                                renderer.localLights.push_back(l);
+                            }
+                        }
                     // Parked cars that aren't real (physics) cars yet: just drawn.
                     for (const sandbox::ParkedSlot& s : it->second.parked) {
                         if (sim.cars().slotTaken(s.id))
@@ -3418,7 +3476,7 @@ int run(int argc, char** argv)
                         const float c = std::cos(p.yaw), sn = std::sin(p.yaw);
                         const glm::mat3 rot{glm::vec3(c, 0, -sn), glm::vec3(0, 1, 0), glm::vec3(sn, 0, c)};
                         const float lampPower = p.kind == sandbox::StreetPropKind::Lamp ? sim.grid().power({p.position.x, p.position.z}) : 1.0f;
-                        if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 180.0f * 180.0f) {
+                        if (p.kind == sandbox::StreetPropKind::Lamp && night && lampPower > 0.05f && glm::dot(d, d) < 255.0f * 255.0f) {
                             // A warm pool of light on the pavement and road below.
                             redline::LocalLight lamp;
                             lamp.position = p.position + glm::vec3(0.0f, sandbox::kStreetLampLightHeight - 0.15f, 0.0f);
