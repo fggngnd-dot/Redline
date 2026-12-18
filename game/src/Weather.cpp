@@ -46,6 +46,14 @@ SkyHere skyAt(const glm::vec3& p, float time, float baseCloudCover)
     s.cloudDensity = 1.0f;
     // The northern lights: from about the latitude of the northern towns, strongest at the north coast.
     s.aurora = smooth(-3000.0f, -6500.0f, p.z);
+    // Summer haze: drifting patches of it, thickest over the low, flat south
+    // (the steel mills and rail yards south of Shy Town) and by the lake,
+    // thinner up in the mountains and under heavy cloud.
+    const glm::vec2 h = glm::vec2(p.x, p.z) / 6000.0f + glm::vec2(time * 0.3f, -time * 0.2f) / 7200.0f + glm::vec2(17.3f, 4.1f);
+    float haze = 0.45f + (noise2(h) - 0.5f) * 0.5f;
+    haze += 0.25f * smooth(0.0f, 2500.0f, p.z) * smooth(-4000.0f, -1000.0f, p.x);
+    haze -= 0.35f * smooth(-3000.0f, -6000.0f, p.x) + 0.3f * smooth(0.55f, 0.9f, s.cloudCover);
+    s.haze = std::clamp(haze, 0.0f, 1.0f);
     return s;
 }
 
@@ -55,6 +63,15 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env)
     env.cloudCover = s.cloudCover;
     env.cloudDensity = s.cloudDensity;
     env.aurora = s.aurora;
+    // Haze scatters the sunlight: a warmer, softer sun, more light from the
+    // whole sky (gentler shadows), and a paler, warmer distance.
+    const float hz = s.haze;
+    env.fogDensity *= 1.0f + 1.4f * hz;
+    const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(1.0f, 0.96f, 0.88f) * lum * 1.08f, 0.6f * hz);
+    env.sunColor = glm::mix(env.sunColor, env.sunColor * glm::vec3(1.04f, 0.97f, 0.86f), hz);
+    env.sunIntensity *= 1.0f - 0.12f * hz;
+    env.ambientIntensity *= 1.0f + 0.18f * hz;
 }
 
 } // namespace sandbox

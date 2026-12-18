@@ -23,6 +23,7 @@
 
 #include "Stations.h"
 #include "RadioScript.h"
+#include "K9.h"
 #include "Wanted.h"
 
 #include "../Cars.h"
@@ -49,6 +50,8 @@ struct PlayerStatus {
     glm::vec3 aimDirection{0.0f, 0.0f, 1.0f};
     bool fired = false;      // a shot this step
     SuspectDescription description; // what they look like right now
+    bool inWater = false;    // wading (leaves no scent)
+    glm::vec2 wind{1.5f, 0.5f}; // where the wind blows toward (m/s), for the dogs
     // Stealth (stealth/): how much the player stands out (light, crouching,
     // moving; 1 = plainly visible) and whether they're out of sight in a hiding place.
     float visibility = 1.0f;
@@ -90,6 +93,7 @@ struct ServiceUnit {
     bool crewOut = false;
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
+    bool k9 = false;             // a dog handler's car (with the dog in the back)
     glm::vec2 spawnAt{0.0f};
     glm::vec2 home{0.0f};
     std::string homeName;
@@ -188,9 +192,14 @@ public:
     int engineModel() const { return m_engineModel; }
 
     int maxPolice = 7, maxAmbulances = 3, maxEngines = 2;
+    bool k9Enabled = true;
+    // Police dogs and the scent they follow.
+    const std::vector<K9Dog>& dogs() const { return m_dogs; }
+    const ScentTrail& scent() const { return m_scent; }
+    ScentTrail& scent() { return m_scent; }
     // How many vehicles each station has (a finite pool: units tied up at one
     // call can't answer the next, so help comes from further away).
-    static int roster(const Station& s, UnitKind kind);
+    static int roster(const Station& s, UnitKind kind, bool k9 = false);
     // Vehicles of a kind not out on a call, island-wide and at one station.
     int freeUnits(const World& world, UnitKind kind) const;
 
@@ -214,7 +223,12 @@ public:
 
 private:
 
-    ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time);
+    ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time, bool k9 = false);
+    void k9Unit(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                float time, float dt, ServiceEvents& out);
+    void stepDog(const World& world, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u, K9Dog& dog, float time,
+                 float dt, ServiceEvents& out);
+    K9Dog* dogFor(uint32_t unit);
     void spawnVehicle(const World& world, TrafficSystem& traffic, ServiceUnit& u);
     void crewOut(const World& world, TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u);
     bool crewAboard(TrafficSystem& traffic, PedestrianSystem& people, ServiceUnit& u, bool run);
@@ -276,6 +290,10 @@ private:
     uint32_t m_radioSeed = 1;
     const World* m_world = nullptr;
     TrafficSystem* m_traffic = nullptr;
+    ScentTrail m_scent;
+    std::vector<K9Dog> m_dogs;
+    float m_nextK9At = 0.0f;
+    bool m_playerWasInCar = false;
     float m_lastNoUnitsOnAir = -1e9f;
     float m_time = 0.0f;
 };

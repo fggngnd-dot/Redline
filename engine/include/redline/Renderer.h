@@ -68,6 +68,8 @@ struct MeshInstance {
     // lights, 4 reversing lights, 8 metallic paint. 16 on anything: a horizon
     // mesh (distant land, the sea) that ignores Environment::fogEnd. 32: see-through glass.
     // 64: on the city's power grid (blackouts put its lights out; the static world has it).
+    // 128: wild grass (thins out with distance, dithered, so its edge never shows).
+    // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
     // Zero for everything else.
     glm::vec4 params{0.0f};
 

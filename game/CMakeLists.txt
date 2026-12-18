@@ -56,6 +56,9 @@ add_library(RedlineGame STATIC
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
+    src/Grass.cpp
+    src/PowerLines.cpp
+    src/IndustrialYards.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     src/Surfaces.h
@@ -87,7 +90,9 @@ add_library(RedlineGame STATIC
     src/services/Places.cpp
     src/services/Places.h
     src/services/RadioScript.cpp
+    src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
     src/services/Stations.cpp

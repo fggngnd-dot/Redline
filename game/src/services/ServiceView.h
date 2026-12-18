@@ -6,6 +6,7 @@
 // big BUSTED / WASTED.
 
 #include "../CarAudio.h"
+#include "../wildlife/AnimalBody.h"
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -51,6 +52,12 @@ private:
     const LightBar& lightBar(const Simulation& sim, int model);
 
     std::map<int, LightBar> m_bars;
+    // Police dogs: one shepherd build, skinned per dog every frame.
+    std::unique_ptr<wildlife::AnimalSkeleton> m_dogSkeleton;
+    redline::SkinnedMeshData m_dogSkin;
+    std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_dogMeshes;
+    std::vector<redline::Vertex> m_dogVertices;
+    std::vector<glm::mat4> m_dogBones;
     std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel;
     glm::vec3 m_pistolMuzzle{0.0f};
     struct Line {

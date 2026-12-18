@@ -1193,6 +1193,14 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     ps.aimDirection = noise.aimDirection;
     ps.fired = !noise.recent.empty() && noise.recent.back().time > noise.now - 0.05;
     ps.description = describePlayer();
+    {
+        const glm::vec2 at{ps.feet.x, ps.feet.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(at, &level);
+        ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
+                     (inland || m_world->groundHeight(at) < kWaterLevel);
+        ps.wind = m_wildlife->wind();
+    }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
     ps.hidden = m_player->state() == Player::State::Hidden;
 

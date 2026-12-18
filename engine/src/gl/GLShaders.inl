@@ -566,6 +566,10 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
+    bool grassDraw = (int(max(uDrawParams.w, 0.0) + 0.5) & 128) != 0;
+    // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
+    if (grassDraw &&
+        hash12(floor(gl_FragCoord.xy)) < smoothstep(40.0, 62.0, length(uCameraPos - P))) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (int(max(uDrawParams.w, 0.0) + 0.5) & 32) != 0;
     float paneAlpha = 1.0;
@@ -760,8 +764,8 @@ void main()
         }
     } else if (leaves) {
         // Leaves deeper inside the crown get less sky (vertex colour carries it).
-        roughness = 0.55;
-        f0s = 0.03;
+        roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
+        f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
         roughness = 0.7;
@@ -925,11 +929,11 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
-    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 64) != 0;
+    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 256) != 0;
     if (pane && haze) {
-        // Smoke and steam (flags 32 + 64): lit like a matte surface, soft at the edges, params.x = opacity.
+        // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * nv * nv;
+        paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);
         vec3 refl = indoors ? color * 0.6 + vec3(0.03) : skyColor(reflect(-V, N));
