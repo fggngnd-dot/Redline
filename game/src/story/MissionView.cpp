@@ -74,7 +74,8 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
 
     // Fade to black and cutscene bars first: everything else sits on top.
     if (ms.letterbox() > 0.001f) {
-        const float bar = 118.0f * u * ms.letterbox();
+        // Bars to 2.39:1, the anamorphic frame of a crime film (138 px at 1080p).
+        const float bar = std::max((H - W / 2.39f) * 0.5f, 60.0f * u) * ms.letterbox();
         c.rect({0.0f, 0.0f}, {W, bar}, Rgba::black(1.0f));
         c.rect({0.0f, H - bar}, {W, bar}, Rgba::black(1.0f));
     }
@@ -90,8 +91,9 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
         const float a = fadeInOut(ms.cutsceneAge(), 0.8f, 4.5f, 1.2f);
         if (a > 0.0f) {
             c.setFont(0);
-            c.shadowedText(upper(ms.cutsceneTitle()), {120.0f * u, H - 190.0f * u}, 54.0f * u, Rgba::white(0.95f * a));
-            c.rect({122.0f * u, H - 176.0f * u}, {90.0f * u, 5.0f * u}, kBad.withAlpha(a));
+            const float lift = std::max((H - W / 2.39f) * 0.5f, 60.0f * u) - 118.0f * u; // the 2.39 bar is taller than the old one
+            c.shadowedText(upper(ms.cutsceneTitle()), {120.0f * u, H - 190.0f * u - std::max(lift, 0.0f) - 30.0f * u}, 54.0f * u, Rgba::white(0.95f * a));
+            c.rect({122.0f * u, H - 176.0f * u - std::max(lift, 0.0f) - 30.0f * u}, {90.0f * u, 5.0f * u}, kBad.withAlpha(a));
         }
     }
 
@@ -141,7 +143,9 @@ void MissionView::draw(const MissionSystem& ms, redline::Renderer& renderer, glm
     }
 
     // The objective (when it changes), and the hint under it.
-    const float bottom = H - (ms.letterbox() > 0.01f ? 140.0f : 118.0f) * u;
+    // Subtitles sit just above the cutscene's bottom bar (2.39:1), or where they always are.
+    const float barNow = std::max((H - W / 2.39f) * 0.5f, 60.0f * u) * ms.letterbox();
+    const float bottom = H - std::max(118.0f * u, barNow + 26.0f * u);
     float lineY = bottom;
     if (!ms.failed() && !ms.objective().empty() && ms.letterbox() < 0.5f) {
         const float a = fadeInOut(ms.objectiveAge(), 0.3f, 8.0f, 1.0f);

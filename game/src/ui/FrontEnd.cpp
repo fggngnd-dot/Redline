@@ -546,7 +546,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
         items.push_back(withReset(slider("Motion blur", "Off by default. Moving things and quick turns smear like a film camera's shutter.", &s.motionBlur, 0.0f, 1.0f, 0.05f, percent), def.motionBlur));
-        items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair and softens the background.", &s.depthOfField)));
+        items.push_back(custom(toggle("Depth of field", "Aiming focuses on what's under the crosshair, and cutscene close-ups on faces, softening the background.", &s.depthOfField)));
         items.push_back(custom(toggle("Lens effects", "Lens dirt lit by bright lights, slight colour fringing at the edges, faint ghosts of bright lights.", &s.lensEffects)));
         break;
     }
@@ -651,7 +651,7 @@ void FrontEnd::buildSettingsTab()
             items.push_back(m);
         }
         items.push_back(header("CAMERA"));
-        items.push_back(withReset(slider("Camera shake", "How much the camera kicks when you fire or get hit. Turn down if it makes you feel sick.", &s.cameraShake, 0.0f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(withReset(slider("Camera shake", "How much the camera kicks when you fire or get hit, and how much cutscene cameras sway. Turn down if it makes you feel sick.", &s.cameraShake, 0.0f, 1.0f, 0.05f, percent), 1.0f));
         items.push_back(withReset(slider("Field of view", "How wide the camera sees on foot.", &s.fov, 50.0f, 90.0f, 1.0f,
                                          [](float v) { return std::to_string(int(v)); }), def.fov));
         items.push_back(header("ASSISTS"));

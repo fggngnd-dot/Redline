@@ -60,6 +60,7 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "camera/CinematicCamera.h"
 #include "CharacterMeshes.h"
 #include "AmbientView.h"
 #include "CrowdMeshes.h"
@@ -1608,6 +1609,7 @@ int run(int argc, char** argv)
     camera.farPlane = 16000.0f; // the island is 13 km across
     sandbox::ThirdPersonCamera follow;
     sandbox::ChaseCamera chase;
+    sandbox::CinematicCamera cinema; // cutscene and scripted shots (mission `shot` steps)
     uint32_t chaseCar = 0; // the car the chase camera was last snapped behind
     glm::vec3 lastFollowed{0.0f}; // where the camera's target was last frame
     auto faceCameraBehindPlayer = [&] {
@@ -3457,7 +3459,7 @@ int run(int argc, char** argv)
             }
             if (missions->letterbox() > 0.5f)
                 missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);
-            missionIn.look = camera.forward(); // (last frame's view: what Teo has looked at, for tails)
+            missionIn.look = liveForward; // (last frame's view: what Teo has looked at, for tails)
             if (opt.missionAutoplay || devMissionAutoplay)
                 missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
         }
@@ -3608,8 +3610,20 @@ int run(int argc, char** argv)
             dashCamera.lookAt(dashAt);
         }
         const bool freeCamera = flying || shotCam || titleShot;
-        const glm::vec3 viewPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 viewFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        const glm::vec3 playPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
+        {
+            const sandbox::cam::ShotFrame* shotNow = (missions && !freeCamera && !dashNow) ? missions->shot() : nullptr;
+            cinema.shakeScale = settings.cameraShake;
+            if (!paused)
+                cinema.update(shotNow, dt, &sim.physics(), playPos, playFwd, chasing ? chase.currentFov() : follow.currentFov());
+            if (freeCamera || dashNow)
+                cinema.reset();
+        }
+        const bool cinematic = cinema.active();
+        const glm::vec3 viewPos = cinematic ? cinema.position() : playPos;
+        const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
 
@@ -3635,7 +3649,8 @@ int run(int argc, char** argv)
         // --- Draw ---
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
-        const redline::CameraView view = dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
+        const redline::CameraView view = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
             : chasing ? redline::CameraView{chase.view(), chase.projection(aspect), chase.position()}
@@ -4422,6 +4437,8 @@ int run(int argc, char** argv)
                 const float aim = follow.aimZoom * (1.0f - follow.scope);
                 if (opt.dofFocus > 0.0f) {
                     dof = {true, opt.dofFocus, opt.dofAperture, 1.0f};
+                } else if (cinematic && settings.depthOfField && cinema.blurPixels() > 0.2f) {
+                    dof = {true, cinema.focusDistance(), cinema.blurPixels(), 1.0f}; // the shot's lens
                 } else if (settings.depthOfField && aim > 0.05f && !freeCamera && !chasing) {
                     const glm::vec3 from = viewPos + viewFwd * 1.5f;
                     const redline::physics::RayHit hit = sim.physics().castRay(from, from + viewFwd * 400.0f, false);
@@ -4432,6 +4449,8 @@ int run(int argc, char** argv)
                     dof.enabled = false;
                 }
             }
+            // Cutscenes look shot on film: a little grain even with the setting off.
+            renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }

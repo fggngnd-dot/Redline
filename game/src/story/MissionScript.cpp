@@ -3,6 +3,7 @@
 #include "story/StoryState.h"
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -406,6 +407,92 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                     error("tail: paint number");
             }
         } else if (w == "ram") { s.op = Op::Ram; if (need(2)) s.a = arg(1); }
+        else if (w == "shot") {
+            // shot <kind> [rig] [lens mm] [on A [B]] [over B] [at|from M] [look X] [focus X] [rise N] [push N] [pull N]
+            //      [side left|right] [blend S] [hold S] [f/N] [late]   (kind mount: shot mount hood|door|bumper ...)
+            using namespace sandbox::cam;
+            s.op = Op::Shot;
+            ShotSpec& sp = s.shot;
+            const std::string kind = arg(1);
+            static const std::pair<const char*, ShotKind> kKinds[] = {
+                {"wide", ShotKind::Wide}, {"single", ShotKind::Single}, {"two", ShotKind::Two}, {"follow", ShotKind::Follow},
+                {"mount", ShotKind::Mount}, {"long", ShotKind::Long}, {"pov", ShotKind::Pov}, {"play", ShotKind::Play}};
+            bool known = false;
+            for (const auto& [name, k] : kKinds)
+                if (kind == name) {
+                    sp.kind = k;
+                    known = true;
+                }
+            if (!known)
+                error("shot: wide, single, two, follow, mount, long, pov or play");
+            // Each kind's usual rig and lens.
+            switch (sp.kind) {
+            case ShotKind::Wide: sp.rig = Rig::Crane; sp.mm = 24.0f; break;
+            case ShotKind::Single: sp.rig = Rig::Handheld; sp.mm = 50.0f; break;
+            case ShotKind::Two: sp.rig = Rig::Handheld; sp.mm = 35.0f; break;
+            case ShotKind::Follow: sp.rig = Rig::Steadicam; sp.mm = 25.0f; break;
+            case ShotKind::Mount: sp.rig = Rig::Mount; sp.mm = 24.0f; break;
+            case ShotKind::Long: sp.rig = Rig::Tripod; sp.mm = 135.0f; break;
+            case ShotKind::Pov: sp.rig = Rig::Handheld; sp.mm = 28.0f; break;
+            case ShotKind::Play: break;
+            }
+            auto who = [&](size_t i) -> std::string {
+                if (arg(i).empty())
+                    error("shot: a name after \"" + arg(i - 1) + "\"");
+                return arg(i);
+            };
+            for (size_t i = 2; i < t.size(); ++i) {
+                const std::string& k = arg(i);
+                float v = 0.0f;
+                if (k == "handheld") sp.rig = Rig::Handheld;
+                else if (k == "steadicam") sp.rig = Rig::Steadicam;
+                else if (k == "dolly") sp.rig = Rig::Dolly;
+                else if (k == "crane" || k == "drone") sp.rig = Rig::Crane;
+                else if (k == "tripod") sp.rig = Rig::Tripod;
+                else if (k == "hood" && sp.kind == ShotKind::Mount) sp.mount = MountPoint::Hood;
+                else if (k == "door" && sp.kind == ShotKind::Mount) sp.mount = MountPoint::Door;
+                else if (k == "bumper" && sp.kind == ShotKind::Mount) sp.mount = MountPoint::Bumper;
+                else if (k == "late") sp.late = true;
+                else if (k == "on") {
+                    s.a = who(++i);
+                    if (sp.kind == ShotKind::Two && i + 1 < t.size())
+                        s.b = who(++i);
+                } else if (k == "over") s.b = who(++i);
+                else if (k == "at" || k == "from") s.c = who(++i);
+                else if (k == "look") s.text = who(++i);
+                else if (k == "focus") s.d = who(++i);
+                else if (k == "side") {
+                    const std::string& side = arg(++i);
+                    if (side != "left" && side != "right")
+                        error("shot: side left or right");
+                    sp.side = side == "left" ? -1.0f : 1.0f;
+                } else if (k == "rise" || k == "push" || k == "pull" || k == "blend" || k == "hold") {
+                    if (!number(arg(++i), v))
+                        error("shot: a number after \"" + k + "\"");
+                    if (k == "rise") sp.rise = v;
+                    else if (k == "push") sp.push = v;
+                    else if (k == "pull") sp.push = -v;
+                    else if (k == "blend") sp.blend = std::max(v, 0.0f);
+                    else sp.length = std::max(v, 0.1f);
+                } else if (k.size() > 2 && k.compare(0, 2, "f/") == 0) {
+                    if (!number(k.substr(2), sp.fstop) || sp.fstop < 0.7f)
+                        error("shot: f/ and a stop, e.g. f/2.8");
+                } else {
+                    std::string lens = k;
+                    if (lens.size() > 2 && lens.compare(lens.size() - 2, 2, "mm") == 0)
+                        lens.resize(lens.size() - 2);
+                    if (!number(lens, v) || v < 8.0f || v > 600.0f)
+                        error("shot: unknown word \"" + k + "\" (a lens is 8-600 mm)");
+                    sp.mm = v;
+                }
+            }
+            if (sp.kind == ShotKind::Two && s.b.empty())
+                error("shot two: on <cast> <cast>");
+            if (sp.kind != ShotKind::Play && sp.kind != ShotKind::Wide && s.a.empty())
+                error("shot: on <cast or car>");
+            if (sp.kind == ShotKind::Wide && s.a.empty() && s.text.empty())
+                error("shot wide: on or look at someone");
+        }
         else if (w == "burn") {
             s.op = Op::Burn;
             s.x = 40.0f;
@@ -614,6 +701,10 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
     m.condition = m.condition.empty() ? m.condition : rewrite(m.condition);
 
     // Names used by steps must exist.
+    std::set<std::string> carNames;
+    for (const Step& s : m.steps)
+        if (s.op == Op::Car || s.op == Op::Tail)
+            carNames.insert(s.a);
     for (const Step& s : m.steps) {
         auto where = file + ":" + std::to_string(s.line) + ": ";
         auto needMarker = [&](const std::string& id) {
@@ -635,6 +726,12 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         case Op::Shoot: needCast(s.a); if (!s.b.empty()) needCast(s.b); break;
         case Op::Burn: case Op::Blast: case Op::Collapse: case Op::PumpFire: case Op::CarFire: needMarker(s.a); break;
         case Op::Tail: needMarker(s.b); break;
+        case Op::Shot:
+            for (const std::string* id : {&s.a, &s.b, &s.text, &s.d})
+                if (!id->empty() && !m.member(*id) && !m.marker(*id) && !carNames.count(*id))
+                    errors.push_back(where + "shot: no cast member, car or marker \"" + *id + "\"");
+            needMarker(s.c);
+            break;
         case Op::Drop: needCast(s.a); needMarker(s.c); break;
         case Op::Choice:
             if (s.options.size() < 2)

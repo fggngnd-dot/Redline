@@ -31,6 +31,7 @@ marker popspot near home -8 5
 marker ruizspot near home -6 5
 marker clear near home -30 4
 marker torchspot near home 30 6
+marker collapsecam near home -16 18 # across the street: the camera for the fall
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
@@ -65,11 +66,13 @@ timer 9 "Get clear of the building"
 objective "Get clear"
 reach clear on_foot 5
 timer stop
+shot wide crane 18 at collapsecam look home rise 2 hold 8
 collapse home 45
 say ruiz "Dios mio..."
 wait 3
 say pop "Thirty years."
 wait_talk
+shot play blend 1
 actor torch random at torchspot 270
 say pop "Him! By the alley! He had the gas can!"
 flee torch
