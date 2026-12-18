@@ -1077,11 +1077,11 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
-    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 64u) != 0u;
+    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     if (pane && haze) {
-        // Smoke and steam (flags 32 + 64): lit like a matte surface, soft at the edges, params.x = opacity.
+        // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
-        paneAlpha = saturate(gDrawParams.x) * nv * nv;
+        paneAlpha = saturate(gDrawParams.x) * smoothstep(0.0, 0.7, nv);
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
