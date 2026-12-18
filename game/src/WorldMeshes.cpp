@@ -1626,8 +1626,6 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
             const auto mat = redline::Material(int(v[0]->material + 0.5f));
             if (mat == redline::Material::Emissive || mat == redline::Material::Water)
                 continue;
-            if (mat == redline::Material::Leaves)
-                continue; // leaf cards: nothing solid (they'd hold up debris in the canopy)
             if (mat == redline::Material::Foliage && std::min({v[0]->position.y, v[1]->position.y, v[2]->position.y}) > 1.0f)
                 continue; // leaves overhead
             if (mat == redline::Material::Plain && std::max({v[0]->position.y, v[1]->position.y, v[2]->position.y}) < 0.1f &&
