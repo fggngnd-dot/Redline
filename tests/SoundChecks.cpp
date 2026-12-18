@@ -23,7 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <regex>
+#include <cctype>
 #include <set>
 #include <sstream>
 #include <string>
@@ -50,6 +50,7 @@ float rms(const std::vector<float>& x)
 int main()
 {
     using namespace redline::audio;
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // see how far it got if it dies
     SoundBank& bank = SoundBank::shared();
 
     // Every recording the code names.
@@ -114,7 +115,34 @@ int main()
 #ifdef REDLINE_SOURCE_DIR
     // No synthesiser anywhere: every Voice subclass in the code is one that plays recordings.
     const std::set<std::string> recordingVoices = {"OneShotVoice", "LoopVoice", "EngineVoice", "MenuMusic", "ClipVoice"};
-    const std::regex voiceClass(R"(class\s+(?:[A-Za-z_:]+::)?([A-Za-z_]+)\s+(?:final\s+)?:\s*public\s+(?:redline::audio::)?Voice\b)");
+    // Plain string search, line by line (MSVC's std::regex runs out of stack on whole files).
+    auto voiceClassIn = [](const std::string& line, std::string& name) {
+        const size_t c = line.find("class ");
+        if (c == std::string::npos)
+            return false;
+        size_t colon = line.find(':', c);
+        while (colon != std::string::npos && colon + 1 < line.size() && line[colon + 1] == ':')
+            colon = line.find(':', colon + 2); // skip a qualified name's "::"
+        if (colon == std::string::npos)
+            return false;
+        std::string base = line.substr(colon + 1);
+        base.erase(0, base.find_first_not_of(" \t"));
+        if (base.rfind("public ", 0) != 0)
+            return false;
+        base = base.substr(7);
+        if (base.rfind("redline::audio::", 0) == 0)
+            base = base.substr(16);
+        if (base.rfind("Voice", 0) != 0 || (base.size() > 5 && (std::isalnum((unsigned char)base[5]) || base[5] == '_')))
+            return false;
+        std::string head = line.substr(c + 6, colon - c - 6);
+        std::istringstream words(head);
+        std::string w;
+        name.clear();
+        while (words >> w)
+            if (w != "final")
+                name = w.substr(w.rfind("::") == std::string::npos ? 0 : w.rfind("::") + 2);
+        return !name.empty();
+    };
     int voices = 0;
     for (const char* dir : {"engine", "game"}) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(std::string(REDLINE_SOURCE_DIR) + "/" + dir)) {
@@ -124,12 +152,11 @@ int main()
             if (entry.path().string().find("third_party") != std::string::npos)
                 continue;
             std::ifstream f(entry.path());
-            std::stringstream text;
-            text << f.rdbuf();
-            const std::string src = text.str();
-            for (std::sregex_iterator it(src.begin(), src.end(), voiceClass), end; it != end; ++it) {
+            std::string line, name;
+            while (std::getline(f, line)) {
+                if (!voiceClassIn(line, name))
+                    continue;
                 ++voices;
-                const std::string name = (*it)[1];
                 check(recordingVoices.count(name) > 0, "voice " + name + " plays recordings (" + entry.path().filename().string() + ")");
             }
         }
