@@ -131,25 +131,41 @@ void DestructionView::addEvents(const std::vector<DestructionEvent>& events)
             break;
         case DestructionEvent::Kind::Land: {
             const int n = std::clamp(int(e.size / 600.0f), 1, 6);
+            // Hero collapses land hundreds of tonnes at once: bigger, wider clouds.
+            const float big = std::clamp(std::cbrt(e.size / 20000.0f), 1.0f, 5.0f);
             for (int i = 0; i < n; ++i) {
                 const glm::vec3 out = glm::vec3(r.range(-1.0f, 1.0f), 0.0f, r.range(-1.0f, 1.0f));
-                puff(e.position + out * 0.6f, out * r.range(1.0f, 3.0f) + glm::vec3(0, 0.4f, 0), 1.0f + 0.25f * float(n),
-                     1.2f, 9.0f, 0.55f, e.mat);
+                puff(e.position + out * 0.6f * big * big, out * r.range(1.0f, 3.0f) * big + glm::vec3(0, 0.4f, 0), (1.0f + 0.25f * float(n)) * big,
+                     1.2f * big, 9.0f * (0.7f + 0.3f * big), 0.55f, e.mat);
             }
             break;
         }
         case DestructionEvent::Kind::Collapse: {
-            // The collapse cloud: a ring that rolls out low along the street and hangs.
+            // The collapse cloud: a ring that rolls out low along the street and hangs
+            // (scaled up for a 150 m cooling tower: a cloud that swallows the plant).
+            const float big = std::clamp(e.size / 12.0f, 1.0f, 6.0f), fast = std::sqrt(big);
             const int n = 28;
             for (int i = 0; i < n; ++i) {
                 const float a = float(i) / float(n) * 6.2831853f + r.range(-0.1f, 0.1f);
                 const glm::vec3 dir{std::cos(a), 0.0f, std::sin(a)};
-                puff(e.position + dir * e.size * 0.35f + glm::vec3(0.0f, 1.0f, 0.0f), dir * r.range(3.0f, 6.5f) + glm::vec3(0, 0.3f, 0),
-                     3.0f, 1.6f, 22.0f, 0.65f, e.mat);
+                puff(e.position + dir * e.size * 0.35f + glm::vec3(0.0f, 1.0f, 0.0f), dir * r.range(3.0f, 6.5f) * fast + glm::vec3(0, 0.3f, 0),
+                     3.0f * big, 1.6f * big, 22.0f * (big > 1.0f ? 1.6f : 1.0f), 0.65f, e.mat);
             }
-            for (int i = 0; i < 8; ++i)
-                puff(e.position + jitter(e.size * 0.3f) + glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(0.0f, r.range(0.8f, 2.0f), 0.0f),
-                     4.0f, 1.2f, 26.0f, 0.6f, e.mat);
+            const int column = 8 + int(4.0f * (big - 1.0f)); // a hero's cloud also boils up high
+            for (int i = 0; i < column; ++i)
+                puff(e.position + jitter(e.size * 0.3f) + glm::vec3(0.0f, 2.0f * big, 0.0f), glm::vec3(0.0f, r.range(0.8f, 2.0f) * fast, 0.0f),
+                     4.0f * big, 1.2f * big, 26.0f * (big > 1.0f ? 1.6f : 1.0f), 0.6f, e.mat);
+            break;
+        }
+        case DestructionEvent::Kind::Splash: {
+            // Half a million litres hitting the yard: a low white surge rolling out
+            // and spray thrown up off it.
+            for (int i = 0; i < 24; ++i) {
+                const float a = float(i) / 24.0f * 6.2831853f + r.range(-0.12f, 0.12f);
+                const glm::vec3 dir{std::cos(a), 0.0f, std::sin(a)};
+                puff(e.position + dir * 3.0f + glm::vec3(0.0f, 1.0f, 0.0f), dir * r.range(7.0f, 12.0f) + glm::vec3(0.0f, r.range(1.0f, 4.0f), 0.0f),
+                     3.5f, 2.2f, 5.0f, 0.5f, StructMat::Concrete);
+            }
             break;
         }
         default: break; // fire events: drawn from the fire's own state

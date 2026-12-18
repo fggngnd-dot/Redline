@@ -50,6 +50,7 @@ enum class SiteKind : uint8_t {
     Renovation,  // the city's own: scaffolding on a building that's fine
     NewBuild,    // the city's own: a building going up on a cleared lot
     Bridge,      // the city's own: a bridge deck under repair
+    Hero,        // a cooling tower, stack, chimney or water tower brought down: rebuilt in the round
 };
 const char* kindName(SiteKind k);
 
@@ -101,6 +102,9 @@ public:
     // A wrecked building: from its ruin (debris first) or, still standing, repaired.
     uint32_t addBuilding(uint64_t lot, glm::vec2 lo, glm::vec2 hi, float baseY, float topY, int floors, bool house, bool standing);
     uint32_t addGasStation(int station, glm::vec2 centre, glm::vec2 half, float yaw);
+    // A fallen hero structure (destruction::HeroSystem id): from its heap, rebuilt
+    // as a round shell `radius` wide and `height` tall.
+    uint32_t addHero(uint64_t id, glm::vec2 centre, float baseY, float radius, float height);
     const Site* siteFor(uint64_t building, bool gasStation) const;
 
     // ---- The city's own work -------------------------------------------------

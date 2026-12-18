@@ -18,6 +18,7 @@
 #include "fuel/FuelSystem.h"
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
+#include "destruction/HeroSystem.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -278,6 +279,11 @@ public:
     // Dev menu / --house-fire: a fire in the nearest breakable building's
     // nearest room (within `reach` m). False if there's none.
     bool setNearestBuildingOnFire(float reach, bool accelerant = false);
+    // Hero structures (destruction/HeroSystem.h): cooling towers, stacks, water towers coming down.
+    destruction::HeroSystem& heroes() { return *m_heroes; }
+    const destruction::HeroSystem& heroes() const { return *m_heroes; }
+    // Dev menu / --hero-collapse: bring down the nearest hero within `reach` m (falling toward the player). Its name or empty.
+    std::string bringDownNearestHero(float reach);
     // Gas stations: spills, pool fires, propane cylinders, the bulk tank (fuel/).
     fuel::FuelSystem& fuel() { return *m_fuel; }
     const fuel::FuelSystem& fuel() const { return *m_fuel; }
@@ -355,6 +361,7 @@ private:
     std::vector<city::CityEvent> m_cityEvents;
     void stepCity(const SimInput& input);
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
+    std::unique_ptr<destruction::HeroSystem> m_heroes;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
     void forwardChunkRebuilds();

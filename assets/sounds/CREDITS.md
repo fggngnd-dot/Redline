@@ -214,6 +214,8 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | collapse/house | [S10-19 Falling wooden beam; big interior crash; house collapses; long.wav](https://freesound.org/people/craigsmith/sounds/675967/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | collapse/rubble_slide | [Bricks, stones, tumble, rockslide](https://freesound.org/people/nebulousflynn/sounds/234360/) | nebulousflynn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| collapse/water_dump | [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/water_dump | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
