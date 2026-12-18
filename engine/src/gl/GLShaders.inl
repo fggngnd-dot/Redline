@@ -452,6 +452,7 @@ uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uFogEnd;
 uniform float uWetness;
+uniform vec4 uGrime; // weathering (look step 10): x the masks' texture layer (-1 = off), y strength
 uniform float uNightLights;
 uniform float uTime;
 uniform int uShadowsEnabled;
@@ -717,6 +718,42 @@ vec3 indoorLight(vec3 P)
 
 float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
+// Weathering (look step 10): one tileable set of masks baked in Blender
+// (tools/blender/bake_grime.py): R rain streaks, G stains, B grit.
+vec3 grimeMasks(vec2 uv) { return texture(uArmMaps, vec3(uv, uGrime.x)).rgb; }
+
+// Outside walls: dirt washed down in streaks, soot stains, grit, and the
+// grime splashed up from the street along the bottom metre.
+float wallGrime(vec3 P, float across, float amount)
+{
+    if (uGrime.x < 0.0 || amount <= 0.0) return 0.0;
+    vec3 big = grimeMasks(vec2(across, P.y) / 11.0);
+    vec3 str = grimeMasks(vec2(across / 14.0, P.y / 30.0 + 0.37));
+    vec3 fine = grimeMasks(vec2(across, P.y) / 1.9);
+    float splash = P.y > -0.5 ? (1.0 - smoothstep(0.1, 1.3, P.y + big.g * 0.4)) * (0.55 + 0.45 * fine.g) : 0.0;
+    // Thresholded, so most of a wall stays clean and the dirt gathers in places
+    // (a uniform darkening would just be undone by auto exposure).
+    float stain = smoothstep(0.42, 0.85, big.g);
+    float streak = smoothstep(0.18, 0.6, str.r) * (0.35 + 0.65 * smoothstep(0.25, 0.6, big.g));
+    float g = amount * (0.55 * stain + 0.9 * streak) + splash * 0.9 + smoothstep(0.4, 1.0, fine.b) * 0.3;
+    return clamp(g * 2.2 * uGrime.y, 0.0, 0.9);
+}
+
+// Pavement: broad stains and grit (the decals add the oil and cracks).
+float groundGrime(vec3 P)
+{
+    if (uGrime.x < 0.0) return 0.0;
+    vec3 big = grimeMasks(P.xz / 13.0);
+    vec3 fine = grimeMasks(P.xz / 2.3 + 0.5);
+    return clamp((0.5 * smoothstep(0.45, 0.9, big.g) + 0.3 * smoothstep(0.3, 1.0, fine.b)) * 1.6 * uGrime.y, 0.0, 0.6);
+}
+
+void applyGrime(inout vec3 albedo, inout float roughness, float g)
+{
+    albedo *= mix(vec3(1.0), vec3(0.26, 0.23, 0.19), g);
+    roughness = mix(roughness, 0.95, g * 0.35);
+}
+
 // Slope of a smooth noise field (for water waves).
 vec2 waveGrad(vec2 p)
 {
@@ -829,6 +866,18 @@ void main()
             : (f.x > wx0 && f.x < wx1 && f.y > wy0 && f.y < wy1);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         vec3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(vec2(across, P.y) * 1.7));
+        {
+            // Each building weathered its own amount; dirt runs down from every sill.
+            float g = wallGrime(P, across, mix(0.3, 1.0, fract(sty * 5.71)));
+            if (!storefront && uGrime.x >= 0.0) {
+                float under = smoothstep(wx0 - 0.02, wx0 + 0.06, f.x) * (1.0 - smoothstep(wx1 - 0.06, wx1 + 0.02, f.x));
+                float drip = grimeMasks(vec2(across / 6.0, P.y / 12.0 + 0.11)).r;
+                g = max(g, under * step(f.y, wy0) * (f.y / max(wy0, 0.01)) * drip * 1.1 * uGrime.y);
+            }
+            float r = roughness;
+            applyGrime(wallColor, r, g);
+            roughness = r;
+        }
         float rnd = hash12(id + vec2(N.x * 7.0, N.z * 13.0));
         vec3 glassColor = mix(vec3(0.025, 0.035, 0.05), vec3(0.07, 0.06, 0.05), rnd);
         vec2 fw = fwidth(cell);
@@ -1043,6 +1092,16 @@ void main()
             albedo = vec3(0.8, 0.36, 0.02);
         }
         textured = false;
+    }
+    // Weathering on the rest of the outside world: walls of plain and
+    // concrete buildings (world-mapped textures only: not models), and pavement.
+    if (uGrime.x >= 0.0 && textured && uLayers[vLayer].x < 0.9) {
+        if (wall && (vMaterial == MAT_PLAIN || vMaterial == MAT_CONCRETE)) {
+            float amount = mix(0.25, 0.8, hash12(floor(vRawColor.rg * 255.0 + 0.5) + floor(P.xz / 40.0)));
+            applyGrime(albedo, roughness, wallGrime(P, across, amount));
+        } else if (!wall && (vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE)) {
+            applyGrime(albedo, roughness, groundGrime(P));
+        }
     }
     albedo *= mix(1.0, 0.55, wet);
     roughness = mix(roughness, min(roughness, 0.12), wet);

@@ -688,6 +688,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
         sh.set("uShadowMap", 0);
         sh.set("uWetness", env.wetness);
+        sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
         sh.set("uNightLights", env.nightLights);
         sh.set("uTime", env.time);
         const char* texNames[3] = {"uAlbedoMaps", "uNormalMaps", "uArmMaps"};

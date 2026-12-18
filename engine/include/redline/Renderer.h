@@ -252,12 +252,17 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
-    // Volumetric light: sun shafts through the haze (shadowed by buildings
-    // and trees) and halos round lamps, headlights and signs. 0 = off.
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
     float bounceLight = 1.0f;
+    // Weathering on outside walls and pavement: rain streaks, stains, grit,
+    // street dirt along the bottom of walls. grimeLayer is the texture layer
+    // holding the masks (set by the game; -1 = none), grime its strength.
+    int grimeLayer = -1;
+    float grime = 1.0f;
+    // Volumetric light: sun shafts through the haze (shadowed by buildings
+    // and trees) and halos round lamps, headlights and signs. 0 = off.
     float volumetricSun = 4.0f;
     float volumetricLamps = 30.0f;
     float volumetricReach = 160.0f;  // metres marched along each ray

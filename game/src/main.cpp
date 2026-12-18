@@ -421,6 +421,8 @@ struct Options {
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
     bool volumetrics = true;           // --no-volumetrics
+    bool grime = true;                 // --no-grime
+    float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -625,6 +627,10 @@ Options parseOptions(int argc, char** argv)
             o.lens = false;
         } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
             o.volumetrics = false;
+        } else if (!std::strcmp(argv[i], "--no-grime")) {
+            o.grime = false;
+        } else if (!std::strcmp(argv[i], "--grime") && i + 1 < argc) {
+            o.grimeStrength = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
             o.dofFocus = std::strtof(argv[++i], nullptr);
             o.dofAperture = std::strtof(argv[++i], nullptr);
@@ -1113,6 +1119,11 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    // Weathering masks (look step 10): only if the file is there, since a
+    // missing file's stand-in would read as dirt everywhere.
+    renderer.grimeLayer = opt.grime && redline::fileExists(redline::assetPath("textures/grime/grime_masks.png"))
+                              ? sandbox::surfaces().grime : -1;
+    renderer.grime = opt.grimeStrength;
     sandbox::registerHumanTextures(textureLibrary); // skin, eyes and hair, baked for the people
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
