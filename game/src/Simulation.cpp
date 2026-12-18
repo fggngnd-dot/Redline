@@ -722,6 +722,10 @@ void Simulation::stepWildlife(const SimInput& input)
         if (godMode)
             continue;
         m_hunting->playerHurt(a.damage, a.species);
+        for (const auto& animal : m_wildlife->animals())
+            if (animal->id == a.animal)
+                noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
+                            0x40000000u | a.animal});
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
@@ -1156,14 +1160,19 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             if (bodyEnabled)
                 m_body->hurt(body::Body::Cause::Gunshot, h.damage, zone);
             changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
+            noteAttack({h.from, hud::AttackKind::Gun, h.damage, h.shooter});
             // The body reels from it (and catches itself, mostly: Teo is tough).
             if (!m_playerCar && m_wastedTimer <= 0.0f) {
                 motion::Hit hit;
                 hit.kind = motion::Hit::Kind::Bullet;
                 hit.bone = h.zone == 0 ? Head : h.zone == 1 ? Chest : h.zone == 2 ? Pelvis
                          : ((uint32_t(m_time * 997.0f) & 1u) ? ThighL : ThighR);
+                // Pushed away from the shooter (straight back if we don't know where they were).
                 const float yaw = m_player->yaw();
-                const glm::vec3 back(-std::sin(yaw), 0.0f, -std::cos(yaw));
+                glm::vec3 back(-std::sin(yaw), 0.0f, -std::cos(yaw));
+                const glm::vec3 away = m_player->feet() - h.from;
+                if (h.shooter != 0 && glm::length(glm::vec2(away.x, away.z)) > 0.5f)
+                    back = glm::normalize(glm::vec3(away.x, 0.0f, away.z));
                 hit.impulse = back * (10.0f + h.damage * 0.4f);
                 hit.severity = std::min(1.0f, h.damage / 90.0f);
                 m_player->stagger(hit);

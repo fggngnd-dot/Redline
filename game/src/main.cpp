@@ -112,6 +112,7 @@
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
 #include "map/MapUi.h"
+#include "hud/Hud.h"
 
 #include <algorithm>
 #include <atomic>
@@ -315,7 +316,12 @@ bool writeRadioDemo(const std::string& path)
 //   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
 //   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
 //   --waypoint X Z             start with a waypoint here (world metres)
+//   --hud-demo                 the HUD's test pattern: police glow behind you, a caller to your right,
+//                              and a gun and a fist damage arrow (every 3 s)
+//   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    bool hudDemo = false;
+    bool minimap3d = false;
     bool hasCamera = false;
     float cam[5] = {};
     long frames = -1;
@@ -539,6 +545,10 @@ Options parseOptions(int argc, char** argv)
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
                 v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--hud-demo")) {
+            o.hudDemo = true;
+        } else if (!std::strcmp(argv[i], "--minimap-3d")) {
+            o.minimap3d = true;
         } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
             o.hasWaypoint = true;
             for (float& v : o.waypoint)
@@ -1034,6 +1044,14 @@ int run(int argc, char** argv)
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
     stealthView.loadHud();
+    // The main HUD: health/stamina/focus bars, stars and cash, compass, edge glows, damage arrows.
+    sandbox::hud::Hud mainHud;
+    mainHud.loadFont();
+    mainHud.demo = opt.hudDemo;
+    if (opt.minimap3d)
+        settings.minimap3d = true;
+    int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
+    const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
     auto makePlaces = [&] {
         if (places)
@@ -1293,6 +1311,26 @@ int run(int argc, char** argv)
                     sim.spawnProp(sandbox::PropKind(i % int(sandbox::PropKind::Count)), at, float(i));
                 }
             });
+        }
+        // The HUD's own tests: arrows and edge glows without a fight.
+        {
+            dev.addHeader("PLAYER", "HUD");
+            dev.addButton("PLAYER", "Test: shot from behind", "A red damage arrow from someone behind you and to the right.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), right(-fwd.z, 0.0f, fwd.x);
+                sim.noteAttack({me - fwd * 14.0f - right * 7.0f + glm::vec3(0.0f, 1.4f, 0.0f), sandbox::hud::AttackKind::Gun, 10.0f, 0x7fff0101u});
+            });
+            dev.addButton("PLAYER", "Test: punched from the left", "A yellow damage arrow from someone on your left.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), right(-fwd.z, 0.0f, fwd.x);
+                sim.noteAttack({me + right * 1.2f + glm::vec3(0.0f, 1.4f, 0.0f), sandbox::hud::AttackKind::Melee, 4.0f, 0x7fff0102u});
+            });
+            dev.addToggle("PLAYER", "HUD test pattern", "Police glow behind you, a caller to your right, and both damage arrows every few seconds.",
+                          [&] { return mainHud.demo; }, [&](bool v) { mainHud.demo = v; });
+            dev.addToggle("PLAYER", "Minimap 3D buildings", "Same as the comma key.",
+                          [&] { return settings.minimap3d; }, [&](bool v) { settings.minimap3d = v; });
         }
         // The player: god mode and body cheats (body/Body.h Cheats).
         {
@@ -2148,6 +2186,10 @@ int run(int argc, char** argv)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (window.wasKeyPressed(redline::Key::Comma)) {
+                settings.minimap3d = !settings.minimap3d;
+                redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
+            }
             if (window.wasKeyPressed(redline::Key::O)) {
                 serviceView.subtitles = !serviceView.subtitles;
                 settings.subtitles = serviceView.subtitles;
@@ -2721,7 +2763,57 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
-        serviceView.healthBar = !(mapUi->showsHealth() && !sim.bodyEnabled);
+        // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
+        {
+            // One wallet: whatever hunting earned or spent goes through the main one.
+            sandbox::hunting::Hunting& hw = sim.hunting();
+            if (lastHuntCash >= 0 && hw.cash() != lastHuntCash) {
+                const int d = hw.cash() - lastHuntCash;
+                if (d > 0)
+                    places->addCash(d);
+                else
+                    places->spend(std::min(-d, places->cash()));
+            }
+            hw.setCash(places->cash());
+            lastHuntCash = places->cash();
+
+            mainHud.attacked(sim.takeAttacks(), float(sim.time()));
+            sandbox::hud::HudFrame hf;
+            const sandbox::Car* hudCar = sim.playerCar();
+            const glm::vec3 at = hudCar ? hudCar->current.position : sim.player().feet();
+            hf.me = {at.x, at.z};
+            hf.me3 = at;
+            hf.forward = {viewFwd.x, viewFwd.z};
+            hf.health = std::clamp(std::min(sim.health(), sim.hunting().playerHealth()) / 100.0f, 0.0f, 1.0f);
+            if (sim.bodyEnabled) {
+                const sandbox::body::Body& b = sim.body();
+                const sandbox::body::Effects e = b.effects();
+                using sandbox::body::Core;
+                hf.stamina = b.stamina() / std::max(e.staminaMax, 1.0f);
+                hf.focus = b.focus() / 100.0f;
+                hf.healthCore = b.core(Core::Health) / 100.0f;
+                hf.staminaCore = b.core(Core::Stamina) / 100.0f;
+                hf.focusCore = b.core(Core::Focus) / 100.0f;
+            } else {
+                hf.bodyBars = false;
+            }
+            const sandbox::WantedLevel& hudWanted = sim.services().wanted();
+            hf.stars = hudWanted.stars();
+            hf.hot = hudWanted.hot(sim.time());
+            hf.searching = hudWanted.searching(sim.time());
+            hf.cash = places->cash();
+            hf.metric = settings.units == sandbox::ui::Units::Metric;
+            if (sim.servicesEnabled || sim.stealthEnabled)
+                sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
+            if (mapUi->hasWaypoint())
+                hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
+            huntingView.compassMarks(sim, hf.marks);
+            const float realTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
+            if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
+                mainHud.addDemo(hf, float(sim.time()));
+            mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        }
+        serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
@@ -2795,7 +2887,8 @@ int run(int argc, char** argv)
             }
             live.cameraForward = {viewFwd.x, viewFwd.z};
             live.health = sim.health();
-            live.showHealth = !sim.bodyEnabled; // (the body's rings show it otherwise)
+            live.showHealth = false; // (the main HUD's bars, top left)
+            live.buildings3d = settings.minimap3d;
             live.time = sim.time();
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();

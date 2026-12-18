@@ -25,4 +25,14 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
 
 redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ);
 
+// The simple shape of one lot's building, the same boxes the city draws
+// (the main block, then any stepped-back upper parts): heights in metres
+// above the ground. Houses are one low box; yards and hand-built places
+// give nothing. For the minimap's 3D buildings.
+struct BuildingBox {
+    glm::vec2 min{0.0f}, max{0.0f};
+    float y0 = 0.0f, y1 = 0.0f;
+};
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
+
 } // namespace sandbox

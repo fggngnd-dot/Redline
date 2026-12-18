@@ -1,4 +1,5 @@
 #pragma once
+#include "../hud/Hud.h"
 // What hunting looks like on screen: the wind and how much you're giving
 // yourself away, prompts ("Hold E to skin the elk") and the skinning bar,
 // the store counter's menu, cash, health, the date and what's in season,
@@ -35,6 +36,9 @@ public:
     static bool takesNumberKeys(const Hunting& h) { return h.storeOpen(); }
 
     // Adds the hunting HUD after the combat HUD. `cameraYaw`: radians (0 = north).
+    // The compass marks for the main HUD (hud/Hud.h): the Bass Ackwards store,
+    // and each legendary animal once Earl has told you about it.
+    void compassMarks(const Simulation& sim, std::vector<hud::CompassMark>& out) const;
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Simulation& sim, float cameraYaw,
                  const glm::mat4& viewProj, bool scoped, bool flying);
 

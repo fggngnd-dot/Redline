@@ -1162,7 +1162,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                         // Where it lands: mostly centre mass, sometimes a limb, now and then the head.
                         const float z = rng.range(0.0f, 1.0f);
                         out.playerDamage += dmg;
-                        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3});
+                        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3, muzzle, p->id});
                     }
                 }
             } else if (armed) {

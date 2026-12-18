@@ -131,7 +131,7 @@ struct ServiceEvents {
     float playerDamage = 0.0f;           // hit points lost this step
     // Each hit on the player: damage before Teo's toughness, and where it
     // landed (body::HitZone: 0 head, 1 torso, 2 arm, 3 leg).
-    struct PlayerHit { float damage; int zone; };
+    struct PlayerHit { float damage; int zone; glm::vec3 from{0.0f}; uint32_t shooter = 0; };
     std::vector<PlayerHit> playerHits;
     bool busted = false;                 // cuffed
     std::vector<std::string> messages;   // radio chatter for the screen

@@ -162,6 +162,10 @@ add_library(RedlineGame STATIC
     src/map/MapRoute.cpp
     src/map/MapRoute.h
     src/map/MapUi.cpp
+    src/hud/Hud.cpp
+    src/hud/Hud.h
+    src/hud/HudLogic.cpp
+    src/hud/HudLogic.h
     src/map/MapUi.h
     # Front end: title screen, menus, settings, accessibility, dev menu
     src/ui/Captions.cpp
