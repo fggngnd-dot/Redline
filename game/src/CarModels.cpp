@@ -1985,6 +1985,9 @@ CarModelData buildCarModel(const CarDesign& d)
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
+    // Body-on-frame trucks and SUVs: a stiffer cabin; small hatchbacks fold sooner up front.
+    out.cabinStrength = d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? 1.2f : 1.0f;
+    out.crumpleStrength = d.style == BodyStyle::Hatchback ? 0.9f : d.style == BodyStyle::Pickup ? 1.15f : 1.0f;
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 

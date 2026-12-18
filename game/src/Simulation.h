@@ -256,6 +256,7 @@ public:
     const redline::physics::HumanoidRig& rig() const { return m_rig; }
 
 private:
+    void noteCarDamage(Car& car, bool hurtDriver);
     void step(const SimInput& input);
     void getInOrOut();
     void lookAround(const SimInput& input); // traffic and people: their step
@@ -337,6 +338,10 @@ private:
     double m_bodyShotsUpTo = -1.0; // gunshots already counted toward stress
     void stepWildlife(const SimInput& input);
     glm::vec3 m_playerCarVelocity{0.0f}; // last step's, to feel sudden stops
+    // What the player has been told about their car's crash damage (so each warning comes once).
+    uint32_t m_damageNotesCar = 0;
+    uint32_t m_damageNotes = 0;
+    float m_cabinFelt = 0.0f;           // cabin intrusion already turned into injuries (m)
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step

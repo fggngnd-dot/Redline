@@ -520,6 +520,12 @@ int main()
     {
         g_heard.clear();
         sim.services().standDown();
+        // The officer-down scene's leftovers (a dropped gun, people still shooting or calling it in)
+        // would report a fresh last-known place mid-track: start from a quiet street.
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
+        sim.services().standDown();
+        g_heard.clear();
         run(sim, 30.0f, [&] {
             for (const auto& u : sim.services().units())
                 if (u->kind == UnitKind::Police && u->phase != ServiceUnit::Phase::Returning)

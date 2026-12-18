@@ -265,11 +265,49 @@ bool Simulation::reloadHandling(const std::string& path, std::string* report)
     std::fclose(f);
     if (!applyHandling(text, m_carModels, report))
         return false;
-    if (m_cars)
+    if (m_cars) {
         for (const auto& c : m_cars->cars())
             if (c->vehicle && c->model >= 0 && size_t(c->model) < m_carModels.size())
                 c->vehicle->retune(m_carModels[size_t(c->model)].physics);
+        m_cars->rebuildCrashStructures();
+    }
     return true;
+}
+
+// The player's car took damage past the bodywork: say so once per kind, and
+// turn the cabin caving in around the driver into injuries.
+void Simulation::noteCarDamage(Car& car, bool hurtDriver)
+{
+    const softbody::CarCrash& c = *car.crash;
+    if (m_damageNotesCar != car.id) {
+        m_damageNotesCar = car.id;
+        m_damageNotes = 0;
+        m_cabinFelt = c.cabinIntrusion; // old damage on a car you just got into doesn't hurt
+    }
+    auto note = [&](uint32_t bit, bool now, const char* text) {
+        if (now && !(m_damageNotes & bit)) {
+            m_damageNotes |= bit;
+            m_messages.push_back(text);
+        }
+    };
+    note(1, c.coolantLeak > 0.0f, "Radiator's split: it's losing coolant");
+    note(2, c.heat > 1.0f && !c.seized, "Engine's overheating: it's losing power");
+    note(4, c.seized, "The engine seized");
+    note(8, c.gearbox < 0.85f, "Gearbox is damaged: it won't find the top gears");
+    note(16, c.axleBroken[0] || c.axleBroken[1], car.vehicle->driveLost() ? "A drive shaft snapped: the wheels aren't driven"
+                                                                         : "A drive shaft snapped");
+    note(32, c.steering < 0.9f, "The steering's bent");
+    // The footwell, pillars or roof pushed in on the driver: legs and head take it.
+    const float grew = c.cabinIntrusion - m_cabinFelt;
+    if (grew > 0.04f) {
+        m_cabinFelt = c.cabinIntrusion;
+        if (hurtDriver) {
+            m_body->hurt(body::Body::Cause::Crash, 8.0f + c.cabinIntrusion * 40.0f, body::HitZone::Leg);
+            changeHealth(-grew * 120.0f);
+            if (c.cabinIntrusion > 0.12f)
+                note(64, true, "The cabin caved in around you");
+        }
+    }
 }
 
 Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(world)), m_rig(1.78f, 75.0f)
@@ -978,6 +1016,8 @@ void Simulation::step(const SimInput& rawInput)
             m_body->hurt(body::Body::Cause::Crash, hit);
             changeHealth(-(hit - 9.0f) * 3.0f);
         }
+        if (car.crash)
+            noteCarDamage(car, bodyEnabled && !godMode && m_wastedTimer <= 0.0f);
         if (hit > 17.0f && glm::length(m_playerCarVelocity) > 18.0f) {
             // A crash that stops the car dead throws the driver out through the windscreen.
             const CarDesign& d = carCatalogue()[size_t(car.model)];
