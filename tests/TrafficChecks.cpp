@@ -234,6 +234,9 @@ int main()
             for (int i = 0; i < 120; ++i)
                 sim.update(idle, Simulation::kStep);
         }
+        // Out of a moving car you tumble: wait until the player is back on their feet.
+        for (int i = 0; i < 600 && sim.player().state() != Player::State::OnFoot; ++i)
+            sim.update(idle, Simulation::kStep);
         SimInput draw2;
         draw2.combat.select = int(sandbox::combat::WeaponId::Pistol);
         sim.update(draw2, Simulation::kStep);
@@ -274,8 +277,9 @@ int main()
             }
         }
         check(targetId != 0, "someone in clear sight to shoot", double(targetId != 0));
-        for (int i = 0; i < 30; ++i)
+        for (int i = 0; i < 30 || (i < 600 && sim.player().state() != Player::State::OnFoot); ++i)
             sim.update(idle, Simulation::kStep);
+        std::printf("    (player state %d when the shooting starts)\n", int(sim.player().state()));
         eye = sim.player().focus() + glm::vec3(0.0f, 0.2f, 0.0f);
         bool down = false;
         for (int i = 0; i < 90 && targetId && !down; ++i) {
