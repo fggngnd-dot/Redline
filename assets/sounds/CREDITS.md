@@ -85,15 +85,21 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Metal Hit 2 ](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | cars/honk | [CarHorn_Takes](https://freesound.org/people/BaggoNotes/sounds/719428/) | BaggoNotes | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk | [Car Horn Honk 01- Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553150/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk | [Car Horn Honk 02 - Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553149/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | cars/road | [Car rolling on asphalt .wav](https://freesound.org/people/orlandorizo/sounds/591079/) | orlandorizo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/siren_ambulance | [Ambulance siren](https://freesound.org/people/stereobrother/sounds/445344/) | stereobrother | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/siren_fire | [Fire Truck w-Siren & Air Horn.mp3](https://freesound.org/people/mrrap4food/sounds/619087/) | mrrap4food | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/siren_police | [MISC_Police_Siren_Wailer_Static_001.wav](https://freesound.org/people/conleec/sounds/159753/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/air_brake | [air_brakes_loud_fade_out.wav](https://freesound.org/people/rabbydaw/sounds/504865/) | rabbydaw | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/air_brake | [Truck Brakes.wav](https://freesound.org/people/KnapfordMaster98/sounds/192170/) | KnapfordMaster98 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/air_brake, city/beeper, city/tow_bed, city/winch | [Flatbed Tow Truck Picking Up Car.wav](https://freesound.org/people/OverlookHotelRecords/sounds/273351/) | OverlookHotelRecords | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/brooms | [Broom_Bear_Street_Sweeper_Roadwork.wav](https://freesound.org/people/Spectrm/sounds/154941/) | Spectrm | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cart_tip | [garbage truck pickup + compactor operating](https://freesound.org/people/msx2plus/sounds/678342/) | msx2plus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cart_tip, city/packer | [Garbage truck](https://freesound.org/people/NevenaVe/sounds/867199/) | NevenaVe | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -136,10 +142,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | guns/impact_metal | [HeavyBulletPing.mp3](https://freesound.org/people/wilhellboy/sounds/351371/) | wilhellboy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/impact_metal | [bullet hits the car](https://freesound.org/people/BorekPL/sounds/399550/) | BorekPL | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/mag_in, guns/mag_out | [A Glock handgun having its magazine removed and re-inserted // 3 takes](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/854460/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/pistol, guns/tail_alley, guns/tail_room, guns/tail_stairwell, guns/tail_street | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pistol, guns/smg | [Glock 19X](https://freesound.org/people/areniporgen/sounds/828786/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol, guns/tail_alley, guns/tail_room, guns/tail_stairwell, guns/tail_street | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/pump | [Pump Action Shotgun](https://freesound.org/people/awrmacd/sounds/387190/) | awrmacd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/ricochet | [ricochet.mp3](https://freesound.org/people/cedarstudios/sounds/148840/) | cedarstudios | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/rifle | [AR15 rifle shot](https://freesound.org/people/michorvath/sounds/427596/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/rifle | [Semi-Auto Rifle Shot (Open Field/Mixed)](https://freesound.org/people/EvanBoyerman/sounds/378204/) | EvanBoyerman | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |

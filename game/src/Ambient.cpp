@@ -182,7 +182,8 @@ Prop PedestrianSystem::heldProp(const Pedestrian& p)
     using S = Pedestrian::State;
     if (p.activity != Activity::None) {
         const auto& info = motion::activityInfo(p.activity);
-        if (p.state == S::Idle || (info.walkable && calmState(p.state)))
+        const bool working = p.state == S::Responding && p.orders.action == Pedestrian::Action::Work; // a city crew's tool
+        if (p.state == S::Idle || working || (info.walkable && calmState(p.state)))
             if (info.prop != Prop::None)
                 return info.prop;
     }
@@ -748,6 +749,7 @@ uint32_t PedestrianSystem::makeScene(const World& w, int kindIndex, int bx, int 
 void PedestrianSystem::stepAmbient(const World& w, float dt)
 {
     using S = Pedestrian::State;
+    stepShocks(w, dt);
     const glm::vec2 player = flat(m_player);
     // Scenes: turns in the conversation, arguments boiling over, breaking up.
     for (size_t i = 0; i < m_scenes.size();) {

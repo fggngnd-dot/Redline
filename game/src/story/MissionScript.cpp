@@ -371,7 +371,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 if (!whole(arg(2), s.n) || s.n < 1)
                     error("roll: how many sides (2 or more)");
             }
-        } else if (w == "flee" || w == "fight" || w == "catch") {
+        } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
+        else if (w == "flee" || w == "fight" || w == "catch") {
             s.op = w == "flee" ? Op::Flee : w == "fight" ? Op::Fight : Op::Catch;
             if (need(2))
                 s.a = arg(1);

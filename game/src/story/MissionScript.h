@@ -19,7 +19,8 @@
 //   repeatable                        side jobs that can be played again
 //   app "DoorDosh"                    a gig job: offered on Teo's phone (pause menu > JOBS), not by a start marker
 //
-//   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 Ozzie-ish, 1 Teo-ish, 2 Roz-ish)
+//   cast roz "Roz" voice 2            who talks: id, subtitle name, voice (0 older man, 1 Teo, 2 Roz, 3 another
+//                                     woman, 4 deeper young man, 5 old man, 6 lighter woman)
 //   cast fare random voice random     a stranger: a new name (and voice) each run
 //   marker jail place "Crook County Jail"        a place on the map by name (map/MapPlaces)
 //   marker jail place "Crook County Jail" kerb   ... moved to the kerb of the nearest street
@@ -70,6 +71,7 @@
 //   fight skip                        ... or squares up and fights him
 //   catch skip                        waits: Teo gets hold of them (on foot, close), or they're down;
 //                                     caught.skip is then alive or dead
+//   scrap getaway                     the car's gone for good (crushed, burned): Teo steps out beside it
 //   pickup skip any / drop skip any at office    "any": whatever car Teo is driving
 //   if <condition> / elif <condition> / else / end      branches (StoryState conditions,
 //                                     plus choice.<name> == <option name>, roll.<name> == 2 and
@@ -116,7 +118,7 @@ struct Marker {
 
 enum class Op {
     Objective, Say, WaitTalk, Wait, Cutscene, CutsceneEnd, FadeOut, FadeIn, Time, Teleport, Car, PutIn, Enter, Reach,
-    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
+    Actor, Pickup, Drop, Board, Timer, CashLeft, Roll, Flee, Fight, Catch, Scrap, Wanted, LoseCops, Choice, Set, Add, Cash, Log, Checkpoint, FailIf, ClearFail,
     Jump,     // unconditional (else / end of a branch / jump)
     JumpIfNot, // if / elif: jump when the condition is false
     Pass, Fail, Nop,

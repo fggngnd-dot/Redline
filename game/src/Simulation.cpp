@@ -339,6 +339,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_hunting = std::make_unique<hunting::Hunting>();
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    m_city = std::make_unique<city::CityServices>(m_carModels);
+    m_city->setWorld(m_world.get());
+    setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -366,6 +369,8 @@ Simulation::~Simulation()
 {
     m_playerCar = nullptr;
     streets::setPowerQuery(nullptr, nullptr);
+    setParkingFilter(nullptr, nullptr);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
@@ -393,6 +398,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_playerCar = nullptr;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -413,6 +419,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_dose = m_doseRate = 0.0f;
     m_doseStage = 0;
     m_world = std::move(world);
+    m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
                            m_grid.get());
@@ -440,6 +447,7 @@ void Simulation::resetAfterStressTest()
     m_cars->playerCarId = 0;
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
+    m_city->clear(m_traffic.get(), m_peds.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -552,6 +560,7 @@ void Simulation::getInOrOut()
             feet.y = ground.point.y + 0.03f;
         const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
         m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), m_playerCar->vehicle->state().velocity);
+        m_cars->lastCarId = m_playerCar->id; // left where you parked it (towed if it's in the street cleaning's way)
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
         redline::log::info("Out of the car");
@@ -649,6 +658,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.jump |= input.jump;
     m_pending.toggleRagdoll |= input.toggleRagdoll;
     m_pending.dropProp |= input.dropProp;
+    m_pending.greet |= input.greet;
+    m_pending.antagonize |= input.antagonize;
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
     combat::CombatInput& pc = m_pending.combat;
@@ -668,6 +679,8 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.jump = m_pending.jump;
         in.toggleRagdoll = m_pending.toggleRagdoll;
         in.dropProp = m_pending.dropProp;
+        in.greet = m_pending.greet;
+        in.antagonize = m_pending.antagonize;
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
         in.combat.firePressed = m_pending.combat.firePressed;
@@ -871,6 +884,8 @@ void Simulation::lookAround(const SimInput& input)
                     o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
                     break;
                 }
+    if (pedestriansEnabled)
+        postShocks();
     m_scratchObstacles.clear();
     if (pedestriansEnabled)
         m_peds->obstacles(m_scratchObstacles);
@@ -897,11 +912,84 @@ void Simulation::lookAround(const SimInput& input)
         m_peds->clear();
     }
     serviceStep(m_disturbances);
+    stepCity(input);
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
     m_serviceDisturbances.clear();
     m_time += kStep;
+}
+
+void Simulation::stepCity(const SimInput& input)
+{
+    m_city->enabled = cityEnabled;
+    city::CityInput in;
+    in.clock = m_body->clock();
+    in.player = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    in.onFoot = !m_playerCar && m_player->state() == Player::State::OnFoot;
+    in.playerCar = m_playerCar;
+    in.interact = input.cityAct;
+    in.cash = input.cash;
+    m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
+                 kStep);
+    for (city::CityEvent& e : m_city->takeEvents())
+        m_cityEvents.push_back(std::move(e));
+    if (m_cityEvents.size() > 64)
+        m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
+}
+
+bool Simulation::sendCityCrew(city::CrewKind kind)
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const glm::vec2 near{at.x, at.z};
+    switch (kind) {
+    case city::CrewKind::Garbage: return m_city->sendGarbageTruck(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
+    case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
+    case city::CrewKind::Tow: return towNearestCar();
+    }
+    return false;
+}
+
+bool Simulation::towNearestCar()
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const Car* best = nullptr;
+    float bestD = 60.0f;
+    for (const auto& c : m_cars->cars()) {
+        if (c.get() == m_playerCar || c->traffic || !c->slot || c->id == m_cars->lastCarId || m_city->towComing(c->id))
+            continue;
+        const float d = glm::length(glm::vec2(c->current.position.x - at.x, c->current.position.z - at.z));
+        if (d < bestD) {
+            bestD = d;
+            best = c.get();
+        }
+    }
+    return best && m_city->sendTowTruck(*m_world, *m_traffic, *m_peds, *best, false);
+}
+
+void Simulation::impoundAfterArrest()
+{
+    // Arrested in or beside your own car: it goes to the auto pound. A stolen one goes back to
+    // its owner (it just isn't yours to come back for).
+    const uint32_t id = m_arrestCarId;
+    m_arrestCarId = 0;
+    if (!id)
+        return;
+    if (m_cars->lastCarId == id)
+        m_cars->lastCarId = 0;
+    for (const auto& c : m_cars->cars()) {
+        if (c->id != id)
+            continue;
+        if (c->keep || c->traffic || c->slot != 0 || m_services->record().stolen(c->id, 1e30f))
+            return;
+        m_city->impoundAfterArrest(*m_world, *m_cars, *c);
+        return;
+    }
 }
 
 void Simulation::stepWildlife(const SimInput& input)
@@ -1009,6 +1097,8 @@ void Simulation::step(const SimInput& rawInput)
     }
     if (input.blast)
         blastAt(m_player->feet() + fwd * 3.5f + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+    if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
+        playerSpeaks(input.antagonize);
 
     // Keep solid ground under the player, and ahead of a fast car.
     if (m_playerCar) {
@@ -1133,6 +1223,7 @@ void Simulation::step(const SimInput& rawInput)
                 if (car->damage > 0.6f && glm::length(car->current.position - e.position) < 4.0f && car.get() != m_playerCar)
                     m_services->igniteCar(*car, 10.0f); // a hard smash: smoke, then flames
         if (e.speed > 5.0f) {
+            m_peds->shock(Shock::Crash, e.position);
             Disturbance d;
             d.kind = Disturbance::Kind::Crash;
             d.position = e.position;
@@ -1577,6 +1668,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     if (ev.busted && m_bustedTimer <= 0.0f && m_wastedTimer <= 0.0f) {
         m_bustedTimer = 3.0f;
         m_carrying.clear(); // evidence
+        // The car Teo was arrested in or beside (dealt with once he's been taken in).
+        m_arrestCarId = 0;
+        if (m_playerCar)
+            m_arrestCarId = m_playerCar->id;
+        else
+            for (const auto& c : m_cars->cars())
+                if (c->id == m_cars->lastCarId && glm::length(glm::vec2(c->current.position.x - m_player->feet().x,
+                                                                         c->current.position.z - m_player->feet().z)) < 40.0f)
+                    m_arrestCarId = c->id;
         m_combat->select(combat::WeaponId::Fists);
         m_messages.push_back("BUSTED");
     }
@@ -1598,8 +1698,10 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     if (m_bustedTimer > 0.0f) {
         m_bustedTimer -= kStep;
-        if (m_bustedTimer <= 0.0f)
+        if (m_bustedTimer <= 0.0f) {
             respawnAt(StationKind::Police, "Busted: released from");
+            impoundAfterArrest();
+        }
     }
 }
 
@@ -2301,6 +2403,69 @@ std::vector<damage::BloodEvent> Simulation::takeBloodEvents() { return m_peds->t
 damage::SceneSeverity Simulation::sceneSeverity(const glm::vec3& centre, float radius) const
 {
     return damage::assessScene(*m_peds, centre, radius);
+}
+
+
+// ---- Shocking events and greetings (perf/feel step 10) -------------------------------
+
+void Simulation::postShocks()
+{
+    // Sirens going by, cars on fire.
+    for (const TrafficObstacle& o : m_scratchCars)
+        if (o.siren)
+            m_peds->shock(Shock::Siren, glm::vec3(o.position.x, groundUnder(o.position), o.position.y), o.carId);
+    for (const CarFire& f : m_services->fires())
+        if (!f.out && f.intensity > 0.2f)
+            m_peds->shock(Shock::CarFire, f.position, 0x40000000u | f.carId);
+    // What the player is up to.
+    constexpr uint32_t kPlayerSource = 0x7FFFFF00u;
+    if (m_playerCar) {
+        const glm::vec3 p = m_playerCar->current.position;
+        const glm::vec3 v = m_playerCar->vehicle->state().velocity;
+        const float speed = glm::length(glm::vec2(v.x, v.z));
+        // On the sidewalk (inside a city block's kerbs).
+        const int bx = m_world->blockX(p.x), bz = m_world->blockZ(p.z);
+        const glm::vec2 local = glm::vec2(p.x, p.z) - m_world->blockMin(bx, bz);
+        const float size = m_world->settings().blockSize;
+        if (speed > 3.0f && local.x > 0.3f && local.y > 0.3f && local.x < size - 0.3f && local.y < size - 0.3f &&
+            streets::hasSidewalk(*m_world, bx, bz))
+            m_peds->shock(Shock::CarOnSidewalk, p, kPlayerSource | 1u, true);
+        // A head-turner rolling by slowly.
+        const BodyStyle style = carCatalogue()[size_t(m_playerCar->model)].style;
+        if ((style == BodyStyle::Coupe || style == BodyStyle::Muscle) && speed > 1.5f && speed < 12.0f)
+            m_peds->shock(Shock::NiceCar, p, kPlayerSource | 2u, true);
+    } else {
+        const glm::vec3 feet = m_player->feet();
+        const glm::vec3 v = m_player->velocity();
+        if (m_player->state() == Player::State::OnFoot && glm::length(glm::vec2(v.x, v.z)) > 4.2f)
+            m_peds->shock(Shock::Running, feet, kPlayerSource | 3u, true);
+        else if (m_player->state() == Player::State::Ragdoll)
+            m_peds->shock(Shock::Strange, feet, kPlayerSource | 4u, true);
+    }
+}
+
+float Simulation::groundUnder(glm::vec2 p) const
+{
+    return m_world->groundHeight(p);
+}
+
+PedestrianSystem::Exchange Simulation::playerSpeaks(bool antagonize)
+{
+    const glm::vec2 facing(std::sin(m_player->yaw()), std::cos(m_player->yaw()));
+    const bool armed = m_combat->current() != combat::WeaponId::Fists;
+    PedestrianSystem::Exchange e = m_peds->playerSpeaks(*m_world, m_player->feet(), facing, antagonize, armed);
+    if (e.outcome == PedestrianSystem::Exchange::Outcome::SquaresUp && fightEnabled)
+        if (Pedestrian* p = m_peds->find(e.who))
+            m_fight->engage(*p, 0, true, true);
+    return e;
+}
+
+std::vector<HornEvent> Simulation::takeHorns()
+{
+    std::vector<HornEvent> horns = m_traffic->takeHorns();
+    for (const HornEvent& h : horns)
+        m_peds->shock(Shock::Horn, h.position);
+    return horns;
 }
 
 } // namespace sandbox

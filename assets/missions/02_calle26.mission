@@ -1,0 +1,115 @@
+# Redline, Act 1, mission 2: "Calle 26"
+#
+# Teo's dad, Pop Marisol, runs a taco truck by the La Villita soccer park.
+# Pop has heard about the Kowal Park bank job on the radio (what he heard
+# depends on how "Out" went). Chuy Robles, Teo's old best friend and now the
+# boss of Calle 26, wants him back: first a favour, taking Lalo's lowrider
+# back from the Ashby Boys' scrapyard. Then the question:
+#   choice.calle26.crew   1 join   2 not yet   3 never
+#   joined.chuy, loyalty.chuy, standing.calle26 (and Roz / Ozzie mind)
+
+mission calle26
+title "Calle 26"
+kind story
+act 1
+giver "Chuy Robles"
+blurb "Pop's taco truck, an old friend, and a lowrider that needs bringing home."
+requires done.out and !done.calle26
+start truck 5
+
+cast teo "Teo" voice 1
+cast chuy "Chuy" voice 4
+cast pop "Pop" voice 5
+cast guard "Ashby Boy" voice 0
+
+marker truck place "La Villita Soccer Park" kerb
+marker popspot near truck 0 5
+marker chuyspot near truck 3 5
+marker scrap place "Ashby Scrap & Metal" kerb
+marker lowsp near scrap 14 0       # the lowrider, parked like a trophy
+marker gate near scrap -4 5        # Chuy watches the gate
+marker guardspot near scrap 12 5
+marker shop place "Lowrider Alley Customs" kerb
+marker shopdoor near shop 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+cutscene "La Villita. Pop's taco truck."
+actor pop 5 at popspot 180
+actor chuy 2 at chuyspot 200
+say pop "Teodoro! Four years, and you come to my truck before you come home?"
+say teo "I'm here now, Pop."
+if choice.out.teller == 1
+  say pop "The radio says a teller got shot in Kowal Park this morning. Tell me that wasn't you."
+  say teo "Pop..."
+  say pop "No. Don't. Eat, and then go."
+elif choice.out.teller == 2
+  say pop "Kowal Park bank job on the news. They let the teller go at a tow lot, scared half to death."
+  say teo "I know the al pastor's good, that's what I know."
+else
+  say pop "They say the Kowal Park robbers ran off with nothing. Amateurs, huh?"
+  say teo "Real amateurs."
+end
+say chuy "Look who's out. The best wheelman Calle 26 ever had."
+say teo "Chuy."
+say chuy "One of the Ashby Boys took Lalo's lowrider right out of the shop. It's sitting in their scrapyard like a trophy."
+say chuy "Ride with me. We take it back. Like old times."
+wait_talk
+cutscene end
+car lowrider 2 at lowsp paint 4
+checkpoint start
+objective "Get a car"
+enter any
+objective "Pick up Chuy"
+pickup chuy any
+say chuy "You still drive like a grandma? Ashby Scrap. Let's go."
+objective "Drive to Ashby Scrap & Metal"
+reach scrap in_car 25 stop
+drop chuy any at gate
+say chuy "That's her. Grab it, I'll watch the gate."
+actor guard random at guardspot 270
+say guard "Hey! That car's ours now!"
+fight guard
+objective "Steal back the lowrider"
+enter lowrider
+actor chuy 2 at gate 90
+pickup chuy lowrider
+fail_if wrecked lowrider "Lalo's lowrider is wrecked."
+checkpoint escape
+say chuy "Go, go! They called the cops!"
+wanted 2
+objective "Lose the cops"
+lose_cops
+say chuy "Ha! Still got it. Take her home, Lowrider Alley."
+objective "Bring the lowrider to Lowrider Alley Customs"
+reach shop in lowrider 10 stop
+drop chuy lowrider at shopdoor
+choice crew "Chuy: \"Come home, Teo. Calle 26 needs a driver.\"" 15 2
+  option join "Come home to Calle 26"
+  option later "Not yet"
+  option never "Never again"
+if choice.crew == join
+  say teo "Alright. I'm in."
+  say chuy "Welcome home, hermano."
+  set joined.chuy 1
+  set loyalty.chuy 75
+  add standing.calle26 20
+  add loyalty.roz -10
+  log "Calle 26: Teo came home to Chuy's crew"
+elif choice.crew == later
+  say teo "Not yet. I've got things to sort out."
+  say chuy "Door's open. Don't take too long."
+  set loyalty.chuy 45
+  add standing.calle26 5
+  log "Calle 26: Teo told Chuy not yet"
+else
+  say teo "Never again, Chuy. That life put me inside."
+  say chuy "That life fed your family while you were gone. Remember that."
+  set loyalty.chuy 15
+  add standing.calle26 -20
+  add loyalty.ozzie 10
+  log "Calle 26: Teo turned Chuy down for good"
+end
+cash 1500
+wait_talk
+pass

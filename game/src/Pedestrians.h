@@ -24,6 +24,7 @@
 #include "motion/Activities.h"
 #include "motion/GetUp.h"
 #include "ScenarioPoints.h"
+#include "ShockingEvents.h"
 #include "Streets.h"
 #include "Traffic.h"
 #include "World.h"
@@ -80,7 +81,18 @@ struct PoliceCall {
 // The first kCivilianLooks of pedLooks() are everyday people; after them
 // come the uniforms of the emergency services (see ResponderLook).
 constexpr int kCivilianLooks = 24;
-enum class ResponderLook { OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2, Count };
+enum class ResponderLook {
+    OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
+    // The city's crews (city/CityServices.h): hi-vis over work clothes.
+    SanitationMale, SanitationFemale, SanitationMale2, // Streets & Sanitization: lime hi-vis jackets, navy work pants
+    TowDriver,       // Untied Road Towing: dark work shirt, hi-vis
+    ParkingAide,     // the Dept. of Fine-ance's ticket writers: light blue shirt, navy, hi-vis
+    RoadCrew, RoadCrewFemale, // Dept. of Transportation: orange hi-vis
+    Lineworker,      // ComEdy Electric: yellow hi-vis, denim
+    AnimalControl,   // Animal Scare & Control: khaki
+    PestControl,     // Bureau of Rodent Relations: dark green
+    Count
+};
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
 
 // One kind of person: their body and clothes (the look is drawn by the game;
@@ -132,6 +144,7 @@ struct Pedestrian {
         Cuff,       // reaching forward to cuff someone
         Radio,      // talking into the shoulder radio
         Drag,       // bent over, dragging someone backwards by the collar
+        Work,       // doing `activity` (motion capture: sweeping, hammering, directing traffic...), its prop in hand
     };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)
@@ -209,6 +222,7 @@ struct Pedestrian {
     Orders orders;
     uint32_t unit = 0;    // the unit (car and crew) they belong to
     bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
+    bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
@@ -269,6 +283,17 @@ struct Pedestrian {
     float pointStay = 0.0f;
     motion::Activity pointAct = motion::Activity::None;
     float nextPointLook = 0.0f; // game time of their next look round for one
+    // Shocking events (ShockingEvents.h): the last one they reacted to, and how.
+    uint32_t shockId = 0;
+    std::array<uint32_t, 4> shocksSeen{}; // the last few events they reacted to (each only once)
+    uint8_t shockPriority = 0;
+    float shockUntil = 0.0f;    // game time the reaction is over (a smaller event can take over again)
+    ShockReaction shockReaction = ShockReaction::Ignore;
+    float lastBark = -100.0f;   // game time they last said something
+    // How they feel about the player: + greeted kindly, - insulted (greet/antagonize).
+    float playerMood = 0.0f;
+    uint8_t insults = 0;
+    float lastInsult = -100.0f;
 
     // Every bone, this step and last (for smooth drawing).
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> bones{}, previousBones{}, blendFrom{};
@@ -355,6 +380,7 @@ public:
     // they're already hurt (else they run). `damage`: 100 is down for good.
     // Returns true if they won't get up.
     Pedestrian* find(uint32_t id);
+    const Pedestrian* find(uint32_t id) const { return const_cast<PedestrianSystem*>(this)->find(id); }
     const redline::physics::HumanoidRig& rigOf(const Pedestrian& p) const;
     bool hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee);
     // A hit through the wound model (damage/Wounds.h): `energy` relative to a
@@ -394,6 +420,34 @@ public:
     int peopleAtPoints() const;
     // The population table's row for this place at the current hour (Population.h).
     PopRow populationAt(const World& world, glm::vec2 p) const;
+
+    // Shocking events (ShockingEvents.h): post one and the people who notice
+    // react in their own way. A post with the same kind and source (a car, a
+    // person) refreshes the event already going; without a source, one of the
+    // same kind within a few metres. Returns its id.
+    uint32_t shock(Shock kind, const glm::vec3& at, uint32_t source = 0, bool byPlayer = false);
+    const std::vector<ShockingEvent>& shocks() const { return m_shocks; }
+    int shockReactions(ShockReaction r) const { return m_shockReactions[size_t(r)]; }
+    // What people say out loud (remarks, replies): shown as subtitles near the player.
+    struct Bark {
+        uint32_t who = 0; // pedestrian id (0: the player)
+        std::string line;
+        float time = 0.0f;
+    };
+    std::vector<Bark> takeBarks()
+    {
+        std::vector<Bark> b;
+        b.swap(m_barks);
+        return b;
+    }
+    // The player greets (or antagonizes) the person nearest in front of them.
+    struct Exchange {
+        enum class Outcome : uint8_t { Nobody, Friendly, Cold, Scared, Shrugged, InsultedBack, BackedOff, SquaresUp };
+        uint32_t who = 0;
+        std::string said, reply;
+        Outcome outcome = Outcome::Nobody;
+    };
+    Exchange playerSpeaks(const World& world, const glm::vec3& feet, glm::vec2 facing, bool antagonize, bool armed);
     struct Scene; // a little scene of everyday life (AmbientScene.h)
     // Screenshot / test helper: starts a scene of `kind` (see Ambient.cpp:
     // 0 bench, 1 group, 2 loner, 3 worker, 4 argument, 5 busker, 6 play,
@@ -431,6 +485,15 @@ private:
     std::vector<std::unique_ptr<Scene>> m_scenes;
     std::unordered_map<uint64_t, std::vector<ScenarioPoint>> m_points;
     int m_pointVisits = 0;
+    std::vector<ShockingEvent> m_shocks;
+    uint32_t m_nextShock = 1;
+    float m_nextShockScan = 0.0f;
+    float m_lastBarkAny = -100.0f;
+    std::array<int, size_t(ShockReaction::Count)> m_shockReactions{};
+    std::vector<Bark> m_barks;
+    void stepShocks(const World& world, float dt);
+    void reactToShock(const World& world, Pedestrian& p, const ShockingEvent& e, float dist);
+    void say(Pedestrian& p, const std::string& line, bool force = false);
     int pointUsers(uint32_t key) const;
     void lookForPoint(const World& world, Pedestrian& p);
     std::vector<DroppedProp> m_dropped;

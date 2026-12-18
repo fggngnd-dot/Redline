@@ -1,0 +1,66 @@
+#pragma once
+// What the city crews sound like, all from real recordings (assets/sounds/city/,
+// credits in assets/sounds/CREDITS.md):
+//   * a garbage truck: air brakes at each stop, carts banging as they're tipped
+//     into the hopper, the packer blade grinding the load in after them
+//   * a street sweeper's brooms scrubbing the gutter
+//   * a flatbed tow truck backing up to the car (its beeper), the bed tilting
+//     down and back, the winch hauling the car up
+// The trucks' engines are the traffic's (CarAudio::traffic).
+#include <redline/SoundBank.h>
+#include <glm/vec3.hpp>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace redline::audio {
+class AudioDevice;
+}
+
+namespace sandbox {
+class Simulation;
+}
+
+namespace sandbox::city {
+
+class CityAudio {
+public:
+    explicit CityAudio(redline::audio::AudioDevice& device);
+    // Once per frame, after the simulation.
+    void update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& listenerRight, bool paused, float dt);
+
+    // Since the start (for the checks).
+    int tips() const { return m_tips; }
+    int brakes() const { return m_brakes; }
+    int bedMoves() const { return m_bedMoves; }
+    // How loud each working loop is right now (0..1).
+    float packerGain() const;
+    float broomGain() const;
+    float winchGain() const;
+    float beeperGain() const;
+
+private:
+    struct Seen {
+        bool atStop = false;
+        int phase = 0;
+        bool hooking = false, loaded = false;
+        float packing = 0.0f; // seconds the packer blade still runs
+        std::vector<int> steps; // each laborer's job step
+    };
+    struct Loop {
+        std::shared_ptr<redline::audio::LoopVoice> voice;
+        float level = 0.0f; // smoothed
+    };
+    void oneShot(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
+                 const glm::vec3& right, float reach);
+    void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
+
+    redline::audio::AudioDevice& m_device;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed;
+    Loop m_packer, m_brooms, m_winch, m_beeper;
+    std::unordered_map<uint32_t, Seen> m_seen; // by crew id
+    uint32_t m_seed = 0xc17e;
+    int m_tips = 0, m_brakes = 0, m_bedMoves = 0;
+};
+
+} // namespace sandbox::city

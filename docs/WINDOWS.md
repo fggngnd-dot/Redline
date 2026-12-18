@@ -73,6 +73,7 @@ File Explorer and double-click one of these:
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
 | `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
+| `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
 
@@ -153,6 +154,12 @@ and copy the console text into the chat.
 - [ ] Pause → **SAVE GAME** to a slot, then **LOAD GAME** it back: same place, money, weapons. (Saving is refused during a mission or while wanted.)
 - [ ] Quit and restart: the main menu shows **CONTINUE**, which loads the newest save. Saves live in `%APPDATA%\Redline\saves`.
 
+**Act 1 after "Out"** (`12-act-one.bat`)
+- [ ] The "C" blip by the La Villita soccer park: Pop at his taco truck says something different depending on how "Out" went; Chuy rides with you to take back a lowrider; the choice at the end (join / not yet / never).
+- [ ] Then the "Loose Ends" blip at the Mill Ave garages: a phone call from the teller (if you ran), Ozzie warning about Unit 9 (if you shot), or reporter Lena Shaw (if you took a hostage). The getaway car ends in the crusher.
+- [ ] Gamepad: the d-pad picks a choice (left 1, up 2, right 3, down 4); after MISSION FAILED, A retries and Y gives up.
+- [ ] Voices: Chuy, Pop and the teller sound different from Ozzie, Teo and Roz (they're pitched versions of the same voices).
+
 **Side jobs** (`11-side-jobs.bat`)
 - [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.
 - [ ] DoorDosh: a countdown under the compass once the food's picked up; late = failed, early = a bigger tip.
@@ -188,6 +195,12 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Stand on a downtown corner at 8-9 AM and again at 3 AM: a busy, suited crowd, then a few stragglers.
 - [ ] Watch a payphone, a bench or a shop window for a minute: someone stops to use it, then walks on.
 - [ ] Change `people=` for `[downtown]` in the file while playing: the streets fill or empty.
+
+**People react to what happens around them (perf step 10).** Things worth noticing now go out to everyone nearby: a crash, a horn, a siren, a car on fire, a fight, someone lying hurt or dead, a car driving on the sidewalk, a flashy car going by, Teo running past or flailing on the ground. Each person picks how to react by the kind of person they are: a glance, stopping to watch, filming it on their phone, a remark (shown as a subtitle), backing away or running. Nosy people walk over to someone who's hurt and call it in. People already sitting or busy only look up. On foot, **H** greets whoever is nearest in front of Teo, and **Shift+H** needles them instead: older people shrug it off, timid people back away, most people get cold or insult him back, and a hothead needled twice squares up for a fist fight. H is still the horn in a car.
+
+- [ ] Crash a car on a busy street: people stop, film, comment, and some back away.
+- [ ] Walk up to someone and press H: they answer (subtitle at the bottom).
+- [ ] Press Shift+H at the same person twice: they insult Teo back, back off, or start a fight.
 
 ## 6. The automatic Windows check
 

@@ -57,6 +57,17 @@ int pickModel(Random& rng)
 
 } // namespace
 
+namespace {
+ParkingFilter g_parkingFilter = nullptr;
+const void* g_parkingContext = nullptr;
+} // namespace
+
+void setParkingFilter(ParkingFilter filter, const void* context)
+{
+    g_parkingFilter = filter;
+    g_parkingContext = context;
+}
+
 void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSlot>& out)
 {
     const WorldSettings& s = world.settings();
@@ -102,6 +113,19 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                         slot.position.z > site.z0 - 14.0f && slot.position.z < site.z1 + 14.0f)
                         blocked = true;
                 if (blocked)
+                    continue;
+                // The block face it's against: the +across side of a road at line bz (or bx) is
+                // block (bx, bz)'s low side; the other is the high side of the block before it.
+                if (alongX) {
+                    slot.faceBx = bx;
+                    slot.faceBz = c > 0.0f ? bz : bz - 1;
+                    slot.faceSide = c > 0.0f ? 0 : 1;
+                } else {
+                    slot.faceBx = c > 0.0f ? bx : bx - 1;
+                    slot.faceBz = bz;
+                    slot.faceSide = c > 0.0f ? 2 : 3;
+                }
+                if (g_parkingFilter && !g_parkingFilter(g_parkingContext, slot))
                     continue;
                 out.push_back(slot);
             }
@@ -192,6 +216,8 @@ void CarSystem::clear()
     m_slots.clear();
     m_slotCar.clear();
     m_crashes.clear();
+    m_remembered.active = false;
+    lastCarId = 0;
 }
 
 Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
@@ -237,6 +263,22 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
+        if (!c.driven && !c.traffic && !c.keep && c.id == lastCarId && !lost && d > kDespawnRange) {
+            // Your last car: remembered where you left it (no collision out here to keep it
+            // standing), and put back when you come back for it.
+            m_remembered.active = true;
+            m_remembered.model = c.model;
+            m_remembered.paint = c.paintPick;
+            m_remembered.position = p;
+            const glm::vec3 f = c.current.rotation * glm::vec3(0, 0, 1);
+            m_remembered.yaw = std::atan2(f.x, f.z);
+            m_remembered.damage = c.damage;
+            if (c.slot)
+                m_slotCar.erase(c.slot);
+            m_cars.erase(m_cars.begin() + std::ptrdiff_t(i));
+            lastCarId = 0;
+            continue;
+        }
         if (!c.driven && !c.traffic && !c.keep && c.id != playerCarId && (d > kDespawnRange || lost)) {
             if (c.slot) {
                 m_slotCar.erase(c.slot);
@@ -261,6 +303,18 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         return;
     m_scanCountdown = 15;
     const float reach = kPhysicsRange, pitch = world.pitch();
+    if (m_remembered.active &&
+        glm::length(glm::vec2(m_remembered.position.x - centre.x, m_remembered.position.z - centre.z)) < reach) {
+        const glm::vec3 at = m_remembered.position;
+        const RayHit hit = m_physics.castRay(at + glm::vec3(0, 3.0f, 0), at - glm::vec3(0, 2.0f, 0));
+        if (hit.hit) {
+            if (Car* c = spawn(m_remembered.model, m_remembered.paint, glm::vec3(at.x, hit.point.y + 0.05f, at.z), m_remembered.yaw)) {
+                c->damage = m_remembered.damage;
+                lastCarId = c->id;
+            }
+            m_remembered.active = false;
+        }
+    }
     const int maxBlock = world.blocksPerSide() - 1;
     const int bx0 = std::max(int(std::floor((centre.x - reach - world.origin().x) / pitch)), 0);
     const int bx1 = std::min(int(std::floor((centre.x + reach - world.origin().x) / pitch)), maxBlock);

@@ -283,6 +283,8 @@ int main()
             const bool up = p->state != Pedestrian::State::Down && (p->state != Pedestrian::State::Ragdoll || reeling);
             standing += up ? 1 : 0;
             clutching += (up && p->wounds.clutchWound() >= 0) ? 1 : 0;
+            std::printf("    at 1.5 s: person %u state %d%s, clutching %d\n", p->id, int(p->state), reeling ? " (reeling)" : "",
+                        int(p->wounds.clutchWound() >= 0));
         }
     check(standing >= 3, "three of them stayed on their feet", standing);
     check(clutching >= 3, "holding their wounds", clutching);

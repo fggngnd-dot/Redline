@@ -18,7 +18,7 @@ const std::vector<ActionInfo>& actions()
         {"crouch", "Crouch / sneak (toggle)", in::key(Key::LeftControl), in::kNone, in::pad(in::PadB), "On foot and driving"},
         {"jump", "Jump / Handbrake", in::key(Key::Space), in::kNone, in::pad(in::PadA), "On foot and driving"},
         {"enter", "Enter / exit vehicle, take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
-        {"horn", "Horn", in::key(Key::H), in::kNone, in::pad(in::PadUp), "On foot and driving"},
+        {"horn", "Horn / Greet on foot (with Sprint: antagonize)", in::key(Key::H), in::kNone, in::pad(in::PadUp), "On foot and driving"},
         {"lights", "Headlights", in::key(Key::L), in::kNone, in::pad(in::PadRight), "On foot and driving"},
         {"aim", "Aim", in::mouse(MouseButton::Right), in::kNone, in::padAxis(in::LeftTrigger, true), "Weapons"},
         {"fire", "Fire / Attack", in::mouse(MouseButton::Left), in::kNone, in::padAxis(in::RightTrigger, true), "Weapons"},

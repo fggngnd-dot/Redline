@@ -11,6 +11,7 @@
 #include "Props.h"
 #include "Traffic.h"
 #include "body/Body.h"
+#include "city/CityServices.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -39,6 +40,8 @@ namespace sandbox {
 
 struct SimInput : PlayerInput {
     bool dropProp = false; // drop something in front of the player
+    bool greet = false;      // on foot: say hello to the person in front (H)
+    bool antagonize = false; // on foot: needle them instead (Shift+H)
     bool blast = false;    // a shock wave a few metres ahead (for testing ragdolls)
     bool enterExit = false; // get into the nearest car, or out of this one
     redline::physics::DriverInput drive; // pedals and steering, while in a car
@@ -50,6 +53,8 @@ struct SimInput : PlayerInput {
     bool enterHeld = false;              // the enter / grab key (F) is held down
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
+    bool cityAct = false;                // E at the impound gate: pay and get your car back
+    int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -148,7 +153,11 @@ public:
     float time() const { return m_time; } // game seconds (traffic lights run on this)
     void setTime(float t) { m_time = t; }
     // Since the last call: horns, and calls to the police.
-    std::vector<HornEvent> takeHorns() { return m_traffic->takeHorns(); }
+    // Horns honked since the last call (each one is also a shocking event for the people near it).
+    std::vector<HornEvent> takeHorns();
+    // The player greets (or, `antagonize`, needles) the person in front of them;
+    // a hothead needled twice squares up for a fight (shocking events, step 10).
+    PedestrianSystem::Exchange playerSpeaks(bool antagonize);
     std::vector<PoliceCall> takePoliceCalls();
     // Every police call so far (the latest last).
     const std::vector<PoliceCall>& policeLog() const { return m_policeLog; }
@@ -242,6 +251,17 @@ public:
     int startBrawl(int people) { return m_fight->startBrawl(*m_peds, m_player->feet(), people, 25.0f); }
     bool pickFight(uint8_t weapon) { return m_fight->pickFightWithPlayer(*m_peds, m_player->feet(), weapon, 35.0f); }
 
+    // The city's own crews (city/CityServices.h): garbage trucks, sweepers, parking aides, tow trucks, the impound.
+    city::CityServices& city() { return *m_city; }
+    const city::CityServices& city() const { return *m_city; }
+    std::vector<city::CityEvent> takeCityEvents() { std::vector<city::CityEvent> o; o.swap(m_cityEvents); return o; }
+    bool cityEnabled = true;
+    // Dev menu: a city crew to the player's block now (false if none could come).
+    bool sendCityCrew(city::CrewKind kind);
+    // Dev menu: a tow truck for the nearest parked car (not yours) within 60 m.
+    bool towNearestCar();
+    void impoundAfterArrest();
+
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
@@ -309,6 +329,9 @@ private:
     uint32_t m_assaultIncident = 0;
     bool m_fightGrab = false;
     std::unique_ptr<power::PowerGrid> m_grid;
+    std::unique_ptr<city::CityServices> m_city;
+    std::vector<city::CityEvent> m_cityEvents;
+    void stepCity(const SimInput& input);
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();
@@ -374,6 +397,7 @@ private:
     std::vector<hud::Attack> m_attacks;
     float m_lastHurt = -100.0f;
     float m_wastedTimer = 0.0f, m_bustedTimer = 0.0f;
+    uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
     float m_wokeAt = -100.0f;
@@ -401,6 +425,8 @@ private:
     std::array<Moving, redline::physics::BoneCount> m_playerBones{};
     std::vector<Prop> m_props;
     SimInput m_pending;      // button presses waiting for the next step
+    void postShocks();       // sirens, car fires and what the player is up to, as shocking events
+    float groundUnder(glm::vec2 p) const;
     float m_accumulator = 0.0f;
     uint32_t m_propCounter = 0;
 };

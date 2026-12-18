@@ -56,6 +56,9 @@ void addResponderLooks(std::vector<PedLook>& out)
     };
     const glm::vec3 navy = srgb(0.06f, 0.08f, 0.16f), black = srgb(0.04f, 0.04f, 0.045f);
     const glm::vec3 ppBlue = srgb(0.38f, 0.52f, 0.72f), turnout = srgb(0.50f, 0.42f, 0.25f), fireShirt = srgb(0.10f, 0.11f, 0.14f);
+    const glm::vec3 lime = srgb(0.66f, 0.84f, 0.10f), orange = srgb(0.96f, 0.40f, 0.05f), yellow = srgb(0.90f, 0.80f, 0.08f);
+    const glm::vec3 workGrey = srgb(0.34f, 0.35f, 0.37f), workNavy = srgb(0.10f, 0.12f, 0.20f);
+    const glm::vec3 khaki = srgb(0.55f, 0.48f, 0.33f), pestGreen = srgb(0.14f, 0.25f, 0.16f);
     const Uniform u[int(ResponderLook::Count)] = {
         // Shy Town Police: navy shirt and trousers, black shoes.
         {"caucasian-male-young", false, srgb(0.82f, 0.63f, 0.50f), srgb(0.12f, 0.08f, 0.05f), 0.0f, 3, navy, navy, navy, black, false, false},
@@ -67,6 +70,23 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Firefighters: tan turnout coat and trousers over a dark shirt, black boots.
         {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, turnout, turnout, black, true, false},
         {"african-male-young", false, srgb(0.52f, 0.36f, 0.25f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, fireShirt, turnout, turnout, black, true, false},
+        // Streets & Sanitization: lime hi-vis jackets over grey tees, navy work pants, black boots.
+        {"african-male-young", false, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
+        {"african-female-young", true, srgb(0.50f, 0.34f, 0.24f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, workGrey, lime, workNavy, black, true, false},
+        {"caucasian-male-old", false, srgb(0.82f, 0.64f, 0.53f), srgb(0.55f, 0.53f, 0.50f), 0.0f, 3, workGrey, lime, workNavy, black, true, false},
+        // Tow driver: dark work shirt under hi-vis, jeans colour work pants.
+        {"caucasian-male-young", false, srgb(0.80f, 0.60f, 0.47f), srgb(0.14f, 0.09f, 0.06f), 0.0f, 4, fireShirt, lime, workNavy, black, true, false},
+        // Parking enforcement aide: light blue shirt, navy trousers, hi-vis.
+        {"asian-female-young", true, srgb(0.86f, 0.69f, 0.54f), srgb(0.06f, 0.05f, 0.04f), 0.45f, 1, ppBlue, lime, navy, black, true, false},
+        // Road crews: orange hi-vis over dark tees.
+        {"caucasian-male-young", false, srgb(0.86f, 0.68f, 0.56f), srgb(0.30f, 0.20f, 0.12f), 0.0f, 4, fireShirt, orange, workNavy, black, true, false},
+        {"caucasian-female-young", true, srgb(0.84f, 0.65f, 0.53f), srgb(0.40f, 0.26f, 0.12f), 0.4f, 1, fireShirt, orange, workNavy, black, true, false},
+        // Line worker: yellow hi-vis, denim.
+        {"african-male-young", false, srgb(0.56f, 0.38f, 0.27f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, workGrey, yellow, workNavy, black, true, false},
+        // Animal control: khaki uniform shirt, dark trousers.
+        {"caucasian-female-young", true, srgb(0.80f, 0.60f, 0.47f), srgb(0.62f, 0.48f, 0.28f), 0.5f, 1, khaki, khaki, navy, black, false, true},
+        // Pest control: dark green work shirt.
+        {"asian-male-young", false, srgb(0.84f, 0.66f, 0.50f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, pestGreen, pestGreen, workNavy, black, false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -83,6 +103,8 @@ void addResponderLooks(std::vector<PedLook>& out)
         c.wearsJacket = x.jacketOn;
         c.shortSleeves = x.shortSleeves;
         c.shorts = false;
+        c.female = x.female;
+        c.stubble = !x.female;
         c.denim = false;
         c.pants = x.pants;
         c.shoes = x.shoes;
@@ -258,7 +280,7 @@ PedestrianStats PedestrianSystem::stats() const
 void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
 {
     for (const auto& p : m_people) {
-        if (p->hidden || p->state == Pedestrian::State::Carried)
+        if (p->hidden || p->riding || p->state == Pedestrian::State::Carried)
             continue;
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
@@ -509,6 +531,11 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
     using K = Disturbance::Kind;
     if (!onFoot(p.state) || p.role != Pedestrian::Role::Civilian || p.hidden)
         return;
+    // Crews at work (city crews, lineworkers) are used to the street: a scuffle or people running
+    // past doesn't stop them; guns, or a crash right beside them, do.
+    if (p.state == S::Responding && p.keep &&
+        !(d.kind == K::Gunshot || d.kind == K::WeaponShown || ((d.kind == K::Crash || d.kind == K::PersonHit) && dist < 8.0f)))
+        return;
     // Brawling: only gunfire (or a gun pointed at them) breaks it up.
     if (p.state == S::Fighting && !(d.kind == K::Gunshot || d.kind == K::WeaponShown))
         return;
@@ -537,7 +564,10 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
         p.willCall = rng.chance(d.kind == K::Gunshot ? 0.7f : 0.55f);
     }
     if (p.state == S::Fleeing) {
-        // Already running: keep running, from the newest danger.
+        // Already running: keep running, from the newest danger. Others' panic doesn't start
+        // their clock again (two people running past each other would keep each other going).
+        if (d.kind == K::Panic)
+            return;
         p.threat = d.position;
         p.calmIn = 6.0f;
         p.sinceScare = 0.0f;
@@ -1020,8 +1050,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     // What everyone noticed this step (plus panic spreading from runners).
     std::vector<Disturbance> all = disturbances;
     for (const auto& p : m_people)
-        if (p->state == S::Fleeing && p->stateTime < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
-            // (Only so far from the real thing: otherwise runners frighten runners for ever.)
+        if (p->state == S::Fleeing && p->stateTime < 8.0f && p->sinceScare < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
+            // (Only so far from the real thing, and only for the first seconds after their own fright:
+            // someone who cowered and only now gets up to run doesn't start a fresh wave.)
             Disturbance d;
             d.kind = K::Panic;
             d.position = p->position;
@@ -1615,6 +1646,24 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                     want += d / len * (0.85f - len) * 2.5f;
             }
         }
+        // A car stopped across their way (on the crosswalk, double-parked, waiting on them):
+        // walk round its nearer end instead of standing against its side (each waiting on the other).
+        if ((p.state == S::Walking || p.state == S::Crossing) && glm::length(want) > 0.3f)
+            for (const TrafficObstacle& car : cars) {
+                if (car.person || glm::length(car.velocity) > 1.0f)
+                    continue;
+                const glm::vec2 rel = pos - car.position;
+                if (glm::dot(rel, rel) > 64.0f)
+                    continue;
+                const glm::vec2 right = rightOf(car.forward);
+                const float along = glm::dot(rel, car.forward), across = glm::dot(rel, right);
+                if (std::abs(along) > car.halfLength + 0.4f || std::abs(across) > car.halfWidth + 1.3f)
+                    continue;
+                const glm::vec2 dir = want / glm::length(want);
+                if (glm::dot(dir, right) * (across >= 0.0f ? 1.0f : -1.0f) > -0.3f)
+                    continue; // not heading into its side
+                want += car.forward * ((along >= 0.0f ? 1.0f : -1.0f) * glm::length(want) * 1.4f);
+            }
         // Knocked back by a hit: carried along by it for a moment, still facing the same way.
         if (p.stagger > 0.0f) {
             const float k = std::clamp(p.stagger / 0.55f, 0.0f, 1.0f);
@@ -1712,6 +1761,20 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;
         case A::Radio: shoulderRadio(pose); break;
+        case A::Work:
+            // A job done with motion capture (sweeping, hammering, waving traffic on): the
+            // whole body standing still, just the arms on the move.
+            if (p.activity != motion::Activity::None) {
+                const uint32_t seed = uint32_t(p.seed);
+                p.activityBlend = std::min(1.0f, p.activityBlend + dt / 0.4f);
+                HumanoidPose act = pose;
+                if (moving)
+                    motion::layerActivity(p.activity, p.activityTime, seed, pose, p.activityBlend * 0.9f);
+                else if (motion::activityPose(p.activity, p.activityTime, seed, act))
+                    pose = blendPoses(pose, act, p.activityBlend);
+                p.activityTime += dt;
+            }
+            break;
         case A::None: break;
         }
         break;
