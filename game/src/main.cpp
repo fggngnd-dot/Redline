@@ -3969,8 +3969,10 @@ int run(int argc, char** argv)
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
             const redline::RenderStats& rs = renderer.stats();
-            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
-                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris (cascades %zuk %zuk %zuk %zuk), %zuk probe tris\n",
+                        long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
+                        rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
+                        rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)

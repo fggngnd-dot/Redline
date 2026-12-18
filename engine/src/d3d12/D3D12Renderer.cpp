@@ -1683,8 +1683,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
     }
     cascadeBatches[kCascades] = m_batches.size();
-    for (size_t b = 0; b < m_batches.size(); ++b)
-        m_stats.shadowTriangles += m_batches[b].mesh->triangleCount() * m_batches[b].count;
+    for (uint32_t c = 0; c < kCascades; ++c)
+        for (size_t b = cascadeBatches[c]; b < cascadeBatches[c + 1]; ++b) {
+            const size_t t = m_batches[b].mesh->triangleCount() * m_batches[b].count;
+            m_stats.shadowTriangles += t;
+            if (c < 4)
+                m_stats.cascadeTriangles[c] += t;
+        }
     const size_t sceneBegin = m_batches.size();
     std::vector<std::pair<float, uint32_t>> glass;
     {

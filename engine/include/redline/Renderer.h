@@ -190,6 +190,7 @@ struct RenderStats {
     size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t shadowTriangles = 0; // drawn into the sun's shadow maps (all cascades)
+    size_t cascadeTriangles[4] = {}; // Direct3D 12: per cascade, nearest first
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
     size_t meshesOccluded = 0; // skipped because they were hidden behind buildings (occlusion culling)
