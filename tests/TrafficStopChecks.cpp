@@ -79,7 +79,7 @@ SimInput idleInput() { return {}; }
 SimInput brakeInput()
 {
     SimInput in;
-    in.drive.brake = 1.0f;
+    in.drive.handbrake = true; // (the brake held at a stop backs the car up)
     return in;
 }
 
@@ -196,9 +196,10 @@ int main()
         law::Record r;
         check(r.notoriety(0.0f) == 0.0f, "a clean record weighs nothing", 0);
         r.crime(3, 0.0f);
-        r.crime(2, 10.0f);
-        const float now = r.notoriety(100.0f);
-        const float later = r.notoriety(100.0f + law::Record::kGameDay);
+        r.crime(2, 200.0f);
+        r.fled(300.0f);
+        const float now = r.notoriety(400.0f);
+        const float later = r.notoriety(400.0f + law::Record::kGameDay);
         check(now > 0.5f, "two serious crimes: well known", now);
         check(later < now * 0.6f && later > 0.0f, "a game day later it has faded by half", later);
     }
@@ -206,12 +207,15 @@ int main()
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
 
+    Simulation::deterministic = true; // same game every run
+    Simulation sim(world);
+    run(sim, 6.0f, idleInput);
+    const glm::vec3 home = sim.player().feet();
+
     std::printf("The driving watch on the island:\n");
     Street street;
     {
-        const glm::vec2 downtown = world->origin() + glm::vec2(world->pitch() * 40.0f); // fallback search point
-        Simulation::deterministic = true;
-        street = findStreet(*world, downtown);
+        street = findStreet(*world, {home.x, home.z});
         check(street.found, "a city street with a junction at each end", street.found ? 1 : 0);
         if (street.found) {
             const float rw = world->roadWidth();
@@ -279,10 +283,6 @@ int main()
     }
 
     std::printf("Traffic stops downtown:\n");
-    Simulation sim(world);
-    run(sim, 6.0f, idleInput);
-    const glm::vec3 home = sim.player().feet();
-    street = findStreet(*world, {home.x, home.z});
     if (!street.found) {
         check(false, "a street near the start", 0);
         return 1;
@@ -369,6 +369,7 @@ int main()
         sim.update(out, Simulation::kStep);
         const float took = run(sim, 120.0f, idleInput, [&] { return sim.busted(); });
         check(sim.busted(), "cuffed and taken in", took);
+        run(sim, 2.0f, idleInput);
         const int bail = sim.takeBail();
         check(bail >= 500, "booked with bail to pay", bail);
         check(heard("custody"), "the dispatcher hears one in custody", 0);

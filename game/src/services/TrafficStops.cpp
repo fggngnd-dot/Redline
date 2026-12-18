@@ -618,7 +618,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
         }
         m_lastVerdictAt = time;
         say(out, "Busted: " + m_lastVerdict.reason + ". Taken to " + u.homeName);
-        dispatchSays(time + 0.3f, callsign(u) + radio::pick(m_radioSeed++, {" has one in custody from the traffic stop. Code four.",
+        dispatchSays(time, callsign(u) + radio::pick(m_radioSeed++, {" has one in custody from the traffic stop. Code four.",
                                                                             " advises one in custody, code four. Transporting."}));
         standDown();
         return true;
@@ -792,7 +792,7 @@ void EmergencyServices::stopUnit(const World& w, TrafficSystem& traffic, Pedestr
                 m_lastVerdict = st.verdict;
                 m_lastVerdictAt = time;
                 say(out, "Busted: " + st.verdict.reason + ". Taken to " + u.homeName);
-                dispatchSays(time + 0.3f, callsign(u) + " has one in custody. Code four.");
+                dispatchSays(time, callsign(u) + " has one in custody. Code four.");
                 standDown();
                 return;
             }
