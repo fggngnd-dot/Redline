@@ -21,6 +21,7 @@
 #include "city/CitySchedule.h"
 #include "city/CityServices.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -371,7 +372,19 @@ int main()
         const auto& lots = impoundLots(w);
         check(lots.size() >= 3, "the city has auto pounds", double(lots.size()));
         const glm::vec3 me = sim.player().feet();
-        Car* mine = sim.cars().spawn(0, 7u, me + glm::vec3(4.0f, 0.04f, 0.0f), 0.0f);
+        // Parked properly: in the parking lane of the nearest street, facing the traffic's way
+        // (dropped anywhere, it can sit half on the sidewalk where passing cars clip it).
+        glm::vec3 at = me + glm::vec3(4.0f, 0.04f, 0.0f);
+        float yaw = 0.0f;
+        Face face;
+        if (faceAt(w, glm::vec2(me.x, me.z), face, 40.0f)) {
+            const FaceGeometry g = faceGeometry(w, face);
+            const float along = std::clamp(glm::dot(glm::vec2(me.x, me.z) - g.from, g.drive), 12.0f, g.length() - 12.0f);
+            const glm::vec2 p = g.from + g.drive * along + g.out * 1.2f;
+            at = glm::vec3(p.x, 0.04f, p.y);
+            yaw = std::atan2(g.drive.x, g.drive.y);
+        }
+        Car* mine = sim.cars().spawn(0, 7u, at, yaw);
         check(mine != nullptr, "your car is parked", 1.0);
         if (mine && !lots.empty()) {
             sim.cars().lastCarId = mine->id;
