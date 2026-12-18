@@ -36,6 +36,7 @@ struct GameSettings {
     float motionBlur = 0.0f;      // 0 off (vvslov: off by default) .. 1 (how long the shutter stays open, in 60 fps frames)
     bool depthOfField = true;     // aiming focuses on the target and softens the background
     bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights
+    bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
     bool liveStats = true;  // bin/logs/live-stats.csv: a line of performance stats a second (stress tests)

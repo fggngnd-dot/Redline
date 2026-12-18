@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include <array>
+#include <unordered_map>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -89,6 +90,8 @@ public:
     // Called by D3D12Mesh: its vertices changed this frame (copied to video memory before drawing).
     void markDirty(D3D12Mesh* mesh);
     void forgetDynamic(D3D12Mesh* mesh);
+    // Called by D3D12Mesh: drops its ray tracing structure (look step 15).
+    void forgetBlas(const D3D12Mesh* mesh);
 
 private:
 public:
@@ -233,7 +236,29 @@ private:
     void writeSurfaceTextureViews();
     // The 2D overlay. If its pipeline can't be made, the HUD is simply not drawn.
     void createOverlayPipeline();
-    void chooseShaderCompiler();          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
+    void chooseShaderCompiler();
+    // Ray tracing (look step 15): ray-traced ambient occlusion with inline
+    // ray queries (DXR 1.1, Shader Model 6.5). Bottom-level structures are
+    // built once per static mesh as it is first seen near the camera (a few
+    // per frame), the top level every frame from the nearby draws.
+    void createRayTracing(const std::string& postSource);
+    bool buildRayTracingScene(ID3D12GraphicsCommandList* cl, const glm::vec3& camPos);
+    ComPtr<ID3D12Device5> m_device5;
+    ComPtr<ID3D12PipelineState> m_rtaoPso;
+    struct Blas {
+        ComPtr<ID3D12Resource> buffer;
+        uint64_t lastUsed = 0; // frame number; unused ones are freed after a while
+    };
+    std::unordered_map<const D3D12Mesh*, Blas> m_blas;
+    uint64_t m_rtFrame = 0;
+    struct RtFrame {
+        ComPtr<ID3D12Resource> instances; // upload heap, mapped
+        uint8_t* instancesPtr = nullptr;
+        ComPtr<ID3D12Resource> tlas, scratch;
+    };
+    std::array<RtFrame, kFrames> m_rtFrames;
+    static constexpr uint32_t kMaxRtInstances = 4096;
+    std::vector<std::pair<float, uint32_t>> m_rtPicked;          // Shader Model 6 (DXC) when possible, else 5.0 (FXC)
     std::string shaderCompilerName() const;
     void writeOverlayView();
     void drawOverlay(ID3D12GraphicsCommandList* cl, Texture& target);

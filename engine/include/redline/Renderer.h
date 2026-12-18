@@ -253,6 +253,13 @@ public:
     // contrast-adaptive sharpening) fills the window. 1 = native.
     float renderScale = 1.0f;
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // Ray tracing (look step 15, optional): ambient occlusion from real rays
+    // against the nearby world instead of the screen-space guess, so shade
+    // under cars, in doorways and behind things off screen is right. Needs
+    // Direct3D 12 with DXR 1.1 (RTX / RX 6000 or newer) and Shader Model 6.5
+    // (DXC); rayTracingSupported says whether this PC can. Off by default.
+    bool rayTracing = false;
+    bool rayTracingSupported = false; // set by the renderer at start
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.

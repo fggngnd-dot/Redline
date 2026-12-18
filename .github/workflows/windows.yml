@@ -80,7 +80,8 @@ jobs:
             @{ name = "on-foot-noon";  args = "--textures 512" },
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
-            @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true } # the Shader Model 5 fallback still works
+            @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
+            @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" } # DXR if WARP has it, else screen-space AO
           )
           $failed = @()
           Push-Location $bin

@@ -127,6 +127,7 @@ and copy the console text into the chat.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
 - [ ] Settings → Graphics → *Temporal anti-aliasing* (on by default): edges and far windows should stop shimmering when you drive. Look for smearing behind moving cars or people (then try it off and say which looks better).
 - [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
+- [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
