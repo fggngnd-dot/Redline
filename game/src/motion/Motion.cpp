@@ -94,6 +94,14 @@ const Ladders& ladders()
         both(Gait::HurtLegLeft, {"walk_hurt_leg_m"}, {"walk_hurt_leg_m"});
         both(Gait::HurtBelly, {"walk_hurt_belly"}, {"walk_hurt_belly"});
         both(Gait::Scared, {"walk_scared"}, {"walk_scared"});
+        both(Gait::Cool, {"walk_cool"}, {"walk_cool"});
+        both(Gait::Relaxed, {"walk_relaxed"}, {"walk_relaxed"});
+        both(Gait::Sad, {"walk_sad"}, {"walk_sad"});
+        both(Gait::Happy, {"walk_happy"}, {"walk_happy"});
+        both(Gait::Confident, {"walk_confident"}, {"walk_confident"});
+        both(Gait::Talk, {"walk_talk"}, {"walk_talk"});
+        both(Gait::Carry, {"walk_carry"}, {"walk_carry"});
+        both(Gait::Suitcase, {"walk_suitcase"}, {"walk_suitcase"});
         // Crouched: no breaking into a run.
         for (int v = 0; v < 2; ++v) {
             for (Gait g : {Gait::Crouch, Gait::Sneak}) {

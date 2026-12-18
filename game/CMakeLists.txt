@@ -15,6 +15,8 @@ add_library(RedlineGame STATIC
     src/fight/Styles.h
     src/fight/FightView.cpp
     src/fight/FightView.h
+    src/motion/Activities.cpp
+    src/motion/Activities.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp
@@ -35,6 +37,10 @@ add_library(RedlineGame STATIC
     src/CharacterMeshes.h
     src/Player.cpp
     src/Player.h
+    src/Ambient.cpp
+    src/AmbientScene.h
+    src/AmbientView.cpp
+    src/AmbientView.h
     src/Pedestrians.cpp
     src/Pedestrians.h
     src/Props.cpp

@@ -128,6 +128,16 @@ def smooth(x, window):
         else np.convolve(xp, k, mode='valid')
 
 
+def pin_drift(hips, seconds=2.0):
+    """Takes the slow wander out of a standing take (people shuffling about
+    the capture floor) so a looping activity stays on its spot: the hips keep
+    their sway, minus the drift of a moving average."""
+    win = max(3, int(OUT_FPS * seconds) | 1)
+    flat = hips * np.array([1, 0, 1])
+    drift = smooth(flat, win)
+    return hips - drift + drift.mean(0)
+
+
 def retarget(bvh_path, start, end, mirror=False):
     b = BVH(bvh_path)
     R, P = b.fk()
@@ -185,11 +195,13 @@ def retarget(bvh_path, start, end, mirror=False):
 def to_clip(world, hips, mode):
     n = len(world)
     fwd = world[:, 0] @ np.array([0, 0, 1.0])
-    if mode == 'fixed':
-        # Heading and root from the last frame (getting up, falling...).
-        last = fwd[-1]
+    if mode in ('fixed', 'first'):
+        # Heading and root from the last frame (getting up, sitting down...) or
+        # the first (standing up from a seat: the seat stays where it was).
+        k = -1 if mode == 'fixed' else 0
+        last = fwd[k]
         yaw = np.full(n, np.arctan2(last[0], last[2]))
-        root = np.tile(hips[-1] * np.array([1, 0, 1]), (n, 1))
+        root = np.tile(hips[k] * np.array([1, 0, 1]), (n, 1))
     else:
         yaw = np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2]))
         win = int(OUT_FPS * 0.9) | 1
@@ -327,6 +339,8 @@ def build(src_root, out_dir, only=None):
         subject = file.split('_')[0]
         path = os.path.join(src_root, 'data', '%03d' % int(subject), file + '.bvh')
         world, hips = retarget(path, start, end, mirror=opts.get('mirror', False))
+        if opts.get('pin'):
+            hips = pin_drift(hips)
         flags = 0
         if mode in ('cycle', 'loop'):
             if mode == 'cycle':
