@@ -164,6 +164,7 @@ void WorldStreamer::workerLoop()
 
         Result result{job.chunk, job.layer, generation, {}};
         MeshData data;
+        const auto buildStart = Clock::now();
         try {
             data = (*generator)(job.chunk, job.layer);
         } catch (const std::exception& e) {
@@ -173,9 +174,14 @@ void WorldStreamer::workerLoop()
         data.rebase({m_settings.origin.x + float(job.chunk.x) * m_settings.chunkSize, 0.0f,
                      m_settings.origin.y + float(job.chunk.z) * m_settings.chunkSize});
         const int split = size_t(job.layer) < m_settings.layerSplit.size() ? m_settings.layerSplit[size_t(job.layer)] : 1;
+        const double mb = double(data.vertices.size() * sizeof(GpuVertex) + data.indices.size() * sizeof(uint32_t)) / (1024.0 * 1024.0);
         result.parts = splitMesh(std::move(data), split, m_settings.chunkSize);
+        const double ms = msSince(buildStart);
 
         std::lock_guard lock(m_mutex);
+        ++m_built[size_t(job.layer)];
+        m_buildMs[size_t(job.layer)] += ms;
+        m_builtMB[size_t(job.layer)] += mb;
         if (generation == m_generation)
             m_finished.push_back(std::move(result));
         else
@@ -418,7 +424,7 @@ StreamerStats WorldStreamer::stats() const
         for (const auto& layer : c.layers)
             for (const auto& m : layer) {
                 ++s.meshesLoaded;
-                bytes += m->vertexCount() * sizeof(Vertex) + m->triangleCount() * 3 * sizeof(uint32_t);
+                bytes += m->vertexCount() * sizeof(GpuVertex) + m->triangleCount() * 3 * sizeof(uint32_t);
             }
     s.gpuMegabytes = float(double(bytes) / (1024.0 * 1024.0));
     {
@@ -426,6 +432,11 @@ StreamerStats WorldStreamer::stats() const
         s.queued = m_queue.size();
         s.readyToUpload = m_finished.size();
         s.generating = m_inFlight.size() - m_finished.size();
+        for (size_t l = 0; l < size_t(kMaxLayers) && l < s.built.size(); ++l) {
+            s.built[l] = m_built[l];
+            s.buildMs[l] = m_buildMs[l];
+            s.builtMegabytes[l] = m_builtMB[l];
+        }
     }
     s.lastUpdateMs = m_lastUpdateMs;
     s.worstUpdateMs = m_worstUpdateMs;

@@ -3291,6 +3291,14 @@ int run(int argc, char** argv)
                   frame, worstFrameMs, slowFrames, double(st.worstUpdateMs), st.chunksLoaded, double(st.gpuMegabytes),
                   placeName(*world.world, flying ? camera.position : sim.player().feet()).c_str());
     redline::log::info(report);
+    // How long the background threads spent building chunks (what baking them would save).
+    static const char* const kLayerNames[] = {"detailed", "mid", "far", "interiors"};
+    for (size_t l = 0; l < 4; ++l)
+        if (st.built[l] > 0) {
+            std::snprintf(report, sizeof report, "Chunk builds, %s: %zu, %.1f ms each on average, %.2f MB each", kLayerNames[l],
+                          st.built[l], st.buildMs[l] / double(st.built[l]), st.builtMegabytes[l] / double(st.built[l]));
+            redline::log::info(report);
+        }
     return 0;
 }
 

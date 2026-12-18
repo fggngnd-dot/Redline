@@ -60,6 +60,10 @@ struct StreamerStats {
     size_t chunksLoaded = 0;   // chunks with something on the GPU
     size_t meshesLoaded = 0;
     float gpuMegabytes = 0.0f; // geometry memory used by loaded chunks
+    // Background work so far, per layer: chunk layers built, total ms building them, MB made.
+    std::array<size_t, 8> built{};
+    std::array<double, 8> buildMs{};
+    std::array<double, 8> builtMegabytes{};
     size_t queued = 0;         // waiting for a background thread
     size_t generating = 0;     // being built right now
     size_t readyToUpload = 0;  // built, waiting for the GPU
@@ -157,6 +161,9 @@ private:
     std::shared_ptr<const ChunkGenerator> m_generator;
     uint64_t m_generation = 1;
     bool m_stopping = false;
+    std::array<size_t, kMaxLayers> m_built{};       // guarded by m_mutex
+    std::array<double, kMaxLayers> m_buildMs{};
+    std::array<double, kMaxLayers> m_builtMB{};
 
     std::vector<std::thread> m_workers;
 };

@@ -206,12 +206,13 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC defaultPipeline(ID3D12RootSignature* root)
 }
 
 const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
-    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    // Slot 0: GpuVertex (packed; the input assembler unpacks it to floats).
+    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(GpuVertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"NORMAL", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, UINT(offsetof(GpuVertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"COLOR", 0, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, UINT(offsetof(GpuVertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"MATERIAL", 0, DXGI_FORMAT_R16_FLOAT, 0, UINT(offsetof(GpuVertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(GpuVertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"LAYER", 0, DXGI_FORMAT_R16_FLOAT, 0, UINT(offsetof(GpuVertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     // Slot 1: one record per copy of the mesh (Renderer::InstanceRecord).
     {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
@@ -221,12 +222,13 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
 };
 // Skinned meshes add slot 2: which bones bend each vertex, and how much (SkinVertex).
 const D3D12_INPUT_ELEMENT_DESC kSkinnedVertexLayout[] = {
-    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(Vertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    // Slot 0: GpuVertex (packed; the input assembler unpacks it to floats).
+    {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, UINT(offsetof(GpuVertex, position)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"NORMAL", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, UINT(offsetof(GpuVertex, normal)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"COLOR", 0, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, UINT(offsetof(GpuVertex, color)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"MATERIAL", 0, DXGI_FORMAT_R16_FLOAT, 0, UINT(offsetof(GpuVertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(GpuVertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    {"LAYER", 0, DXGI_FORMAT_R16_FLOAT, 0, UINT(offsetof(GpuVertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
     {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
@@ -273,9 +275,9 @@ void D3D12Mesh::updateVertices(const Vertex* vertices, size_t count)
 {
     if (!dynamicMapped)
         return;
-    const uint64_t bytes = std::min<uint64_t>(uint64_t(count) * sizeof(Vertex), dynamicSlotBytes);
+    const size_t fit = std::min<size_t>(count, size_t(dynamicSlotBytes / sizeof(GpuVertex)));
     const uint64_t offset = uint64_t(m_owner.frameSlot()) * dynamicSlotBytes;
-    std::memcpy(dynamicMapped + offset, vertices, size_t(bytes));
+    packVertices(vertices, fit, reinterpret_cast<GpuVertex*>(dynamicMapped + offset));
     vbv.BufferLocation = dynamicVertices->GetGPUVirtualAddress() + offset;
 }
 
@@ -289,7 +291,7 @@ void D3D12Renderer::retire(ComPtr<ID3D12Resource> resource)
 
 std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage usage)
 {
-    const uint64_t vbBytes = data.vertices.size() * sizeof(Vertex);
+    const uint64_t vbBytes = data.vertices.size() * sizeof(GpuVertex);
     const uint64_t ibOffset = (vbBytes + 255) & ~uint64_t(255);
     const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
     const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
@@ -315,7 +317,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     uint8_t* mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "Mapping a mesh upload buffer");
-    std::memcpy(mapped, data.vertices.data(), size_t(vbBytes));
+    packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mapped));
     std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
     if (skinned)
         std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
@@ -329,7 +331,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     vbv.BufferLocation = buffer->GetGPUVirtualAddress();
     vbv.SizeInBytes = UINT(vbBytes);
-    vbv.StrideInBytes = sizeof(Vertex);
+    vbv.StrideInBytes = sizeof(GpuVertex);
     D3D12_INDEX_BUFFER_VIEW ibv{};
     ibv.BufferLocation = buffer->GetGPUVirtualAddress() + ibOffset;
     ibv.SizeInBytes = UINT(ibBytes);
@@ -355,7 +357,7 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
               "Mapping a dynamic vertex buffer");
         mesh->dynamicSlotBytes = slot;
         for (uint32_t f = 0; f < kFrames; ++f)
-            std::memcpy(mesh->dynamicMapped + f * slot, data.vertices.data(), size_t(vbBytes));
+            packVertices(data.vertices.data(), data.vertices.size(), reinterpret_cast<GpuVertex*>(mesh->dynamicMapped + f * slot));
         mesh->vbv.BufferLocation = mesh->dynamicVertices->GetGPUVirtualAddress() + uint64_t(m_frameIndex) * slot;
     }
     if (m_pendingUploadBytes > kMaxPendingUploadBytes)
