@@ -854,7 +854,8 @@ bool PedestrianSystem::wound(Pedestrian& p, int bone, damage::Cause cause, float
         d.radius = 5.0f;
         p.reactIn = -1.0f;
         react(p, d, 0.5f);
-        p.reactIn = 0.05f;
+        if (p.reactIn >= 0.0f) // (not when they were already running: a knock isn't a fresh fright)
+            p.reactIn = 0.05f;
         return false;
     }
     if ((o.reaction == R::Flinch || o.reaction == R::Stagger || o.reaction == R::None) && !dead && p.wounds.canStand()) {
@@ -878,7 +879,8 @@ bool PedestrianSystem::wound(Pedestrian& p, int bone, damage::Cause cause, float
             d.radius = 5.0f;
             p.reactIn = -1.0f;
             react(p, d, 0.5f);
-            p.reactIn = 0.05f + p.stagger;
+            if (p.reactIn >= 0.0f) // (already running: they keep going, their fright isn't restarted)
+                p.reactIn = 0.05f + p.stagger;
         } else if (p.stationed) {
             p.threat = point - dir * 8.0f;
             p.state = S::Cowering;
@@ -1011,6 +1013,7 @@ void PedestrianSystem::recover(Pedestrian& p)
         p.state = S::Idle;
     } else if (p.injury > 0.05f || p.beforeStagger == S::Fleeing) {
         p.state = S::Fleeing; // hurt or already scared: run from it
+        p.panicHops = 2;      // (a knock sends them off; it doesn't start others running)
         p.fear = std::max(p.fear, 0.8f);
         p.calmIn = 6.0f;
         p.sinceScare = 0.0f;
@@ -1558,6 +1561,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                         p.state = S::Responding;
                     } else {
                         p.state = S::Fleeing;
+                        p.panicHops = 2; // back on their feet and off: no fresh wave of panic for others
                         p.threat = p.position - glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 5.0f;
                         chooseNext(w, p, &p.threat);
                     }
@@ -1584,6 +1588,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             } else if (t >= 1.0f) {
                 p.stateTime = 0.0f;
                 p.state = S::Fleeing;
+                p.panicHops = 2; // (as above)
                 p.threat = p.position - glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 5.0f;
                 chooseNext(w, p, &p.threat);
             }
