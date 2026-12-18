@@ -1979,6 +1979,10 @@ CarSection CarShape::at(float z) const
 CarModelData buildCarModel(const CarDesign& d)
 {
     CarModelData out;
+    // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
+    out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
+               : d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? "truck"
+                                                                           : "street";
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
