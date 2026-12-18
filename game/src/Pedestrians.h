@@ -81,7 +81,18 @@ struct PoliceCall {
 // The first kCivilianLooks of pedLooks() are everyday people; after them
 // come the uniforms of the emergency services (see ResponderLook).
 constexpr int kCivilianLooks = 24;
-enum class ResponderLook { OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2, Count };
+enum class ResponderLook {
+    OfficerMale, OfficerFemale, OfficerMale2, ParamedicMale, ParamedicFemale, Firefighter, Firefighter2,
+    // The city's crews (city/CityServices.h): hi-vis over work clothes.
+    SanitationMale, SanitationFemale, SanitationMale2, // Streets & Sanitization: lime hi-vis jackets, navy work pants
+    TowDriver,       // Untied Road Towing: dark work shirt, hi-vis
+    ParkingAide,     // the Dept. of Fine-ance's ticket writers: light blue shirt, navy, hi-vis
+    RoadCrew, RoadCrewFemale, // Dept. of Transportation: orange hi-vis
+    Lineworker,      // ComEdy Electric: yellow hi-vis, denim
+    AnimalControl,   // Animal Scare & Control: khaki
+    PestControl,     // Bureau of Rodent Relations: dark green
+    Count
+};
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
 
 // One kind of person: their body and clothes (the look is drawn by the game;
@@ -133,6 +144,7 @@ struct Pedestrian {
         Cuff,       // reaching forward to cuff someone
         Radio,      // talking into the shoulder radio
         Drag,       // bent over, dragging someone backwards by the collar
+        Work,       // doing `activity` (motion capture: sweeping, hammering, directing traffic...), its prop in hand
     };
     struct Orders {
         glm::vec2 goal{0.0f};   // where to go (if hasGoal)
@@ -210,6 +222,7 @@ struct Pedestrian {
     Orders orders;
     uint32_t unit = 0;    // the unit (car and crew) they belong to
     bool keep = false;    // not tidied away when far from the player (on a job, or a patient)
+    bool riding = false;  // riding on a vehicle (a garbage truck's back step): not an obstacle for traffic
     bool hidden = false;  // inside a vehicle: not drawn, not in anyone's way
     bool atGoal() const { return !orders.hasGoal || glm::length(glm::vec2(position.x - orders.goal.x, position.z - orders.goal.y)) <= orders.arriveWithin + 0.05f; }
 
@@ -367,6 +380,7 @@ public:
     // they're already hurt (else they run). `damage`: 100 is down for good.
     // Returns true if they won't get up.
     Pedestrian* find(uint32_t id);
+    const Pedestrian* find(uint32_t id) const { return const_cast<PedestrianSystem*>(this)->find(id); }
     const redline::physics::HumanoidRig& rigOf(const Pedestrian& p) const;
     bool hurt(Pedestrian& p, int bone, float damage, const glm::vec3& impulse, const glm::vec3& point, bool melee);
     // A hit through the wound model (damage/Wounds.h): `energy` relative to a

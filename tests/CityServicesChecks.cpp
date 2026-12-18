@@ -1,0 +1,426 @@
+// Headless checks of Shy Town's city services on the real island (no window).
+//
+//   * the calendar: day 1 is a Monday, garbage day is a weekday for every block,
+//     pickups between 5:30 AM and 2 PM, sweeping only on weekdays, about one
+//     parked car in seven left by a scofflaw;
+//   * block faces: the kerb lane sits beside the block, the driver keeps it on
+//     the right, faces round a block chain corner to corner;
+//   * a garbage truck comes to a block of houses, its laborers empty every
+//     cart and it drives off;
+//   * a street sweeper brushes a face, which then counts as swept today;
+//   * a parking aide tickets a parked car, and a tow truck hauls one away;
+//   * your own car gets towed to the auto pound; paying at the gate gets it back.
+//
+// Run RedlineCityServicesChecks; non-zero exit if any check failed.
+
+#include "Simulation.h"
+#include "World.h"
+
+#include <redline/Audio.h>
+#include "city/CityAudio.h"
+#include "city/CitySchedule.h"
+#include "city/CityServices.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <glm/geometric.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+using namespace sandbox::city;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+std::vector<CityEvent> g_events;
+
+// The crews' sounds, heard from where Teo stands (a mixer with no device: nothing plays).
+CityAudio* g_audio = nullptr;
+float g_packer = 0.0f, g_brooms = 0.0f, g_winch = 0.0f, g_beeper = 0.0f;
+
+bool heardEvent(CityEvent::Kind k)
+{
+    for (const auto& e : g_events)
+        if (e.kind == k)
+            return true;
+    return false;
+}
+
+// Runs up to `seconds` of game time, until `done` says so. Returns the seconds it took.
+float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}, const SimInput& input = {})
+{
+    const float start = sim.time();
+    const int steps = int(seconds * 60.0f);
+    for (int i = 0; i < steps; ++i) {
+        sim.update(input, Simulation::kStep);
+        if (g_audio) {
+            g_audio->update(sim, sim.player().feet() + glm::vec3(0, 1.6f, 0), glm::vec3(1, 0, 0), false, Simulation::kStep);
+            g_packer = std::max(g_packer, g_audio->packerGain());
+            g_brooms = std::max(g_brooms, g_audio->broomGain());
+            g_winch = std::max(g_winch, g_audio->winchGain());
+            g_beeper = std::max(g_beeper, g_audio->beeperGain());
+        }
+        for (auto& e : sim.takeCityEvents()) {
+            std::printf("    city event %d: %s ($%d)\n", int(e.kind), e.text.c_str(), e.amount);
+            g_events.push_back(std::move(e));
+        }
+        if (done && i % 30 == 0 && done())
+            break;
+    }
+    return sim.time() - start;
+}
+
+// The nearest block of houses (garbage carts at the kerb) to `near`, searching outward.
+bool findHouses(const World& w, const CityServices& city, glm::vec2 near, int minCarts, int& bx, int& bz)
+{
+    const int cx = w.blockX(near.x), cz = w.blockZ(near.y);
+    for (int r = 0; r < 60; ++r)
+        for (int dz = -r; dz <= r; ++dz)
+            for (int dx = -r; dx <= r; ++dx) {
+                if (std::max(std::abs(dx), std::abs(dz)) != r)
+                    continue;
+                if (int(city.carts(w, cx + dx, cz + dz).size()) >= minCarts) {
+                    bx = cx + dx;
+                    bz = cz + dz;
+                    return true;
+                }
+            }
+    return false;
+}
+
+// The newest crew of this kind (the one just sent).
+const Crew* crewOf(const CityServices& city, CrewKind k)
+{
+    for (auto it = city.crews().rbegin(); it != city.crews().rend(); ++it)
+        if ((*it)->kind == k)
+            return it->get();
+    return nullptr;
+}
+
+const Crew* crewById(const CityServices& city, uint32_t id)
+{
+    for (const auto& c : city.crews())
+        if (c->id == id)
+            return c.get();
+    return nullptr;
+}
+
+} // namespace
+
+int main()
+{
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    const World& w = *world;
+    const auto t0 = std::chrono::steady_clock::now();
+    redline::audio::AudioDevice mixer(false);
+    CityAudio cityAudio(mixer);
+    g_audio = &cityAudio;
+
+    std::printf("The calendar:\n");
+    check(weekday(8.0) == 0, "day 1 is a Monday", weekday(8.0));
+    check(weekday(8.0 + 24.0 * 5) == 5 && weekday(8.0 + 24.0 * 6) == 6, "days 6 and 7 are the weekend", weekday(8.0 + 24.0 * 5));
+    {
+        int blocks = 0, weekdayOnly = 0, inHours = 0, withCarts = 0;
+        int daysSeen[7] = {};
+        const glm::vec2 c = w.blockMin(w.blockX(0.0f), w.blockZ(0.0f));
+        for (int bz = w.blockZ(c.y) - 40; bz < w.blockZ(c.y) + 40; bz += 3)
+            for (int bx = w.blockX(c.x) - 40; bx < w.blockX(c.x) + 40; bx += 3) {
+                if (!cityPickup(w, bx, bz))
+                    continue;
+                ++blocks;
+                const int d = pickupWeekday(w, bx, bz);
+                weekdayOnly += d >= 0 && d <= 4;
+                if (d >= 0 && d < 7)
+                    ++daysSeen[d];
+                const float h = pickupHour(w, bx, bz);
+                inHours += h >= 5.5f && h <= 14.0f;
+                std::vector<CartSpot> carts;
+                cartsForBlock(w, bx, bz, carts);
+                withCarts += !carts.empty();
+            }
+        check(blocks > 50, "plenty of blocks get city garbage pickup", blocks);
+        check(weekdayOnly == blocks, "every pickup day is Monday to Friday", weekdayOnly);
+        check(daysSeen[0] > 0 && daysSeen[1] > 0 && daysSeen[2] > 0 && daysSeen[3] > 0 && daysSeen[4] > 0,
+              "the city spreads pickups over all five weekdays", daysSeen[2]);
+        check(inHours == blocks, "every pickup is between 5:30 AM and 2 PM", inHours);
+        // A few served blocks are all corner shops and flats on their street edges: no carts out front.
+        check(withCarts >= blocks * 9 / 10, "nearly every served block has carts", withCarts);
+    }
+    {
+        int faces = 0, weekend = 0, inHours = 0, signsDayBefore = 0, today = 0;
+        for (int bz = -30; bz < 30; bz += 2)
+            for (int bx = -30; bx < 30; bx += 2)
+                for (int side = 0; side < 4; ++side) {
+                    const Face f{w.blockX(0.0f) + bx, w.blockZ(0.0f) + bz, side};
+                    if (!faceGeometry(w, f).street)
+                        continue;
+                    ++faces;
+                    const int day = sweepDay(w, f);
+                    const double clock = double(day + 14) * 24.0 + 10.0; // the second fortnight (day 0's eve is day 13)
+                    weekend += weekday(clock) >= 5;
+                    today += sweepToday(w, f, clock);
+                    signsDayBefore += sweepTomorrow(w, f, clock - 24.0);
+                    const float h = sweepHour(w, f);
+                    inHours += h >= 9.0f && h <= 15.0f;
+                }
+        check(faces > 100, "plenty of street faces", faces);
+        check(weekend == 0, "nobody sweeps at the weekend", weekend);
+        check(today == faces, "a face is swept on its sweeping day", today);
+        check(signsDayBefore == faces, "the no-parking signs are up the day before", signsDayBefore);
+        check(inHours == faces, "sweepers work 9 AM to 3 PM", inHours);
+    }
+    {
+        int scoff = 0;
+        for (uint64_t i = 1; i <= 7000; ++i)
+            scoff += scofflaw(i * 2654435761ull);
+        check(scoff > 700 && scoff < 1300, "about one car in seven stays put on sweeping day", scoff);
+    }
+
+    std::printf("Block faces:\n");
+    {
+        int faces = 0, laneOk = 0, rightOk = 0, chainOk = 0;
+        for (int bz = -10; bz < 10; ++bz)
+            for (int bx = -10; bx < 10; ++bx)
+                for (int side = 0; side < 4; ++side) {
+                    const Face f{w.blockX(0.0f) + bx, w.blockZ(0.0f) + bz, side};
+                    const FaceGeometry g = faceGeometry(w, f);
+                    if (!g.street)
+                        continue;
+                    ++faces;
+                    // The kerb lane is just outside the block, on the street side.
+                    const glm::vec2 mid = g.lane(g.length() * 0.5f);
+                    const glm::vec2 centre = w.blockMin(f.bx, f.bz) + glm::vec2(w.settings().blockSize * 0.5f);
+                    const float out = glm::dot(mid - centre, g.out);
+                    laneOk += out > w.settings().blockSize * 0.5f && out < w.settings().blockSize * 0.5f + w.roadWidth() * 0.5f;
+                    // The block is on the driver's right (x east, z south: right of (x, z) is (-z, x)).
+                    const glm::vec2 right(-g.drive.y, g.drive.x);
+                    rightOk += std::abs(glm::dot(g.drive, g.out)) < 1e-3f && glm::dot(right, -g.out) > 0.99f;
+                    // A car in the parking lane finds this face again.
+                    const glm::vec2 parked = g.from + g.drive * (g.length() * 0.5f) + g.out * 1.2f;
+                    Face back;
+                    chainOk += faceAt(w, parked, back) && back == f;
+                }
+        check(faces > 300, "faces found around the start", faces);
+        check(laneOk == faces, "each face's lane runs just outside its block", laneOk);
+        check(rightOk == faces, "drivers keep the block on their right", rightOk);
+        check(chainOk == faces, "a car in the parking lane finds its face again", chainOk);
+    }
+
+    Simulation::deterministic = true; // same game every run
+    Simulation sim(world);
+    // A quiet residential morning: fewer people about (a crowded corner jams the crosswalks for
+    // ordinary traffic too, which isn't what these checks are about).
+    sim.pedestrians().maxPeople = 45;
+    run(sim, 4.0f);
+    CityServices& city = sim.city();
+    // No crew of its own between tests: only what each test sends.
+    sim.cityEnabled = true;
+
+    std::printf("A garbage truck works a block:\n");
+    {
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        const bool found = findHouses(w, city, {me.x, me.z}, 6, bx, bz);
+        check(found, "a block of houses near the start", found);
+        const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.5f); // on the corner sidewalk, out of the trucks way
+        sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+        run(sim, 3.0f);
+        const int before = city.cartsEmptied();
+        const bool sent = sim.sendCityCrew(CrewKind::Garbage);
+        check(sent, "a truck was sent", sent);
+        const Crew* crew = crewOf(city, CrewKind::Garbage);
+        const int tbx = crew ? crew->bx : bx, tbz = crew ? crew->bz : bz;
+        const size_t carts = city.carts(w, tbx, tbz).size();
+        const bool hasCrew = crew && crew->people.size() == 2;
+        check(hasCrew, "two laborers ride the back step", crew ? double(crew->people.size()) : 0.0);
+        bool cartMoved = false;
+        const uint32_t crewId = crew ? crew->id : 0;
+        auto allEmptied = [&] {
+            for (const CartSpot& s : city.carts(w, tbx, tbz))
+                if (!city.cartEmptied(w, s))
+                    return false;
+            return true;
+        };
+        // (A big block can take a few minutes: round the far side of a superblock between stops.)
+        float took = run(sim, 900.0f, [&] {
+            for (const CartSpot& s : city.carts(w, tbx, tbz))
+                cartMoved = cartMoved || city.cartLive(s.id) != nullptr;
+            return allEmptied();
+        });
+        int emptied = 0;
+        for (const CartSpot& s : city.carts(w, tbx, tbz))
+            emptied += city.cartEmptied(w, s);
+        check(cartMoved, "the laborers wheeled carts to the truck", took);
+        check(emptied == int(carts), "every cart on the block was emptied (" + std::to_string(carts) + ")", emptied);
+        check(city.cartsEmptied() - before >= int(carts) / 2, "most were emptied by hand, not on the clock", city.cartsEmptied() - before);
+        check(g_audio->tips() >= 2, "carts bang into the hopper (recorded)", g_audio->tips());
+        check(g_audio->brakes() >= 1, "air brakes hiss at the stops", g_audio->brakes());
+        check(g_packer > 0.2f, "the packer blade grinds the load in", g_packer);
+        took = run(sim, 60.0f, [&] {
+            const Crew* c = crewById(city, crewId);
+            return !c || c->phase == Crew::Phase::Leaving || c->bx != tbx || c->bz != tbz;
+        });
+        const Crew* after = crewById(city, crewId);
+        check(!after || after->phase == Crew::Phase::Leaving || after->bx != tbx || after->bz != tbz,
+              "then the truck moved on (the next block due, or back to the yard)", took);
+        run(sim, 30.0f);
+    }
+
+    std::printf("A street sweeper:\n");
+    {
+        // Mid-block, a couple of blocks over (street corners are busy with people crossing).
+        {
+            const glm::vec3 me = sim.player().feet();
+            const int bx = w.blockX(me.x) - 2, bz = w.blockZ(me.z) + 2;
+            const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f, 1.5f);
+            sim.dropPlayerAt(mid.x, mid.y, 0.0f);
+            run(sim, 3.0f);
+        }
+        const bool sent = sim.sendCityCrew(CrewKind::Sweeper);
+        std::printf("    (player at %.0f %.0f)\n", double(sim.player().feet().x), double(sim.player().feet().z));
+        check(sent, "a sweeper was sent", sent);
+        const Crew* crew = crewOf(city, CrewKind::Sweeper);
+        const Face face = crew ? crew->face : Face{};
+        float speed = 0.0f;
+        const float took = run(sim, 300.0f, [&] {
+            const Crew* c = crewOf(city, CrewKind::Sweeper);
+            if (c && c->phase == Crew::Phase::Working && c->phaseTime > 5.0f) // (once it has slowed to work)
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == c->agent)
+                        speed = std::max(speed, a->speed);
+            return city.swept(w, face);
+        });
+        if (std::getenv("CITY_DUMP"))
+            for (const auto& q : sim.pedestrians().people())
+                if (glm::length(glm::vec2(q->position.x - 248.0f, q->position.z + 1004.0f)) < 6.0f)
+                    std::printf("    ped %u state %d role %d keep %d stationed %d inFight %d pos (%.1f %.1f) v (%.2f %.2f) goal %d (%.1f %.1f)\n", q->id, int(q->state),
+                                int(q->role), int(q->keep), int(q->stationed), int(q->inFight), double(q->position.x), double(q->position.z),
+                                double(q->velocity.x), double(q->velocity.y), int(q->orders.hasGoal), double(q->orders.goal.x), double(q->orders.goal.y));
+        if (std::getenv("CITY_DUMP"))
+            for (const auto& c : sim.cars().cars())
+                if (glm::length(glm::vec2(c->current.position.x - 250.0f, c->current.position.z + 1005.0f)) < 10.0f)
+                    std::printf("    car %u traffic %d slot %llu driven %d pos (%.1f %.1f)\n", c->id, int(c->traffic), (unsigned long long)c->slot, int(c->driven),
+                                double(c->current.position.x), double(c->current.position.z));
+        check(city.swept(w, face), "its first street face counts as swept today", took);
+        check(speed > 0.5f && speed < 3.2f, "it brushed along at a walking pace", speed);
+        check(g_brooms > 0.2f, "its brooms are heard scrubbing", g_brooms);
+        run(sim, 10.0f);
+    }
+
+    std::printf("Parking aide and the tow truck:\n");
+    {
+        // Stand by a parked car: the aide works the face it's parked on.
+        const glm::vec3 me = sim.player().feet();
+        const Car* parked = nullptr;
+        float best = 1e30f;
+        for (const auto& c : sim.cars().cars()) {
+            Face f;
+            if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f))
+                continue;
+            const float d = glm::length(c->current.position - me);
+            if (d < best)
+                best = d, parked = c.get();
+        }
+        check(parked != nullptr, "a parked car near the player", best);
+        if (parked) {
+            sim.dropPlayerAt(parked->current.position.x + 3.0f, parked->current.position.z + 3.0f, 0.0f);
+            run(sim, 2.0f);
+            const int tickets = city.ticketsWritten();
+            const bool sent = sim.sendCityCrew(CrewKind::ParkingAide);
+            check(sent, "a parking aide was sent", sent);
+            const float took = run(sim, 180.0f, [&] { return city.ticketsWritten() > tickets; });
+            check(city.ticketsWritten() > tickets, "the aide wrote a ticket", took);
+            int ticketed = 0;
+            for (const auto& c : sim.cars().cars())
+                ticketed += city.ticketed(c->id);
+            check(ticketed > 0, "the ticket's under a wiper", ticketed);
+        }
+        const int towed = city.carsTowed();
+        const bool sent = sim.towNearestCar();
+        check(sent, "a tow truck was sent for the nearest parked car", sent);
+        bool hooked = false;
+        const float took = run(sim, 300.0f, [&] {
+            for (const auto& c : city.crews())
+                hooked = hooked || (c->kind == CrewKind::Tow && c->loaded);
+            return city.carsTowed() > towed;
+        });
+        check(hooked, "the car went up on the flatbed", took);
+        check(city.carsTowed() > towed, "the car was towed away", took);
+        check(g_beeper > 0.1f, "the tow truck beeps backing up", g_beeper);
+        check(g_audio->bedMoves() >= 2, "the bed tilts down and back up", g_audio->bedMoves());
+        check(g_winch > 0.2f, "the winch hauls the car up", g_winch);
+    }
+
+    std::printf("Your car, towed to the auto pound:\n");
+    {
+        g_events.clear();
+        const auto& lots = impoundLots(w);
+        check(lots.size() >= 3, "the city has auto pounds", double(lots.size()));
+        const glm::vec3 me = sim.player().feet();
+        // Parked properly: in the parking lane of the nearest street, facing the traffic's way
+        // (dropped anywhere, it can sit half on the sidewalk where passing cars clip it).
+        glm::vec3 at = me + glm::vec3(4.0f, 0.04f, 0.0f);
+        float yaw = 0.0f;
+        Face face;
+        if (faceAt(w, glm::vec2(me.x, me.z), face, 40.0f)) {
+            const FaceGeometry g = faceGeometry(w, face);
+            const float along = std::clamp(glm::dot(glm::vec2(me.x, me.z) - g.from, g.drive), 12.0f, g.length() - 12.0f);
+            const glm::vec2 p = g.from + g.drive * along + g.out * 1.2f;
+            at = glm::vec3(p.x, 0.04f, p.y);
+            yaw = std::atan2(g.drive.x, g.drive.y);
+        }
+        Car* mine = sim.cars().spawn(0, 7u, at, yaw);
+        check(mine != nullptr, "your car is parked", 1.0);
+        if (mine && !lots.empty()) {
+            sim.cars().lastCarId = mine->id;
+            const bool sent = city.sendTowTruck(w, sim.traffic(), sim.pedestrians(), *mine, true);
+            check(sent, "a tow truck came for it", sent);
+            const float took = run(sim, 300.0f, [] { return heardEvent(CityEvent::Kind::Towed); });
+            check(heardEvent(CityEvent::Kind::Towed), "you heard where it was towed", took);
+            check(city.impounded().size() == 1, "it's in the impound", double(city.impounded().size()));
+            if (!city.impounded().empty()) {
+                const ImpoundLot& lot = lots[size_t(city.impounded().front().lot)];
+                sim.dropPlayerAt(lot.gate.x, lot.gate.y, 0.0f);
+                run(sim, 2.0f);
+                check(city.keysTaken() && city.prompt().find('$') != std::string::npos, "the gate asks you to pay", 0.0);
+                std::printf("    \"%s\"\n", city.prompt().c_str());
+                SimInput pay;
+                pay.cityAct = true;
+                pay.cash = 5000;
+                run(sim, 0.5f, {}, pay);
+                run(sim, 1.0f);
+                int paid = 0;
+                for (const auto& e : g_events)
+                    if (e.kind == CityEvent::Kind::Paid)
+                        paid = e.amount;
+                check(paid >= kTowFee, "you paid the tow and storage", paid);
+                check(heardEvent(CityEvent::Kind::Released) && city.impounded().empty(), "your car is waiting outside the gate", 0.0);
+                const Car* back = nullptr;
+                for (const auto& c : sim.cars().cars())
+                    if (c->id == sim.cars().lastCarId)
+                        back = c.get();
+                check(back && glm::length(glm::vec2(back->current.position.x - lot.gate.x, back->current.position.z - lot.gate.y)) < 30.0f,
+                      "and it's there, by the gate", back ? 1.0 : 0.0);
+            }
+        }
+    }
+
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("\n%s (%d failed, %.1f s)\n", g_failures ? "FAILED" : "All city services checks passed", g_failures, secs);
+    return g_failures ? 1 : 0;
+}

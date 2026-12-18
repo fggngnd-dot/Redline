@@ -125,6 +125,7 @@ struct ServiceUnit {
     uint32_t agent = 0;          // its vehicle (a traffic agent)
     std::vector<uint32_t> crew;  // pedestrian ids
     bool crewOut = false;
+    float deadRigFor = 0.0f;     // seconds its vehicle has been dead (engine out) on the way
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
     bool k9 = false;             // a dog handler's car (with the dog in the back)

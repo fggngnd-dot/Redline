@@ -1,0 +1,52 @@
+#pragma once
+// Drawing the city's crews (city/CityServices.h): the garbage carts at the
+// kerb and beside the houses, carts being wheeled and tipped into the
+// hopper, the orange "no parking: street cleaning" signs, tickets under
+// wipers, the sweeper's spinning gutter brooms and its dust, and the cars
+// riding on tow trucks' flatbeds (main.cpp draws those with the other cars).
+
+#include <redline/Mesh.h>
+#include <redline/Overlay.h>
+#include <redline/Renderer.h>
+
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+class Simulation;
+}
+
+namespace sandbox::city {
+
+class CityView {
+public:
+    CityView();
+    ~CityView();
+
+    void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+
+    // Cars riding on tow trucks (model, paint pick, where), for the game's own car drawing.
+    struct Towed {
+        int model = 0;
+        uint32_t paint = 0;
+        glm::vec3 position{0.0f};
+        glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+    std::vector<Towed> towedCars(const Simulation& sim, float blend) const;
+
+    // A short notice at the top of the screen ("Parking ticket: $60"), shown whatever the subtitle setting.
+    void notice(const std::string& text, float time) { m_notice = text; m_noticeTime = time; }
+    void drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, float time, bool hidden) const;
+
+    float cartDistance = 110.0f, signDistance = 140.0f;
+
+private:
+    std::unique_ptr<redline::Mesh> m_cart[3][2]; // colour, lid shut / open
+    std::string m_notice;
+    float m_noticeTime = -100.0f;
+    std::unique_ptr<redline::Mesh> m_sign, m_ticket, m_broom, m_dust;
+};
+
+} // namespace sandbox::city

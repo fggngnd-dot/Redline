@@ -1,0 +1,284 @@
+#include "CityView.h"
+
+#include "../Simulation.h"
+
+#include <redline/MeshBuilder.h>
+
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <unordered_map>
+
+namespace sandbox::city {
+
+using redline::Material;
+using redline::Mesh;
+using redline::MeshBuilder;
+using redline::MeshData;
+using redline::MeshInstance;
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+std::unique_ptr<Mesh> upload(const MeshData& d) { return std::make_unique<Mesh>(d); }
+
+glm::mat3 yawMat(float yaw) { return glm::mat3_cast(glm::angleAxis(yaw, glm::vec3(0, 1, 0))); }
+glm::mat3 pitchMat(float a) { return glm::mat3_cast(glm::angleAxis(a, glm::vec3(1, 0, 0))); }
+
+// A 95-gallon wheeled cart: origin on the ground under its middle, +Z its front
+// (the lid opens away from the handle), handle and wheels at the back (-Z).
+MeshData buildCart(const glm::vec3& colour, bool open)
+{
+    MeshBuilder mb;
+    const glm::vec3 dark = colour * 0.7f, axle{0.05f, 0.05f, 0.055f};
+    const float hw = 0.34f, hd = 0.37f, h = 1.0f;
+    // The tub: a little narrower at the bottom (two boxes stacked).
+    mb.box({-hw + 0.04f, 0.10f, -hd + 0.05f}, {hw - 0.04f, 0.45f, hd - 0.04f}, colour, Material::Plain);
+    mb.box({-hw, 0.45f, -hd}, {hw, h, hd}, colour, Material::Plain);
+    // A rim round the top and ribs down the front.
+    mb.box({-hw - 0.015f, h - 0.06f, -hd - 0.015f}, {hw + 0.015f, h, hd + 0.015f}, dark, Material::Plain);
+    for (float x : {-0.18f, 0.0f, 0.18f})
+        mb.box({x - 0.02f, 0.2f, hd - 0.02f}, {x + 0.02f, h - 0.08f, hd + 0.01f}, dark, Material::Plain);
+    // Handle bar across the back, the axle and wheels under it.
+    mb.box({-hw + 0.02f, h - 0.02f, -hd - 0.09f}, {hw - 0.02f, h + 0.03f, -hd - 0.03f}, dark, Material::Plain);
+    mb.box({-hw, 0.10f, -hd - 0.06f}, {hw, 0.15f, -hd + 0.02f}, axle, Material::Plain);
+    for (float sx : {-1.0f, 1.0f})
+        mb.ellipsoid({sx * (hw + 0.02f), 0.13f, -hd + 0.0f}, {0.045f, 0.13f, 0.13f}, axle, Material::Plain, 14, 8);
+    // The lid, hinged at the back: shut, or left hanging open a little after the truck.
+    MeshBuilder lid;
+    lid.box({-hw - 0.02f, 0.0f, 0.0f}, {hw + 0.02f, 0.05f, 2.0f * hd + 0.04f}, colour * 0.9f, Material::Plain);
+    lid.box({-0.08f, -0.02f, 2.0f * hd + 0.02f}, {0.08f, 0.05f, 2.0f * hd + 0.06f}, dark, Material::Plain); // its lip
+    const glm::mat3 lift = open ? pitchMat(-0.42f) : glm::mat3(1.0f);
+    mb.append(lid.data(), lift, glm::vec3(0.0f, h, -hd - 0.02f));
+    return mb.data();
+}
+
+} // namespace
+
+CityView::CityView()
+{
+    const glm::vec3 colours[3] = {{0.035f, 0.036f, 0.04f}, {0.11f, 0.11f, 0.12f}, {0.06f, 0.17f, 0.09f}};
+    for (int c = 0; c < 3; ++c)
+        for (int o = 0; o < 2; ++o)
+            m_cart[c][o] = upload(buildCart(colours[c], o == 1));
+    {
+        // A temporary "no parking" sign: orange card on a thin post, zip-tied to it.
+        MeshBuilder mb;
+        const glm::vec3 orange{0.98f, 0.42f, 0.04f}, white{0.95f, 0.95f, 0.93f}, metal{0.35f, 0.36f, 0.38f};
+        mb.box({-0.025f, 0.0f, -0.025f}, {0.025f, 2.05f, 0.025f}, metal, Material::Metal);
+        mb.box({-0.17f, 1.45f, 0.028f}, {0.17f, 1.95f, 0.034f}, orange, Material::Plain);
+        mb.box({-0.15f, 1.80f, 0.034f}, {0.15f, 1.88f, 0.037f}, white, Material::Plain); // NO PARKING
+        mb.box({-0.15f, 1.52f, 0.034f}, {0.15f, 1.56f, 0.037f}, white, Material::Plain); // TOW ZONE
+        for (float y : {1.62f, 1.68f, 1.74f})
+            mb.box({-0.12f, y, 0.034f}, {0.12f, y + 0.02f, 0.036f}, {0.08f, 0.05f, 0.03f}, Material::Plain); // the small print
+        m_sign = upload(mb.data());
+    }
+    {
+        // A ticket under the wiper.
+        MeshBuilder mb;
+        mb.box({-0.06f, 0.0f, -0.09f}, {0.06f, 0.004f, 0.09f}, {0.98f, 0.55f, 0.12f}, Material::Plain);
+        mb.box({-0.055f, 0.004f, -0.08f}, {0.055f, 0.006f, -0.02f}, {0.95f, 0.95f, 0.92f}, Material::Plain);
+        m_ticket = upload(mb.data());
+    }
+    {
+        // A gutter broom: a disc of steel bristles.
+        MeshBuilder mb;
+        mb.cylinder({0.0f, 0.0f, 0.0f}, 0.46f, 0.07f, {0.28f, 0.27f, 0.25f}, Material::Plain, 18);
+        mb.cylinder({0.0f, 0.07f, 0.0f}, 0.16f, 0.12f, {0.05f, 0.05f, 0.05f}, Material::Plain, 10);
+        for (int k = 0; k < 6; ++k) {
+            const float a = float(k) * kPi / 3.0f;
+            mb.box({std::cos(a) * 0.3f - 0.03f, 0.065f, std::sin(a) * 0.3f - 0.03f},
+                   {std::cos(a) * 0.3f + 0.03f, 0.075f, std::sin(a) * 0.3f + 0.03f}, {0.12f, 0.11f, 0.10f}, Material::Plain);
+        }
+        m_broom = upload(mb.data());
+    }
+    {
+        MeshBuilder mb;
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f}, {0.62f, 0.58f, 0.50f}, Material::Plain, 12, 8);
+        m_dust = upload(mb.data());
+    }
+}
+
+CityView::~CityView() = default;
+
+void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    const World& w = sim.world();
+    const CityServices& cs = sim.city();
+    if (!cs.enabled)
+        return;
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    auto ground = [&](glm::vec2 p) { return w.groundHeight(p) < -50.0f ? 0.0f : w.settings().kerbHeight; };
+
+    // Carts: out at the kerb on collection day (lids up once emptied), beside the house the rest of the week.
+    const int bx0 = w.blockX(eye.x - cartDistance), bx1 = w.blockX(eye.x + cartDistance);
+    const int bz0 = w.blockZ(eye.y - cartDistance), bz1 = w.blockZ(eye.y + cartDistance);
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            if (w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f);
+            if (glm::length(mid - eye) > cartDistance + w.settings().blockSize)
+                continue;
+            for (const CartSpot& c : cs.carts(w, bx, bz)) {
+                const CartLive* live = cs.cartLive(c.id);
+                const bool emptied = cs.cartEmptied(w, c);
+                const Mesh* mesh = m_cart[c.lid][emptied ? 1 : 0].get();
+                if (live) {
+                    glm::vec3 base(live->position.x, ground(live->position), live->position.y);
+                    if (live->tip > 0.001f) {
+                        // Hooked on the tipper by its handle edge and swung up and over into the hopper.
+                        const glm::mat3 r = yawMat(live->tipYaw + kPi) * pitchMat(-2.55f * live->tip);
+                        const glm::vec3 pivotLocal(0.0f, 1.0f, -0.42f);
+                        const glm::mat3 r0 = yawMat(live->tipYaw + kPi);
+                        const float k = std::clamp(live->tip * 1.4f, 0.0f, 1.0f);
+                        const glm::vec3 pivot = glm::mix(base + r0 * pivotLocal, live->tipAt, k * k * (3.0f - 2.0f * k));
+                        out.push_back({m_cart[c.lid][1].get(), r, pivot - r * pivotLocal});
+                        continue;
+                    }
+                    // Tipped back on its wheels and rolled along.
+                    const glm::mat3 r = yawMat(live->yaw) * (live->wheeling ? pitchMat(-0.42f) : glm::mat3(1.0f));
+                    // (Tilting about the axle: lift the base so the wheels stay on the ground.)
+                    const glm::vec3 axle(0.0f, 0.13f, -0.37f);
+                    out.push_back({mesh, r, base + yawMat(live->yaw) * axle - r * axle});
+                    continue;
+                }
+                const bool out_ = cs.cartOut(w, c);
+                const glm::vec2 at = out_ ? c.kerb : c.home;
+                if (glm::length(at - eye) > cartDistance)
+                    continue;
+                const float skew = emptied ? 0.35f * std::sin(float(c.id % 97u)) : 0.0f; // put back any old how
+                out.push_back({mesh, yawMat(c.yaw + skew + (out_ ? 0.0f : kPi * 0.5f)), glm::vec3(at.x, ground(at), at.y)});
+            }
+        }
+
+    // Orange signs along the sides of the street swept today or tomorrow.
+    for (int bz = w.blockZ(eye.y - signDistance); bz <= w.blockZ(eye.y + signDistance); ++bz)
+        for (int bx = w.blockX(eye.x - signDistance); bx <= w.blockX(eye.x + signDistance); ++bx) {
+            if (w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            for (int side = 0; side < 4; ++side) {
+                const Face f{bx, bz, side};
+                if (!sweepToday(w, f, cs.clock()) && !sweepTomorrow(w, f, cs.clock()))
+                    continue;
+                if (weekday(cs.clock()) >= 5 && !sweepTomorrow(w, f, cs.clock()))
+                    continue;
+                const FaceGeometry g = faceGeometry(w, f);
+                if (!g.street || glm::length((g.from + g.to) * 0.5f - eye) > signDistance)
+                    continue;
+                const float yaw = std::atan2(g.out.x, g.out.y);
+                for (float a = 7.0f; a < g.length() - 4.0f; a += 19.0f) {
+                    const glm::vec2 p = g.kerb(a, 0.35f);
+                    out.push_back({m_sign.get(), yawMat(yaw + kPi * 0.5f), glm::vec3(p.x, ground(p), p.y)});
+                }
+            }
+        }
+
+    // Tickets under wipers.
+    for (const auto& car : sim.cars().cars()) {
+        if (!cs.ticketed(car->id))
+            continue;
+        const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
+        if (glm::length(pos - viewPos) > 60.0f)
+            continue;
+        const CarDesign& d = carCatalogue()[size_t(car->model)];
+        const glm::quat rot = glm::slerp(car->previous.rotation, car->current.rotation, blend);
+        const glm::vec3 local(-0.35f, d.cowlHeight + 0.03f, d.length * 0.5f - d.windshieldBase - 0.08f);
+        out.push_back({m_ticket.get(), glm::mat3_cast(rot) * pitchMat(-0.5f), pos + rot * local});
+    }
+
+    // Street sweepers: brooms spinning, dust off the gutter while they work.
+    for (const auto& c : cs.crews()) {
+        if (c->kind != CrewKind::Sweeper || !c->agent)
+            continue;
+        const TrafficAgent* a = nullptr;
+        for (const auto& ag : sim.traffic().agents())
+            if (ag->id == c->agent)
+                a = ag.get();
+        if (!a)
+            continue;
+        glm::vec3 pos;
+        glm::quat rot;
+        if (a->car) {
+            pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+            rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+        } else {
+            pos = glm::mix(a->previousPosition, a->position, blend);
+            rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+        }
+        if (glm::length(pos - viewPos) > 160.0f)
+            continue;
+        const CarDesign& d = carCatalogue()[size_t(a->model)];
+        const glm::mat3 r = glm::mat3_cast(rot);
+        const bool brushing = c->phase == Crew::Phase::Working;
+        for (float sx : {-1.0f, 1.0f}) {
+            const glm::vec3 hub = pos + rot * glm::vec3(sx * (d.width * 0.5f + 0.05f), 0.05f, d.length * 0.5f + 0.05f);
+            const float spin = brushing ? time * 9.0f * sx : 0.0f;
+            out.push_back({m_broom.get(), r * yawMat(spin), hub + glm::vec3(0.0f, brushing ? 0.0f : 0.25f, 0.0f)});
+        }
+        if (brushing && a->speed > 0.3f) {
+            // A thin haze of grit kicked up at the kerb side (the truck's right: -X in its frame).
+            for (int i = 0; i < 6; ++i) {
+                const float life = 2.2f, age = std::fmod(time + float(i) * life / 6.0f, life) / life;
+                const glm::vec3 at = pos + rot * glm::vec3(-d.width * 0.5f - 0.2f - age * 0.8f, 0.2f + age * 1.4f,
+                                                           d.length * 0.5f - age * 3.5f);
+                const float size = 0.5f + age * 1.6f;
+                out.push_back({m_dust.get(), glm::mat3(size), at, glm::vec4(0.28f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+            }
+        }
+    }
+}
+
+std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float blend) const
+{
+    std::vector<Towed> out;
+    for (const auto& c : sim.city().crews()) {
+        if (c->kind != CrewKind::Tow || !c->loaded || c->towModel < 0)
+            continue;
+        for (const auto& a : sim.traffic().agents()) {
+            if (a->id != c->agent)
+                continue;
+            glm::vec3 pos;
+            glm::quat rot;
+            if (a->car) {
+                pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+                rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+            } else {
+                pos = glm::mix(a->previousPosition, a->position, blend);
+                rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+            }
+            // On the deck behind the headboard (the deck is 1.38 m up; the truck's origin is at the road).
+            const CarDesign& truck = carCatalogue()[size_t(a->model)];
+            const CarDesign& d = carCatalogue()[size_t(c->towModel)];
+            const float deckMid = 0.5f * (truck.length * 0.5f - truck.backlightBase - 0.2f) + 0.5f * (-truck.length * 0.5f);
+            Towed t;
+            t.model = c->towModel;
+            t.paint = c->towPaint;
+            t.rotation = rot;
+            t.position = pos + rot * glm::vec3(0.0f, 1.40f, deckMid + std::max(0.0f, (truck.length * 0.6f - d.length) * 0.15f));
+            out.push_back(t);
+        }
+    }
+    return out;
+}
+
+} // namespace sandbox::city
+
+namespace sandbox::city {
+
+void CityView::drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, float time, bool hidden) const
+{
+    const float age = time - m_noticeTime;
+    if (hidden || m_notice.empty() || age < 0.0f || age > 6.0f)
+        return;
+    const float s = float(size.y) / 1080.0f;
+    const float alpha = std::clamp(age * 3.0f, 0.0f, 1.0f) * std::clamp(6.0f - age, 0.0f, 1.0f);
+    const float px = 28.0f * s;
+    const float w = hud.textWidth(m_notice, px) + 48.0f * s;
+    const glm::vec2 at{float(size.x) * 0.5f, 150.0f * s};
+    hud.rect({at.x - w * 0.5f, at.y - 34.0f * s}, {w, 46.0f * s}, redline::Rgba::black(0.5f * alpha));
+    hud.shadowedText(m_notice, at, px, redline::Rgba{1.0f, 0.78f, 0.3f, alpha}, redline::TextAlign::Center);
+}
+
+} // namespace sandbox::city

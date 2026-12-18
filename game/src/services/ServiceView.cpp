@@ -97,8 +97,10 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
         return it->second;
     const CarModelData& md = sim.carModels()[size_t(model)];
     const Livery livery = carCatalogue()[size_t(model)].livery;
-    const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f};
-    const glm::vec3 right = livery == Livery::Police ? blue : red;
+    const glm::vec3 red{1.0f, 0.06f, 0.04f}, blue{0.08f, 0.25f, 1.0f}, amber{1.0f, 0.48f, 0.02f};
+    // The city's trucks (city/): amber beacons both sides.
+    const glm::vec3 left = cityLivery(livery) ? amber : red;
+    const glm::vec3 right = cityLivery(livery) ? amber : livery == Livery::Police ? blue : red;
     auto lens = [&](bool left, const glm::vec3& colour, bool on) {
         MeshBuilder mb;
         const float hw = md.lightBarHalfWidth, y = md.lightBar.y, z = md.lightBar.z;
@@ -109,8 +111,8 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
         return upload(mb.data());
     };
     LightBar bar;
-    bar.leftOn = lens(true, red, true);
-    bar.leftOff = lens(true, red, false);
+    bar.leftOn = lens(true, left, true);
+    bar.leftOff = lens(true, left, false);
     bar.rightOn = lens(false, right, true);
     bar.rightOff = lens(false, right, false);
     return m_bars.emplace(model, std::move(bar)).first->second;

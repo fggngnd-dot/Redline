@@ -293,6 +293,8 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
     }
     if (prompt.empty())
         prompt = sim.payphonePrompt();
+    if (prompt.empty())
+        prompt = sim.city().prompt(); // the impound gate (city/)
     if (!prompt.empty()) {
         const float th = 26.0f * u;
         const float tw = m_hud.textWidth(prompt, th);

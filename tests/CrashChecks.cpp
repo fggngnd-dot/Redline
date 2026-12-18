@@ -196,7 +196,7 @@ int main()
         std::printf("%-26s %9.1f %9.1f %8.2f %8d %6d %6d %9.2f %8d\n", name.c_str(), double(crush * 100.0f),
                     double(cabin * 100.0f), double(c.engineHealth), wheelsOn, partsIn(c, PartState::Loose),
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
-        const bool heavy = cat[m].livery == Livery::Ambulance || cat[m].livery == Livery::FireEngine;
+        const bool heavy = heavyLivery(cat[m].livery);
         if (heavy) {
             check(crush > 0.1f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
