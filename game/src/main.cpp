@@ -68,6 +68,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
+#include "Decals.h"
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
@@ -1107,6 +1108,8 @@ int run(int argc, char** argv)
         std::vector<redline::Bounds> shopRooms;
         std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
+        std::unique_ptr<redline::Mesh> decals; // stains, cracks, litter (null: none)
+        glm::vec3 centre{0.0f};
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
@@ -3376,6 +3379,13 @@ int run(int argc, char** argv)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
+                        {
+                            redline::MeshData decals;
+                            sandbox::decalsForBlock(w, bx, bz, decals);
+                            if (!decals.indices.empty())
+                                extras.decals = std::make_unique<redline::Mesh>(decals);
+                            extras.centre = {w.origin().x + (float(bx) + 0.5f) * pitch, 0.0f, w.origin().y + (float(bz) + 0.5f) * pitch};
+                        }
                         const float k = w.settings().kerbHeight;
                         for (const sandbox::Lot& lot : w.planBlock(bx, bz).lots)
                             if (lot.shop != sandbox::ShopKind::None) {
@@ -3430,6 +3440,8 @@ int run(int argc, char** argv)
                                 renderer.localLights.push_back(l);
                             }
                         }
+                    if (it->second.decals && glm::length(glm::vec2(it->second.centre.x - viewPos.x, it->second.centre.z - viewPos.z)) < 175.0f)
+                        instances.push_back({it->second.decals.get(), glm::mat3(1.0f), glm::vec3(0.0f)});
                     // Parked cars that aren't real (physics) cars yet: just drawn.
                     for (const sandbox::ParkedSlot& s : it->second.parked) {
                         if (sim.cars().slotTaken(s.id))

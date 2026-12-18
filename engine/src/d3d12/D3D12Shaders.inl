@@ -525,6 +525,8 @@ ShadowVSOut ShadowVS(VSIn i)
     o.uv = i.uv;
     uint m = (uint)(i.mat + 0.5);
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
+    if (m == 22u)
+        o.pos = float4(2.0, 2.0, 2.0, 1.0); // decals cast no shadow
     return o;
 }
 
@@ -568,6 +570,10 @@ LitVSOut LitVS(VSIn i)
         float3 up = cross(toCam, right);
         o.rel += (right * i.uv.x + up * i.uv.y) * max(0.6, d * 0.0025);
         o.nrm = toCam;
+    } else if ((uint)(i.mat + 0.5) == 22u) {
+        // A decal: pulled toward the camera so it never fights the surface under it.
+        float d = length(o.rel);
+        o.rel -= o.rel / max(d, 1e-3) * (0.01 + d * 0.0012);
     }
     o.params = i.instParams;
     o.fade = i.instExtra.y;
@@ -586,7 +592,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -930,6 +936,12 @@ LitOut LitPS(LitVSOut i)
         metal = saturate(arm.b * lp.metalness);
         if (leaves || strands) {
             if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            texAO = 1.0;
+        }
+        if (i.mat == MAT_DECAL) {
+            // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
+            float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
+            if (show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }
     }

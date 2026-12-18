@@ -412,6 +412,11 @@ void main()
         vec3 up = cross(toCam, right);
         worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
         normal = toCam;
+    } else if (int(aMaterial + 0.5) == 22) {
+        // A decal: pulled toward the camera so it never fights the surface under it.
+        vec3 toCam = uSpriteCamera - worldPos;
+        float d = length(toCam);
+        worldPos += toCam / max(d, 1e-3) * (0.01 + d * 0.0012);
     }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
@@ -478,7 +483,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
@@ -780,6 +785,12 @@ void main()
         metal = clamp(arm.b * lp.w, 0.0, 1.0);
         if (leaves || strands) {
             if (arm.r < 0.5) discard; // the gaps between the leaves (or strands)
+            texAO = 1.0;
+        }
+        if (vMaterial == MAT_DECAL) {
+            // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
+            float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(uCameraPos - P)));
+            if (show <= hash12(gl_FragCoord.xy + fract(uTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }
     }
@@ -1195,6 +1206,8 @@ void main()
     if (uSkinned != 0)
         skinVertex(position, unusedNormal);
     gl_Position = uLightViewProj * vec4(rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w), 1.0);
+    if (m == 22)
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // decals cast no shadow
 }
 )GLSL";
 
