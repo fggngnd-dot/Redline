@@ -76,6 +76,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
+#include "Grass.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
@@ -913,6 +914,8 @@ int run(int argc, char** argv)
         std::vector<sandbox::ParkedSlot> parked;
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
+    // Wild grass and wildflowers around the camera, built a few cells at a time.
+    sandbox::GrassField grass;
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -1846,6 +1849,7 @@ int run(int argc, char** argv)
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
+            grass.clear();
             sim.setWorld(world.world);
             makePlaces();
             if (opt.props)
@@ -2742,6 +2746,8 @@ int run(int argc, char** argv)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+        grass.draw(instances, viewPos);
         if (warming) {
             // Fast-forward: skip the expensive part, and load the
             // surroundings properly on the last skipped frame.

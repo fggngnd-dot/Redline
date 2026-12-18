@@ -566,6 +566,10 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(uDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && uDrawParams.x > 0.0 && length(uCameraPos - P) < uDrawParams.x) discard;
+    bool grassDraw = (int(max(uDrawParams.w, 0.0) + 0.5) & 128) != 0;
+    // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
+    if (grassDraw &&
+        hash12(floor(gl_FragCoord.xy)) < smoothstep(40.0, 62.0, length(uCameraPos - P))) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (int(max(uDrawParams.w, 0.0) + 0.5) & 32) != 0;
     float paneAlpha = 1.0;
@@ -760,8 +764,8 @@ void main()
         }
     } else if (leaves) {
         // Leaves deeper inside the crown get less sky (vertex colour carries it).
-        roughness = 0.55;
-        f0s = 0.03;
+        roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
+        f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
         roughness = 0.7;

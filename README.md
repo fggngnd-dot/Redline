@@ -90,6 +90,44 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 - Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
 - Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
 - Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+
+## Visual pass 7: grass, power lines and industrial yards
+
+Toward the dense, lived-in look of the reference: the open country and the
+industrial edges of town are no longer bare.
+
+- **Wild grass and wildflowers** (game/src/Grass.cpp): meadows of grass
+  cards around the camera, dense within ~28 m and thinning out (dithered, no
+  hard edge) by ~62 m, built in 8 m cells a few per frame. Four pictures
+  drawn by the game at startup: lush grass, dry grass with seed heads,
+  orange wildflowers, tall weeds (goldenrod, white lace caps, thistles), in
+  drifts by position. Only where the ground is grass: not on roads, beaches,
+  rock, water, trails or places' yards, thinner in the woods. Draw flag 128.
+- **Ferns and bushes** in the wild are now real fronds with leaflets and
+  leafy shrubs (the trees' leaf cards), not smooth blobs and flat triangles.
+- **Power poles** (game/src/PowerLines.cpp): wooden utility poles every 39 m
+  along every country road and the industrial and bungalow streets: crossarm,
+  glass insulators, braces, transformer drums, a phone/cable line lower down,
+  and sagging wires between the poles.
+- **Industrial yards** (game/src/IndustrialYards.cpp): some lots in the
+  industrial districts are open yards behind chain-link fences (some barbed),
+  with cracked concrete and dirt, weeds along the fence lines, pallets, oil
+  drums, tyre piles, jersey barriers, rubble heaps, shipping containers,
+  scrap and cable reels. Some have a rail spur on ballast, weeds between the
+  sleepers, a buffer stop and an old boxcar.
+- **Summer haze** (game/src/Weather.cpp, per region like the clouds):
+  a warmer, softer sun and a paler distance, thickest over the flat south
+  and the lake, thinner in the mountains.
+
+![Woods before](docs/screenshots/outskirts-before-rural.jpg)
+![Woods after](docs/screenshots/outskirts-after-rural.jpg)
+![Country road before](docs/screenshots/outskirts-before-meadow.jpg)
+![Country road after](docs/screenshots/outskirts-after-meadow.jpg)
+![Industrial street before](docs/screenshots/outskirts-before-yard.jpg)
+![Industrial street after](docs/screenshots/outskirts-after-yard.jpg)
+![A rail spur through a yard](docs/screenshots/outskirts-after-track.jpg)
+![The industrial district from above](docs/screenshots/outskirts-after-over.jpg)
+
 ## Visual pass 6: distant buildings
 
 Buildings far from the camera (the far layer and the skyline tiles) are less boxy:
