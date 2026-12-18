@@ -271,6 +271,7 @@ layout(location = 7) in vec4 aInst1;
 layout(location = 8) in vec4 aInst2;
 layout(location = 9) in vec4 aInstParams;
 layout(location = 10) in vec4 aInstExtra; // x: first bone in the bone palette (skinned meshes)
+layout(location = 13) in vec4 aInstMotion; // xyz: how far this copy moved since last frame
 // GPU skinning: which bones bend this vertex and how much, and this frame's
 // bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
 layout(location = 11) in uvec4 aBones;
@@ -306,6 +307,8 @@ flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
 flat out vec4 vDrawParams;
+flat out float vFade;
+uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 out vec4 vCurClip;  // unjittered, this frame (motion vectors)
 out vec4 vPrevClip; // where this point was on last frame's screen
 uniform mat4 uViewProjNoJitter;
@@ -314,11 +317,22 @@ uniform mat4 uPrevViewProj;
 void main()
 {
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
+    vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal;
     if (uSkinned != 0)
         skinVertex(position, modelNormal);
     vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
     vec3 normal = rotation * modelNormal;
+    if (int(aMaterial + 0.5) == 21) {
+        // A distant light sprite: a disc facing the camera, never smaller than ~2 pixels.
+        vec3 toCam = uSpriteCamera - worldPos;
+        float d = max(length(toCam), 1e-3);
+        toCam /= d;
+        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+        vec3 up = cross(toCam, right);
+        worldPos += (right * aUV.x + up * aUV.y) * max(0.6, d * 0.0025);
+        normal = toCam;
+    }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
     vNormal = normal;
@@ -332,7 +346,7 @@ void main()
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
     vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
-    vPrevClip = uPrevViewProj * vec4(worldPos - aInstExtra.yzw, 1.0); // yzw: how far this copy moved
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstMotion.xyz, 1.0);
 }
 )GLSL";
 
@@ -384,8 +398,9 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
+flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
 
 float sunShadow()
@@ -612,6 +627,13 @@ void main()
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (int(max(vDrawParams.w, 0.0) + 0.5) & 16) != 0;
     if (horizon && vDrawParams.x > 0.0 && length(uCameraPos - P) < vDrawParams.x) discard;
+    if (vFade != 0.0) {
+        // 4x4 ordered dither: the copy fading in takes the pixels under t, the one fading out the rest.
+        ivec2 q = ivec2(gl_FragCoord.xy) & 3;
+        int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        float b = (float(bayer[q.y * 4 + q.x]) + 0.5) / 16.0;
+        if (vFade > 0.0 ? b >= vFade : b < -vFade) discard;
+    }
     bool grassDraw = (int(max(vDrawParams.w, 0.0) + 0.5) & 128) != 0;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
@@ -823,6 +845,11 @@ void main()
         if (!textured) roughness = 0.7;
     } else if (vMaterial == MAT_EMISSIVE) {
         emissive = vAlbedo * mix(4.0, 12.0, uNightLights);
+    } else if (vMaterial == MAT_LIGHTSPRITE) {
+        float r = length(vUV);
+        if (r > 1.0 || uNightLights < 0.02) discard;
+        emissive = vAlbedo * (1.0 - r) * (1.0 - r) * 40.0 * uNightLights;
+        albedo = vec3(0.0);
     } else if (vMaterial == MAT_SKIN) {
         float pores = valueNoise(vUV * 900.0) - 0.5;
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
@@ -896,7 +923,7 @@ void main()
     if ((int(max(vDrawParams.w, 0.0) + 0.5) & 64) != 0) {
         grid = gridPower(P.xz);
         if (vMaterial == MAT_FACADE || vMaterial == MAT_WINDOW || vMaterial == MAT_GLASS || vMaterial == MAT_SIGN ||
-            vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR)
+            vMaterial == MAT_EMISSIVE || vMaterial == MAT_INTERIOR || vMaterial == MAT_LIGHTSPRITE)
             emissive *= grid;
     }
     vec3 color;

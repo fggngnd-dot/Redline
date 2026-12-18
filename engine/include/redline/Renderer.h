@@ -117,6 +117,11 @@ struct MeshInstance {
     // Skinned meshes (MeshData::skin): where this copy's bones start in
     // Renderer::bonePalette (-1 = not skinned, drawn as modelled).
     int32_t bones = -1;
+    // Dithered cross-fade between detail levels (screen-door, so no sorting):
+    // +t = fading in, drawn on a fraction t of the pixels; -t = fading out,
+    // drawn on the other 1 - t. A pair with the same t fills every pixel once.
+    // 0 = drawn normally. Fading-in copies cast no shadow (the other one does).
+    float fade = 0.0f;
     // If valid: the world box the instance fills (skinned meshes, whose pose
     // the mesh's own bounds don't know). Otherwise taken from the mesh.
     Bounds bounds;
@@ -366,9 +371,9 @@ public:
         glm::vec4 rows[3];
         glm::vec4 params;
         glm::vec4 extra; // x: first bone in the bone palette (skinned meshes)
+        glm::vec4 motion; // xyz: how far this copy moved since last frame (motion vectors)
     };
-    // extra.yzw: how far this copy moved since last frame (motion vectors).
-    static_assert(sizeof(InstanceRecord) == 80, "the shaders' instance layout assumes 80 bytes");
+    static_assert(sizeof(InstanceRecord) == 96, "the shaders' instance layout assumes 96 bytes");
     // `count` copies of one mesh, records [first, first + count): one draw call.
     struct DrawBatch {
         const Mesh* mesh = nullptr;
@@ -390,8 +395,11 @@ protected:
         Bounds bounds;          // world space
         glm::vec4 params{0.0f}; // MeshInstance::params
         int32_t bones = -1;     // MeshInstance::bones
+        float fade = 0.0f;      // MeshInstance::fade
         glm::vec3 motion{0.0f}; // how far it moved since last frame (metres; motion blur)
     };
+    // Fading in (MeshInstance::fade > 0): the copy fading out casts the shadow.
+    static bool isFadingIn(const DrawEntry& d) { return d.fade > 0.0f; }
     // Horizon meshes (params.w flag 16) are kilometres away: no shadows for them.
     static bool isHorizonDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 16) != 0; }
     // See-through glass (params.w flag 32): drawn after everything else, blended,

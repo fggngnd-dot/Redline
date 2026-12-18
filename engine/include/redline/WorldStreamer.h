@@ -49,6 +49,11 @@ struct StreamerSettings {
     // = 1). Smaller pieces are culled better (off screen, or hidden behind
     // buildings) at the cost of more draw calls.
     std::vector<int> layerSplit;
+
+    // Metres before each LOD range where a chunk cross-fades into the next,
+    // coarser level (dithered: see MeshInstance::fade) instead of popping.
+    // Needs the `fading` list of collectMeshes; 0 = switch at once.
+    float lodFadeBand = 0.0f;
 };
 
 // Makes the geometry for one layer of one chunk. Runs on background threads,
@@ -92,7 +97,10 @@ public:
     void preload(const glm::vec3& pos, float radius, float timeoutSeconds = 20.0f);
 
     // Appends the meshes to draw this frame for a camera at cameraPos.
-    void collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out) const;
+    // Chunks in a cross-fade (StreamerSettings::lodFadeBand) go to `fading`
+    // instead, both levels, with their MeshInstance::fade value.
+    void collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out,
+                       std::vector<std::pair<const Mesh*, float>>* fading = nullptr) const;
 
     // Throws everything away and starts again with a new generator (e.g. a new seed).
     void reset(ChunkGenerator generator);

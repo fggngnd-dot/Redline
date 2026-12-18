@@ -22,7 +22,13 @@ bool available();
 // How someone walks. The style replaces the everyday walk; past its pace
 // (fleeing, say) they break into the everyday jog and run.
 enum class Gait : uint8_t {
-    Normal, Brisk, Lady, Old, Heavy, Drunk, HurtLeg, HurtLegLeft, HurtBelly, Scared, Crouch, Sneak, Count
+    Normal, Brisk, Lady, Old, Heavy, Drunk, HurtLeg, HurtLegLeft, HurtBelly, Scared, Crouch, Sneak,
+    // Moods and walking with something (motion/Activities.h picks these for the crowd):
+    Cool, Relaxed, Sad, Happy, Confident,
+    Talk,     // walking along chatting with someone, hands moving
+    Carry,    // a box held in front in both hands
+    Suitcase, // a heavy case in one hand
+    Count
 };
 
 // The standing-and-moving pose at `speed` (m/s), `phase` (0..1 through a

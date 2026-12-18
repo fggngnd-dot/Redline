@@ -331,7 +331,8 @@ bool WorldStreamer::chunkShown(ChunkCoord c) const
     return false;
 }
 
-void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out) const
+void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const Mesh*>& out,
+                                  std::vector<std::pair<const Mesh*, float>>* fading) const
 {
     const int lods = int(m_settings.lodRanges.size());
     for (const auto& [k, chunk] : m_loaded) {
@@ -352,6 +353,20 @@ void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const 
         for (int l = want - 1; l >= 0 && pick < 0; --l)
             if (chunk.loaded[size_t(l)])
                 pick = l;
+        // Near the end of its range: cross-fade into the next level if that one's ready.
+        const float band = m_settings.lodFadeBand;
+        if (fading && band > 0.0f && pick == want && want + 1 < lods && chunk.loaded[size_t(want + 1)]) {
+            const float t = (d - (m_settings.lodRanges[size_t(want)] - band)) / band;
+            if (t > 0.03f && t < 0.97f) {
+                for (const auto& m : chunk.layers[size_t(want)])
+                    fading->push_back({m.get(), -t});
+                for (const auto& m : chunk.layers[size_t(want + 1)])
+                    fading->push_back({m.get(), t});
+                pick = -1;
+            } else if (t >= 0.97f) {
+                pick = want + 1;
+            }
+        }
         if (pick >= 0 && d < m_settings.lodRanges.back() + m_settings.unloadMargin)
             for (const auto& m : chunk.layers[size_t(pick)])
                 out.push_back(m.get());

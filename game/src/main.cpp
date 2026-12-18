@@ -60,6 +60,7 @@
 #include "Cars.h"
 #include "ChaseCamera.h"
 #include "CharacterMeshes.h"
+#include "AmbientView.h"
 #include "CrowdMeshes.h"
 #include "HumanDetail.h"
 #include "Weather.h"
@@ -293,6 +294,11 @@ bool writeRadioDemo(const std::string& path)
 //   --orbit A D H              with --fly-at: put the fly camera D m from the player, A degrees round
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
+//   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --hour H                   the hour (0-24) people live by (default: from the time of day)
+//   --scene K N                at frame N, set up a street-life scene near the player and point
+//                              --ped-cam at it: 0 bench, 1 group, 2 loner, 3 worker, 4 argument,
+//                              5 busker, 6 park game, 7 sitting on the grass, 8 window washer
 //   --pistol                   start with the pistol in hand (same as --weapon 3)
 //   --clock S                  start the traffic lights' clock at S seconds
 //   --wanted N                 at frame 2, somebody calls the police on you (N stars, 1-5)
@@ -436,6 +442,10 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    bool ambient = true;        // street life (Ambient.cpp)
+    float hour = -1.0f;         // < 0: from the time of day
+    int sceneKind = -1;
+    long sceneAt = 0;
     long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
     float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
@@ -684,6 +694,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--shove-player-at") && i + 2 < argc) {
             o.shovePlayerAt = std::strtol(argv[++i], nullptr, 10);
             o.shovePlayerStrength = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--noambient")) {
+            o.ambient = false;
+        } else if (!std::strcmp(argv[i], "--hour") && i + 1 < argc) {
+            o.hour = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--scene") && i + 2 < argc) {
+            o.sceneKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.sceneAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -890,6 +907,7 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     // Close up, each chunk in 4 x 4 pieces (39 m, half a block) and 2 x 2 a few blocks
     // off, so what's off screen or behind buildings is skipped in smaller bits.
     s.layerSplit = {4, 2, 1, 4};
+    s.lodFadeBand = 30.0f; // cross-fade over the last 30 m of each level's range
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
@@ -1053,6 +1071,21 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     crowd.gore = &goreView.bodies();
+    // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
+    sim.pedestrians().ambient = opt.ambient;
+    sandbox::AmbientView ambientView;
+    // The hour people live by, for each time-of-day preset (noon, golden hour, dusk, night).
+    // By day it's the game clock (the HUD's "Day 1, 08:12"), kept to daylight hours under a noon sky.
+    auto peopleHour = [&] {
+        static const float hours[] = {12.5f, 17.5f, 20.5f, 23.5f};
+        if (opt.hour >= 0.0f)
+            return opt.hour;
+        if (timeOfDay == 0) {
+            const float h = float(std::fmod(sim.body().clock(), 24.0));
+            return std::clamp(h, 6.0f, 16.9f);
+        }
+        return hours[std::clamp(timeOfDay, 0, 3)];
+    };
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -1429,6 +1462,17 @@ int run(int argc, char** argv)
             std::vector<std::string> species;
             for (int i = 0; i < sandbox::wildlife::kSpeciesCount; ++i)
                 species.push_back(sandbox::wildlife::species(i).name);
+            dev.addHeader("SPAWN", "STREET LIFE");
+            {
+                static const char* sceneNames[] = {"People on a bench", "Friends chatting", "Someone on their own",
+                                                   "Someone at work", "An argument", "A busker and a crowd",
+                                                   "Frisbee or catch (parks)", "Sitting on the grass (parks)", "Window washer"};
+                for (int k = 0; k < 9; ++k)
+                    dev.addButton("SPAWN", sceneNames[k], "Set up nearby (on the closest block where it fits).", [&, k] {
+                        if (!sim.pedestrians().spawnSceneAt(*world.world, k, sim.player().feet()))
+                            frontEnd.dev().notify("Nowhere for that nearby");
+                    });
+            }
             dev.addHeader("SPAWN", "ANIMALS");
             dev.addChoice("SPAWN", "Animal", "", species, [&] { return devSpecies; }, [&](int v) { devSpecies = v; });
             dev.addButton("SPAWN", "Spawn a group 25 m ahead", "", [&] {
@@ -2127,6 +2171,20 @@ int run(int argc, char** argv)
                 streamer.preload(sim.player().focus(), 400.0f);
             }
         }
+        if (opt.sceneKind >= 0 && frame == opt.sceneAt) {
+            // Screenshot helper: a street-life scene near the player, framed by --ped-cam.
+            sim.pedestrians().hour = peopleHour();
+            if (const uint32_t id = sim.pedestrians().spawnSceneAt(*world.world, opt.sceneKind, sim.player().feet())) {
+                for (const auto& p : sim.pedestrians().people())
+                    if (p->scene == id) {
+                        pedCamId = p->id;
+                        break;
+                    }
+                redline::log::info("Scene " + std::to_string(opt.sceneKind) + " set up (person " + std::to_string(pedCamId) + ")");
+            } else {
+                redline::log::warn("No room for scene " + std::to_string(opt.sceneKind) + " near the player");
+            }
+        }
         if (opt.pedCam >= 0 && frame >= opt.pedCam) {
             // Screenshot helper: frame someone near the player (someone waiting at a crossing, if anyone is), or,
             // with a negative distance, the player from behind, looking at the people running away.
@@ -2586,6 +2644,7 @@ int run(int argc, char** argv)
                 const int n = (opt.blow >= 0 ? opt.blow : opt.blackout) % int(sim.grid().substations().size());
                 sim.grid().knockOut(n, opt.blow >= 0, sim.time());
             }
+            sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
@@ -2708,7 +2767,17 @@ int run(int argc, char** argv)
                 continue;
             instances.push_back({tile.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kSkylineFrom, 0.0f, 0.0f, 16.0f + 64.0f)}); // horizon, on the grid
         }
-        streamer.collectMeshes(viewPos, drawList);
+        {
+            // Chunks between two detail levels cross-fade (dithered) instead of popping.
+            static std::vector<std::pair<const redline::Mesh*, float>> fading;
+            fading.clear();
+            streamer.collectMeshes(viewPos, drawList, &fading);
+            for (const auto& [mesh, fade] : fading) {
+                redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
+                mi.fade = fade;
+                instances.push_back(mi);
+            }
+        }
         renderer.groundOccluders.clear();
         renderer.localLights.clear();
         const auto& bones = sim.playerBones();
@@ -2881,6 +2950,8 @@ int run(int argc, char** argv)
         crowd.hairWind = opt.wind ? &opt.windVector : nullptr;
         sim.pedestrians().setViewPoint(viewPos);
         crowd.draw(sim.pedestrians(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
+        if (sim.pedestriansEnabled)
+            ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
         if (!opt.lineup.empty())
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
         // Traffic lights.

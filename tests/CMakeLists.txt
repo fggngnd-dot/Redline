@@ -63,6 +63,11 @@ target_link_libraries(RedlineHudChecks PRIVATE RedlineGame)
 add_executable(RedlineFightChecks FightChecks.cpp)
 target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
 
+# Everyday street life: activity clips, benches, groups, pairs, dogs, workers,
+# buskers, arguments that turn into shoves, the hour changing the mix, and
+# everyone dropping what they're doing when a shot goes off.
+add_executable(RedlineAmbientChecks AmbientChecks.cpp)
+target_link_libraries(RedlineAmbientChecks PRIVATE RedlineGame)
 # Moving hair: rests still, trails and bounces back, blows downwind, hangs
 # heavy when wet, gets messy and settles, never stretches or enters the skull.
 add_executable(RedlineHairChecks HairChecks.cpp)

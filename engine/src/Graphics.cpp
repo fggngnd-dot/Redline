@@ -54,7 +54,7 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
-                               i.mesh->skinned() ? i.bones : -1});
+                               i.mesh->skinned() ? i.bones : -1, i.fade});
     matchMotion(firstInstance);
 }
 
@@ -105,7 +105,8 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
     for (int row = 0; row < 3; ++row) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
-    r.extra = glm::vec4(float(std::max(d.bones, 0)), d.motion);
+    r.extra = glm::vec4(float(std::max(d.bones, 0)), d.fade, 0.0f, 0.0f);
+    r.motion = glm::vec4(d.motion, 0.0f);
     return r;
 }
 

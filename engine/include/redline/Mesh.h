@@ -37,6 +37,9 @@ enum class Material : uint32_t {
                   // sides, and sunlight glows through it from behind
     Strands = 19, // hair cards (and eyelashes): cut out like Leaves (ARM red = outline), with a
                   // sheen that runs along the strands (the texture's v direction)
+    LightSprite = 21, // a far-off light (street lamp) as a glowing disc: every vertex sits at the light's
+                      // centre with uv = its corner (-1..1); the vertex shader turns it to face the camera,
+                      // at least ~2 pixels across. Colour = the light's. Only at night; casts no shadow
     Blood = 20,   // blood: the vertex colour, glossy while wet (a soft sheen, not a mirror), matt as it
                   // dries. uv.x = how dry (0 wet .. 1 dry). No texture
 };
