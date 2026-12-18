@@ -46,6 +46,9 @@ cbuffer FrameConstants : register(b0)
     float4 gGradeBalance;    // rgb white balance, w saturation
     float4 gGradeShadows;    // rgb tint at black, w S-curve amount
     float4 gGradeHighlights; // rgb tint at white, w 1 = auto exposure (read from the 1x1 exposure texture)
+    float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
+    float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
+    float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -388,6 +391,7 @@ struct VSIn
     float4 inst2 : INSTANCE2;
     float4 instParams : INSTANCE3; // MeshInstance::params
     float4 instExtra : INSTANCE4;  // x: first bone in the bone palette (skinned meshes)
+    float4 instMotion : INSTANCE5; // xyz: how far this copy moved since last frame
 #ifdef SKINNED
     // Slot 2: which bones bend this vertex, and how much.
     uint4 bones : BONES;
@@ -469,6 +473,8 @@ struct LitVSOut
     nointerpolation int layer : LAYER;
     nointerpolation float4 params : DRAWPARAMS;
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
+    float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
+    float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
 
 LitVSOut LitVS(VSIn i)
@@ -496,6 +502,8 @@ LitVSOut LitVS(VSIn i)
     o.mat = (uint)(i.mat + 0.5);
     o.layer = (int)floor(i.layer + 0.5);
     o.svPos = mul(gViewProj, float4(o.rel, 1.0));
+    o.curClip = mul(gViewProjNoJitter, float4(o.rel, 1.0));
+    o.prevClip = mul(gPrevViewProj, float4(o.rel - i.instMotion.xyz, 1.0));
     return o;
 }
 
@@ -668,6 +676,7 @@ struct LitOut
     float4 color : SV_Target0;   // lit colour (HDR), without mirror reflections
     float4 surface : SV_Target1; // xyz: normal, w: how much reflection the composite pass adds
     float4 ambient : SV_Target2; // the part of color that is sky / bounce light (ambient occlusion darkens it)
+    float2 motion : SV_Target3;  // screen motion since last frame (uv units)
 };
 
 // Is this point inside a lit room? Returns the room's light (0 outside).
@@ -1189,6 +1198,7 @@ LitOut LitPS(LitVSOut i)
     o.color = float4(color, paneAlpha);
     o.surface = float4(N, reflectWeight * (1.0 - fog));
     o.ambient = float4(ambientPart * (1.0 - fog), 1.0);
+    o.motion = (i.curClip.xy / i.curClip.w - i.prevClip.xy / max(i.prevClip.w, 1e-4)) * float2(0.5, -0.5);
     return o;
 }
 )HLSL";
@@ -1304,6 +1314,119 @@ float3 sceneAt(float2 uv)
         c = lerp(c, tSrc1.SampleLevel(sLinear, uv, 0).rgb / 6.0, gBloomStrength);
     return c;
 }
+// Lens dirt (smudges and specks, lit only by bright light on the lens) and
+// ghosts: faint, tinted reflections of bright lights mirrored through the
+// middle of the screen (Chapman's pseudo lens flare). t1 = bloom.
+float lensDirt(float2 uv)
+{
+    float2 p = uv * float2(gScreenSize.x / gScreenSize.y, 1.0) * 7.0;
+    float d = 0.0;
+    [unroll] for (int k = 0; k < 3; ++k) {
+        float2 cell = floor(p), f = frac(p) - 0.5;
+        float2 h = float2(hash12(cell + k * 17.0), hash12(cell.yx + k * 31.0)) - 0.5;
+        float r = 0.12 + 0.3 * hash12(cell + 5.3 + k);
+        d += smoothstep(r, r * 0.25, length(f - h * 0.6)) * (0.35 + 0.65 * hash12(cell * 1.7 + k));
+        p = p * 2.1 + 3.7;
+    }
+    return 0.25 + d * 0.6 * (0.6 + 0.4 * valueNoise(uv * 9.0));
+}
+float3 lensDirtAndGhosts(float2 uv, float3 bloom)
+{
+    float3 c = bloom * lensDirt(uv) * 0.35 * gBloomStrength;
+    float2 mirrored = 1.0 - uv;
+    float2 toCentre = (0.5 - mirrored);
+    float3 ghosts = 0.0;
+    [unroll] for (int k = 0; k < 3; ++k) {
+        float2 g = frac(mirrored + toCentre * (0.45 + 0.35 * k));
+        float w = pow(1.0 - saturate(length(0.5 - g) / 0.7071), 6.0);
+        float3 s = tSrc1.SampleLevel(sLinear, g, 0).rgb / 6.0;
+        ghosts += max(s - 1.5, 0.0) * w * (k == 1 ? float3(0.5, 0.7, 1.0) : float3(1.0, 0.7, 0.45));
+    }
+    return c + ghosts * 0.04;
+}
+
+// Depth of field: a 32-tap golden-angle disc gathered per pixel, each tap
+// counting as much as its own blur reaches this pixel (so a sharp subject
+// doesn't smear over a blurred background and vice versa). t0 = HDR scene,
+// t1 = depth. gFocus: x focus distance, y aperture (pixels at 1080p), z near scale.
+float dofCoc(float depth, float2 uv)
+{
+    float dist = depth > 0.0 ? length(relFromDepth(uv, depth)) : 1e5;
+    float f = gFocus.x;
+    float coc = gFocus.y * (gScreenSize.y / 1080.0) * (1.0 - f / max(dist, 0.01));
+    if (coc < 0.0)
+        coc *= gFocus.z; // nearer than the focus
+    return clamp(abs(coc), 0.0, 18.0 * gScreenSize.y / 1080.0);
+}
+float4 DofPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float depthC = tSrc1.Load(px).r;
+    float centreCoc = dofCoc(depthC, i.uv);
+    float3 sum = tSrc0.Load(px).rgb;
+    float total = 1.0;
+    float maxR = 18.0 * gScreenSize.y / 1080.0;
+    [loop] for (int k = 1; k < 32; ++k) {
+        float r = sqrt(k / 31.0) * maxR;
+        float a = k * 2.39996;
+        float2 o = float2(cos(a), sin(a)) * r;
+        float2 uv = i.uv + o * gInvScreenSize;
+        float d = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float coc = dofCoc(d, uv);
+        // A tap counts if its own blur disc reaches us; one behind us (reversed Z:
+        // smaller depth) no further than our own blur, so it can't smear over a sharp subject.
+        float reach = d < depthC ? min(coc, centreCoc) : coc;
+        float w = saturate(reach - r + 1.0);
+        sum += tSrc0.SampleLevel(sLinear, uv, 0).rgb * w;
+        total += w;
+    }
+    return float4(sum / total, 1.0);
+}
+
+// Motion blur: taps along this pixel's motion (centred on it), each weighted
+// by whether its own motion reaches back over this pixel or this pixel's
+// motion covers it (a cheap form of McGuire et al. 2012), with nearer
+// surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
+// zero on the sky, which follows the camera's turn instead).
+float2 motionAt(int3 px, float2 uv, float depth)
+{
+    if (depth > 0.0)
+        return tSrc2.Load(px).rg;
+    float4 prev = mul(gPrevViewProj, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
+    float4 cur = mul(gViewProjNoJitter, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
+    return (cur.xy / cur.w - prev.xy / prev.w) * float2(0.5, -0.5);
+}
+float4 MotionBlurPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float3 centre = tSrc0.Load(px).rgb;
+    float depthC = tSrc1.Load(px).r;
+    float2 v = motionAt(px, i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
+    float len = length(v);
+    if (len < 0.5 || gCamera.z < 0.5)
+        return float4(centre, 1.0);
+    if (len > gCamera.y) {
+        v *= gCamera.y / len;
+        len = gCamera.y;
+    }
+    float3 sum = centre;
+    float total = 1.0;
+    float jitter = hash12(i.pos.xy + gTime) - 0.5;
+    [unroll] for (int k = 0; k < 12; ++k) {
+        float t = ((k + 0.5 + jitter) / 12.0) - 0.5; // -0.5 .. 0.5 along the motion
+        float2 uv = i.uv + v * t * gInvScreenSize;
+        int3 sp = int3(uv * gScreenSize, 0);
+        float depthS = tSrc1.Load(sp).r;
+        float lenS = length(motionAt(sp, uv, depthS) * gScreenSize * gCamera.x);
+        float d = abs(t) * len;
+        float front = saturate((depthS - depthC) * 4000.0 + 0.5); // reversed Z: bigger = nearer
+        float w = front * saturate(1.0 - d / max(lenS, 1e-3) + 0.5) + (1.0 - front) * saturate(1.0 - d / len + 0.5);
+        sum += tSrc0.SampleLevel(sLinear, uv, 0).rgb * w;
+        total += w;
+    }
+    return float4(sum / total, 1.0);
+}
+
 // Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each
 // the average of 16 taps (log2 of luminance: a geometric mean, so one lamp
 // doesn't outweigh a whole street). t0 = HDR scene.
@@ -1378,9 +1501,17 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         }
     } else {
         c = tSrc0.Load(int3(i.pos.xy, 0)).rgb;
+        if (gCamera.w > 0.0) {
+            // Colour fringing toward the edges (red and blue focus a hair apart).
+            float2 off = (i.uv - 0.5) * dot(i.uv - 0.5, i.uv - 0.5) * 0.004;
+            c.r = tSrc0.SampleLevel(sLinear, i.uv - off, 0).r;
+            c.b = tSrc0.SampleLevel(sLinear, i.uv + off, 0).b;
+        }
         if (gBloomStrength > 0.0) {
             float3 bloom = tSrc1.SampleLevel(sLinear, i.uv, 0).rgb / 6.0;
             c = lerp(c, bloom, gBloomStrength);
+            if (gCamera.w > 0.0)
+                c += lensDirtAndGhosts(i.uv, bloom);
         }
     }
     c *= gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).r : gExposure;

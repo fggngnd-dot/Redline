@@ -50,10 +50,52 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const Mesh* m : meshes)
         if (m && m->gpu())
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
+    const size_t firstInstance = m_draws.size();
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
                                i.mesh->skinned() ? i.bones : -1, i.fade});
+    matchMotion(firstInstance);
+}
+
+void Renderer::matchMotion(size_t firstInstance)
+{
+    constexpr float kReach = 4.0f; // 240 m/s at 60 fps: anything farther is a different copy (or a jump)
+    std::unordered_map<const Mesh*, std::vector<glm::vec3>> now;
+    for (size_t d = firstInstance; d < m_draws.size(); ++d)
+        now[m_draws[d].mesh].push_back(m_draws[d].origin);
+    for (size_t d = firstInstance; d < m_draws.size(); ++d) {
+        DrawEntry& e = m_draws[d];
+        const auto it = m_prevOrigins.find(e.mesh);
+        if (it == m_prevOrigins.end())
+            continue;
+        const std::vector<glm::vec3>& prev = it->second;
+        auto lo = std::lower_bound(prev.begin(), prev.end(), e.origin.x - kReach,
+                                   [](const glm::vec3& p, float x) { return p.x < x; });
+        float best = kReach * kReach;
+        glm::vec3 bestAt = e.origin;
+        for (; lo != prev.end() && lo->x <= e.origin.x + kReach; ++lo) {
+            const glm::vec3 v = e.origin - *lo;
+            const float d2 = glm::dot(v, v);
+            if (d2 < best) {
+                best = d2;
+                bestAt = *lo;
+            }
+        }
+        const glm::vec3 m = e.origin - bestAt;
+        e.motion = glm::dot(m, m) > 1e-6f ? m : glm::vec3(0.0f);
+    }
+    for (auto& [mesh, list] : now)
+        std::sort(list.begin(), list.end(), [](const glm::vec3& a, const glm::vec3& b) { return a.x < b.x; });
+    m_prevOrigins = std::move(now);
+}
+
+float Renderer::stepClock(float time)
+{
+    const float dt = time - m_lastClock;
+    m_frameDt = (m_lastClock >= 0.0f && dt > 0.0f && dt < 0.5f) ? dt : 0.0f;
+    m_lastClock = time;
+    return m_frameDt;
 }
 
 Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
@@ -64,6 +106,7 @@ Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm:
         r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
     r.params = d.params;
     r.extra = glm::vec4(float(std::max(d.bones, 0)), d.fade, 0.0f, 0.0f);
+    r.motion = glm::vec4(d.motion, 0.0f);
     return r;
 }
 
@@ -137,6 +180,10 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     m_taa.active = temporalAA && size.x > 0 && size.y > 0;
     m_taa.viewProj = camera.projection * camera.view;
     m_taa.camera = camera.position;
+    {
+        const glm::vec3 moved = camera.position - m_taa.prevCamera;
+        m_taa.motionValid = m_taa.havePrev && glm::dot(moved, moved) < 15.0f * 15.0f;
+    }
     if (!m_taa.active) {
         m_taa.jitter = glm::vec2(0.0f);
         return camera;
@@ -157,10 +204,12 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
 void Renderer::finishTaaFrame()
 {
     m_taa.prevActive = m_taa.active;
-    if (!m_taa.active)
-        return;
+    // Kept even without TAA: motion blur reprojects with it.
     m_taa.prevViewProj = m_taa.viewProj;
     m_taa.prevCamera = m_taa.camera;
+    m_taa.havePrev = true;
+    if (!m_taa.active)
+        return;
     m_taa.history ^= 1;
     ++m_taa.frame;
 }
