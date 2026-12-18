@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -41,14 +42,67 @@ glm::vec3 referenceOf(const StructureSpec& s) { return {s.lo.x, s.baseY, s.lo.y}
 DestructionSystem::DestructionSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world)
     : m_physics(physics), m_world(std::move(world))
 {
+    m_physics.allowContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) { return allowContact(a, b, point); };
 }
 
-DestructionSystem::~DestructionSystem() { clear(false); }
+DestructionSystem::~DestructionSystem()
+{
+    m_physics.allowContact = nullptr;
+    clear(false);
+}
+
+void DestructionSystem::markDebris(JPH::BodyID id, bool debris)
+{
+    if (id.IsInvalid())
+        return;
+    const size_t i = id.GetIndex();
+    if (i >= m_isDebris.size())
+        m_isDebris.resize(i + 256, 0);
+    m_isDebris[i] = debris ? 1 : 0;
+}
+
+void DestructionSystem::refreshZones()
+{
+    m_zones.clear();
+    for (const LiveStructure& s : m_live) {
+        const StructureSpec& sp = s.structure->spec();
+        m_zones.push_back({{sp.lo.x - 1.0f, sp.lo.y - 1.0f, sp.hi.x + 1.0f, sp.hi.y + 1.0f}, sp.baseY, s.standing, s.rubbleBody});
+    }
+}
+
+// Debris falling inside its own building's footprint passes through the
+// city's static mesh above the ground there: that's the neighbours' cornices,
+// roof edges and trim overhanging the lot line (and the odd sign), which
+// would otherwise catch the falling floors. The ground, the street, cars,
+// people, other debris and its own rubble all still stop it.
+bool DestructionSystem::allowContact(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) const
+{
+    const auto debris = [&](const JPH::Body& x) {
+        const size_t i = x.GetID().GetIndex();
+        return i < m_isDebris.size() && m_isDebris[i];
+    };
+    const bool da = debris(a), db = debris(b);
+    if (da == db)
+        return true;
+    const JPH::Body& other = da ? b : a;
+    if (!other.IsStatic())
+        return true;
+    for (const Zone& z : m_zones) {
+        if (point.x < z.rect.x || point.x > z.rect.z || point.z < z.rect.y || point.z > z.rect.w)
+            continue;
+        if (other.GetID() == z.standing || other.GetID() == z.rubble)
+            return true;
+        return point.y < z.baseY + 0.8f;
+    }
+    return true;
+}
 
 void DestructionSystem::removeBody(JPH::BodyID& id)
 {
-    if (!id.IsInvalid())
+    if (!id.IsInvalid()) {
+        markDebris(id, false);
         m_physics.removeAndDestroy(id);
+    }
     id = JPH::BodyID();
 }
 
@@ -67,6 +121,7 @@ void DestructionSystem::clear(bool rebuild)
     }
     if (rebuild)
         m_live.clear();
+    refreshZones();
 }
 
 bool DestructionSystem::owns(JPH::BodyID body) const
@@ -147,6 +202,7 @@ int DestructionSystem::wake(int bx, int bz, int lotIndex, const Lot& lot)
                   (sp.lo.x + sp.hi.x) * 0.5f, (sp.lo.y + sp.hi.y) * 0.5f, s.structure->chunks().size(), s.structure->bonds().size());
     redline::log::info(line);
     m_live.push_back(std::move(s));
+    refreshZones();
     return int(m_live.size() - 1);
 }
 
@@ -359,6 +415,7 @@ void DestructionSystem::spawnPiece(int structure, const std::vector<int>& chunks
         p.radius = std::max(p.radius, glm::length(all[size_t(c)].centroid - origin) + all[size_t(c)].radius);
     }
     p.body = m_physics.addDynamic(shape.GetPtr(), origin, glm::quat(1, 0, 0, 0), p.mass, 0.85f, 0.05f, Moving);
+    markDebris(p.body, true);
     JPH::BodyInterface& bi = m_physics.bodies();
     bi.SetLinearVelocity(p.body, toJolt(velocity));
     p.previous = p.current = origin;
@@ -415,6 +472,7 @@ void DestructionSystem::shatter(size_t index)
         q.mass = all[size_t(c)].mass;
         q.radius = all[size_t(c)].radius;
         q.body = m_physics.addDynamic(shape.GetPtr(), pos, p.currentRot, q.mass, 0.85f, 0.05f, Moving);
+        markDebris(q.body, true);
         bi.SetLinearVelocity(q.body, toJolt(vel));
         q.previous = q.current = pos;
         q.previousRot = q.currentRot = p.currentRot;
@@ -482,6 +540,41 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
             m_events.push_back({DestructionEvent::Kind::Collapse,
                                 {(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f},
                                 std::max(sp.hi.x - sp.lo.x, sp.hi.y - sp.lo.y), sp.elements.empty() ? StructMat::Brick : sp.elements[0].mat});
+        }
+    }
+
+    // REDLINE_DESTRUCTION_LOG=1: once a second, what each woken building is doing.
+    static const bool logging = std::getenv("REDLINE_DESTRUCTION_LOG") != nullptr;
+    m_logTimer += dt;
+    if (logging && m_logTimer >= 1.0f) {
+        m_logTimer = 0.0f;
+        for (const LiveStructure& s : m_live) {
+            float lowest = 1e9f, fastest = 0.0f;
+            size_t biggest = 0;
+            for (const Piece& p : m_pieces) {
+                if (&m_live[size_t(p.structure)] != &s)
+                    continue;
+                if (p.chunks.size() > biggest)
+                    biggest = p.chunks.size(), lowest = p.current.y;
+                fastest = std::max(fastest, p.lastSpeed);
+            }
+            char line[200];
+            std::snprintf(line, sizeof line, "Destruction: lot %d live %d waited %.1f s, standing %.2f, %zu pieces (biggest %zu at y %.1f, fastest %.1f m/s), rubble %zu",
+                          s.lot, int(s.live), s.pendingFor, s.structure->standingFraction(), m_pieces.size(), biggest, lowest, fastest, s.rubble.size());
+            redline::log::info(line);
+            // Anything solid (not this building) standing inside its footprint above the ground?
+            const StructureSpec& sp = s.structure->spec();
+            int hits = 0;
+            for (float x = sp.lo.x + 0.1f; x < sp.hi.x; x += 0.75f)
+                for (float z = sp.lo.y + 0.1f; z < sp.hi.y; z += 0.75f) {
+                    const auto h = m_physics.castRay({x, sp.topY + 6.0f, z}, {x, sp.baseY + 0.6f, z}, true);
+                    if (h.hit && h.body != s.rubbleBody && h.body != s.standing && hits++ < 6) {
+                        std::snprintf(line, sizeof line, "  static in the footprint at %.2f %.2f %.2f (normal y %.2f)", h.point.x, h.point.y, h.point.z, h.normal.y);
+                        redline::log::info(line);
+                    }
+                }
+            if (hits)
+                redline::log::info("  ... " + std::to_string(hits) + " rays hit");
         }
     }
 
@@ -554,6 +647,7 @@ void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3
         m_stats.chunksStanding += s.structure->attachedCount();
         m_stats.rubble += s.rubble.size();
     }
+    refreshZones(); // the standing/rubble bodies may have been rebuilt
     m_stats.stepMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 

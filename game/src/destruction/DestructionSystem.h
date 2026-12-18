@@ -169,6 +169,20 @@ private:
     std::vector<Piece> m_pieces;
     std::vector<DestructionEvent> m_events;
     std::vector<redline::ChunkCoord> m_rebuilds;
+    float m_logTimer = 0.0f;
+    // For PhysicsWorld::allowContact: which bodies are falling debris (by
+    // body index), and each woken building's footprint (lo.x, lo.z, hi.x,
+    // hi.z) with its ground height and its own static bodies.
+    struct Zone {
+        glm::vec4 rect;
+        float baseY;
+        JPH::BodyID standing, rubble;
+    };
+    std::vector<uint8_t> m_isDebris;
+    std::vector<Zone> m_zones;
+    void markDebris(JPH::BodyID id, bool debris);
+    void refreshZones();
+    bool allowContact(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) const;
     DestructionStats m_stats;
 };
 
