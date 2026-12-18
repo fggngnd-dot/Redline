@@ -56,6 +56,7 @@ enum class SpotKind {
     SaveBed,     // sleep here to save the game
     GarageBay,   // a car parked here (inside the garage / on the pad) is kept
     Decorate,    // furniture mode for a home you own
+    RadioRack,   // the police radio's equipment: rip it out and dispatch goes off the air
 };
 
 struct Spot {
@@ -72,6 +73,7 @@ struct StaffPost {
     float yaw = 0.0f;      // facing (0 = +Z)
     int look = 0;          // index into pedLooks()
     int guards = -1;       // the Register / TellerDrawer spot index they hand over at gunpoint (-1: a customer)
+    int duty = 0;          // 1: a 911 dispatcher at a radio console (the police HQ)
 };
 
 // A box of floor a home owner may put furniture in (world, axis-aligned).

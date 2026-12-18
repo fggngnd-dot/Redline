@@ -77,6 +77,8 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_wanted.clear();
     m_pendingMessages.clear();
     m_pendingRadio.clear();
+    m_held.clear();
+    m_phoneCalls.clear();
     m_vehicleOnAir.clear();
     m_starsOnAir = 0;
     m_detailsOnAir = 0;
@@ -130,9 +132,11 @@ std::string EmergencyServices::callsign(const ServiceUnit& u)
 
 void EmergencyServices::dispatchSays(float when, const std::string& text, bool urgent, bool overlap)
 {
+    if (m_mode == DispatchMode::Down)
+        return; // nobody at the consoles
     RadioLine l;
-    l.voice = RadioVoice::Dispatcher;
-    l.who = "Dispatch";
+    l.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
+    l.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
     l.text = text;
     l.urgent = urgent;
     l.overlap = overlap;
@@ -195,6 +199,9 @@ void EmergencyServices::sceneReport(const World& w, const PedestrianSystem& peop
                           : std::to_string(down) + " people down, " + std::to_string(critical + dead) +
                                 " of them critical. Start every ambulance you can.") +
                (manhunt && glm::length(xz(player.feet) - scene) > 60.0f ? " Suspect is not on scene." : "");
+    } else if (inc && inc->type == Incident::Type::Hoax) {
+        line = me + radio::pick(seed, {", on scene. It's quiet. No victims, nobody running. Checking around.",
+                                       ", arriving. I don't see anything. No casings, no witnesses. We'll look around."});
     } else if (manhunt) {
         if (!player.car && glm::length(xz(player.feet) - scene) < 40.0f)
             return; // they're right there: the chase speaks for itself
@@ -227,8 +234,8 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
     l.who = "Unit " + unit;
     l.overlap = true;
     RadioLine reply;
-    reply.voice = RadioVoice::Dispatcher;
-    reply.who = "Dispatch";
+    reply.voice = m_mode == DispatchMode::Backup ? RadioVoice::County : RadioVoice::Dispatcher;
+    reply.who = m_mode == DispatchMode::Backup ? "County" : "Dispatch";
     reply.overlap = true;
     switch ((seed >> 4) % 6u) {
     case 0:
@@ -261,7 +268,8 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
         break;
     }
     m_pendingRadio.push_back({time, l});
-    m_pendingRadio.push_back({time + 0.3f, reply});
+    if (m_mode != DispatchMode::Down) // nobody to answer
+        m_pendingRadio.push_back({time + 0.3f, reply});
 }
 
 bool EmergencyServices::sceneSafe(glm::vec2 where, float time) const
@@ -280,6 +288,12 @@ bool EmergencyServices::sceneSafe(glm::vec2 where, float time) const
 
 void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectDescription& described, float time)
 {
+    if (m_mode == DispatchMode::Down) {
+        // The line rings and rings: the call waits for someone to pick up.
+        if (m_held.size() < 24)
+            m_held.push_back({c, described});
+        return;
+    }
     // One incident per thing that happened (more callers just confirm it).
     for (Incident& i : m_incidents)
         if (!i.closed && glm::length(i.position - c.position) < 25.0f && time - i.time < 60.0f &&
@@ -322,6 +336,104 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
         dispatchSays(time + 0.5f, std::string(radio::pick(seed, {"Any unit for a report of ", "Unit to respond, report of "})) +
                                       c.what + ", " + place + ".");
     }
+}
+
+void EmergencyServices::stepDispatchDesk(const World& w, float time)
+{
+    if (m_desk.ok()) {
+        if (m_mode != DispatchMode::Normal) {
+            m_mode = DispatchMode::Normal;
+            dispatchSays(time + 1.0f, radio::pick(m_radioSeed++, {"All units, Shy Town dispatch is back on the air. Thanks, County. We'll take it from here.",
+                                                                  "All units, dispatch is back up. Go ahead with any traffic."}));
+        }
+        m_deskDownAt = -1.0f;
+        m_radioCheck = 0;
+    } else {
+        if (m_deskDownAt < 0.0f)
+            m_deskDownAt = time;
+        const float dark = time - m_deskDownAt;
+        // Units calling in and getting nothing back.
+        auto someUnit = [&](int nth) -> const ServiceUnit* {
+            int k = 0;
+            for (const auto& u : m_units)
+                if (u->kind == UnitKind::Police && u->phase != ServiceUnit::Phase::Dispatched && k++ == nth)
+                    return u.get();
+            return nullptr;
+        };
+        if (m_radioCheck == 0 && dark > 10.0f) {
+            m_radioCheck = 1;
+            if (const ServiceUnit* u = someUnit(0))
+                unitSays(time, *u, "Dispatch, " + callsign(*u) + ". Dispatch, how do you copy?");
+        }
+        if (m_radioCheck == 1 && dark > 24.0f) {
+            m_radioCheck = 2;
+            if (const ServiceUnit* u = someUnit(1) ? someUnit(1) : someUnit(0))
+                unitSays(time, *u, callsign(*u) + radio::pick(m_radioSeed++, {", nothing from dispatch. Anybody else raising the 1st District?",
+                                                                              ", I've got nothing on the main channel. Is dispatch down?"}));
+        }
+        if (m_mode == DispatchMode::Normal) {
+            m_mode = DispatchMode::Down;
+        }
+        if (m_mode == DispatchMode::Down && dark > backupAfter) {
+            m_mode = DispatchMode::Backup;
+            m_nextHeldAt = time + 8.0f;
+            dispatchSays(time, radio::pick(m_radioSeed++, {"All Shy Town units, Crook County dispatch. We've lost contact with your 911 room. We have your traffic for now. Expect delays.",
+                                                           "Crook County to all Shy Town units. Your dispatch is off the air. We're taking your calls, bear with us."}));
+        }
+    }
+    // The calls that rang out while nobody answered: worked through one by one.
+    if (m_mode != DispatchMode::Down && !m_held.empty() && time >= m_nextHeldAt) {
+        const HeldCall h = m_held.front();
+        m_held.erase(m_held.begin());
+        call(w, h.call, h.described, time);
+        m_nextHeldAt = time + (m_mode == DispatchMode::Backup ? 20.0f : 4.0f);
+    }
+}
+
+std::string EmergencyServices::hoaxCall(const World& w, const glm::vec3& phone, float time)
+{
+    if (m_mode == DispatchMode::Down)
+        return "It rings and rings. Nobody's picking up at 911.";
+    int before = 0;
+    for (const PhoneCall& c : m_phoneCalls)
+        if (glm::length(c.at - xz(phone)) < 6.0f && time - c.time < 600.0f)
+            ++before;
+    m_phoneCalls.push_back({xz(phone), time});
+    Incident inc;
+    inc.id = m_nextIncident++;
+    inc.type = Incident::Type::Hoax;
+    inc.position = phone;
+    inc.what = "shots fired";
+    inc.time = time;
+    const std::string place = services::radioPlace(w, phone);
+    const uint32_t seed = m_radioSeed++;
+    const int send = before == 0 ? 3 : before == 1 ? 1 : 0;
+    if (send == 0) {
+        inc.closed = true;
+        m_incidents.push_back(inc);
+        dispatchSays(time + 0.5f, "Another shots-fired call from that same payphone, " + place + ". Third one. We're not sending anyone, somebody's playing games.");
+        return "Dispatch isn't biting: too many calls from this phone.";
+    }
+    m_incidents.push_back(inc);
+    dispatchSays(time + 0.5f, before == 0 ? std::string(radio::pick(seed, {"All units, shots fired, ", "Priority traffic, report of shots fired, "})) + place +
+                                                radio::pick(seed + 1, {". Caller says a man is shooting. Caller hung up, no further. Units respond code three.",
+                                                                       ". Anonymous caller from a payphone, no description. Units respond."})
+                                          : "Units, another shots-fired call from the same payphone, " + place + ". Could be a prank. One unit go take a look.");
+    int sent = 0;
+    for (int i = 0; i < send; ++i) {
+        ServiceUnit* u = dispatch(w, UnitKind::Police, xz(phone), inc.id, before == 0, time);
+        if (!u)
+            break;
+        ++sent;
+        unitSays(time + 2.0f + float(i) * 1.6f, *u,
+                 callsign(*u) + ((seed + uint32_t(i)) % 2u ? ", responding from " + u->homeName + "." : std::string(", show me en route.")));
+    }
+    if (sent == 0) {
+        dispatchSays(time + 3.0f, "No units available for the shots fired. Next unit to clear, take it.");
+        return "You called in shots fired. Every police car is already busy.";
+    }
+    return "You called in shots fired here. " + std::to_string(sent) + (sent == 1 ? " police car is" : " police cars are") +
+           " on the way: get clear before they arrive.";
 }
 
 int EmergencyServices::roster(const Station& s, UnitKind kind, bool k9)
@@ -419,6 +531,10 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         fresh->homeName = home.name;
         fresh->spawnAt = home.bay; // straight out of the station
         fresh->spawnIn = prepare;
+        // Others from the same bay still getting going: this one pulls out after them.
+        for (const auto& other : m_units)
+            if (other->station == bestStation && other->phase == ServiceUnit::Phase::Dispatched)
+                fresh->spawnIn = std::max(fresh->spawnIn, other->spawnIn + 5.0f);
         fresh->phase = ServiceUnit::Phase::Dispatched;
         m_units.push_back(std::move(fresh));
         u = m_units.back().get();
@@ -725,6 +841,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     m_time = time;
     m_world = &w;
     m_traffic = &traffic;
+    stepDispatchDesk(w, time);
     for (const Disturbance& d : disturbances)
         if (d.kind == Disturbance::Kind::Gunshot) {
             m_lastGunfire = time;
@@ -823,7 +940,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     findCasualties(w, people, player, time);
 
     // Enough police for the wanted level, sent to where the suspect was last placed.
-    if (m_wanted.active() && time >= m_nextPoliceAt) {
+    if (m_wanted.active() && time >= m_nextPoliceAt && m_mode != DispatchMode::Down) {
         int hunting = 0;
         for (const auto& u : m_units)
             if (u->kind == UnitKind::Police && !u->k9 && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
@@ -851,7 +968,8 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
                                                   : radio::pick(seed, {"show me responding from ", "en route from ", "responding, code three, from "}) +
                                                         u->homeName + "."));
                 dispatchSays(time + 2.2f, std::string(radio::pick(seed + 1, {"Copy, ", "Ten-four, "})) + callsign(*u) + ".", false, true);
-                m_nextPoliceAt = time + 4.0f;
+                // The county's people work the city's radio as well as their own: slower.
+                m_nextPoliceAt = time + (m_mode == DispatchMode::Backup ? 30.0f : 4.0f);
             }
         }
     }
@@ -864,7 +982,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         m_playerWasInCar = inCar;
     }
     // Lost sight of a wanted suspect for a while: send a dog team to track them.
-    if (k9Enabled && m_wanted.active() && m_wanted.stars() >= 2 && m_wanted.sinceSeen(time) > 20.0f && time >= m_nextK9At) {
+    if (k9Enabled && m_mode == DispatchMode::Normal && m_wanted.active() && m_wanted.stars() >= 2 && m_wanted.sinceSeen(time) > 20.0f && time >= m_nextK9At) {
         bool out9 = false;
         for (const auto& u : m_units)
             out9 |= u->k9 && u->phase != ServiceUnit::Phase::Returning;
@@ -997,6 +1115,9 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                           (manhunt ? !m_wanted.active() : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene)));
     if (finished && u.phase != P::Returning) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
+            if (inc && inc->type == Incident::Type::Hoax && !inc->closed)
+                unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", code four. Nothing here. Looks like the call was unfounded, clearing.",
+                                                                             ", code four, it's a bogus call. Somebody's yanking our chain. Back in service."}));
             if (inc)
                 inc->closed = true;
             u.phase = P::Returning;
@@ -1242,7 +1363,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                                           compassName(player.velocity.x, player.velocity.z) +
                                           (st.street.empty() ? std::string("") : " on " + st.street) + "!", true);
                 }
-                if (cs.task == Task::Arrest && (glm::length(xz(player.velocity)) < 2.2f || player.down)) {
+                if (cs.task == Task::Arrest && arrests && (glm::length(xz(player.velocity)) < 2.2f || player.down)) {
                     m_arrestTimer += dt;
                     if (m_arrestTimer > 2.2f) {
                         m_arrestTimer = 0.0f;
@@ -2175,7 +2296,9 @@ void EmergencyServices::k9Unit(const World& w, TrafficSystem& traffic, Pedestria
     case P::OnScene:
         // A fresh report since the dog was put down: work from the new last known.
         // Within a couple of blocks they walk the dog over; further off, dog back in and drive.
-        if (m_wanted.active() && time - m_wanted.sinceSeen(time) > dog->reportAt + 1.0f && dog->state != K9Dog::State::Indicating &&
+        // (Only once they've lost sight again: while officers can see the suspect the dog waits.)
+        if (m_wanted.active() && time - m_wanted.sinceSeen(time) > dog->reportAt + 1.0f && m_wanted.sinceSeen(time) > 8.0f &&
+            dog->state != K9Dog::State::Indicating &&
             dog->state != K9Dog::State::Holding && dog->state != K9Dog::State::Tracking) {
             const glm::vec2 fresh = xz(m_wanted.lastKnown());
             const float moved = glm::length(fresh - dog->checkCentre);
@@ -2204,7 +2327,10 @@ void EmergencyServices::k9Unit(const World& w, TrafficSystem& traffic, Pedestria
                 dog->checkCentre = fresh;
                 dog->reportAt = time - m_wanted.sinceSeen(time);
                 m_wanted.holdSearch(time);
-                unitSays(time + 1.0f, u, callsign(u) + ", copy the new last known. Putting the dog back on it.");
+                if (time - dog->lastCall > 20.0f) {
+                    dog->lastCall = time;
+                    unitSays(time + 1.0f, u, callsign(u) + ", copy the new last known. Putting the dog back on it.");
+                }
             }
         }
         if (dog->state == K9Dog::State::InCar)

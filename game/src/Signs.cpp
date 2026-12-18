@@ -73,6 +73,9 @@ const Brand kBrands[] = {
     {"U-Stole Storage", SignKind::Street, 0xF26522, 0xFFFFFF, Face::Bold},
     {"Redline Customs", SignKind::Street, 0x111111, 0xE0201B, Face::Wide},
     // Landmarks and the El.
+    {"SHY TOWN POLICE", SignKind::Landmark, 0x0D2240, 0xFFFFFF, Face::Tall},
+    {"1st DISTRICT", SignKind::Landmark, 0x0D2240, 0xE8E3D3, Face::Serif},
+    {"911 COMMUNICATIONS", SignKind::Landmark, 0x15181C, 0x7FD0FF, Face::Wide},
     {"NAVEL PIER", SignKind::Landmark, 0x0E2D5C, 0xFFFFFF, Face::Tall},
     {"WRIGGLY FIELD", SignKind::Landmark, 0xB01E23, 0xFFFFFF, Face::Tall},
     {"HOME OF THE SHY TOWN GRUBS", SignKind::Landmark, 0xB01E23, 0xFFFFFF, Face::Tall},

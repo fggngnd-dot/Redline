@@ -270,11 +270,21 @@ int main()
             const glm::vec3 meAt = c + side * 2.35f;
             sim.dropPlayerAt(meAt.x, meAt.z, std::atan2(-side.x, -side.z), c.y + 3.0f);
             run(sim, idle, 0.5f);
-            Pedestrian* p = standInFront(sim, 0.75f, 0, false);
+            Pedestrian* p = nullptr;
             const int dentsBefore = int(car->dents.size());
-            if (p) {
+            for (int attempt = 0; attempt < 6; ++attempt) {
+                // Someone right there, the grab prompt up (otherwise F would get Teo into the car).
+                p = standInFront(sim, 0.75f, 0, false);
+                if (!p)
+                    break;
                 p->position.y = sim.player().feet().y;
-                run(sim, idle, 0.1f); // (the prompt comes up)
+                run(sim, idle, 0.1f);
+                if (!sim.fight().prompt().empty() && sim.fight().takesGrabKey())
+                    break;
+                p->state = Pedestrian::State::Walking; // (not this one: let them go)
+                p = nullptr;
+            }
+            if (p) {
                 const uint32_t id = p->id;
                 for (int i = 0; i < 30; ++i) {
                     SimInput in;

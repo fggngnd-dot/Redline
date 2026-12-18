@@ -16,7 +16,7 @@
 
 namespace sandbox {
 
-enum class StreetPropKind { Lamp, Hydrant, TrashCan, Bench, UtilityBox, Manhole, Count };
+enum class StreetPropKind { Lamp, Hydrant, TrashCan, Bench, UtilityBox, Manhole, Payphone, Count };
 
 struct StreetProp {
     StreetPropKind kind;

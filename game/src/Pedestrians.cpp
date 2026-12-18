@@ -498,6 +498,9 @@ void PedestrianSystem::react(Pedestrian& p, const Disturbance& d, float dist)
     // Brawling: only gunfire (or a gun pointed at them) breaks it up.
     if (p.state == S::Fighting && !(d.kind == K::Gunshot || d.kind == K::WeaponShown))
         return;
+    // A gun shown at arm's length is one to grab, not to run from (fight/: brawlers wrestle it away).
+    if (p.state == S::Fighting && d.kind == K::WeaponShown && dist < 2.5f)
+        return;
     if (p.state == S::Fighting)
         p.inFight = false;
     Random rng(hashOf(p.seed, d.incident, uint64_t(m_time * 7.0f)));

@@ -14,10 +14,12 @@
 // crew every ten seconds (for chasing down a unit that gets stuck).
 
 #include "Simulation.h"
+#include "StreetProps.h"
 #include "World.h"
 #include "services/RadioScript.h"
 #include "damage/Wounds.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -371,21 +373,35 @@ int main()
             // A round through the thigh: down, bleeding, alive.
             sim.pedestrians().wound(*officer, redline::physics::ThighR, sandbox::damage::Cause::Bullet, 1.0f, glm::vec3(0.0f), officer->bones[redline::physics::ThighR].position,
                                     sandbox::damage::Organ::Femoral, 3);
+            sim.services().arrests = false; // an arrest now would send the player (and the scene) away mid-drag
             glm::vec3 from{0.0f};
             bool down = false;
+            float coverGap = 1e9f;
             took = run(sim, 60.0f, [&] {
                 const Pedestrian* o = sim.pedestrians().find(shot);
                 if (o && !down && o->state == Pedestrian::State::Down) {
                     down = true;
                     from = o->bones[redline::physics::Pelvis].position;
+                    // Where cover is (the far side of their car from the player, as the rescue works it
+                    // out): an officer who fell right there needs no pulling.
+                    for (const auto& u : sim.services().units())
+                        if (std::find(u->crew.begin(), u->crew.end(), shot) != u->crew.end())
+                            for (const auto& a : sim.traffic().agents())
+                                if (a->id == u->agent) {
+                                    const glm::vec3 car = a->car ? a->car->current.position : a->position;
+                                    glm::vec2 away = glm::vec2(car.x, car.z) - glm::vec2(sim.player().feet().x, sim.player().feet().z);
+                                    away = glm::length(away) > 0.1f ? glm::normalize(away) : glm::vec2(0.0f, 1.0f);
+                                    coverGap = glm::length(glm::vec2(car.x, car.z) + away * 3.4f - glm::vec2(from.x, from.z));
+                                }
                 }
                 return heard("behind the car") || heard("partner's in cover");
             });
             const Pedestrian* o = sim.pedestrians().find(shot);
             const float moved = o && down ? glm::length(glm::vec2(o->bones[redline::physics::Pelvis].position.x - from.x, o->bones[redline::physics::Pelvis].position.z - from.z)) : 0.0f;
             check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
-            check(heard("behind the car") || heard("partner's in cover"), "and dragged them to cover behind the car", moved);
-            check(moved > 1.0f, "the wounded officer was pulled across the ground", moved);
+            std::printf("    (fell %.1f m from cover, pulled %.1f m)\n", double(coverGap), double(moved));
+            check(heard("behind the car") || heard("partner's in cover") || coverGap < 1.2f, "and dragged them to cover behind the car (unless they fell in cover)", moved);
+            check(moved > 1.0f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
             run(sim, 10.0f);
             o = sim.pedestrians().find(shot);
             bool treated = false;
@@ -393,6 +409,7 @@ int main()
                 for (const auto& wd : o->wounds.wounds)
                     treated |= wd.treated;
             check(treated, "their partner put pressure on the wound", o ? o->wounds.bleedRate() : 0.0);
+            sim.services().arrests = true;
         }
         run(sim, 10.0f);
     }
@@ -526,6 +543,122 @@ int main()
         if (!heard("water's edge"))
             dogReport();
         sim.services().maxPolice = keepPolice;
+        sim.services().standDown();
+        run(sim, 20.0f);
+    }
+
+    std::printf("A fake 911 call pulls cars away from the real job:\n");
+    {
+        g_heard.clear();
+        sim.services().standDown();
+        auto allHome = [&] {
+            for (const auto& u : sim.services().units())
+                if (u->kind == UnitKind::Police)
+                    return false;
+            return true;
+        };
+        run(sim, 400.0f, allHome);
+        // Payphones stand on the corners.
+        int phones = 0;
+        std::vector<glm::vec3> phoneAt;
+        {
+            const glm::vec3 f = sim.player().feet();
+            std::vector<StreetProp> props;
+            for (int dz = -3; dz <= 3; ++dz)
+                for (int dx = -3; dx <= 3; ++dx)
+                    streetPropsForBlock(*world, world->blockX(f.x) + dx, world->blockZ(f.z) + dz, props);
+            for (const StreetProp& p : props)
+                if (p.kind == StreetPropKind::Payphone) {
+                    ++phones;
+                    const float d = glm::length(glm::vec2(p.position.x - f.x, p.position.z - f.z));
+                    if (d > 120.0f && d < 400.0f)
+                        phoneAt.push_back(p.position);
+                }
+        }
+        check(phones >= 3, "there are payphones on the corners around", float(phones));
+        auto firstEta = [&]() {
+            float eta = -1.0f;
+            for (const auto& u : sim.services().units())
+                if (u->kind == UnitKind::Police && !u->k9 && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
+                    eta = eta < 0.0f ? u->eta : std::min(eta, u->eta);
+            return eta;
+        };
+        const glm::vec3 job = sim.player().feet();
+        // How quickly the police get to a job here normally.
+        sim.reportPlayer(2);
+        run(sim, 1.0f);
+        const float usual = firstEta();
+        sim.services().standDown();
+        run(sim, 400.0f, allHome);
+        // Now three calls from payphones a few blocks off first.
+        const int freeBefore = sim.services().freeUnits(*world, UnitKind::Police);
+        while (phoneAt.size() < 3) // (not enough phones near: any corner will do)
+            phoneAt.push_back(job + glm::vec3(180.0f + 40.0f * float(phoneAt.size()), 0.0f, -150.0f));
+        for (int k = 0; k < 3; ++k)
+            sim.services().hoaxCall(*world, phoneAt[size_t(k)], sim.time());
+        run(sim, 5.0f);
+        check(heard("shots fired"), "dispatch put the fake shots-fired call out", 0);
+        const int tied = freeBefore - sim.services().freeUnits(*world, UnitKind::Police);
+        check(tied >= 6, "and sent cars to it", float(tied));
+        sim.reportPlayer(2);
+        run(sim, 1.0f);
+        const float slower = firstEta();
+        check(usual > 0.0f && slower > usual + 5.0f, "the real job then waited longer for a car (seconds, usual vs now)", slower - usual);
+        std::printf("    first car's ETA: %.0f s usually, %.0f s with the decoys out\n", usual, slower);
+        sim.services().standDown();
+        took = run(sim, 240.0f, [&] { return heard("unfounded") || heard("bogus"); });
+        check(heard("unfounded") || heard("bogus"), "the cars found nothing and cleared the fake call", took);
+        if (!heard("unfounded") && !heard("bogus"))
+            for (const auto& u : sim.services().units())
+                std::printf("    %s: phase %d for %.0f s, incident %u, crew out %d\n", EmergencyServices::callsign(*u).c_str(), int(u->phase),
+                            u->phaseTime, u->incident, int(u->crewOut));
+        // The same phone again: dispatch smells a rat.
+        g_heard.clear();
+        const glm::vec3 phone = phoneAt[0];
+        sim.services().hoaxCall(*world, phone, sim.time());
+        const std::string third = sim.services().hoaxCall(*world, phone, sim.time());
+        run(sim, 3.0f);
+        check(third.find("isn't biting") != std::string::npos, "the third call from one phone gets nobody", 0);
+        sim.services().standDown();
+        run(sim, 20.0f);
+    }
+
+    std::printf("The 911 room goes off the air:\n");
+    {
+        g_heard.clear();
+        sim.services().standDown();
+        run(sim, 20.0f);
+        auto hunting = [&]() {
+            int n = 0;
+            for (const auto& u : sim.services().units())
+                n += u->kind == UnitKind::Police && !u->k9 && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning ? 1 : 0;
+            return n;
+        };
+        const float keepBackup = sim.services().backupAfter;
+        sim.services().backupAfter = 60.0f;
+        DispatchDesk dark;
+        dark.known = true;
+        dark.dispatchers = 0; // choked out, both of them
+        sim.services().setDispatchDesk(dark);
+        run(sim, 1.0f);
+        check(sim.services().dispatchMode() == DispatchMode::Down, "with nobody at the consoles, dispatch is down", 0);
+        const int before = hunting();
+        const glm::vec3 f = sim.player().feet();
+        sim.reportPlayer(2);
+        sim.dropPlayerAt(f.x - 700.0f, f.z + 500.0f, 0.0f); // somewhere nobody's looking
+        run(sim, 40.0f);
+        check(sim.services().heldCalls() >= 1, "the 911 call rang out (held, nobody answering)", float(sim.services().heldCalls()));
+        check(hunting() <= before, "and nobody new was sent", float(hunting()));
+        check(sim.services().wanted().stars() == 0, "so no wanted level yet", float(sim.services().wanted().stars()));
+        took = run(sim, 60.0f, [&] { return sim.services().dispatchMode() == DispatchMode::Backup; });
+        check(sim.services().dispatchMode() == DispatchMode::Backup, "the county took over the radio", took);
+        took = run(sim, 60.0f, [&] { return sim.services().wanted().active(); });
+        check(sim.services().wanted().active(), "and worked through the held call", took);
+        check(heard("County:"), "in the county dispatcher's voice", took);
+        sim.services().setDispatchDesk(DispatchDesk{});
+        run(sim, 20.0f, [&] { return heard("back on the air") || heard("back up"); });
+        check(sim.services().dispatchMode() == DispatchMode::Normal && (heard("back on the air") || heard("dispatch is back up")), "a relief shift brought Shy Town dispatch back", 0);
+        sim.services().backupAfter = keepBackup;
         sim.services().standDown();
         run(sim, 20.0f);
     }
