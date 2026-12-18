@@ -498,6 +498,31 @@ std::vector<CarDesign> makeCatalogue()
         d.cylinders = 8;
         list.push_back(d);
     }
+    const CarDesign rollback = list.back();
+    { // Dept. of Transportation's pothole truck: the same medium-duty cab with a short dump
+      // body and an insulated asphalt hot box on it (the crew shovels hot patch out of its
+      // back door), an arrow board folded up behind the cab.
+        CarDesign d = rollback;
+        d.make = "Internationale";
+        d.model = "WorkStir Patcher";
+        d.livery = Livery::RoadCrew;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
+    { // Animal Scare & Control: a box van, kennel compartments down both sides of the box.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::Ambulance)
+                d = e;
+        d.model = "Econo-Lie Kennel Van";
+        d.livery = Livery::AnimalControl;
+        d.length = 6.40f;
+        d.roofHeight = 2.62f;
+        d.roofBack = 6.25f; d.backlightBase = 6.36f;
+        d.physics.mass = 4200.0f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1915,6 +1940,8 @@ glm::vec3 liveryBase(Livery l)
 
 // Streets & Sanitization blue, sweeper orange, tow-truck red.
 const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}, kTowRed{0.70f, 0.05f, 0.04f};
+// DOT orange, Animal Scare & Control green.
+const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -1929,7 +1956,7 @@ void paintLivery(MeshData& m, const CarDesign& d)
     for (Vertex& v : m.vertices) {
         const glm::vec3 p = v.position;
         Material mat = Material(uint32_t(v.material + 0.5f));
-        if (d.livery == Livery::Ambulance && mat == Material::CarGlass && p.z < half - 2.75f) {
+        if ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl) && mat == Material::CarGlass && p.z < half - 2.75f) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
             v.color = glm::vec3(1.0f);
@@ -1972,6 +1999,16 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::TowTruck:
             if (side && p.y > belt - 0.40f && p.y < belt - 0.22f)
                 c = kTowRed;
+            break;
+        case Livery::RoadCrew:
+            if (side && p.y > belt - 0.40f && p.y < belt - 0.18f)
+                c = kDotOrange;
+            break;
+        case Livery::AnimalControl:
+            if (side && p.y > belt - 0.36f && p.y < belt - 0.10f)
+                c = kAnimalGreen;
+            else if (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f && p.y > belt - 0.36f && p.y < belt - 0.10f)
+                c = kAnimalGreen; // round the back
             break;
         default:
             break;
@@ -2101,6 +2138,57 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, deck, z});
     }
+    if (d.livery == Livery::RoadCrew) {
+        // A short orange dump body, the asphalt hot box sitting in it (dull steel, its
+        // burner door and chute at the back, where the crew shovels from), and the
+        // arrow board folded up on the headboard.
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half - 0.02f;
+        const float floorY = 1.25f, wallY = 2.05f;
+        mb.box({-hw + 0.04f, floorY - 0.12f, zBack}, {hw - 0.04f, floorY, zFront}, kDotOrange * 0.8f, Material::Paint);
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx > 0 ? hw - 0.10f : -hw + 0.04f, floorY, zBack}, {sx > 0 ? hw - 0.04f : -hw + 0.10f, wallY, zFront}, kDotOrange,
+                   Material::Paint);
+        mb.box({-hw + 0.04f, floorY, zFront - 0.10f}, {hw - 0.04f, wallY + 0.35f, zFront}, kDotOrange, Material::Paint);
+        const glm::vec3 steel{0.30f, 0.30f, 0.31f};
+        const float hz0 = zBack + 0.15f, hz1 = zFront - 0.25f;
+        mb.box({-hw + 0.22f, floorY, hz0}, {hw - 0.22f, wallY + 0.25f, hz1}, steel, Material::Metal);
+        if (!far) {
+            // Burner flue, the back door and chute, the arrow board (its lamps are drawn by the game).
+            mb.box({hw - 0.45f, wallY + 0.25f, hz1 - 0.35f}, {hw - 0.33f, wallY + 0.75f, hz1 - 0.23f}, black, Material::Plain);
+            mb.box({-0.45f, floorY + 0.15f, hz0 - 0.04f}, {0.45f, floorY + 0.75f, hz0}, black, Material::Plain);
+            mb.box({-0.30f, floorY - 0.05f, zBack - 0.35f}, {0.30f, floorY + 0.05f, hz0}, steel * 0.8f, Material::Metal);
+            mb.box({-0.95f, wallY + 0.35f, zFront - 0.12f}, {0.95f, wallY + 1.05f, zFront - 0.04f}, black, Material::Plain);
+            // Tool rack: shovels and a rake up the side.
+            for (float x : {-hw - 0.01f})
+                for (int i = 0; i < 3; ++i) {
+                    const float z = zBack + 0.6f + float(i) * 0.35f;
+                    mb.box({x - 0.03f, floorY + 0.1f, z - 0.02f}, {x, wallY + 0.1f, z + 0.02f}, {0.35f, 0.25f, 0.15f}, Material::Plain);
+                }
+        }
+        for (float x : {-hw, hw})
+            for (float z : {zBack, zFront})
+                out.physics.hullPoints.push_back({x, wallY, z});
+    }
+    if (d.livery == Livery::AnimalControl && !far) {
+        // Kennel doors down both sides of the box: louvred aluminium hatches.
+        const glm::vec3 alu{0.78f, 0.79f, 0.80f};
+        const float boxFrom = half - 2.75f, boxTo = -half + 0.3f;
+        for (float sx : {-1.0f, 1.0f})
+            for (int i = 0; i < 3; ++i) {
+                const float z1 = boxFrom - 0.15f - float(i) * (boxFrom - boxTo) / 3.0f;
+                const float z0 = z1 - (boxFrom - boxTo) / 3.0f + 0.12f;
+                for (int row = 0; row < 2; ++row) {
+                    const float y0 = 1.0f + float(row) * 0.72f, y1 = y0 + 0.62f;
+                    const float x = sx * (hw * 0.97f);
+                    mb.box({std::min(x, x + sx * 0.03f), y0, z0}, {std::max(x, x + sx * 0.03f), y1, z1}, alu, Material::Metal);
+                    for (int l = 0; l < 4; ++l) {
+                        const float y = y0 + 0.12f + float(l) * 0.12f;
+                        mb.box({std::min(x, x + sx * 0.04f), y, z0 + 0.08f}, {std::max(x, x + sx * 0.04f), y + 0.03f, z1 - 0.08f},
+                               black, Material::Plain);
+                    }
+                }
+            }
+    }
     if (d.livery == Livery::FireEngine) {
         const glm::vec3 red = liveryBase(Livery::FireEngine), white{0.96f, 0.96f, 0.95f};
         const float zFront = half - d.roofBack - 0.12f, zBack = -half + 0.05f;
@@ -2179,7 +2267,7 @@ CarModelData buildCarModel(const CarDesign& d)
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
-    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine;
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl;
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -2206,7 +2294,7 @@ CarModelData buildCarModel(const CarDesign& d)
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
-        if (d.livery == Livery::Ambulance) {
+        if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;

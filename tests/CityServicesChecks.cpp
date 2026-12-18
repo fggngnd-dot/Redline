@@ -13,6 +13,7 @@
 //
 // Run RedlineCityServicesChecks; non-zero exit if any check failed.
 
+#include "Pedestrians.h"
 #include "Simulation.h"
 #include "World.h"
 
@@ -38,6 +39,7 @@ using namespace sandbox::city;
 namespace {
 
 int g_failures = 0;
+float g_rake = 0.0f;
 
 void check(bool ok, const std::string& what, double value)
 {
@@ -73,6 +75,7 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
             g_brooms = std::max(g_brooms, g_audio->broomGain());
             g_winch = std::max(g_winch, g_audio->winchGain());
             g_beeper = std::max(g_beeper, g_audio->beeperGain());
+            g_rake = std::max(g_rake, g_audio->rakeGain());
         }
         for (auto& e : sim.takeCityEvents()) {
             std::printf("    city event %d: %s ($%d)\n", int(e.kind), e.text.c_str(), e.amount);
@@ -417,6 +420,155 @@ int main()
                 check(back && glm::length(glm::vec2(back->current.position.x - lot.gate.x, back->current.position.z - lot.gate.y)) < 30.0f,
                       "and it's there, by the gate", back ? 1.0 : 0.0);
             }
+        }
+    }
+
+    std::printf("Potholes and a Dept. of Transportation crew:\n");
+    {
+        // Where they are and when they get fixed.
+        const glm::vec3 me = sim.player().feet();
+        int holes = 0, inLane = 0, sized = 0, timely = 0;
+        for (int bz = w.blockZ(me.z) - 8; bz <= w.blockZ(me.z) + 8; ++bz)
+            for (int bx = w.blockX(me.x) - 8; bx <= w.blockX(me.x) + 8; ++bx)
+                for (const Pothole& h : city.potholes(w, bx, bz)) {
+                    ++holes;
+                    Face f;
+                    inLane += faceAt(w, h.at, f, 6.0f) && f == h.face;
+                    sized += h.radius >= 0.25f && h.radius <= 0.56f && h.depth > 0.03f && h.depth < 0.11f;
+                    for (int day = 0; day < 60; day += 7) {
+                        const PotholeTimes t = potholeTimes(h.id, double(day) * 24.0 + 8.0);
+                        timely += t.fixDay - t.openDay >= 3 && t.fixDay - t.openDay <= 6 && t.fixHour >= kRoadShiftStart &&
+                                  t.fixHour <= kRoadShiftEnd;
+                    }
+                }
+        check(holes > 30, "potholes on the side streets around", holes);
+        check(inLane == holes, "each one is in a driving lane", inLane);
+        check(sized == holes, "a foot or two across, a few centimetres deep", sized);
+        check(timely == holes * 9, "filled 3 to 6 days after they open, on the day shift", timely);
+
+        // A crew to the nearest one, mid-block a couple of blocks over.
+        const int bx = w.blockX(me.x) + 2, bz = w.blockZ(me.z) - 2;
+        const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f, 1.5f);
+        sim.dropPlayerAt(mid.x, mid.y, 0.0f);
+        run(sim, 3.0f);
+        const int filled = city.potholesFilled();
+        const bool sent = sim.sendCityCrew(CrewKind::Pothole);
+        check(sent, "a pothole crew was sent", sent);
+        const Crew* crew = crewOf(city, CrewKind::Pothole);
+        const uint64_t holeId = crew ? crew->pothole : 0;
+        const glm::vec2 holeAt = crew ? crew->holeAt : glm::vec2(0.0f);
+        float depthBefore = 0.0f;
+        const bool openBefore = city.potholeUnder(w, holeAt, depthBefore);
+        check(openBefore, "the hole is open (a wheel would drop in)", depthBefore);
+        int maxCones = 0, zones = 0;
+        bool flagging = false, raking = false;
+        const float took = run(sim, 420.0f, [&] {
+            const Crew* c = crewOf(city, CrewKind::Pothole);
+            if (c) {
+                maxCones = std::max(maxCones, c->conesOut);
+                zones += !city.workZones().empty();
+                for (uint32_t id : c->people)
+                    if (const Pedestrian* p = sim.pedestrians().find(id)) {
+                        flagging |= p->activity == motion::Activity::DirectTraffic && p->orders.action == Pedestrian::Action::Work;
+                        raking |= p->activity == motion::Activity::Rake && p->orders.action == Pedestrian::Action::Work;
+                    }
+            }
+            return city.potholesFilled() > filled && (!c || c->phase == Crew::Phase::Leaving);
+        });
+        check(maxCones >= 5, "cones went out round the work", maxCones);
+        check(zones > 0, "the lane was closed to traffic while they worked", zones);
+        check(flagging, "one worker flagged traffic past", flagging);
+        check(raking, "the other raked hot patch into the hole", raking);
+        check(g_audio->shovels() >= 3, "a shovel scrapes hot patch out of the hot box (recorded)", g_audio->shovels());
+        check(g_rake > 0.2f, "the rake is heard working it in", g_rake);
+        check(city.potholesFilled() > filled, "the pothole was filled", took);
+        float depthAfter = 0.0f;
+        check(!city.potholeUnder(w, holeAt, depthAfter), "and it's level now", depthAfter);
+        bool stillOpen = false;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                for (const Pothole& h : city.potholes(w, w.blockX(holeAt.x) + dx, w.blockZ(holeAt.y) + dz))
+                    if (h.id == holeId)
+                        stillOpen = city.potholeOpen(w, h);
+        check(!stillOpen, "a patch where the hole was", stillOpen);
+        const Crew* after = crewOf(city, CrewKind::Pothole);
+        check(!after || after->conesOut == 0, "the cones were picked up again", after ? after->conesOut : 0);
+    }
+
+    std::printf("Driving into a pothole:\n");
+    {
+        // An open one in a straight lane: line a car up behind it and drive through.
+        const glm::vec3 me = sim.player().feet();
+        const Pothole* hole = nullptr;
+        for (int r = 1; r < 8 && !hole; ++r)
+            for (int bz = w.blockZ(me.z) - r; bz <= w.blockZ(me.z) + r && !hole; ++bz)
+                for (int bx = w.blockX(me.x) - r; bx <= w.blockX(me.x) + r && !hole; ++bx)
+                    for (const Pothole& h : city.potholes(w, bx, bz))
+                        if (city.potholeOpen(w, h) && h.along > 35.0f && !hole)
+                            hole = &h;
+        check(hole != nullptr, "an open pothole nearby", hole ? 1.0 : 0.0);
+        if (hole) {
+            const Pothole h = *hole;
+            const FaceGeometry g = faceGeometry(w, h.face);
+            // The car's wheels on that side run over its middle.
+            const float lateral = glm::dot(h.at - g.from, g.out) - g.kerbToLane;
+            const glm::vec2 start = g.from + g.drive * (h.along - 30.0f) + g.out * (g.kerbToLane + lateral - (lateral > 0 ? 0.78f : -0.78f));
+            sim.spawnPlayerInCar(0, glm::vec3(start.x, 0.3f, start.y), std::atan2(g.drive.x, g.drive.y));
+            run(sim, 1.0f);
+            const int hits = sim.potholeHits();
+            const int thumps = g_audio->potholeThumps();
+            SimInput in;
+            in.drive.throttle = 0.45f;
+            float worst = 0.0f;
+            const float took = run(sim, 12.0f, [&] {
+                if (const Car* car = sim.playerCar()) {
+                    worst = std::max(worst, std::abs(car->vehicle->state().velocity.y));
+                    return glm::dot(glm::vec2(car->current.position.x, car->current.position.z) - h.at, g.drive) > 8.0f;
+                }
+                return true;
+            }, in);
+            check(sim.potholeHits() > hits, "a wheel dropped into it", took);
+            check(g_audio->potholeThumps() > thumps, "with a thump through the car (recorded)", g_audio->potholeThumps() - thumps);
+            check(worst > 0.15f, "the car jolted", worst);
+            sim.dropPlayerAt(me.x, me.z, 0.0f);
+            run(sim, 2.0f);
+        }
+    }
+
+    std::printf("Animal Scare & Control picks up a dog left on its own:\n");
+    {
+        g_events.clear();
+        // Someone walking a dog collapses near the player.
+        const glm::vec3 me = sim.player().feet();
+        Pedestrian* owner = nullptr;
+        float best = 120.0f;
+        for (const auto& p : sim.pedestrians().people())
+            if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) &&
+                p->role == Pedestrian::Role::Civilian && !p->keep && !p->stationed &&
+                glm::length(p->position - me) < best) {
+                best = glm::length(p->position - me);
+                owner = p.get();
+            }
+        check(owner != nullptr, "someone out walking near the player", best);
+        if (owner) {
+            if (!owner->dog) {
+                owner->dog = true;
+                owner->dogPos = owner->position + glm::vec3(0.8f, 0.0f, 0.0f);
+            }
+            const uint32_t ownerId = owner->id;
+            sim.pedestrians().injure(*owner, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f);
+            const int taken = city.dogsTaken();
+            bool vanCame = false, onPole = false;
+            const float took = run(sim, 300.0f, [&] {
+                vanCame |= crewOf(city, CrewKind::AnimalControl) != nullptr;
+                if (const Pedestrian* o = sim.pedestrians().find(ownerId))
+                    onPole |= o->dogHandler != 0;
+                return city.dogsTaken() > taken;
+            });
+            check(vanCame, "a kennel van came for the dog", vanCame);
+            check(onPole, "the officer led it on the catch pole", onPole);
+            check(city.dogsTaken() > taken, "the dog went to the shelter", took);
+            check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
         }
     }
 

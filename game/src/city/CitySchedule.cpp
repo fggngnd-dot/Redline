@@ -166,4 +166,56 @@ float sweepHour(const World& w, const Face& f)
 
 bool scofflaw(uint64_t slotId) { return hashOf(slotId, 0x5C0F) % 7u == 0u; }
 
+// ---- Potholes ---------------------------------------------------------------------------
+
+void potholesForBlock(const World& w, int bx, int bz, std::vector<Pothole>& out)
+{
+    out.clear();
+    if (w.blockKind(bx, bz) != BlockKind::Urban)
+        return;
+    for (int side = 0; side < 4; ++side) {
+        const Face f{bx, bz, side};
+        const FaceGeometry g = faceGeometry(w, f);
+        if (!g.street)
+            continue;
+        const uint64_t h = hashOf(0x9071E5u, w.settings().seed, bx, bz, side);
+        // Most faces have none; about a third have one, the odd one two.
+        const int roll = int(h % 100);
+        const int n = roll < 62 ? 0 : roll < 92 ? 1 : 2;
+        const float len = g.length();
+        for (int k = 0; k < n; ++k) {
+            const uint64_t hk = mixHash(h, uint64_t(k) + 1);
+            Pothole p;
+            p.id = hk;
+            p.face = f;
+            // Clear of the corners (junctions are resurfaced separately).
+            const float t = float((hk >> 8) % 1000) / 1000.0f;
+            p.along = 14.0f + t * std::max(1.0f, len - 28.0f);
+            if (k == 1)
+                p.along = std::fmod(p.along + len * 0.5f, std::max(1.0f, len - 28.0f)) + 14.0f;
+            // Where the right-hand wheels run, or the left-hand ones.
+            const float lateral = ((hk >> 20) & 1) ? 0.75f : -0.75f;
+            p.at = g.from + g.drive * p.along + g.out * (g.kerbToLane + lateral);
+            p.radius = 0.25f + float((hk >> 24) % 100) / 100.0f * 0.30f;
+            p.depth = 0.04f + float((hk >> 32) % 100) / 100.0f * 0.06f;
+            out.push_back(p);
+        }
+    }
+}
+
+PotholeTimes potholeTimes(uint64_t id, double clockHours)
+{
+    PotholeTimes t;
+    const int day = dayIndex(clockHours);
+    t.cycle = day / kPotholeCycle;
+    const uint64_t h = mixHash(id, uint64_t(t.cycle) + 77);
+    t.openDay = t.cycle * kPotholeCycle + int(h % 9);
+    // Reported, then the crew comes three to six days later (weekdays and weekends alike: Chicago runs weekend crews).
+    t.fixDay = t.openDay + 3 + int((h >> 8) % 4);
+    t.fixHour = kRoadShiftStart + 0.5f + float((h >> 16) % 1000) / 1000.0f * (kRoadShiftEnd - kRoadShiftStart - 1.5f);
+    return t;
+}
+
+uint64_t potholeKey(uint64_t id, int cycle) { return mixHash(id, uint64_t(cycle) * 2654435761u + 5); }
+
 } // namespace sandbox::city

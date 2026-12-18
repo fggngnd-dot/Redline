@@ -80,6 +80,8 @@ const char* crewName(CrewKind k)
     case CrewKind::Sweeper: return "street sweeper";
     case CrewKind::ParkingAide: return "parking aide";
     case CrewKind::Tow: return "Untied Road Towing";
+    case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
+    case CrewKind::AnimalControl: return "Animal Scare & Control";
     default: return "city crew";
     }
 }
@@ -127,6 +129,8 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_garbageModel = carModelWithLivery(Livery::Garbage);
     m_sweeperModel = carModelWithLivery(Livery::Sweeper);
     m_towModel = carModelWithLivery(Livery::TowTruck);
+    m_roadModel = carModelWithLivery(Livery::RoadCrew);
+    m_animalModel = carModelWithLivery(Livery::AnimalControl);
 }
 
 CityServices::~CityServices() = default;
@@ -165,6 +169,14 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
     }
     if (c.kind == CrewKind::Tow)
         m_towClaimed.erase(c.carId);
+    if (c.kind == CrewKind::Pothole)
+        m_potholesClaimed.erase(c.potholeKey);
+    if (c.kind == CrewKind::AnimalControl && people)
+        if (Pedestrian* owner = people->find(c.dogOwner)) {
+            owner->dogHandler = 0;
+            if (!c.dogAboard)
+                m_dogsClaimed.erase(c.dogOwner);
+        }
     for (const Crew::Job& j : c.jobs)
         if (j.cart)
             m_live.erase(j.cart);
@@ -180,6 +192,11 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_blocksClaimed.clear();
     m_facesClaimed.clear();
     m_towClaimed.clear();
+    m_potholesClaimed.clear();
+    m_potholesWatched.clear();
+    m_workZones.clear();
+    m_dogsClaimed.clear();
+    m_dogAlone.clear();
     m_blocksWatched.clear();
     m_facesWatched.clear();
     m_prompt.clear();
@@ -1159,12 +1176,26 @@ void CityServices::stepTow(const World& w, const CityInput& in, Crew& c, Traffic
     Pedestrian* p = c.people.empty() ? nullptr : people.find(c.people.front());
     if (!c.loaded) {
         if (!working(p)) {
-            if (p)
-                p->keep = false;
-            c.people.clear();
-            c.phase = Crew::Phase::Leaving; // scared off
+            // Scared off or knocked down: they come back once they've calmed down (a street
+            // fight down the block isn't the end of the job); after 45 s the truck gives up.
+            const bool lost = !p || p->wounds.dead || p->state == Pedestrian::State::Carried;
+            if (!lost && (p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle ||
+                          p->state == Pedestrian::State::WaitingToCross || p->state == Pedestrian::State::Crossing) &&
+                p->sinceScare > 6.0f) {
+                p->state = Pedestrian::State::Responding;
+                p->orders = {};
+                p->keep = true;
+            }
+            c.lostCrew += dt;
+            if (lost || c.lostCrew > 45.0f) {
+                if (p)
+                    p->keep = false;
+                c.people.clear();
+                c.phase = Crew::Phase::Leaving; // scared off for good
+            }
             return;
         }
+        c.lostCrew = 0.0f;
         const glm::quat r = car->current.rotation;
         const glm::vec3 nose = car->current.position + r * glm::vec3(0.0f, 0.0f, m_models[size_t(car->model)].halfExtents.z + 0.55f);
         goTo(*p, flat(nose), 1.6f, 0.45f);
@@ -1344,6 +1375,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     if (m_scanTimer <= 0.0f) {
         m_scanTimer = 1.0f;
         watchBlocks(w, in);
+        watchPotholes(w, in);
         checkPlayerCar(w, in, traffic, people, cars);
         // CITY_DEBUG=1: every crew once a second.
         static const bool debug = std::getenv("CITY_DEBUG") != nullptr;
@@ -1367,8 +1399,11 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                                 int(a->arrived), int(a->hold));
                 std::printf("\n");
             }
-        if (traffic && people)
+        if (traffic && people) {
             director(w, in, *traffic, *people, cars);
+            roadDirector(w, in, *traffic, *people);
+            animalDirector(w, in, *traffic, *people);
+        }
     }
     // Tows waiting for a truck (one at a time).
     if (traffic && people && !m_pendingTows.empty() && crewsOut(CrewKind::Tow) == 0) {
@@ -1386,6 +1421,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         return;
     }
     const glm::vec2 me = flat(in.player);
+    m_workZones.clear();
     for (size_t i = 0; i < m_crews.size();) {
         Crew& c = *m_crews[i];
         switch (c.kind) {
@@ -1393,6 +1429,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Sweeper: stepSweeper(w, c, *traffic, dt); break;
         case CrewKind::ParkingAide: stepAide(w, c, *people, cars, dt); break;
         case CrewKind::Tow: stepTow(w, in, c, *traffic, *people, cars, dt); break;
+        case CrewKind::Pothole: stepPothole(w, c, *traffic, *people, dt); break;
+        case CrewKind::AnimalControl: stepAnimal(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1413,6 +1451,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             }
             if (c.kind == CrewKind::Sweeper && c.phase != Crew::Phase::Leaving)
                 m_facesSwept.insert(faceKey(c.face));
+            if (c.kind == CrewKind::Pothole && c.phase != Crew::Phase::Leaving)
+                m_potholesFixed.insert(c.potholeKey); // finished out of sight
             removeCrew(c, traffic, people);
             m_crews.erase(m_crews.begin() + std::ptrdiff_t(i));
             continue;

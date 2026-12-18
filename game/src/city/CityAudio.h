@@ -6,6 +6,8 @@
 //   * a street sweeper's brooms scrubbing the gutter
 //   * a flatbed tow truck backing up to the car (its beeper), the bed tilting
 //     down and back, the winch hauling the car up
+//   * a pothole crew shovelling hot patch out of the hot box and raking it in
+//   * your own wheels thumping into a pothole (heard inside the car)
 // The trucks' engines are the traffic's (CarAudio::traffic).
 #include <redline/SoundBank.h>
 #include <glm/vec3.hpp>
@@ -33,11 +35,14 @@ public:
     int tips() const { return m_tips; }
     int brakes() const { return m_brakes; }
     int bedMoves() const { return m_bedMoves; }
+    int potholeThumps() const { return m_thumps; }
+    int shovels() const { return m_shovels; }
     // How loud each working loop is right now (0..1).
     float packerGain() const;
     float broomGain() const;
     float winchGain() const;
     float beeperGain() const;
+    float rakeGain() const;
 
 private:
     struct Seen {
@@ -56,11 +61,12 @@ private:
     void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed;
-    Loop m_packer, m_brooms, m_winch, m_beeper;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
-    int m_tips = 0, m_brakes = 0, m_bedMoves = 0;
+    int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;
+    int m_potholeHits = -1; // the simulation's count last time (-1: not looked yet)
 };
 
 } // namespace sandbox::city

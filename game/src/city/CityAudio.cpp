@@ -39,6 +39,8 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_tip = bank.takes("city/cart_tip");
     m_brake = bank.takes("city/air_brake");
     m_bed = bank.takes("city/tow_bed");
+    m_pothole = bank.takes("city/pothole");
+    m_shovel = bank.takes("city/shovel");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -50,12 +52,14 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_brooms, "city/brooms");
     make(m_winch, "city/winch");
     make(m_beeper, "city/beeper");
+    make(m_rake, "city/rake");
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
 float CityAudio::broomGain() const { return m_brooms.level; }
 float CityAudio::winchGain() const { return m_winch.level; }
 float CityAudio::beeperGain() const { return m_beeper.level; }
+float CityAudio::rakeGain() const { return m_rake.level; }
 
 void CityAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
                         const glm::vec3& right, float reach)
@@ -93,7 +97,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -107,7 +111,18 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper;
+    Best packer, brooms, winch, beeper, rake;
+
+    // Your wheels dropping into a pothole: a thump up through the car (not muffled: you're in it).
+    if (sim.potholeHits() != m_potholeHits) {
+        if (m_potholeHits >= 0) {
+            const auto& t = sim.lastPotholeThump();
+            oneShot(m_pothole, listener + right * (glm::dot(t.position - listener, right) > 0.0f ? 0.4f : -0.4f),
+                    0.45f + 0.5f * t.strength, listener, right, 40.0f);
+            ++m_thumps;
+        }
+        m_potholeHits = sim.potholeHits();
+    }
     auto consider = [&](Best& b, float gain, const glm::vec3& at, float reach) {
         const float heard = gain * falloff(glm::length(at - listener), reach);
         if (gain > 0.0f && heard >= b.heard) {
@@ -178,7 +193,30 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
                 consider(winch, 0.5f, truck, 80.0f);
             break;
         }
-        case CrewKind::ParkingAide: break;
+        case CrewKind::Pothole: {
+            const bool working = c.phase == Crew::Phase::Working;
+            if (near && working && was.phase == int(Crew::Phase::Driving)) {
+                oneShot(m_brake, truck + glm::vec3(0, 1.0f, 0), 0.6f * muffle, listener, right, 120.0f);
+                ++m_brakes;
+            }
+            // (Stages from RoadCrews.cpp: 12 shovelling at the hot box, 14 raking, 15 sweeping it down.)
+            now.steps.resize(c.jobs.size(), 0);
+            for (size_t k = 0; k < c.jobs.size() && k < c.people.size(); ++k) {
+                const int stage = c.jobs[k].stage;
+                const Pedestrian* p = people.find(c.people[k]);
+                if (p && stage == 12 && (k >= was.steps.size() || was.steps[k] != 12)) {
+                    oneShot(m_shovel, p->position + glm::vec3(0, 0.5f, 0), 0.7f * muffle, listener, right, 60.0f);
+                    ++m_shovels;
+                }
+                if (p && (stage == 14 || stage == 15))
+                    consider(rake, stage == 14 ? 0.55f : 0.35f, p->position, 60.0f);
+                now.steps[k] = stage;
+            }
+            break;
+        }
+        case CrewKind::ParkingAide:
+        case CrewKind::AnimalControl:
+        default: break;
         }
         seen[c.id] = std::move(now);
     }
@@ -188,6 +226,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
     loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
     loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);
     loop(m_beeper, beeper.gain * muffle, beeper.at, listener, right, 140.0f, dt);
+    loop(m_rake, rake.gain * muffle, rake.at, listener, right, 60.0f, dt);
 }
 
 } // namespace sandbox::city

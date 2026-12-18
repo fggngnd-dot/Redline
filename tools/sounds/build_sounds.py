@@ -165,6 +165,11 @@ SOUNDS = [
     ('city/tow_bed', 'hit', [T(273351, 244.5, 254.5)]),
     ('city/winch', 'loop', [T(273351, 300.0, 312.0)]),
     ('city/air_brake', 'hit', [T(504865, 0.0, 2.5), T(273351, 399.6, 403.0), T(192170, 9.0, 11.6)]),
+    # Road crews: a car's wheel dropping into a pothole (heard from inside), a shovel of
+    # hot patch out of the hot box, raking it into the hole.
+    ('city/pothole', 'hit', [T(327712, 4.0, 5.2), T(327712, 6.0, 7.2), T(327712, 9.2, 10.4)]),
+    ('city/shovel', 'hit', [T(787858, 4.0, 6.0), T(787858, 7.8, 9.0)]),
+    ('city/rake', 'loop', [T(496721, 3.0, 9.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
