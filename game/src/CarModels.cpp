@@ -510,6 +510,18 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+    { // ComEdy Electric's line truck: the same medium-duty cab with a utility body (tool
+      // compartments down both sides) and an articulating aerial device on a turret at the
+      // back: two booms folded forward over the cab and a fibreglass bucket (the boom and
+      // bucket are drawn by the game, city/CityView.cpp, so they can rise).
+        CarDesign d = rollback;
+        d.make = "Fraud";
+        d.model = "F-750 Halt-Tek Bucket";
+        d.livery = Livery::Utility;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
     { // Animal Scare & Control: a box van, kennel compartments down both sides of the box.
         CarDesign d;
         for (const CarDesign& e : list)
@@ -1942,6 +1954,8 @@ glm::vec3 liveryBase(Livery l)
 const glm::vec3 kSanBlue{0.06f, 0.22f, 0.52f}, kSweepOrange{0.95f, 0.38f, 0.04f}, kTowRed{0.70f, 0.05f, 0.04f};
 // DOT orange, Animal Scare & Control green.
 const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20f};
+// ComEdy navy.
+const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2003,6 +2017,10 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::RoadCrew:
             if (side && p.y > belt - 0.40f && p.y < belt - 0.18f)
                 c = kDotOrange;
+            break;
+        case Livery::Utility:
+            if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
+                c = kComEdyNavy;
             break;
         case Livery::AnimalControl:
             if (side && p.y > belt - 0.36f && p.y < belt - 0.10f)
@@ -2168,6 +2186,38 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         for (float x : {-hw, hw})
             for (float z : {zBack, zFront})
                 out.physics.hullPoints.push_back({x, wallY, z});
+    }
+    if (d.livery == Livery::Utility) {
+        // The utility body: white tool compartments down both sides, a flat deck between them,
+        // the boom's turret pedestal at the back and its rest over the cab.
+        const float zFront = half - d.backlightBase - 0.2f, zBack = -half - 0.02f;
+        const float floorY = 1.20f, boxY = 2.05f;
+        const glm::vec3 white{0.95f, 0.95f, 0.94f}, steel{0.30f, 0.30f, 0.31f};
+        mb.box({-hw + 0.04f, floorY - 0.12f, zBack}, {hw - 0.04f, floorY, zFront}, steel, Material::Metal);
+        for (float sx : {-1.0f, 1.0f}) {
+            const float x0 = sx > 0 ? hw - 0.55f : -hw + 0.02f, x1 = sx > 0 ? hw - 0.02f : -hw + 0.55f;
+            mb.box({x0, 0.62f, zBack + 0.05f}, {x1, boxY, zFront}, white, Material::Paint);
+            if (!far)
+                for (int i = 0; i < 4; ++i) {
+                    // Compartment doors: alloy handles and seams.
+                    const float z0 = zBack + 0.15f + float(i) * (zFront - zBack - 0.2f) / 4.0f;
+                    const float xs = sx * (hw - 0.005f);
+                    mb.box({std::min(xs, xs + sx * 0.012f), 0.7f, z0}, {std::max(xs, xs + sx * 0.012f), boxY - 0.08f, z0 + 0.025f},
+                           black, Material::Plain);
+                    mb.box({std::min(xs, xs + sx * 0.03f), 1.45f, z0 + 0.3f}, {std::max(xs, xs + sx * 0.03f), 1.5f, z0 + 0.5f}, alloy,
+                           Material::Metal);
+                }
+        }
+        // Turret pedestal (the game draws the turret, booms and bucket on top of it).
+        const float tz = zBack + 1.3f;
+        mb.box({-0.45f, floorY, tz - 0.45f}, {0.45f, 2.55f, tz + 0.45f}, white, Material::Paint);
+        // The boom rest over the cab, and the outrigger housings under the back.
+        mb.box({-0.08f, 2.05f, zFront - 0.10f}, {0.08f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+        mb.box({-0.35f, 2.95f, zFront - 0.10f}, {0.35f, 3.05f, zFront + 0.05f}, steel, Material::Metal);
+        mb.box({-hw + 0.1f, 0.45f, zBack + 0.35f}, {hw - 0.1f, 0.65f, zBack + 0.75f}, black, Material::Plain);
+        for (float x : {-hw, hw})
+            for (float z : {zBack, zFront})
+                out.physics.hullPoints.push_back({x, boxY, z});
     }
     if (d.livery == Livery::AnimalControl && !far) {
         // Kennel doors down both sides of the box: louvred aluminium hatches.

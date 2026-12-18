@@ -203,7 +203,55 @@ void strip(MeshBuilder& mb, const World& w, RoadKind kind, glm::vec2 corner, boo
     }
 }
 
+// The poles of one strip, without building anything (the same spots, lean and
+// transformer drums as strip() and pole() make).
+void stripSites(const World& w, RoadKind kind, glm::vec2 corner, bool alongX, float acrossOff, uint64_t seed, std::vector<PoleSite>& out)
+{
+    const float rw = w.roadWidth();
+    const glm::vec3 along = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+    // The road's middle is at rw / 2 across the strip.
+    const float toRoadSign = acrossOff > rw * 0.5f ? -1.0f : 1.0f;
+    for (int k = 0; k < 2; ++k) {
+        const float a = rw + 19.5f + kPoleSpacing * float(k);
+        const glm::vec2 p = alongX ? glm::vec2(corner.x + a, corner.y + acrossOff) : glm::vec2(corner.x + acrossOff, corner.y + a);
+        PoleSite s;
+        s.base = {p.x, groundFor(w, kind, p), p.y};
+        if (kind == RoadKind::Country && s.base.y < 0.4f)
+            continue;
+        Random rng(hashOf(seed, 3, k));
+        const glm::vec3 lean(rng.range(-0.06f, 0.06f), 0.0f, rng.range(-0.06f, 0.06f));
+        (void)rng.range(0.85f, 1.15f); // tint
+        (void)rng.range(0.85f, 1.1f);  // crossarm tint
+        s.transformer = rng.chance(0.28f);
+        s.id = hashOf(seed, 0x701e, k);
+        s.top = s.base + glm::vec3(0.0f, kPoleHeight, 0.0f) + lean;
+        s.along = along;
+        s.toRoad = alongX ? glm::vec2(0.0f, toRoadSign) : glm::vec2(toRoadSign, 0.0f);
+        s.street = kind == RoadKind::Street;
+        out.push_back(s);
+    }
+}
+
 } // namespace
+
+void polesForBlock(const World& w, int bx, int bz, std::vector<PoleSite>& out)
+{
+    const int n = w.blocksPerSide();
+    if (bx < 1 || bz < 1 || bx >= n - 1 || bz >= n - 1 || w.blockKind(bx, bz) == BlockKind::Landmark)
+        return;
+    const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
+    const uint64_t seed = hashOf(w.settings().seed, 0x9013, bx, bz);
+    if (polesX(w, bx, bz)) {
+        const RoadKind kind = w.roadX(bx, bz);
+        const float off = acrossOffset(w, kind, w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx, bz - 1) == BlockKind::Urban);
+        stripSites(w, kind, c, true, off, hashOf(seed, 1), out);
+    }
+    if (polesZ(w, bx, bz)) {
+        const RoadKind kind = w.roadZ(bx, bz);
+        const float off = acrossOffset(w, kind, w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx - 1, bz) == BlockKind::Urban);
+        stripSites(w, kind, c, false, off, hashOf(seed, 2), out);
+    }
+}
 
 void powerLinesForBlock(MeshBuilder& mb, const World& w, int bx, int bz, bool far, bool forCollision)
 {

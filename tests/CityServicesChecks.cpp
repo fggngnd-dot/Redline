@@ -40,6 +40,7 @@ namespace {
 
 int g_failures = 0;
 float g_rake = 0.0f;
+float g_hydraulic = 0.0f;
 
 void check(bool ok, const std::string& what, double value)
 {
@@ -76,6 +77,7 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
             g_winch = std::max(g_winch, g_audio->winchGain());
             g_beeper = std::max(g_beeper, g_audio->beeperGain());
             g_rake = std::max(g_rake, g_audio->rakeGain());
+            g_hydraulic = std::max(g_hydraulic, g_audio->hydraulicGain());
         }
         for (auto& e : sim.takeCityEvents()) {
             std::printf("    city event %d: %s ($%d)\n", int(e.kind), e.text.c_str(), e.amount);
@@ -569,6 +571,187 @@ int main()
             check(onPole, "the officer led it on the catch pole", onPole);
             check(city.dogsTaken() > taken, "the dog went to the shelter", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
+        }
+    }
+
+    std::printf("ComEdy line crew works a pole:\n");
+    {
+        // Poles stand along the streets of the industrial and bungalow districts.
+        const glm::vec3 me = sim.player().feet();
+        int poles = 0, drums = 0;
+        const PoleSite* nearest = nullptr;
+        float best = 1e30f;
+        for (int bz = w.blockZ(me.z - 1500.0f); bz <= w.blockZ(me.z + 1500.0f); ++bz)
+            for (int bx = w.blockX(me.x - 1500.0f); bx <= w.blockX(me.x + 1500.0f); ++bx)
+                for (const PoleSite& p : city.poles(w, bx, bz)) {
+                    ++poles;
+                    drums += p.transformer;
+                    const float d = glm::length(glm::vec2(p.base.x - me.x, p.base.z - me.z));
+                    if (d < best) {
+                        best = d;
+                        nearest = &p;
+                    }
+                }
+        check(poles > 20, "street poles in the districts round about", poles);
+        check(drums > poles / 8 && drums < poles / 2, "some carry a transformer drum", poles ? double(drums) / poles : 0.0);
+        if (nearest) {
+            // Stand on the sidewalk a little way along from it.
+            const glm::vec3 at = nearest->base + nearest->along * 12.0f;
+            sim.dropPlayerAt(at.x, at.z, 0.0f);
+            run(sim, 3.0f);
+        }
+        const int done = city.lineJobsDone();
+        const bool sent = sim.sendCityCrew(CrewKind::LineCrew);
+        check(sent, "a line crew was sent", sent);
+        const Crew* crew = crewOf(city, CrewKind::LineCrew);
+        bool bucketTruck = false;
+        if (crew)
+            if (const TrafficAgent* a = sim.traffic().findAgent(crew->agent))
+                bucketTruck = carCatalogue()[size_t(a->model)].livery == Livery::Utility;
+        check(bucketTruck, "in the Halt-Tek bucket truck", bucketTruck);
+        const uint32_t crewId = crew ? crew->id : 0;
+        float legs = 0.0f, lift = 0.0f, raised = 0.0f, reach = 1e30f;
+        int cones = 0, zones = 0;
+        bool hammering = false, groundWatch = false;
+        const float took = run(sim, 420.0f, [&] {
+            const Crew* c = crewById(city, crewId);
+            if (!c)
+                return true;
+            legs = std::max(legs, c->outriggers);
+            lift = std::max(lift, c->lift);
+            cones = std::max(cones, c->conesOut);
+            zones += !city.workZones().empty() && c->phase == Crew::Phase::Working;
+            for (size_t i = 0; i < c->people.size(); ++i)
+                if (const Pedestrian* p = sim.pedestrians().find(c->people[i])) {
+                    raised = std::max(raised, p->raised);
+                    hammering |= p->activity == motion::Activity::Hammer && p->orders.action == Pedestrian::Action::Work;
+                    if (p->raised > 5.0f)
+                        reach = std::min(reach, glm::length(p->position - c->bucketAt));
+                    groundWatch |= p->raised < 0.1f && p->orders.hasFace && p->orders.face.y > p->position.y + 5.0f;
+                }
+            return city.lineJobsDone() > done && c->phase == Crew::Phase::Leaving;
+        });
+        const Crew* after = crewById(city, crewId);
+        check(legs >= 1.0f, "outriggers down on the road", legs);
+        check(cones >= 4, "the truck was coned off", cones);
+        check(zones > 0, "the lane was closed while they worked", zones);
+        check(lift >= 1.0f, "the boom went all the way up", lift);
+        check(raised > 6.0f, "the lineman rode the bucket up the pole (m)", raised);
+        check(reach < 1.0f, "the bucket put him at the crossarm (m off)", reach);
+        check(hammering, "he worked on the line up there", hammering);
+        check(groundWatch, "the groundman watched from the foot of the pole", groundWatch);
+        check(city.lineJobsDone() > done, "the line work was done", took);
+        check(!after || (after->lift <= 0.0f && after->conesOut == 0 && after->outriggers <= 0.0f), "boom stowed, cones and legs in again",
+              after ? after->lift + float(after->conesOut) + after->outriggers : 0.0);
+        check(g_hydraulic > 0.2f, "the hydraulic pump is heard (recorded)", g_hydraulic);
+    }
+
+    std::printf("Rats, and the Bureau of Rodent Relations:\n");
+    {
+        // Night: the rats come out.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(22.0f - hour + 24.0f, 24.0f), false);
+        const glm::vec3 me = sim.player().feet();
+        int bx = 0, bz = 0;
+        float bestScore = -1.0f;
+        for (int z = w.blockZ(me.z - 700.0f); z <= w.blockZ(me.z + 700.0f); ++z)
+            for (int x = w.blockX(me.x - 700.0f); x <= w.blockX(me.x + 700.0f); ++x) {
+                const auto& holes = city.ratBurrows(w, x, z);
+                if (holes.size() < 2)
+                    continue;
+                const float score = city.rattiness(w, x, z);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bx = x;
+                    bz = z;
+                }
+            }
+        check(bestScore > 0.5f, "a ratty block of houses near here", bestScore);
+        const auto holes = city.ratBurrows(w, bx, bz);
+        check(!holes.empty(), "burrows beside its garbage carts", double(holes.size()));
+        // Watch from the corner of the block, out of their way.
+        const glm::vec2 corner = w.blockMin(bx, bz) + glm::vec2(1.5f);
+        sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+        auto ratsOn = [&] {
+            int n = 0;
+            for (const Rat& r : city.rats())
+                if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden)
+                    ++n;
+            return n;
+        };
+        int out = 0;
+        run(sim, 25.0f, [&] {
+            out = std::max(out, ratsOn());
+            return false;
+        });
+        check(out > 0, "at night they come out round the carts", out);
+        // Walk up on one: it bolts for its hole.
+        uint32_t ratId = 0;
+        for (const Rat& r : city.rats())
+            if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
+                ratId = r.id;
+                sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
+                break;
+            }
+        bool ran = false, hid = false;
+        run(sim, 8.0f, [&] {
+            for (const Rat& r : city.rats())
+                if (r.id == ratId) {
+                    ran |= r.state == Rat::State::Run;
+                    hid |= r.state == Rat::State::Hidden;
+                }
+            return hid;
+        });
+        check(ran, "a rat bolts when you come near", ran);
+        check(hid, "and dives down its burrow", hid);
+        check(city.ratSqueaks() > 0, "squeaking as they go", city.ratSqueaks());
+        if (g_audio->ratSqueaks() == 0) {
+            const glm::vec3 f = sim.player().feet();
+            const glm::vec2 q = city.lastSqueak();
+            std::printf("    (no squeak heard: nearest %.1f m flat; player %.1f %.1f %.1f, ground %.1f; last squeak %.1f %.1f, in car %d)\n",
+                        g_audio->nearestSqueak(), f.x, f.y, f.z, sim.world().groundHeight({f.x, f.z}), q.x, q.y,
+                        sim.playerCar() ? 1 : 0);
+        }
+        check(g_audio->ratSqueaks() > 0, "squeaks heard (recorded)", g_audio->ratSqueaks());
+
+        // The baiter.
+        sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+        run(sim, 2.0f);
+        const int baitedBefore = city.burrowsBaitedTotal();
+        const bool sent = sim.sendCityCrew(CrewKind::Rodent);
+        check(sent, "the Bureau of Rodent Relations sent a baiter", sent);
+        const Crew* crew = crewOf(city, CrewKind::Rodent);
+        const int cbx = crew ? crew->bx : bx, cbz = crew ? crew->bz : bz;
+        const uint32_t crewId = crew ? crew->id : 0;
+        bool kneeled = false;
+        run(sim, 400.0f, [&] {
+            const Crew* c = crewById(city, crewId);
+            if (!c)
+                return true;
+            for (uint32_t id : c->people)
+                if (const Pedestrian* p = sim.pedestrians().find(id))
+                    kneeled |= p->orders.action == Pedestrian::Action::Kneel;
+            return c->phase == Crew::Phase::Leaving;
+        });
+        const auto& baitHoles = city.ratBurrows(w, cbx, cbz);
+        int stamped = 0;
+        for (const glm::vec2& b : baitHoles)
+            stamped += city.burrowBaited(b);
+        check(kneeled, "he knelt at each hole to pour the bait", kneeled);
+        check(stamped == int(baitHoles.size()) && stamped > 0, "every burrow baited and stamped shut", stamped);
+        check(city.burrowsBaitedTotal() - baitedBefore == int(baitHoles.size()), "one visit per burrow", city.burrowsBaitedTotal() - baitedBefore);
+        check(city.blockBaited(cbx, cbz), "the block's down as baited", city.blockBaited(cbx, cbz));
+        check(heardEvent(CityEvent::Kind::Message), "you're told the block was baited", 0.0);
+        // Days later, at night again: hardly a rat.
+        if (cbx == bx && cbz == bz) {
+            city.ageBaiting(6);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            int later = 0;
+            run(sim, 25.0f, [&] {
+                later = std::max(later, ratsOn());
+                return false;
+            });
+            check(later < out, "a week on, the rats have died off", later);
         }
     }
 

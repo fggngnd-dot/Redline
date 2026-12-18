@@ -174,6 +174,8 @@ SOUNDS = [
     ('city/pothole', 'hit', [T(327712, 4.0, 5.2), T(327712, 6.0, 7.2), T(327712, 9.2, 10.4)]),
     ('city/shovel', 'hit', [T(787858, 4.0, 6.0), T(787858, 7.8, 9.0)]),
     ('city/rake', 'loop', [T(496721, 3.0, 9.0)]),
+    ('city/hydraulic', 'loop', [T(877385, 18.0, 20.2)]),
+    ('city/rat', 'calls', [T(143125, 0.0, 10.5), T(728086, 2.5, 9.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

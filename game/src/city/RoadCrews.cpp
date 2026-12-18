@@ -270,7 +270,7 @@ size_t CityServices::tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base)
         const bool gone = !p || p->wounds.dead || p->state == Pedestrian::State::Carried || (p->state == Pedestrian::State::Down && p->injury > 0.5f) ||
                           glm::length(flat(p->position) - base) > 150.0f;
         if (gone) {
-            std::printf("[city] %s crew %u lost a worker: %s\n", c.kind == CrewKind::Pothole ? "Pothole" : "Animal control", c.id,
+            std::printf("[city] %s %u lost a worker: %s\n", crewName(c.kind), c.id,
                         !p ? "gone" : p->wounds.dead ? "dead" : p->state == Pedestrian::State::Carried ? "carried off" : p->state == Pedestrian::State::Down ? "badly hurt" : "too far off");
             if (p)
                 p->keep = false, p->riding = false;

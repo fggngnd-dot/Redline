@@ -82,6 +82,8 @@ const char* crewName(CrewKind k)
     case CrewKind::Tow: return "Untied Road Towing";
     case CrewKind::Pothole: return "Dept. of Transportation pothole crew";
     case CrewKind::AnimalControl: return "Animal Scare & Control";
+    case CrewKind::LineCrew: return "ComEdy Electric line crew";
+    case CrewKind::Rodent: return "Bureau of Rodent Relations";
     default: return "city crew";
     }
 }
@@ -131,6 +133,11 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_towModel = carModelWithLivery(Livery::TowTruck);
     m_roadModel = carModelWithLivery(Livery::RoadCrew);
     m_animalModel = carModelWithLivery(Livery::AnimalControl);
+    m_lineModel = carModelWithLivery(Livery::Utility);
+    const auto& list = carCatalogue();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].model == "F-1500" && list[i].livery == Livery::None)
+            m_pickupModel = int(i);
 }
 
 CityServices::~CityServices() = default;
@@ -171,6 +178,14 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
         m_towClaimed.erase(c.carId);
     if (c.kind == CrewKind::Pothole)
         m_potholesClaimed.erase(c.potholeKey);
+    if (c.kind == CrewKind::LineCrew)
+        m_poleJobsClaimed.erase(c.pole.id);
+    if (c.kind == CrewKind::Rodent)
+        m_ratBlocksClaimed.erase(blockKey(c.bx, c.bz));
+    if (people && (c.kind == CrewKind::LineCrew))
+        for (uint32_t id : c.people)
+            if (Pedestrian* p = people->find(id))
+                p->raised = 0.0f;
     if (c.kind == CrewKind::AnimalControl && people)
         if (Pedestrian* owner = people->find(c.dogOwner)) {
             owner->dogHandler = 0;
@@ -197,6 +212,9 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_workZones.clear();
     m_dogsClaimed.clear();
     m_dogAlone.clear();
+    m_poleJobsClaimed.clear();
+    m_ratBlocksClaimed.clear();
+    m_rats.clear();
     m_blocksWatched.clear();
     m_facesWatched.clear();
     m_prompt.clear();
@@ -1403,6 +1421,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             director(w, in, *traffic, *people, cars);
             roadDirector(w, in, *traffic, *people);
             animalDirector(w, in, *traffic, *people);
+            lineDirector(w, in, *traffic, *people);
+            rodentDirector(w, in, *traffic, *people);
         }
     }
     // Tows waiting for a truck (one at a time).
@@ -1422,6 +1442,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    stepRats(w, in, people, traffic, dt);
     for (size_t i = 0; i < m_crews.size();) {
         Crew& c = *m_crews[i];
         switch (c.kind) {
@@ -1431,6 +1452,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Tow: stepTow(w, in, c, *traffic, *people, cars, dt); break;
         case CrewKind::Pothole: stepPothole(w, c, *traffic, *people, dt); break;
         case CrewKind::AnimalControl: stepAnimal(w, c, *traffic, *people, dt); break;
+        case CrewKind::LineCrew: stepLine(w, c, *traffic, *people, dt); break;
+        case CrewKind::Rodent: stepRodent(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1453,6 +1476,10 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                 m_facesSwept.insert(faceKey(c.face));
             if (c.kind == CrewKind::Pothole && c.phase != Crew::Phase::Leaving)
                 m_potholesFixed.insert(c.potholeKey); // finished out of sight
+            if (c.kind == CrewKind::LineCrew && c.phase != Crew::Phase::Leaving)
+                m_poleJobsDone.insert(c.poleJobKey);
+            if (c.kind == CrewKind::Rodent && c.phase != Crew::Phase::Leaving)
+                m_blockBaited[blockKey(c.bx, c.bz)] = dayIndex(m_clock);
             removeCrew(c, traffic, people);
             m_crews.erase(m_crews.begin() + std::ptrdiff_t(i));
             continue;

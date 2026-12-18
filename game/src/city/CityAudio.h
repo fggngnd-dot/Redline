@@ -8,6 +8,8 @@
 //     down and back, the winch hauling the car up
 //   * a pothole crew shovelling hot patch out of the hot box and raking it in
 //   * your own wheels thumping into a pothole (heard inside the car)
+//   * a line truck's hydraulic pump whining as the boom and outriggers move
+//   * rats squeaking as they bolt for their holes
 // The trucks' engines are the traffic's (CarAudio::traffic).
 #include <redline/SoundBank.h>
 #include <glm/vec3.hpp>
@@ -37,12 +39,15 @@ public:
     int bedMoves() const { return m_bedMoves; }
     int potholeThumps() const { return m_thumps; }
     int shovels() const { return m_shovels; }
+    int ratSqueaks() const { return m_squeaks; }
+    float nearestSqueak() const { return m_nearestSqueak; } // flat metres, closest squeak so far (tests)
     // How loud each working loop is right now (0..1).
     float packerGain() const;
     float broomGain() const;
     float winchGain() const;
     float beeperGain() const;
     float rakeGain() const;
+    float hydraulicGain() const;
 
 private:
     struct Seen {
@@ -50,6 +55,7 @@ private:
         int phase = 0;
         bool hooking = false, loaded = false;
         float packing = 0.0f; // seconds the packer blade still runs
+        float lift = 0.0f, outriggers = 0.0f; // line truck: where the boom and legs were
         std::vector<int> steps; // each laborer's job step
     };
     struct Loop {
@@ -61,12 +67,14 @@ private:
     void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
     int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;
     int m_potholeHits = -1; // the simulation's count last time (-1: not looked yet)
+    int m_ratCount = -1, m_squeaks = 0;
+    float m_nearestSqueak = 1e9f;
 };
 
 } // namespace sandbox::city

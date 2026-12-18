@@ -41,6 +41,7 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_bed = bank.takes("city/tow_bed");
     m_pothole = bank.takes("city/pothole");
     m_shovel = bank.takes("city/shovel");
+    m_rat = bank.takes("city/rat");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -53,6 +54,7 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_winch, "city/winch");
     make(m_beeper, "city/beeper");
     make(m_rake, "city/rake");
+    make(m_hydraulic, "city/hydraulic");
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
@@ -60,6 +62,7 @@ float CityAudio::broomGain() const { return m_brooms.level; }
 float CityAudio::winchGain() const { return m_winch.level; }
 float CityAudio::beeperGain() const { return m_beeper.level; }
 float CityAudio::rakeGain() const { return m_rake.level; }
+float CityAudio::hydraulicGain() const { return m_hydraulic.level; }
 
 void CityAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
                         const glm::vec3& right, float reach)
@@ -97,7 +100,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -111,7 +114,29 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake;
+    Best packer, brooms, winch, beeper, rake, hydraulic;
+
+    // A rat squeaking as it bolts (the simulation counts them).
+    // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
+    if (sim.city().ratSqueaks() != m_ratCount) {
+        const int total = sim.city().ratSqueaks();
+        if (m_ratCount >= 0) {
+            int played = 0;
+            for (int n = std::max(m_ratCount, total - CityServices::kSqueakRing); n < total && played < 3; ++n) {
+                const glm::vec2 q = sim.city().squeakAt(n);
+                const glm::vec3 at(q.x, sim.world().groundHeight(q) + 0.1f, q.y);
+                // Judged flat: the rat runs along whatever it's on, which can sit off the terrain height.
+                const float away = glm::length(glm::vec2(at.x - listener.x, at.z - listener.z));
+                m_nearestSqueak = std::min(m_nearestSqueak, away);
+                if (away < 25.0f) {
+                    oneShot(m_rat, at, 0.35f * muffle, listener, right, 25.0f);
+                    ++m_squeaks;
+                    ++played;
+                }
+            }
+        }
+        m_ratCount = total;
+    }
 
     // Your wheels dropping into a pothole: a thump up through the car (not muffled: you're in it).
     if (sim.potholeHits() != m_potholeHits) {
@@ -214,6 +239,20 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
             }
             break;
         }
+        case CrewKind::LineCrew: {
+            const bool working = c.phase == Crew::Phase::Working;
+            if (near && working && was.phase == int(Crew::Phase::Driving)) {
+                oneShot(m_brake, truck + glm::vec3(0, 1.0f, 0), 0.6f * muffle, listener, right, 120.0f);
+                ++m_brakes;
+            }
+            // The pump runs while the boom or the outriggers move.
+            now.lift = c.lift;
+            now.outriggers = c.outriggers;
+            const bool moving = std::abs(now.lift - was.lift) > 1e-5f || std::abs(now.outriggers - was.outriggers) > 1e-5f;
+            if (a && working && moving)
+                consider(hydraulic, 0.5f, truck + glm::vec3(0, 2.5f, 0), 90.0f);
+            break;
+        }
         case CrewKind::ParkingAide:
         case CrewKind::AnimalControl:
         default: break;
@@ -227,6 +266,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
     loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);
     loop(m_beeper, beeper.gain * muffle, beeper.at, listener, right, 140.0f, dt);
     loop(m_rake, rake.gain * muffle, rake.at, listener, right, 60.0f, dt);
+    loop(m_hydraulic, hydraulic.gain * muffle, hydraulic.at, listener, right, 90.0f, dt);
 }
 
 } // namespace sandbox::city

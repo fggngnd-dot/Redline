@@ -1,5 +1,6 @@
 #include "power/PowerGrid.h"
 
+#include "CarModels.h"
 #include "Pedestrians.h"
 #include "Random.h"
 #include "ShyTown.h"
@@ -20,7 +21,12 @@ namespace sandbox::power {
 
 namespace {
 
-constexpr int kTruckModel = 4;           // the Fraud F-1500 pickup, in utility white
+// ComEdy's line truck (the Halt-Tek bucket truck the city's line crews drive), else the F-1500 pickup.
+int truckModel()
+{
+    const int m = carModelWithLivery(Livery::Utility);
+    return m >= 0 ? m : 4;
+}
 constexpr uint32_t kCrewUnitBase = 0x40000000u;
 constexpr float kCrewRange = 450.0f;     // crews are only acted out this close to the player
 constexpr float kGateCutSeconds = 2.5f, kTripSeconds = 3.5f;
@@ -370,7 +376,7 @@ void PowerGrid::stepCrew(Substation& s, const glm::vec3& player, TrafficSystem* 
             if (glm::length(away) < 1.0f)
                 away = {1.0f, 0.0f};
             const glm::vec2 from = c + glm::normalize(glm::vec2(-away.y, away.x)) * 230.0f;
-            if (TrafficAgent* a = traffic->spawnService(m_world, kTruckModel, 0x00f0f0f0u + uint32_t(s.index), from, c,
+            if (TrafficAgent* a = traffic->spawnService(m_world, truckModel(), 0x00f0f0f0u + uint32_t(s.index), from, c,
                                                         kCrewUnitBase | uint32_t(++m_crewUnits))) {
                 s.truck = a->id;
                 a->orders.stopShort = 2.0f;
@@ -403,7 +409,7 @@ void PowerGrid::stepCrew(Substation& s, const glm::vec3& player, TrafficSystem* 
                 const glm::vec3 spots[2] = {L.crewSpot, L.cabinet + glm::vec3(0.0f, 0.0f, 0.6f)};
                 for (int k = 0; k < 2; ++k) {
                     const glm::vec3 feet = glm::vec3(a->position.x, 0.0f, a->position.z) + glm::vec3(float(k) * 1.2f - 0.6f, 0.0f, 0.0f);
-                    Pedestrian* p = people->spawnResponder(m_world, Pedestrian::Role::Civilian, (s.index * 5 + k * 7) % kCivilianLooks,
+                    Pedestrian* p = people->spawnResponder(m_world, Pedestrian::Role::Civilian, responderLook(ResponderLook::Lineworker),
                                                            feet, a->yaw, kCrewUnitBase);
                     if (!p)
                         continue;
