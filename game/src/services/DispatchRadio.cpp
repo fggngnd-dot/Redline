@@ -1,5 +1,7 @@
 #include "DispatchRadio.h"
 
+#include <redline/SoundBank.h>
+
 #include <redline/Log.h>
 #include <redline/Textures.h>
 
@@ -83,17 +85,6 @@ struct Biquad {
         y2 = y1;
         y1 = y;
         return y;
-    }
-};
-
-struct Noise {
-    uint32_t state;
-    float operator()()
-    {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        return float(state & 0xFFFFFF) / float(0x7FFFFF) - 1.0f;
     }
 };
 
@@ -619,22 +610,24 @@ bool SpeechEngine::speak(const RadioLine& line, std::vector<float>& samples, flo
 
 std::vector<float> radioTransmission(const std::vector<float>& speech, float rate, uint32_t seed, RadioVoice voice)
 {
-    Noise noise{seed * 747796405u + 2891336453u};
+    // The radio's own noises are real recordings (a walkie-talkie keying up,
+    // its squelch tail, static between stations); only the voice is TTS.
+    auto& bank = redline::audio::SoundBank::shared();
+    const auto tails = bank.takes("radio/squelch_tail");
+    const redline::audio::ClipPtr keyUp = bank.get("radio/key_up"), hissClip = bank.get("radio/static");
     const bool field = voice != RadioVoice::Dispatcher; // a car radio or a shoulder mic: a touch rougher
     std::vector<float> out;
     auto at = [&](float seconds) { return size_t(seconds * rate); };
+    auto append = [&](const redline::audio::ClipPtr& clip, float gain) {
+        if (!clip)
+            return;
+        const double step = double(clip->rate) / double(rate);
+        for (double f = 0.0; f < double(clip->frames()); f += step)
+            out.push_back(clip->mono(f) * gain);
+    };
 
-    // Keying up: a short breath of carrier hiss, then (dispatch's console) a soft two-tone chirp.
-    for (size_t i = 0; i < at(0.04f); ++i)
-        out.push_back(noise() * 0.10f * (1.0f - float(i) / float(at(0.04f))));
-    if (!field) {
-        const float tones[2] = {1250.0f, 1650.0f};
-        for (float hz : tones)
-            for (size_t i = 0; i < at(0.05f); ++i) {
-                const float t = float(i) / rate, env = std::min(1.0f, std::min(t, 0.05f - t) * 250.0f);
-                out.push_back(std::sin(2.0f * kPi * hz * t) * 0.14f * env);
-            }
-    }
+    // Keying up.
+    append(keyUp, field ? 0.22f : 0.15f);
     for (size_t i = 0; i < at(0.06f); ++i)
         out.push_back(0.0f);
 
@@ -655,31 +648,32 @@ std::vector<float> radioTransmission(const std::vector<float>& speech, float rat
         out.push_back(0.0f);
     const size_t voiceEnd = out.size();
     // Letting go: the squelch tail.
-    for (size_t i = 0; i < at(0.07f); ++i)
-        out.push_back(noise() * (field ? 0.13f : 0.08f) * (1.0f - float(i) / float(at(0.07f))));
+    if (!tails.empty())
+        append(tails[seed % tails.size()], field ? 0.3f : 0.2f);
 
     // The radio: the band speech is understood in, opened up to where consonants
     // live (s, t, k, f sit at 3-7 kHz; dispatch's console line is cleaner than a car
     // radio), the boxy low-mids cut so vowels don't smear, a lift for presence,
-    // gentle compression, and faint static under the voice. Nothing that covers words.
+    // gentle compression, and faint recorded static under the voice. Nothing that covers words.
     const float low = field ? 260.0f : 190.0f, high = std::min(field ? 4400.0f : 6000.0f, rate * 0.45f);
     Biquad hp1 = Biquad::highPass(low, rate), hp2 = Biquad::highPass(low, rate);
     Biquad lp1 = Biquad::lowPass(high, rate), lp2 = Biquad::lowPass(high, rate);
     Biquad mud = Biquad::peak(380.0f, rate, field ? -4.0f : -5.0f, 0.8f);
     Biquad presence = Biquad::peak(2900.0f, rate, field ? 4.0f : 4.5f, 0.8f);
     Biquad air = Biquad::peak(field ? 3900.0f : 5200.0f, rate, field ? 1.5f : 2.0f, 1.0f);
-    Biquad hiss = Biquad::highPass(1500.0f, rate);
     const float drive = field ? 1.5f : 1.15f, norm = std::tanh(drive);
-    float crackle = 0.0f;
+    double hissPos = hissClip ? double(seed % 9973u) / 9973.0 * double(hissClip->frames()) : 0.0;
+    const double hissStep = hissClip ? double(hissClip->rate) / double(rate) : 0.0;
     for (size_t i = 0; i < out.size(); ++i) {
         float s = out[i];
         if (i >= voiceStart && i < voiceEnd) {
             s = std::tanh(s * drive) / norm * 0.75f; // quiet syllables come up, peaks stay put
-            s += hiss(noise()) * (field ? 0.01f : 0.005f);
-            if (field && noise() > 0.99985f)
-                crackle = 0.05f;
-            s += crackle * noise();
-            crackle *= 0.95f;
+            if (hissClip) {
+                s += hissClip->mono(hissPos) * (field ? 0.06f : 0.03f);
+                hissPos += hissStep;
+                if (hissPos >= double(hissClip->frames() - 1))
+                    hissPos = 0.0;
+            }
         }
         s = air(presence(mud(lp2(lp1(hp2(hp1(s)))))));
         out[i] = std::clamp(s, -0.98f, 0.98f);

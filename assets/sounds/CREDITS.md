@@ -1,0 +1,86 @@
+# Sound credits
+
+Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones;
+only the police radio voices are text-to-speech). The recordings come from
+[Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for
+commercial use, with credit). Never NC. They were cut, levelled and looped by
+`tools/sounds/build_sounds.py` from the Freesound high-quality previews.
+
+| Used for | Recording | By | Licence |
+|---|---|---|---|
+| cars/crash_glass | [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/crash_light | [Metal Hit 2 ](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| cars/honk | [CarHorn_Takes](https://freesound.org/people/BaggoNotes/sounds/719428/) | BaggoNotes | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk | [Car Horn Honk 01- Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553150/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/honk | [Car Horn Honk 02 - Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553149/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road | [Car rolling on asphalt .wav](https://freesound.org/people/orlandorizo/sounds/591079/) | orlandorizo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_ambulance | [Ambulance siren](https://freesound.org/people/stereobrother/sounds/445344/) | stereobrother | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_fire | [Fire Truck w-Siren & Air Horn.mp3](https://freesound.org/people/mrrap4food/sounds/619087/) | mrrap4food | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/siren_police | [MISC_Police_Siren_Wailer_Static_001.wav](https://freesound.org/people/conleec/sounds/159753/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/tyre_squeal | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/flat6 | [vehicle car porsche 911 revving engine motor boxer](https://freesound.org/people/jerry.berumen/sounds/772802/) | jerry.berumen | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [20_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162512/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162515/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162518/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline4 | [21_6500_D6.wav](https://freesound.org/people/Chippy569/sounds/162521/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/inline6 | [Toyota Altezza Lexus IS200 1G-FE from idle to accelerate to idle and turn off](https://freesound.org/people/qopsinonstudios/sounds/768641/) | qopsinonstudios | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v6 | [Car Revving (Engine and Exhaust Mix)](https://freesound.org/people/EvanBoyerman/sounds/755999/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v6 | [Sports Car Idling - Exhaust](https://freesound.org/people/EvanBoyerman/sounds/754777/) | EvanBoyerman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v8 | [1953 Studebaker Idle up to 6000rpm](https://freesound.org/people/lonemonk/sounds/238847/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engines/v8 | [DR0000_0011DynoRunUp1250HPChevV8engine.mp3](https://freesound.org/people/Ears68/sounds/177185/) | Ears68 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/v8 | [Chrysler Start and Idle (Exhaust perspective)](https://freesound.org/people/lonemonk/sounds/240671/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fight/bat_hit | [Bat Hit Against Wall.wav](https://freesound.org/people/Kane53126/sounds/257929/) | Kane53126 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/big_whoosh | [Stick-Swoosh Whoosh ](https://freesound.org/people/Hitrison/sounds/216675/) | Hitrison | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fight/knife | [Knife Stab.wav](https://freesound.org/people/Mixedupmoviestuff/sounds/179222/) | Mixedupmoviestuff | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/punch | [Hitting in a Face](https://freesound.org/people/florianreichelt/sounds/460509/) | florianreichelt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/punch | [Face Punch, Body Impact, 4x](https://freesound.org/people/Kinoton/sounds/503277/) | Kinoton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/whoosh | [Whoosh](https://freesound.org/people/qubodup/sounds/60013/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fight/whoosh | [swosh-22.flac](https://freesound.org/people/qubodup/sounds/60009/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/casing | [Brass bullet shell casing drop onto concrete, multiple takes](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/distant | [Distant gun shots with wind noise.wav](https://freesound.org/people/moosegravy/sounds/435407/) | moosegravy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/distant | [Gunshot, Distant, A.wav](https://freesound.org/people/InspectorJ/sounds/417345/) | InspectorJ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/dry_click | [9mm Handgun Being Dry Fired](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674568/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/dry_click | [Pistol Dry Fire (Bersa BP9CC 9x19)](https://freesound.org/people/Sophia_C/sounds/467183/) | Sophia_C | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/holster | [Holster Pistol](https://freesound.org/people/nioczkus/sounds/388819/) | nioczkus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/holster | [Unholster Gun](https://freesound.org/people/qubodup/sounds/688765/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_flesh | [VisceralBulletImpacts.wav](https://freesound.org/people/u1769092/sounds/423301/) | u1769092 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_glass | [BROKEN CAR WINDOW.wav](https://freesound.org/people/thecommondanger/sounds/587928/) | thecommondanger | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_hard, ui/error | [concrete block hit 5x.wav](https://freesound.org/people/FreqMan/sounds/25844/) | FreqMan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/impact_metal | [HeavyBulletPing.mp3](https://freesound.org/people/wilhellboy/sounds/351371/) | wilhellboy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/impact_metal | [bullet hits the car](https://freesound.org/people/BorekPL/sounds/399550/) | BorekPL | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/mag_in, guns/mag_out | [A Glock handgun having its magazine removed and re-inserted // 3 takes](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/854460/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol | [9mm pistol shot](https://freesound.org/people/michorvath/sounds/427592/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pistol, guns/smg | [Glock 19X](https://freesound.org/people/areniporgen/sounds/828786/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pump, guns/shotgun | [Mossberg 500A - 1 shot and pump](https://freesound.org/people/AnthonyChan0/sounds/159710/) | AnthonyChan0 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/pump | [Pump Action Shotgun](https://freesound.org/people/awrmacd/sounds/387190/) | awrmacd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/ricochet | [ricochet.mp3](https://freesound.org/people/cedarstudios/sounds/148840/) | cedarstudios | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rifle | [AR15 rifle shot](https://freesound.org/people/michorvath/sounds/427596/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/rifle | [Semi-Auto Rifle Shot (Open Field/Mixed)](https://freesound.org/people/EvanBoyerman/sounds/378204/) | EvanBoyerman | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/rifle | [FN SCAR-H](https://freesound.org/people/areniporgen/sounds/702225/) | areniporgen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_casing | [empty shotgun shells/casings hitting ground bouncing](https://freesound.org/people/Metrolynn/sounds/620929/) | Metrolynn | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_in | [Shotgun Shell Load](https://freesound.org/people/Bratish/sounds/500293/) | Bratish | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shell_in | [shell load.ogg](https://freesound.org/people/CeebFrack/sounds/108793/) | CeebFrack | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/shotgun | [20 gauge shotgun gunshot](https://freesound.org/people/michorvath/sounds/427595/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| radio/key_up | [Radio Buzz / Squelch 1](https://freesound.org/people/magnuswaker/sounds/522164/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [Walkie-talkie end of transmission](https://freesound.org/people/LukaCafuka/sounds/760245/) | LukaCafuka | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [End radio transmission](https://freesound.org/people/ReadeOnly/sounds/47646/) | ReadeOnly | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/squelch_tail | [Radio Sign Off / Squelch](https://freesound.org/people/JovianSounds/sounds/524205/) | JovianSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| radio/static | [Radio Static.mp3](https://freesound.org/people/Percy%20Duke/sounds/23503/) | Percy Duke | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| ui/back | [Fuze Switch Flick](https://freesound.org/people/LordForklift/sounds/448394/) | LordForklift | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/confirm | [Switch Flip #1](https://freesound.org/people/IanStarGem/sounds/278205/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/move | [Switch Flip #2](https://freesound.org/people/IanStarGem/sounds/278204/) | IanStarGem | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/slider | [Old SLR film camera film advance lever and shutter button click](https://freesound.org/people/khenshom/sounds/516486/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/sting_hit | [Big stereo metal hit](https://freesound.org/people/LPA134/sounds/329515/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| ui/sting_rev | [23_StartBig_D6.wav](https://freesound.org/people/Chippy569/sounds/162525/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
