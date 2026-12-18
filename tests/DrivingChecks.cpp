@@ -8,6 +8,7 @@
 // check failed.
 
 #include "../game/src/CarModels.h"
+#include "../game/src/vehicles/Handling.h"
 
 #include <redline/physics/PhysicsWorld.h>
 #include <redline/physics/Vehicle.h>
@@ -19,7 +20,9 @@
 #include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <fstream>
 #include <memory>
+#include <sstream>
 
 using namespace redline::physics;
 
@@ -77,9 +80,27 @@ int main()
 {
     // REDLINE_CAR=text: only the models whose name contains it.
     const char* only = std::getenv("REDLINE_CAR");
+    // The cars as the game has them: built-in values, their tyres, then the handling file.
+    std::vector<sandbox::CarModelData> models;
+    for (const sandbox::CarDesign& d : sandbox::carCatalogue())
+        models.push_back(sandbox::buildCarModel(d));
+    sandbox::fitBuiltInTyres(models);
+    const std::vector<sandbox::CarModelData> builtIn = models;
+    std::string handlingText;
+    if (const std::string path = sandbox::handlingPath(); !path.empty()) {
+        std::ifstream f(path, std::ios::binary);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        handlingText = ss.str();
+        std::string report;
+        const bool read = sandbox::applyHandling(handlingText, models, &report);
+        std::printf("Handling file %s%s\n%s", path.c_str(), read ? "" : " (unreadable)", report.c_str());
+        check(read && report.empty(), "the handling file reads with no problems", double(report.size()));
+    }
     std::printf("%-26s %8s %8s %8s %9s %8s %8s\n", "car", "0-100 s", "top km/h", "100-0 m", "corner g", "drift deg", "ride cm");
-    for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
-        const sandbox::CarModelData model = sandbox::buildCarModel(d);
+    for (size_t mi = 0; mi < models.size(); ++mi) {
+        const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+        const sandbox::CarModelData& model = models[mi];
         const VehicleSettings& s = model.physics;
         const std::string name = d.make + " " + d.model;
         if (only && name.find(only) == std::string::npos)
@@ -223,6 +244,52 @@ int main()
         std::printf("Crash: hit the wall at %.0f km/h, %d impact(s), closing speed %.1f m/s\n", double(before), hits,
                     double(worst));
         check(hits > 0 && worst > 8.0f, "crash into a wall is reported", worst);
+    }
+
+    // The handling file: writing the built-in values and reading them back changes nothing.
+    {
+        std::vector<sandbox::CarModelData> copy = builtIn;
+        std::string report;
+        const bool read = sandbox::applyHandling(sandbox::writeHandling(builtIn), copy, &report);
+        int differences = 0;
+        for (size_t i = 0; i < copy.size(); ++i) {
+            const VehicleSettings &a = copy[i].physics, &b = builtIn[i].physics;
+            differences += std::abs(a.engineTorque - b.engineTorque) > 1e-3f || std::abs(a.mass - b.mass) > 1e-2f ||
+                           a.gearRatios != b.gearRatios || std::abs(a.finalDrive - b.finalDrive) > 1e-4f ||
+                           std::abs(a.frontSpringHz - b.frontSpringHz) > 1e-4f || a.drive != b.drive ||
+                           a.lateralGrip != b.lateralGrip || a.longitudinalGrip != b.longitudinalGrip ||
+                           copy[i].tyre != builtIn[i].tyre;
+        }
+        check(read && report.empty() && differences == 0, "handling file round trip keeps every car the same", differences);
+        // Mistakes are reported, not fatal; good lines still apply.
+        std::vector<sandbox::CarModelData> bad = builtIn;
+        const std::string first = "[car " + sandbox::carCatalogue()[0].make + " " + sandbox::carCatalogue()[0].model + "]";
+        sandbox::applyHandling(first + "\nengine_torque = 999\nwheels = 6\nmass = heavy\ntyre = slicks\n[car Nope]\n", bad, &report);
+        int lines = 0;
+        for (char c : report)
+            lines += c == '\n';
+        check(lines == 4 && bad[0].physics.engineTorque == 999.0f, "handling file mistakes are reported (4) and good lines kept",
+              lines);
+    }
+
+    // Retuning a live car: with a third of the torque it pulls far less (full torque spins the front tyres).
+    {
+        auto pull = [&](float torqueScale) {
+            sandbox::CarModelData m = builtIn[0];
+            Run r(m.physics);
+            r.park(60);
+            VehicleSettings s = m.physics;
+            s.engineTorque *= torqueScale;
+            r.car->retune(s);
+            DriverInput in;
+            in.throttle = 1.0f;
+            for (int i = 0; i < 120; ++i)
+                r.step(in);
+            return r.kmh();
+        };
+        const float normal = pull(1.0f), weaker = pull(0.33f);
+        std::printf("Retune: %.1f km/h after 2 s as built, %.1f km/h with a third of the torque\n", double(normal), double(weaker));
+        check(normal > weaker * 1.25f, "retune: less engine torque on a live car accelerates more slowly", normal - weaker);
     }
 
     std::printf("\n%s: %d check(s) failed\n", g_failures ? "FAILED" : "PASSED", g_failures);

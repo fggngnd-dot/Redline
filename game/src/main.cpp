@@ -74,6 +74,7 @@
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
+#include "vehicles/Handling.h"
 #include "StreetProps.h"
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
@@ -534,6 +535,7 @@ struct Options {
     std::string menuAudioDemo;
     std::string worldAudioDemo;
     std::string settingsFile;
+    std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
 };
@@ -906,6 +908,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
             o.devTest = argv[++i];
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--write-handling") && i + 1 < argc) {
+            o.writeHandling = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings-file") && i + 1 < argc) {
             o.settingsFile = argv[++i];
         }
@@ -1055,6 +1059,20 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
 int run(int argc, char** argv)
 {
     Options opt = parseOptions(argc, argv);
+    if (!opt.writeHandling.empty()) {
+        // The values built into CarModels.cpp (no handling file applied), for assets/handling/handling.txt.
+        std::vector<sandbox::CarModelData> models;
+        for (const sandbox::CarDesign& d : sandbox::carCatalogue())
+            models.push_back(sandbox::buildCarModel(d));
+        std::FILE* f = std::fopen(opt.writeHandling.c_str(), "wb");
+        if (!f)
+            return 1;
+        const std::string text = sandbox::writeHandling(models);
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+        std::printf("Wrote %s (%zu cars)\n", opt.writeHandling.c_str(), models.size());
+        return 0;
+    }
     if (!opt.audioDemo.empty()) {
         const bool ok = sandbox::renderCarAudioDemo(opt.audioDemo);
         redline::log::info(ok ? "Wrote " + opt.audioDemo : "Could not write " + opt.audioDemo);
@@ -1509,6 +1527,22 @@ int run(int argc, char** argv)
     // --- Settings: applied now, and again whenever the menus change them ---
     int appliedTextures = -1;
     bool appliedDisplay = false;
+    // The handling file: reloaded when saved (or from the dev menu), every car retuned on the spot.
+    sandbox::HandlingWatch handlingWatch(sandbox::handlingPath());
+    auto reloadHandlingNow = [&] {
+        if (handlingWatch.path().empty()) {
+            frontEnd.toast("NO HANDLING FILE");
+            return;
+        }
+        std::string report;
+        if (!sim.reloadHandling(handlingWatch.path(), &report)) {
+            redline::log::warn("Couldn't read the handling file " + handlingWatch.path());
+            frontEnd.toast("HANDLING FILE UNREADABLE");
+            return;
+        }
+        redline::log::info("Handling reloaded from " + handlingWatch.path() + (report.empty() ? "" : ":\n" + report));
+        frontEnd.toast(report.empty() ? "HANDLING RELOADED" : "HANDLING RELOADED, WITH PROBLEMS (SEE LOG)");
+    };
     auto applySettings = [&] {
         serviceView.subtitles = settings.subtitles || opt.subtitles; // the police radio's subtitles follow the menu's
         sandbox::gore::setGoreLevel(sandbox::gore::GoreLevel(settings.goreLevel));
@@ -1961,6 +1995,9 @@ int run(int argc, char** argv)
                 }
                 return best;
             };
+            dev.addButton("WORLD", "Reload handling", "Reads the handling file again (assets/handling/handling.txt): every car's engine, gears, brakes, springs, grip and tyres. It also reloads by itself when the file is saved.", [&] {
+                reloadHandlingNow();
+            });
             dev.addButton("WORLD", "Black out this district", "Trips the substation that feeds where you stand; a repair crew drives out.", [&, nearestStation] {
                 const int n = nearestStation();
                 if (n >= 0) {
@@ -2412,6 +2449,8 @@ int run(int argc, char** argv)
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
                                                          : (testRun ? 1e9f : 150.0f);
     while (window.isOpen()) {
+        if (handlingWatch.changed(window.time()))
+            reloadHandlingNow();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);

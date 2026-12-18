@@ -103,6 +103,9 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
+    src/vehicles/Handling.cpp
+    src/vehicles/Handling.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
@@ -277,3 +280,7 @@ foreach(_target RedlineGame RedlineSandbox)
         target_compile_options(${_target} PRIVATE -Wall -Wextra)
     endif()
 endforeach()
+
+# The handling file is read from the repository while it exists (a build of a
+# local clone), so tuning a car there is live and kept by git.
+target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

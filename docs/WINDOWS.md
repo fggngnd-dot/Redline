@@ -160,6 +160,12 @@ and copy the console text into the chat.
 - [ ] Brandt Bail Bonds ("A" blip, for Augie, down the block from Crook County Jail): the skip gives up, runs (chase them on foot and grab them) or fights (put them down). Bring them to the jail in any car for $2,400, or dead for $600.
 - [ ] "Two-Wheel Mabel" (the "M" blip at the Printers Row Diner): take or refuse her bet, drive her old car through her route against her times without wrecking it.
 
+### Tuning cars (handling file)
+
+Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\handling\handling.txt` in your clone. Open it in any text editor while the game runs, change a number (say `engine_torque` under `[car Dodgy Chargeback]`), and save: within a second every car of that model drives with it, yours included. Mistakes (a typo'd key, a word where a number goes) are listed in the log and the line is skipped. Mass, centre of mass, suspension travel and `drive` apply to cars spawned after the change. Tyres are the `[tyre ...]` sections: grip against slip, so a car's tyre can be swapped with one line (`tyre = performance`). Dev menu > WORLD > Reload handling reads it again by hand. Changes are kept by git like any other file.
+
+- [ ] Edit `engine_torque` for the car you're driving, save: it pulls harder at once (a toast says HANDLING RELOADED).
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on
