@@ -1,9 +1,13 @@
 # Redline, Act 2 "The Climb", mission 1: "The Regulars"
 #
 # Gus Varrano runs the Combine out of the 11th Ward Regulars Club in
-# Bridgehill. He heard what Teo did in Act 1 and has work: lean on a shop
-# owner who won't sell his building. Teo doesn't know it yet, but the
-# building sits inside the Redline Plan.
+# Bridgehill. He heard what Teo did in Act 1 (and that the Marisols are
+# out of a home) and has work: lean on Walt Dabrowski of Ace in the Hole
+# Hardware, the last holdout on his block. Teo doesn't know it yet, but the
+# block sits inside the Redline Plan, and the Combine's wrecking crew is
+# already knocking down the building next door.
+# Beats: the club (1), the drive (2), the wrecking crew brings a building
+# down (4), the owner (3), lean / buy / tip (3-4), Roz's call (1).
 #   choice.the_regulars.owner   1 lean on him   2 buy him out   3 tip him off
 #   standing.combine, loyalty.roz, owner.tipped
 
@@ -13,18 +17,21 @@ kind story
 act 2
 giver "Gus Varrano"
 blurb "The Combine has work for a driver who keeps his mouth shut."
-requires done.loose_ends and !done.the_regulars
+requires done.two_flat and !done.the_regulars
 start club 6
 
 cast teo "Teo" voice 1
 cast gus "Gus Varrano" voice 0
 cast roz "Roz" voice 2
-cast owner random voice random
+cast owner "Walt Dabrowski" voice 5
+cast crew "Wrecking foreman" voice 4
 
 marker club place "11th Ward Regulars Club" kerb
 marker gusspot near club 0 5
-marker store random shop from club within 500 1500 kerb
+marker store place "Ace in the Hole Hardware" kerb
 marker counter near store 0 5
+marker crewspot near store -14 4
+marker nextdoor near store -18 12
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
@@ -32,15 +39,28 @@ cutscene "Bridgehill. The 11th Ward Regulars Club."
 actor gus 17 at gusspot 180
 say gus "Teo Marisol. Four years, never said a name. In this ward we call that character."
 say teo "And what do you call this?"
-say gus "A job interview. There's a fella on {store} who won't sell his building. Nice offer, fair offer."
+say gus "A job interview. Walt Dabrowski, Ace in the Hole Hardware. Last man on his block who won't sell. Nice offer, fair offer."
+if pop.homeless == 1
+  say gus "I heard about your father's building. Terrible. The Ashby boys are animals. Work for me and nobody touches a Marisol again."
+end
 say gus "Go change his mind. However you like. The Combine pays its people."
 wait_talk
 cutscene end
-objective "Drive to {store}"
+objective "Drive to Ace in the Hole Hardware"
 enter any
 checkpoint drive
 reach store in_car 14 stop
-actor owner random at counter 180
+actor crew 2 at crewspot 90
+say crew "Hey! Back the car up, pal. That one's coming down in about ten seconds."
+say teo "With people on the block?"
+say crew "Everybody sold. Except him."
+wait 3
+say crew "Listen to her groan. Here she goes!"
+wait 3
+collapse nextdoor 30
+wait 4
+actor owner 5 at counter 180
+say owner "That was the Wojcik place. Fifty years. They bought it Tuesday and knocked it down Friday."
 say owner "We're closed. Unless you're another one of those suits."
 say teo "No suit. Just a message from the ward."
 say owner "Then tell the ward my father opened this place in sixty-one. It's not for sale."
@@ -73,9 +93,9 @@ elif choice.owner == buy
   add standing.combine 10
   log "The Regulars: Teo paid the owner off himself"
 else
-  say teo "Listen. Don't sign anything. Get a lawyer, and get the papers out of the shop."
+  say teo "Listen. Don't sign anything. Get a lawyer, and get your deed out of the shop before that crew gets bored."
   say owner "Why are you helping me?"
-  say teo "I'm not. I was never here."
+  say teo "Because they burned my father out last week. I was never here."
   set owner.tipped 1
   add standing.combine -10
   add loyalty.roz 10

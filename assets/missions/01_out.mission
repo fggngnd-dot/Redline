@@ -1,5 +1,6 @@
 # Redline, Act 1, mission 1: "Out"
 #
+# Sets up: Unit 9's grey Exploiter across from the bank (Roz says Hagan's men watch her).
 # Teo Marisol walks out of Crook County Jail after four years, takes the
 # first ride he can find, gets his own car back from the Mill Ave garages,
 # and drives his first job for Ozzie Kowalczyk with Roz Kincaid: the Bank of
@@ -37,6 +38,7 @@ marker bank place "Bank of Americant, Kowal Park" kerb
 marker bankdoor near bank 0 5    # the pavement at the bank's door
 marker bankdoor2 near bank 1.5 5
 marker bankdoor3 near bank -1.5 5
+marker across near bank 14 -9     # across the street from the bank
 marker quiet place "Kowal Towing" kerb
 marker home near garage 9 0      # Teo's car, parked by the garages
 
@@ -94,6 +96,13 @@ checkpoint bank
 say ozzie "Two minutes. Count them."
 drop ozzie getaway at bankdoor
 drop roz getaway at bankdoor
+wait_talk
+# Unit 9 shows its face (it comes back for Roz in Act 2).
+car unit9 3 at across 180 paint 0
+say teo "Grey Exploiter across the street. Engine running, two guys, nobody getting out."
+say roz phone "Don't look at it. That's Unit 9. Lieutenant Hagan's boys. They don't work bank calls."
+say teo "Then what are they doing here?"
+say roz phone "Watching me. They've been watching me since they framed me. Just drive when I say."
 wait_talk
 objective "Wait in the car. Keep the engine running."
 fail_if far getaway 30 "Teo walked away from the getaway car."

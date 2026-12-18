@@ -222,6 +222,11 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                 if (how == "place") {
                     k.place = arg(3);
                     size_t i = 4;
+                    if (arg(i) == "building") {
+                        if (!number(arg(i + 1), k.building) || k.building <= 0.0f)
+                            error("marker ... building needs a distance in metres");
+                        i += 2;
+                    }
                     if (arg(i) == "kerb") {
                         k.kerb = true;
                         ++i;
@@ -372,7 +377,35 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
                     error("roll: how many sides (2 or more)");
             }
         } else if (w == "scrap") { s.op = Op::Scrap; if (need(2)) s.a = arg(1); }
-        else if (w == "shoot") { s.op = Op::Shoot; if (need(2)) s.a = arg(1); }
+        else if (w == "shoot") {
+            s.op = Op::Shoot;
+            if (need(2))
+                s.a = arg(1);
+            if (arg(2) == "by")
+                s.b = arg(3);
+            else if (!arg(2).empty())
+                error("shoot: shoot <cast> [by <cast>]");
+        } else if (w == "blast" || w == "collapse" || w == "pump_fire" || w == "car_fire") {
+            s.op = w == "blast" ? Op::Blast : w == "collapse" ? Op::Collapse : w == "pump_fire" ? Op::PumpFire : Op::CarFire;
+            s.x = w == "blast" ? 10.0f : w == "collapse" ? 30.0f : w == "car_fire" ? 25.0f : 80.0f;
+            if (need(2))
+                s.a = arg(1);
+            if (!arg(2).empty() && !number(arg(2), s.x))
+                error(w + ": a distance in metres");
+        } else if (w == "tail") {
+            // tail sedan 3 at lot [paint 2]
+            s.op = Op::Tail;
+            if (need(5)) {
+                s.a = arg(1);
+                if (!whole(arg(2), s.n))
+                    error("tail: a car model number");
+                if (arg(3) != "at")
+                    error("tail: tail <name> <model> at <marker>");
+                s.b = arg(4);
+                if (arg(5) == "paint" && !whole(arg(6), s.m))
+                    error("tail: paint number");
+            }
+        } else if (w == "ram") { s.op = Op::Ram; if (need(2)) s.a = arg(1); }
         else if (w == "burn") {
             s.op = Op::Burn;
             s.x = 40.0f;
@@ -515,8 +548,8 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
             m.steps[size_t(at)].target = it->second;
     }
 
-    // Conditions can name this mission's dice rolls and catches: roll.mood -> roll.<id>.mood, caught.skip == dead -> caught.<id>.skip == 2
-    static const std::regex kScoped(R"(\b(roll|caught)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
+    // Conditions can name this mission's dice rolls, catches and tails: roll.mood -> roll.<id>.mood, caught.skip == dead -> caught.<id>.skip == 2
+    static const std::regex kScoped(R"(\b(roll|caught|spotted|rammed)\.([A-Za-z0-9_]+)(\s*(==|!=)\s*(alive|dead))?)");
     for (Step& s : m.steps) {
         if (s.op != Op::JumpIfNot)
             continue;
@@ -598,8 +631,10 @@ bool parseMission(const std::string& text, const std::string& file, Mission& m, 
         case Op::Reach: needMarker(s.a); break;
         case Op::Timer: if (s.a == "route") needMarker(s.b); break;
         case Op::Actor: needCast(s.a); needMarker(s.b); break;
-        case Op::Pickup: case Op::Board: case Op::Flee: case Op::Fight: case Op::Catch: case Op::Shoot: needCast(s.a); break;
-        case Op::Burn: needMarker(s.a); break;
+        case Op::Pickup: case Op::Board: case Op::Flee: case Op::Fight: case Op::Catch: needCast(s.a); break;
+        case Op::Shoot: needCast(s.a); if (!s.b.empty()) needCast(s.b); break;
+        case Op::Burn: case Op::Blast: case Op::Collapse: case Op::PumpFire: case Op::CarFire: needMarker(s.a); break;
+        case Op::Tail: needMarker(s.b); break;
         case Op::Drop: needCast(s.a); needMarker(s.c); break;
         case Op::Choice:
             if (s.options.size() < 2)

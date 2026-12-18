@@ -1,0 +1,104 @@
+# Redline, Act 2 finale: "Tank Farm"
+#
+# Whichever side Teo is on now, the other side's money runs through the
+# Speedweigh on 79th: Gus Varrano's fuel trucks fill there (Lantern path),
+# or it's the Merchants' Association's last paying business (Combine path).
+# Teo takes it off the map: the guards, the pumps, the propane tank out back.
+# Beats: the order (1), the drive (2), the guards (4), the pump fire and the
+# venting tank (4), blow it now or clear the street first (5), the getaway (4).
+#   choice.tank_farm.street   1 blow it now   2 clear the street first
+
+mission tank_farm
+title "Tank Farm"
+kind story
+act 2
+giver "The Ward Room"
+blurb "Cut off their money. All of it, all at once."
+requires done.fallout and !done.tank_farm
+start garage 5
+
+cast teo "Teo" voice 1
+cast gus "Gus Varrano" voice 0
+cast mei "Auntie Mei Lun" voice 6
+cast guard "Station guard" voice 4
+cast guard2 "Station guard" voice 0
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker depot place "Speedweigh, 79th" kerb
+marker forecourt near depot 0 14
+marker guardspot near depot -6 8
+marker guard2spot near depot 6 10
+marker clear near depot -120 2
+marker far near depot -260 2
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+if path.act2 == 1
+  say gus phone "The Association's last money comes out of the Speedweigh on 79th. Their cousin's station. Their trucks."
+  say gus phone "I want it gone, Teo. Pumps, tank, sign. Gone."
+else
+  say mei phone "Varrano's fuel trucks fill at the Speedweigh on 79th. Every dollar he washes goes through those pumps."
+  say mei phone "Take it from him. And Teo, there are families on 79th. Remember that."
+end
+wait_talk
+objective "Drive to the Speedweigh on 79th"
+enter any
+checkpoint drive
+reach depot in_car 25 stop
+actor guard random at guardspot 90
+actor guard2 random at guard2spot 270
+say guard "Station's closed, pal. Turn it around."
+fight guard
+fight guard2
+objective "Take out the guards"
+catch guard
+catch guard2
+checkpoint pumps
+objective "Set the pumps on fire"
+reach forecourt on_foot 6
+say teo "Knock the pump over, open the line, and..."
+pump_fire depot 60
+wait 4
+say teo "Hear that hiss out back? That's the propane tank's relief valve. When it stops hissing and starts roaring, it goes."
+choice street "The station's burning. Cars are still coming down 79th." 15 1
+  option now "Blow the tank now"
+  option clear "Clear the street first"
+if choice.street == clear
+  say teo "Everybody back! Get out of here! It's gonna blow!"
+  timer 20 "Clear the street"
+  objective "Warn the street, then get clear"
+  wait 18
+  timer stop
+  set tank_farm.cleared 1
+  add standing.lantern 5
+else
+  add standing.combine 5
+end
+objective "Get clear of the tank"
+timer 12 "Get clear"
+reach clear any 10
+timer stop
+blast forecourt 16
+wanted 3
+say teo "There it goes."
+if path.act2 == 1
+  add standing.combine 20
+  add standing.lantern -20
+  cash 8000
+  log "Tank Farm: Teo blew up the Association's station for the Combine"
+else
+  add standing.combine -25
+  add standing.lantern 20
+  cash 4000
+  log "Tank Farm: Teo blew up Varrano's fuel station for the Lantern Quarter"
+end
+checkpoint escape
+objective "Lose the cops"
+lose_cops
+if path.act2 == 1
+  say gus phone "I could see it from the ward. You're my best man now, Teo. Act like it."
+else
+  say mei phone "Varrano's trucks are dry. He'll come for you himself now. We'll be ready."
+end
+wait_talk
+pass

@@ -1,9 +1,12 @@
 # Redline, Act 2, mission 4 (Lantern Quarter path, Teo warned Auntie Mei):
 # "Fallout"
 #
-# Gus answers the betrayal the old way: he goes after Teo's people. Chuy
-# Robles is dragged to Ashby Scrap & Metal. Teo races there, but the Combine
-# finishes it in front of him. Chuy dies here on this path.
+# Gus answers the betrayal the way Nicky said he would ("you and everybody
+# you love"): the Combine goes after Teo's people. Chuy Robles is dragged
+# to Ashby Scrap & Metal, and they burn the yard around him. Teo races
+# there and fights through it; Chuy dies shielding Teo (or Pop, if he came).
+# Beats: Pop's call (3), the race (4), the burning yard and the fight (5),
+# Chuy's last words (2), what Teo does next (2).
 #   choice.fallout_lantern.vow   1 vengeance   2 get out
 #   alive.chuy 0
 
@@ -28,6 +31,7 @@ marker scrap place "Ashby Scrap & Metal" kerb
 marker chuyspot near scrap 8 6
 marker heavyspot near scrap 5 6
 marker heavy2spot near scrap 11 5
+marker yard near scrap 20 4
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
@@ -40,17 +44,23 @@ checkpoint race
 timer route scrap 1.1 "Get to Chuy"
 reach scrap in_car 20 stop
 timer stop
+blast yard 6
+car_fire yard 20
 actor chuy 2 at chuyspot 180
 actor heavy random at heavyspot 90
 actor heavy2 random at heavy2spot 270
-say heavy "Gus says this is what the Lantern Quarter costs."
-shoot chuy
+say heavy "Right on time, wheelman. Gus says this is what the Lantern Quarter costs."
+say chuy "Teo, get down!"
+shoot chuy by heavy
 say teo "CHUY!"
 fight heavy
 fight heavy2
 objective "Take down the Combine men"
 catch heavy
 catch heavy2
+if loyalty.chuy >= 50
+  say teo "He stepped in front of me. He saw the gun and he stepped in front of me."
+end
 say pop phone "Teo? Teo, tell me he's alright."
 say teo phone "He's gone, Pop."
 wait_talk

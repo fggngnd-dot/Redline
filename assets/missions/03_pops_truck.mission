@@ -1,0 +1,57 @@
+# Redline, Act 1, mission 4: "Pop's Truck" (a quiet beat after "Loose Ends")
+#
+# Lunch at Pop's taco truck, then Teo drives Pop home to the 26th St
+# two-flat. A Civic from the Ashby Boys' yard follows them the whole way
+# (the threat from "Calle 26", seen again before it's carried out).
+# Beats: lunch and talk (1), the drive home with a tail (2), Pop's stoop (1).
+#   ashby.seen  Teo spotted the Ashby car
+
+mission pops_truck
+title "Pop's Truck"
+kind story
+act 1
+giver "Pop Marisol"
+blurb "Lunch with your father. Somebody's been driving past his block all week."
+requires done.loose_ends and !done.pops_truck
+start truck 6
+
+cast teo "Teo" voice 1
+cast pop "Pop" voice 5
+
+marker truck place "La Villita Soccer Park" kerb
+marker popspot near truck 0 5
+marker corner near truck -60 -3
+marker home place "26th St Two-Flat" kerb
+marker stoop near home 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+cutscene "La Villita. Lunch rush."
+actor pop 5 at popspot 180
+say pop "Sit. Eat. You look like the jail fed you cardboard."
+say teo "Close enough."
+say pop "The Ashby boys came by. Twice. They asked which building is mine. Nice and polite."
+say teo "They're not polite, Pop."
+say pop "I know what they are. Drive me home, mijo. I don't want to walk tonight."
+wait_talk
+cutscene end
+objective "Get a car"
+enter any
+pickup pop any
+checkpoint drive
+tail ashby 1 at corner paint 6
+objective "Drive Pop home to the 26th St two-flat"
+say pop "Your mother loved that building. Thirty years, the same stairs."
+reach home in_car 12 stop
+if spotted.ashby == 1
+  say teo "Pop, that green Civic's been behind us since the truck. Same one from the scrapyard."
+  say pop "It's been on my block every night this week."
+  set ashby.seen 1
+else
+  say pop "Every night this week, a green Civic goes past. Slow. Then fast."
+end
+drop pop any at stoop
+say teo "Lock the door tonight. I'll come by in the morning."
+say pop "Go. Sleep. You worry like your mother."
+wait_talk
+pass

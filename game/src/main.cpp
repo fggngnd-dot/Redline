@@ -3418,6 +3418,7 @@ int run(int argc, char** argv)
             }
             if (missions->letterbox() > 0.5f)
                 missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);
+            missionIn.look = camera.forward(); // (last frame's view: what Teo has looked at, for tails)
             if (opt.missionAutoplay || devMissionAutoplay)
                 missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
         }

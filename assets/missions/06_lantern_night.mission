@@ -4,7 +4,9 @@
 # their hall burned tonight, with Nicky from the Combine riding along to make
 # sure. Teo can do it, or warn Auntie Mei Lun and deal with Nicky.
 #   choice.lantern_night.hall   1 burn (Combine path)   2 warn (Lantern Quarter path)
-#   path.act2 1 | 2, standing.combine, standing.lantern
+#   path.act2 1 | 2, standing.combine, standing.lantern, lantern.family_saved
+# Sets up (warn path): Nicky's threat, "you and everybody you love" (paid off in Fallout, Lantern path).
+# Beats: Gus at midnight (1), the drive with the gas (2), the choice (3), the fire (5), the escape (4).
 
 mission lantern_night
 title "Lantern Night"
@@ -27,6 +29,9 @@ marker hall place "Merchants' Association Hall" kerb
 marker hallfront near hall 0 5
 marker meispot near hall 2 5
 marker lot place "Lantern Square Lot" kerb
+marker nextdoor near hall 20 10
+marker familydoor near hall 20 6
+marker safe near hall -40 4
 
 fail_if dead "Teo died."
 fail_if busted "Teo was arrested."
@@ -59,6 +64,26 @@ if choice.hall == burn
   wait 3
   burn hall 45
   say nicky "Beautiful. Now drive!"
+  wait 4
+  burn nextdoor 30
+  say teo "It's jumped to the walk-up next door. There's a light on up there."
+  say nicky "Not our problem! Drive!"
+  choice family "The fire's in the building next door." 10 1
+    option go "Go back for them"
+    option drive "Drive away"
+  if choice.family == go
+    objective "Get the family out of the walk-up"
+    reach familydoor on_foot 3
+    fade out
+    wait 2
+    fade in
+    say teo "Out! Everybody out, go, go!"
+    add standing.lantern 15
+    add loyalty.roz 10
+    set lantern.family_saved 1
+  else
+    set lantern.family_saved 0
+  end
   pickup nicky any
   wanted 3
   checkpoint escape
@@ -76,11 +101,21 @@ else
   actor mei 23 at meispot 180
   say teo "Auntie Mei! Get everybody out the back. Now."
   say mei "You came here with the Combine's gasoline, and now you warn me?"
-  say nicky "What are you doing? Varrano's gonna bury you!"
+  say nicky "What are you doing? Varrano's gonna bury you! You and everybody you love!"
+  burn hall 45
+  say nicky "There. It's lit anyway, hero."
   fight nicky
   objective "Stop Nicky"
   catch nicky
-  say mei "The Association remembers who stood at its door. So will Varrano."
+  say mei "The back hall, the old ones on the second floor! They don't hear the alarm!"
+  objective "Get the elders out of the burning hall"
+  reach hallfront on_foot 3
+  fade out
+  wait 2
+  fade in
+  say teo "That's all of them. Get back from the doors!"
+  reach safe on_foot 6
+  say mei "The Association remembers who stood at its door. So will Varrano. He told you what he'd do."
   set path.act2 2
   add standing.combine -40
   add standing.lantern 30

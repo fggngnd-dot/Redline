@@ -1,0 +1,104 @@
+# Redline, Act 1 finale: "Two-Flat"
+#
+# The Ashby Boys do what they said they would in "Calle 26" (and what Pop
+# warned about in "Pop's Truck"): they torch Pop's two-flat on 26th St.
+# Teo races over, goes back in for the neighbours' kid, gets clear before
+# the floors give way, and runs down the one with the gas can.
+# Beats: the call (3), the race (4), the fire and the rescue (5), the
+# collapse (5), the chase on foot (4), what to do with him (2).
+#   choice.two_flat.arsonist   1 Chuy   2 the police   3 let him run
+#   pop.homeless, standing.calle26, loyalty.chuy
+
+mission two_flat
+title "Two-Flat"
+kind story
+act 1
+giver "Pop Marisol"
+blurb "They said they knew where your father sleeps."
+requires done.pops_truck and !done.two_flat
+start garage 5
+
+cast teo "Teo" voice 1
+cast pop "Pop" voice 5
+cast ruiz "Mrs. Ruiz" voice 6
+cast kid "Danny Ruiz" voice 3
+cast torch "Ashby Boy" voice 4
+
+marker garage place "Mill Ave Rental Garages" kerb
+marker home place "26th St Two-Flat" building 150 kerb
+marker door near home 0 6
+marker popspot near home -8 5
+marker ruizspot near home -6 5
+marker clear near home -30 4
+marker torchspot near home 30 6
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+say pop phone "Teodoro! Smoke! There's smoke in the hall, the back stairs are on fire!"
+say teo phone "Get out, Pop! Get outside right now, I'm coming!"
+burn home 45
+wait_talk
+objective "Get to Pop's building"
+enter any
+checkpoint race
+timer route home 1.3 "Get to Pop's building"
+reach home in_car 16 stop
+timer stop
+actor pop 5 at popspot 0
+actor ruiz 11 at ruizspot 0
+say ruiz "My Danny's still upstairs! He was asleep! The stairs, the smoke..."
+say pop "Teo, no. The fire department is coming."
+say teo "They're not here. I am."
+wait_talk
+checkpoint fire
+objective "Get Danny out of the burning building"
+reach door on_foot 3
+fade out
+wait 2
+actor kid 13 at door 180
+fade in
+say kid "Mom!"
+say teo "Got him. Everybody back! Back!"
+flee kid
+say pop "Listen to it. The floors. Teo, get away from there!"
+timer 9 "Get clear of the building"
+objective "Get clear"
+reach clear on_foot 5
+timer stop
+collapse home 45
+say ruiz "Dios mio..."
+wait 3
+say pop "Thirty years."
+wait_talk
+actor torch random at torchspot 270
+say pop "Him! By the alley! He had the gas can!"
+flee torch
+objective "Catch the Ashby Boy"
+catch torch
+say torch "It wasn't supposed to be anybody home! It was a message, man!"
+choice arsonist "The one who burned Pop's building." 15 1
+  option chuy "Give him to Chuy"
+  option cops "Hold him for the police"
+  option go "Let him run"
+if choice.arsonist == chuy
+  say teo "Chuy's going to want a word."
+  add standing.calle26 15
+  add loyalty.chuy 15
+  add standing.ashby -30
+  log "Two-Flat: Teo handed Pop's arsonist to Calle 26"
+elif choice.arsonist == cops
+  say teo "You'll sit for this. I did four years for less."
+  add loyalty.roz 5
+  add standing.ashby -10
+  log "Two-Flat: Teo held the arsonist for the police"
+else
+  say teo "Run. Tell the Ashby Boys the Marisols are done being polite."
+  flee torch
+  add standing.ashby -20
+  log "Two-Flat: Teo let the arsonist run"
+end
+set pop.homeless 1
+wait_talk
+say pop "I'll stay at Lalo's. Don't look at me like that. It's only a building."
+wait_talk
+pass
