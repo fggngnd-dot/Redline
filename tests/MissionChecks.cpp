@@ -295,6 +295,62 @@ pass
         check(!story.history().empty(), "the run log has the choice", double(story.history().size()));
     }
 
+    // --- Act 1 goes on: "Calle 26", then the "Loose Ends" variant that fits how "Out" went ---
+    const char* variants[] = {"", "loose_ends_shot", "loose_ends_hostage", "loose_ends_ally"};
+    for (int teller = 1; teller <= 3; ++teller) {
+        std::printf("Act 1 after \"Out\" (teller answer %d)\n", teller);
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(7 + teller);
+        StoryState story;
+        story.set("done.out", 1);
+        story.set("choice.out.teller", teller);
+        story.set("loyalty.roz", 50);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        bool calleOffered = false;
+        for (int i : ms.available(story))
+            calleOffered = calleOffered || ms.missions()[size_t(i)].id == "calle26";
+        check(calleOffered, "\"Calle 26\" is offered after \"Out\"");
+        const int crew = teller; // 1 join, 2 not yet, 3 never
+        check(ms.start(sim, story, "calle26"), "Calle 26 started");
+        PlayResult r = play(sim, ms, story, crew, 60 * 60 * 15, "calle26");
+        if (!r.stuckAt.empty())
+            std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+        check(r.passed, "Calle 26 passed", r.frames / 60.0);
+        check(r.sawPolice, "Calle 26: the police came after the lowrider");
+        check(story.get("choice.calle26.crew") == crew, "Calle 26: Chuy's question answered", story.get("choice.calle26.crew"));
+        const int chuy = story.get("loyalty.chuy");
+        check(crew == 1 ? (chuy == 75 && story.get("joined.chuy") == 1) : crew == 2 ? chuy == 45 : chuy == 15,
+              "Calle 26: Chuy's loyalty follows the answer", chuy);
+        // Exactly one "Loose Ends" is offered: the one for this teller.
+        std::vector<std::string> loose;
+        for (int i : ms.available(story))
+            if (ms.missions()[size_t(i)].variantOf == "loose_ends")
+                loose.push_back(ms.missions()[size_t(i)].id);
+        check(loose.size() == 1 && loose[0] == variants[teller], std::string("one Loose Ends offered: ") + variants[teller],
+              double(loose.size()));
+        if (loose.size() == 1) {
+            ms.start(sim, story, loose[0]);
+            r = play(sim, ms, story, 2, 60 * 60 * 15, loose[0]);
+            if (!r.stuckAt.empty())
+                std::printf("      %s (line %d)\n", r.stuckAt.c_str(), ms.stepLine());
+            check(r.passed, loose[0] + " passed", r.frames / 60.0);
+            check(ms.carId("getaway") == 0, loose[0] + ": the getaway car went in the crusher");
+            bool still = false;
+            for (int i : ms.available(story))
+                still = still || ms.missions()[size_t(i)].variantOf == "loose_ends";
+            check(!still, "Loose Ends isn't offered again in any form");
+            if (teller == 3)
+                check(story.get("teller.contact") == 1, "the teller is now a contact");
+            if (teller == 2)
+                check(story.get("lena.lied") == 1, "Lena got the Ashby Boys story");
+        }
+    }
+
     // --- Side jobs: gig apps, the bounty house, a stranger ---
     const char* jobs[] = {"dash_food", "lyft_ride", "bail_skip", "mabel"};
     for (const char* job : jobs) {

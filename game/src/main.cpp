@@ -1825,9 +1825,12 @@ int run(int argc, char** argv)
         dev.addHeader("STORY", "MISSIONS");
         dev.addChoice("STORY", "Mission", "Every mission in assets/missions.", names, [&] { return devMissionPick; },
                       [&](int v) { devMissionPick = v; });
-        dev.addButton("STORY", "Start that mission", "Starts it right now, wherever you are.", [&] {
+        dev.addButton("STORY", "Start that mission", "Takes you to where it starts and starts it.", [&] {
             if (devMissionPick < int(missions->missions().size()))
+            {
+                missions->goToStart(sim, missions->missions()[size_t(devMissionPick)].id);
                 missions->start(sim, story, missions->missions()[size_t(devMissionPick)].id);
+            }
         });
         dev.addButton("STORY", "Start a new story", "Clears every story flag and starts the opening mission.", [&] { newStory(); });
         dev.addButton("STORY", "Give up this mission", "", [&] {
@@ -3290,7 +3293,7 @@ int run(int argc, char** argv)
                     story.set(key, value);
             if (frame == 2 && opt.newStory)
                 newStory();
-            else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
+            else if (frame == 2 && !opt.mission.empty() && (missions->goToStart(sim, opt.mission), !missions->start(sim, story, opt.mission)))
                 redline::log::warn("No mission called " + opt.mission);
             const sandbox::story::ChoiceView& choice = missions->choice();
             if (choice.open) {
@@ -3299,9 +3302,17 @@ int run(int argc, char** argv)
                         missionIn.choose = k + 1;
                 in.combat.select = -1;
             }
+            if (choice.open && frontEnd.playing()) { // a gamepad: the d-pad picks (left 1, up 2, right 3, down 4)
+                namespace pin = redline::input;
+                const pin::PadButton dpad[] = {pin::PadLeft, pin::PadUp, pin::PadRight, pin::PadDown};
+                for (int k = 0; k < std::min(int(choice.options.size()), 4); ++k)
+                    if (window.rawPressed(pin::pad(dpad[k])))
+                        missionIn.choose = k + 1;
+            }
             if (missions->failed()) {
-                missionIn.retry = window.wasKeyPressed(redline::Key::Enter);
-                missionIn.giveUp = window.wasKeyPressed(redline::Key::Backspace);
+                namespace pin = redline::input;
+                missionIn.retry = window.wasKeyPressed(redline::Key::Enter) || window.rawPressed(pin::pad(pin::PadA));
+                missionIn.giveUp = window.wasKeyPressed(redline::Key::Backspace) || window.rawPressed(pin::pad(pin::PadY));
             }
             if (missions->letterbox() > 0.5f)
                 missionIn.skipLine = window.wasKeyPressed(redline::Key::Space);

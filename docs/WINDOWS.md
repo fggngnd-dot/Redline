@@ -73,6 +73,7 @@ File Explorer and double-click one of these:
 | `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
 | `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
 | `10-story-out.bat` | The story from the start: the opening mission "Out" (also **STORY MODE** on the main menu) |
+| `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
 | `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
 
@@ -152,6 +153,12 @@ and copy the console text into the chat.
 - [ ] Wreck the car or get killed mid-mission: **MISSION FAILED**, **Enter** retries from the last checkpoint, **Backspace** gives up.
 - [ ] Pause → **SAVE GAME** to a slot, then **LOAD GAME** it back: same place, money, weapons. (Saving is refused during a mission or while wanted.)
 - [ ] Quit and restart: the main menu shows **CONTINUE**, which loads the newest save. Saves live in `%APPDATA%\Redline\saves`.
+
+**Act 1 after "Out"** (`12-act-one.bat`)
+- [ ] The "C" blip by the La Villita soccer park: Pop at his taco truck says something different depending on how "Out" went; Chuy rides with you to take back a lowrider; the choice at the end (join / not yet / never).
+- [ ] Then the "Loose Ends" blip at the Mill Ave garages: a phone call from the teller (if you ran), Ozzie warning about Unit 9 (if you shot), or reporter Lena Shaw (if you took a hostage). The getaway car ends in the crusher.
+- [ ] Gamepad: the d-pad picks a choice (left 1, up 2, right 3, down 4); after MISSION FAILED, A retries and Y gives up.
+- [ ] Voices: Chuy, Pop and the teller sound different from Ozzie, Teo and Roz (they're pitched versions of the same voices).
 
 **Side jobs** (`11-side-jobs.bat`)
 - [ ] Esc → **JOBS**: DoorDosh "Hot food run" and Lyfted "Pick up a fare". Each run picks new places and a new stranger.

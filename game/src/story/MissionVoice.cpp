@@ -22,9 +22,24 @@ RadioLine asRadioLine(const SpokenLine& l)
     case 0: r.voice = RadioVoice::Officer; r.speaker = 0; break; // older man
     case 1: r.voice = RadioVoice::Officer; r.speaker = 1; break; // younger man (Teo)
     case 2: r.voice = RadioVoice::Officer; r.speaker = 2; break; // woman (Roz)
+    // More of the cast: the same voices played a little lower or higher (see voicePitch).
+    case 4: r.voice = RadioVoice::Officer; r.speaker = 1; break; // a deeper young man (Chuy)
+    case 5: r.voice = RadioVoice::Officer; r.speaker = 0; break; // an old man (Pop)
+    case 6: r.voice = RadioVoice::Officer; r.speaker = 2; break; // a lighter woman (the teller)
     default: r.voice = RadioVoice::Dispatcher; r.speaker = 0; break; // another woman
     }
     return r;
+}
+
+// How much higher (>1) or lower (<1) a voice is played than its speaker.
+float voicePitch(int voice)
+{
+    switch (voice) {
+    case 4: return 0.88f;
+    case 5: return 0.92f;
+    case 6: return 1.08f;
+    default: return 1.0f;
+    }
 }
 
 struct Biquad {
@@ -223,7 +238,7 @@ void MissionVoice::worker()
         if (!m_engine->speak(asRadioLine(line), speech, rate))
             speech.assign(size_t(rate * 0.2f), 0.0f); // no voice at all: silence (the subtitles still show)
         Clip clip;
-        clip.rate = rate;
+        clip.rate = rate * voicePitch(line.voice); // played at another rate: the pitch moves with it
         clip.samples = line.phone ? phoneLine(speech, rate) : std::move(speech);
         std::lock_guard<std::mutex> lock(m_mutex);
         m_made[key(line)] = std::move(clip);
