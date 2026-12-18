@@ -76,7 +76,8 @@ struct DetailRig {
     // Bending axes in hand space (for the left hand; the right hand is mirrored).
     glm::vec3 curlAxis{0.0f, 0.0f, -1.0f};       // fingers closing into the palm
     glm::vec3 thumbCurlAxis{0.0f, 0.0f, -1.0f};  // the thumb folding across it
-    glm::vec3 spreadAxis{1.0f, 0.0f, 0.0f};      // fingers fanning apart
+    glm::vec3 spreadAxis{-1.0f, 0.0f, 0.0f};     // fingers fanning apart (the palm's normal)
+    std::array<glm::vec3, 5> fingerCurlAxis{};   // each finger's own hinge (they fan out, so each differs a little)
     float scale = 1.0f;                          // the body's height / 1.78 m
     bool valid = false;
 
@@ -126,6 +127,24 @@ enum class Grip : uint8_t {
 };
 const char* gripName(Grip g);
 HandPose gripPose(Grip g, Side s, const DetailRig& rig = defaultDetailRig());
+
+// One hand easing from one grip to the next (a few bytes, for every person).
+struct GripState {
+    Grip from = Grip::Relaxed, to = Grip::Relaxed;
+    float t = 1.0f; // 0 = from .. 1 = to
+    // Starts closing toward g (nothing if it's already heading there).
+    void set(Grip g);
+    // Moves on by dt seconds; `seconds` is about how long a change takes.
+    void step(float dt, float seconds = 0.18f);
+    HandPose pose(Side s, const DetailRig& rig = defaultDetailRig()) const;
+};
+struct HandGrips {
+    GripState left, right;
+    GripState& hand(Side s) { return s == Side::Left ? left : right; }
+    void set(Grip l, Grip r) { left.set(l); right.set(r); }
+    void step(float dt) { left.step(dt); right.step(dt); }
+    DetailPose pose(const DetailRig& rig = defaultDetailRig()) const;
+};
 
 // a -> b by t (0..1), shortest way round per joint.
 void blendHand(HandPose& a, const HandPose& b, float t);

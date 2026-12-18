@@ -97,18 +97,24 @@ void deriveAxes(DetailRig& r)
     const glm::vec3 i1 = r.offset[IndexL1], p1 = r.offset[PinkyL1];
     const glm::vec3 along = glm::normalize(m3 - m1);   // down the fingers
     const glm::vec3 across = glm::normalize(i1 - p1);  // little finger -> index (toward the thumb)
-    glm::vec3 palm = glm::normalize(glm::cross(across, along));
-    // The palm is the side the thumb sticks out over and the fingers bend to.
-    const glm::vec3 bend = (m3 - m2) - along * glm::dot(m3 - m2, along);
-    if (glm::dot(bend, palm) < 0.0f && glm::length(bend) > 0.002f)
-        palm = -palm;
+    // These are the left hand's offsets: fingers along, thumb across, so the
+    // palm faces along x across (a mirror image would face the other way).
+    const glm::vec3 palm = glm::normalize(glm::cross(along, across));
+    (void)m2;
     r.curlAxis = glm::normalize(glm::cross(along, palm));
     r.spreadAxis = palm;
+    for (int f = 1; f < kFingers; ++f) {
+        const int j1 = ThumbL1 + f * kFingerJoints;
+        glm::vec3 dir = r.offset[size_t(j1 + 1)] + r.offset[size_t(j1 + 2)];
+        dir -= palm * glm::dot(dir, palm); // in the palm's plane
+        r.fingerCurlAxis[size_t(f)] = glm::length(dir) > 1e-5f ? glm::normalize(glm::cross(glm::normalize(dir), palm)) : r.curlAxis;
+    }
     const glm::vec3 t1 = r.offset[ThumbL1], t3 = t1 + r.offset[ThumbL2] + r.offset[ThumbL3];
     const glm::vec3 thumbDir = glm::normalize(t3 - t1);
     const glm::vec3 target = glm::normalize(palm * 0.6f - across + along * 0.3f); // over the palm, toward the little finger
     glm::vec3 axis = glm::cross(thumbDir, target);
     r.thumbCurlAxis = glm::length(axis) > 1e-4f ? glm::normalize(axis) : r.curlAxis;
+    r.fingerCurlAxis[0] = r.thumbCurlAxis;
 }
 
 } // namespace
@@ -246,7 +252,7 @@ HandPose gripPose(Grip g, Side s, const DetailRig& rig)
     // How far each finger fans from the middle one (thumb, index, middle, ring, little).
     const float fan[kFingers] = {1.0f, 0.6f, 0.0f, -0.6f, -1.1f};
     for (int f = 0; f < kFingers; ++f) {
-        const glm::vec3 axis = f == 0 ? rig.thumbCurlAxis : rig.curlAxis;
+        const glm::vec3 axis = rig.fingerCurlAxis[size_t(f)];
         for (int k = 0; k < kFingerJoints; ++k) {
             glm::quat q = glm::angleAxis(sh.curl[f][k] * deg, axis);
             if (k == 0 && f > 0)
@@ -261,6 +267,44 @@ HandPose gripPose(Grip g, Side s, const DetailRig& rig)
             q = mirrorQ(q);
     }
     return out;
+}
+
+void GripState::set(Grip g)
+{
+    if (g == to)
+        return;
+    if (g == from && t < 1.0f) { // turning back half way: reverse
+        from = to;
+        to = g;
+        t = 1.0f - t;
+        return;
+    }
+    from = t < 0.5f ? from : to;
+    to = g;
+    t = 0.0f;
+}
+
+void GripState::step(float dt, float seconds)
+{
+    t = std::min(1.0f, t + dt / std::max(seconds, 1e-3f));
+}
+
+HandPose GripState::pose(Side s, const DetailRig& rig) const
+{
+    HandPose a = gripPose(t >= 1.0f ? to : from, s, rig);
+    if (t > 0.0f && t < 1.0f) {
+        const float e = t * t * (3.0f - 2.0f * t);
+        blendHand(a, gripPose(to, s, rig), e);
+    }
+    return a;
+}
+
+DetailPose HandGrips::pose(const DetailRig& rig) const
+{
+    DetailPose p;
+    p.left = left.pose(Side::Left, rig);
+    p.right = right.pose(Side::Right, rig);
+    return p;
 }
 
 void blendHand(HandPose& a, const HandPose& b, float t)

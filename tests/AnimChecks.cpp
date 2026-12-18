@@ -5,6 +5,8 @@
 #include "CharacterMeshes.h"
 #include "HairSim.h"
 #include "HumanBody.h"
+#include "combat/Weapons.h"
+#include "motion/Hands.h"
 
 #include <redline/Skinning.h>
 #include <redline/anim/PoseBlend.h>
@@ -136,6 +138,32 @@ int main()
             distinct += nearest > 0.2f ? 1 : 0;
         }
         check(distinct == int(Grip::Count), "every grip is its own hand shape", distinct);
+    }
+
+    // --- Grips easing, and who holds what ---
+    {
+        GripState g;
+        g.set(Grip::Fist);
+        g.step(0.09f);
+        const HandPose mid = g.pose(Side::Right), fist = gripPose(Grip::Fist, Side::Right), relaxed = gripPose(Grip::Relaxed, Side::Right);
+        const float toFist = angleBetween(mid.finger[4], fist.finger[4]), toRelaxed = angleBetween(mid.finger[4], relaxed.finger[4]);
+        check(toFist > 0.05f && toRelaxed > 0.05f, "a hand closes over a few frames, not at once", toFist);
+        g.step(1.0f);
+        check(angleBetween(g.pose(Side::Right).finger[4], fist.finger[4]) < 1e-4f, "and ends in the grip", g.t);
+        g.set(Grip::Relaxed);
+        g.step(0.05f);
+        g.set(Grip::Fist); // changing its mind half way
+        check(g.t > 0.5f && g.to == Grip::Fist, "turning back mid-way doesn't jump", g.t);
+
+        using sandbox::motion::gripsForProp;
+        using sandbox::motion::gripsForWeapon;
+        check(gripsForProp(sandbox::motion::Prop::Phone, false).right == Grip::Phone &&
+                  gripsForProp(sandbox::motion::Prop::Phone, true).left == Grip::Phone,
+              "a phone sits in the right hand (left for the left-handed)", 0.0);
+        check(gripsForProp(sandbox::motion::Prop::Cigarette, false).right == Grip::Cigarette, "a cigarette between two fingers", 0.0);
+        check(gripsForProp(sandbox::motion::Prop::Broom, false).left == Grip::Handle, "a broom in both hands", 0.0);
+        const auto rifle = gripsForWeapon(int(sandbox::combat::WeaponId::Rifle));
+        check(rifle.right == Grip::Pistol && rifle.left == Grip::Rifle, "a rifle: trigger hand and support hand", 0.0);
     }
 
     // --- Layers and additive ---
@@ -294,11 +322,11 @@ int main()
             for (size_t i = 0; i < fisted.size(); ++i) {
                 const redline::SkinWeights& w = skin.weights[i];
                 const float moved = glm::length(fisted[i].position - posed[i].position);
-                if (w.weight[0] > 0.9f && w.bone[0] == BoneCount + IndexR3)
+                if (w.weight[0] > 0.9f && int(w.bone[0]) == int(BoneCount) + int(IndexR3))
                     tipMoved = std::max(tipMoved, moved);
                 if (w.weight[0] > 0.9f && w.bone[0] == ForeArmR)
                     armMoved = std::max(armMoved, moved);
-                if (w.weight[0] > 0.9f && w.bone[0] == BoneCount + IndexL3)
+                if (w.weight[0] > 0.9f && int(w.bone[0]) == int(BoneCount) + int(IndexL3))
                     leftMoved = std::max(leftMoved, moved);
             }
             check(tipMoved > 0.04f, "a right fist curls the index fingertip in (m)", tipMoved);

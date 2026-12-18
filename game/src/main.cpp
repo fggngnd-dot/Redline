@@ -92,6 +92,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "HairSim.h"
+#include "motion/Hands.h"
 #include "Occluders.h"
 #include "Bench.h"
 #include "LiveStats.h"
@@ -317,6 +318,7 @@ bool writeRadioDemo(const std::string& path)
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
+//   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
@@ -474,6 +476,7 @@ struct Options {
     bool wind = false;              // --wind: forced wind for hair
     glm::vec3 windVector{0.0f};
     float lineupDistance = 4.0f, lineupHeight = 1.5f;
+    int lineupGrips = -1;
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
@@ -720,6 +723,8 @@ Options parseOptions(int argc, char** argv)
                 o.lineupDistance = std::strtof(argv[++i], nullptr);
                 o.lineupHeight = std::strtof(argv[++i], nullptr);
             }
+        } else if (!std::strcmp(argv[i], "--lineup-grips") && i + 1 < argc) {
+            o.lineupGrips = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--demolish") && i + 1 < argc) {
             o.demolishAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--meltdown") && i + 1 < argc) {
@@ -1367,6 +1372,7 @@ int run(int argc, char** argv)
     redline::SkinnedMeshData humanSkin;
     sandbox::HairRig playerHairRig;  // the player's hair guides (HairSim.h)
     sandbox::HairState playerHair;
+    redline::anim::HandGrips playerGrips;
     std::unique_ptr<redline::Mesh> humanMesh;
     {
         std::string error;
@@ -3775,8 +3781,22 @@ int run(int argc, char** argv)
             }
             // The hair swings with the head, the wind and the weather.
             const glm::vec3 headAt = bones[redline::physics::Head].at(blend).position;
+            // The hands close round what Teo holds: a gun's grip, fists up in a fight.
+            {
+                const sandbox::Player& pl = sim.player();
+                sandbox::motion::GripPair g;
+                if (sim.combat().current() != sandbox::combat::WeaponId::Fists)
+                    g = sandbox::motion::gripsForWeapon(int(sim.combat().current()));
+                else if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)
+                    g = {redline::anim::Grip::Fist, redline::anim::Grip::Fist};
+                playerGrips.set(g.left, g.right);
+                playerGrips.step(dt);
+            }
+            const redline::anim::DetailPose playerHands =
+                playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
-                                {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0);
+                                {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
+                                &playerHands);
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
             humanMesh->updateVertices(skinnedVertices, bounds);
@@ -3965,8 +3985,10 @@ int run(int argc, char** argv)
         }
         if (sim.pedestriansEnabled)
             ambientView.draw(sim.pedestrians(), blend, sim.time(), viewPos, redline::Frustum(view.projection * view.view), instances);
-        if (!opt.lineup.empty())
+        if (!opt.lineup.empty()) {
+            crowd.lineupGrips = opt.lineupGrips;
             crowd.drawLineup(sim.pedestrians(), opt.lineup, lineupStart, lineupYaw, lineupSpacing, instances);
+        }
         // Traffic lights.
         trafficLights.clear();
         sandbox::trafficLightsNear(*world.world, viewPos, 320.0f, sim.time(), trafficLights);
