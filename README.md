@@ -972,3 +972,20 @@ the heist spin-off and the time-travel game later.
 8. Traffic, pedestrians, missions, online
 
 To change the map size, edit `chunksPerSide` in `game/src/World.h`.
+
+## Visual pass 8: hair that moves
+
+Long and medium hair is now simulated instead of being glued to the head.
+
+- Every head gets six guide bones around the scalp. The strand cards from visual pass 2 are skinned to them, with the roots on the head and the ends following the guides.
+- `game/src/HairSim.{h,cpp}` runs a spring per guide (120 Hz substeps). Long hair lags, bounces and swings when the wearer walks, stops or turns; short hair stays nearly still.
+- Wind comes from `windAt()` in `Weather.cpp`: regional heading and speed with gusts, stronger in the mountains, on the lake shore and higher up. `--wind X Z` forces a wind for screenshots.
+- Rain soaks hair over about two seconds and it dries over five minutes. Wet hair is heavier, hangs straighter, looks darker and glossier.
+- Running, fights and strong wind make hair messy; it settles back over a few minutes.
+- Strand shading has stronger Kajiya-Kay highlights for a silkier look.
+- Crowds simulate hair within 45 m; further away the hair follows the head for free.
+- `RedlineHairChecks` tests the simulation headless (trailing, settling, wind, wet, mess, no stretch, stays outside the skull).
+
+| Calm | Wind | Wet + wind |
+|---|---|---|
+| ![calm](docs/screenshots/hair-calm.jpg) | ![windy](docs/screenshots/hair-windy.jpg) | ![wet](docs/screenshots/hair-wet.jpg) |

@@ -64,6 +64,7 @@ add_library(RedlineGame STATIC
     src/Bench.h
     src/PowerLines.cpp
     src/IndustrialYards.cpp
+    src/HairSim.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     src/Surfaces.h

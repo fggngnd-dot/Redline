@@ -1,0 +1,133 @@
+#include "HairSim.h"
+#include "Random.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <redline/physics/Humanoid.h>
+
+namespace sandbox {
+
+namespace {
+
+constexpr int kHead = redline::physics::Head;
+constexpr int kBones = redline::physics::BoneCount;
+
+glm::vec3 transformPoint(const glm::mat4& m, const glm::vec3& p) { return glm::vec3(m * glm::vec4(p, 1.0f)); }
+
+} // namespace
+
+void restHair(const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices)
+{
+    const size_t n = std::max(skin.inverseBind.size(), size_t(kBones));
+    boneMatrices.resize(n);
+    for (size_t b = size_t(kBones); b < n; ++b)
+        boneMatrices[b] = boneMatrices[size_t(kHead)];
+}
+
+void updateHair(HairState& s, const HairRig& rig, const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices,
+                const glm::vec3& anchor, float dt, const HairWeather& weather, uint64_t seed)
+{
+    restHair(skin, boneMatrices);
+    const int first = kBones;
+    if (!rig.valid() || int(skin.inverseBind.size()) < first + rig.guides)
+        return;
+    dt = std::clamp(dt, 0.0f, 0.1f);
+
+    // Model space (bind pose) -> world, through the head bone.
+    const glm::mat4 headX = boneMatrices[size_t(kHead)] * skin.inverseBind[size_t(kHead)];
+    auto world = [&](const glm::vec3& m) { return anchor + transformPoint(headX, m); };
+    const glm::vec3 headC = world(rig.headCentre);
+    // Model units -> metres (the head bone's scale).
+    const float unit = glm::length(glm::vec3(headX[0]));
+    const float headR = rig.headRadius * unit;
+
+    // A jump (teleport, respawn, first sight): start at rest.
+    if (!s.started || glm::length(headC - s.headPos) > 3.0f) {
+        for (int g = 0; g < rig.guides; ++g)
+            s.tip[size_t(g)] = s.previous[size_t(g)] = world(rig.tip[size_t(g)]);
+        s.headPos = headC;
+        s.headVel = glm::vec3(0.0f);
+        s.started = true;
+    }
+
+    // How hard the head is being thrown about: running, fighting, falling.
+    if (dt > 1e-4f) {
+        const glm::vec3 vel = (headC - s.headPos) / dt;
+        const float accel = glm::length(vel - s.headVel) / dt;
+        s.headVel = glm::mix(s.headVel, vel, 0.5f);
+        s.headPos = headC;
+        const float windSpeed = glm::length(weather.wind);
+        s.mess += dt * (std::max(accel - 18.0f, 0.0f) * 0.004f + std::max(windSpeed - 8.0f, 0.0f) * 0.004f);
+        s.mess -= dt / 240.0f * (1.0f + s.wet); // settles back (rain flattens it)
+        s.mess = std::clamp(s.mess, 0.0f, 1.0f);
+    }
+    // Wet hair follows the rain at once, and dries over a few minutes.
+    s.wet = weather.wetness > s.wet ? std::min(weather.wetness, s.wet + dt * 0.5f) : std::max(weather.wetness, s.wet - dt / 300.0f);
+
+    // Long hair swings slowly and far; short hair is stiff and quick.
+    const float longness = std::clamp((rig.length - 0.04f) / 0.3f, 0.0f, 1.0f);
+    const float freq = glm::mix(9.0f, 1.7f, longness) * (1.0f - 0.25f * s.wet);
+    const float omega = 6.2831853f * freq;
+    const float damping = glm::mix(glm::mix(0.6f, 0.16f, longness), 0.55f, s.wet); // long and dry: bouncy; wet: heavy
+    const float drag = glm::mix(5.0f, 1.6f, s.wet) * glm::mix(0.5f, 1.0f, longness); // how much the air pushes it
+    const int steps = std::max(1, int(std::ceil(dt / (1.0f / 120.0f))));
+    const float h = dt / float(steps);
+
+    for (int g = 0; g < rig.guides; ++g) {
+        const size_t gi = size_t(g);
+        const glm::vec3 pivot = world(rig.pivot[gi]);
+        glm::vec3 rest = world(rig.tip[gi]);
+        const float len = std::max(glm::length(rest - pivot), 1e-3f);
+        // A mess: each guide pushed its own way (outward and up a little).
+        Random r(hashOf(seed, 0xa1, g));
+        const glm::vec3 out = glm::normalize(rest - headC + glm::vec3(0.0f, 1e-4f, 0.0f));
+        const glm::vec3 kink = glm::normalize(out + glm::vec3(r.range(-0.8f, 0.8f), r.range(-0.2f, 0.9f), r.range(-0.8f, 0.8f)));
+        rest += kink * (len * 0.35f * s.mess * (0.3f + 0.7f * longness));
+        // Wet hair hangs straighter and closer.
+        rest += glm::vec3(0.0f, -len * 0.25f * s.wet, 0.0f) - out * (len * 0.08f * s.wet);
+        rest = pivot + glm::normalize(rest - pivot) * len;
+
+        glm::vec3 x = s.tip[gi], xo = s.previous[gi];
+        for (int k = 0; k < steps; ++k) {
+            const glm::vec3 v = (x - xo) / h;
+            glm::vec3 a = omega * omega * (rest - x) - 2.0f * damping * omega * v;
+            a += (weather.wind - v) * drag; // the air: wind, and the drag of moving through it
+            a.y -= 9.81f * 0.35f * s.wet;   // water weighs it down
+            const glm::vec3 nx = x + v * h + a * (h * h);
+            xo = x;
+            x = nx;
+            // A strand doesn't stretch: back onto the sphere around the pivot,
+            // and no further than about 80 degrees from where it hangs.
+            glm::vec3 d = x - pivot;
+            float dl = glm::length(d);
+            d = dl > 1e-5f ? d / dl : (rest - pivot) / len;
+            const glm::vec3 restDir = (rest - pivot) / len;
+            const float c = glm::dot(d, restDir);
+            if (c < 0.17f) {
+                const glm::vec3 perp = glm::normalize(d - restDir * c + restDir * 1e-4f);
+                d = restDir * 0.17f + perp * std::sqrt(1.0f - 0.17f * 0.17f);
+            }
+            x = pivot + d * len;
+            // ...and not through the skull.
+            const glm::vec3 fromC = x - headC;
+            const float lc = glm::length(fromC);
+            if (lc < headR * 1.05f && lc > 1e-5f)
+                x = headC + fromC / lc * (headR * 1.05f);
+        }
+        s.tip[gi] = x;
+        s.previous[gi] = xo;
+
+        // The guide bone: the head's, turned about the pivot from where the
+        // strands hang at rest (with the head) to where the tip is now.
+        const glm::vec3 from = glm::normalize(world(rig.tip[gi]) - pivot), to = glm::normalize(x - pivot);
+        const glm::quat turn = glm::quat(from, to); // the shortest turn taking one to the other
+        const glm::vec3 p = pivot - anchor;
+        boneMatrices[size_t(first + g)] =
+            glm::translate(glm::mat4(1.0f), p) * glm::mat4_cast(turn) * glm::translate(glm::mat4(1.0f), -p) * boneMatrices[size_t(kHead)];
+    }
+}
+
+} // namespace sandbox

@@ -958,6 +958,8 @@ LitOut LitPS(LitVSOut i)
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
+        // Wet hair (rain) goes darker and glossier.
+        albedo *= 1.0 - 0.45 * wet;
         roughness = 0.7;
         f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
@@ -1104,7 +1106,7 @@ LitOut LitPS(LitVSOut i)
             float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
             NdotL = 1.0;
-            spec = (0.05 * s1 + tint * 0.05 * s2) * saturate(NdotLraw * 0.8 + 0.25);
+            spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
         }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
