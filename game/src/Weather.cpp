@@ -57,6 +57,23 @@ SkyHere skyAt(const glm::vec3& p, float time, float baseCloudCover)
     return s;
 }
 
+glm::vec3 windAt(const glm::vec3& p, float time)
+{
+    // The prevailing wind turns slowly over the hours and from place to place.
+    const glm::vec2 q = glm::vec2(p.x, p.z) / 12000.0f + glm::vec2(time, -time * 0.6f) / 9000.0f;
+    const float heading = 6.2832f * (noise2(q + glm::vec2(3.7f, 9.1f)) * 1.3f);
+    float speed = 2.0f + 5.0f * noise2(q * 1.7f + glm::vec2(11.0f, 2.0f));
+    speed += 3.0f * smooth(-3000.0f, -6000.0f, p.x);            // the Ironback Mountains
+    speed += 2.5f * smooth(2500.0f, 4500.0f, p.x);              // the lake shore
+    speed *= 1.0f + 0.004f * std::max(p.y - 20.0f, 0.0f);       // more up high (rooftops, peaks)
+    // Gusts: a few seconds each, rolling through.
+    const float g = noise2(glm::vec2(time * 0.45f + p.x * 0.02f, p.z * 0.02f + 40.0f)) * 0.7f +
+                    noise2(glm::vec2(time * 1.6f + p.z * 0.05f, p.x * 0.05f)) * 0.3f;
+    speed *= 0.45f + 1.1f * g;
+    const float wobble = (noise2(glm::vec2(time * 0.3f, 7.0f + p.x * 0.01f)) - 0.5f) * 0.6f;
+    return glm::vec3(std::cos(heading + wobble), 0.0f, std::sin(heading + wobble)) * speed;
+}
+
 void applyRegionalSky(const glm::vec3& camera, redline::Environment& env)
 {
     const SkyHere s = skyAt(camera, env.time, env.cloudCover);

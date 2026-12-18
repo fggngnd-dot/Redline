@@ -182,11 +182,11 @@ fs::path utf8Path(const std::string& s) { return fs::path(reinterpret_cast<const
 
 class PiperProcess {
 public:
-    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale, float noiseScale, float noiseW)
+    PiperProcess(const fs::path& exe, const fs::path& model, float lengthScale, float noiseScale, float noiseW, float sentenceSilence)
     {
         std::vector<std::string> args = {exe.string(), "-q", "-m", model.string(), "--json-input",
                                          "--length_scale", std::to_string(lengthScale), "--noise_scale", std::to_string(noiseScale),
-                                         "--noise_w", std::to_string(noiseW), "--sentence_silence", "0.22"};
+                                         "--noise_w", std::to_string(noiseW), "--sentence_silence", std::to_string(sentenceSilence)};
 #ifdef _WIN32
         SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE inRead = nullptr, outWrite = nullptr;
@@ -200,7 +200,8 @@ public:
         SetHandleInformation(m_out, HANDLE_FLAG_INHERIT, 0);
         std::wstring cmd = L"\"" + exe.wstring() + L"\" -q -m \"" + model.wstring() +
                            L"\" --json-input --length_scale " + std::to_wstring(lengthScale) + L" --noise_scale " +
-                           std::to_wstring(noiseScale) + L" --noise_w " + std::to_wstring(noiseW) + L" --sentence_silence 0.22";
+                           std::to_wstring(noiseScale) + L" --noise_w " + std::to_wstring(noiseW) + L" --sentence_silence " +
+                           std::to_wstring(sentenceSilence);
         STARTUPINFOW si{};
         si.cb = sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -356,12 +357,16 @@ struct VoiceModel {
     float lengthScale; // < 1: a little quicker than the recording
     float noiseScale;  // how much the voice's tone varies
     float noiseW;      // how much the rhythm varies (ljspeech ships at 0.333: flat, like reading aloud)
+    float sentenceSilence = 0.22f; // the pause between sentences, in seconds
 };
 // More variation than the voices ship with, so they sound like people talking
-// rather than reading (checked with a speech recogniser: still word-perfect).
-constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 0.92f, 0.9f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
+// rather than reading (checked with a speech recogniser: still word-perfect). Dispatch
+// keeps its rhythm varied but its tone steadier and a touch slower: sharper words.
+// Dispatch reads a callout the way scanner dispatchers do: unhurried (about two
+// words a second), in short clipped sentences with a real beat between them.
+constexpr VoiceModel kDispatcher[] = {{"en_US-ljspeech-high", 1.03f, 0.75f, 1.0f, 0.5f}, {"en_US-kristin-medium", 1.03f, 0.7f, 1.0f, 0.5f}};
 constexpr VoiceModel kUnits[] = {
-    {"en_US-john-medium", 0.92f, 0.8f, 1.0f}, {"en_US-bryce-medium", 0.92f, 0.8f, 1.0f}, {"en_US-kristin-medium", 0.92f, 0.8f, 1.0f}};
+    {"en_US-john-medium", 0.95f, 0.8f, 1.0f, 0.3f}, {"en_US-bryce-medium", 0.95f, 0.8f, 1.0f, 0.3f}, {"en_US-kristin-medium", 0.95f, 0.8f, 1.0f, 0.3f}};
 
 #ifdef _WIN32
 
@@ -515,11 +520,15 @@ struct SpeechEngine::Impl {
 
     PiperProcess* piperFor(const VoiceModel& v)
     {
+        // One process per model and settings (dispatch and a unit can share a model at different paces).
+        const std::string key = std::string(v.file) + "|" + std::to_string(v.lengthScale) + "|" + std::to_string(v.noiseScale) + "|" +
+                                std::to_string(v.sentenceSilence);
         for (size_t i = 0; i < processModels.size(); ++i)
-            if (processModels[i] == v.file)
+            if (processModels[i] == key)
                 return processes[i]->ok() ? processes[i].get() : nullptr;
-        processModels.push_back(v.file);
-        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale, v.noiseScale, v.noiseW));
+        processModels.push_back(key);
+        processes.push_back(std::make_unique<PiperProcess>(piperExe, voiceDir / (std::string(v.file) + ".onnx"), v.lengthScale, v.noiseScale,
+                                                           v.noiseW, v.sentenceSilence));
         return processes.back()->ok() ? processes.back().get() : nullptr;
     }
 };
@@ -649,15 +658,18 @@ std::vector<float> radioTransmission(const std::vector<float>& speech, float rat
     for (size_t i = 0; i < at(0.07f); ++i)
         out.push_back(noise() * (field ? 0.13f : 0.08f) * (1.0f - float(i) / float(at(0.07f))));
 
-    // The radio: the band speech is understood in (well up to 3.5-4 kHz, so
-    // consonants stay crisp), a lift where they live, gentle compression,
-    // and faint static under the voice. Nothing that covers words.
-    const float low = field ? 280.0f : 220.0f, high = std::min(field ? 3600.0f : 4000.0f, rate * 0.45f);
+    // The radio: the band speech is understood in, opened up to where consonants
+    // live (s, t, k, f sit at 3-7 kHz; dispatch's console line is cleaner than a car
+    // radio), the boxy low-mids cut so vowels don't smear, a lift for presence,
+    // gentle compression, and faint static under the voice. Nothing that covers words.
+    const float low = field ? 260.0f : 190.0f, high = std::min(field ? 4400.0f : 6000.0f, rate * 0.45f);
     Biquad hp1 = Biquad::highPass(low, rate), hp2 = Biquad::highPass(low, rate);
     Biquad lp1 = Biquad::lowPass(high, rate), lp2 = Biquad::lowPass(high, rate);
-    Biquad presence = Biquad::peak(2300.0f, rate, field ? 3.0f : 2.0f, 0.9f);
+    Biquad mud = Biquad::peak(380.0f, rate, field ? -4.0f : -5.0f, 0.8f);
+    Biquad presence = Biquad::peak(2900.0f, rate, field ? 4.0f : 4.5f, 0.8f);
+    Biquad air = Biquad::peak(field ? 3900.0f : 5200.0f, rate, field ? 1.5f : 2.0f, 1.0f);
     Biquad hiss = Biquad::highPass(1500.0f, rate);
-    const float drive = field ? 1.6f : 1.3f, norm = std::tanh(drive);
+    const float drive = field ? 1.5f : 1.15f, norm = std::tanh(drive);
     float crackle = 0.0f;
     for (size_t i = 0; i < out.size(); ++i) {
         float s = out[i];
@@ -669,7 +681,7 @@ std::vector<float> radioTransmission(const std::vector<float>& speech, float rat
             s += crackle * noise();
             crackle *= 0.95f;
         }
-        s = presence(lp2(lp1(hp2(hp1(s)))));
+        s = air(presence(mud(lp2(lp1(hp2(hp1(s)))))));
         out[i] = std::clamp(s, -0.98f, 0.98f);
     }
     return out;
@@ -806,19 +818,21 @@ void DispatchRadio::update(float dt)
     if (m_playingOverlap && m_playingOverlap->finished()) {
         m_device->remove(m_playingOverlap.get());
         m_playingOverlap.reset();
+        m_gap = 0.5f;
     }
     m_gap = std::max(0.0f, m_gap - dt);
     Clip main, side;
     bool startMain = false, startSide = false;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_playing && m_gap <= 0.0f && !m_ready.empty()) {
+        // One voice on the air at a time: the main traffic first, background traffic
+        // only in the quiet between (it never talks over a call).
+        if (!m_playing && !m_playingOverlap && m_gap <= 0.0f && !m_ready.empty()) {
             main = std::move(m_ready.front());
             m_ready.pop_front();
             startMain = true;
-        }
-        // Background traffic: on its own channel, it may step on the main one (but not on itself).
-        if (!m_playingOverlap && !m_readyOverlap.empty()) {
+        } else if (!m_playing && !m_playingOverlap && m_gap <= 0.0f && m_ready.empty() && !m_readyOverlap.empty() &&
+                   std::none_of(m_todo.begin(), m_todo.end(), [](const RadioLine& l) { return !l.overlap; })) {
             side = std::move(m_readyOverlap.front());
             m_readyOverlap.pop_front();
             startSide = true;
@@ -831,7 +845,7 @@ void DispatchRadio::update(float dt)
         m_device->add(m_playing);
     }
     if (startSide) {
-        m_playingOverlap = std::make_shared<ClipVoice>(std::move(side.samples), side.rate, volume.load() * 0.45f);
+        m_playingOverlap = std::make_shared<ClipVoice>(std::move(side.samples), side.rate, volume.load() * 0.7f);
         m_device->add(m_playingOverlap);
     }
 }

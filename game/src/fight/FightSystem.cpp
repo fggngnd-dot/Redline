@@ -358,7 +358,7 @@ bool FightSystem::startStreetFight(PedestrianSystem& peds, const glm::vec3& near
         float bestD = 10.0f;
         for (auto& pp : peds.people()) {
             Pedestrian& b = *pp;
-            if (&b == a || !calmCivilian(b) || b.inFight)
+            if (&b == a || !calmCivilian(b) || b.inFight || temper(b) == Temper::Coward) // (a coward would just run)
                 continue;
             const float d = flatDist(a->position, b.position);
             if (d < bestD) {
@@ -1771,6 +1771,10 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
     // The weapon they hold decides their range.
     const WeaponId w = WeaponId(p.carried);
     const float range = w == WeaponId::Pistol ? 6.0f : w == WeaponId::Bat ? 1.35f : 0.95f;
+    // Close enough to throw: people keep a little room between them (bumping, personal space), so two
+    // brawlers can settle ~1.25 m apart. That has to count as in range (a jab reaches ~1.35 m), or they
+    // circle each other for ever without a punch.
+    const float throwRange = w == WeaponId::Pistol ? range + 0.2f : range + 0.45f;
     // Footwork.
     if (f.mt >= 0.0f) {
         const MoveInfo& mi = moveInfo(f.move);
@@ -1787,7 +1791,7 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
         p.orders.arriveWithin = 0.4f;
         if (f.targetIsPlayer && f.t > 0.0f && std::fmod(f.t, 5.0f) < dt)
             bark(p.id, pick(kWon, p.seed + uint64_t(f.t)), m_time);
-    } else if (dist > range + 0.3f) {
+    } else if (dist > throwRange) {
         p.orders.hasGoal = true;
         p.orders.goal = {tPos.x - toT.x * range * 0.85f, tPos.z - toT.z * range * 0.85f};
         p.orders.speed = dist > 5.0f ? 4.8f : 2.2f;
@@ -1857,7 +1861,7 @@ void FightSystem::stepNpc(Fighter& f, Pedestrian& p, Context& ctx, float dt, Fig
                 return;
             }
         }
-        if (dist <= range + 0.2f) {
+        if (dist <= throwRange) {
             // Brawlers grab for the gun in your hand when they get close enough.
             const WeaponId yours = ctx.combat.current();
             if (f.targetIsPlayer && combat::isFirearm(yours) && dist < 1.35f && f.temper != Temper::Coward &&

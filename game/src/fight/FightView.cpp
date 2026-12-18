@@ -73,6 +73,25 @@ void FightView::draw(const Simulation& sim, float blend, const glm::vec3& viewPo
     (void)yawMat;
 }
 
+void FightView::drawCurtain(const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const std::string& wakeKey)
+{
+    if (size.x <= 0)
+        return;
+    const float fade = sim.wastedFade();
+    if (fade <= 0.0f && !sim.wastedWaiting())
+        return;
+    m_hud.append(renderer.overlay);
+    const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
+    if (fade > 0.0f)
+        m_hud.rect({0.0f, 0.0f}, {W, H}, Rgba::black(std::clamp(fade, 0.0f, 1.0f)));
+    if (sim.wastedWaiting() && m_hudReady) {
+        const std::string line = wakeKey + "  Wake up at the hospital";
+        const float tw = m_hud.textWidth(line, 34.0f * u);
+        m_hud.rect({W * 0.5f - tw * 0.5f - 18.0f * u, H - 196.0f * u}, {tw + 36.0f * u, 50.0f * u}, Rgba::black(0.55f));
+        m_hud.shadowedText(line, {W * 0.5f, H - 160.0f * u}, 34.0f * u, Rgba{1.0f, 1.0f, 1.0f, 0.95f}, redline::TextAlign::Center);
+    }
+}
+
 void FightView::drawHud(Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, const glm::mat4& viewProj, bool hidden)
 {
     FightSystem& fs = sim.fight();

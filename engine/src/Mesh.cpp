@@ -1,5 +1,9 @@
 #include "redline/Mesh.h"
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/packing.hpp>
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace redline {
@@ -9,6 +13,26 @@ MeshUploader* g_uploader = nullptr;
 }
 
 void setMeshUploader(MeshUploader* uploader) { g_uploader = uploader; }
+
+void packVertices(const Vertex* in, size_t count, GpuVertex* out)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const Vertex& v = in[i];
+        GpuVertex& g = out[i];
+        g.position = v.position;
+        const float len = glm::length(v.normal);
+        const glm::vec3 n = len > 1e-12f ? v.normal / len : v.normal;
+        for (int k = 0; k < 3; ++k)
+            g.normal[k] = int16_t(std::lround(std::clamp(n[k], -1.0f, 1.0f) * 32767.0f));
+        g.normal[3] = 0;
+        for (int k = 0; k < 3; ++k)
+            g.color[k] = glm::packHalf1x16(v.color[k]);
+        g.color[3] = glm::packHalf1x16(1.0f);
+        g.uv = v.uv;
+        g.material = glm::packHalf1x16(v.material);
+        g.layer = glm::packHalf1x16(v.layer);
+    }
+}
 
 void Bounds::include(const glm::vec3& p)
 {
@@ -26,7 +50,7 @@ void MeshData::rebase(const glm::vec3& newOrigin)
 
 Mesh::Mesh(const MeshData& data, MeshUsage usage)
     : m_indexCount(data.indices.size()), m_vertexCount(data.vertices.size()), m_bounds(data.bounds),
-      m_origin(data.origin)
+      m_origin(data.origin), m_skinned(!data.skin.empty() && data.skin.size() == data.vertices.size())
 {
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");

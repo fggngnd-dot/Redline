@@ -352,11 +352,13 @@ void FrontEnd::buildSettingsTab()
         }
         items.push_back(header("DETAIL"));
         items.push_back(custom(choice("Texture quality", "Size of surface textures (Low 512, Medium 1024, High 2048 pixels). Changing it rebuilds them: a few seconds.", &s.textureQuality, {"Low", "Medium", "High"})));
+        items.push_back(custom(choice("World detail", "How far buildings keep every window frame and ledge modelled: Low 100 m, Medium 130 m, High 160 m, Ultra 220 m. Further out the windows are painted on (much faster).", &s.worldDetail, {"Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(choice("Shadows", "How far sun shadows reach: Low 300 m, Medium 600 m, High 900 m, Ultra 1.4 km.", &s.shadows, {"Off", "Low", "Medium", "High", "Ultra"})));
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
-        items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA).", &s.antiAliasing)));
+        items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
+        items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
         items.push_back(withReset(slider("Film grain", "A fine film-like grain over the picture.", &s.filmGrain, 0.0f, 1.0f, 0.05f, percent), 0.0f));
         break;

@@ -18,11 +18,13 @@ class GLMesh final : public GpuMesh {
 public:
     GLMesh(const MeshData& data, MeshUsage usage);
     ~GLMesh() override;
-    void draw() const;
+    // `count` copies, their records starting at `first` in the instance buffer.
+    void draw(GLuint instanceBuffer, uint32_t first, uint32_t count) const;
     void updateVertices(const Vertex* vertices, size_t count) override;
 
 private:
-    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0;
+    GLuint m_vao = 0, m_vbo = 0, m_ibo = 0, m_skinVbo = 0;
+    std::vector<GpuVertex> m_packed; // scratch for updateVertices
     GLsizei m_indexCount = 0;
 };
 
@@ -55,13 +57,14 @@ private:
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
     std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
-        m_tonemapShader, m_fxaaShader;
+        m_tonemapShader, m_fxaaShader, m_taaShader;
     struct Target {
         GLuint fbo = 0, texture = 0;
         int width = 0, height = 0;
     };
     GLuint m_sceneFbo = 0, m_sceneColor = 0, m_sceneSurface = 0, m_sceneAmbient = 0, m_sceneDepth = 0;
     Target m_ao, m_aoBlur, m_hdr, m_ldr;
+    Target m_taaTargets[2]; // temporal AA: this frame's result and last frame's (Renderer::m_taa.history)
     static constexpr int kBloomLevels = 6;
     Target m_bloom[kBloomLevels];
     int m_bloomCount = 0;
@@ -76,6 +79,14 @@ private:
     // The 2D overlay.
     std::unique_ptr<Shader> m_overlayShader;
     GLuint m_overlayVao = 0, m_overlayVbo = 0, m_overlayTexture = 0;
+    // Per-instance data for this frame's draws (Renderer::InstanceRecord), refilled every frame.
+    GLuint m_instanceVbo = 0;
+    GLuint m_boneBuffer = 0, m_boneTexture = 0; // this frame's bone palette, read as a buffer texture
+    size_t m_boneCapacity = 0;
+    size_t m_instanceCapacity = 0;
+    std::vector<InstanceRecord> m_records;
+    std::vector<DrawBatch> m_batches;
+    std::vector<uint32_t> m_picked;
 };
 
 } // namespace redline

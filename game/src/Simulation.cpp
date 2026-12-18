@@ -36,6 +36,7 @@ CollisionStreamerSettings collisionSettings(const World& w)
     s.loadRange = 170.0f;
     s.unloadMargin = 60.0f;
     s.workerThreads = 2;
+    s.synchronous = Simulation::deterministic;
     return s;
 }
 
@@ -559,12 +560,30 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
                       toJolt(car->current.position + glm::vec3(0.0f, 0.3f, 0.0f)));
     }
     m_peds->blast(centre, radius * 1.1f, strength);
-    if (m_playerCar)
-        return; // safe inside (for now)
+    if (m_playerCar) {
+        // Sitting in a car that blows up is the end; a blast next to it hurts through the glass.
+        const float dist = glm::length(m_playerCar->current.position - centre);
+        if (m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f && !godMode && dist < radius) {
+            const float falloff = 1.0f - dist / radius;
+            if (bodyEnabled)
+                m_body->hurt(body::Body::Cause::Crash, strength * falloff * 3.0f);
+            if (dist < 1.5f && radius >= 6.0f)
+                goDown("Burned alive in the wreck");
+            else
+                changeHealth(-strength * falloff * 3.5f);
+        }
+        return;
+    }
     const glm::vec3 d = m_player->bones()[Pelvis].position - centre;
     const float dist = glm::length(d);
     if (dist < radius) {
         const float falloff = 1.0f - dist / radius;
+        // Close to a big blast is deadly even for Teo; further out it's burns and a beating.
+        if (m_wastedTimer <= 0.0f && m_bustedTimer <= 0.0f && !godMode) {
+            if (bodyEnabled)
+                m_body->hurt(body::Body::Cause::Crash, strength * falloff * 3.0f);
+            changeHealth(-strength * falloff * falloff * 9.0f);
+        }
         m_player->knockDown(glm::normalize(d + glm::vec3(0.0f, 0.8f, 0.0f)) * strength * falloff);
     } else if (dist < radius * 1.4f) {
         // Further out: the blast shoves and staggers.
@@ -753,6 +772,7 @@ void Simulation::step(const SimInput& rawInput)
 {
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
+    m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     if (m_bustedTimer > 0.0f || m_wastedTimer > 0.0f) {
         input = SimInput{};
         input.cameraYaw = rawInput.cameraYaw;
@@ -848,6 +868,12 @@ void Simulation::step(const SimInput& rawInput)
     for (const auto& c : m_cars->cars())
         if (c->crash && c->crash->leaking() && !c->crash->exploded && m_services->burning(c->id))
             m_services->hurryExplosion(c->id, 20.0f);
+    if (m_playerCar && m_services->burning(m_playerCar->id) && !godMode && m_wastedTimer <= 0.0f) {
+        // Sitting in a burning car: get out.
+        if (m_health > 0.0f && std::fmod(m_time, 4.0f) < kStep)
+            m_messages.push_back("The car's on fire: get out!");
+        changeHealth(-5.0f * kStep);
+    }
     if (m_playerCar) {
         Car& car = *m_playerCar;
         const glm::vec3 v = car.vehicle->state().velocity;
@@ -1163,6 +1189,7 @@ void Simulation::respawnAt(StationKind kind, const char* what)
     m_combat->select(combat::WeaponId::Fists);
     m_services->standDown();
     m_health = 100.0f;
+    m_player->stayDown = false;
     if (kind == StationKind::Hospital && bodyEnabled) {
         m_body->treat(true); // stitched and set while you were out
         m_body->takeHealthChange();
@@ -1275,9 +1302,20 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         m_messages.push_back("BUSTED");
     }
     if (m_wastedTimer > 0.0f) {
-        m_wastedTimer -= kStep;
-        if (m_wastedTimer <= 0.0f)
+        // After the banner, the game can hold here (the aftermath plays on) until you choose to wake up.
+        if (holdWhenWasted && m_wastedTimer <= kWakeFade && !m_waking) {
+            m_waking = m_wakePressed;
+            m_wakePressed = false;
+        } else {
+            m_wastedTimer -= kStep;
+        }
+        if (m_wastedTimer <= 0.0f) {
+            m_waking = false;
+            m_wokeAt = float(m_time);
             respawnAt(StationKind::Hospital, "Wasted: taken to");
+        }
+    } else {
+        m_wakePressed = false;
     }
     if (m_bustedTimer > 0.0f) {
         m_bustedTimer -= kStep;
@@ -1301,6 +1339,8 @@ void Simulation::goDown(const std::string& why)
 {
     m_health = 0.0f;
     m_wastedTimer = 6.0f;
+    m_waking = m_wakePressed = false;
+    m_player->stayDown = true;
     m_carrying.clear(); // the bag stays where you fell
     if (m_playerCar)
         getInOrOut();

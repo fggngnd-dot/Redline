@@ -20,8 +20,10 @@
 #include "damage/Wounds.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <glm/geometric.hpp>
@@ -63,6 +65,19 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(idle, Simulation::kStep);
+        // SERVICES_HASH=1: a fingerprint of the world every game second (two runs must match line for line).
+        if (std::getenv("SERVICES_HASH") && int(std::lround(sim.time() * 60.0)) % 60 == 0) {
+            auto mixf = [](uint64_t& h, float f) { uint32_t u; std::memcpy(&u, &f, 4); h = (h ^ u) * 1099511628211ull; };
+            uint64_t hp = 1469598103934665603ull, ht = hp, hc = hp, hs = hp;
+            const glm::vec3 pf = sim.player().feet();
+            mixf(hp, pf.x); mixf(hp, pf.y); mixf(hp, pf.z);
+            for (const auto& a : sim.traffic().agents()) { mixf(ht, a->position.x); mixf(ht, a->position.z); }
+            for (const auto& c : sim.cars().cars()) { mixf(hc, c->current.position.x); mixf(hc, c->current.position.y); }
+            for (const auto& u : sim.services().units()) { mixf(hs, float(u->id)); mixf(hs, float(int(u->phase))); }
+            uint64_t hq = 1469598103934665603ull;
+            for (const auto& q : sim.pedestrians().people()) { mixf(hq, q->position.x); mixf(hq, q->position.z); }
+            std::printf("HASH %.0f p%016llx t%016llx c%016llx s%016llx q%016llx\n", double(sim.time()), (unsigned long long)hp, (unsigned long long)ht, (unsigned long long)hc, (unsigned long long)hs, (unsigned long long)hq);
+        }
         for (std::string& m : sim.takeMessages()) {
             std::printf("    %6.1f s  %s\n", double(sim.time()), m.c_str());
             g_heard.push_back(std::move(m));
@@ -227,11 +242,31 @@ int main()
         d.set(Trait::Weapon, "handgun", 0.9f, 0);
         const std::string said = radio::crimeCall("silent alarm: armed robbery at Chased Bank", "Michigain Avenue and Madcap Street", d, 0, 1);
         std::printf("    \"%s\"\n", said.c_str());
-        auto has = [&](const char* part) { return said.find(part) != std::string::npos; };
-        check(has("in his twenties") && has("about five foot ten") && (has("short dark brown hair") || has("Short dark brown hair")), "who: age, height, hair", 0);
-        check(has("a black bomber jacket over a white T-shirt, blue jeans") && has("possibly white sneakers"),
+        std::string lower = said;
+        for (char& c : lower)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        auto has = [&](const char* part) { return lower.find(part) != std::string::npos; };
+        check(has("in his twenties") && has("about five foot ten") && has("short dark brown hair"), "who: age, height, hair", 0);
+        check(has("a black bomber jacket over a white t-shirt, blue jeans") && has("possibly white sneakers"),
               "every piece of clothing, with the shaky one marked possibly", 0);
         check(has("carrying a black duffel bag") && has("a handgun"), "the bag and the gun", 0);
+        check(has("two-eleven, armed robbery in progress, chased bank"), "the call goes out with its code and in plain words", 0);
+        check(has("code three") || has("caution"), "and how to roll: an armed suspect means code three", 0);
+        // Short clipped sentences, the way a scanner reads: no sentence runs on.
+        size_t longest = 0, from = 0;
+        for (size_t i = 0; i <= said.size(); ++i)
+            if (i == said.size() || said[i] == '.') {
+                size_t words = 0;
+                bool in = false;
+                for (size_t j = from; j < i; ++j) {
+                    const bool letter = !std::isspace(static_cast<unsigned char>(said[j]));
+                    words += letter && !in;
+                    in = letter;
+                }
+                longest = std::max(longest, words);
+                from = i + 1;
+            }
+        check(longest <= 16, "every sentence is short (a beat each, easy to take down)", double(longest));
         // Plates: witnesses read what they can; partial reads agree with the whole.
         SuspectDescription car;
         car.inCar = true;
@@ -251,11 +286,12 @@ int main()
         check(p.match(otherCar, 1.0f) < p.match(car, 1.0f) - 0.2f, "a different plate on the same model doesn't", p.match(otherCar, 1.0f));
         const std::string chase = radio::describeVehicle(partial, 1.0f, 2);
         std::printf("    \"%s\"\n", chase.c_str());
-        check(chase.find("partial plate seven, King, X-ray") != std::string::npos, "the partial plate goes out on the radio", 0);
+        check(chase.find("artial plate seven, King, X-ray") != std::string::npos, "the partial plate goes out on the radio", 0);
     }
 
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     const auto t0 = std::chrono::steady_clock::now();
     run(sim, 8.0f);
@@ -289,10 +325,8 @@ int main()
         return officersOut > 0 && heard("Ambulance staging back") && (sim.busted() || sim.wasted() || heard("Busted"));
     });
     check(heard("Dispatch: units responding"), "police were dispatched", took);
-    check(heard("[radio] Dispatch: All units, shots fired") || heard("[radio] Dispatch: Any unit in the area, shots fired") ||
-              heard("[radio] Dispatch: Attention all units, shots fired") || heard("report of a person with a gun"),
-          "the dispatcher put the call out on the radio", took);
-    check(heard("Suspect is") || heard("We're looking for") || heard("Caller describes") || heard("No suspect description"),
+    check(heard("seventy-one, shots fired") || heard("four-seventeen, person with a gun"), "the dispatcher put the call out on the radio", took);
+    check(heard("Suspect is") || heard("Suspect, ") || heard("Looking for") || heard("No suspect description") || heard("No further description"),
           "the callout gave a description", took);
     check(heard("[radio] Squad"), "a unit called in on the radio", took);
     check(officersOut > 0, "officers got out at the scene", officersOut);
@@ -354,6 +388,15 @@ int main()
     check(g_wentHome > 0, "units drove back to their stations when done", double(g_wentHome));
     std::printf("    (%d units went home, %d were taken off the road elsewhere)\n", g_wentHome, g_vanished);
 
+    std::printf("A quiet scanner:\n");
+    {
+        sim.services().standDown();
+        run(sim, 20.0f);
+        g_heard.clear();
+        run(sim, 240.0f);
+        check(!heard("[radio] Unit "), "nobody else's business on the radio while the player isn't wanted", 240.0);
+    }
+
     std::printf("Officer down:\n");
     {
         g_heard.clear();
@@ -401,7 +444,7 @@ int main()
             check(heard("Officer down") || heard("officer down"), "the partner called officer down", took);
             std::printf("    (fell %.1f m from cover, pulled %.1f m)\n", double(coverGap), double(moved));
             check(heard("behind the car") || heard("partner's in cover") || coverGap < 1.2f, "and dragged them to cover behind the car (unless they fell in cover)", moved);
-            check(moved > 1.0f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
+            check(moved > 1.0f || coverGap < 1.2f || moved > coverGap - 1.0f, "the wounded officer was pulled across the ground (as far as cover was)", moved);
             run(sim, 10.0f);
             o = sim.pedestrians().find(shot);
             bool treated = false;

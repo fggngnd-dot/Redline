@@ -198,7 +198,11 @@ public:
     // A line for the title bar: wanted stars, what the police know, who's coming.
     std::string status(float time) const;
     // Something said over the police radio next step (from outside, e.g. "officer down").
-    void radioLine(const RadioLine& line, float delay = 0.0f) { m_pendingRadio.push_back({m_time + delay, line}); }
+    void radioLine(const RadioLine& line, float delay = 0.0f)
+    {
+        m_lastRadioAt = std::max(m_lastRadioAt, m_time + delay);
+        m_pendingRadio.push_back({m_time + delay, line});
+    }
     // An officer on the radio from wherever the nearest police unit is (for "officer down").
     void officerRadio(const std::string& text, bool urgent);
     // A unit's radio name: "Squad 14", "Medic 3", "Engine 5".
@@ -304,6 +308,7 @@ private:
     float m_arrestTimer = 0.0f;
     std::vector<std::pair<float, std::string>> m_pendingMessages;
     std::vector<std::pair<float, RadioLine>> m_pendingRadio;
+    float m_lastRadioAt = -100.0f; // when the latest dispatch or unit line was (or is due) on the air
     std::string m_vehicleOnAir;   // the suspect vehicle the radio last gave out
     int m_starsOnAir = 0;
     int m_detailsOnAir = 0;       // how many details of the description dispatch has read out

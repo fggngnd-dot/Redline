@@ -324,6 +324,16 @@ void CarSystem::afterPhysics(float dt)
         Car* b = find(hit.b);
         if (!a && !b)
             continue;
+        // A person (a walking stand-in moved by hand, or a ragdoll) can't crumple a car: a teleported or
+        // shoved stand-in reads as a massless wall closing at tens of m/s and would tear the car apart.
+        const auto person = [&](JPH::BodyID id) {
+            if (id.IsInvalid())
+                return false;
+            const JPH::ObjectLayer l = m_physics.bodies().GetObjectLayer(id);
+            return l == Layers::Character || l == Layers::Ragdoll;
+        };
+        if ((a && person(hit.b)) || (b && person(hit.a)))
+            continue;
         if (a)
             addDent(*a, hit.point, -hit.normal, hit.speed);
         if (b)

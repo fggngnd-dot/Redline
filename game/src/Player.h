@@ -47,6 +47,7 @@ public:
 
     // Knocks the player over, flying off with this extra velocity (m/s).
     void knockDown(const glm::vec3& push);
+    bool stayDown = false; // dead (wasted): the body lies there until the game moves him on
     // A hit the body may stagger from and catch itself (a shove, a punch, a
     // bullet): an active ragdoll steps to keep its balance, or goes down.
     void stagger(const motion::Hit& hit);

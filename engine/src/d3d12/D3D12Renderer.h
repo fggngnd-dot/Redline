@@ -44,6 +44,7 @@ public:
 
     D3D12_VERTEX_BUFFER_VIEW vbv{};
     D3D12_INDEX_BUFFER_VIEW ibv{};
+    D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
 
     // Dynamic meshes: vertices live in CPU-writable memory, one copy per
@@ -104,7 +105,27 @@ private:
         ComPtr<ID3D12Resource> overlayVertices;      // upload heap, mapped: this frame's HUD triangles
         uint8_t* overlayPtr = nullptr;
         size_t overlayBytes = 0;
+        ComPtr<ID3D12Resource> instances;            // upload heap, mapped: this frame's per-instance data
+        uint8_t* instancesPtr = nullptr;
+        size_t instanceBytes = 0;
+        ComPtr<ID3D12Resource> bones;                // upload heap, mapped: this frame's bone palette
+        uint8_t* bonesPtr = nullptr;
+        size_t boneBytes = 0;
     };
+    // GPU timestamps between passes, kMaxTimestamps per frame slot (stats().gpuPasses).
+    static constexpr uint32_t kMaxTimestamps = 16;
+    ComPtr<ID3D12QueryHeap> m_timestamps;
+    ComPtr<ID3D12Resource> m_timestampReadback; // mapped
+    const uint64_t* m_timestampData = nullptr;
+    uint64_t m_timestampFrequency = 0;
+    std::array<std::array<const char*, kMaxTimestamps>, kFrames> m_timestampNames{};
+    std::array<uint32_t, kFrames> m_timestampCount{};
+    std::vector<RenderStats::GpuPass> m_lastGpuPasses;
+    float m_lastGpuFrameMs = 0.0f;
+    // This frame's instance records and draw batches (reused to avoid allocations).
+    std::vector<InstanceRecord> m_records;
+    std::vector<DrawBatch> m_batches;
+    std::vector<uint32_t> m_picked;
 
     // Device setup.
     void createDevice();
@@ -122,6 +143,7 @@ private:
     D3D12_GPU_DESCRIPTOR_HANDLE tableGpu(uint32_t table) const;
     void writeSrv(uint32_t table, uint32_t slot, ID3D12Resource* resource, DXGI_FORMAT format, uint32_t arraySize = 0);
     void fillTablesWithNulls();
+    void writeTaaTables();
 
     // Synchronisation.
     void signalAndWait();
@@ -161,7 +183,8 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso;
+        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_taaPso;
+    ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.
@@ -173,6 +196,8 @@ private:
     Texture m_depth;        // reversed-Z
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing
+    std::array<Texture, 2> m_taaImages; // temporal AA: this frame's result and last frame's (m_taa.history)
+    glm::mat4 m_prevWorldViewProj{1.0f}; // last frame's, unjittered, world space (Direct3D style)
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade

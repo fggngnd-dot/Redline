@@ -26,6 +26,7 @@ cbuffer FrameConstants : register(b0)
 {
     float4x4 gViewProj;        // camera-relative, reversed-Z
     float4x4 gInvViewProj;
+    float4x4 gPrevViewProj;    // temporal AA: last frame's view-projection, from this frame's camera-relative positions
     float4x4 gLightViewProj[4]; // per shadow cascade, camera-relative
     float4 gCascadeSplits;      // far end of each cascade (metres along the view direction)
     float4 gCascadeTexel;       // size of one shadow-map pixel in metres, per cascade
@@ -375,7 +376,53 @@ struct VSIn
     float mat : MATERIAL;
     float2 uv : TEXCOORD;
     float layer : LAYER;
+    // Per instance (vertex buffer slot 1): where this copy of the mesh is.
+    // Rows of its rotation; their w = camera-relative position of the mesh's (0,0,0).
+    float4 inst0 : INSTANCE0;
+    float4 inst1 : INSTANCE1;
+    float4 inst2 : INSTANCE2;
+    float4 instParams : INSTANCE3; // MeshInstance::params
+    float4 instExtra : INSTANCE4;  // x: first bone in the bone palette (skinned meshes)
+#ifdef SKINNED
+    // Slot 2: which bones bend this vertex, and how much.
+    uint4 bones : BONES;
+    float4 weights : WEIGHTS;
+#endif
 };
+
+#ifdef SKINNED
+// This frame's bones: three float4 rows (a 3x4 matrix) per bone.
+StructuredBuffer<float4> gBones : register(t16); // root SRV (shader model 5.0 has no register spaces)
+
+// Bends the bind-pose vertex by its bones (GPU skinning).
+void skinVertex(inout VSIn i)
+{
+    uint base = (uint)(i.instExtra.x + 0.5);
+    float4 r0 = 0.0, r1 = 0.0, r2 = 0.0;
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        float w = i.weights[k];
+        uint at = (base + i.bones[k]) * 3u;
+        r0 += gBones[at] * w;
+        r1 += gBones[at + 1u] * w;
+        r2 += gBones[at + 2u] * w;
+    }
+    float4 p = float4(i.pos, 1.0);
+    i.pos = float3(dot(r0, p), dot(r1, p), dot(r2, p));
+    float3 n = float3(dot(r0.xyz, i.nrm), dot(r1.xyz, i.nrm), dot(r2.xyz, i.nrm));
+    float len = length(n);
+    i.nrm = len > 1e-6 ? n / len : i.nrm;
+}
+#endif
+
+float3 instanceRotate(VSIn i, float3 v)
+{
+    return float3(dot(i.inst0.xyz, v), dot(i.inst1.xyz, v), dot(i.inst2.xyz, v));
+}
+
+float3 instancePlace(VSIn i, float3 v)
+{
+    return instanceRotate(i, v) + float3(i.inst0.w, i.inst1.w, i.inst2.w);
+}
 
 struct ShadowVSOut
 {
@@ -387,7 +434,10 @@ struct ShadowVSOut
 ShadowVSOut ShadowVS(VSIn i)
 {
     ShadowVSOut o;
-    o.pos = mul(gLightViewProj[gDrawIndex], float4(meshRotate(i.pos) + gMeshOrigin, 1.0));
+#ifdef SKINNED
+    skinVertex(i);
+#endif
+    o.pos = mul(gLightViewProj[gDrawIndex], float4(instancePlace(i, i.pos), 1.0));
     o.uv = i.uv;
     uint m = (uint)(i.mat + 0.5);
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
@@ -412,13 +462,18 @@ struct LitVSOut
     float3 rawColor : COLOR1; // the vertex colour as stored (windows keep numbers in it)
     nointerpolation uint mat : MATERIAL;
     nointerpolation int layer : LAYER;
+    nointerpolation float4 params : DRAWPARAMS;
 };
 
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
-    o.rel = meshRotate(i.pos) + gMeshOrigin;
-    o.nrm = meshRotate(i.nrm);
+#ifdef SKINNED
+    skinVertex(i);
+#endif
+    o.rel = instancePlace(i, i.pos);
+    o.nrm = instanceRotate(i, i.nrm);
+    o.params = i.instParams;
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
     o.rawColor = i.col;
     o.uv = i.uv;
@@ -679,20 +734,21 @@ float3 indoorLight(float3 rel)
 
 LitOut LitPS(LitVSOut i)
 {
+    float4 drawParams = i.params; // this instance's MeshInstance::params
     float3 N = normalize(i.nrm);
     float dist = length(i.rel);
     float3 V = -i.rel / max(dist, 1e-4);
     float3 L = normalize(gSunDir);
     float3 P = i.rel + gCameraPos;
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
-    bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
-    if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
-    bool grassDraw = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 128u) != 0u;
+    bool horizon = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 16u) != 0u;
+    if (horizon && drawParams.x > 0.0 && dist < drawParams.x) discard;
+    bool grassDraw = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 128u) != 0u;
     // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
     if (grassDraw &&
         hash12(floor(i.svPos.xy)) < smoothstep(40.0, 62.0, dist)) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
-    bool pane = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 32u) != 0u;
+    bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
 
     float3 albedo = i.albedo;
@@ -902,6 +958,8 @@ LitOut LitPS(LitVSOut i)
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
+        // Wet hair (rain) goes darker and glossier.
+        albedo *= 1.0 - 0.45 * wet;
         roughness = 0.7;
         f0s = 0.012;
     } else if (i.mat == MAT_FOLIAGE) {
@@ -923,8 +981,8 @@ LitOut LitPS(LitVSOut i)
     } else if (i.mat == MAT_PAINT) {
         // Car paint: colour (each car its own, from the instance) under a
         // glassy clear coat that mirrors the street. Metallic paints sparkle.
-        float3 tint = any(gDrawParams.rgb > 0.0) ? gDrawParams.rgb : float3(1.0, 1.0, 1.0);
-        float flake = ((uint)(max(gDrawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
+        float3 tint = any(drawParams.rgb > 0.0) ? drawParams.rgb : float3(1.0, 1.0, 1.0);
+        float flake = ((uint)(max(drawParams.w, 0.0) + 0.5) & 8u) ? 1.0 : saturate(i.uv.x);
         float sparkle = hash12(floor(P.xz * 900.0) + floor(P.y * 900.0));
         albedo = i.albedo * tint;
         metal = flake * 0.6;
@@ -949,7 +1007,7 @@ LitOut LitPS(LitVSOut i)
         mirror = 0.7;
         textured = false;
     } else if (i.mat == MAT_LAMP) {
-        uint bits = (uint)(max(gDrawParams.w, 0.0) + 0.5);
+        uint bits = (uint)(max(drawParams.w, 0.0) + 0.5);
         roughness = 0.1;
         mirror = 0.45;
         if (i.uv.x < 0.5) {        // headlight: a chrome reflector behind clear glass
@@ -983,7 +1041,7 @@ LitOut LitPS(LitVSOut i)
 
     // The static world (params.w flag 64) is on the city's grid: a blackout puts its lights out.
     float grid = 1.0;
-    if ((((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
+    if ((((uint)(max(drawParams.w, 0.0) + 0.5)) & 64u) != 0u) {
         grid = gridPower(P.xz);
         if (i.mat == MAT_FACADE || i.mat == MAT_WINDOW || i.mat == MAT_GLASS || i.mat == MAT_SIGN ||
             i.mat == MAT_EMISSIVE || i.mat == MAT_INTERIOR)
@@ -1048,7 +1106,7 @@ LitOut LitPS(LitVSOut i)
             float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
             diffuse = diffuseColor / PI * wrap;
             NdotL = 1.0;
-            spec = (0.05 * s1 + tint * 0.05 * s2) * saturate(NdotLraw * 0.8 + 0.25);
+            spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
         }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
@@ -1077,11 +1135,11 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
-    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 256u) != 0u;
+    bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
-        paneAlpha = saturate(gDrawParams.x) * smoothstep(0.0, 0.7, nv);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
         reflectWeight = 0.0;
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
@@ -1333,6 +1391,70 @@ float4 SsaoBlurPS(FullscreenOut i) : SV_Target
         }
     float ao = sum / max(weight, 1e-4);
     return float4(ao, ao, ao, 1.0);
+}
+
+// Temporal anti-aliasing (see the OpenGL kTaaFragment): t0 = this frame
+// (composite, HDR), t1 = depth, t2 = last frame's result. gPrevViewProj takes
+// this frame's camera-relative positions to last frame's screen.
+// gDrawParams.x: 1 when the history can be used.
+float3 taaYCoCg(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0.0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
+float3 taaRgb(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+float3 taaSquash(float3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+float3 taaUnsquash(float3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-4); }
+
+float3 taaHistory(float2 uv)
+{
+    float2 size = gScreenSize;
+    float2 pos = uv * size;
+    float2 c = floor(pos - 0.5) + 0.5;
+    float2 f = pos - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 t0 = (c - 1.0) * gInvScreenSize, t3 = (c + 2.0) * gInvScreenSize, t12 = (c + w2 / w12) * gInvScreenSize;
+    float3 r = tSrc2.SampleLevel(sLinear, float2(t12.x, t0.y), 0).rgb * (w12.x * w0.y)
+             + tSrc2.SampleLevel(sLinear, float2(t0.x, t12.y), 0).rgb * (w0.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, t12, 0).rgb * (w12.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y)
+             + tSrc2.SampleLevel(sLinear, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, 0.0);
+}
+
+float4 TaaPS(FullscreenOut i) : SV_Target
+{
+    int3 px = int3(i.pos.xy, 0);
+    float3 current = tSrc0.Load(px).rgb;
+    float3 m1 = 0.0, m2 = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float3 s = taaYCoCg(taaSquash(tSrc0.Load(px + int3(x, y, 0)).rgb));
+            m1 += s;
+            m2 += s * s;
+        }
+    float3 mean = m1 / 9.0;
+    float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
+    float3 hi = mean + 1.25 * sigma;
+
+    float depth = tSrc1.Load(px).r;
+    float4 prev = depth > 0.0 ? mul(gPrevViewProj, float4(relFromDepth(i.uv, depth), 1.0))
+                              : mul(gPrevViewProj, float4(normalize(relFromDepth(i.uv, 1.0)), 0.0));
+    float2 prevUv = float2(prev.x / prev.w * 0.5 + 0.5, 0.5 - prev.y / prev.w * 0.5);
+    if (gDrawParams.x < 0.5 || prev.w <= 0.0 || any(prevUv < 0.0) || any(prevUv > 1.0))
+        return float4(current, 1.0);
+    float3 history = taaYCoCg(taaSquash(taaHistory(prevUv)));
+    float3 d = history - mean;
+    float3 a = abs(d / max(hi - mean, 1e-5));
+    float m = max(a.x, max(a.y, a.z));
+    if (m > 1.0)
+        history = mean + d / m;
+    float motion = length((prevUv - i.uv) * gScreenSize);
+    float keep = lerp(0.9, 0.8, saturate(motion / 8.0));
+    float3 result = lerp(taaSquash(current), taaRgb(history), keep);
+    result = clamp(result + 0.25 * (taaSquash(current) - taaRgb(mean)), 0.0, 0.999);
+    return float4(taaUnsquash(result), 1.0);
 }
 
 // FXAA: finds jagged edges by their brightness and blends along them.

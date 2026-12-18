@@ -8,6 +8,7 @@
 
 #include "Pedestrians.h"
 #include "gore/BodyGore.h"
+#include "HairSim.h"
 
 #include <redline/Frustum.h>
 #include <redline/Mesh.h>
@@ -31,8 +32,20 @@ public:
     void draw(const PedestrianSystem& people, float blend, const glm::vec3& viewPos, const redline::Frustum& view,
               std::vector<redline::MeshInstance>& out);
 
+    // The weather for everyone's hair: set each frame (seconds of game clock,
+    // 0..1 rain). The wind comes from windAt() where each person stands.
+    float hairClock = 0.0f;
+    float hairWetness = 0.0f;
+    float hairDistance = 45.0f;
+    const glm::vec3* hairWind = nullptr; // if set: this wind everywhere instead (--wind) // hair is simulated this close; further, it just follows the head
+
     // Wounds drawn on the bodies (blood, holes, severed limbs); null for none.
     gore::BodyGore* gore = nullptr;
+    // GPU skinning: the renderer's bone palette. Set, everyone unhurt shares
+    // one mesh per look and is bent by their bones on the GPU (and people of
+    // the same look are drawn together). Null = skin every body on the CPU.
+    std::vector<glm::vec4>* bonePalette = nullptr;
+    bool gpuSkinning = true;
 
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
@@ -49,6 +62,8 @@ public:
 private:
     struct Look {
         redline::SkinnedMeshData full, light;
+        HairRig hair; // the guides both bodies' hair is bound to
+        std::unique_ptr<redline::Mesh> fullGpu, lightGpu; // shared GPU-skinned copies (made on first use)
     };
     struct Slot {
         bool detailed = false;
@@ -57,11 +72,15 @@ private:
         bool still = false; // lying still: skinned once, kept
         const redline::SkinnedMeshData* skin = nullptr; // what the mesh was made from
         uint64_t goreStamp = 0;
+        HairState hair;
+        float hairClock = -1.0f;
     };
     std::vector<Look> m_looks;
     std::unordered_map<uint32_t, Slot> m_slots;
     std::vector<std::unique_ptr<redline::Mesh>> m_lineup;
     std::vector<glm::vec3> m_lineupAt;
+    std::vector<HairState> m_lineupHair;
+    float m_lineupClock = -1.0f;
     std::vector<redline::Vertex> m_vertices;
     std::vector<glm::mat4> m_bones;
 };

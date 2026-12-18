@@ -1,13 +1,18 @@
 #include "redline/Graphics.h"
 #include "redline/Log.h"
+#include "redline/Profiler.h"
 
 #include "gl/GLRenderer.h"
 #if defined(REDLINE_HAS_D3D12)
 #include "d3d12/D3D12Renderer.h"
 #endif
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <exception>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <string>
 
@@ -24,6 +29,8 @@ const char* graphicsApiName(GraphicsApi api)
 
 Bounds MeshInstance::worldBounds() const
 {
+    if (bounds.valid())
+        return bounds;
     Bounds out;
     if (!mesh || !mesh->bounds().valid())
         return out;
@@ -44,7 +51,174 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
             m_draws.push_back({m, glm::mat3(1.0f), m->origin(), m->bounds(), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)});
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
-            m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params});
+            m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params,
+                               i.mesh->skinned() ? i.bones : -1});
+}
+
+Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
+{
+    InstanceRecord r;
+    const glm::vec3 o = d.origin - relativeTo;
+    for (int row = 0; row < 3; ++row) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
+        r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
+    r.params = d.params;
+    r.extra = glm::vec4(float(std::max(d.bones, 0)), 0.0f, 0.0f, 0.0f);
+    return r;
+}
+
+void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera, const glm::vec3& relativeTo,
+                          std::vector<InstanceRecord>& records, std::vector<DrawBatch>& batches)
+{
+    auto distance2 = [&](uint32_t i) {
+        const Bounds& b = m_draws[i].bounds;
+        const glm::vec3 d = glm::clamp(camera, b.min, b.max) - camera; // to the nearest point of the box
+        return glm::dot(d, d);
+    };
+    // Group by mesh (any order inside a group), remembering each group's nearest copy.
+    auto skinned = [&](uint32_t i) { return m_draws[i].bones >= 0; };
+    if (instancing)
+        std::sort(picked.begin(), picked.end(), [&](uint32_t a, uint32_t b) {
+            if (m_draws[a].mesh != m_draws[b].mesh)
+                return std::less<const Mesh*>()(m_draws[a].mesh, m_draws[b].mesh);
+            if (skinned(a) != skinned(b))
+                return skinned(b);
+            return a < b;
+        });
+    struct Group {
+        float nearest;
+        size_t begin, end; // into picked
+    };
+    std::vector<Group> groups;
+    for (size_t k = 0; k < picked.size();) {
+        const Mesh* mesh = m_draws[picked[k]].mesh;
+        Group g{1e30f, k, k};
+        do {
+            g.nearest = std::min(g.nearest, distance2(picked[k]));
+            ++k;
+        } while (instancing && k < picked.size() && m_draws[picked[k]].mesh == mesh &&
+                 skinned(picked[k]) == skinned(picked[g.begin]));
+        g.end = k;
+        groups.push_back(g);
+    }
+    // Nearest group first: whatever is in front fills the depth buffer early.
+    // Unskinned first, then skinned; nearest first within each.
+    std::stable_sort(groups.begin(), groups.end(), [&](const Group& a, const Group& b) {
+        const bool sa = skinned(picked[a.begin]), sb = skinned(picked[b.begin]);
+        return sa != sb ? sb : a.nearest < b.nearest;
+    });
+    for (const Group& g : groups) {
+        DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin),
+                        skinned(picked[g.begin])};
+        for (size_t k = g.begin; k < g.end; ++k)
+            records.push_back(instanceRecord(m_draws[picked[k]], relativeTo));
+        batches.push_back(batch);
+        ++m_stats.drawCalls;
+        if (batch.count > 1)
+            ++m_stats.batches;
+    }
+}
+
+namespace {
+float halton(uint32_t i, uint32_t base)
+{
+    float f = 1.0f, r = 0.0f;
+    while (i > 0) {
+        f /= float(base);
+        r += f * float(i % base);
+        i /= base;
+    }
+    return r;
+}
+} // namespace
+
+CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
+{
+    m_taa.active = temporalAA && size.x > 0 && size.y > 0;
+    m_taa.viewProj = camera.projection * camera.view;
+    m_taa.camera = camera.position;
+    if (!m_taa.active) {
+        m_taa.jitter = glm::vec2(0.0f);
+        return camera;
+    }
+    // A cut (teleport, new camera) or a new size: start the history again.
+    const glm::vec3 moved = camera.position - m_taa.prevCamera;
+    m_taa.historyValid = m_taa.prevActive && m_taa.prevSize == size && glm::dot(moved, moved) < 15.0f * 15.0f;
+    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel.
+    const uint32_t i = (m_taa.frame % 8u) + 1u;
+    m_taa.jitter = glm::vec2(halton(i, 2) - 0.5f, halton(i, 3) - 0.5f);
+    CameraView out = camera;
+    out.projection[2][0] += m_taa.jitter.x * 2.0f / float(size.x);
+    out.projection[2][1] += m_taa.jitter.y * 2.0f / float(size.y);
+    m_taa.prevSize = size;
+    return out;
+}
+
+void Renderer::finishTaaFrame()
+{
+    m_taa.prevActive = m_taa.active;
+    if (!m_taa.active)
+        return;
+    m_taa.prevViewProj = m_taa.viewProj;
+    m_taa.prevCamera = m_taa.camera;
+    m_taa.history ^= 1;
+    ++m_taa.frame;
+}
+
+bool Renderer::prepareOcclusion(const CameraView& camera)
+{
+    m_stats.occluders = 0;
+    if (!occlusionCulling || occluders.empty()) {
+        occluders.clear();
+        return false;
+    }
+    profile::Scope scope("occlusion");
+    m_occlusion.begin(camera.projection * camera.view, camera.position);
+    for (const OccluderBox& b : occluders)
+        m_occlusion.addBox(b);
+    m_stats.occluders = occluders.size();
+    occluders.clear();
+    m_occlusion.finish();
+    if (!screenshotPath.empty() && std::getenv("REDLINE_OCCLUSION_DUMP")) {
+        // Debugging: the occlusion buffer as a greyscale picture next to the screenshot.
+        const std::vector<uint8_t> img = m_occlusion.debugImage();
+        if (std::FILE* f = std::fopen((screenshotPath + ".occlusion.pgm").c_str(), "wb")) {
+            std::fprintf(f, "P5 %d %d 255\n", OcclusionBuffer::kWidth, OcclusionBuffer::kHeight);
+            std::fwrite(img.data(), 1, img.size(), f);
+            std::fclose(f);
+        }
+    }
+    return true;
+}
+
+bool Renderer::hiddenByOccluders(const DrawEntry& d)
+{
+    if (!m_occlusion.occluded(d.bounds))
+        return false;
+    ++m_stats.meshesOccluded;
+    m_stats.trianglesOccluded += d.mesh->triangleCount();
+    return true;
+}
+
+void Renderer::logHeaviestDraws(const std::vector<uint32_t>& visible, const glm::vec3& camera) const
+{
+    std::vector<uint32_t> v = visible;
+    std::sort(v.begin(), v.end(), [&](uint32_t a, uint32_t b) {
+        return m_draws[a].mesh->triangleCount() > m_draws[b].mesh->triangleCount();
+    });
+    size_t total = 0;
+    for (uint32_t i : visible)
+        total += m_draws[i].mesh->triangleCount();
+    log::info("Heaviest draws in view (" + std::to_string(total / 1000) + "k triangles in " + std::to_string(visible.size()) + " draws):");
+    for (size_t k = 0; k < v.size() && k < 25; ++k) {
+        const DrawEntry& d = m_draws[v[k]];
+        const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f;
+        const glm::vec3 size = d.bounds.max - d.bounds.min;
+        char line[200];
+        std::snprintf(line, sizeof line, "  %6zuk tris  %5.0f m away  box %.0f x %.0f x %.0f m  at (%.0f, %.0f)  flags %.0f",
+                      d.mesh->triangleCount() / 1000, double(glm::length(c - camera)), double(size.x), double(size.y),
+                      double(size.z), double(c.x), double(c.z), double(d.params.w));
+        log::info(line);
+    }
 }
 
 void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)

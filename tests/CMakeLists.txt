@@ -68,3 +68,10 @@ target_link_libraries(RedlineFightChecks PRIVATE RedlineGame)
 # everyone dropping what they're doing when a shot goes off.
 add_executable(RedlineAmbientChecks AmbientChecks.cpp)
 target_link_libraries(RedlineAmbientChecks PRIVATE RedlineGame)
+# Moving hair: rests still, trails and bounces back, blows downwind, hangs
+# heavy when wet, gets messy and settles, never stretches or enters the skull.
+add_executable(RedlineHairChecks HairChecks.cpp)
+target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
+# Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
+add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
+target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
