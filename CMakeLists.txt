@@ -23,6 +23,7 @@ include(cmake/Motion.cmake)
 include(cmake/Sounds.cmake)
 # Missions (plain-text mission files), next to the game.
 include(cmake/Missions.cmake)
+include(cmake/RepoAssets.cmake)
 
 add_subdirectory(engine)   # the reusable engine library
 add_subdirectory(game)     # the game / sandbox that uses it

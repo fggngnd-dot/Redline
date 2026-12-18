@@ -886,6 +886,43 @@ float gridPower(float2 p)
     return power;
 }
 
+// Weathering (look step 10): one tileable set of masks baked in Blender
+// (tools/blender/bake_grime.py): R rain streaks, G stains, B grit.
+// gBounce.y is the masks' texture layer (-1 = off), gBounce.z the strength.
+float3 grimeMasks(float2 uv) { return tArm.Sample(sAniso, float3(uv, gBounce.y)).rgb; }
+
+// Outside walls: dirt washed down in streaks, soot stains, grit, and the
+// grime splashed up from the street along the bottom metre.
+float wallGrime(float3 P, float across, float amount)
+{
+    if (gBounce.y < 0.0 || amount <= 0.0) return 0.0;
+    float3 big = grimeMasks(float2(across, P.y) / 11.0);
+    float3 str = grimeMasks(float2(across / 14.0, P.y / 30.0 + 0.37));
+    float3 fine = grimeMasks(float2(across, P.y) / 1.9);
+    float splash = P.y > -0.5 ? (1.0 - smoothstep(0.1, 1.3, P.y + big.g * 0.4)) * (0.55 + 0.45 * fine.g) : 0.0;
+    // Thresholded, so most of a wall stays clean and the dirt gathers in places
+    // (a uniform darkening would just be undone by auto exposure).
+    float stain = smoothstep(0.42, 0.85, big.g);
+    float streak = smoothstep(0.18, 0.6, str.r) * (0.35 + 0.65 * smoothstep(0.25, 0.6, big.g));
+    float g = amount * (0.55 * stain + 0.9 * streak) + splash * 0.9 + smoothstep(0.4, 1.0, fine.b) * 0.3;
+    return clamp(g * 2.2 * gBounce.z, 0.0, 0.9);
+}
+
+// Pavement: broad stains and grit (the decals add the oil and cracks).
+float groundGrime(float3 P)
+{
+    if (gBounce.y < 0.0) return 0.0;
+    float3 big = grimeMasks(P.xz / 13.0);
+    float3 fine = grimeMasks(P.xz / 2.3 + 0.5);
+    return clamp((0.5 * smoothstep(0.45, 0.9, big.g) + 0.3 * smoothstep(0.3, 1.0, fine.b)) * 1.6 * gBounce.z, 0.0, 0.6);
+}
+
+void applyGrime(inout float3 albedo, inout float roughness, float g)
+{
+    albedo *= lerp(float3(1.0, 1.0, 1.0), float3(0.26, 0.23, 0.19), g);
+    roughness = lerp(roughness, 0.95, g * 0.35);
+}
+
 float3 indoorLight(float3 rel)
 {
     float3 light = 0.0;
@@ -993,6 +1030,16 @@ LitOut LitPS(LitVSOut i)
             : (f.x > wx0 && f.x < wx1 && f.y > wy0 && f.y < wy1);
         if (!storefront && f.y < 0.05) albedo *= 0.72;
         float3 wallColor = textured ? albedo : albedo * (0.92 + 0.16 * valueNoise(float2(across, P.y) * 1.7));
+        {
+            // Each building weathered its own amount; dirt runs down from every sill.
+            float g = wallGrime(P, across, lerp(0.3, 1.0, frac(sty * 5.71)));
+            if (!storefront && gBounce.y >= 0.0) {
+                float under = smoothstep(wx0 - 0.02, wx0 + 0.06, f.x) * (1.0 - smoothstep(wx1 - 0.06, wx1 + 0.02, f.x));
+                float drip = grimeMasks(float2(across / 6.0, P.y / 12.0 + 0.11)).r;
+                g = max(g, under * step(f.y, wy0) * (f.y / max(wy0, 0.01)) * drip * 1.1 * gBounce.z);
+            }
+            applyGrime(wallColor, roughness, g);
+        }
         float rnd = hash12(id + float2(N.x * 7.0, N.z * 13.0));
         float3 glassColor = lerp(float3(0.025, 0.035, 0.05), float3(0.07, 0.06, 0.05), rnd);
         float2 fw = fwidth(cell);
@@ -1211,6 +1258,16 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.8, 0.36, 0.02);
         }
         textured = false;
+    }
+    // Weathering on the rest of the outside world: walls of plain and
+    // concrete buildings (world-mapped textures only: not models), and pavement.
+    if (gBounce.y >= 0.0 && textured && gLayers[i.layer].uvScale < 0.9) {
+        if (wall && (i.mat == MAT_PLAIN || i.mat == MAT_CONCRETE)) {
+            float amount = lerp(0.25, 0.8, hash12(floor(i.rawColor.rg * 255.0 + 0.5) + floor(P.xz / 40.0)));
+            applyGrime(albedo, roughness, wallGrime(P, across, amount));
+        } else if (!wall && (i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE)) {
+            applyGrime(albedo, roughness, groundGrime(P));
+        }
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
     albedo *= lerp(1.0, 0.55, wet);
