@@ -5,7 +5,8 @@
 //   * a car blowing up with Teo inside kills him; wasted, the world goes on and
 //     the game waits (as long as you like) until you choose to wake up at the
 //     hospital; a big blast at his feet kills him too;
-//   * after gunshots, people who ran calm down about 15 s after the last shot.
+//   * after gunshots, people who ran calm down about 15 s after the last shot;
+//   * the dev menu's stress-test reset clears wrecks, props, police and the wanted level.
 //
 // Run RedlinePlaytestChecks; non-zero exit if any check failed.
 
@@ -198,6 +199,32 @@ int main()
                     std::printf("    fleeing %u (%d %s): %.1f s since scared, %.0f m from threat, state time %.1f\n", p->id, int(p->pending.kind), p->pending.what.c_str(),
                                 double(p->sinceScare), double(glm::length(p->position - p->threat)), double(p->stateTime));
         check(still <= peak / 5, "half a minute after the last shot they've calmed down (still running)", still);
+    }
+
+    // --- Stress-test reset: wrecks, props, police and the wanted level go, the streets refill ---
+    {
+        const glm::vec3 at = sim.player().feet();
+        for (int i = 0; i < 6; ++i)
+            sim.cars().spawn(i % int(sim.carModels().size()), uint32_t(i), at + glm::vec3(6.0f + float(i) * 5.0f, 2.0f, 6.0f), 0.0f);
+        for (int i = 0; i < 10; ++i)
+            sim.spawnProp(PropKind(i % int(PropKind::Count)), at + glm::vec3(-4.0f, 1.0f + float(i), 4.0f), 0.0f);
+        sim.services().wanted().crime(3, at, 0.0f, {}, true);
+        run(sim, idle, 1.0f);
+        sim.blastAt(at + glm::vec3(10.0f, 0.5f, 6.0f), 9.0f, 1.0f);
+        run(sim, idle, 1.0f);
+        const size_t carsBefore = sim.cars().cars().size(), propsBefore = sim.props().size();
+        const int starsBefore = sim.services().wanted().stars();
+        const glm::vec3 was = sim.player().feet();
+        sim.resetAfterStressTest();
+        check(sim.props().empty() && propsBefore > 0, "reset: props gone (were)", double(propsBefore));
+        check(sim.cars().cars().empty() && carsBefore > 0, "reset: cars and wrecks gone (were)", double(carsBefore));
+        check(sim.services().wanted().stars() == 0 && starsBefore > 0, "reset: wanted level cleared (was)", starsBefore);
+        check(glm::length(glm::vec2(sim.player().feet().x - was.x, sim.player().feet().z - was.z)) < 1.0f, "reset: Teo stays where he was (m)",
+              glm::length(glm::vec2(sim.player().feet().x - was.x, sim.player().feet().z - was.z)));
+        run(sim, idle, 6.0f);
+        check(!sim.pedestrians().people().empty(), "reset: people walk the streets again", double(sim.pedestrians().people().size()));
+        check(!sim.cars().cars().empty(), "reset: parked cars and traffic come back", double(sim.cars().cars().size()));
+        check(sim.health() > 99.0f, "reset: Teo healthy", sim.health());
     }
 
     return g_failures == 0 ? 0 : 1;

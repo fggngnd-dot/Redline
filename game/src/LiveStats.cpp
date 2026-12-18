@@ -1,0 +1,179 @@
+#include "LiveStats.h"
+
+#include <redline/Log.h>
+#include <redline/Profiler.h>
+#include <redline/Textures.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+
+namespace sandbox {
+
+namespace {
+constexpr const char* kHeader =
+    "time_s,clock,event,fps,frame_ms_avg,frame_ms_p50,frame_ms_p95,frame_ms_p99,frame_ms_max,frames,"
+    "cpu_simulation_ms,cpu_streaming_ms,cpu_draw_list_ms,cpu_render_ms,cpu_present_ms,cpu_sections,"
+    "gpu_ms,gpu_passes,draw_calls,instanced_batches,triangles,shadow_triangles,meshes_drawn,meshes_culled,"
+    "meshes_occluded,vram_mb,vram_budget_mb,chunks,chunk_mb,people,cars,cars_physics,"
+    "physics_bodies,physics_active,player_x,player_y,player_z,camera_x,camera_y,camera_z,heading_deg,in_car,"
+    "stress_test,stress_s";
+
+// Text in a CSV cell: quoted, inner quotes doubled.
+std::string csvText(const std::string& s)
+{
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"')
+            out += '"';
+        out += c;
+    }
+    return out + "\"";
+}
+
+std::string wallClock()
+{
+    const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S", &tm);
+    return buf;
+}
+
+float percentile(const std::vector<float>& sorted, float p)
+{
+    if (sorted.empty())
+        return 0.0f;
+    return sorted[std::min(sorted.size() - 1, size_t(p * float(sorted.size())))];
+}
+} // namespace
+
+std::string liveStatsFolder()
+{
+    return (fs::path(redline::assetRoot()).parent_path() / "logs").string();
+}
+
+LiveStats::~LiveStats() { close(); }
+
+void LiveStats::close()
+{
+    if (m_file) {
+        std::fclose(m_file);
+        m_file = nullptr;
+    }
+}
+
+bool LiveStats::open(const std::string& dir, const std::string& apiName, const std::string& gpuName)
+{
+    close();
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path file = fs::path(dir) / "live-stats.csv";
+    if (fs::exists(file, ec)) {
+        const fs::path previous = fs::path(dir) / "live-stats-previous.csv";
+        fs::remove(previous, ec);
+        fs::rename(file, previous, ec);
+    }
+    m_path = file.string();
+    m_file = std::fopen(m_path.c_str(), "w"); // other programs may read it while it's open
+    if (!m_file) {
+        redline::log::warn("Live stats: can't write " + m_path);
+        return false;
+    }
+    std::fprintf(m_file, "%s\n", kHeader);
+    std::fflush(m_file);
+    redline::log::info("Live stats: one line a second to " + m_path);
+    m_start = -1.0;
+    m_last = -1.0;
+    m_frameMs.clear();
+    mark(0.0, "session start: " + apiName + " on " + gpuName);
+    return true;
+}
+
+bool LiveStats::due(double now)
+{
+    if (!m_file)
+        return false;
+    if (m_start < 0.0) {
+        m_start = now;
+        m_last = now;
+        return false;
+    }
+    return now - m_last >= 1.0;
+}
+
+void LiveStats::mark(double now, const std::string& event)
+{
+    if (!m_file)
+        return;
+    const double t = m_start < 0.0 ? 0.0 : now - m_start;
+    std::fprintf(m_file, "%.2f,%s,%s\n", t, wallClock().c_str(), csvText(event).c_str());
+    std::fflush(m_file);
+}
+
+void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorldStats& w)
+{
+    if (!m_file)
+        return;
+    const double t = now - m_start;
+    const double span = now - m_last;
+    m_last = now;
+    std::vector<float> f = m_frameMs;
+    m_frameMs.clear();
+    std::sort(f.begin(), f.end());
+    double sum = 0.0;
+    for (float v : f)
+        sum += v;
+    const float avg = f.empty() ? 0.0f : float(sum / double(f.size()));
+    const float fps = span > 0.0 ? float(double(f.size()) / span) : 0.0f;
+
+    // CPU: the usual sections in their own columns, every section in one cell too.
+    float sim = 0.0f, stream = 0.0f, drawList = 0.0f, render = 0.0f, present = 0.0f;
+    std::string sections;
+    for (const redline::profile::Section& s : redline::profile::averages()) {
+        const std::string n = s.name;
+        if (n == "simulation") sim = s.ms;
+        else if (n == "streaming") stream = s.ms;
+        else if (n == "draw list") drawList = s.ms;
+        else if (n == "render") render = s.ms;
+        else if (n == "present") present = s.ms;
+        char v[64];
+        std::snprintf(v, sizeof v, "%s%s=%.2f", sections.empty() ? "" : ";", s.name, double(s.ms));
+        sections += v;
+    }
+    std::string gpu;
+    for (const redline::RenderStats::GpuPass& p : rs.gpuPasses) {
+        char v[64];
+        std::snprintf(v, sizeof v, "%s%s=%.2f", gpu.empty() ? "" : ";", p.name, double(p.ms));
+        gpu += v;
+    }
+
+    std::fprintf(m_file,
+                 "%.2f,%s,,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%zu,"
+                 "%.2f,%.2f,%.2f,%.2f,%.2f,%s,"
+                 "%.2f,%s,%zu,%zu,%zu,%zu,%zu,%zu,"
+                 "%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
+                 "%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%d,"
+                 "%s,%.1f\n",
+                 t, wallClock().c_str(), double(fps), double(avg), double(percentile(f, 0.5f)),
+                 double(percentile(f, 0.95f)), double(percentile(f, 0.99f)), double(f.empty() ? 0.0f : f.back()), f.size(),
+                 double(sim), double(stream), double(drawList), double(render), double(present), csvText(sections).c_str(),
+                 double(rs.gpuFrameMs), csvText(gpu).c_str(), rs.drawCalls, rs.batches, rs.triangles, rs.shadowTriangles,
+                 rs.meshesDrawn, rs.meshesCulled, rs.meshesOccluded, double(rs.gpuMemoryMB),
+                 double(rs.gpuBudgetMB), w.chunks, double(w.chunkMegabytes), w.people, w.cars, w.carsPhysics, w.bodies,
+                 w.activeBodies, double(w.player.x), double(w.player.y), double(w.player.z), double(w.camera.x),
+                 double(w.camera.y), double(w.camera.z), double(w.headingDeg), w.inCar ? 1 : 0,
+                 csvText(w.stressTest).c_str(), double(w.stressSeconds));
+    std::fflush(m_file);
+}
+
+} // namespace sandbox
