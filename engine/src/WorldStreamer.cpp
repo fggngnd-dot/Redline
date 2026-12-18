@@ -237,10 +237,19 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
             for (int l = 0; l < layers; ++l) {
                 if (d >= layerRange(l))
                     continue;
-                if (found != m_loaded.end() && found->second.loaded[size_t(l)])
+                const uint64_t jk = jobKey(c, l);
+                const bool again = !m_rebuild.empty() && m_rebuild.count(jk) != 0;
+                if (m_inFlight.count(jk))
+                    continue; // (a rebuild waits for the build in flight to land)
+                if (found != m_loaded.end() && found->second.loaded[size_t(l)]) {
+                    if (!again)
+                        continue;
+                    m_rebuild.erase(jk);
+                    jobs.push_back({c, l, -1.0f}); // the change should show right away
                     continue;
-                if (m_inFlight.count(jobKey(c, l)))
-                    continue;
+                }
+                if (again)
+                    m_rebuild.erase(jk); // not loaded: it'll be built fresh anyway
                 // The coarsest LOD is cheap and fills holes, so it goes first.
                 float priority = base;
                 if (l == lods - 1) priority *= 0.4f;
@@ -256,6 +265,12 @@ void WorldStreamer::scheduleJobs(const glm::vec3& cameraPos, const glm::vec3& ca
     m_queue = std::move(jobs);
     if (!m_queue.empty())
         m_wake.notify_all();
+}
+
+void WorldStreamer::rebuild(ChunkCoord c)
+{
+    for (int l = 0; l < layerCount(); ++l)
+        m_rebuild.insert(jobKey(c, l));
 }
 
 void WorldStreamer::uploadFinished(const glm::vec3& cameraPos, float budgetMs)

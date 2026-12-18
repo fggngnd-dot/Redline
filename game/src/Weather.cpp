@@ -92,6 +92,47 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env)
     gradeForWeather(s, env);
 }
 
+FogHere fogAt(const glm::vec3& camera, const redline::Environment& env)
+{
+    FogHere f;
+    const float cover = std::clamp(env.cloudCover, 0.0f, 1.0f);
+    const float rain = std::clamp(env.rain, 0.0f, 1.0f);
+    const float wet = std::clamp(env.wetness, 0.0f, 1.0f);
+    // The cloud base drops as the sky closes in, and further in rain.
+    f.cloudBase = 1500.0f - 1050.0f * smooth(0.6f, 1.0f, cover) - 250.0f * rain;
+    f.inCloud = smooth(f.cloudBase - 140.0f, f.cloudBase + 30.0f, camera.y) * smooth(0.55f, 0.8f, cover);
+    // Ground mist: when the sun is low or down, more after rain, in drifting banks, only in the low ground.
+    // (At night the "sun" is the moon, so night counts as low sun whatever its height.)
+    const float lowSun = std::max(smooth(0.35f, 0.02f, env.sunDirection.y), std::clamp(env.nightLights, 0.0f, 1.0f));
+    const glm::vec2 q = glm::vec2(camera.x, camera.z) / 1800.0f + glm::vec2(env.time * 0.002f, -env.time * 0.0013f);
+    const float banks = 0.55f + 0.9f * (noise2(q + glm::vec2(31.0f, 7.0f)) - 0.5f);
+    const float lowland = 1.0f - smooth(60.0f, 260.0f, camera.y);
+    f.mist = std::clamp(lowSun * (0.25f + 0.55f * wet) * banks * lowland + 0.25f * rain * lowland, 0.0f, 1.0f);
+    return f;
+}
+
+FogHere applyCloudFog(const glm::vec3& camera, redline::Environment& env)
+{
+    const FogHere f = fogAt(camera, env);
+    const float overcast = smooth(0.5f, 0.95f, env.cloudCover);
+    const float rain = std::clamp(env.rain, 0.0f, 1.0f);
+    // A grey sky: thicker haze that reaches higher, in the sky's own grey.
+    env.fogDensity *= 1.0f + 0.9f * overcast + 1.6f * rain;
+    env.fogHeightFalloff *= 1.0f - 0.45f * overcast;
+    const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum), 0.45f * overcast);
+    // Mist: dense at the ground, thinning fast with height (halves every ~25 m).
+    env.fogDensity *= 1.0f + 5.0f * f.mist;
+    env.fogHeightFalloff = glm::mix(env.fogHeightFalloff, 0.028f, f.mist);
+    // Inside the cloud: the same grey all round, ~150 m of sight, the sun a dim glow.
+    env.fogDensity = glm::mix(env.fogDensity, 0.02f, f.inCloud);
+    env.fogHeightFalloff = glm::mix(env.fogHeightFalloff, 0.0f, f.inCloud);
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum * 0.85f), f.inCloud); // a dull grey, not a white-out
+    env.sunIntensity *= 1.0f - 0.75f * f.inCloud;
+    env.ambientIntensity *= 1.0f + 0.3f * f.inCloud;
+    return f;
+}
+
 void gradeForWeather(const SkyHere& s, redline::Environment& env)
 {
     // The colour grade follows the weather and the region, like a film's

@@ -112,6 +112,9 @@ public:
 
     // Throws everything away and starts again with a new generator (e.g. a new seed).
     void reset(ChunkGenerator generator);
+    // Builds every loaded layer of a chunk again (its contents changed, e.g. a
+    // building was destroyed). The old meshes stay drawn until the new ones land.
+    void rebuild(ChunkCoord chunk);
 
     StreamerStats stats() const;
     const StreamerSettings& settings() const { return m_settings; }
@@ -165,6 +168,7 @@ private:
     // Main thread only.
     std::unordered_map<uint64_t, LoadedChunk> m_loaded;
     std::unordered_map<uint64_t, ChunkCoord> m_coords; // key -> coord for m_loaded
+    std::unordered_set<uint64_t> m_rebuild;            // job keys to build again (main thread)
     float m_worstUpdateMs = 0.0f;
     float m_lastUpdateMs = 0.0f;
 

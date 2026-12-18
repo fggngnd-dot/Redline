@@ -14,6 +14,7 @@
 #include "city/CityServices.h"
 #include "World.h"
 #include "combat/Combat.h"
+#include "destruction/DestructionSystem.h"
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
@@ -252,6 +253,11 @@ public:
     void impoundAfterArrest();
 
     // Who has power (power/PowerGrid.h): substations, blackouts, the Blackout Sequence.
+    // Breakable buildings: blown apart, rammed, falling down (destruction/).
+    destruction::DestructionSystem& destruction() { return *m_destruction; }
+    const destruction::DestructionSystem& destruction() const { return *m_destruction; }
+    // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
+    std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
     // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
@@ -296,6 +302,11 @@ private:
     std::unique_ptr<city::CityServices> m_city;
     std::vector<city::CityEvent> m_cityEvents;
     void stepCity(const SimInput& input);
+    std::unique_ptr<destruction::DestructionSystem> m_destruction;
+    std::vector<redline::ChunkCoord> m_chunkRebuilds;
+    void makeDestruction();
+    void forwardChunkRebuilds();
+    void stepDestruction();
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;

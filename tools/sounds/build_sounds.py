@@ -125,6 +125,15 @@ SOUNDS = [
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
     ('fire/car_fire', 'loop', [T(563765, 1.0, 17.0)]),
     ('fire/large_fire', 'loop', [T(483318, 3.0, 33.0)]),
+    # Buildings coming apart (destruction/): real collapses, timber and brick
+    ('collapse/house', 'shot', [T(675967, 0.3, 12.0), T(487142, 0.0, 8.0)]),
+    ('collapse/masonry', 'shot', [T(342891, 0.3, 21.0), T(77086, 0.0, 2.8)]),
+    ('collapse/far', 'shot', [T(196633, 3.5, 9.5), T(342891, 0.3, 14.0, db=-4, rate=0.92)]),
+    ('collapse/creak', 'hit', [T(796507, 0.2, 1.3), T(796507, 2.5, 4.1), T(796507, 8.3, 9.9), T(796507, 10.0, 11.9)]),
+    ('collapse/snap', 'hit', [T(98056, 0.0, 0.5), T(400638, 10.0, 10.5), T(400638, 11.0, 11.6), T(400638, 23.1, 23.6)]),
+    ('collapse/debris_brick', 'hit', [T(145694), T(145698), T(145693), T(145695), T(77086, 0.0, 1.4, db=-3)]),
+    ('collapse/debris_wood', 'hit', [T(400638, 15.4, 16.0), T(400638, 20.3, 21.1), T(487142, 6.5, 8.1, db=-4)]),
+    ('collapse/rubble_slide', 'hit', [T(234360, 12.0, 17.5), T(234360, 26.4, 28.6), T(234360, 100.0, 106.0)]),
     # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
     ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),
     ('amb/river', 'amb', [T(156014, 10.0, 40.0)]),

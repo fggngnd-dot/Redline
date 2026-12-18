@@ -198,3 +198,16 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | ui/slider | [Old SLR film camera film advance lever and shutter button click](https://freesound.org/people/khenshom/sounds/516486/) | khenshom | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ui/sting_hit | [Big stereo metal hit](https://freesound.org/people/LPA134/sounds/329515/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | ui/sting_rev | [23_StartBig_D6.wav](https://freesound.org/people/Chippy569/sounds/162525/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/creak | [WOODFric_Wood Creak 01_KVV AUDIO_FREE](https://freesound.org/people/KVV_Audio/sounds/796507/) | KVV_Audio | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_brick, collapse/masonry | [Bricks Falling 2.wav](https://freesound.org/people/Benboncan/sounds/77086/) | Benboncan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_brick | [Brick-Drop-Concrete-01.wav](https://freesound.org/people/DWOBoyle/sounds/145694/) | DWOBoyle | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_brick | [Brick-Drop-Concrete-03.wav](https://freesound.org/people/DWOBoyle/sounds/145698/) | DWOBoyle | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_brick | [Brick-Drop-Concrete-02.wav](https://freesound.org/people/DWOBoyle/sounds/145693/) | DWOBoyle | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_brick | [Brick-Drop-Concrete-06.wav](https://freesound.org/people/DWOBoyle/sounds/145695/) | DWOBoyle | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/debris_wood, collapse/house | [R29-04-Crashing Collapse of Wood Building.wav](https://freesound.org/people/craigsmith/sounds/487142/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/debris_wood, collapse/snap | [Wood panel board cracking snapping](https://freesound.org/people/LampEight/sounds/400638/) | LampEight | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/far, collapse/masonry | [Sortuminen, talo sortuu / Big crash, a house tumbling down, collapse, mix](https://freesound.org/people/YleArkisto/sounds/342891/) | YleArkisto | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/far | [Orchard Flats Demolition explosion sounds field-recording](https://freesound.org/people/Sonic-ranger/sounds/196633/) | Sonic-ranger | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/house | [S10-19 Falling wooden beam; big interior crash; house collapses; long.wav](https://freesound.org/people/craigsmith/sounds/675967/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/rubble_slide | [Bricks, stones, tumble, rockslide](https://freesound.org/people/nebulousflynn/sounds/234360/) | nebulousflynn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |

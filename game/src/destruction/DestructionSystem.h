@@ -1,0 +1,189 @@
+#pragma once
+// Buildings that blow apart and fall down (research doc milestones M0-M2).
+//
+// A building stands as part of the baked city until something hits it hard
+// (a blast, a car at speed). Then it is "woken": its lot is struck from the
+// city's chunks (rebuilt in the background, so it disappears from the baked
+// mesh and the baked collision) and it is replaced by a Structure: the same
+// building as pre-fractured chunks held together by bonds. While the chunk
+// rebuild runs, the building creaks (the blast's dust hides the swap).
+//
+// What's standing is one static Jolt body (a compound of every attached
+// chunk's convex hull, rebuilt when the building changes). What falls is a
+// dynamic body: a whole island of chunks that leans and drops as one piece,
+// then shatters into its chunks when it hits the ground; a chunk blown out
+// by a blast flies on its own. Small bits become dust, not bodies.
+//
+// The research doc's budgets are kept here:
+//   * at most kMaxPieces dynamic bodies at once (Remedy's Control used 200);
+//     past that the oldest piece is frozen where it lies;
+//   * pieces settle (go to sleep, slow to a crawl, or 25 s pass) into the
+//     building's rubble: one static compound, drawn as one mesh;
+//   * a woken building is saved as a few hex digits (which chunks still
+//     stand); the ruin is rebuilt from them when the game loads.
+//
+// Pure simulation: DestructionView draws it, WorldAudio plays it.
+
+#include "World.h"
+#include "destruction/Structure.h"
+
+#include <redline/WorldStreamer.h> // ChunkCoord
+#include <redline/physics/PhysicsWorld.h>
+
+#include <glm/gtc/quaternion.hpp>
+#include <functional>
+#include <iosfwd>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+class PedestrianSystem;
+}
+
+namespace sandbox::destruction {
+
+// Something to see or hear.
+struct DestructionEvent {
+    enum class Kind : uint8_t {
+        Wake,    // a building was hit hard enough to come apart
+        Creak,   // a bond started to fail (groan, trickle of dust)
+        Snap,    // a bond gave way (crack)
+        Smash,   // a chunk blown or knocked out
+        Land,    // a falling piece hit the ground (thud by mass, dust)
+        Collapse // most of a building came down
+    };
+    Kind kind = Kind::Snap;
+    glm::vec3 position{0.0f};
+    float size = 1.0f;  // kg for Land/Smash, metres for Collapse
+    StructMat mat = StructMat::Brick;
+};
+
+// A falling piece (a dynamic body): one chunk or a whole island of them.
+struct Piece {
+    int structure = 0;
+    std::vector<int> chunks;
+    std::vector<glm::vec3> offsets; // each chunk's centroid from the body's origin, in the body's frame
+    JPH::BodyID body;
+    glm::vec3 previous{0.0f}, current{0.0f};
+    glm::quat previousRot{1, 0, 0, 0}, currentRot{1, 0, 0, 0};
+    float mass = 0.0f, radius = 0.0f;
+    float age = 0.0f, still = 0.0f;
+    float lastSpeed = 0.0f;
+    float hurtCooldown = 0.0f;
+};
+
+// A chunk that came to rest (part of the rubble).
+struct Settled {
+    int chunk = 0;
+    glm::vec3 position{0.0f}; // centroid
+    glm::quat rotation{1, 0, 0, 0};
+};
+
+struct LiveStructure {
+    std::unique_ptr<Structure> structure;
+    int bx = 0, bz = 0, lot = 0;      // where it stands (for saves)
+    bool live = false;                // its baked collision is gone: bodies may move
+    float pendingFor = 0.0f;          // seconds waiting for that
+    JPH::BodyID standing;             // static compound of the attached chunks
+    JPH::BodyID rubbleBody;           // static compound of the settled ones
+    std::vector<JPH::Ref<JPH::Shape>> hulls; // per chunk, around its centroid
+    std::vector<Settled> rubble;
+    bool standingDirty = true, rubbleDirty = false;
+    float rubbleTimer = 0.0f;
+    uint32_t version = 1;             // bumps when what's standing or settled changes (redraw)
+    bool collapsedReported = false;
+};
+
+struct DestructionStats {
+    size_t structures = 0;
+    size_t chunksStanding = 0;
+    size_t pieces = 0;        // dynamic bodies now
+    size_t piecesPeak = 0;
+    size_t rubble = 0;
+    size_t bodiesAddedThisStep = 0;
+    size_t frozenForBudget = 0; // pieces settled early to keep under the cap
+    float stepMs = 0.0f;
+};
+
+class DestructionSystem {
+public:
+    static constexpr size_t kMaxPieces = 200;
+    static constexpr size_t kMaxStructures = 16;
+    static constexpr float kSmallChunk = 0.02f; // m³: below this a smashed chunk is just dust
+
+    DestructionSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world);
+    ~DestructionSystem();
+
+    // Tells the system whether the baked collision under a footprint is gone
+    // yet (the chunk rebuild finished, or the chunk isn't loaded at all).
+    std::function<bool(glm::vec2 lo, glm::vec2 hi)> collisionClear;
+
+    // Damage from the rest of the game.
+    void blast(const glm::vec3& centre, float radius, float strength);
+    void carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction);
+    // A bullet: chips at whatever it hits (only on buildings already awake).
+    void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage);
+    // Dev menu / tests: wake the breakable building nearest `point` (within
+    // `reach` m of its footprint) and knock out its ground floor's walls on
+    // the side facing `point` (fraction 0..1 of them). Index or -1.
+    int demolishNear(const glm::vec3& point, float reach, float fraction = 1.0f);
+    // Wakes the breakable building whose footprint is within `reach` of `point`. Index or -1.
+    int wakeNear(const glm::vec3& point, float reach);
+
+    void step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage, glm::vec3& playerPush);
+    std::vector<DestructionEvent> takeEvents();
+    // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
+    std::vector<redline::ChunkCoord> takeChunkRebuilds();
+
+    const std::vector<LiveStructure>& structures() const { return m_live; }
+    const std::vector<Piece>& pieces() const { return m_pieces; }
+    DestructionStats stats() const { return m_stats; }
+    // Is this body part of a breakable building (standing, falling or rubble)?
+    bool owns(JPH::BodyID body) const;
+
+    // Drops everything (new world, stress-test reset). Ruins stay ruins
+    // unless `rebuild`: then every building stands again.
+    void clear(bool rebuild);
+
+    // Save lines: "ruin <bx> <bz> <lot> <hex>".
+    void save(std::ostream& f) const;
+    bool loadLine(const std::string& line);
+
+private:
+    int wake(int bx, int bz, int lotIndex, const Lot& lot);
+    void goLive(LiveStructure& s);
+    void handleEvents(int index);
+    void spawnPiece(int structure, const std::vector<int>& chunks, const glm::vec3& velocity, bool single);
+    void settlePiece(size_t index);
+    void shatter(size_t index);
+    void rebuildStanding(LiveStructure& s);
+    void rebuildRubble(LiveStructure& s);
+    void heapRubble(LiveStructure& s); // a loaded ruin: what fell lies in a heap
+    void removeBody(JPH::BodyID& id);
+    void requestRebuild(const LiveStructure& s);
+
+    redline::physics::PhysicsWorld& m_physics;
+    std::shared_ptr<const World> m_world;
+    std::vector<LiveStructure> m_live;
+    std::vector<Piece> m_pieces;
+    std::vector<DestructionEvent> m_events;
+    std::vector<redline::ChunkCoord> m_rebuilds;
+    float m_logTimer = 0.0f;
+    // For PhysicsWorld::allowContact: which bodies are falling debris (by
+    // body index), and each woken building's footprint (lo.x, lo.z, hi.x,
+    // hi.z) with its ground height and its own static bodies.
+    struct Zone {
+        glm::vec4 rect;
+        float baseY;
+        JPH::BodyID standing, rubble;
+    };
+    std::vector<uint8_t> m_isDebris;
+    std::vector<Zone> m_zones;
+    void markDebris(JPH::BodyID id, bool debris);
+    void refreshZones();
+    bool allowContact(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) const;
+    DestructionStats m_stats;
+};
+
+} // namespace sandbox::destruction

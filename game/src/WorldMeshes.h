@@ -2,6 +2,9 @@
 #include "World.h"
 #include <redline/Mesh.h>
 
+#include <cstdint>
+#include <vector>
+
 namespace sandbox {
 
 // Streaming layers for each chunk of the world.
@@ -44,5 +47,25 @@ void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
 // anything you could see; a shop's ground floor, which you can see into,
 // only hides what's beyond its far walls. Only city blocks.
 void occluderShapes(const BlockPlan& block, float kerbHeight, std::vector<BuildingBox>& out);
+
+// ---- Breakable buildings (destruction/) -------------------------------------
+
+namespace destruction {
+struct StructureSpec;
+}
+
+// Can this lot's building be broken apart? Suburban houses and low walk-ups
+// (up to 4 floors, no shop, no hand-built place) can. If `out` is given, it
+// gets the building as structural pieces (walls between the windows, floor
+// slabs, columns, roof), matching what the city draws. `baseY` = ground level.
+bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out);
+
+// Lots whose building is gone (blown up, fallen down): the city leaves them
+// out of the chunks it builds from then on (and the destruction code draws
+// what is left). Safe from any thread.
+void setLotRemoved(uint64_t lotSeed, bool removed);
+bool lotRemoved(uint64_t lotSeed);
+bool anyLotsRemoved();
+void clearRemovedLots();
 
 } // namespace sandbox

@@ -1,0 +1,688 @@
+#include "destruction/DestructionSystem.h"
+
+#include "Pedestrians.h"
+#include "Random.h"
+#include "WorldMeshes.h"
+
+#include <redline/Log.h>
+#include <redline/Profiler.h>
+
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <chrono>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <ostream>
+#include <sstream>
+
+namespace sandbox::destruction {
+
+using redline::physics::Layers::Moving;
+using redline::physics::toGlm;
+using redline::physics::toJolt;
+
+namespace {
+
+float rectDistance(glm::vec2 p, glm::vec2 lo, glm::vec2 hi)
+{
+    const glm::vec2 d = glm::max(glm::max(lo - p, p - hi), glm::vec2(0.0f));
+    return glm::length(d);
+}
+
+glm::vec3 referenceOf(const StructureSpec& s) { return {s.lo.x, s.baseY, s.lo.y}; }
+
+} // namespace
+
+DestructionSystem::DestructionSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world)
+    : m_physics(physics), m_world(std::move(world))
+{
+    m_physics.allowContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) { return allowContact(a, b, point); };
+}
+
+DestructionSystem::~DestructionSystem()
+{
+    m_physics.allowContact = nullptr;
+    clear(false);
+}
+
+void DestructionSystem::markDebris(JPH::BodyID id, bool debris)
+{
+    if (id.IsInvalid())
+        return;
+    const size_t i = id.GetIndex();
+    if (i >= m_isDebris.size())
+        m_isDebris.resize(i + 256, 0);
+    m_isDebris[i] = debris ? 1 : 0;
+}
+
+void DestructionSystem::refreshZones()
+{
+    m_zones.clear();
+    for (const LiveStructure& s : m_live) {
+        const StructureSpec& sp = s.structure->spec();
+        m_zones.push_back({{sp.lo.x - 1.0f, sp.lo.y - 1.0f, sp.hi.x + 1.0f, sp.hi.y + 1.0f}, sp.baseY, s.standing, s.rubbleBody});
+    }
+}
+
+// Debris falling inside its own building's footprint passes through the
+// city's static mesh above the ground there: that's the neighbours' cornices,
+// roof edges and trim overhanging the lot line (and the odd sign), which
+// would otherwise catch the falling floors. The ground, the street, cars,
+// people, other debris and its own rubble all still stop it.
+bool DestructionSystem::allowContact(const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) const
+{
+    const auto debris = [&](const JPH::Body& x) {
+        const size_t i = x.GetID().GetIndex();
+        return i < m_isDebris.size() && m_isDebris[i];
+    };
+    const bool da = debris(a), db = debris(b);
+    if (da == db)
+        return true;
+    const JPH::Body& other = da ? b : a;
+    if (!other.IsStatic())
+        return true;
+    for (const Zone& z : m_zones) {
+        if (point.x < z.rect.x || point.x > z.rect.z || point.z < z.rect.y || point.z > z.rect.w)
+            continue;
+        if (other.GetID() == z.standing || other.GetID() == z.rubble)
+            return true;
+        return point.y < z.baseY + 0.8f;
+    }
+    return true;
+}
+
+void DestructionSystem::removeBody(JPH::BodyID& id)
+{
+    if (!id.IsInvalid()) {
+        markDebris(id, false);
+        m_physics.removeAndDestroy(id);
+    }
+    id = JPH::BodyID();
+}
+
+void DestructionSystem::clear(bool rebuild)
+{
+    for (Piece& p : m_pieces)
+        removeBody(p.body);
+    m_pieces.clear();
+    for (LiveStructure& s : m_live) {
+        removeBody(s.standing);
+        removeBody(s.rubbleBody);
+        if (rebuild) {
+            setLotRemoved(s.structure->spec().id, false);
+            requestRebuild(s);
+        }
+    }
+    if (rebuild)
+        m_live.clear();
+    refreshZones();
+}
+
+bool DestructionSystem::owns(JPH::BodyID body) const
+{
+    for (const LiveStructure& s : m_live)
+        if (s.standing == body || s.rubbleBody == body)
+            return true;
+    for (const Piece& p : m_pieces)
+        if (p.body == body)
+            return true;
+    return false;
+}
+
+void DestructionSystem::requestRebuild(const LiveStructure& s)
+{
+    const World& w = *m_world;
+    const StructureSpec& spec = s.structure->spec();
+    const float cs = w.chunkSize();
+    const int x0 = int(std::floor((spec.lo.x - 2.0f - w.origin().x) / cs)), x1 = int(std::floor((spec.hi.x + 2.0f - w.origin().x) / cs));
+    const int z0 = int(std::floor((spec.lo.y - 2.0f - w.origin().y) / cs)), z1 = int(std::floor((spec.hi.y + 2.0f - w.origin().y) / cs));
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x)
+            m_rebuilds.push_back({x, z});
+}
+
+std::vector<redline::ChunkCoord> DestructionSystem::takeChunkRebuilds() { return std::exchange(m_rebuilds, {}); }
+std::vector<DestructionEvent> DestructionSystem::takeEvents() { return std::exchange(m_events, {}); }
+
+int DestructionSystem::wake(int bx, int bz, int lotIndex, const Lot& lot)
+{
+    for (size_t i = 0; i < m_live.size(); ++i)
+        if (m_live[i].structure->spec().id == lot.seed)
+            return int(i);
+    if (m_live.size() >= 64)
+        return -1;
+    const BlockPlan plan = m_world->planBlock(bx, bz);
+    StructureSpec spec;
+    if (!breakableBuilding(plan, lot, m_world->settings().kerbHeight, &spec))
+        return -1;
+    redline::profile::Scope scope("destruction wake");
+    LiveStructure s;
+    s.bx = bx;
+    s.bz = bz;
+    s.lot = lotIndex;
+    s.structure = std::make_unique<Structure>(std::move(spec));
+    const auto& chunks = s.structure->chunks();
+    s.hulls.reserve(chunks.size());
+    for (const Chunk& c : chunks) {
+        JPH::Array<JPH::Vec3> pts;
+        // Corners pulled in a little: a piece that sits flush against the
+        // building next door (or a neighbour chunk) mustn't start out
+        // overlapping it, or the overlap pins it there.
+        for (const glm::vec3& p : c.cell.corners()) {
+            glm::vec3 d = p - c.centroid;
+            const float len = glm::length(d);
+            if (len > 0.08f)
+                d *= (len - 0.03f) / len;
+            pts.push_back(toJolt(d));
+        }
+        JPH::ConvexHullShapeSettings hs(pts, 0.015f);
+        JPH::ShapeSettings::ShapeResult r = hs.Create();
+        if (r.IsValid()) {
+            s.hulls.push_back(r.Get());
+        } else {
+            glm::vec3 lo, hi;
+            c.cell.bounds(lo, hi);
+            const glm::vec3 half = glm::max((hi - lo) * 0.5f, glm::vec3(0.05f));
+            s.hulls.push_back(new JPH::BoxShape(toJolt(half), 0.01f));
+        }
+    }
+    setLotRemoved(lot.seed, true);
+    requestRebuild(s);
+    const StructureSpec& sp = s.structure->spec();
+    m_events.push_back({DestructionEvent::Kind::Wake,
+                        {(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f}, 1.0f, StructMat::Brick});
+    char line[160];
+    std::snprintf(line, sizeof line, "Destruction: woke a %s at %.0f, %.0f (%zu pieces, %zu bonds)", sp.house ? "house" : "walk-up",
+                  (sp.lo.x + sp.hi.x) * 0.5f, (sp.lo.y + sp.hi.y) * 0.5f, s.structure->chunks().size(), s.structure->bonds().size());
+    redline::log::info(line);
+    m_live.push_back(std::move(s));
+    refreshZones();
+    return int(m_live.size() - 1);
+}
+
+int DestructionSystem::wakeNear(const glm::vec3& point, float reach)
+{
+    const World& w = *m_world;
+    const glm::vec2 p{point.x, point.z};
+    int bestBx = 0, bestBz = 0, bestLot = -1;
+    Lot best{};
+    float bestD = reach;
+    const int bx0 = w.blockX(p.x - reach - 2.0f), bx1 = w.blockX(p.x + reach + 2.0f);
+    const int bz0 = w.blockZ(p.y - reach - 2.0f), bz1 = w.blockZ(p.y + reach + 2.0f);
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (size_t i = 0; i < plan.lots.size(); ++i) {
+                const Lot& lot = plan.lots[i];
+                const float d = rectDistance(p, {lot.x0, lot.z0}, {lot.x1, lot.z1});
+                if (d > bestD || !breakableBuilding(plan, lot, 0.0f, nullptr))
+                    continue;
+                bestD = d;
+                bestBx = bx;
+                bestBz = bz;
+                bestLot = int(i);
+                best = lot;
+            }
+        }
+    if (bestLot < 0)
+        return -1;
+    return wake(bestBx, bestBz, bestLot, best);
+}
+
+void DestructionSystem::blast(const glm::vec3& centre, float radius, float strength)
+{
+    const glm::vec2 p{centre.x, centre.z};
+    // Wake whatever breakable building is right next to the blast.
+    wakeNear(centre, radius * 0.45f);
+    for (LiveStructure& s : m_live) {
+        const StructureSpec& sp = s.structure->spec();
+        if (rectDistance(p, sp.lo, sp.hi) > radius)
+            continue;
+        s.structure->blast(centre, radius, strength);
+    }
+}
+
+void DestructionSystem::carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction)
+{
+    if (speed < 8.0f)
+        return;
+    const float energy = 0.5f * mass * speed * speed;
+    const glm::vec2 p{point.x, point.z};
+    bool hit = false;
+    for (LiveStructure& s : m_live) {
+        const StructureSpec& sp = s.structure->spec();
+        if (rectDistance(p, sp.lo, sp.hi) < 1.0f) {
+            s.structure->impact(point, energy, direction);
+            hit = true;
+        }
+    }
+    if (!hit && speed >= 11.0f) {
+        const int i = wakeNear(point, 1.2f);
+        if (i >= 0)
+            m_live[size_t(i)].structure->impact(point, energy, direction);
+    }
+}
+
+void DestructionSystem::bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage)
+{
+    const glm::vec2 p{point.x, point.z};
+    for (LiveStructure& s : m_live) {
+        const StructureSpec& sp = s.structure->spec();
+        if (rectDistance(p, sp.lo, sp.hi) < 0.3f)
+            s.structure->impact(point, damage * 120.0f, direction);
+    }
+}
+
+int DestructionSystem::demolishNear(const glm::vec3& point, float reach, float fraction)
+{
+    const int index = wakeNear(point, reach);
+    if (index < 0)
+        return -1;
+    Structure& st = *m_live[size_t(index)].structure;
+    const StructureSpec& sp = st.spec();
+    std::vector<std::pair<float, int>> ground;
+    for (size_t i = 0; i < st.chunks().size(); ++i) {
+        const Chunk& c = st.chunks()[i];
+        const std::string& role = sp.elements[size_t(c.element)].role;
+        if (!c.attached || c.centroid.y > sp.baseY + (sp.house ? 2.6f : 3.8f))
+            continue;
+        if (role != "wall" && role != "column" && role != "partition")
+            continue;
+        ground.push_back({glm::length(glm::vec2(c.centroid.x - point.x, c.centroid.z - point.z)), int(i)});
+    }
+    std::sort(ground.begin(), ground.end());
+    const size_t n = size_t(std::ceil(float(ground.size()) * std::clamp(fraction, 0.0f, 1.0f)));
+    for (size_t k = 0; k < n && k < ground.size(); ++k) {
+        const Chunk& c = st.chunks()[size_t(ground[k].second)];
+        const glm::vec3 out = glm::normalize(glm::vec3(c.centroid.x - point.x, 0.5f, c.centroid.z - point.z) + glm::vec3(1e-4f));
+        // Charges cut the ground-floor supports: most of each is ground to
+        // dust and grit (it shows as the dust cloud), the rest is thrown.
+        st.smash(ground[k].second, out * 4.0f, (k % 4) != 0);
+    }
+    st.settle();
+    return index;
+}
+
+void DestructionSystem::goLive(LiveStructure& s)
+{
+    s.live = true;
+    s.standingDirty = true;
+}
+
+void DestructionSystem::rebuildStanding(LiveStructure& s)
+{
+    s.standingDirty = false;
+    removeBody(s.standing);
+    const auto& chunks = s.structure->chunks();
+    const glm::vec3 ref = referenceOf(s.structure->spec());
+    JPH::StaticCompoundShapeSettings settings;
+    size_t n = 0;
+    for (size_t i = 0; i < chunks.size(); ++i)
+        if (chunks[i].attached) {
+            settings.AddShape(toJolt(chunks[i].centroid - ref), JPH::Quat::sIdentity(), s.hulls[i]);
+            ++n;
+        }
+    if (n == 0)
+        return;
+    JPH::ShapeSettings::ShapeResult r = settings.Create();
+    if (!r.IsValid()) {
+        redline::log::error("Destruction: standing compound failed: " + std::string(r.GetError().c_str()));
+        return;
+    }
+    s.standing = m_physics.addStatic(r.Get(), ref);
+}
+
+void DestructionSystem::rebuildRubble(LiveStructure& s)
+{
+    s.rubbleDirty = false;
+    removeBody(s.rubbleBody);
+    if (s.rubble.empty())
+        return;
+    const glm::vec3 ref = referenceOf(s.structure->spec());
+    JPH::StaticCompoundShapeSettings settings;
+    for (const Settled& r : s.rubble)
+        settings.AddShape(toJolt(r.position - ref), toJolt(r.rotation), s.hulls[size_t(r.chunk)]);
+    JPH::ShapeSettings::ShapeResult res = settings.Create();
+    if (res.IsValid())
+        s.rubbleBody = m_physics.addStatic(res.Get(), ref);
+}
+
+void DestructionSystem::heapRubble(LiveStructure& s)
+{
+    const Structure& st = *s.structure;
+    const StructureSpec& sp = st.spec();
+    const glm::vec2 mid = (sp.lo + sp.hi) * 0.5f;
+    s.rubble.clear();
+    for (size_t i = 0; i < st.chunks().size(); ++i) {
+        const Chunk& c = st.chunks()[i];
+        if (c.attached || c.volume < kSmallChunk)
+            continue;
+        Random r(hashOf(sp.id, 501, int(i)));
+        glm::vec2 xz{c.centroid.x, c.centroid.z};
+        xz += (xz - mid) * r.range(0.05f, 0.35f) + glm::vec2(r.range(-0.7f, 0.7f), r.range(-0.7f, 0.7f));
+        const float heightIn = std::clamp((c.centroid.y - sp.baseY) / std::max(sp.topY - sp.baseY, 1.0f), 0.0f, 1.0f);
+        Settled set;
+        set.chunk = int(i);
+        set.position = {xz.x, sp.baseY + c.radius * 0.45f + r.range(0.0f, 0.9f) * (1.0f - heightIn * 0.5f), xz.y};
+        set.rotation = glm::normalize(glm::quat(r.range(-1.0f, 1.0f), r.range(-1.0f, 1.0f), r.range(-1.0f, 1.0f), r.range(0.2f, 1.0f)));
+        s.rubble.push_back(set);
+    }
+    s.rubbleDirty = true;
+    s.version++;
+}
+
+void DestructionSystem::spawnPiece(int structure, const std::vector<int>& chunks, const glm::vec3& velocity, bool single)
+{
+    LiveStructure& s = m_live[size_t(structure)];
+    const auto& all = s.structure->chunks();
+    while (m_pieces.size() >= kMaxPieces) {
+        settlePiece(0); // the oldest freezes where it is
+        ++m_stats.frozenForBudget;
+    }
+    Piece p;
+    p.structure = structure;
+    p.chunks = chunks;
+    glm::vec3 origin(0.0f);
+    for (int c : chunks) {
+        origin += all[size_t(c)].centroid * all[size_t(c)].mass;
+        p.mass += all[size_t(c)].mass;
+    }
+    origin /= std::max(p.mass, 1e-3f);
+    if (single || chunks.size() == 1)
+        origin = all[size_t(chunks[0])].centroid;
+    JPH::Ref<JPH::Shape> shape;
+    if (chunks.size() == 1) {
+        shape = s.hulls[size_t(chunks[0])];
+    } else {
+        JPH::StaticCompoundShapeSettings settings;
+        for (int c : chunks)
+            settings.AddShape(toJolt(all[size_t(c)].centroid - origin), JPH::Quat::sIdentity(), s.hulls[size_t(c)]);
+        JPH::ShapeSettings::ShapeResult r = settings.Create();
+        if (!r.IsValid())
+            return;
+        shape = r.Get();
+    }
+    for (int c : chunks) {
+        p.offsets.push_back(all[size_t(c)].centroid - origin);
+        p.radius = std::max(p.radius, glm::length(all[size_t(c)].centroid - origin) + all[size_t(c)].radius);
+    }
+    p.body = m_physics.addDynamic(shape.GetPtr(), origin, glm::quat(1, 0, 0, 0), p.mass, 0.85f, 0.05f, Moving);
+    markDebris(p.body, true);
+    JPH::BodyInterface& bi = m_physics.bodies();
+    bi.SetLinearVelocity(p.body, toJolt(velocity));
+    p.previous = p.current = origin;
+    ++m_stats.bodiesAddedThisStep;
+    m_pieces.push_back(std::move(p));
+    m_stats.piecesPeak = std::max(m_stats.piecesPeak, m_pieces.size());
+}
+
+void DestructionSystem::settlePiece(size_t index)
+{
+    Piece& p = m_pieces[index];
+    LiveStructure& s = m_live[size_t(p.structure)];
+    for (size_t k = 0; k < p.chunks.size(); ++k) {
+        Settled set;
+        set.chunk = p.chunks[k];
+        set.position = p.current + p.currentRot * p.offsets[k];
+        set.rotation = p.currentRot;
+        s.rubble.push_back(set);
+    }
+    s.rubbleDirty = true;
+    s.version++;
+    removeBody(p.body);
+    m_pieces.erase(m_pieces.begin() + std::ptrdiff_t(index));
+}
+
+void DestructionSystem::shatter(size_t index)
+{
+    Piece p = std::move(m_pieces[index]);
+    m_pieces.erase(m_pieces.begin() + std::ptrdiff_t(index));
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 v = toGlm(bi.GetLinearVelocity(p.body));
+    const glm::vec3 w = toGlm(bi.GetAngularVelocity(p.body));
+    removeBody(p.body);
+    LiveStructure& s = m_live[size_t(p.structure)];
+    const auto& all = s.structure->chunks();
+    m_events.push_back({DestructionEvent::Kind::Land, p.current, p.mass, all[size_t(p.chunks[0])].mat});
+    for (size_t k = 0; k < p.chunks.size(); ++k) {
+        const int c = p.chunks[k];
+        const glm::vec3 pos = p.current + p.currentRot * p.offsets[k];
+        if (all[size_t(c)].volume < kSmallChunk || m_pieces.size() >= kMaxPieces) {
+            // Too small or over budget: it comes to rest right here.
+            s.rubble.push_back({c, pos, p.currentRot});
+            s.rubbleDirty = true;
+            continue;
+        }
+        Random r(hashOf(s.structure->spec().id, 611, c));
+        const glm::vec3 spread = glm::vec3(r.range(-1.0f, 1.0f), r.range(0.0f, 0.8f), r.range(-1.0f, 1.0f)) * 1.2f;
+        const glm::vec3 vel = (v + glm::cross(w, pos - p.current)) * 0.55f + spread;
+        JPH::Ref<JPH::Shape> shape = s.hulls[size_t(c)];
+        Piece q;
+        q.structure = p.structure;
+        q.chunks = {c};
+        q.offsets = {glm::vec3(0.0f)};
+        q.mass = all[size_t(c)].mass;
+        q.radius = all[size_t(c)].radius;
+        q.body = m_physics.addDynamic(shape.GetPtr(), pos, p.currentRot, q.mass, 0.85f, 0.05f, Moving);
+        markDebris(q.body, true);
+        bi.SetLinearVelocity(q.body, toJolt(vel));
+        q.previous = q.current = pos;
+        q.previousRot = q.currentRot = p.currentRot;
+        q.age = 0.2f; // already landed once
+        ++m_stats.bodiesAddedThisStep;
+        m_pieces.push_back(std::move(q));
+    }
+    s.version++;
+    m_stats.piecesPeak = std::max(m_stats.piecesPeak, m_pieces.size());
+}
+
+void DestructionSystem::handleEvents(int index)
+{
+    LiveStructure& s = m_live[size_t(index)];
+    StructureEvents ev = s.structure->takeEvents();
+    const auto& all = s.structure->chunks();
+    const StructMat main = s.structure->spec().elements.empty() ? StructMat::Brick : s.structure->spec().elements[0].mat;
+    for (size_t i = 0; i < ev.creaking.size() && i < 6; ++i)
+        m_events.push_back({DestructionEvent::Kind::Creak, ev.creaking[i], 1.0f, main});
+    for (size_t i = 0; i < ev.snapped.size() && i < 8; ++i)
+        m_events.push_back({DestructionEvent::Kind::Snap, ev.snapped[i], 1.0f, main});
+    bool changed = !ev.smashed.empty() || !ev.islands.empty();
+    for (const auto& sm : ev.smashed) {
+        const Chunk& c = all[size_t(sm.chunk)];
+        m_events.push_back({DestructionEvent::Kind::Smash, c.centroid, c.mass, c.mat});
+        if (c.volume >= kSmallChunk && !sm.crushed)
+            spawnPiece(index, {sm.chunk}, sm.velocity, true);
+    }
+    for (const auto& island : ev.islands)
+        spawnPiece(index, island, glm::vec3(0.0f, -0.2f, 0.0f), false);
+    if (changed) {
+        s.standingDirty = true;
+        s.version++;
+    }
+}
+
+void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage,
+                             glm::vec3& playerPush)
+{
+    const auto start = std::chrono::steady_clock::now();
+    m_stats.bodiesAddedThisStep = 0;
+    for (size_t i = 0; i < m_live.size(); ++i) {
+        LiveStructure& s = m_live[i];
+        if (!s.live) {
+            s.pendingFor += dt;
+            const StructureSpec& sp = s.structure->spec();
+            if ((!collisionClear || collisionClear(sp.lo, sp.hi)) || s.pendingFor > 4.0f)
+                goLive(s);
+            else
+                continue;
+        }
+        s.structure->step(dt);
+        handleEvents(int(i));
+        if (s.standingDirty)
+            rebuildStanding(m_live[i]);
+        LiveStructure& s2 = m_live[i];
+        s2.rubbleTimer -= dt;
+        if (s2.rubbleDirty && s2.rubbleTimer <= 0.0f) {
+            rebuildRubble(s2);
+            s2.rubbleTimer = 0.5f;
+        }
+        if (!s2.collapsedReported && s2.structure->collapsed()) {
+            s2.collapsedReported = true;
+            const StructureSpec& sp = s2.structure->spec();
+            m_events.push_back({DestructionEvent::Kind::Collapse,
+                                {(sp.lo.x + sp.hi.x) * 0.5f, sp.baseY, (sp.lo.y + sp.hi.y) * 0.5f},
+                                std::max(sp.hi.x - sp.lo.x, sp.hi.y - sp.lo.y), sp.elements.empty() ? StructMat::Brick : sp.elements[0].mat});
+        }
+    }
+
+    // REDLINE_DESTRUCTION_LOG=1: once a second, what each woken building is doing.
+    static const bool logging = std::getenv("REDLINE_DESTRUCTION_LOG") != nullptr;
+    m_logTimer += dt;
+    if (logging && m_logTimer >= 1.0f) {
+        m_logTimer = 0.0f;
+        for (const LiveStructure& s : m_live) {
+            float lowest = 1e9f, fastest = 0.0f;
+            size_t biggest = 0;
+            for (const Piece& p : m_pieces) {
+                if (&m_live[size_t(p.structure)] != &s)
+                    continue;
+                if (p.chunks.size() > biggest)
+                    biggest = p.chunks.size(), lowest = p.current.y;
+                fastest = std::max(fastest, p.lastSpeed);
+            }
+            char line[200];
+            std::snprintf(line, sizeof line, "Destruction: lot %d live %d waited %.1f s, standing %.2f, %zu pieces (biggest %zu at y %.1f, fastest %.1f m/s), rubble %zu",
+                          s.lot, int(s.live), s.pendingFor, s.structure->standingFraction(), m_pieces.size(), biggest, lowest, fastest, s.rubble.size());
+            redline::log::info(line);
+            // Anything solid (not this building) standing inside its footprint above the ground?
+            const StructureSpec& sp = s.structure->spec();
+            int hits = 0;
+            for (float x = sp.lo.x + 0.1f; x < sp.hi.x; x += 0.75f)
+                for (float z = sp.lo.y + 0.1f; z < sp.hi.y; z += 0.75f) {
+                    const auto h = m_physics.castRay({x, sp.topY + 6.0f, z}, {x, sp.baseY + 0.6f, z}, true);
+                    if (h.hit && h.body != s.rubbleBody && h.body != s.standing && hits++ < 6) {
+                        std::snprintf(line, sizeof line, "  static in the footprint at %.2f %.2f %.2f (normal y %.2f)", h.point.x, h.point.y, h.point.z, h.normal.y);
+                        redline::log::info(line);
+                    }
+                }
+            if (hits)
+                redline::log::info("  ... " + std::to_string(hits) + " rays hit");
+        }
+    }
+
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (size_t i = 0; i < m_pieces.size();) {
+        Piece& p = m_pieces[i];
+        p.previous = p.current;
+        p.previousRot = p.currentRot;
+        JPH::RVec3 pos;
+        JPH::Quat rot;
+        bi.GetPositionAndRotation(p.body, pos, rot);
+        p.current = toGlm(JPH::Vec3(pos));
+        p.currentRot = toGlm(rot);
+        const glm::vec3 v = toGlm(bi.GetLinearVelocity(p.body));
+        const float speed = glm::length(v);
+        const float spin = glm::length(toGlm(bi.GetAngularVelocity(p.body)));
+        p.age += dt;
+        p.hurtCooldown -= dt;
+
+        // Falling masonry hurts. A piece that lands on someone has already
+        // been slowed by them this step, so judge it by its speed before.
+        const float hitSpeed = std::max(speed, p.lastSpeed);
+        if (hitSpeed > 3.5f && p.hurtCooldown <= 0.0f) {
+            const glm::vec3 moving = p.age > dt ? (p.current - p.previous) / dt : v;
+            bool hurt = false;
+            if (people)
+                for (auto& person : people->people()) {
+                    const glm::vec3 d = person->position + glm::vec3(0.0f, 0.9f, 0.0f) - p.current;
+                    if (glm::dot(d, d) < (p.radius + 0.6f) * (p.radius + 0.6f)) {
+                        people->injure(*person, moving * 0.6f, std::min(1.0f, p.mass * hitSpeed / 6000.0f));
+                        hurt = true;
+                    }
+                }
+            const glm::vec3 d = playerPos + glm::vec3(0.0f, 0.9f, 0.0f) - p.current;
+            if (glm::dot(d, d) < (p.radius + 0.5f) * (p.radius + 0.5f)) {
+                playerDamage += std::min(70.0f, p.mass * hitSpeed / 250.0f);
+                playerPush += moving * 0.5f;
+                hurt = true;
+            }
+            if (hurt)
+                p.hurtCooldown = 0.6f;
+        }
+
+        // An island hitting the ground breaks into its chunks.
+        if (p.chunks.size() > 1 && p.age > 0.15f && p.lastSpeed > 3.0f && p.lastSpeed - speed > 2.5f) {
+            shatter(i);
+            continue;
+        }
+        if (p.chunks.size() == 1 && p.lastSpeed > 4.0f && p.lastSpeed - speed > 3.0f)
+            m_events.push_back({DestructionEvent::Kind::Land, p.current, p.mass,
+                                m_live[size_t(p.structure)].structure->chunks()[size_t(p.chunks[0])].mat});
+        p.lastSpeed = speed;
+
+        if (speed < 0.2f && spin < 0.35f)
+            p.still += dt;
+        else
+            p.still = 0.0f;
+        if (!bi.IsActive(p.body) || p.age > 25.0f || p.still > 1.2f) {
+            settlePiece(i);
+            continue;
+        }
+        ++i;
+    }
+
+    m_stats.structures = m_live.size();
+    m_stats.pieces = m_pieces.size();
+    m_stats.chunksStanding = 0;
+    m_stats.rubble = 0;
+    for (const LiveStructure& s : m_live) {
+        m_stats.chunksStanding += s.structure->attachedCount();
+        m_stats.rubble += s.rubble.size();
+    }
+    refreshZones(); // the standing/rubble bodies may have been rebuilt
+    m_stats.stepMs = float(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+void DestructionSystem::save(std::ostream& f) const
+{
+    for (const LiveStructure& s : m_live)
+        f << "ruin " << s.bx << " " << s.bz << " " << s.lot << " " << s.structure->saveState() << "\n";
+}
+
+bool DestructionSystem::loadLine(const std::string& line)
+{
+    if (line.rfind("ruin ", 0) != 0)
+        return false;
+    std::istringstream in(line.substr(5));
+    int bx = 0, bz = 0, lot = 0;
+    std::string hex;
+    if (!(in >> bx >> bz >> lot >> hex))
+        return true;
+    const World& w = *m_world;
+    if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide())
+        return true;
+    const BlockPlan plan = w.planBlock(bx, bz);
+    if (lot < 0 || size_t(lot) >= plan.lots.size())
+        return true;
+    const int i = wake(bx, bz, lot, plan.lots[size_t(lot)]);
+    if (i < 0)
+        return true;
+    LiveStructure& s = m_live[size_t(i)];
+    if (!s.structure->loadState(hex))
+        redline::log::warn("Destruction: saved ruin doesn't match its building (city changed?)");
+    heapRubble(s);
+    s.collapsedReported = s.structure->collapsed();
+    s.structure->takeEvents();
+    m_events.clear(); // loading isn't news
+    return true;
+}
+
+} // namespace sandbox::destruction
