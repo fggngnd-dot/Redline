@@ -506,6 +506,7 @@ Options parseOptions(int argc, char** argv)
 {
     Options o;
     for (int i = 1; i < argc; ++i) {
+        bool handled = true;
         if (!std::strcmp(argv[i], "--camera") && i + 5 < argc) {
             for (float& v : o.cam) v = std::strtof(argv[++i], nullptr);
             o.hasCamera = true;
@@ -655,7 +656,13 @@ Options parseOptions(int argc, char** argv)
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
                 v = std::strtof(argv[++i], nullptr);
-        } else if (!std::strcmp(argv[i], "--hud-demo")) {
+        } else {
+            handled = false;
+        }
+        if (handled)
+            continue;
+        // Split in two chains: MSVC stops at ~128 nested else-ifs (C1061).
+        if (!std::strcmp(argv[i], "--hud-demo")) {
             o.hudDemo = true;
         } else if (!std::strcmp(argv[i], "--minimap-3d")) {
             o.minimap3d = true;
