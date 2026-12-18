@@ -57,7 +57,7 @@ private:
     std::unique_ptr<Shader> m_skyShader;
     // After the scene: ambient occlusion, bloom, tone mapping, anti-aliasing.
     std::unique_ptr<Shader> m_ssaoShader, m_ssaoBlurShader, m_resolveShader, m_bloomDownShader, m_bloomUpShader,
-        m_tonemapShader, m_fxaaShader, m_luminanceShader, m_exposureShader, m_taaShader,
+        m_tonemapShader, m_fxaaShader, m_upscaleShader, m_luminanceShader, m_exposureShader, m_taaShader,
         m_dofShader, m_motionBlurShader;
     struct Target {
         GLuint fbo = 0, texture = 0;

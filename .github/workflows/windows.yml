@@ -77,7 +77,7 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512" },
-            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet" },
+            @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" }
           )
           $failed = @()

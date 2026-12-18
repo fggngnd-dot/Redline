@@ -244,6 +244,12 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Upscaling (look step 1b): the world is drawn at renderScale x the
+    // window's size in each direction (0.5..1), temporal AA gathers the
+    // missing detail over frames, then a sharpening upscaler (Catmull-Rom +
+    // contrast-adaptive sharpening) fills the window. 1 = native.
+    float renderScale = 1.0f;
+    float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
     // Bounce light (screen-space GI): lit surfaces light what faces them
     // (sunlit walls warm the street, a lamp-lit wall glows onto the
     // pavement). 0 = off.
