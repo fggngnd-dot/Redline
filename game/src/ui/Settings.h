@@ -53,6 +53,7 @@ struct GameSettings {
 
     // --- Gameplay ---
     bool hud = true;
+    bool minimap3d = false;       // the minimap's buildings stand up in 3D (comma toggles)
     Units units = Units::Imperial;
     float cameraShake = 1.0f;     // weapon kick and impacts
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)

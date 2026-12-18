@@ -80,6 +80,7 @@ public:
     // The player's money (a wallet for now: the economy comes later).
     int cash() const { return m_cash; }
     void addCash(int dollars) { m_cash += dollars; }
+    void setCash(int dollars) { m_cash = dollars; } // one wallet: the game keeps this in step with PlaceSystem's
     bool licence() const { return m_licence; }
     void giveLicence() { m_licence = true; }
     const std::vector<Pelt>& pelts() const { return m_pelts; }

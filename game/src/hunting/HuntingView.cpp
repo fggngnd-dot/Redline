@@ -24,13 +24,6 @@ constexpr float kPi = 3.14159265f;
 const Rgba kAccent{0.86f, 0.13f, 0.16f, 1.0f};
 const Rgba kHunter{0.95f, 0.78f, 0.35f, 1.0f}; // the hunter's eye gold
 
-float wrapAngle(float a)
-{
-    while (a > kPi) a -= 2.0f * kPi;
-    while (a < -kPi) a += 2.0f * kPi;
-    return a;
-}
-
 float bearing(glm::vec2 from, glm::vec2 to)
 {
     const glm::vec2 d = to - from;
@@ -94,32 +87,21 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         m_hud.disc(centre, 1.8f * s, kAccent); // an illuminated centre dot
     }
 
-    // --- Health (bottom left) and cash (top right) ---
+    // --- The date and the seasons, top right under the main HUD's cash (health and cash are hud/Hud.h's) ---
     {
-        if (!besideMinimap) { // (with the minimap up, health is shown with it)
-            const glm::vec2 p(46.0f * s, screen.y - 60.0f * s);
-            const float bw = 230.0f * s, bh = 9.0f * s;
-            m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
-            const float f = std::clamp(h.playerHealth() / 100.0f, 0.0f, 1.0f);
-            const Rgba col = f < 0.35f ? kAccent : Rgba{0.55f, 0.85f, 0.45f, 0.95f};
-            m_hud.rect(p, {bw * f, bh}, col);
-        }
-        char cash[32];
-        std::snprintf(cash, sizeof cash, "$%d", h.cash());
-        m_hud.shadowedText(cash, {screen.x - 46.0f * s, 64.0f * s}, 44.0f * s, Rgba{0.6f, 0.9f, 0.55f, 1.0f},
-                           TextAlign::Right);
+        const float top = sim.services().wanted().active() ? 236.0f : 150.0f; // below what the police know
         // The date and the seasons under it.
         const GameDate d = h.date();
         char date[64];
         std::snprintf(date, sizeof date, "%s %d%s", d.monthName(), d.dayOfMonth(), h.licence() ? "  -  licensed" : "");
-        m_hud.shadowedText(date, {screen.x - 46.0f * s, 96.0f * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
+        m_hud.shadowedText(date, {screen.x - 42.0f * s, top * s}, 22.0f * s, Rgba::white(0.85f), TextAlign::Right);
         if (huntingGun || h.senseOn())
-            m_hud.shadowedText(h.seasonsToday(), {screen.x - 46.0f * s, 120.0f * s}, 18.0f * s, Rgba::white(0.7f),
+            m_hud.shadowedText(h.seasonsToday(), {screen.x - 42.0f * s, (top + 24.0f) * s}, 18.0f * s, Rgba::white(0.7f),
                                TextAlign::Right);
         if (!h.pelts().empty()) {
             char pelts[48];
             std::snprintf(pelts, sizeof pelts, "%d pelts ($%d)", int(h.pelts().size()), h.peltsValue());
-            m_hud.shadowedText(pelts, {screen.x - 46.0f * s, 144.0f * s}, 20.0f * s, kHunter, TextAlign::Right);
+            m_hud.shadowedText(pelts, {screen.x - 42.0f * s, (top + 48.0f) * s}, 20.0f * s, kHunter, TextAlign::Right);
         }
     }
 
@@ -128,7 +110,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
     for (const auto& a : wl.animals())
         wildNear = wildNear || glm::distance(a->position, me) < 160.0f;
     if (wildNear) {
-        const glm::vec2 c(86.0f * s, screen.y - (besideMinimap ? 350.0f : 150.0f) * s); // above the minimap
+        const glm::vec2 c(86.0f * s, screen.y - (besideMinimap ? 410.0f : 150.0f) * s); // above the minimap and its street name
         const float r = 34.0f * s;
         m_hud.disc(c, r, Rgba::black(0.35f));
         m_hud.ring(c, r, 2.0f * s, Rgba::white(0.5f));
@@ -158,45 +140,6 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             const float v = std::clamp(vals[i], 0.0f, 1.0f);
             m_hud.rect(b, {mw * v, mh}, v > 0.66f ? kAccent : Rgba{0.95f, 0.85f, 0.5f, 0.9f});
         }
-    }
-
-    // --- The compass: the store, and the legends once Earl has told you ---
-    {
-        const float half = 300.0f * s, y = 34.0f * s;
-        const float fovHalf = kPi * 0.5f;
-        auto toX = [&](float a) { return centre.x + wrapAngle(a - cameraYaw) / fovHalf * half; };
-        m_hud.rect({centre.x - half, y - 1.0f * s}, {half * 2.0f, 2.0f * s}, Rgba::white(0.35f));
-        const char* names[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-        for (int i = 0; i < 8; ++i) {
-            const float a = float(i) * kPi / 4.0f;
-            if (std::abs(wrapAngle(a - cameraYaw)) > fovHalf)
-                continue;
-            const float x = toX(a);
-            m_hud.shadowedText(names[i], {x, y + 24.0f * s}, (i % 2 ? 16.0f : 22.0f) * s, Rgba::white(i % 2 ? 0.6f : 0.9f),
-                               TextAlign::Center);
-            m_hud.rect({x - 1.0f * s, y - 7.0f * s}, {2.0f * s, 14.0f * s}, Rgba::white(0.7f));
-        }
-        auto marker = [&](glm::vec2 at, const std::string& label, Rgba col, float showWithin) {
-            const float d = glm::distance(me2, at);
-            if (d > showWithin || d < 15.0f)
-                return;
-            const float a = bearing(me2, at);
-            if (std::abs(wrapAngle(a - cameraYaw)) > fovHalf)
-                return;
-            const float x = toX(a);
-            m_hud.triangle({x, y + 2.0f * s}, {x - 7.0f * s, y - 11.0f * s}, {x + 7.0f * s, y - 11.0f * s}, col);
-            char text[96];
-            std::snprintf(text, sizeof text, "%s %.1f KM", label.c_str(), double(d / 1000.0f));
-            m_hud.shadowedText(text, {x, y - 16.0f * s}, 15.0f * s, col, TextAlign::Center);
-        };
-        const wild::WildCountry& wc = wild::wildCountry(sim.world());
-        if (const wild::Poi* store = wc.find(wild::PoiKind::OutdoorStore))
-            marker(store->position, "BASS ACKWARDS", Rgba{0.6f, 0.9f, 0.55f, 1.0f}, 4000.0f);
-        for (int i = 0; i < wildlife::kLegendaryCount; ++i)
-            if (h.legendaryKnown(i) && !h.legendaryTaken(i)) {
-                const glm::vec3 area = h.legendaryArea(i);
-                marker({area.x, area.z}, wildlife::legendary(i).name, kAccent, 20000.0f);
-            }
     }
 
     // --- The hunter's eye: animals named where they stand, and what the tracks say ---
@@ -320,6 +263,19 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         }
     }
     (void)m_ready;
+}
+
+void HuntingView::compassMarks(const Simulation& sim, std::vector<hud::CompassMark>& out) const
+{
+    const Hunting& h = sim.hunting();
+    const wild::WildCountry& wc = wild::wildCountry(sim.world());
+    if (const wild::Poi* store = wc.find(wild::PoiKind::OutdoorStore))
+        out.push_back({store->position, Rgba{0.6f, 0.9f, 0.55f, 1.0f}, "BASS ACKWARDS", 4000.0f});
+    for (int i = 0; i < wildlife::kLegendaryCount; ++i)
+        if (h.legendaryKnown(i) && !h.legendaryTaken(i)) {
+            const glm::vec3 area = h.legendaryArea(i);
+            out.push_back({{area.x, area.z}, kAccent, wildlife::legendary(i).name, 20000.0f});
+        }
 }
 
 } // namespace sandbox::hunting

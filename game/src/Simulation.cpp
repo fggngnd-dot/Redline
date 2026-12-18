@@ -563,6 +563,13 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     if (dist < radius) {
         const float falloff = 1.0f - dist / radius;
         m_player->knockDown(glm::normalize(d + glm::vec3(0.0f, 0.8f, 0.0f)) * strength * falloff);
+    } else if (dist < radius * 1.4f) {
+        // Further out: the blast shoves and staggers.
+        motion::Hit hit;
+        hit.kind = motion::Hit::Kind::Blast;
+        hit.bone = Chest;
+        hit.impulse = glm::normalize(d + glm::vec3(0.0f, 0.5f, 0.0f)) * strength * (1.4f - dist / radius) * 30.0f;
+        m_player->stagger(hit);
     }
 }
 
@@ -684,7 +691,7 @@ void Simulation::lookAround(const SimInput& input)
     if (pedestriansEnabled) {
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot)
-            m_peds->makeWay(m_player->feet(), 0.6f);
+            m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }
@@ -715,6 +722,10 @@ void Simulation::stepWildlife(const SimInput& input)
         if (godMode)
             continue;
         m_hunting->playerHurt(a.damage, a.species);
+        for (const auto& animal : m_wildlife->animals())
+            if (animal->id == a.animal)
+                noteAttack({animal->position + glm::vec3(0.0f, 0.6f, 0.0f), hud::AttackKind::Melee, a.damage,
+                            0x40000000u | a.animal});
         if (bodyEnabled)
             m_body->hurt(body::Body::Cause::Animal, a.damage);
         if (a.knockDown || m_hunting->playerHealth() <= 0.0f) {
@@ -1107,6 +1118,14 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     ps.aimDirection = noise.aimDirection;
     ps.fired = !noise.recent.empty() && noise.recent.back().time > noise.now - 0.05;
     ps.description = describePlayer();
+    {
+        const glm::vec2 at{ps.feet.x, ps.feet.z};
+        float level = kWaterLevel;
+        const bool inland = m_world->island().inlandWater(at, &level);
+        ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
+                     (inland || m_world->groundHeight(at) < kWaterLevel);
+        ps.wind = m_wildlife->wind();
+    }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
     ps.hidden = m_player->state() == Player::State::Hidden;
 
@@ -1149,6 +1168,23 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
             if (bodyEnabled)
                 m_body->hurt(body::Body::Cause::Gunshot, h.damage, zone);
             changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
+            noteAttack({h.from, hud::AttackKind::Gun, h.damage, h.shooter});
+            // The body reels from it (and catches itself, mostly: Teo is tough).
+            if (!m_playerCar && m_wastedTimer <= 0.0f) {
+                motion::Hit hit;
+                hit.kind = motion::Hit::Kind::Bullet;
+                hit.bone = h.zone == 0 ? Head : h.zone == 1 ? Chest : h.zone == 2 ? Pelvis
+                         : ((uint32_t(m_time * 997.0f) & 1u) ? ThighL : ThighR);
+                // Pushed away from the shooter (straight back if we don't know where they were).
+                const float yaw = m_player->yaw();
+                glm::vec3 back(-std::sin(yaw), 0.0f, -std::cos(yaw));
+                const glm::vec3 away = m_player->feet() - h.from;
+                if (h.shooter != 0 && glm::length(glm::vec2(away.x, away.z)) > 0.5f)
+                    back = glm::normalize(glm::vec3(away.x, 0.0f, away.z));
+                hit.impulse = back * (10.0f + h.damage * 0.4f);
+                hit.severity = std::min(1.0f, h.damage / 90.0f);
+                m_player->stagger(hit);
+            }
         }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
         // Health comes back faster on a full stomach (the health core).

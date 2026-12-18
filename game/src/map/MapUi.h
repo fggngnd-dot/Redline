@@ -19,6 +19,7 @@
 #include "map/MapPainter.h"
 #include "map/MapPlaces.h"
 #include "map/MapRoute.h"
+#include "../WorldMeshes.h"
 
 #include <redline/Overlay.h>
 
@@ -27,6 +28,7 @@
 #include <glm/vec4.hpp>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -63,6 +65,9 @@ struct MapLive {
     glm::vec2 searchCentre{0.0f};
     float searchRadius = 0.0f;
     std::vector<glm::vec2> police; // police cars (shown while you're wanted)
+    // The minimap's 3D buildings: every building stands up off the map, in
+    // perspective from above and behind you (the HUD's toggle, comma by default).
+    bool buildings3d = false;
 };
 
 class MapUi {
@@ -110,6 +115,8 @@ private:
     // The map itself, under `view`. full: the pause map (labels, El, more detail).
     void drawTerrain(MapPainter& p, bool full);
     void drawRoute(MapPainter& p, float width);
+    // The minimap's 3D buildings round `centre` (world), leaning away from `eye` (screen).
+    void drawBuildings3d(MapPainter& p, glm::vec2 eye, float lift);
     void drawWanted(MapPainter& p, const MapLive& live);
     void drawLabels(MapPainter& p);
     // Icons: returns the place under the cursor (or -1).
@@ -152,6 +159,8 @@ private:
     std::string m_here, m_hereArea; // the street you're on, the district / town
     float m_hereAge = 10.0f;
     std::vector<glm::vec4> m_labelBoxes; // names drawn this frame (icons keep off them)
+    std::unordered_map<int64_t, std::vector<BuildingBox>> m_blockBuildings; // 3D minimap, per block (filled as needed)
+    float m_shown3d = 0.0f; // eases between the flat and the 3D minimap
 };
 
 } // namespace sandbox::map

@@ -452,7 +452,8 @@ void FrontEnd::buildSettingsTab()
     }
     case 5: { // Gameplay
         items.push_back(header("SCREEN"));
-        items.push_back(withReset(toggle("HUD", "Crosshair, ammo, hunting compass and the rest of the on-screen display.", &s.hud), true));
+        items.push_back(withReset(toggle("HUD", "Health bars, wanted stars, cash, compass, minimap, crosshair, ammo and the rest of the on-screen display.", &s.hud), true));
+        items.push_back(withReset(toggle("Minimap 3D buildings", "Buildings stand up off the minimap, seen from above and behind you. Comma switches it while you play.", &s.minimap3d), false));
         {
             int units = s.units == Units::Metric ? 0 : 1;
             MenuItem m = choice("Units", "Speeds and distances.", &units, {"Metric (km/h, m)", "Imperial (mph, ft)"});

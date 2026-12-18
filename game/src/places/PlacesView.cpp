@@ -267,14 +267,7 @@ void PlacesView::drawHud(const PlaceSystem& places, redline::Renderer& renderer,
     const float W = float(size.x), H = float(size.y);
     const float u = H / 1080.0f;
 
-    // Cash, top right.
-    {
-        std::string digits = std::to_string(places.cash());
-        for (int i = int(digits.size()) - 3; i > 0; i -= 3)
-            digits.insert(size_t(i), ",");
-        m_hud.shadowedText("$" + digits, {W - 40.0f * u, 64.0f * u}, 46.0f * u, {0.42f, 0.86f, 0.46f, 1.0f},
-                           redline::TextAlign::Right);
-    }
+    // (Cash is on the main HUD, top right: hud/Hud.h.)
     // A prompt, bottom middle, with a progress bar for hold actions.
     const float baseY = H - 150.0f * u;
     if (!places.prompt().empty()) {

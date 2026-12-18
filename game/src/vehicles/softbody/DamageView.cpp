@@ -323,9 +323,9 @@ bool DamageView::drawBody(const Car& car, const glm::vec3& pos, const glm::quat&
             const float size = (0.25f + age * (smoke ? 1.8f : 1.1f)) * rate * (1.0f - age * 0.45f);
             if (size < 0.04f)
                 continue;
-            // Flags 32 + 128: drawn see-through with soft edges, x = opacity, fading as the puff spreads.
+            // Flags 32 + 256: drawn see-through with soft edges, x = opacity, fading as the puff spreads.
             const float opacity = (smoke ? 0.85f : 0.6f) * (1.0f - age * age) * std::min(1.0f, age * 8.0f);
-            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 160)});
+            out.push_back({(smoke ? m_smoke : m_steam).get(), glm::mat3(size * 1.3f), at, glm::vec4(opacity, 0, 0, 288)});
         }
     }
     return true;

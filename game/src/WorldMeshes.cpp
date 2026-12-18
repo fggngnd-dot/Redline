@@ -1,4 +1,6 @@
 #include "WorldMeshes.h"
+#include "PowerLines.h"
+#include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
 #include "GroundMeshes.h"
@@ -1403,6 +1405,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             continue; // hand-built (places/, power/), added elsewhere
         if (lot.house)
             house(mb, lot, k, far);
+        else if (isYardLot(b, lot))
+            industrialYard(mb, b, lot, k, far, g_buildingCollision);
         else
             building(mb, lot, b, k, b.density, far);
     }
@@ -1527,6 +1531,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
+            powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
             switch (plan.kind) {
             case BlockKind::Urban:
             case BlockKind::Park:
@@ -1684,6 +1689,20 @@ redline::MeshData buildSkylineTile(const World& world, int bx0, int bz0, int bx1
         out.rebase({o.x, 0.0f, o.y});
     }
     return out;
+}
+
+void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out)
+{
+    if (lot.utility || lot.place != PlaceId::None)
+        return;
+    if (lot.house) {
+        const float inset = 1.5f;
+        out.push_back({{lot.x0 + inset, lot.z0 + inset}, {lot.x1 - inset, lot.z1 - inset}, 0.0f, 7.0f});
+        return;
+    }
+    const Massing m = massingFor(lot, 0.0f, density);
+    for (const Massing::Tier& t : m.tiers)
+        out.push_back({t.min, t.max, t.y0, t.y1});
 }
 
 } // namespace sandbox

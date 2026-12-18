@@ -35,7 +35,8 @@ struct PocketInput {
 
 class BodyView {
 public:
-    float ringsX = 64.0f; // where the first ring is (pixels at 1080p): moved right of the minimap
+    float ringsX = 64.0f; // (no longer drawn: the cores are bars on the main HUD) kept for the stealth eye
+    float statusTop = 160.0f; // where the status lines start, under the main HUD's bars (pixels at 1080p)
     BodyView();
     ~BodyView();
 

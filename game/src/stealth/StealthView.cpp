@@ -252,7 +252,7 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
     // --- How visible you are: the eye (bottom left, above the cores).
     const float vis = st.hidden() ? 0.0f : std::clamp(st.visibility(), 0.0f, 1.3f);
     m_shownVisibility += (vis - m_shownVisibility) * 0.15f;
-    const glm::vec2 eye{(ringsX + 2.0f * 84.0f + 84.0f) * u, H - 150.0f * u}; // after the three rings
+    const glm::vec2 eye{(ringsX + 6.0f) * u, H - 150.0f * u}; // just right of the minimap
     const float ew = 26.0f * u, eh = 13.0f * u;
     const Rgba eyeCol = st.highestAlert() == Alert::Alerted ? Rgba{0.95f, 0.2f, 0.15f, 1.0f}
                       : st.highestMeter() > 0.2f ? Rgba{1.0f, 0.7f, 0.2f, 1.0f} : Rgba{0.9f, 0.92f, 0.95f, 1.0f};
@@ -311,8 +311,8 @@ void StealthView::drawHud(const Simulation& sim, redline::Renderer& renderer, gl
         if (feeder >= 0)
             text += std::string("  ·  ") + sim.grid().substations()[size_t(feeder)].def->district;
         const float th = 22.0f * u;
-        m_hud.shadowedText(text, {W * 0.5f, 92.0f * u}, th, Rgba{1.0f, 0.82f, 0.3f, 0.95f}, redline::TextAlign::Center);
-        m_hud.shadowedText("Lights, signals and cameras are out", {W * 0.5f, 114.0f * u}, 15.0f * u, Rgba::white(0.7f),
+        m_hud.shadowedText(text, {W * 0.5f, 132.0f * u}, th, Rgba{1.0f, 0.82f, 0.3f, 0.95f}, redline::TextAlign::Center);
+        m_hud.shadowedText("Lights, signals and cameras are out", {W * 0.5f, 154.0f * u}, 15.0f * u, Rgba::white(0.7f),
                            redline::TextAlign::Center);
     }
 }

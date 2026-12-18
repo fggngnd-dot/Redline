@@ -76,6 +76,7 @@
 #include "World.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
+#include "Grass.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
@@ -112,6 +113,7 @@
 #include <redline/Window.h>
 #include <redline/WorldStreamer.h>
 #include "map/MapUi.h"
+#include "hud/Hud.h"
 
 #include <algorithm>
 #include <atomic>
@@ -233,6 +235,10 @@ bool writeRadioDemo(const std::string& path)
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
 //   --walk S                   on foot: keep moving forward (S: 1 walk, 2 jog, 3 sprint)
 //   --ragdoll-at N             on foot: go limp at frame N
+//   --shove-at N S             shove the person --ped-cam frames, sideways at S m/s worth (active ragdoll)
+//   --shoot-ped-at N SEV       shoot the person --ped-cam frames in the chest (SEV 0..1; over 0.55 the legs give out)
+//   --shove-player-at N S      shove the player sideways at S m/s worth (stagger, or down)
+//   (env REDLINE_FRAME_LOG=1 prints "[frame] N" after each frame is shown: for frame-sequence screenshots)
 //   --blast-at N               set off a blast at frame N
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
@@ -275,7 +281,8 @@ bool writeRadioDemo(const std::string& path)
 //   --gore-focus N             with --gore-cam: frame the demo's Nth person (0..) instead of the middle
 //   --service-cam F W D A H    from frame F, frame the first emergency responder of kind W
 //                              (0 police car, 1 ambulance, 2 fire engine, 3 officer, 4 paramedic,
-//                              5 firefighter) from D m away, A degrees round from its front, H m up
+//                              5 firefighter, 6 police dog) from D m away, A degrees round from its front, H m up
+//   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted
 //   --noservices               no police, ambulances or fire engines
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
@@ -311,7 +318,12 @@ bool writeRadioDemo(const std::string& path)
 //   --map-view X Z PX          with --map-at: centre the map on world X Z at PX pixels per metre
 //   --map-cursor X Y           the map's cursor at these screen pixels (screenshots)
 //   --waypoint X Z             start with a waypoint here (world metres)
+//   --hud-demo                 the HUD's test pattern: police glow behind you, a caller to your right,
+//                              and a gun and a fist damage arrow (every 3 s)
+//   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    bool hudDemo = false;
+    bool minimap3d = false;
     bool hasCamera = false;
     float cam[5] = {};
     long frames = -1;
@@ -377,6 +389,8 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    long shoveAt = -1, shootPedAt = -1, shovePlayerAt = -1; // active ragdoll demos
+    float shoveStrength = 2.0f, shootSeverity = 0.4f, shovePlayerStrength = 2.0f;
     float pedCamDistance = 4.0f, pedCamAngle = 30.0f, pedCamHeight = 1.6f;
     int wanted = 0;
     long carFireAt = -1;
@@ -390,6 +404,7 @@ struct Options {
     int goreFocus = -1;
     long serviceCam = -1;
     int serviceCamWho = 0;
+    bool noPatrols = false;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
     bool wildlife = true;
@@ -533,6 +548,10 @@ Options parseOptions(int argc, char** argv)
             o.hasMapCursor = true;
             for (float& v : o.mapCursor)
                 v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--hud-demo")) {
+            o.hudDemo = true;
+        } else if (!std::strcmp(argv[i], "--minimap-3d")) {
+            o.minimap3d = true;
         } else if (!std::strcmp(argv[i], "--waypoint") && i + 2 < argc) {
             o.hasWaypoint = true;
             for (float& v : o.waypoint)
@@ -558,6 +577,15 @@ Options parseOptions(int argc, char** argv)
             o.hasOrbit = true;
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
+            o.shoveAt = std::strtol(argv[++i], nullptr, 10);
+            o.shoveStrength = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--shoot-ped-at") && i + 2 < argc) {
+            o.shootPedAt = std::strtol(argv[++i], nullptr, 10);
+            o.shootSeverity = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--shove-player-at") && i + 2 < argc) {
+            o.shovePlayerAt = std::strtol(argv[++i], nullptr, 10);
+            o.shovePlayerStrength = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -589,6 +617,8 @@ Options parseOptions(int argc, char** argv)
             o.serviceCamDistance = std::strtof(argv[++i], nullptr);
             o.serviceCamAngle = std::strtof(argv[++i], nullptr);
             o.serviceCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-patrols")) {
+            o.noPatrols = true;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -888,6 +918,8 @@ int run(int argc, char** argv)
         std::vector<sandbox::ParkedSlot> parked;
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
+    // Wild grass and wildflowers around the camera, built a few cells at a time.
+    sandbox::GrassField grass;
 
     uint64_t seed = opt.seed;
     LoadedWorld world = makeWorld(seed);
@@ -928,6 +960,8 @@ int run(int argc, char** argv)
     std::string policeMessage;
     float policeMessageTime = 0.0f;
     bool shotCam = false; // --ped-cam: the camera is placed by the screenshot helper
+    uint32_t pedCamId = 0; // the person --ped-cam follows
+    float pedCamFlip = 0.0f; // --ped-cam: looking from the other side (a wall was in the way)
 
     // The player's body: a realistic skinned human, or (if its files are
     // missing) the simple one-shape-per-bone body.
@@ -1017,6 +1051,14 @@ int run(int argc, char** argv)
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
     stealthView.loadHud();
+    // The main HUD: health/stamina/focus bars, stars and cash, compass, edge glows, damage arrows.
+    sandbox::hud::Hud mainHud;
+    mainHud.loadFont();
+    mainHud.demo = opt.hudDemo;
+    if (opt.minimap3d)
+        settings.minimap3d = true;
+    int lastHuntCash = -1; // hunting's wallet is kept in step with the main one (PlaceSystem)
+    const auto hudClock = std::chrono::steady_clock::now();
     sim.bodyEnabled = !opt.nobody;
     auto makePlaces = [&] {
         if (places)
@@ -1276,6 +1318,26 @@ int run(int argc, char** argv)
                     sim.spawnProp(sandbox::PropKind(i % int(sandbox::PropKind::Count)), at, float(i));
                 }
             });
+        }
+        // The HUD's own tests: arrows and edge glows without a fight.
+        {
+            dev.addHeader("PLAYER", "HUD");
+            dev.addButton("PLAYER", "Test: shot from behind", "A red damage arrow from someone behind you and to the right.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), right(-fwd.z, 0.0f, fwd.x);
+                sim.noteAttack({me - fwd * 14.0f - right * 7.0f + glm::vec3(0.0f, 1.4f, 0.0f), sandbox::hud::AttackKind::Gun, 10.0f, 0x7fff0101u});
+            });
+            dev.addButton("PLAYER", "Test: punched from the left", "A yellow damage arrow from someone on your left.", [&] {
+                const glm::vec3 me = sim.player().feet();
+                const float yaw = sim.player().yaw();
+                const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), right(-fwd.z, 0.0f, fwd.x);
+                sim.noteAttack({me + right * 1.2f + glm::vec3(0.0f, 1.4f, 0.0f), sandbox::hud::AttackKind::Melee, 4.0f, 0x7fff0102u});
+            });
+            dev.addToggle("PLAYER", "HUD test pattern", "Police glow behind you, a caller to your right, and both damage arrows every few seconds.",
+                          [&] { return mainHud.demo; }, [&](bool v) { mainHud.demo = v; });
+            dev.addToggle("PLAYER", "Minimap 3D buildings", "Same as the comma key.",
+                          [&] { return settings.minimap3d; }, [&](bool v) { settings.minimap3d = v; });
         }
         // The player: god mode and body cheats (body/Body.h Cheats).
         {
@@ -1791,6 +1853,7 @@ int run(int argc, char** argv)
             benchPath = sandbox::ui::TitleScene(*world.world);
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
+            grass.clear();
             sim.setWorld(world.world);
             makePlaces();
             if (opt.props)
@@ -1851,7 +1914,6 @@ int run(int argc, char** argv)
         if (opt.pedCam >= 0 && frame >= opt.pedCam) {
             // Screenshot helper: frame someone near the player (someone waiting at a crossing, if anyone is), or,
             // with a negative distance, the player from behind, looking at the people running away.
-            static uint32_t pedCamId = 0;
             using S = sandbox::Pedestrian::State;
             const sandbox::Pedestrian* who = nullptr;
             for (const auto& p : sim.pedestrians().people())
@@ -1863,7 +1925,7 @@ int run(int argc, char** argv)
                     float d = glm::length(p->position - sim.player().feet());
                     if (p->state == S::WaitingToCross)
                         d *= 0.5f;
-                    if (p->state != S::Ragdoll && p->state != S::Down && d < best) {
+                    if (p->state != S::Ragdoll && p->state != S::Down && !p->stationed && !p->hidden && d < best) {
                         best = d;
                         who = p.get();
                     }
@@ -1895,7 +1957,25 @@ int run(int argc, char** argv)
                 have = true;
             }
             if (have) {
-                const float a = facing + glm::radians(opt.pedCamAngle), dist = std::abs(opt.pedCamDistance);
+                float a = facing + glm::radians(opt.pedCamAngle) + pedCamFlip;
+                float dist = std::abs(opt.pedCamDistance);
+                // Keep a wall or a parked car from coming between the camera and them:
+                // try the other side once, else move in close.
+                auto blocked = [&](float angle) {
+                    const glm::vec3 want = subject + glm::vec3(std::sin(angle) * dist, opt.pedCamHeight, std::cos(angle) * dist);
+                    // (Parked cars count too; start clear of the person's own body.)
+                    const glm::vec3 from = look + glm::normalize(want - look) * 0.6f;
+                    const redline::physics::RayHit hit = sim.physics().castRay(from, want, false);
+                    return hit.hit ? std::max(0.0f, glm::length(hit.point - look) - 0.3f) : -1.0f;
+                };
+                if (const float near = blocked(a); near >= 0.0f) {
+                    if (blocked(a + 3.14159265f) < 0.0f) {
+                        pedCamFlip += 3.14159265f;
+                        a += 3.14159265f;
+                    } else {
+                        dist = std::max(1.2f, near);
+                    }
+                }
                 camera.position = subject + glm::vec3(std::sin(a) * dist, opt.pedCamHeight, std::cos(a) * dist);
                 const glm::vec3 d = look - camera.position;
                 camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
@@ -1929,8 +2009,16 @@ int run(int argc, char** argv)
             glm::vec3 subject{0.0f};
             float facing = 0.0f, lookUp = 1.2f;
             bool have = false;
+            if (opt.serviceCamWho == 6)
+                for (const sandbox::K9Dog& d : sim.services().dogs())
+                    if (d.state != sandbox::K9Dog::State::InCar && !have) {
+                        subject = d.position;
+                        facing = d.yaw;
+                        lookUp = 0.4f;
+                        have = true;
+                    }
             for (const auto& u : sim.services().units()) {
-                if (u->kind != kind || have)
+                if (u->kind != kind || have || opt.serviceCamWho == 6)
                     continue;
                 if (crew && u->crewOut)
                     for (uint32_t id : u->crew)
@@ -2114,13 +2202,49 @@ int run(int argc, char** argv)
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
             if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
+            if (window.wasKeyPressed(redline::Key::Comma)) {
+                settings.minimap3d = !settings.minimap3d;
+                redline::log::info(settings.minimap3d ? "Minimap: 3D buildings" : "Minimap: flat");
+            }
             if (window.wasKeyPressed(redline::Key::O)) {
                 serviceView.subtitles = !serviceView.subtitles;
                 settings.subtitles = serviceView.subtitles;
                 redline::log::info(serviceView.subtitles ? "Subtitles on" : "Subtitles off");
             }
+            // Active ragdoll demos (screenshots): shove or shoot the person the camera follows, or the player.
+            if (frame == opt.shoveAt || frame == opt.shootPedAt) {
+                if (sandbox::Pedestrian* p = sim.pedestrians().find(pedCamId)) {
+                    sandbox::motion::Hit h;
+                    const glm::vec3 right(std::cos(p->yaw), 0.0f, -std::sin(p->yaw));
+                    if (frame == opt.shoveAt) {
+                        h.kind = sandbox::motion::Hit::Kind::Push;
+                        h.bone = redline::physics::Chest;
+                        h.impulse = right * (opt.shoveStrength * 75.0f);
+                    } else {
+                        h.kind = sandbox::motion::Hit::Kind::Bullet;
+                        h.bone = redline::physics::Chest;
+                        h.impulse = right * 12.0f;
+                        h.severity = opt.shootSeverity;
+                        h.collapse = opt.shootSeverity > 0.55f;
+                        p->injury = std::max(p->injury, opt.shootSeverity);
+                    }
+                    sim.pedestrians().stagger(*p, h);
+                    redline::log::info("Demo: hit the person on camera");
+                }
+            }
+            if (frame == opt.shovePlayerAt) {
+                sandbox::motion::Hit h;
+                h.kind = sandbox::motion::Hit::Kind::Push;
+                h.bone = redline::physics::Chest;
+                const float yaw = sim.player().yaw();
+                h.impulse = glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * (opt.shovePlayerStrength * 75.0f);
+                sim.player().stagger(h);
+            }
             if ((!flying && window.wasKeyPressed(redline::Key::K)) || frame == opt.injureAt)
                 redline::log::info(sim.injureNearestPerson(here) ? "Somebody collapsed" : "Nobody near enough");
+            sim.services().scent().wet = wet; // rain washes a trail out faster
+            if (frame == 2 && opt.noPatrols)
+                sim.services().maxPolice = 0;
             if (frame == 2 && opt.wanted > 0)
                 sim.reportPlayer(opt.wanted);
         }
@@ -2637,6 +2761,8 @@ int run(int argc, char** argv)
                     renderer.indoorVolumes.push_back({storeRoom});
             }
         }
+        grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+        grass.draw(instances, viewPos);
         if (warming) {
             // Fast-forward: skip the expensive part, and load the
             // surroundings properly on the last skipped frame.
@@ -2658,7 +2784,57 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] ", double(sim.time()), long(frame));
             redline::log::info(stamp + m);
         }
-        serviceView.healthBar = !(mapUi->showsHealth() && !sim.bodyEnabled);
+        // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
+        {
+            // One wallet: whatever hunting earned or spent goes through the main one.
+            sandbox::hunting::Hunting& hw = sim.hunting();
+            if (lastHuntCash >= 0 && hw.cash() != lastHuntCash) {
+                const int d = hw.cash() - lastHuntCash;
+                if (d > 0)
+                    places->addCash(d);
+                else
+                    places->spend(std::min(-d, places->cash()));
+            }
+            hw.setCash(places->cash());
+            lastHuntCash = places->cash();
+
+            mainHud.attacked(sim.takeAttacks(), float(sim.time()));
+            sandbox::hud::HudFrame hf;
+            const sandbox::Car* hudCar = sim.playerCar();
+            const glm::vec3 at = hudCar ? hudCar->current.position : sim.player().feet();
+            hf.me = {at.x, at.z};
+            hf.me3 = at;
+            hf.forward = {viewFwd.x, viewFwd.z};
+            hf.health = std::clamp(std::min(sim.health(), sim.hunting().playerHealth()) / 100.0f, 0.0f, 1.0f);
+            if (sim.bodyEnabled) {
+                const sandbox::body::Body& b = sim.body();
+                const sandbox::body::Effects e = b.effects();
+                using sandbox::body::Core;
+                hf.stamina = b.stamina() / std::max(e.staminaMax, 1.0f);
+                hf.focus = b.focus() / 100.0f;
+                hf.healthCore = b.core(Core::Health) / 100.0f;
+                hf.staminaCore = b.core(Core::Stamina) / 100.0f;
+                hf.focusCore = b.core(Core::Focus) / 100.0f;
+            } else {
+                hf.bodyBars = false;
+            }
+            const sandbox::WantedLevel& hudWanted = sim.services().wanted();
+            hf.stars = hudWanted.stars();
+            hf.hot = hudWanted.hot(sim.time());
+            hf.searching = hudWanted.searching(sim.time());
+            hf.cash = places->cash();
+            hf.metric = settings.units == sandbox::ui::Units::Metric;
+            if (sim.servicesEnabled || sim.stealthEnabled)
+                sandbox::hud::gatherThreats(sim, hf.me, hf.threats);
+            if (mapUi->hasWaypoint())
+                hf.marks.push_back({mapUi->waypoint(), redline::Rgba{0.98f, 0.80f, 0.22f, 1.0f}, "WAYPOINT", 1e9f});
+            huntingView.compassMarks(sim, hf.marks);
+            const float realTime = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
+            if (mainHud.demo && (int(frame) % 180 == 20 || long(frame) == opt.pauseAt - 2))
+                mainHud.addDemo(hf, float(sim.time()));
+            mainHud.draw(hf, renderer, size, realTime, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        }
+        serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         for (const sandbox::RadioLine& line : sim.takeRadio()) {
             redline::log::info("[radio] " + line.who + ": " + line.text);
@@ -2732,7 +2908,8 @@ int run(int argc, char** argv)
             }
             live.cameraForward = {viewFwd.x, viewFwd.z};
             live.health = sim.health();
-            live.showHealth = !sim.bodyEnabled; // (the body's rings show it otherwise)
+            live.showHealth = false; // (the main HUD's bars, top left)
+            live.buildings3d = settings.minimap3d;
             live.time = sim.time();
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();
@@ -2866,6 +3043,10 @@ int run(int argc, char** argv)
         }
 
         // Test runs: note how the car is doing once a second.
+        if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
+            std::printf("[frame] %ld\n", long(frame));
+            std::fflush(stdout);
+        }
         if (opt.frames >= 0 && frame % 60 == 0)
             if (const sandbox::Car* car = sim.playerCar()) {
                 const auto& vs = car->vehicle->state();

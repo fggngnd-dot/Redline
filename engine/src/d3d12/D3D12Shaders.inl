@@ -687,6 +687,10 @@ LitOut LitPS(LitVSOut i)
     // Horizon meshes (distant land) step aside where the detailed world is loaded.
     bool horizon = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 16u) != 0u;
     if (horizon && gDrawParams.x > 0.0 && dist < gDrawParams.x) discard;
+    bool grassDraw = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 128u) != 0u;
+    // Wild grass (params.w flag 128) thins out with distance instead of ending in a line.
+    if (grassDraw &&
+        hash12(floor(i.svPos.xy)) < smoothstep(40.0, 62.0, dist)) discard;
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
@@ -894,8 +898,8 @@ LitOut LitPS(LitVSOut i)
             albedo *= 0.9 + 0.2 * valueNoise(P.xz * 0.3); // grime and staining
         }
     } else if (leaves) {
-        roughness = 0.55;
-        f0s = 0.03;
+        roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
+        f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
         roughness = 0.7;
@@ -1073,9 +1077,9 @@ LitOut LitPS(LitVSOut i)
         ambientPart *= 1.0 - reflectWeight;
     }
 
-    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 128u) != 0u;
+    bool haze = (((uint)(max(gDrawParams.w, 0.0) + 0.5)) & 256u) != 0u;
     if (pane && haze) {
-        // Smoke and steam (flags 32 + 128): lit like a matte surface, soft at the edges, params.x = opacity.
+        // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(gDrawParams.x) * smoothstep(0.0, 0.7, nv);
         reflectWeight = 0.0;

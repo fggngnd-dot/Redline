@@ -257,6 +257,11 @@ void MapUi::update(const World& world, const MapLive& live, const PlaceSystem* p
             m_here = live.driving ? "Country road" : "";
     }
 
+    // The 3D buildings rise out of the minimap (and sink back) over a moment.
+    m_shown3d += ((live.buildings3d ? 1.0f : 0.0f) - m_shown3d) * (1.0f - std::exp(-7.0f * dt));
+    if (m_shown3d < 0.01f && !live.buildings3d)
+        m_shown3d = 0.0f;
+
     // The minimap pulls back when you drive fast.
     {
         const float target = live.driving ? 0.75f - 0.4f * smooth(6.0f, 38.0f, live.speed) : 1.0f;
@@ -826,6 +831,8 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
     drawTerrain(p, false);
     drawWanted(p, live);
     drawRoute(p, 4.0f * u);
+    if (m_shown3d > 0.0f)
+        drawBuildings3d(p, v.screenCentre + glm::vec2(0.0f, size.y * 0.95f), m_shown3d);
     m_labelBoxes.clear();
     drawPlaces(p, 8.5f * u, {}, false, -1, 1.0f);
 
@@ -883,14 +890,123 @@ void MapUi::drawMinimap(glm::ivec2 screen, const MapLive& live)
         m_canvas.rect(at + glm::vec2(1.5f * u), {(bar.x - 3.0f * u) * h, bar.y - 3.0f * u}, col);
     }
 
-    // The street, and the district or town, just above the map.
+    // The street, and the district or town, on a dark tab just above the map.
+    if (!m_here.empty() || !m_hereArea.empty()) {
+        const std::string street = upper(m_here), area = upper(m_hereArea);
+        const float big = 24.0f * u, small = 17.0f * u, pad = 12.0f * u, gap = 10.0f * u;
+        float w = pad * 2.0f;
+        if (!street.empty())
+            w += m_canvas.textWidth(street, big);
+        if (!area.empty())
+            w += m_canvas.textWidth(area, small) + (street.empty() ? 0.0f : gap);
+        const float h = 34.0f * u;
+        const glm::vec2 at(frameMin.x - 3.0f * u, frameMin.y - h - 9.0f * u);
+        m_canvas.rect(at, {w, h}, {0.02f, 0.02f, 0.03f, 0.78f});
+        m_canvas.rect(at, {3.0f * u, h}, Rgba{0.93f, 0.30f, 0.36f, 1.0f}); // Redline's red tick
+        float x = at.x + pad;
+        const float base = at.y + h * 0.5f + m_canvas.capHeight(big) * 0.5f;
+        if (!street.empty())
+            x += m_canvas.text(street, {x, base}, big, Rgba::white(0.96f)) + gap;
+        if (!area.empty())
+            m_canvas.text(area, {x, base}, small, Rgba::white(0.6f));
+    }
+    // Which way the map is drawn: flat or 3D (comma), bottom right of the frame.
     {
-        float x = frameMin.x - 2.0f * u;
-        const float y = frameMin.y - 12.0f * u;
-        if (!m_here.empty())
-            x += m_canvas.shadowedText(upper(m_here), {x, y}, 28.0f * u, Rgba::white(0.95f)) + 12.0f * u;
-        if (!m_hereArea.empty())
-            m_canvas.shadowedText(upper(m_hereArea), {x, y}, 20.0f * u, Rgba::white(0.62f));
+        const glm::vec2 b(frameMax.x - 30.0f * u, frameMax.y - 24.0f * u);
+        m_canvas.rect(b, {24.0f * u, 18.0f * u}, {0.02f, 0.02f, 0.03f, 0.7f});
+        m_canvas.text(live.buildings3d ? "3D" : "2D", {b.x + 12.0f * u, b.y + 14.5f * u}, 15.0f * u, Rgba::white(0.85f),
+                      TextAlign::Center);
+    }
+}
+
+void MapUi::drawBuildings3d(MapPainter& p, glm::vec2 eye, float lift)
+{
+    // A camera high above and a little behind you: each point at height h
+    // is pushed away from the eye's spot (below the map) by h / (D - h), so
+    // towers lean out like seen from a helicopter. Heights are capped so a
+    // skyscraper doesn't cover the whole minimap.
+    const MapView& v = p.view();
+    const float D = 520.0f, maxH = 190.0f;
+    glm::vec2 mn, mx;
+    v.worldBounds(mn, mx);
+    mn -= glm::vec2(90.0f);
+    mx += glm::vec2(90.0f);
+    if (m_blockBuildings.size() > 6000)
+        m_blockBuildings.clear();
+
+    struct Item {
+        const BuildingBox* box;
+        float order;
+    };
+    static std::vector<Item> items;
+    items.clear();
+    const int bx0 = m_world.blockX(mn.x), bx1 = m_world.blockX(mx.x);
+    const int bz0 = m_world.blockZ(mn.y), bz1 = m_world.blockZ(mx.y);
+    const int n = m_world.blocksPerSide();
+    for (int bz = std::max(bz0, 0); bz <= std::min(bz1, n - 1); ++bz)
+        for (int bx = std::max(bx0, 0); bx <= std::min(bx1, n - 1); ++bx) {
+            const BlockKind kind = m_world.blockKind(bx, bz);
+            if (kind != BlockKind::Urban)
+                continue;
+            const int64_t key = int64_t(bz) * 65536 + bx;
+            auto it = m_blockBuildings.find(key);
+            if (it == m_blockBuildings.end()) {
+                std::vector<BuildingBox> boxes;
+                const BlockPlan plan = m_world.planBlock(bx, bz);
+                for (const Lot& lot : plan.lots)
+                    buildingShape(lot, plan.density, boxes);
+                it = m_blockBuildings.emplace(key, std::move(boxes)).first;
+            }
+            for (const BuildingBox& b : it->second) {
+                const glm::vec2 c = v.toScreen((b.min + b.max) * 0.5f);
+                // Farthest from the eye first, so nearer buildings cover them; upper tiers after their base.
+                items.push_back({&b, -glm::length(c - eye) + b.y0 * 0.01f});
+            }
+        }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.order < b.order; });
+
+    const glm::vec2 light = glm::normalize(glm::vec2(-0.55f, -0.85f)); // screen: lit from the upper left
+    for (const Item& it : items) {
+        const BuildingBox& b = *it.box;
+        const float y0 = std::min(b.y0, maxH) * lift, y1 = std::min(b.y1, maxH) * lift;
+        if (y1 - y0 < 0.3f)
+            continue;
+        const glm::vec2 w[4] = {b.min, {b.max.x, b.min.y}, b.max, {b.min.x, b.max.y}};
+        glm::vec2 lo[4], hi[4];
+        for (int i = 0; i < 4; ++i) {
+            const glm::vec2 s = v.toScreen(w[i]);
+            lo[i] = s + (s - eye) * (y0 / (D - y0));
+            hi[i] = s + (s - eye) * (y1 / (D - y1));
+        }
+        // Roughly off the map even with its lean: skip.
+        glm::vec2 smin = glm::min(glm::min(hi[0], hi[1]), glm::min(hi[2], hi[3]));
+        glm::vec2 smax = glm::max(glm::max(hi[0], hi[1]), glm::max(hi[2], hi[3]));
+        smin = glm::min(smin, glm::min(glm::min(lo[0], lo[1]), glm::min(lo[2], lo[3])));
+        smax = glm::max(smax, glm::max(glm::max(lo[0], lo[1]), glm::max(lo[2], lo[3])));
+        if (smax.x < v.clipMin.x || smax.y < v.clipMin.y || smin.x > v.clipMax.x || smin.y > v.clipMax.y)
+            continue;
+        // Which way the corners go round on screen (the view may be mirrored by its turn).
+        float area = 0.0f;
+        for (int i = 0; i < 4; ++i)
+            area += lo[i].x * lo[(i + 1) % 4].y - lo[(i + 1) % 4].x * lo[i].y;
+        const float wind = area >= 0.0f ? 1.0f : -1.0f;
+        const float tall = std::clamp(b.y1 / 120.0f, 0.0f, 1.0f);
+        for (int i = 0; i < 4; ++i) {
+            const int j = (i + 1) % 4;
+            const glm::vec2 e = lo[j] - lo[i];
+            const glm::vec2 out = glm::normalize(glm::vec2(e.y, -e.x) * wind + glm::vec2(1e-6f));
+            if (glm::dot(eye - (lo[i] + lo[j]) * 0.5f, out) <= 0.0f)
+                continue; // a wall facing away from the camera
+            const float shade = 0.55f + 0.25f * glm::dot(out, light);
+            const Rgba col{0.34f * shade + 0.05f, 0.37f * shade + 0.05f, 0.42f * shade + 0.06f, 0.97f};
+            const glm::vec2 q[4] = {lo[i], lo[j], hi[j], hi[i]};
+            p.convexScreen(q, 4, col);
+        }
+        // The roof: lighter the taller, with a thin rim.
+        const Rgba roof{0.50f + 0.14f * tall, 0.53f + 0.14f * tall, 0.58f + 0.14f * tall, 0.98f};
+        p.convexScreen(hi, 4, roof);
+        for (int i = 0; i < 4; ++i)
+            p.lineScreen(hi[i], hi[(i + 1) % 4], 1.0f, Rgba{0.75f, 0.78f, 0.84f, 0.55f});
     }
 }
 

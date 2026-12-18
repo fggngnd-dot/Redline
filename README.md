@@ -70,7 +70,7 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 - **Fuel and fire**: a holed tank (crash or a bullet) **leaks a trail of fuel**; a leaking car that's burning goes up sooner. Explosions blow panels off and crush the shell from inside.
 - **Drawing**: the car's mesh is skinned onto the nodes (each vertex follows its four nearest nodes, with the local bend and stretch), so metal **creases**, paint **scrapes** to bare metal, lamps smash, door glass falls out and windscreens **craze** milky. The engine bay shows when the hood is gone. Smoke and steam are now soft, see-through puffs (also the fire department's burning cars).
 - **Cost**: one crash takes about 1 ms on a worker thread; 20 cars crashing into each other averaged 1.1–1.7 ms per step in the cloud with two worker threads. Only the 12 nearest cars within 70 m swing loose panels; at most 6 crash solves start per step; distant "ghost" traffic never crashes.
-- Code: `game/src/vehicles/softbody/` (NodeBeam: the lattice and solver; CarStructure: building a car's structure; CrashSystem: crashes, panels, wheels, engine, fuel, debris; Skin.h + DamageView: drawing; WorkerPool). Engine: `Vehicle::setHull`, `setWheelAlignment`, `detachWheel`, `setEnginePower`; `Impact::relativeVelocity`; shader flag 128 (with 32) = soft see-through smoke, `params.x` = opacity.
+- Code: `game/src/vehicles/softbody/` (NodeBeam: the lattice and solver; CarStructure: building a car's structure; CrashSystem: crashes, panels, wheels, engine, fuel, debris; Skin.h + DamageView: drawing; WorkerPool). Engine: `Vehicle::setHull`, `setWheelAlignment`, `detachWheel`, `setEnginePower`; `Impact::relativeVelocity`; shader flag 256 (with 32) = soft see-through smoke, `params.x` = opacity.
 - Checks: `RedlineCrashChecks` (every model into a wall at 56 km/h: crush depth, cabin intrusion, engine, wheels, panels; a 14 km/h nudge; 110 km/h; side pole; head-on; roof drop; a corner hit that bends a wheel and makes the car pull; a loose hood flapping; an explosion; a shot tank leaking; 20 cars at once; determinism). `REDLINE_CRASH_DEBUG=1` prints every crash solve.
 - Flag for screenshots: `--crash-demo N` (a concrete barrier, a car into it at 80 km/h, an offset head-on at 55+55 km/h and a sideways launch, all let go at frame N).
 
@@ -91,6 +91,44 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 - Code: `game/src/map/` (MapGeometry: contour shapes from the island's heights at three levels of detail, roads, blocks, labels; MapPlaces + MapPlaceData.cpp; MapRoute: the GPS; MapPainter: clipped vector drawing; MapUi: the minimap and the full map). `tools/make_map_places.py` regenerates `MapPlaceData.cpp` from the map draft (placing unplaced places exactly as the draft's page does). Engine: `Window::cursorPosition()`.
 - Checks: `RedlineMapChecks` (every place on the map, land shapes match the island, GPS routes stay on real roads, drawing stays light).
 - Flags for screenshots: `--map-at N` (open the map at frame N), `--map-view X Z PIXELS_PER_METRE`, `--map-cursor X Y`, `--waypoint X Z`.
+
+## Visual pass 7: grass, power lines and industrial yards
+
+Toward the dense, lived-in look of the reference: the open country and the
+industrial edges of town are no longer bare.
+
+- **Wild grass and wildflowers** (game/src/Grass.cpp): meadows of grass
+  cards around the camera, dense within ~28 m and thinning out (dithered, no
+  hard edge) by ~62 m, built in 8 m cells a few per frame. Four pictures
+  drawn by the game at startup: lush grass, dry grass with seed heads,
+  orange wildflowers, tall weeds (goldenrod, white lace caps, thistles), in
+  drifts by position. Only where the ground is grass: not on roads, beaches,
+  rock, water, trails or places' yards, thinner in the woods. Draw flag 128.
+- **Ferns and bushes** in the wild are now real fronds with leaflets and
+  leafy shrubs (the trees' leaf cards), not smooth blobs and flat triangles.
+- **Power poles** (game/src/PowerLines.cpp): wooden utility poles every 39 m
+  along every country road and the industrial and bungalow streets: crossarm,
+  glass insulators, braces, transformer drums, a phone/cable line lower down,
+  and sagging wires between the poles.
+- **Industrial yards** (game/src/IndustrialYards.cpp): some lots in the
+  industrial districts are open yards behind chain-link fences (some barbed),
+  with cracked concrete and dirt, weeds along the fence lines, pallets, oil
+  drums, tyre piles, jersey barriers, rubble heaps, shipping containers,
+  scrap and cable reels. Some have a rail spur on ballast, weeds between the
+  sleepers, a buffer stop and an old boxcar.
+- **Summer haze** (game/src/Weather.cpp, per region like the clouds):
+  a warmer, softer sun and a paler distance, thickest over the flat south
+  and the lake, thinner in the mountains.
+
+![Woods before](docs/screenshots/outskirts-before-rural.jpg)
+![Woods after](docs/screenshots/outskirts-after-rural.jpg)
+![Country road before](docs/screenshots/outskirts-before-meadow.jpg)
+![Country road after](docs/screenshots/outskirts-after-meadow.jpg)
+![Industrial street before](docs/screenshots/outskirts-before-yard.jpg)
+![Industrial street after](docs/screenshots/outskirts-after-yard.jpg)
+![A rail spur through a yard](docs/screenshots/outskirts-after-track.jpg)
+![The industrial district from above](docs/screenshots/outskirts-after-over.jpg)
+
 ## Visual pass 6: distant buildings
 
 Buildings far from the camera (the far layer and the skyline tiles) are less boxy:
@@ -287,6 +325,17 @@ comes is the nearest, from a real station, through real traffic.
   longer. A crew heading home from a call can be turned round for a new one,
   and when they're done they drive back to the station before that vehicle
   is free again. If every car is out, dispatch says so and the call waits.
+- **Police dogs follow your scent.** Hide and stay hidden for a while at 2
+  stars or more, and dispatch sends a K9 unit (one per district station)
+  from its station. The handler lets the dog out at your last known
+  position; it casts round in a widening circle until it hits your trail,
+  then follows the footsteps you actually walked, faster the fresher they
+  are. Scent fades with time (quicker in the rain and wind) and drifts
+  downwind. The trail breaks where you got into a car or went into the
+  water, and the handler radios every step: "got a track, heading east",
+  "track ends at the curb", "lost it at the water's edge", "my dog's got
+  him!". Run from a dog that's found you and it gives chase and bites. A new
+  sighting puts the dog back to work from there.
 - **A wanted level that ramps up.** Every crime adds heat: a few small
   crimes become 2 or 3 stars, a shooting is 3 at once, shooting at officers
   goes to 4 or 5. More stars, more cars (1, 2, 3, 5, 7). The stars fade only
@@ -337,7 +386,7 @@ comes is the nearest, from a real station, through real traffic.
 
 New keys: **J** sets the nearest car on fire, **K** makes the nearest person
 collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
-`--injure-at N`, `--service-cam F W D A H`, `--noservices`, `--noradio`,
+`--injure-at N`, `--service-cam F W D A H` (W 6 = a police dog), `--no-patrols`, `--noservices`, `--noradio`,
 `--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
 collapse, a shooting and a getaway with no window.
 
@@ -701,6 +750,7 @@ press F5 again in Visual Studio.
 | Esc | Let go of the mouse |
 | V | Switch between on foot and the fly camera |
 | M | The map (pauses the game). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace to clear it, M or Esc to close |
+| , (comma) | Minimap: flat or 3D buildings (also in Settings, Gameplay) |
 
 On foot:
 

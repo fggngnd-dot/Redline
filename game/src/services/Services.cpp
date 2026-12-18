@@ -67,6 +67,8 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
             people.remove(u->patient);
     }
     m_units.clear();
+    m_dogs.clear();
+    m_scent.clear();
     m_fires.clear();
     m_incidents.clear();
     m_crew.clear();
@@ -119,7 +121,7 @@ void EmergencyServices::say(ServiceEvents& out, const std::string& text) { out.m
 std::string EmergencyServices::callsign(const ServiceUnit& u)
 {
     switch (u.kind) {
-    case UnitKind::Police: return "Squad " + std::to_string(10 + u.id);
+    case UnitKind::Police: return (u.k9 ? "K9 " : "Squad ") + std::to_string(10 + u.id);
     case UnitKind::Ambulance: return "Medic " + std::to_string(u.id);
     case UnitKind::FireEngine: return "Engine " + std::to_string(u.id);
     }
@@ -322,9 +324,11 @@ void EmergencyServices::call(const World& w, const PoliceCall& c, const SuspectD
     }
 }
 
-int EmergencyServices::roster(const Station& s, UnitKind kind)
+int EmergencyServices::roster(const Station& s, UnitKind kind, bool k9)
 {
     const bool sheriff = s.name.find("Sheriff") != std::string::npos;
+    if (k9) // one dog team at each police station
+        return s.kind == StationKind::Police && kind == UnitKind::Police ? 1 : 0;
     switch (s.kind) {
     case StationKind::Police: return kind == UnitKind::Police ? (sheriff ? 2 : 3) : 0;
     case StationKind::Fire: return kind == UnitKind::FireEngine || kind == UnitKind::Ambulance ? 1 : 0;
@@ -340,14 +344,14 @@ int EmergencyServices::freeUnits(const World& w, UnitKind kind) const
     for (size_t i = 0; i < all.size(); ++i) {
         int out = 0;
         for (const auto& u : m_units)
-            if (u->station == int(i) && u->kind == kind)
+            if (u->station == int(i) && u->kind == kind && !u->k9)
                 ++out;
         free += std::max(0, roster(all[i], kind) - out);
     }
     return free;
 }
 
-ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time)
+ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time, bool k9)
 {
     // Every unit drives there for real: out of a station with a vehicle free, or
     // a crew already on the road heading home from another call. Nothing appears
@@ -365,7 +369,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
     int bestStation = -1;
     float best = 1e30f;
     for (size_t i = 0; i < all.size(); ++i) {
-        const int cap = roster(all[i], kind);
+        const int cap = roster(all[i], kind, k9);
         if (cap == 0)
             continue;
         // Cheap first: much further in a straight line than the best so far can't win.
@@ -374,7 +378,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
             continue;
         int out = 0;
         for (const auto& u : m_units)
-            if (u->station == int(i) && u->kind == kind)
+            if (u->station == int(i) && u->kind == kind && u->k9 == k9)
                 ++out;
         if (out >= cap)
             continue;
@@ -389,7 +393,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
     if (m_traffic)
         for (auto& up : m_units) {
             ServiceUnit& o = *up;
-            if (o.kind != kind || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
+            if (o.kind != kind || o.k9 != k9 || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
                 continue;
             const TrafficAgent* a = m_traffic->findAgent(o.agent);
             if (!a || a->mode != TrafficAgent::Mode::Driving)
@@ -409,6 +413,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         fresh->id = m_nextUnit++;
         fresh->kind = kind;
         fresh->station = bestStation;
+        fresh->k9 = k9;
         const Station& home = all[size_t(bestStation)];
         fresh->home = home.bay;
         fresh->homeName = home.name;
@@ -495,7 +500,7 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
     const CarModelData& md = m_models[size_t(model)];
     const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
     const float yaw = std::atan2(fwd.x, fwd.z);
-    const int count = u.kind == UnitKind::FireEngine ? 3 : 2;
+    const int count = u.kind == UnitKind::FireEngine ? 3 : u.k9 ? 1 : 2;
     if (u.crew.empty()) {
         for (int i = 0; i < count; ++i) {
             Pedestrian::Role role = Pedestrian::Role::Officer;
@@ -821,7 +826,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     if (m_wanted.active() && time >= m_nextPoliceAt) {
         int hunting = 0;
         for (const auto& u : m_units)
-            if (u->kind == UnitKind::Police && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
+            if (u->kind == UnitKind::Police && !u->k9 && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
                 ++hunting;
         // More stars, more cars: 1, 2, 3, 5, then everything they've got.
         static const int kUnits[6] = {0, 1, 2, 3, 5, 7};
@@ -847,6 +852,33 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
                                                         u->homeName + "."));
                 dispatchSays(time + 2.2f, std::string(radio::pick(seed + 1, {"Copy, ", "Ten-four, "})) + callsign(*u) + ".", false, true);
                 m_nextPoliceAt = time + 4.0f;
+            }
+        }
+    }
+
+    // The scent the player leaves (for the dogs).
+    m_scent.wind = player.wind;
+    {
+        const bool inCar = player.car != nullptr;
+        m_scent.record(player.feet, player.onFoot || player.down, player.inWater, inCar && !m_playerWasInCar, time);
+        m_playerWasInCar = inCar;
+    }
+    // Lost sight of a wanted suspect for a while: send a dog team to track them.
+    if (k9Enabled && m_wanted.active() && m_wanted.stars() >= 2 && m_wanted.sinceSeen(time) > 20.0f && time >= m_nextK9At) {
+        bool out9 = false;
+        for (const auto& u : m_units)
+            out9 |= u->k9 && u->phase != ServiceUnit::Phase::Returning;
+        if (!out9) {
+            m_nextK9At = time + 30.0f;
+            if (ServiceUnit* u = dispatch(w, UnitKind::Police, xz(m_wanted.lastKnown()), 0, true, time, true)) {
+                const std::string place = services::radioPlace(w, m_wanted.lastKnown());
+                const uint32_t seed = m_radioSeed++;
+                dispatchSays(time + 0.5f, callsign(*u) + ", " +
+                                              radio::pick(seed, {"respond to assist. Suspect was last seen ", "we need a dog. Suspect was last seen "}) +
+                                              place + ". Start a track from there.");
+                unitSays(time + 1.0f, *u, callsign(*u) + ", copy. " +
+                                              radio::pick(seed + 1, {"En route with the dog.", "Show me en route. Keep that area clear so we don't spoil the track."}));
+                say(out, "Dispatch: K9 unit responding from " + u->homeName);
             }
         }
     }
@@ -890,7 +922,12 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             }
         }
         switch (u.kind) {
-        case UnitKind::Police: police(w, traffic, people, physics, player, u, time, dt, out); break;
+        case UnitKind::Police:
+            if (u.k9)
+                k9Unit(w, traffic, people, player, u, time, dt, out);
+            else
+                police(w, traffic, people, physics, player, u, time, dt, out);
+            break;
         case UnitKind::Ambulance: ambulance(w, traffic, people, player, u, time, dt, out); break;
         case UnitKind::FireEngine: fireEngine(w, traffic, people, cars, u, time, dt, out); break;
         }
@@ -922,6 +959,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             }
             if (u.patient)
                 people.remove(u.patient);
+            m_dogs.erase(std::remove_if(m_dogs.begin(), m_dogs.end(), [&](const K9Dog& d) { return d.unit == u.id; }), m_dogs.end());
             m_units.erase(m_units.begin() + std::ptrdiff_t(i));
             continue;
         }
@@ -1162,7 +1200,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                         // Where it lands: mostly centre mass, sometimes a limb, now and then the head.
                         const float z = rng.range(0.0f, 1.0f);
                         out.playerDamage += dmg;
-                        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3});
+                        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3, muzzle, p->id});
                     }
                 }
             } else if (armed) {
@@ -2042,6 +2080,436 @@ std::string EmergencyServices::status(float time) const
     if (staged)
         add(std::to_string(staged) + " staging back");
     return s;
+}
+
+} // namespace sandbox
+
+// ---- K9 ------------------------------------------------------------------------------
+
+namespace sandbox {
+
+K9Dog* EmergencyServices::dogFor(uint32_t unit)
+{
+    for (K9Dog& d : m_dogs)
+        if (d.unit == unit)
+            return &d;
+    return nullptr;
+}
+
+void EmergencyServices::k9Unit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player,
+                               ServiceUnit& u, float time, float dt, ServiceEvents& out)
+{
+    using P = ServiceUnit::Phase;
+    TrafficAgent* a = traffic.findAgent(u.agent);
+    if (!a)
+        return; // not on the road yet
+    K9Dog* dog = dogFor(u.id);
+    if (!dog) {
+        K9Dog d;
+        d.unit = u.id;
+        m_dogs.push_back(d);
+        dog = &m_dogs.back();
+    }
+    glm::vec3 carPos = dog->position;
+    glm::quat carRot(1.0f, 0.0f, 0.0f, 0.0f);
+    if (!vehiclePose(traffic, u, carPos, carRot)) {
+        carPos = a ? a->position : dog->position;
+        carRot = glm::angleAxis(a ? a->yaw : 0.0f, glm::vec3(0, 1, 0));
+    }
+    const CarModelData& md = m_models[size_t(m_policeModel)];
+    const glm::vec3 tailgate = carPos + carRot * glm::vec3(0.0f, 0.0f, -md.halfExtents.z - 1.0f);
+
+    // Done: the manhunt is over, or the dog has nothing more to give. Dog in, crew in, home.
+    const bool finished = !m_wanted.active() || (dog->state == K9Dog::State::Lost && dog->stateTime > 20.0f);
+    if (finished && u.phase != P::Returning) {
+        if (dog->state != K9Dog::State::InCar && dog->state != K9Dog::State::Heel && dog->state != K9Dog::State::Lost) {
+            dog->state = K9Dog::State::Heel;
+            dog->stateTime = 0.0f;
+        }
+        const bool dogIn = dog->state == K9Dog::State::InCar;
+        if (dogIn && (!u.crewOut || crewAboard(traffic, people, u, false))) {
+            u.phase = P::Returning;
+            u.phaseTime = 0.0f;
+            u.siren = false;
+            u.lights = false;
+            a->hold = false;
+            traffic.setDestination(w, *a, u.home);
+            return;
+        }
+    }
+    if (u.phase == P::Returning) {
+        a->hold = false;
+        dog->position = dog->previousPosition = tailgate;
+        dog->state = K9Dog::State::InCar;
+        return;
+    }
+
+    switch (u.phase) {
+    case P::Driving: {
+        const glm::vec2 goal = xz(m_wanted.lastKnown());
+        if (glm::length(goal - a->orders.destination) > 25.0f || time - a->lastReplan > 3.0f) {
+            traffic.setDestination(w, *a, goal);
+            a->lastReplan = time;
+        }
+        dog->position = dog->previousPosition = tailgate;
+        m_wanted.holdSearch(time); // the search waits for the dog
+        const float left = flatDistance(carPos, m_wanted.lastKnown());
+        if (a->arrived || (left < 30.0f && a->speed < 1.0f) || (left < 70.0f && u.phaseTime > 20.0f) ||
+            (left < 120.0f && a->speed < 0.5f && u.phaseTime > 20.0f)) {
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            u.siren = false;
+            a->hold = true;
+            crewOut(w, traffic, people, u);
+            dog->state = K9Dog::State::Casting;
+            dog->stateTime = 0.0f;
+            dog->checkCentre = xz(m_wanted.lastKnown());
+            dog->reportAt = time - m_wanted.sinceSeen(time);
+            dog->position = dog->previousPosition = {tailgate.x, people.groundHeight(w, xz(tailgate)), tailgate.z};
+            m_wanted.holdSearch(time); // the dog buys the search more time
+            unitSays(time + 1.0f, u, callsign(u) + radio::pick(m_radioSeed++, {", on scene. Deploying the dog at the last known.",
+                                                                               ", out at the last known, starting the dog on a track."}));
+        }
+        break;
+    }
+    case P::OnScene:
+        // A fresh report since the dog was put down: work from the new last known.
+        // Within a couple of blocks they walk the dog over; further off, dog back in and drive.
+        if (m_wanted.active() && time - m_wanted.sinceSeen(time) > dog->reportAt + 1.0f && dog->state != K9Dog::State::Indicating &&
+            dog->state != K9Dog::State::Holding && dog->state != K9Dog::State::Tracking) {
+            const glm::vec2 fresh = xz(m_wanted.lastKnown());
+            const float moved = glm::length(fresh - dog->checkCentre);
+            if (moved > 150.0f) {
+                if (dog->state != K9Dog::State::InCar && dog->state != K9Dog::State::Heel) {
+                    dog->state = K9Dog::State::Heel;
+                    dog->stateTime = 0.0f;
+                }
+                if (dog->state == K9Dog::State::InCar && (!u.crewOut || crewAboard(traffic, people, u, false))) {
+                    u.phase = P::Driving;
+                    u.phaseTime = 0.0f;
+                    u.siren = true;
+                    a->hold = false;
+                    traffic.setDestination(w, *a, fresh);
+                    break;
+                }
+            } else {
+                if (dog->state == K9Dog::State::InCar) {
+                    dog->position = dog->previousPosition = {tailgate.x, people.groundHeight(w, xz(tailgate)), tailgate.z};
+                    if (!u.crewOut)
+                        crewOut(w, traffic, people, u);
+                }
+                dog->state = K9Dog::State::Casting;
+                dog->stateTime = 0.0f;
+                dog->castRadius = 2.0f;
+                dog->checkCentre = fresh;
+                dog->reportAt = time - m_wanted.sinceSeen(time);
+                m_wanted.holdSearch(time);
+                unitSays(time + 1.0f, u, callsign(u) + ", copy the new last known. Putting the dog back on it.");
+            }
+        }
+        if (dog->state == K9Dog::State::InCar)
+            break;
+        stepDog(w, people, player, u, *dog, time, dt, out);
+        // The handler, on the long line behind the dog.
+        if (!u.crew.empty())
+            if (Pedestrian* h = people.find(u.crew[0]); h && !h->hidden && h->state == Pedestrian::State::Responding) {
+                const glm::vec2 hd = xz(h->position), dd = xz(dog->position);
+                glm::vec2 back = hd - dd;
+                const float len = glm::length(back);
+                back = len > 0.1f ? back / len : glm::vec2(0.0f, -1.0f);
+                Pedestrian::Orders& o = h->orders;
+                const bool heel = dog->state == K9Dog::State::Heel || dog->state == K9Dog::State::Lost;
+                o.hasGoal = true;
+                o.goal = heel ? xz(tailgate) : dd + back * 3.0f;
+                o.speed = std::clamp(dog->speed + (len > 5.0f ? 1.5f : 0.0f), 1.4f, 6.0f);
+                o.arriveWithin = 0.6f;
+                o.hasFace = true;
+                o.face = dog->position;
+                o.action = dog->state == K9Dog::State::Indicating || dog->state == K9Dog::State::Holding ? Pedestrian::Action::AimPistol
+                                                                                                         : Pedestrian::Action::None;
+                m_crew[h->id].task = CrewState::Task::Search;
+            }
+        break;
+    default:
+        break;
+    }
+}
+
+void EmergencyServices::stepDog(const World& w, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u, K9Dog& dog,
+                                float time, float dt, ServiceEvents& out)
+{
+    using S = K9Dog::State;
+    constexpr float kFaint = 0.12f; // weakest scent a dog can still work
+    dog.previousPosition = dog.position;
+    dog.previousYaw = dog.yaw;
+    dog.stateTime += dt;
+    dog.bark = std::max(0.0f, dog.bark - dt);
+    const ScentTrail& trail = m_scent;
+    const glm::vec2 at = xz(dog.position);
+    const Pedestrian* handler = u.crew.empty() ? nullptr : people.find(u.crew[0]);
+    const glm::vec2 handlerAt = handler ? xz(handler->position) : at;
+    auto setState = [&](S s) {
+        dog.state = s;
+        dog.stateTime = 0.0f;
+        dog.castRadius = 2.0f;
+    };
+    auto place = [&](glm::vec3 p) { return services::radioPlace(w, p); };
+    auto say9 = [&](const std::string& text, bool urgent = false) {
+        unitSays(time, u, callsign(u) + ", " + text, urgent);
+        dog.lastCall = time;
+    };
+    const float toPlayer = glm::length(xz(player.feet) - at);
+    const bool playerOnFoot = player.car == nullptr;
+
+    glm::vec2 target = at;
+    float speed = 0.0f;
+    dog.nose = 0.0f;
+
+    // Found them, nose to the hiding place.
+    auto foundThem = [&]() {
+        setState(S::Indicating);
+        m_wanted.sighting(player.feet, time, player.description);
+        say9(std::string(radio::pick(m_radioSeed++, {"positive alert! Dog's found the suspect, ", "my dog's got him! Suspect located, "})) +
+                 place(player.feet) + ". Units, close in.",
+             true);
+        dispatchSays(time + 0.6f, "All units, K9 has the suspect located, " + place(player.feet) + ". Close in.", true, true);
+    };
+
+    switch (dog.state) {
+    case S::InCar:
+        return; // loaded up (k9Unit decides where next)
+    case S::Casting: {
+        // Circles out from the last known position, nose down, until it hits a scent it can work.
+        dog.nose = 0.9f;
+        // A widening spiral at a steady trot: about 3 m further out each time round.
+        speed = 2.6f;
+        dog.castRadius = std::min(dog.castRadius + 3.0f * speed / (2.0f * kPi * dog.castRadius) * dt, 40.0f);
+        const float r = dog.castRadius;
+        dog.castAngle += speed / r * dt;
+        target = dog.checkCentre + glm::vec2(std::cos(dog.castAngle), std::sin(dog.castAngle)) * r;
+        // The freshest scent within a few metres of its nose.
+        float best = 0.0f;
+        uint64_t bestIndex = 0;
+        for (uint64_t i = trail.endIndex(); i-- > trail.firstIndex();) {
+            const ScentPoint& p = *trail.at(i);
+            const float st = trail.strength(p, time);
+            if (st < kFaint)
+                break; // older points are only weaker
+            if (glm::length(trail.smellAt(p, time) - at) < 5.0f && st > best) {
+                best = st;
+                bestIndex = i;
+            }
+        }
+        if (best > 0.0f) {
+            dog.trailAt = bestIndex;
+            dog.onTrail = true;
+            dog.bestStrength = best;
+            setState(S::Tracking);
+            const ScentPoint* ahead = trail.at(std::min(bestIndex + 12, trail.endIndex() - 1));
+            std::string way;
+            if (ahead) {
+                const glm::vec2 d = trail.smellAt(*ahead, time) - at;
+                if (glm::length(d) > 2.0f)
+                    way = std::string(", heading ") + compassName(d.x, d.y);
+            }
+            say9(std::string(radio::pick(m_radioSeed++, {"dog's got a track", "we've got a track", "dog's picked up the scent"})) + way + ".");
+        } else if (dog.stateTime > 60.0f) {
+            dog.lostWhy = "cold";
+            setState(S::Lost);
+            say9("dog can't pick anything up here. Trail's cold.");
+        }
+        break;
+    }
+    case S::Tracking: {
+        dog.nose = 0.75f;
+        // Work forward: the furthest point ahead (a few steps at most) that still smells and is close by.
+        const uint64_t end = trail.endIndex();
+        uint64_t next = 0;
+        for (uint64_t i = dog.trailAt + 1; i < std::min(end, dog.trailAt + 10); ++i) {
+            const ScentPoint& p = *trail.at(i);
+            const ScentPoint& before = *trail.at(i - 1);
+            if (p.waterBefore || before.vehicle || glm::length(p.position - before.position) > 8.0f)
+                break; // the trail goes into the water, into a car, or simply stops here
+            if (trail.strength(p, time) >= kFaint)
+                next = i;
+        }
+        const ScentPoint* here = trail.at(dog.trailAt);
+        if (!here) {
+            setState(S::Checking);
+            dog.checkCentre = at;
+            break;
+        }
+        dog.bestStrength = trail.strength(*here, time);
+        if (next) {
+            const ScentPoint& p = *trail.at(std::min(next, dog.trailAt + 3));
+            target = trail.smellAt(p, time);
+            speed = 2.2f + 2.3f * dog.bestStrength;
+            // Moved on along the trail?
+            for (uint64_t i = next; i > dog.trailAt; --i)
+                if (glm::length(trail.smellAt(*trail.at(i), time) - at) < 1.6f) {
+                    dog.trackedMetres += float(i - dog.trailAt) * trail.spacing;
+                    dog.trailAt = i;
+                    break;
+                }
+        } else if (here->vehicle) {
+            dog.lostWhy = "vehicle";
+            setState(S::Lost);
+            say9("track ends at the curb, " + place(dog.position) + ". Suspect may have got into a vehicle.");
+        } else if (dog.trailAt + 1 < end && trail.at(dog.trailAt + 1)->waterBefore) {
+            dog.lostWhy = "water";
+            dog.checkCentre = at;
+            setState(S::Checking);
+            say9("dog lost it at the water's edge. Suspect may have gone into the water. Working the bank.");
+        } else if (dog.trailAt + 1 >= end) {
+            // The freshest scent there is: they're right here, or they've only just moved on.
+            target = xz(player.feet);
+            speed = 2.0f;
+        } else {
+            dog.lostWhy = "cold";
+            dog.checkCentre = at;
+            setState(S::Checking);
+            if (time - dog.lastCall > 15.0f)
+                say9("dog's lost it for a second. Working it.");
+        }
+        // Updates on the way.
+        if (dog.state == S::Tracking && time - dog.lastCall > 30.0f && dog.trackedMetres > 40.0f) {
+            const ScentPoint* ahead = trail.at(std::min(dog.trailAt + 15, end - 1));
+            if (ahead) {
+                const glm::vec2 d = trail.smellAt(*ahead, time) - at;
+                const services::StreetTravel st = services::streetTravel(w, dog.position, glm::vec3(d.x, 0.0f, d.y));
+                say9(std::string(radio::pick(m_radioSeed++, {"still on the track, ", "dog's still working, ", "track's good, "})) +
+                     (glm::length(d) > 2.0f ? std::string("heading ") + compassName(d.x, d.y) : std::string("slowing up")) +
+                     (st.street.empty() ? "" : " on " + st.street) + ".");
+            }
+        }
+        // Close and the scent's hot: it's them.
+        if (playerOnFoot && toPlayer < 12.0f && (dog.bestStrength > 0.5f || toPlayer < 5.0f))
+            foundThem();
+        // While the dog's on a good track the search isn't over.
+        if (dog.bestStrength > 0.3f)
+            m_wanted.holdSearch(time);
+        break;
+    }
+    case S::Checking: {
+        // Lost the line: small circles round the last good spot, looking for it further on.
+        dog.nose = 1.0f;
+        speed = 2.2f;
+        dog.castRadius = std::min(dog.castRadius + 2.5f * speed / (2.0f * kPi * dog.castRadius) * dt, 15.0f);
+        const float r = dog.castRadius;
+        dog.castAngle += speed / r * dt;
+        target = dog.checkCentre + glm::vec2(std::cos(dog.castAngle), std::sin(dog.castAngle)) * r;
+        for (uint64_t i = dog.trailAt + 1; i < std::min(trail.endIndex(), dog.trailAt + 400); ++i) {
+            const ScentPoint& p = *trail.at(i);
+            if (trail.strength(p, time) >= kFaint && glm::length(trail.smellAt(p, time) - at) < 3.0f) {
+                dog.trailAt = i;
+                setState(S::Tracking);
+                if (time - dog.lastCall > 10.0f)
+                    say9(dog.lostWhy == "water" ? "dog's picked it up again across the water." : "back on the track.");
+                break;
+            }
+        }
+        if (dog.state == S::Checking && dog.stateTime > 30.0f) {
+            setState(S::Lost);
+            say9(dog.lostWhy == "water" ? "nothing on the far bank. We've lost the track at the water."
+                                        : "we've lost the track. Scent's too weak.");
+        }
+        if (playerOnFoot && toPlayer < 6.0f)
+            foundThem();
+        break;
+    }
+    case S::Indicating: {
+        // Barking at them from a couple of metres, the handler covering.
+        const glm::vec2 d = xz(player.feet) - at;
+        target = toPlayer > 2.5f ? xz(player.feet) - d / std::max(toPlayer, 0.1f) * 2.2f : at;
+        speed = toPlayer > 2.5f ? 4.0f : 0.0f;
+        if (dog.bark <= 0.0f)
+            dog.bark = 0.6f;
+        if (std::fmod(dog.stateTime, 2.0f) < dt)
+            m_wanted.sighting(player.feet, time, player.description);
+        // They run: the dog goes after them.
+        const float runSpeed = glm::length(glm::vec2(player.velocity.x, player.velocity.z));
+        if (!playerOnFoot) {
+            dog.lostWhy = "vehicle";
+            setState(S::Lost);
+            say9("suspect's in a vehicle! Dog's off.", true);
+        } else if (runSpeed > 3.0f && toPlayer < 25.0f && dog.stateTime > 1.5f) {
+            setState(S::Holding);
+            say9("suspect's running! Sending the dog!", true);
+        } else if (toPlayer > 30.0f) {
+            dog.trailAt = trail.endIndex() > 0 ? trail.endIndex() - 1 : 0;
+            setState(S::Tracking);
+        }
+        break;
+    }
+    case S::Holding: {
+        // Runs them down and hangs on.
+        target = xz(player.feet);
+        speed = toPlayer > 1.2f ? 9.0f : 0.0f;
+        if (!playerOnFoot) {
+            dog.lostWhy = "vehicle";
+            setState(S::Lost);
+        } else if (toPlayer < 1.3f) {
+            out.playerDamage += 7.0f * dt;
+            if (dog.bark <= 0.0f)
+                dog.bark = 0.4f;
+            if (std::fmod(dog.stateTime, 3.0f) < dt) {
+                m_wanted.sighting(player.feet, time, player.description);
+                if (time - dog.lastCall > 8.0f)
+                    say9("dog's got hold of him! " + place(player.feet) + "! Get here!", true);
+            }
+        }
+        break;
+    }
+    case S::Lost:
+    case S::Heel: {
+        // Back to the handler, then into the car.
+        glm::vec3 carPos;
+        glm::quat carRot;
+        target = handlerAt;
+        speed = glm::length(handlerAt - at) > 2.0f ? 3.0f : 0.0f;
+        if (m_traffic && vehiclePose(*m_traffic, u, carPos, carRot) && dog.state == S::Heel &&
+            glm::length(xz(carPos) - at) < 4.0f) {
+            dog.state = S::InCar;
+            break;
+        }
+        if (dog.state == S::Heel && m_traffic && vehiclePose(*m_traffic, u, carPos, carRot)) {
+            target = xz(carPos);
+            speed = glm::length(target - at) > 1.0f ? 3.0f : 0.0f;
+            if (dog.stateTime > 45.0f) { // can't get round to the tailgate: lifted in
+                dog.state = S::InCar;
+                break;
+            }
+        }
+        if (dog.state == S::Lost && dog.stateTime > 20.0f)
+            setState(S::Heel);
+        break;
+    }
+    }
+    if (dog.state == S::InCar)
+        return;
+
+    // Move: turn toward the target and go.
+    glm::vec2 d = target - at;
+    const float len = glm::length(d);
+    if (len < 0.3f)
+        speed = 0.0f;
+    // Not too far ahead of the handler on the line (except running someone down).
+    if (dog.state != S::Holding && handler && glm::length(handlerAt - at) > 9.0f)
+        speed = std::min(speed, 0.8f);
+    dog.speed += (speed - dog.speed) * std::min(1.0f, dt * 3.0f);
+    if (len > 0.05f) {
+        const float want = std::atan2(d.x, d.y);
+        float dy = want - dog.yaw;
+        while (dy > kPi) dy -= 2.0f * kPi;
+        while (dy < -kPi) dy += 2.0f * kPi;
+        dog.yaw += std::clamp(dy, -dt * 5.0f, dt * 5.0f);
+    }
+    const glm::vec2 step = glm::vec2(std::sin(dog.yaw), std::cos(dog.yaw)) * dog.speed * dt;
+    const glm::vec2 now = at + (len > 0.05f ? step : glm::vec2(0.0f));
+    dog.position = {now.x, people.groundHeight(w, now), now.y};
+    const float stride = dog.speed < 2.5f ? 0.9f : dog.speed < 5.0f ? 1.3f : 2.2f;
+    dog.phase += dog.speed / stride * dt;
+    dog.phase -= std::floor(dog.phase);
 }
 
 } // namespace sandbox

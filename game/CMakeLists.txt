@@ -5,6 +5,13 @@ add_library(RedlineGame STATIC
     src/HumanBody.h
     src/Animation.cpp
     src/Animation.h
+    # Motion capture and active ragdolls
+    src/motion/ActiveRagdoll.cpp
+    src/motion/ActiveRagdoll.h
+    src/motion/GetUp.cpp
+    src/motion/GetUp.h
+    src/motion/Motion.cpp
+    src/motion/Motion.h
     src/CarAudio.cpp
     src/CarAudio.h
     src/CarModels.cpp
@@ -42,6 +49,9 @@ add_library(RedlineGame STATIC
     src/StreetProps.h
     src/Surfaces.cpp
     src/Foliage.cpp
+    src/Grass.cpp
+    src/PowerLines.cpp
+    src/IndustrialYards.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     src/Surfaces.h
@@ -73,7 +83,9 @@ add_library(RedlineGame STATIC
     src/services/Places.cpp
     src/services/Places.h
     src/services/RadioScript.cpp
+    src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
     src/services/Stations.cpp
@@ -155,6 +167,10 @@ add_library(RedlineGame STATIC
     src/map/MapRoute.cpp
     src/map/MapRoute.h
     src/map/MapUi.cpp
+    src/hud/Hud.cpp
+    src/hud/Hud.h
+    src/hud/HudLogic.cpp
+    src/hud/HudLogic.h
     src/map/MapUi.h
     # Front end: title screen, menus, settings, accessibility, dev menu
     src/ui/Captions.cpp
