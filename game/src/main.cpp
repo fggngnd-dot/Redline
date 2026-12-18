@@ -253,6 +253,7 @@ bool writeRadioDemo(const std::string& path)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
 //   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles)
+//   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
@@ -429,6 +430,7 @@ struct Options {
     bool grime = true;                 // --no-grime
     float rain = 0.0f;                 // --rain R (0..1)
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
@@ -637,6 +639,8 @@ Options parseOptions(int argc, char** argv)
             o.volumetrics = false;
         } else if (!std::strcmp(argv[i], "--no-grime")) {
             o.grime = false;
+        } else if (!std::strcmp(argv[i], "--ray-tracing")) {
+            o.rayTracing = true;
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
         } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
@@ -1557,6 +1561,7 @@ int run(int argc, char** argv)
         renderer.shadowDistance = shadowDistanceFor(settings.shadows);
         renderer.shadowRadius = shadowRadiusFor(settings.shadows);
         renderer.ambientOcclusion = settings.ambientOcclusion;
+        renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
@@ -2035,6 +2040,7 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Wireframe", "Same as F1.", [&] { return renderer.wireframe; }, [&](bool v) { renderer.wireframe = v; });
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
+            dev.addToggle("DEBUG", "Ray-traced AO", "", [&] { return renderer.rayTracing; }, [&](bool v) { renderer.rayTracing = v; });
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });

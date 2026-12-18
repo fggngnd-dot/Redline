@@ -5,6 +5,9 @@
 #include "redline/Window.h"
 
 #include <d3dcompiler.h>
+#ifdef REDLINE_HAS_DXC
+#include "DxcCompiler.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -168,9 +171,21 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
     return d;
 }
 
+// Shader Model 6 through DXC when the card and the DLLs allow it (chooseShaderCompiler), else FXC / 5.0.
+bool g_useDxc = false;
+bool g_requireDxc = false; // REDLINE_REQUIRE_DXC=1: no quiet fallback (the Windows CI checks the DXC path)
+
 ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
                                const D3D_SHADER_MACRO* defines = nullptr)
 {
+#ifdef REDLINE_HAS_DXC
+    if (g_useDxc) {
+        std::string t = target; // the shaders are written once: vs_5_0 -> vs_6_0
+        if (const auto at = t.find("_5_0"); at != std::string::npos)
+            t.replace(at, 4, "_6_0");
+        return dxc::compile(source, entry, t.c_str(), defines);
+    }
+#endif
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
     flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
@@ -289,6 +304,7 @@ D3D12Mesh::D3D12Mesh(D3D12Renderer& owner, ComPtr<ID3D12Resource> buffer, const 
 
 D3D12Mesh::~D3D12Mesh()
 {
+    m_owner.forgetBlas(this);
     if (dynamicVertices) {
         dynamicVertices->Unmap(0, nullptr);
         m_owner.forgetDynamic(this);
@@ -489,7 +505,19 @@ D3D12Renderer::D3D12Renderer(Window& window)
     m_srvSize = makeHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, T_COUNT * kTableSize, true, m_srvHeap);
     fillTablesWithNulls();
 
-    createRootSignatureAndPipelines();
+    chooseShaderCompiler();
+    try {
+        createRootSignatureAndPipelines();
+    } catch (const std::exception& e) {
+        if (!g_useDxc || g_requireDxc)
+            throw;
+        // A shader DXC won't take (or a driver that won't make the pipelines):
+        // build everything again the old way rather than not start.
+        log::warn(std::string("Shader Model 6 pipelines failed, falling back to Shader Model 5.0 (FXC): ") + e.what());
+        g_useDxc = false;
+        createRootSignatureAndPipelines();
+    }
+    log::info(g_useDxc ? "Shaders: Shader Model 6.0 (" + shaderCompilerName() + ")" : std::string("Shaders: Shader Model 5.0 (FXC)"));
     createSwapChain(window);
     createShadowMaps();
     createProbe();
@@ -623,7 +651,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     range.BaseShaderRegister = 0;
     range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-    D3D12_ROOT_PARAMETER params[5]{};
+    D3D12_ROOT_PARAMETER params[6]{};
     params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     params[0].Descriptor.ShaderRegister = 0;
     params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -645,6 +673,11 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     params[4].Descriptor.ShaderRegister = 17;
     params[4].Descriptor.RegisterSpace = 0;
     params[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // 5: the ray tracing scene (t18, look step 15); only Shader Model 6.5 passes read it.
+    params[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    params[5].Descriptor.ShaderRegister = 18;
+    params[5].Descriptor.RegisterSpace = 0;
+    params[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_STATIC_SAMPLER_DESC samplers[4]{};
     for (uint32_t i = 0; i < 4; ++i) {
@@ -668,7 +701,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     samplers[3].AddressU = samplers[3].AddressV = samplers[3].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 
     D3D12_ROOT_SIGNATURE_DESC rs{};
-    rs.NumParameters = 5;
+    rs.NumParameters = 6;
     rs.pParameters = params;
     rs.NumStaticSamplers = 4;
     rs.pStaticSamplers = samplers;
@@ -838,6 +871,40 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         make(d, m_exposurePso, "Auto exposure pipeline");
     }
     createOverlayPipeline();
+    createRayTracing(post);
+}
+
+std::string D3D12Renderer::shaderCompilerName() const
+{
+#ifdef REDLINE_HAS_DXC
+    if (g_useDxc)
+        return dxc::version();
+#endif
+    return "FXC";
+}
+
+void D3D12Renderer::chooseShaderCompiler()
+{
+    g_useDxc = false;
+    const char* require = std::getenv("REDLINE_REQUIRE_DXC");
+    g_requireDxc = require && require[0] == '1';
+    std::string why = "this build has no DXC (cmake option REDLINE_DXC, or its download failed)";
+#ifdef REDLINE_HAS_DXC
+    const char* pick = std::getenv("REDLINE_SHADER_COMPILER"); // "fxc" = stay on Shader Model 5.0
+    D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_0};
+    if (pick && (!std::strcmp(pick, "fxc") || !std::strcmp(pick, "FXC")))
+        why = "REDLINE_SHADER_COMPILER=fxc";
+    else if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)) ||
+             sm.HighestShaderModel < D3D_SHADER_MODEL_6_0)
+        why = "the graphics driver reports no Shader Model 6";
+    else if (dxc::load(why))
+        g_useDxc = true;
+#endif
+    if (!g_useDxc) {
+        if (g_requireDxc)
+            throw std::runtime_error("REDLINE_REQUIRE_DXC: Shader Model 6 unavailable: " + why);
+        log::info("Shader Model 6 off: " + why);
+    }
 }
 
 void D3D12Renderer::createOverlayPipeline()
@@ -866,6 +933,15 @@ void D3D12Renderer::createOverlayPipeline()
         check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_overlayPso)), "Overlay pipeline");
     } catch (const std::exception& e) {
         m_overlayPso.Reset();
+        if (g_useDxc && !g_requireDxc) { // try this one pipeline the old way (FXC) before giving up the HUD
+            log::warn(std::string("HUD shaders failed with DXC, trying FXC: ") + e.what());
+            g_useDxc = false;
+            createOverlayPipeline();
+            g_useDxc = true;
+            return;
+        }
+        if (g_requireDxc)
+            throw;
         log::warn(std::string("The HUD overlay is switched off: ") + e.what());
     }
 }
@@ -1964,7 +2040,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     stamp("scene");
     // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
     if (ambientOcclusion) {
-        drawFullscreen(cl, m_ssaoPso.Get(), m_ao, T_SSAO);
+        // Ray-traced when asked for and the card can (falls back to screen space otherwise).
+        if (rayTracing && m_rtaoPso && buildRayTracingScene(cl, camPos)) {
+            cl->SetGraphicsRootShaderResourceView(5, m_rtFrames[m_frameIndex].tlas->GetGPUVirtualAddress());
+            drawFullscreen(cl, m_rtaoPso.Get(), m_ao, T_SSAO);
+        } else {
+            drawFullscreen(cl, m_ssaoPso.Get(), m_ao, T_SSAO);
+        }
         transition(cl, m_ao, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         drawFullscreen(cl, m_ssaoBlurPso.Get(), m_aoBlur, T_SSAO_BLUR);
     }
@@ -2162,6 +2244,218 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             m_stats.gpuBudgetMB = float(double(info.Budget) / (1024.0 * 1024.0));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Ray tracing (look step 15): ray-traced ambient occlusion
+
+void D3D12Renderer::createRayTracing(const std::string& postSource)
+{
+    m_rtaoPso.Reset();
+    m_device5.Reset();
+    rayTracingSupported = false;
+    std::string why = "needs Shader Model 6 shaders (DXC)";
+#ifdef REDLINE_HAS_DXC
+    if (g_useDxc) {
+        // Compiled whenever DXC is on, even without a ray tracing card, so the
+        // Windows CI (REDLINE_REQUIRE_DXC) catches shader mistakes everywhere.
+        ComPtr<ID3DBlob> vs, ps;
+        try {
+            const std::string src = postSource + d3d12shaders::kRayTracing;
+            vs = dxc::compile(src, "FullscreenVS", "vs_6_5", nullptr);
+            ps = dxc::compile(src, "RtaoPS", "ps_6_5", nullptr);
+        } catch (const std::exception& e) {
+            if (g_requireDxc)
+                throw;
+            why = e.what();
+        }
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5{};
+        D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_5};
+        if (!ps) {
+        } else if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5)) ||
+                   o5.RaytracingTier < D3D12_RAYTRACING_TIER_1_1) {
+            why = "the graphics card or driver has no DXR 1.1";
+        } else if (FAILED(m_device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)) ||
+                   sm.HighestShaderModel < D3D_SHADER_MODEL_6_5) {
+            why = "the driver has no Shader Model 6.5";
+        } else if (FAILED(m_device.As(&m_device5))) {
+            why = "no ID3D12Device5";
+        } else {
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
+            d.VS = bytecode(vs);
+            d.PS = bytecode(ps);
+            d.NumRenderTargets = 1;
+            d.RTVFormats[0] = kAoFormat;
+            if (SUCCEEDED(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_rtaoPso)))) {
+                rayTracingSupported = true;
+                log::info("Ray tracing available (DXR 1.1): ray-traced ambient occlusion");
+                return;
+            }
+            why = "the ray-traced AO pipeline was refused";
+            m_device5.Reset();
+        }
+    }
+#endif
+    log::info("Ray tracing off: " + why);
+}
+
+void D3D12Renderer::forgetBlas(const D3D12Mesh* mesh)
+{
+    const auto it = m_blas.find(mesh);
+    if (it == m_blas.end())
+        return;
+    retire(std::move(it->second.buffer));
+    m_blas.erase(it);
+}
+
+bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const glm::vec3& camPos)
+{
+    ComPtr<ID3D12GraphicsCommandList4> cl4;
+    if (!m_device5 || FAILED(cl->QueryInterface(IID_PPV_ARGS(&cl4))))
+        return false;
+    ++m_rtFrame;
+    RtFrame& f = m_rtFrames[m_frameIndex];
+    const D3D12_HEAP_PROPERTIES gpuHeap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    auto uavBuffer = [&](uint64_t bytes, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource>& out) {
+        D3D12_RESOURCE_DESC d = bufferDesc(bytes);
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        return SUCCEEDED(m_device->CreateCommittedResource(&gpuHeap, D3D12_HEAP_FLAG_NONE, &d, state, nullptr,
+                                                           IID_PPV_ARGS(&out)));
+    };
+
+    // The top level, sized once for the most instances it can hold.
+    if (!f.tlas) {
+        D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
+        in.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        in.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        in.NumDescs = kMaxRtInstances;
+        in.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
+        D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+        m_device5->GetRaytracingAccelerationStructurePrebuildInfo(&in, &info);
+        const D3D12_HEAP_PROPERTIES uploadHeap = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC id = bufferDesc(sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * kMaxRtInstances);
+        if (!uavBuffer(info.ResultDataMaxSizeInBytes, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, f.tlas) ||
+            !uavBuffer(info.ScratchDataSizeInBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, f.scratch) ||
+            FAILED(m_device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &id,
+                                                     D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                     IID_PPV_ARGS(&f.instances))) ||
+            FAILED(f.instances->Map(0, nullptr, reinterpret_cast<void**>(&f.instancesPtr)))) {
+            log::warn("Ray tracing: could not make the scene buffers, switching it off");
+            f = {};
+            m_rtaoPso.Reset();
+            rayTracingSupported = false;
+            return false;
+        }
+    }
+
+    // Nearby solid things: no glass, smoke, rain, grass, horizon, people (skinned) or deforming meshes.
+    constexpr float kReach = 120.0f;
+    m_rtPicked.clear();
+    for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+        const DrawEntry& d = m_draws[i];
+        const int flags = int(d.params.w + 0.5f);
+        if (d.coarseOnly || d.bones >= 0 || (flags & (16 | 32 | 128 | 512)) || !d.mesh || !d.mesh->gpu())
+            continue;
+        const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
+        if (gm->dynamicVertices || gm->skinView.SizeInBytes || gm->indexCount < 3)
+            continue;
+        const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f;
+        const float r = glm::length(d.bounds.max - d.bounds.min) * 0.5f;
+        const float dist = glm::length(c - camPos) - r;
+        if (dist > kReach)
+            continue;
+        m_rtPicked.push_back({std::max(dist, 0.0f), i});
+    }
+    std::sort(m_rtPicked.begin(), m_rtPicked.end());
+
+    // Bottom levels for meshes seen for the first time: a few per frame, nearest first.
+    std::vector<D3D12_RESOURCE_BARRIER> built;
+    uint32_t newBuilds = 0;
+    auto* descs = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC*>(f.instancesPtr);
+    uint32_t count = 0;
+    for (const auto& [dist, index] : m_rtPicked) {
+        if (count >= kMaxRtInstances)
+            break;
+        const DrawEntry& d = m_draws[index];
+        const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
+        auto it = m_blas.find(gm);
+        if (it == m_blas.end()) {
+            if (newBuilds >= 12)
+                continue; // next frame
+            D3D12_RAYTRACING_GEOMETRY_DESC g{};
+            g.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+            g.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+            g.Triangles.VertexBuffer.StartAddress = gm->vbv.BufferLocation;
+            g.Triangles.VertexBuffer.StrideInBytes = gm->vbv.StrideInBytes;
+            g.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
+            g.Triangles.VertexCount = gm->vbv.SizeInBytes / gm->vbv.StrideInBytes;
+            g.Triangles.IndexBuffer = gm->ibv.BufferLocation;
+            g.Triangles.IndexFormat = gm->ibv.Format;
+            g.Triangles.IndexCount = gm->indexCount;
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS in{};
+            in.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+            in.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+            in.NumDescs = 1;
+            in.pGeometryDescs = &g;
+            in.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+            m_device5->GetRaytracingAccelerationStructurePrebuildInfo(&in, &info);
+            Blas b;
+            ComPtr<ID3D12Resource> scratch;
+            if (!uavBuffer(info.ResultDataMaxSizeInBytes, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, b.buffer) ||
+                !uavBuffer(info.ScratchDataSizeInBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, scratch))
+                continue;
+            D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC bd{};
+            bd.Inputs = in;
+            bd.DestAccelerationStructureData = b.buffer->GetGPUVirtualAddress();
+            bd.ScratchAccelerationStructureData = scratch->GetGPUVirtualAddress();
+            cl4->BuildRaytracingAccelerationStructure(&bd, 0, nullptr);
+            D3D12_RESOURCE_BARRIER uav{};
+            uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            uav.UAV.pResource = b.buffer.Get();
+            built.push_back(uav);
+            m_frames[m_frameIndex].staging.push_back(std::move(scratch)); // freed once this frame is done
+            it = m_blas.emplace(gm, std::move(b)).first;
+            ++newBuilds;
+        }
+        it->second.lastUsed = m_rtFrame;
+        D3D12_RAYTRACING_INSTANCE_DESC& out = descs[count++];
+        out = {};
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 3; ++c)
+                out.Transform[r][c] = d.rotation[c][r];
+            out.Transform[r][3] = d.origin[r] - camPos[r]; // camera-relative, like the shaders
+        }
+        out.InstanceMask = 0xFF;
+        out.AccelerationStructure = it->second.buffer->GetGPUVirtualAddress();
+    }
+    // Free bottom levels nothing near has used for a while (the city streams past).
+    for (auto it = m_blas.begin(); it != m_blas.end();) {
+        if (m_rtFrame - it->second.lastUsed > 600) {
+            retire(std::move(it->second.buffer));
+            it = m_blas.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!built.empty())
+        cl->ResourceBarrier(UINT(built.size()), built.data());
+
+    // The top level, rebuilt every frame (instances move with the camera).
+    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC td{};
+    td.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+    td.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+    td.Inputs.NumDescs = count;
+    td.Inputs.InstanceDescs = f.instances->GetGPUVirtualAddress();
+    td.Inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
+    td.DestAccelerationStructureData = f.tlas->GetGPUVirtualAddress();
+    td.ScratchAccelerationStructureData = f.scratch->GetGPUVirtualAddress();
+    cl4->BuildRaytracingAccelerationStructure(&td, 0, nullptr);
+    D3D12_RESOURCE_BARRIER uav{};
+    uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+    uav.UAV.pResource = f.tlas.Get();
+    cl->ResourceBarrier(1, &uav);
+    return true;
 }
 
 } // namespace redline
