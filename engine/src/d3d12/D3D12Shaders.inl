@@ -49,6 +49,7 @@ cbuffer FrameConstants : register(b0)
     float4x4 gViewProjNoJitter; // this frame's view-projection without TAA's jitter (motion vectors)
     float4 gCamera;          // motion blur: x strength (0 = off), y max length (pixels), z 1 = last frame reprojects; w lens effects
     float4 gFocus;           // depth of field: x focus distance (m), y aperture (pixels), z near scale, w 1 = on
+    float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -92,14 +93,87 @@ SamplerState sPoint : register(s1);
 SamplerComparisonState sShadow : register(s2);
 SamplerState sAniso : register(s3);
 
+// The clustered light grid (Renderer::LightGrid, root SRV t17): street
+// lamps, headlights, signs... Each cluster lists the lights that can reach
+// it. Light rows hold float bits; positions are camera-relative.
+StructuredBuffer<uint4> gLights : register(t17);
+uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
+// (first index, count) of the cluster at this pixel and distance along the view.
+uint2 lightCluster(float depth, float2 pixel)
+{
+    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
+    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
+    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
+    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
+    return uint2(h >> 12, h & 4095u);
+}
+// Light `li` arriving at rel: colour x brightness (0 outside its reach or cone); L toward it.
+float3 lightAt(uint li, float3 rel, out float3 L)
+{
+    float4 P = asfloat(gLights[li * 3u]);
+    float3 Lv = P.xyz - rel;
+    float d2 = dot(Lv, Lv);
+    L = Lv * rsqrt(max(d2, 1e-6));
+    if (d2 >= P.w * P.w)
+        return 0.0;
+    float fall = 1.0 - d2 / (P.w * P.w);
+    float atten = fall * fall / (d2 + 0.5);
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w > -1.5) {
+        float4 D = asfloat(gLights[li * 3u + 2u]);
+        atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
+    }
+    return C.rgb * atten;
+}
+
+// Light `li` scattered toward the eye by the air along the ray dir * s
+// (camera-relative), a <= s <= b: the 1 / distance^2 integral in closed form
+// (no noise), with the light's reach and cone taken where the ray passes closest.
+float3 lightHalo(uint li, float3 dir, float a, float b)
+{
+    float4 P = asfloat(gLights[li * 3u]);
+    float tc = dot(P.xyz, dir);
+    float h2 = max(dot(P.xyz, P.xyz) - tc * tc, 0.0) + 0.04; // a small soft core
+    float h = sqrt(h2);
+    float sc = clamp(tc, a, b);
+    float3 Lv = P.xyz - dir * sc;
+    float d2 = dot(Lv, Lv);
+    float r2 = P.w * P.w * 0.25; // the glow keeps to the inner half of the light's reach
+    if (d2 >= r2)
+        return 0.0;
+    float fall = 1.0 - d2 / r2;
+    float k = fall * fall * (atan((b - tc) / h) - atan((a - tc) / h)) / h;
+    float4 C = asfloat(gLights[li * 3u + 1u]);
+    if (C.w > -1.5) {
+        float4 D = asfloat(gLights[li * 3u + 2u]);
+        k *= smoothstep(C.w, D.w, dot(-Lv * rsqrt(max(d2, 1e-6)), D.xyz));
+    }
+    return C.rgb * k;
+}
+
+// The sky's shape from single scattering: air (Rayleigh, blue, even all
+// round) and haze (Mie, white, bright toward the sun), relative to the same
+// height 90 degrees round from the sun (see the OpenGL skyColor).
+float3 skyScatter(float c)
+{
+    const float3 tauR = float3(0.0464, 0.108, 0.265);
+    const float tauM = 0.05, g = 0.76;
+    float pR = 0.0596831 * (1.0 + c * c);
+    float pM = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
+    return tauR * pR + tauM * pM;
+}
+
 float3 skyColor(float3 dir)
 {
     float up = saturate(dir.y);
     float3 sky = lerp(gSkyHorizon, gSkyZenith, pow(up, 0.55));
     float down = saturate(-dir.y * 4.0);
     sky = lerp(sky, gSkyHorizon * 0.75 + gGroundBounce * 0.25, down);
-    float s = max(dot(dir, gSunDir), 0.0);
-    sky += gSunColor * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.4) * min(gSunIntensity, 1.0); // the moon: a much smaller glow
+    float3 sd = normalize(gSunDir);
+    float3 shape = pow(skyScatter(dot(dir, sd)) / skyScatter(max(dir.y, 0.0) * sd.y), 0.35) * 0.85;
+    sky *= lerp(float3(1.0, 1.0, 1.0), shape, (1.0 - 0.8 * gCloudCover) * saturate(gSunIntensity));
+    float s = max(dot(dir, sd), 0.0);
+    sky += gSunColor * pow(s, 64.0) * 0.4 * min(gSunIntensity, 1.0); // the moon: a much smaller glow
     return sky;
 }
 
@@ -356,7 +430,7 @@ float3 relFromDepth(float2 uv, float depth)
 }
 
 // Height fog, integrated along the view ray (thick near the ground, thin up high).
-float fogAmount(float3 rel, bool horizon = false)
+float3 fogAmount(float3 rel, bool horizon = false)
 {
     float dist = length(rel);
     float3 P = rel + gCameraPos;
@@ -365,7 +439,9 @@ float fogAmount(float3 rel, bool horizon = false)
     float amount = gFogDensity * exp(-k * max(gCameraPos.y, 0.0)) * dist;
     if (abs(rayY * dist * k) > 1e-4)
         amount *= (1.0 - exp(-k * rayY * dist)) / (k * rayY * dist);
-    float fog = 1.0 - exp(-amount);
+    // Aerial perspective: the air scatters blue more than red, so distance
+    // goes blue-grey (per channel).
+    float3 fog = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
     if (gFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
     return fog;
 }
@@ -763,8 +839,6 @@ float groundOcclusion(float3 rel, float3 N)
 // Street lamps, headlights, signs... (Renderer::localLights), read from the
 // clustered light grid (Renderer::LightGrid, root SRV t17): this pixel's
 // cluster lists the lights that can reach it. Light rows hold float bits.
-StructuredBuffer<uint4> gLights : register(t17);
-uint gridUint(uint at, uint base) { return gLights[base + at / 4u][at % 4u]; }
 
 #ifdef PROBE
 static const bool kNoLocalLights = true; // the grid's cells are the main camera's screen tiles
@@ -776,37 +850,17 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     float3 sum = 0.0;
     if (kNoLocalLights || gLightGrid.w < 0.5)
         return sum;
-    float depth = dot(rel, gCameraForward);
-    uint x = min((uint)(pixel.x * gInvScreenSize.x * 16.0), 15u);
-    uint y = min((uint)((1.0 - pixel.y * gInvScreenSize.y) * 9.0), 8u);
-    uint z = depth < 1.0 ? 0u : min(1u + (uint)floor(log(depth) * gLightGrid.z), 23u);
-    uint h = gridUint((z * 9u + y) * 16u + x, (uint)gLightGrid.x);
-    uint first = h >> 12, count = h & 4095u;
-    for (uint k = 0; k < count; ++k) {
-        uint li = gridUint(first + k, (uint)gLightGrid.y);
-        float4 P = asfloat(gLights[li * 3u]);
-        float3 Lv = P.xyz - rel;
-        float r = P.w;
-        float d2 = dot(Lv, Lv);
-        if (d2 >= r * r)
-            continue;
-        float3 L = Lv * rsqrt(max(d2, 1e-6));
+    uint2 cl = lightCluster(dot(rel, gCameraForward), pixel);
+    for (uint k = 0; k < cl.y; ++k) {
+        float3 L;
+        float3 radiance = lightAt(gridUint(cl.x + k, (uint)gLightGrid.y), rel, L);
         float NdotL = dot(N, L);
-        if (NdotL <= 0.0)
-            continue;
-        float fall = 1.0 - d2 / (r * r);
-        float atten = fall * fall / (d2 + 0.5);
-        float4 C = asfloat(gLights[li * 3u + 1u]);
-        if (C.w > -1.5) {
-            float4 D = asfloat(gLights[li * 3u + 2u]);
-            atten *= smoothstep(C.w, D.w, dot(-L, D.xyz));
-        }
-        if (atten <= 0.0)
+        if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
         float3 H = normalize(L + V);
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
         float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
-        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * C.rgb * atten;
+        sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
 }
@@ -1280,8 +1334,9 @@ LitOut LitPS(LitVSOut i)
         reflectWeight = 0.0;
     }
 
-    float fog = fogAmount(i.rel, horizon);
-    color = lerp(color, skyColor(-V) * 0.95, fog);
+    float3 fog3 = fogAmount(i.rel, horizon);
+    float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
+    color = lerp(color, skyColor(-V) * 0.95, fog3);
 
     LitOut o;
     o.color = float4(color, paneAlpha);
@@ -1297,8 +1352,7 @@ LitOut LitPS(LitVSOut i)
 // ---------------------------------------------------------------------------
 // Full-screen passes: sky + reflections, bloom, tone mapping, anti-aliasing.
 constexpr const char* kPost = R"HLSL(
-// t0 = lit colour, t1 = depth, t2 = surface (normal + reflection weight)
-float4 CompositePS(FullscreenOut i) : SV_Target
+float4 CompositeScene(FullscreenOut i)
 {
     int3 px = int3(i.pos.xy, 0);
     float depth = tSrc1.Load(px).r;
@@ -1364,6 +1418,64 @@ float4 CompositePS(FullscreenOut i) : SV_Target
         color += refl * weight;
     }
     return float4(color, 1.0);
+}
+
+// Volumetric light (look step 6): sun shafts through the haze (the sun's
+// shadow cascades, t3) and halos round lamps (the light grid), marched along
+// each pixel's ray through the height fog, jittered per frame for TAA.
+float volumeShadow(float3 rel, float viewDepth)
+{
+    if (gShadowsEnabled < 0.5 || viewDepth > gCascadeSplits.w) return 1.0;
+    uint c = 0;
+    [unroll] for (uint k = 0; k < 3; ++k)
+        if (viewDepth > gCascadeSplits[k]) c = k + 1;
+    float4 ls = mul(gLightViewProj[c], float4(rel, 1.0));
+    float2 uv = ls.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    return tShadowMap.SampleCmpLevelZero(sShadow, float3(uv, c), ls.z - 0.0002);
+}
+
+float3 volumetricLight(float3 dir, float reach, float2 pixel)
+{
+    float g = gVolume.w;
+    float cosS = dot(dir, normalize(gSunDir));
+    float hg = 0.0795775 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosS, 1e-4), 1.5);
+    float3 sun = gSunColor * gSunIntensity * smoothstep(-0.05, 0.1, gSunDir.y) * hg * gVolume.x;
+    float jitter = hash12(pixel + float2(frac(gTime * 7.31) * 913.0, frac(gTime * 3.17) * 577.0));
+    float fwd = dot(dir, gCameraForward);
+    float3 sum = 0.0;
+    float T = 1.0, prev = 0.0;
+    [loop] for (int i = 0; i < 12; ++i) {
+        float x = (float(i) + jitter) / 12.0;
+        float t = reach * x * x; // more steps near the camera
+        float dt = t - prev;
+        prev = t;
+        float3 rel = dir * t;
+        float dens = gFogDensity * exp(-gFogFalloff * max(rel.y + gCameraPos.y, 0.0));
+        sum += T * dens * dt * sun * volumeShadow(rel, t * fwd);
+        if (gLightGrid.w > 0.5 && gVolume.y > 0.0) {
+            uint2 cl = lightCluster(t * fwd, pixel);
+            float3 halo = 0.0;
+            [loop] for (uint k = 0; k < min(cl.y, 12u); ++k)
+                halo += lightHalo(gridUint(cl.x + k, (uint)gLightGrid.y), dir, t - dt, t);
+            sum += T * dens * halo * (0.0795775 * gVolume.y);
+        }
+        T *= exp(-dens * dt);
+    }
+    return sum;
+}
+
+// t0 = lit colour, t1 = depth, t2 = surface (normal + reflection weight)
+float4 CompositePS(FullscreenOut i) : SV_Target
+{
+    float4 c = CompositeScene(i);
+    if (gVolume.x > 0.0 || gVolume.y > 0.0) {
+        float depth = tSrc1.Load(int3(i.pos.xy, 0)).r;
+        float3 rel = relFromDepth(i.uv, depth > 0.0 ? depth : 1.0);
+        float dist = depth > 0.0 ? length(rel) : gVolume.z;
+        c.rgb += volumetricLight(normalize(rel), min(dist, gVolume.z), i.pos.xy);
+    }
+    return c;
 }
 
 // Scene probe face, before the scene: the sky. gDrawParams.xyz = the face's

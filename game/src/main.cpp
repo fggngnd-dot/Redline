@@ -282,6 +282,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
+//   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
@@ -415,6 +416,7 @@ struct Options {
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
+    bool volumetrics = true;           // --no-volumetrics
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -611,6 +613,8 @@ Options parseOptions(int argc, char** argv)
             o.motionBlur = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-lens")) {
             o.lens = false;
+        } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
+            o.volumetrics = false;
         } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
             o.dofFocus = std::strtof(argv[++i], nullptr);
             o.dofAperture = std::strtof(argv[++i], nullptr);
@@ -1474,6 +1478,12 @@ int run(int argc, char** argv)
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
+        {
+            static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
+            const bool on = settings.volumetricLight && opt.volumetrics;
+            renderer.volumetricSun = on ? sun : 0.0f;
+            renderer.volumetricLamps = on ? lamps : 0.0f;
+        }
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
