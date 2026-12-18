@@ -37,7 +37,9 @@ add_library(RedlineGame STATIC
     src/motion/Motion.cpp
     src/motion/Motion.h
     src/CarAudio.cpp
+    src/WorldAudio.cpp
     src/CarAudio.h
+    src/WorldAudio.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -78,6 +80,7 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/Decals.cpp
     src/Bench.cpp
     src/LiveStats.cpp
     src/Occluders.cpp
@@ -190,6 +193,8 @@ add_library(RedlineGame STATIC
     src/wildlife/AnimalMeshes.h
     src/wildlife/AnimalRagdoll.cpp
     src/wildlife/AnimalRagdoll.h
+    src/wildlife/Critters.cpp
+    src/wildlife/Critters.h
     src/wildlife/Species.cpp
     src/wildlife/Species.h
     src/wildlife/Wildlife.cpp

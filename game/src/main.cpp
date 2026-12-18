@@ -56,6 +56,7 @@
 //   F10               traffic and people on/off
 
 #include "CarAudio.h"
+#include "WorldAudio.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -68,6 +69,7 @@
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
+#include "Decals.h"
 #include "HumanBody.h"
 #include "Props.h"
 #include "Simulation.h"
@@ -275,12 +277,14 @@ bool writeRadioDemo(const std::string& path)
 //   --bench-flythrough         ... over the dev menu's 40 s fly-through of Shy Town, then quit
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
+//   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
 //   --no-lens                  no lens dirt, colour fringing or ghosts
+//   --no-volumetrics           no sun shafts or lamp halos (volumetric light)
 //   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
@@ -337,7 +341,10 @@ bool writeRadioDemo(const std::string& path)
 //                              (D < 0: at its counter), 1 trailhead, 2 hunting stand, 3 cabin, 4 mine, 5 plane crash,
 //                              6 Bigfoot crossing, 7 bear den, 8 elk meadow)
 //   --player-at X Z YAW        start on foot at X Z facing YAW degrees (0 = north)
-//   --animals D                frame 1: every species posing in a row D m ahead (screenshots)
+//   --animals D                frame 1: every species posing in rows D m ahead (screenshots)
+//   --animals-page N           with --animals: one row only (0 small, 1 woods/hills, 2 big game, 3 exotic hunters, 4 exotic giants)
+//   --snake K D                frame 1: a snake of kind K (0 rattler .. 5 cobra) D m ahead
+//   --birds K N D              frame 1: a flock of N birds of kind K (0..19) landed D m ahead
 //   --herd S N D               frame 1: a group of N of species S (0 deer, 1 elk, 2 wolf, 3 coyote, 4 bear,
 //                              5 fox, 6 rabbit, 7 boar) D m ahead
 //   --legend I D               frame 1: legendary animal I (0 Old Ironjaw, 1 the Kessick Ghost) D m ahead
@@ -356,6 +363,7 @@ bool writeRadioDemo(const std::string& path)
 //   --menu-row N               with --menu: move the selection down N rows
 //   --menu-time S              with --menu intro: start the intro S seconds in
 //   --menu-audio-demo FILE.wav write the logo sting and a minute of the menu theme to a WAV file, then quit
+//   --world-audio-demo FILE.wav write every ambience bed, footsteps on each surface, the El and the animals, then quit
 //   --settings-file PATH       read and write settings here instead of the usual place
 //   --substation N D           start on foot D m in front of substation N's gate (0-10), facing it
 //   --blackout N               at frame 3, substation N trips (its district goes dark; a crew comes to fix it)
@@ -410,12 +418,14 @@ struct Options {
     bool benchFlythrough = false;      // --bench-flythrough
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
+    bool probe = true;                 // --no-probe: reflections of the sky only
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
     bool lens = true;                  // --no-lens
+    bool volumetrics = true;           // --no-volumetrics
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
@@ -448,6 +458,7 @@ struct Options {
     bool freshGame = false; // --fresh: don't load the saved game
     std::string mission;    // --mission ID
     bool newStory = false;  // --new-story
+    std::vector<std::pair<std::string, int>> storyFlags; // --story-set KEY VALUE (screenshots, tests)
     bool missionAutoplay = false;
     int missionAnswer = 0;  // --choose N
     bool ownHomes = false;  // --own-homes: every home already bought (screenshots)
@@ -499,6 +510,9 @@ struct Options {
     float playerAt[3] = {};
     float animals = -1.0f;
     int herdSpecies = -1, herdCount = 0;
+    int animalsPage = -1;
+    int snakeKind = -1, birdKind = -1, birdCount = 0;
+    float snakeDistance = 0.0f, birdDistance = 0.0f;
     float herdDistance = 40.0f;
     int legend = -1;
     float legendDistance = 40.0f;
@@ -515,6 +529,7 @@ struct Options {
     int menuRow = 0;
     float menuTime = 0.0f;
     std::string menuAudioDemo;
+    std::string worldAudioDemo;
     std::string settingsFile;
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
     long devTestAt = -1;
@@ -597,6 +612,8 @@ Options parseOptions(int argc, char** argv)
             o.animationLod = false;
         } else if (!std::strcmp(argv[i], "--no-instancing")) {
             o.instancing = false;
+        } else if (!std::strcmp(argv[i], "--no-probe")) {
+            o.probe = false;
         } else if (!std::strcmp(argv[i], "--no-live-stats")) {
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
@@ -611,6 +628,8 @@ Options parseOptions(int argc, char** argv)
             o.motionBlur = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--no-lens")) {
             o.lens = false;
+        } else if (!std::strcmp(argv[i], "--no-volumetrics")) {
+            o.volumetrics = false;
         } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
             o.dofFocus = std::strtof(argv[++i], nullptr);
             o.dofAperture = std::strtof(argv[++i], nullptr);
@@ -712,6 +731,9 @@ Options parseOptions(int argc, char** argv)
             o.mission = argv[++i];
         } else if (!std::strcmp(argv[i], "--new-story")) {
             o.newStory = true;
+        } else if (!std::strcmp(argv[i], "--story-set") && i + 2 < argc) {
+            const std::string key = argv[++i];
+            o.storyFlags.push_back({key, int(std::strtol(argv[++i], nullptr, 10))});
         } else if (!std::strcmp(argv[i], "--mission-autoplay")) {
             o.missionAutoplay = true;
         } else if (!std::strcmp(argv[i], "--choose") && i + 1 < argc) {
@@ -827,6 +849,15 @@ Options parseOptions(int argc, char** argv)
             o.hasPlayerAt = true;
         } else if (!std::strcmp(argv[i], "--animals") && i + 1 < argc) {
             o.animals = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--animals-page") && i + 1 < argc) {
+            o.animalsPage = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--snake") && i + 2 < argc) {
+            o.snakeKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.snakeDistance = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--birds") && i + 3 < argc) {
+            o.birdKind = int(std::strtol(argv[++i], nullptr, 10));
+            o.birdCount = int(std::strtol(argv[++i], nullptr, 10));
+            o.birdDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--herd") && i + 3 < argc) {
             o.herdSpecies = int(std::strtol(argv[++i], nullptr, 10));
             o.herdCount = int(std::strtol(argv[++i], nullptr, 10));
@@ -861,6 +892,8 @@ Options parseOptions(int argc, char** argv)
             o.menuTime = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--menu-audio-demo") && i + 1 < argc) {
             o.menuAudioDemo = argv[++i];
+        } else if (!std::strcmp(argv[i], "--world-audio-demo") && i + 1 < argc) {
+            o.worldAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--dev-test") && i + 2 < argc) {
             o.devTest = argv[++i];
             o.devTestAt = std::strtol(argv[++i], nullptr, 10);
@@ -1034,6 +1067,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.menuAudioDemo : "Could not write " + opt.menuAudioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.worldAudioDemo.empty()) {
+        const bool ok = sandbox::renderWorldAudioDemo(opt.worldAudioDemo);
+        redline::log::info(ok ? "Wrote " + opt.worldAudioDemo : "Could not write " + opt.worldAudioDemo);
+        return ok ? 0 : 1;
+    }
 
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
@@ -1118,6 +1156,8 @@ int run(int argc, char** argv)
         std::vector<redline::Bounds> shopRooms;
         std::vector<redline::LocalLight> shopSigns; // each shop's sign glowing over its door (full brightness)
         std::vector<sandbox::ParkedSlot> parked;
+        std::unique_ptr<redline::Mesh> decals; // stains, cracks, litter (null: none)
+        glm::vec3 centre{0.0f};
     };
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
@@ -1256,8 +1296,13 @@ int run(int argc, char** argv)
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
     sandbox::CarAudio carAudio(*audio);
+    // Ambience, footsteps, the El, the animals (WorldAudio.h).
+    sandbox::WorldAudio worldAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
+    // Gunshots ring with the space they're fired in (WorldAudio.h: gunTailAt).
+    combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
+    carAudio.tailAt = combatView.audio().tailAt;
     combatView.loadHud(renderer);
     // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
     sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
@@ -1479,6 +1524,12 @@ int run(int argc, char** argv)
         renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
+        {
+            static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
+            const bool on = settings.volumetricLight && opt.volumetrics;
+            renderer.volumetricSun = on ? sun : 0.0f;
+            renderer.volumetricLamps = on ? lamps : 0.0f;
+        }
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
@@ -1503,6 +1554,7 @@ int run(int argc, char** argv)
         }
     };
     applySettings();
+    renderer.sceneProbe = opt.probe;
 
     // --- The dev menu (` in game): quick tools for playtesting ---
     float devTimeScale = 1.0f;
@@ -1591,6 +1643,34 @@ int run(int argc, char** argv)
         };
         hooks.newStory = [&] { newStory(); };
         hooks.continueSlot = [] { return sandbox::story::newestSlot(); };
+        hooks.jobs = [&] {
+            std::vector<sandbox::ui::JobView> out;
+            if (!missions)
+                return out;
+            for (int i : missions->phoneJobs(story)) {
+                const sandbox::story::Mission& m = missions->missions()[size_t(i)];
+                sandbox::ui::JobView v;
+                v.id = m.id;
+                std::string app = m.app;
+                for (char& ch : app)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                v.title = app + "  |  " + m.title;
+                const int done = story.get("jobs." + m.id);
+                v.detail = m.blurb + (done > 0 ? "  (done " + std::to_string(done) + "x)" : "");
+                out.push_back(v);
+            }
+            return out;
+        };
+        hooks.jobsBlocked = [&]() -> std::string {
+            if (missions && missions->active())
+                return "FINISH THE MISSION YOU'RE ON FIRST";
+            if (sim.services().wanted().stars() > 0)
+                return "NO GIGS WITH THE POLICE AFTER YOU";
+            if (sim.wasted() || sim.busted())
+                return "NOT RIGHT NOW";
+            return "";
+        };
+        hooks.startJob = [&](const std::string& id) { return missions && missions->start(sim, story, id); };
         frontEnd.setGameHooks(std::move(hooks));
     }
     // Dev menu: the story.
@@ -1728,10 +1808,36 @@ int run(int argc, char** argv)
                 const glm::vec3 at = playerAhead(25.0f);
                 sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(devSpecies % sandbox::wildlife::kSpeciesCount), {at.x, at.z}, 4);
             });
-            dev.addButton("SPAWN", "Every species in a row", "", [&] {
-                const float y = sim.player().yaw();
-                sim.wildlife().spawnShowcase(*world.world, playerAhead(14.0f), std::atan2(-std::sin(y), -std::cos(y)));
-            });
+            {
+                static const char* pageNames[] = {"Small animals in a row", "Woods and hills animals in a row",
+                                                  "Big game in a row", "Big Ernie's hunters in a row", "Big Ernie's giants in a row"};
+                for (int pg = 0; pg < 5; ++pg)
+                    dev.addButton("SPAWN", pageNames[pg], "Posing side on, about 20 m ahead.", [&, pg] {
+                        const float y = sim.player().yaw();
+                        sim.wildlife().spawnShowcase(*world.world, playerAhead(20.0f), std::atan2(-std::sin(y), -std::cos(y)), pg);
+                    });
+            }
+            {
+                std::vector<std::string> snakes, birds;
+                for (int i = 0; i < sandbox::wildlife::kSnakeKindCount; ++i)
+                    snakes.push_back(sandbox::wildlife::snakeName(sandbox::wildlife::SnakeKind(i)));
+                for (int i = 0; i < sandbox::wildlife::kBirdKindCount; ++i)
+                    birds.push_back(sandbox::wildlife::birdName(sandbox::wildlife::BirdKind(i)));
+                static int devSnake = 0, devBird = 0;
+                dev.addChoice("SPAWN", "Snake", "", snakes, [&] { return devSnake; }, [&](int v) { devSnake = v; });
+                dev.addButton("SPAWN", "Put the snake 6 m ahead", "", [&] {
+                    const glm::vec3 at = playerAhead(6.0f);
+                    sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(devSnake % sandbox::wildlife::kSnakeKindCount), {at.x, at.z},
+                                              sim.player().yaw() + 1.5f);
+                });
+                dev.addChoice("SPAWN", "Bird", "", birds, [&] { return devBird; }, [&](int v) { devBird = v; });
+                dev.addButton("SPAWN", "A flock 20 m ahead", "", [&] {
+                    const glm::vec3 at = playerAhead(20.0f);
+                    const auto k = sandbox::wildlife::BirdKind(devBird % sandbox::wildlife::kBirdKindCount);
+                    const auto& bi = sandbox::wildlife::birdInfo(k);
+                    sim.wildlife().spawnFlock(*world.world, k, {at.x, at.z}, std::max(bi.flockMin, 3), true);
+                });
+            }
             dev.addHeader("SPAWN", "PROPS");
             dev.addButton("SPAWN", "A heap of crates and barrels", "", [&] {
                 for (int i = 0; i < 24; ++i) {
@@ -1891,6 +1997,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
                           [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
+            dev.addToggle("DEBUG", "Scene probe", "Reflections show the streets and buildings around you (a small cube drawn around the camera). Off = only the sky.",
+                          [&] { return renderer.sceneProbe; }, [&](bool v) { renderer.sceneProbe = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
         }
         // Stress tests: each one turns the stats on so you can watch the frame time.
@@ -2061,6 +2169,11 @@ int run(int argc, char** argv)
                 char v[128];
                 std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.probeFaces > 0) {
+                char v[96];
+                std::snprintf(v, sizeof v, "Reflection probe: %zu faces, %.0fk tris", rs.probeFaces, double(rs.probeTriangles) / 1000.0);
                 out.push_back(v);
             }
             if (rs.gpuBudgetMB > 0.0f) {
@@ -2278,6 +2391,8 @@ int run(int argc, char** argv)
     bool wasTitle = false;
     size_t shotsHeard = 0;      // gunshots already captioned
     double lastShotTime = -1.0;
+    for (const auto& [key, value] : opt.storyFlags)
+        story.set(key, value);
     if (!opt.menu.empty()) {
         // Screenshots of the front end.
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
@@ -2884,7 +2999,13 @@ int run(int argc, char** argv)
                 const glm::vec2 me(feet.x, feet.z);
                 if (opt.animals > 0.0f)
                     sim.wildlife().spawnShowcase(*world.world, feet + glm::vec3(fwd.x, 0.0f, fwd.y) * opt.animals,
-                                                 std::atan2(-fwd.x, -fwd.y));
+                                                 std::atan2(-fwd.x, -fwd.y), opt.animalsPage);
+                if (opt.snakeKind >= 0)
+                    sim.wildlife().spawnSnake(*world.world, sandbox::wildlife::SnakeKind(opt.snakeKind % sandbox::wildlife::kSnakeKindCount),
+                                              me + fwd * opt.snakeDistance, std::atan2(-fwd.x, -fwd.y) + 1.2f);
+                if (opt.birdKind >= 0)
+                    sim.wildlife().spawnFlock(*world.world, sandbox::wildlife::BirdKind(opt.birdKind % sandbox::wildlife::kBirdKindCount),
+                                              me + fwd * opt.birdDistance, std::max(opt.birdCount, 1), true);
                 if (opt.herdSpecies >= 0)
                     sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
                                               me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));
@@ -2943,6 +3064,9 @@ int run(int argc, char** argv)
         // Missions: a choice's number keys (not the weapons'), retry or give up after failing, autoplay.
         sandbox::story::MissionInput missionIn;
         {
+            if (frame == 2)
+                for (const auto& [key, value] : opt.storyFlags)
+                    story.set(key, value);
             if (frame == 2 && opt.newStory)
                 newStory();
             else if (frame == 2 && !opt.mission.empty() && !missions->start(sim, story, opt.mission))
@@ -3138,6 +3262,11 @@ int run(int argc, char** argv)
             static std::vector<std::pair<const redline::Mesh*, float>> fading;
             fading.clear();
             streamer.collectMeshes(viewPos, drawList, &fading);
+            // A simpler copy for the reflection probe (128 px a face: no window frames needed) and for the
+            // far shadow cascades, whose receivers are all past the detailed level anyway.
+            const auto& ranges = streamer.settings().lodRanges;
+            streamer.collectCoarse(viewPos, sandbox::LayerMid, ranges[sandbox::LayerMid], renderer.coarseMeshes, renderer.coarseReplaced);
+            renderer.coarseCastersFrom = ranges[0] + streamer.settings().lodFadeBand;
             for (const auto& [mesh, fade] : fading) {
                 redline::MeshInstance mi{mesh, glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 64.0f)};
                 mi.fade = fade;
@@ -3415,6 +3544,13 @@ int run(int argc, char** argv)
                         BlockExtras extras;
                         sandbox::streetPropsForBlock(w, bx, bz, extras.props);
                         sandbox::parkedCarsForBlock(w, bx, bz, extras.parked);
+                        {
+                            redline::MeshData decals;
+                            sandbox::decalsForBlock(w, bx, bz, decals);
+                            if (!decals.indices.empty())
+                                extras.decals = std::make_unique<redline::Mesh>(decals);
+                            extras.centre = {w.origin().x + (float(bx) + 0.5f) * pitch, 0.0f, w.origin().y + (float(bz) + 0.5f) * pitch};
+                        }
                         const float k = w.settings().kerbHeight;
                         for (const sandbox::Lot& lot : w.planBlock(bx, bz).lots)
                             if (lot.shop != sandbox::ShopKind::None) {
@@ -3469,6 +3605,8 @@ int run(int argc, char** argv)
                                 renderer.localLights.push_back(l);
                             }
                         }
+                    if (it->second.decals && glm::length(glm::vec2(it->second.centre.x - viewPos.x, it->second.centre.z - viewPos.z)) < 175.0f)
+                        instances.push_back({it->second.decals.get(), glm::mat3(1.0f), glm::vec3(0.0f)});
                     // Parked cars that aren't real (physics) cars yet: just drawn.
                     for (const sandbox::ParkedSlot& s : it->second.parked) {
                         if (sim.cars().slotTaken(s.id))
@@ -3817,6 +3955,14 @@ int run(int argc, char** argv)
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
+            carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
+            worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            std::vector<sandbox::WorldAudio::Blast> blasts;
+            for (const auto& e : sim.takeExplosions())
+                blasts.push_back({e.position, e.radius, e.strength});
+            worldAudio.explosions(blasts, viewPos, right);
+            if (places && !paused)
+                worldAudio.doors(*places, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);
@@ -3916,7 +4062,9 @@ int run(int argc, char** argv)
 
         // Test runs: note how the car is doing once a second.
         if (static const bool frameLog = std::getenv("REDLINE_FRAME_LOG") != nullptr; frameLog) {
-            std::printf("[frame] %ld\n", long(frame));
+            const redline::RenderStats& rs = renderer.stats();
+            std::printf("[frame] %ld: %zu draws, %zuk tris, %zuk shadow tris, %zuk probe tris\n", long(frame), rs.drawCalls,
+                        rs.triangles / 1000, rs.shadowTriangles / 1000, rs.probeTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)

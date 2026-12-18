@@ -1457,6 +1457,8 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 if (p.active) {
                     if ((p.wounds.dead || !p.wounds.conscious()) && !p.active->dead())
                         p.active->kill(); // bled out or out cold: the legs go, then dead weight
+                    else if (!p.wounds.canStand() && p.active->mode() == motion::ActiveRagdoll::Mode::Balancing)
+                        p.active->collapse(); // still reeling when the wound catches up with them
                     p.active->step(m_physics, dt); // staggering, bracing, lying hurt
                 } else if (p.wounds.dead || !p.wounds.conscious())
                     p.ragdoll->goLimp(); // dead weight

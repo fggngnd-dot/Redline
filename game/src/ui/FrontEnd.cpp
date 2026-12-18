@@ -55,6 +55,7 @@ FrontEnd::FrontEnd(redline::Window& window, redline::audio::AudioDevice& audio, 
     };
     m_pauseEntries = {
         {"RESUME", "", true, [this] { go(Screen::Playing); }},
+        {"JOBS", "PHONE", true, [this] { openJobs(); }},
         {"SAVE GAME", "", true, [this] { openSaves(true); }},
         {"LOAD GAME", "", true, [this] { openSaves(false); }},
         {"SETTINGS", "", true, [this] { openSettings(0); }},
@@ -145,6 +146,7 @@ void FrontEnd::openSaves(bool saving)
         return;
     }
     m_saving = saving;
+    m_jobsList = false;
     m_savesReturn = m_screen == Screen::Confirm ? m_confirmReturn : m_screen;
     m_saveEntries.clear();
     const std::vector<SaveSlotView> slots = m_hooks.slots();
@@ -192,6 +194,36 @@ void FrontEnd::openSaves(bool saving)
         }
     go(Screen::Saves);
     say(std::string(saving ? "Save game. " : "Load game. ") + m_saveEntries[m_saveSel].label + ", " + m_saveEntries[m_saveSel].tag, true);
+}
+
+void FrontEnd::openJobs()
+{
+    if (!m_hooks.jobs || !m_hooks.startJob) {
+        m_sound.play(UiSound::Error);
+        return;
+    }
+    if (m_hooks.jobsBlocked) {
+        const std::string why = m_hooks.jobsBlocked();
+        if (!why.empty()) {
+            m_sound.play(UiSound::Error);
+            toast(why);
+            say(why, true);
+            return;
+        }
+    }
+    m_jobsList = true;
+    m_savesReturn = Screen::Pause;
+    m_saveEntries.clear();
+    for (const JobView& j : m_hooks.jobs())
+        m_saveEntries.push_back({j.title, j.detail, true, [this, id = j.id] {
+                                     m_hooks.startJob(id);
+                                     go(Screen::Playing);
+                                 }});
+    if (m_saveEntries.empty())
+        m_saveEntries.push_back({"NO JOBS RIGHT NOW", "", false, {}});
+    m_saveSel = 0;
+    go(Screen::Saves);
+    say("Jobs. " + m_saveEntries[0].label, true);
 }
 
 bool FrontEnd::pointerMenu(std::vector<Entry>& entries, size_t& selected, float top, float itemPx, float s)
@@ -506,6 +538,7 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Ambient occlusion", "Soft shade in corners, under cars and where walls meet the ground.", &s.ambientOcclusion)));
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
+        items.push_back(custom(toggle("Volumetric light", "Sun shafts through the haze between buildings and trees, and halos round street lamps, headlights and signs.", &s.volumetricLight)));
         items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
         items.push_back(header("CAMERA"));
@@ -707,6 +740,12 @@ void FrontEnd::debugShow(const std::string& menu, int settingsTab, int row, floa
         m_inGame = true;
         go(Screen::Pause);
         openSaves(menu == "save");
+        if (m_screen == Screen::Saves && !m_saveEntries.empty())
+            m_saveSel = size_t(std::clamp(row, 0, int(m_saveEntries.size()) - 1));
+    } else if (menu == "jobs") {
+        m_inGame = true;
+        go(Screen::Pause);
+        openJobs();
         if (m_screen == Screen::Saves && !m_saveEntries.empty())
             m_saveSel = size_t(std::clamp(row, 0, int(m_saveEntries.size()) - 1));
     } else if (menu == "dev") {
@@ -1379,10 +1418,11 @@ void FrontEnd::drawSaves(redline::OverlayCanvas& c, glm::vec2 size, float s)
 {
     c.rect({0, 0}, size, Rgba::black(m_settings.highContrast ? 0.8f : 0.5f));
     c.setFont(theme::kTitleFont);
-    c.shadowedText(m_saving ? "SAVE GAME" : "LOAD GAME", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
+    c.shadowedText(m_jobsList ? "JOBS" : m_saving ? "SAVE GAME" : "LOAD GAME", {120.0f * s, 200.0f * s}, 96.0f * s, theme::text());
     c.rect({124.0f * s, 222.0f * s}, {110.0f * s, 6.0f * s}, theme::red());
     c.setFont(textFont());
-    c.shadowedText(m_saving ? "Pick a slot. The autosave keeps itself up to date after missions and when you sleep."
+    c.shadowedText(m_jobsList ? "Gig apps on Teo's phone. Pick one and the job starts right away."
+                   : m_saving ? "Pick a slot. The autosave keeps itself up to date after missions and when you sleep."
                             : "Pick a save to carry on from.",
                    {124.0f * s, 268.0f * s}, 22.0f * s, theme::text(0.85f));
     drawMenu(c, size, s, m_saveEntries, m_saveSel, {150.0f * s, 400.0f * s}, 44.0f * s);

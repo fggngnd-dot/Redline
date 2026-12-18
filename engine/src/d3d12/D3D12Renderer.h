@@ -47,11 +47,18 @@ public:
     D3D12_VERTEX_BUFFER_VIEW skinView{}; // skinned meshes: SkinVertex per vertex (slot 2); empty otherwise
     uint32_t indexCount = 0;
 
-    // Dynamic meshes: vertices live in CPU-writable memory, one copy per
-    // frame in flight, so the CPU never overwrites what the GPU is reading.
+    // Dynamic meshes (CPU-skinned people, crumpled cars): the CPU writes the
+    // vertices into shared memory, one copy per frame in flight, and each
+    // frame that changed them copies them into video memory once before
+    // drawing (gpuVertices). Drawn straight from shared memory, every pass
+    // (four shadow cascades, the scene, the probe) read them over PCIe:
+    // the explosion stress test spent ~28 ms in the shadow pass doing that.
     ComPtr<ID3D12Resource> dynamicVertices;
+    ComPtr<ID3D12Resource> gpuVertices;
     uint8_t* dynamicMapped = nullptr;
     uint64_t dynamicSlotBytes = 0;
+    uint64_t vertexBytes = 0;
+    uint32_t dirtySlot = 0; // the frame slot written last
 
 private:
     D3D12Renderer& m_owner;
@@ -79,6 +86,9 @@ public:
 
     // Called by D3D12Mesh: frees a GPU buffer once the GPU has finished with it.
     void retire(ComPtr<ID3D12Resource> resource);
+    // Called by D3D12Mesh: its vertices changed this frame (copied to video memory before drawing).
+    void markDirty(D3D12Mesh* mesh);
+    void forgetDynamic(D3D12Mesh* mesh);
 
 private:
 public:
@@ -137,6 +147,8 @@ private:
     void createSizeDependentTargets(uint32_t width, uint32_t height);
     void writeSizeDependentViews();
     void createShadowMaps();
+    void createProbe();
+    void writeProbeViews();
     void releaseSizeDependentTargets();
     void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
                        bool depth, const float* clearColor);
@@ -190,6 +202,7 @@ private:
         m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso, m_taaPso,
         m_dofPso, m_motionBlurPso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
+    ComPtr<ID3D12PipelineState> m_probePso, m_probeSkyPso, m_probeDownPso; // scene probe faces: scene, sky, mips
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
     // Render targets.
@@ -211,6 +224,8 @@ private:
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade
+    Texture m_probeImage;        // scene probe (Renderer::sceneProbe): 6 slices (faces) x kProbeMips; between passes all in PIXEL_SHADER_RESOURCE
+    Texture m_probeDepth;   // its depth while a face is drawn (reversed-Z)
     // Surface textures: colour, normal and ARM arrays (one layer per texture set).
     std::array<ComPtr<ID3D12Resource>, 3> m_surfaceTextures;
     std::vector<TextureLayerParams> m_layerParams;
@@ -229,6 +244,7 @@ private:
         ComPtr<ID3D12Resource> resource;
     };
     std::vector<Retired> m_retired;
+    std::vector<D3D12Mesh*> m_dirtyMeshes; // dynamic meshes changed since the last frame was recorded
 };
 
 } // namespace redline

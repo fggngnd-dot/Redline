@@ -79,15 +79,19 @@ AnimalSkeleton::AnimalSkeleton(const AnimalLook& look) : m_look(look)
     m_mass = s.massKg * k * k * k;
     const float st = s.stocky;
 
-    const float rump = h * (st > 0.5f ? 1.0f : 0.97f);
+    const float rump = h * (st > 0.5f ? 1.0f : 0.97f) * s.backSlope;
     m_joint[Pelvis] = {0.0f, rump - d * 0.42f, -L * 0.42f};
     m_joint[Chest] = {0.0f, h - d * 0.48f, 0.02f * L};
     m_joint[Neck] = {0.0f, h - d * 0.30f, L * 0.47f};
     const glm::vec3 nd(0.0f, std::sin(s.neckAngle), std::cos(s.neckAngle));
     m_joint[Head] = m_joint[Neck] + nd * (s.neckLength * k);
     glm::vec3 headDir = glm::normalize(glm::vec3(0.0f, -0.55f, 0.85f));
-    if (s.tusks)
+    if (s.headDrop > -0.99f)
+        headDir = glm::normalize(glm::vec3(0.0f, s.headDrop, std::sqrt(std::max(0.05f, 1.0f - s.headDrop * s.headDrop))));
+    else if (s.tusks == Tusks::Boar)
         headDir = glm::normalize(glm::vec3(0.0f, -0.42f, 0.9f));
+    else if (s.feline)
+        headDir = glm::normalize(glm::vec3(0.0f, -0.3f, 0.95f));
     else if (st > 0.5f)
         headDir = glm::normalize(glm::vec3(0.0f, -0.28f, 0.96f));
     else if (s.canid)
@@ -96,31 +100,80 @@ AnimalSkeleton::AnimalSkeleton(const AnimalLook& look) : m_look(look)
 
     m_joint[Tail] = {0.0f, rump - d * 0.14f, -L * 0.56f};
     glm::vec3 tailDir = glm::normalize(glm::vec3(0.0f, -0.8f, -0.6f));
-    if (s.canid)
-        tailDir = glm::normalize(glm::vec3(0.0f, -0.72f, -0.7f));
-    else if (s.tailLength < 0.13f)
-        tailDir = glm::normalize(glm::vec3(0.0f, -0.25f, -0.97f));
+    switch (s.tail) {
+    case TailKind::Bushy: tailDir = glm::normalize(glm::vec3(0.0f, -0.72f, -0.7f)); break;
+    case TailKind::Long: tailDir = glm::normalize(glm::vec3(0.0f, -0.78f, -0.62f)); break;
+    case TailKind::Thick:
+        tailDir = s.hopper ? glm::normalize(glm::vec3(0.0f, -0.55f, -0.84f)) : glm::normalize(glm::vec3(0.0f, -0.16f, -0.99f));
+        if (s.sprawl || s.hopper)
+            m_joint[Tail] = {0.0f, rump - d * 0.4f, -L * 0.56f};
+        break;
+    case TailKind::Flat: tailDir = glm::normalize(glm::vec3(0.0f, -0.3f, -0.95f)); break;
+    case TailKind::Horse:
+    case TailKind::Tufted: tailDir = glm::normalize(glm::vec3(0.0f, -0.88f, -0.45f)); break;
+    default:
+        if (s.tailLength < 0.13f)
+            tailDir = glm::normalize(glm::vec3(0.0f, -0.25f, -0.97f));
+        break;
+    }
+    if (s.tail == TailKind::Bushy && s.stocky > 0.55f && s.tailLength < 0.4f) // skunk, raccoon, squirrel: carried up and out
+        tailDir = glm::normalize(glm::vec3(0.0f, 0.1f, -0.99f));
+    if (s.tail == TailKind::Bushy && s.shoulderHeight < 0.15f) // a squirrel's tail curls up over its back
+        tailDir = glm::normalize(glm::vec3(0.0f, 0.8f, -0.6f));
+    // Long tails hang toward the ground but never through it (a cat's curls up at the end; a croc's drags).
+    {
+        const float len = s.tailLength * k;
+        const float maxDrop = std::max(0.0f, m_joint[Tail].y - h * 0.06f);
+        if (len > 1e-4f && -tailDir.y * len > maxDrop) {
+            const float dy = -std::min(maxDrop / len, 0.99f);
+            tailDir = glm::vec3(0.0f, dy, -std::sqrt(1.0f - dy * dy));
+        }
+    }
     m_end[Tail] = m_joint[Tail] + tailDir * (s.tailLength * k);
 
     // Legs: three bones each (upper, lower, and the long foot a hoofed
     // animal stands on tiptoe on). Stocky animals stand flatter on big paws.
+    // Lizards and crocodilians sprawl: the upper leg reaches out sideways,
+    // the lower drops to the ground.
     for (int side = 0; side < 2; ++side) {
         const float sx = side == 0 ? 1.0f : -1.0f;
         const int fu = side == 0 ? FrontUpperL : FrontUpperR;
         const int hu = side == 0 ? HindUpperL : HindUpperR;
+        if (s.sprawl) {
+            for (int leg = 0; leg < 2; ++leg) {
+                const int u = leg == 0 ? fu : hu;
+                const float z = leg == 0 ? L * 0.36f : -L * 0.36f;
+                const float top = leg == 0 ? h : rump;
+                const glm::vec3 hip(sx * w * 0.4f, top - d * 0.55f, z);
+                const float reach = std::max(top * 0.75f, w * 0.35f);
+                m_joint[u] = hip;
+                m_joint[u + 1] = hip + glm::vec3(sx * reach, -top * 0.08f, leg == 0 ? reach * 0.15f : -reach * 0.1f);
+                m_joint[u + 2] = {m_joint[u + 1].x + sx * reach * 0.12f, top * 0.12f, m_joint[u + 1].z};
+                m_end[u + 2] = {m_joint[u + 2].x + sx * reach * 0.18f, 0.0f, m_joint[u + 2].z + reach * 0.3f};
+            }
+            continue;
+        }
         // Hind: hip, stifle (forward), hock (back), hoof.
         const glm::vec3 hip(sx * w * 0.38f, rump - d * 0.52f, -L * 0.34f);
         const float hy = hip.y;
-        const float footFrac = glm::mix(0.27f, 0.12f, st);
+        float footFrac = glm::mix(0.27f, 0.12f, st);
         const float upperFrac = glm::mix(0.34f, 0.46f, st);
+        if (s.hopper)
+            footFrac = 0.1f;
         m_joint[hu] = hip;
-        m_joint[hu + 1] = hip + glm::vec3(0.0f, -hy * upperFrac, hy * glm::mix(0.11f, 0.05f, st));
-        m_joint[hu + 2] = {hip.x, hy * footFrac, hip.z - hy * glm::mix(0.12f, 0.02f, st)};
-        m_end[hu + 2] = {hip.x, 0.0f, m_joint[hu + 2].z + hy * glm::mix(0.03f, 0.1f, st)};
+        m_joint[hu + 1] = hip + glm::vec3(0.0f, -hy * upperFrac, hy * glm::mix(0.11f, 0.05f, st) * (s.hopper ? 2.5f : 1.0f));
+        m_joint[hu + 2] = {hip.x, hy * footFrac, hip.z - hy * glm::mix(0.12f, 0.02f, st) * (s.hopper ? 2.0f : 1.0f)};
+        m_end[hu + 2] = {hip.x, 0.0f, m_joint[hu + 2].z + hy * (s.hopper ? 0.55f : glm::mix(0.03f, 0.1f, st))};
         // Front: shoulder, elbow (back), knee, hoof.
         const glm::vec3 shoulder(sx * w * 0.33f, h - d * 0.6f, L * 0.36f);
         const float sy = shoulder.y;
         m_joint[fu] = shoulder;
+        if (s.hopper) { // short arms held up in front of the chest
+            m_joint[fu + 1] = shoulder + glm::vec3(0.0f, -sy * 0.2f, sy * 0.05f);
+            m_joint[fu + 2] = shoulder + glm::vec3(0.0f, -sy * 0.42f, sy * 0.14f);
+            m_end[fu + 2] = m_joint[fu + 2] + glm::vec3(0.0f, -sy * 0.08f, sy * 0.06f);
+            continue;
+        }
         m_joint[fu + 1] = shoulder + glm::vec3(0.0f, -sy * glm::mix(0.3f, 0.36f, st), -sy * 0.06f);
         m_joint[fu + 2] = {shoulder.x, sy * glm::mix(0.26f, 0.12f, st), shoulder.z - sy * 0.03f};
         m_end[fu + 2] = {shoulder.x, 0.0f, m_joint[fu + 2].z + sy * glm::mix(0.03f, 0.1f, st)};
@@ -138,8 +191,15 @@ AnimalSkeleton::AnimalSkeleton(const AnimalLook& look) : m_look(look)
     m_radius[Pelvis] = std::min(w, d) * 0.5f;
     m_radius[Chest] = std::min(w * 1.05f, d) * 0.5f;
     m_radius[Neck] = d * 0.22f;
-    m_radius[Head] = s.headLength * k * 0.3f;
-    m_radius[Tail] = std::max(0.02f, s.tailLength * k * (s.canid ? 0.16f : 0.12f));
+    m_radius[Head] = s.headLength * k * 0.3f * (s.trunk ? 1.6f : s.tusks == Tusks::Hippo ? 1.25f : s.feline ? 1.2f : 1.0f);
+    float tailR = s.tail == TailKind::Bushy ? 0.16f : 0.12f;
+    if (s.tail == TailKind::Thick)
+        tailR = 0.2f;
+    else if (s.tail == TailKind::Flat)
+        tailR = 0.3f;
+    m_radius[Tail] = std::max(0.012f, std::min(s.tailLength * k * tailR, d * 0.42f));
+    if (s.tail == TailKind::Thick)
+        m_radius[Tail] = std::max(m_radius[Tail], std::min(w, d) * 0.3f);
     for (int b : {FrontUpperL, FrontUpperR, HindUpperL, HindUpperR}) {
         m_radius[b] = lt * 1.25f;
         m_radius[b + 1] = lt * 0.7f;
@@ -179,6 +239,10 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     auto rx = [&](float a) { return glm::angleAxis(a, X); };
 
     const int uppers[4] = {FrontUpperL, FrontUpperR, HindUpperL, HindUpperR};
+    if (s.sprawl) { // a lizard's diagonal walk whatever the speed
+        off[0] = 0.5f; off[1] = 0.0f; off[2] = 0.0f; off[3] = 0.5f;
+        duty = 0.6f;
+    }
     for (int i = 0; i < 4; ++i) {
         const float ph = m.phase + off[i];
         const float sph = ph - std::floor(ph);
@@ -194,6 +258,18 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
         }
         const int u = uppers[i];
         const bool front = i < 2;
+        if (s.sprawl) {
+            // The upper leg sweeps forward and back round the hip, lifting the knee to step.
+            const float sx = (i == 0 || i == 2) ? 1.0f : -1.0f;
+            out.local[size_t(u)] = glm::angleAxis(-swing * 0.9f * sx, Y) * glm::angleAxis(lift * 0.45f * sx, glm::vec3(0, 0, 1));
+            out.local[size_t(u + 1)] = glm::angleAxis(swing * 0.3f * sx, Y);
+            continue;
+        }
+        if (s.hopper && front) { // the little arms hang, swaying a touch
+            out.local[size_t(u)] = rx(swing * 0.15f + 0.2f);
+            out.local[size_t(u + 1)] = rx(-0.3f);
+            continue;
+        }
         if (front) {
             out.local[size_t(u)] = rx(swing * 0.75f - lift * 0.25f);
             out.local[size_t(u + 1)] = rx(lift * 1.25f);
@@ -216,6 +292,21 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
         out.rootOffset.y = -std::abs(std::sin(tau * m.phase * 2.0f)) * 0.015f * h * moving;
         out.local[Pelvis] = glm::angleAxis(std::sin(tau * m.phase) * 0.03f * moving, glm::vec3(0, 0, 1));
     }
+    if (s.sprawl) { // the spine snakes from side to side with each step
+        const float wave = std::sin(tau * m.phase) * 0.16f * moving;
+        out.rootOffset.y = 0.0f;
+        out.local[Pelvis] = glm::angleAxis(wave, Y);
+        out.local[Chest] = glm::angleAxis(-wave * 1.6f, Y);
+    }
+    if (s.hopper) {
+        // Sitting up on the tail when still; leaning flat out when bounding.
+        const float sit = 0.6f * (1.0f - moving);
+        out.local[Pelvis] = rx(-sit) * out.local[Pelvis];
+        out.rootOffset += glm::vec3(0.0f, h * 0.12f * (1.0f - moving), -sk.length() * 0.15f * (1.0f - moving));
+        for (int b : {HindUpperL, HindUpperR})
+            out.local[size_t(b)] = rx(sit * 0.9f) * out.local[size_t(b)];
+        out.local[Tail] = rx(sit * 0.6f);
+    }
     // Lean into turns and bend the spine round them.
     const float bend = std::clamp(m.turn * 0.12f, -0.25f, 0.25f);
     out.local[Chest] = glm::angleAxis(bend, Y) * out.local[Chest];
@@ -237,7 +328,13 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
 
     // Neck and head: grazing, alert, looking round, bobbing with the walk.
     float neck = 0.0f, head = 0.0f;
-    neck += m.graze * (1.0f + 0.25f * (1.0f - s.neckAngle));
+    // Tall necks browse rather than reach the grass; lizards barely dip their heads.
+    float reach = std::clamp(1.1f - (s.neckLength * sk.size() - 0.8f) * 0.5f, 0.35f, 1.0f);
+    if (s.sprawl || s.shell)
+        reach = 0.15f;
+    if (s.hopper)
+        neck += 0.45f * (1.0f - moving);
+    neck += m.graze * (1.0f + 0.25f * (1.0f - s.neckAngle)) * reach;
     head += m.graze * 0.55f;
     neck -= m.alert * 0.32f;
     head -= m.alert * 0.12f;
@@ -254,10 +351,20 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     out.local[Head] = glm::angleAxis(yaw * 0.4f, Y) * rx(head);
 
     // Tail: a lazy swish, up in alarm (the whitetail's flag), streaming behind at a run.
-    const float swish = std::sin(m.time * 2.3f) * 0.25f * (1.0f - m.tailUp);
+    float swish = std::sin(m.time * 2.3f) * 0.25f * (1.0f - m.tailUp);
     float lift = m.tailUp * 1.45f;
-    if (s.canid)
-        lift = std::max(lift, 0.55f * moving * (gait == Gait::Gallop ? 1.0f : 0.4f));
+    if (s.tail == TailKind::Bushy || s.tail == TailKind::Long)
+        lift = std::max(lift, 0.55f * moving * (gait == Gait::Gallop || gait == Gait::Bound ? 1.0f : 0.4f));
+    if (s.tail == TailKind::Thick) { // heavy: drags and sways with the walk
+        lift = std::min(lift, 0.2f);
+        swish = s.sprawl ? std::sin(tau * m.phase - 1.2f) * 0.3f * moving + std::sin(m.time * 0.7f) * 0.08f : swish * 0.3f;
+    }
+    if (s.tail == TailKind::Long)
+        swish = std::sin(m.time * 1.3f) * 0.35f;
+    if (s.hopper) {
+        out.local[Tail] = glm::angleAxis(swish * 0.2f, Y) * out.local[Tail];
+        return;
+    }
     out.local[Tail] = glm::angleAxis(swish, Y) * rx(lift);
 }
 
@@ -265,6 +372,12 @@ void deathPose(const AnimalSkeleton& sk, float side, AnimalPose& out)
 {
     out = AnimalPose{};
     const float sgn = side >= 0.0f ? 1.0f : -1.0f;
+    if (sk.info().sprawl) { // a lizard just goes flat, legs splayed
+        out.rootOffset = glm::vec3(0.0f, -(sk.joint(Chest).y - sk.radius(Chest) * 0.9f), 0.0f);
+        out.local[Neck] = glm::angleAxis(sgn * 0.3f, glm::vec3(0, 1, 0));
+        out.local[Tail] = glm::angleAxis(-sgn * 0.4f, glm::vec3(0, 1, 0));
+        return;
+    }
     // Lying on its side: the body rolled 90 degrees, legs out stiff, neck stretched.
     out.local[Pelvis] = glm::angleAxis(sgn * 1.5f, glm::vec3(0, 0, 1));
     out.rootOffset = glm::vec3(0.0f, -sk.height() * 0.55f + sk.radius(Chest) * 0.9f, 0.0f);
@@ -349,18 +462,56 @@ glm::vec3 vitalsPoint(const AnimalSkeleton& sk, const AnimalBones& bones)
     return c.position + c.rotation * (local - sk.joint(Chest));
 }
 
+
 // ---------------------------------------------------------------------------
 // The body mesh
 
 namespace {
 
-enum class Part { Body, Neck, Head, Muzzle, Ear, Eye, Nose, Tail, Leg, Hoof, Antler, Tusk };
+enum class Part { Body, Neck, Head, Muzzle, Ear, Eye, Nose, Tail, Leg, Hoof, Antler, Tusk, Trunk, Mane, Shell, Quill };
 
 struct PartRange {
     size_t first, last;
     Part part;
     std::vector<int> bones; // candidate bones for its skin weights
 };
+
+float lum(const glm::vec3& c) { return c.r * 0.3f + c.g * 0.59f + c.b * 0.11f; }
+
+float fract(float x) { return x - std::floor(x); }
+
+uint32_t cellHash(int x, int y, int z, uint32_t seed)
+{
+    uint32_t h = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u ^ seed * 2654435761u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return h;
+}
+
+// Cell noise: distance to the nearest and second-nearest jittered point, and the nearest point's hash.
+void cells(const glm::vec3& p, float size, uint32_t seed, float& d1, float& d2, uint32_t& id)
+{
+    const glm::vec3 q = p / size;
+    const glm::ivec3 c(int(std::floor(q.x)), int(std::floor(q.y)), int(std::floor(q.z)));
+    d1 = d2 = 1e9f;
+    id = 0;
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const glm::ivec3 n = c + glm::ivec3(dx, dy, dz);
+                const uint32_t h = cellHash(n.x, n.y, n.z, seed);
+                const glm::vec3 jitter(float(h & 255u) / 255.0f, float((h >> 8) & 255u) / 255.0f, float((h >> 16) & 255u) / 255.0f);
+                const float d = glm::length(glm::vec3(n) + jitter * 0.8f + 0.1f - q);
+                if (d < d1) {
+                    d2 = d1;
+                    d1 = d;
+                    id = h;
+                } else if (d < d2) {
+                    d2 = d;
+                }
+            }
+}
 
 class BodyBuilder {
 public:
@@ -375,12 +526,21 @@ public:
             leg(u, true);
         for (int u : {HindUpperL, HindUpperR})
             leg(u, false);
-        if (m_s.antlersOnMales && m_sk.look().male)
+        const bool male = m_sk.look().male;
+        if (m_s.horns != Horns::None && (male || m_s.hornsOnFemales))
             for (float side : {1.0f, -1.0f})
-                antler(side);
-        if (m_s.tusks)
+                horn(side, male);
+        if (m_s.tusks != Tusks::None && (m_s.tusks != Tusks::Elephant || male || m_detailed))
             for (float side : {1.0f, -1.0f})
-                tusk(side);
+                tusk(side, male);
+        if (m_s.trunk)
+            trunk();
+        if (m_s.shell)
+            shell();
+        if (m_s.quills && m_detailed)
+            quills();
+        if (m_s.spines && m_detailed)
+            spines();
         return finish();
     }
 
@@ -389,6 +549,73 @@ private:
 
     void begin() { m_start = m_mb.vertexCount(); }
     void end(Part part, std::vector<int> bones) { m_parts.push_back({m_start, m_mb.vertexCount(), part, std::move(bones)}); }
+
+    // Smooth a loft by putting `per` rings between each pair (detailed bodies only), so
+    // stripes and spots have the vertices to show on.
+    std::vector<LoftRing> refine(const std::vector<LoftRing>& rings, int per) const
+    {
+        if (!m_detailed || per <= 1 || rings.size() < 2)
+            return rings;
+        std::vector<LoftRing> out;
+        auto at = [&](int i) { return rings[size_t(std::clamp(i, 0, int(rings.size()) - 1))]; };
+        for (size_t i = 0; i + 1 < rings.size(); ++i) {
+            const LoftRing p0 = at(int(i) - 1), p1 = at(int(i)), p2 = at(int(i) + 1), p3 = at(int(i) + 2);
+            for (int k = 0; k < per; ++k) {
+                const float t = float(k) / float(per);
+                // Catmull-Rom for the centre line, smoothstep for the radii (never overshooting to nothing).
+                const float t2 = t * t, t3 = t2 * t;
+                const glm::vec3 c = 0.5f * ((2.0f * p1.center) + (-p0.center + p2.center) * t +
+                                            (2.0f * p0.center - 5.0f * p1.center + 4.0f * p2.center - p3.center) * t2 +
+                                            (-p0.center + 3.0f * p1.center - 3.0f * p2.center + p3.center) * t3);
+                const float sm = smooth01(t);
+                out.push_back({c, glm::mix(p1.ra, p2.ra, sm), glm::mix(p1.rb, p2.rb, sm), glm::mix(p1.color, p2.color, t)});
+            }
+        }
+        out.push_back(rings.back());
+        return out;
+    }
+
+    // A curved tube through points (horns, tusks, a trunk): each stretch lofted in its own frame.
+    void tube(const std::vector<glm::vec3>& pts, const std::vector<float>& radii, const glm::vec3& colour, int sides)
+    {
+        if (pts.size() < 2)
+            return;
+        glm::vec3 a, b;
+        sidesOf(glm::normalize(pts[1] - pts[0]), a, b);
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            const glm::vec3 dir = glm::normalize(pts[i + 1] - pts[i]);
+            // Carry the frame along (parallel transport) so the stretches line up.
+            a = glm::normalize(a - dir * glm::dot(a, dir));
+            if (!std::isfinite(a.x) || glm::length(a) < 0.5f)
+                sidesOf(dir, a, b);
+            b = glm::normalize(glm::cross(dir, a));
+            const bool last = i + 2 == pts.size();
+            m_mb.loft({{pts[i], radii[i], radii[i], colour}, {pts[i + 1], radii[i + 1], radii[i + 1], colour}}, a, b, sides,
+                      Material::Plain, i == 0, last);
+        }
+    }
+
+    // The torso's outline: where its surface is at a fraction along it (-0.62 rump .. 0.58 chest) and an angle round it.
+    struct Ring {
+        float z, top, hd, hw;
+    };
+    std::vector<Ring> m_torso;
+    glm::vec3 torsoSurface(float z, float angle) const
+    {
+        // angle 0 = straight up, +pi/2 = the left side.
+        const Ring* lo = &m_torso.front();
+        const Ring* hi = &m_torso.back();
+        for (size_t i = 0; i + 1 < m_torso.size(); ++i)
+            if (z >= m_torso[i].z && z <= m_torso[i + 1].z) {
+                lo = &m_torso[i];
+                hi = &m_torso[i + 1];
+                break;
+            }
+        const float t = hi->z > lo->z ? std::clamp((z - lo->z) / (hi->z - lo->z), 0.0f, 1.0f) : 0.0f;
+        const float top = glm::mix(lo->top, hi->top, t), hd = glm::mix(lo->hd, hi->hd, t), hw = glm::mix(lo->hw, hi->hw, t);
+        const float cy = top - hd;
+        return {std::sin(angle) * hw, cy + std::cos(angle) * hd, z};
+    }
 
     void torso()
     {
@@ -403,25 +630,45 @@ private:
             {0.12f, 0.98f, 0.96f, 1.0f},   {0.28f, 1.0f, 1.0f, 1.0f},      {0.42f, 0.92f, 0.98f, 1.0f},
             {0.52f, 0.72f, 0.82f, 0.98f},  {0.58f, 0.34f, 0.5f, 0.9f},
         };
-        const bool hump = m_s.hump;
+        if (m_s.tail == TailKind::Thick) { // the rump runs on into a thick tail
+            prof[0] = {-0.64f, 0.5f, 0.55f, 0.94f};
+            prof[1] = {-0.58f, 0.7f, 0.75f, 0.97f};
+        }
+        if (m_s.sprawl) // lizards are flat
+            for (P& p : prof)
+                p.d *= 0.9f;
         std::vector<LoftRing> rings;
+        m_torso.clear();
         for (const P& p : prof) {
             const float z = p.z * L;
             // The back line runs from the rump to the withers.
             const float t = std::clamp((p.z + 0.6f) / 1.2f, 0.0f, 1.0f);
             float top = glm::mix(rump, h, t) * p.top;
             float hd = d * 0.5f * p.d;
+            float hw = w * 0.5f * p.w;
             // A deer's belly tucks up at the flank; a bear's hangs.
             if (p.z > -0.3f && p.z < 0.1f)
                 hd *= glm::mix(0.9f, 1.0f, m_s.stocky);
-            if (hump && p.z > 0.2f && p.z < 0.5f) {
+            if (m_s.hump && p.z > 0.2f && p.z < 0.5f) {
                 top += d * 0.12f;
                 hd += d * 0.06f;
             }
-            rings.push_back({{0.0f, top - hd, z}, w * 0.5f * p.w, hd, glm::vec3(1.0f)});
+            if (m_s.mane == Mane::Shaggy && p.z > -0.05f) { // a bison's great shaggy front
+                const float f = smooth01((p.z + 0.05f) / 0.3f);
+                top += d * 0.16f * f;
+                hd += d * 0.12f * f;
+                hw *= 1.0f + 0.12f * f;
+            }
+            if (m_s.humps > 0) { // a camel's hump
+                const float c = std::exp(-std::pow((p.z - 0.02f) / 0.22f, 2.0f));
+                top += d * 0.55f * c;
+                hd += d * 0.27f * c;
+            }
+            rings.push_back({{0.0f, top - hd, z}, hw, hd, glm::vec3(1.0f)});
+            m_torso.push_back({z, top, hd, hw});
         }
         begin();
-        m_mb.loft(rings, {1, 0, 0}, {0, 1, 0}, seg(22, 10), Material::Plain);
+        m_mb.loft(refine(rings, 3), {1, 0, 0}, {0, 1, 0}, seg(24, 10), Material::Plain);
         end(Part::Body, {Pelvis, Chest, Neck, HindUpperL, HindUpperR, FrontUpperL, FrontUpperR, Tail});
     }
 
@@ -435,6 +682,7 @@ private:
         sidesOf(nd, a, b);
         const float headR = m_sk.radius(Head);
         const float nl = glm::length(n1 - n0);
+        const bool male = m_sk.look().male;
         // The neck: thick where it joins the shoulders, narrowing to the head.
         std::vector<LoftRing> neck = {
             {n0 - nd * (d * 0.3f), w * 0.36f, d * 0.4f, glm::vec3(1)},
@@ -442,17 +690,49 @@ private:
             {n0 + nd * (nl * 0.55f), w * 0.22f, d * 0.26f, glm::vec3(1)},
             {n1 + nd * (headR * 0.2f), headR * 0.85f, headR * 1.0f, glm::vec3(1)},
         };
-        if (m_s.stocky > 0.5f || m_s.tusks) // bears and boar: hardly any neck to speak of
+        if (nl > d * 1.4f) // a long neck (giraffe, camel, llama) stays slim all the way
+            for (size_t i = 1; i < 3; ++i) {
+                neck[i].ra = std::min(neck[i].ra, headR * 1.15f);
+                neck[i].rb = std::min(neck[i].rb, headR * 1.35f);
+            }
+        if (m_s.stocky > 0.5f || m_s.tusks == Tusks::Boar) // bears and boar: hardly any neck to speak of
             for (LoftRing& r : neck) {
                 r.ra *= 1.25f;
                 r.rb *= 1.2f;
             }
-        if (m_sk.look().species == SpeciesId::Elk) // a shaggy mane
+        if (m_sk.look().species == SpeciesId::Elk || m_s.mane == Mane::Shaggy) // a shaggy mane
             for (size_t i = 1; i < 3; ++i)
-                neck[i].rb *= 1.18f;
+                neck[i].rb *= m_s.mane == Mane::Shaggy ? 1.4f : 1.18f;
         begin();
-        m_mb.loft(neck, a, b, seg(16, 8), Material::Plain, false, false);
+        m_mb.loft(refine(neck, 3), a, b, seg(16, 8), Material::Plain, false, false);
         end(Part::Neck, {Chest, Neck, Head});
+
+        // Manes.
+        if (m_s.mane == Mane::Ridge) { // an upright crest along the top of the neck
+            std::vector<LoftRing> crest;
+            const int n = 6;
+            for (int i = 0; i <= n; ++i) {
+                const float t = float(i) / float(n);
+                const glm::vec3 c = glm::mix(n0 - nd * (d * 0.1f), n1 + nd * (headR * 0.1f), t);
+                const float rr = glm::mix(neck[1].rb, headR, t);
+                const float tall = (m_sk.look().species == SpeciesId::WildHorse ? 0.32f : 0.22f) * rr * (1.0f - 0.4f * t);
+                crest.push_back({c + b * (rr * 0.85f + tall * 0.5f), rr * 0.12f, tall, glm::vec3(1)});
+            }
+            begin();
+            m_mb.loft(refine(crest, 2), a, b, seg(8, 4), Material::Plain);
+            end(Part::Mane, {Chest, Neck, Head});
+        } else if (m_s.mane == Mane::Lion && (male || !m_s.maneMalesOnly)) { // a great ruff round the head and neck
+            std::vector<LoftRing> ruff = {
+                {n0 - nd * (d * 0.25f), w * 0.4f, d * 0.45f, glm::vec3(1)},
+                {n0 + nd * (nl * 0.3f), w * 0.55f, d * 0.6f, glm::vec3(1)},
+                {n1 - nd * (headR * 0.2f), headR * 2.0f, headR * 2.2f, glm::vec3(1)},
+                {n1 + nd * (headR * 0.5f), headR * 1.7f, headR * 1.9f, glm::vec3(1)},
+                {n1 + nd * (headR * 0.75f), headR * 0.9f, headR * 1.1f, glm::vec3(1)},
+            };
+            begin();
+            m_mb.loft(refine(ruff, 2), a, b, seg(16, 8), Material::Plain);
+            end(Part::Mane, {Chest, Neck, Head});
+        }
 
         // The head: skull to the tip of the nose.
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
@@ -462,9 +742,16 @@ private:
         float muzzleW = 0.45f, muzzleH = 0.5f;
         if (m_s.canid) { muzzleW = 0.32f; muzzleH = 0.34f; }
         if (m_s.stocky > 0.5f) { muzzleW = 0.42f; muzzleH = 0.42f; }
-        if (m_s.tusks) { muzzleW = 0.42f; muzzleH = 0.48f; }
-        if (m_s.longEars) { muzzleW = 0.6f; muzzleH = 0.62f; }
-        const float skullW = headR * (m_s.stocky > 0.5f ? 1.25f : 1.0f), skullH = headR * 1.05f;
+        if (m_s.tusks == Tusks::Boar) { muzzleW = 0.42f; muzzleH = 0.48f; }
+        if (m_s.feline) { muzzleW = 0.62f; muzzleH = 0.55f; }
+        if (m_s.muzzleWidth > 0.0f) { muzzleW = m_s.muzzleWidth; muzzleH = m_s.muzzleHeight; }
+        float skullW = headR * (m_s.stocky > 0.5f ? 1.25f : 1.0f), skullH = headR * 1.05f;
+        if (m_s.sprawl) { // a flat reptile skull
+            skullW *= 1.1f;
+            skullH *= 0.62f;
+        }
+        if (m_s.feline)
+            skullW *= 1.1f;
         std::vector<LoftRing> head = {
             {h0 - hd * (headR * 0.55f), skullW * 0.55f, skullH * 0.6f, glm::vec3(1)},
             {h0 - hd * (headR * 0.1f), skullW * 0.98f, skullH * 1.0f, glm::vec3(1)},
@@ -473,14 +760,29 @@ private:
             {h0 + hd * (hl * 0.9f) - b * (headR * 0.12f), skullW * muzzleW, skullH * muzzleH, glm::vec3(1)},
             {h0 + hd * (hl * 1.0f) - b * (headR * 0.14f), skullW * muzzleW * 0.55f, skullH * muzzleH * 0.55f, glm::vec3(1)},
         };
+        if (m_s.sprawl) // a long snout, as wide at the tip as the middle
+            head[5] = {h0 + hd * (hl * 1.0f) - b * (headR * 0.1f), skullW * muzzleW * 0.85f, skullH * muzzleH * 0.7f, glm::vec3(1)};
         begin();
-        m_mb.loft(head, a, b, seg(16, 8), Material::Plain);
+        m_mb.loft(refine(head, 2), a, b, seg(16, 8), Material::Plain);
         end(Part::Head, {Head});
+        m_skullW = skullW;
+        m_skullH = skullH;
+
+        // Beard / dewlap.
+        if (m_s.mane == Mane::Beard) {
+            const glm::vec3 chin = h0 + hd * (hl * (m_sk.look().species == SpeciesId::Moose ? 0.15f : 0.55f)) - b * (skullH * 0.95f);
+            begin();
+            m_mb.loft({{chin + b * (headR * 0.2f), headR * 0.25f, headR * 0.25f, glm::vec3(1)},
+                       {chin - b * (headR * 0.5f), headR * 0.2f, headR * 0.22f, glm::vec3(1)},
+                       {chin - b * (headR * 1.0f) - hd * (headR * 0.1f), headR * 0.06f, headR * 0.08f, glm::vec3(1)}},
+                      a, hd, seg(8, 4), Material::Plain);
+            end(Part::Mane, {Head});
+        }
 
         // Nose and eyes.
         const glm::vec3 tip = h0 + hd * hl - b * (headR * 0.14f);
         begin();
-        if (m_s.tusks) { // a boar's flat disc of a snout
+        if (m_s.tusks == Tusks::Boar) { // a boar's flat disc of a snout
             m_mb.ellipsoid(tip, glm::vec3(skullW * muzzleW * 0.62f, skullH * muzzleH * 0.6f, headR * 0.08f), glm::vec3(1),
                            Material::Plain, seg(12, 6), seg(6, 4));
         } else {
@@ -490,34 +792,68 @@ private:
         end(Part::Nose, {Head});
         if (m_detailed)
             for (float side : {1.0f, -1.0f}) {
-                const glm::vec3 eye = h0 + hd * (hl * 0.3f) + a * (side * skullW * 0.78f) + b * (skullH * 0.35f);
+                glm::vec3 eye = h0 + hd * (hl * 0.3f) + a * (side * skullW * 0.78f) + b * (skullH * 0.35f);
+                if (m_s.sprawl || m_s.tusks == Tusks::Hippo) // eyes up on top, to see over the water
+                    eye = h0 + hd * (hl * 0.15f) + a * (side * skullW * 0.55f) + b * (skullH * 0.85f);
                 begin();
-                m_mb.ellipsoid(eye, glm::vec3(headR * 0.14f), glm::vec3(1), Material::Plain, 8, 6);
+                m_mb.ellipsoid(eye, glm::vec3(headR * (m_s.sprawl ? 0.18f : 0.14f)), glm::vec3(1), Material::Plain, 8, 6);
                 end(Part::Eye, {Head});
             }
 
         // Ears.
+        if (m_s.ears == Ears::None)
+            return;
         for (float side : {1.0f, -1.0f}) {
             glm::vec3 base = h0 + hd * (-headR * 0.05f) + a * (side * skullW * 0.55f) + b * (skullH * 0.75f);
             glm::vec3 dir;
             float len, wid;
-            if (m_s.longEars) { dir = glm::normalize(b * 1.0f + a * (side * 0.25f) - hd * 0.45f); len = headR * 3.4f; wid = headR * 0.5f; }
-            else if (m_s.canid) { dir = glm::normalize(b * 1.0f + a * (side * 0.3f) - hd * 0.1f); len = headR * 1.35f; wid = headR * 0.55f; }
-            else if (m_s.stocky > 0.5f) { dir = glm::normalize(b + a * (side * 0.5f)); len = headR * 0.55f; wid = headR * 0.38f; }
-            else if (m_s.tusks) { dir = glm::normalize(b * 0.7f + a * (side * 0.6f) + hd * 0.3f); len = headR * 1.0f; wid = headR * 0.5f; }
-            else { dir = glm::normalize(b * 0.55f + a * (side * 1.0f) - hd * 0.2f); len = headR * 1.8f; wid = headR * 0.65f; } // deer: big, out to the side
-            glm::vec3 ea, eb;
-            sidesOf(dir, ea, eb);
+            switch (m_s.ears) {
+            case Ears::Long: dir = glm::normalize(b * 1.0f + a * (side * 0.25f) - hd * 0.45f); len = headR * 3.4f; wid = headR * 0.5f; break;
+            case Ears::Pointed: dir = glm::normalize(b * 1.0f + a * (side * 0.3f) - hd * 0.1f); len = headR * 1.35f; wid = headR * 0.55f; break;
+            case Ears::Tufted: dir = glm::normalize(b * 1.0f + a * (side * 0.35f) - hd * 0.05f); len = headR * 1.05f; wid = headR * 0.55f; break;
+            case Ears::Round:
+                dir = glm::normalize(b + a * (side * 0.5f));
+                len = headR * (m_s.feline ? 0.7f : 0.55f);
+                wid = headR * (m_s.feline ? 0.5f : 0.38f);
+                break;
+            case Ears::Upright: dir = glm::normalize(b * 1.0f + a * (side * 0.45f) - hd * 0.15f); len = headR * 1.5f; wid = headR * 0.45f; break;
+            case Ears::Tiny: dir = glm::normalize(b + a * (side * 0.8f)); len = headR * 0.3f; wid = headR * 0.25f; break;
+            case Ears::Fan: // great flapping ears hanging back over the shoulders
+                base = h0 - hd * (headR * 0.2f) + a * (side * skullW * 0.75f) + b * (skullH * 0.35f);
+                dir = glm::normalize(-hd * 0.35f + a * (side * 0.55f) - b * 0.75f);
+                len = headR * 2.1f;
+                wid = headR * 1.4f;
+                break;
+            default:
+                if (m_s.tusks == Tusks::Boar) { dir = glm::normalize(b * 0.7f + a * (side * 0.6f) + hd * 0.3f); len = headR * 1.0f; wid = headR * 0.5f; }
+                else { dir = glm::normalize(b * 0.55f + a * (side * 1.0f) - hd * 0.2f); len = headR * 1.8f; wid = headR * 0.65f; } // deer: big, out to the side
+                break;
+            }
+            len *= m_s.earScale;
+            wid *= std::sqrt(m_s.earScale);
             // Flatten the ear: wide one way, thin the other (facing forward).
-            const glm::vec3 flatA = glm::normalize(glm::cross(dir, hd)), flatB = glm::normalize(glm::cross(dir, flatA));
+            glm::vec3 flatA = glm::normalize(glm::cross(dir, hd)), flatB = glm::normalize(glm::cross(dir, flatA));
+            if (m_s.ears == Ears::Fan) { // the fan lies flat against the side of the head
+                flatA = glm::normalize(glm::cross(dir, a));
+                flatB = glm::normalize(glm::cross(dir, flatA));
+            }
+            const bool pointed = m_s.ears == Ears::Pointed || m_s.ears == Ears::Tufted;
             std::vector<LoftRing> ear = {
                 {base, wid * 0.55f, wid * 0.22f, glm::vec3(1)},
                 {base + dir * (len * 0.4f), wid, wid * 0.25f, glm::vec3(1)},
                 {base + dir * (len * 0.8f), wid * 0.6f, wid * 0.16f, glm::vec3(1)},
-                {base + dir * len, wid * (m_s.canid ? 0.08f : 0.22f), wid * 0.06f, glm::vec3(1)},
+                {base + dir * len, wid * (pointed ? 0.08f : 0.22f), wid * 0.06f, glm::vec3(1)},
             };
+            if (m_s.ears == Ears::Fan) {
+                ear = {{base, wid * 0.35f, wid * 0.05f, glm::vec3(1)},
+                       {base + dir * (len * 0.3f), wid * 0.95f, wid * 0.06f, glm::vec3(1)},
+                       {base + dir * (len * 0.7f), wid, wid * 0.06f, glm::vec3(1)},
+                       {base + dir * len, wid * 0.45f, wid * 0.04f, glm::vec3(1)}};
+            }
             begin();
             m_mb.loft(ear, flatA, flatB, seg(10, 6), Material::Plain);
+            if (m_s.ears == Ears::Tufted) // the black tufts
+                tube({base + dir * (len * 0.95f), base + dir * (len * 1.45f)}, {wid * 0.08f, wid * 0.01f}, glm::vec3(0.03f), 4);
             end(Part::Ear, {Head});
         }
     }
@@ -531,24 +867,62 @@ private:
         const float tl = glm::length(t1 - t0);
         const float r = m_sk.radius(Tail);
         std::vector<LoftRing> rings;
-        if (m_s.canid) { // bushy
+        switch (m_s.tail) {
+        case TailKind::Bushy:
             rings = {{t0 - td * (r * 0.5f), r * 0.5f, r * 0.5f, glm::vec3(1)}, {t0 + td * (tl * 0.15f), r * 0.75f, r * 0.75f, glm::vec3(1)},
                      {t0 + td * (tl * 0.5f), r * 1.15f, r * 1.1f, glm::vec3(1)}, {t0 + td * (tl * 0.82f), r * 0.95f, r * 0.9f, glm::vec3(1)},
                      {t1, r * 0.25f, r * 0.25f, glm::vec3(1)}};
-        } else if (m_s.longEars) { // a cotton ball
+            break;
+        case TailKind::Cotton:
             begin();
             m_mb.ellipsoid(t0 + td * (tl * 0.4f), glm::vec3(r * 1.6f), glm::vec3(1), Material::Plain, seg(10, 6), seg(6, 4));
             end(Part::Tail, {Tail});
             return;
-        } else if (m_sk.look().species == SpeciesId::Whitetail) { // broad and flat
+        case TailKind::Flag: // broad and flat
             rings = {{t0 - td * (r * 0.4f), r * 0.8f, r * 0.5f, glm::vec3(1)}, {t0 + td * (tl * 0.4f), r * 1.5f, r * 0.55f, glm::vec3(1)},
                      {t0 + td * (tl * 0.85f), r * 1.2f, r * 0.45f, glm::vec3(1)}, {t1, r * 0.3f, r * 0.2f, glm::vec3(1)}};
-        } else { // thin, with a tassel (boar), or a stub (bear, elk)
-            rings = {{t0 - td * (r * 0.4f), r * 0.9f, r * 0.9f, glm::vec3(1)}, {t0 + td * (tl * 0.5f), r * 0.6f, r * 0.6f, glm::vec3(1)},
-                     {t1, r * 0.3f, r * 0.3f, glm::vec3(1)}};
+            break;
+        case TailKind::Flat: // a beaver's scaly paddle
+            rings = {{t0 - td * (r * 0.3f), r * 0.6f, r * 0.45f, glm::vec3(1)}, {t0 + td * (tl * 0.2f), r * 1.4f, r * 0.25f, glm::vec3(1)},
+                     {t0 + td * (tl * 0.6f), r * 1.8f, r * 0.2f, glm::vec3(1)}, {t1, r * 1.1f, r * 0.15f, glm::vec3(1)}};
+            break;
+        case TailKind::Thick: { // reptiles: thick at the root, tapering to a point
+            const float root = m_s.sprawl ? std::min(m_s.bodyWidth, m_s.bodyDepth) * m_sk.size() * 0.42f : r;
+            rings = {{t0 - td * (root * 0.6f), root, root * 0.95f, glm::vec3(1)},
+                     {t0 + td * (tl * 0.25f), root * 0.72f, root * 0.75f, glm::vec3(1)},
+                     {t0 + td * (tl * 0.55f), root * 0.45f, root * 0.5f, glm::vec3(1)},
+                     {t0 + td * (tl * 0.82f), root * 0.22f, root * 0.25f, glm::vec3(1)},
+                     {t1, root * 0.04f, root * 0.04f, glm::vec3(1)}};
+            if (m_s.sprawl) // crocodilian tails are tall and flat, with a ridge on top
+                for (LoftRing& rr : rings)
+                    rr.ra *= 0.75f;
+            break;
+        }
+        case TailKind::Horse: { // a fall of hair from a short dock
+            rings = {{t0 - td * (r * 0.4f), r * 0.9f, r * 0.9f, glm::vec3(1)}, {t0 + td * (tl * 0.15f), r * 1.1f, r * 1.0f, glm::vec3(1)},
+                     {t0 + td * (tl * 0.6f), r * 1.6f, r * 1.2f, glm::vec3(1)}, {t1, r * 1.0f, r * 0.6f, glm::vec3(1)}};
+            break;
+        }
+        case TailKind::Tufted: // thin, with a tuft at the end
+        case TailKind::Long:
+        case TailKind::Thin:
+        default: {
+            const float rr = m_s.tail == TailKind::Long ? std::max(r, m_s.legThickness * m_sk.size() * 0.45f) : r;
+            rings = {{t0 - td * (rr * 0.4f), rr * 0.9f, rr * 0.9f, glm::vec3(1)}, {t0 + td * (tl * 0.5f), rr * 0.6f, rr * 0.6f, glm::vec3(1)},
+                     {t1, rr * 0.3f, rr * 0.3f, glm::vec3(1)}};
+            if (m_s.tail == TailKind::Long)
+                rings[2] = {t1, rr * 0.55f, rr * 0.55f, glm::vec3(1)};
+            if (m_s.tail == TailKind::Tufted)
+                rings = {{t0 - td * (rr * 0.4f), rr * 0.9f, rr * 0.9f, glm::vec3(1)},
+                         {t0 + td * (tl * 0.5f), rr * 0.45f, rr * 0.45f, glm::vec3(1)},
+                         {t0 + td * (tl * 0.8f), rr * 0.4f, rr * 0.4f, glm::vec3(1)},
+                         {t0 + td * (tl * 0.88f), rr * 1.0f, rr * 1.0f, glm::vec3(1)},
+                         {t1, rr * 0.2f, rr * 0.2f, glm::vec3(1)}};
+            break;
+        }
         }
         begin();
-        m_mb.loft(rings, a, b, seg(10, 6), Material::Plain);
+        m_mb.loft(refine(rings, 2), a, b, seg(10, 6), Material::Plain);
         end(Part::Tail, {Tail, Pelvis});
     }
 
@@ -559,35 +933,204 @@ private:
         const float st = m_s.stocky;
         const glm::vec3 j0 = m_sk.joint(upper), j1 = m_sk.joint(upper + 1), j2 = m_sk.joint(upper + 2), j3 = m_sk.end(upper + 2);
         const float w = m_s.bodyWidth * k, L = m_sk.length(), d = m_s.bodyDepth * k;
-        // The big muscles at the top (haunch, shoulder) blend into the body.
-        const float topW = front ? w * 0.2f : w * 0.26f;
-        const float topL = front ? L * 0.13f : L * 0.17f;
         const float side = j0.x > 0.0f ? 1.0f : -1.0f;
+        if (m_s.sprawl) {
+            // Out sideways, then down: two lofts with frames of their own.
+            begin();
+            m_mb.loft({{j0 - glm::vec3(side * lt, 0, 0), lt * 1.6f, lt * 1.4f, glm::vec3(1)},
+                       {glm::mix(j0, j1, 0.5f), lt * 1.15f, lt * 1.0f, glm::vec3(1)},
+                       {j1, lt * 0.85f, lt * 0.8f, glm::vec3(1)}},
+                      {0, 0, 1}, {0, 1, 0}, seg(10, 6), Material::Plain);
+            m_mb.loft({{j1 + glm::vec3(0, lt * 0.4f, 0), lt * 0.85f, lt * 0.85f, glm::vec3(1)},
+                       {j2, lt * 0.65f, lt * 0.65f, glm::vec3(1)},
+                       {j3 + glm::vec3(0, lt * 0.4f, 0), lt * 0.55f, lt * 0.55f, glm::vec3(1)}},
+                      {1, 0, 0}, {0, 0, 1}, seg(10, 6), Material::Plain);
+            end(Part::Leg, {front ? Chest : Pelvis, upper, upper + 1, upper + 2});
+            foot(upper, j3, lt);
+            return;
+        }
+        // The big muscles at the top (haunch, shoulder) blend into the body.
+        float topW = front ? w * 0.2f : w * 0.26f;
+        float topL = front ? L * 0.13f : L * 0.17f;
+        if (m_s.hopper && !front) { // a kangaroo's massive thighs
+            topW *= 1.4f;
+            topL *= 1.5f;
+        }
         const glm::vec3 inward(-side * lt * 0.3f, 0, 0);
+        float thick = 1.0f;
+        if (m_s.hopper)
+            thick = front ? 0.55f : 1.25f;
         std::vector<LoftRing> rings = {
             {j0 + glm::vec3(0.0f, d * 0.18f, 0.0f) + inward, topW * 0.8f, topL * 0.8f, glm::vec3(1)},
             {j0 + inward * 0.5f, topW, topL, glm::vec3(1)},
-            {glm::mix(j0, j1, 0.55f), lt * glm::mix(1.15f, 1.35f, st), lt * glm::mix(1.45f, 1.5f, st), glm::vec3(1)},
-            {j1, lt * glm::mix(0.68f, 1.05f, st), lt * glm::mix(0.8f, 1.1f, st), glm::vec3(1)},
-            {glm::mix(j1, j2, 0.5f), lt * glm::mix(0.5f, 0.95f, st), lt * glm::mix(0.6f, 0.95f, st), glm::vec3(1)},
-            {j2, lt * glm::mix(0.42f, 0.85f, st), lt * glm::mix(0.5f, 0.85f, st), glm::vec3(1)},
-            {glm::mix(j2, j3, 0.55f), lt * glm::mix(0.33f, 0.8f, st), lt * glm::mix(0.36f, 0.8f, st), glm::vec3(1)},
-            {j3 + glm::vec3(0.0f, lt * glm::mix(0.6f, 0.5f, st), 0.0f), lt * glm::mix(0.36f, 0.85f, st), lt * glm::mix(0.4f, 0.9f, st), glm::vec3(1)},
+            {glm::mix(j0, j1, 0.55f), lt * glm::mix(1.15f, 1.35f, st) * thick, lt * glm::mix(1.45f, 1.5f, st) * thick, glm::vec3(1)},
+            {j1, lt * glm::mix(0.68f, 1.05f, st) * thick, lt * glm::mix(0.8f, 1.1f, st) * thick, glm::vec3(1)},
+            {glm::mix(j1, j2, 0.5f), lt * glm::mix(0.5f, 0.95f, st) * thick, lt * glm::mix(0.6f, 0.95f, st) * thick, glm::vec3(1)},
+            {j2, lt * glm::mix(0.42f, 0.85f, st) * thick, lt * glm::mix(0.5f, 0.85f, st) * thick, glm::vec3(1)},
+            {glm::mix(j2, j3, 0.55f), lt * glm::mix(0.33f, 0.8f, st) * thick, lt * glm::mix(0.36f, 0.8f, st) * thick, glm::vec3(1)},
+            {j3 + glm::vec3(0.0f, lt * glm::mix(0.6f, 0.5f, st), 0.0f), lt * glm::mix(0.36f, 0.85f, st) * thick,
+             lt * glm::mix(0.4f, 0.9f, st) * thick, glm::vec3(1)},
         };
+        if (m_s.feet == Feet::Pad) // an elephant's legs are columns all the way down
+            for (size_t i = 3; i < rings.size(); ++i) {
+                rings[i].ra = std::max(rings[i].ra, lt * 0.9f);
+                rings[i].rb = std::max(rings[i].rb, lt * 0.9f);
+            }
+        if (m_s.hopper && !front) { // the long hind foot runs flat along the ground
+            rings[6] = {glm::mix(j2, j3, 0.45f), lt * 0.45f, lt * 0.35f, glm::vec3(1)};
+            rings[7] = {j3 + glm::vec3(0.0f, lt * 0.3f, 0.0f), lt * 0.35f, lt * 0.28f, glm::vec3(1)};
+        }
         begin();
-        m_mb.loft(rings, {1, 0, 0}, {0, 0, 1}, seg(12, 6), Material::Plain);
+        if (m_s.hopper && !front) {
+            std::vector<LoftRing> top(rings.begin(), rings.begin() + 6);
+            m_mb.loft(refine(top, 2), {1, 0, 0}, {0, 0, 1}, seg(12, 6), Material::Plain);
+            m_mb.loft({rings[5], rings[6], rings[7]}, {1, 0, 0}, {0, 1, 0}, seg(10, 6), Material::Plain);
+        } else {
+            m_mb.loft(refine(rings, 2), {1, 0, 0}, {0, 0, 1}, seg(12, 6), Material::Plain);
+        }
         end(Part::Leg, {front ? Chest : Pelvis, upper, upper + 1, upper + 2});
-        // Hoof or paw.
+        foot(upper, j3, lt * thick);
+    }
+
+    void foot(int upper, const glm::vec3& j3, float lt)
+    {
+        const float st = m_s.stocky;
         const glm::vec3 foot = j3 + glm::vec3(0.0f, lt * 0.25f, lt * 0.15f);
         begin();
-        if (st > 0.5f || m_s.canid || m_s.longEars)
-            m_mb.ellipsoid(foot + glm::vec3(0.0f, 0.0f, lt * 0.35f), glm::vec3(lt * glm::mix(0.6f, 1.0f, st), lt * 0.42f, lt * glm::mix(0.9f, 1.35f, st)),
-                           glm::vec3(1), Material::Plain, seg(10, 6), seg(6, 4));
-        else
+        switch (m_s.feet) {
+        case Feet::Hoof:
             m_mb.loft({{foot + glm::vec3(0, lt * 0.35f, -lt * 0.05f), lt * 0.4f, lt * 0.45f, glm::vec3(1)},
                        {foot + glm::vec3(0, -lt * 0.25f, lt * 0.12f), lt * 0.5f, lt * 0.62f, glm::vec3(1)}},
                       {1, 0, 0}, {0, 0, 1}, seg(10, 6), Material::Plain);
+            break;
+        case Feet::Pad: // a round flat pad with toenails
+            m_mb.loft({{foot + glm::vec3(0, lt * 0.3f, 0), lt * 0.95f, lt * 0.95f, glm::vec3(1)},
+                       {foot + glm::vec3(0, -lt * 0.22f, lt * 0.05f), lt * 1.08f, lt * 1.08f, glm::vec3(1)}},
+                      {1, 0, 0}, {0, 0, 1}, seg(14, 8), Material::Plain);
+            break;
+        case Feet::Claw: { // splayed toes
+            const glm::vec3 base = j3 + glm::vec3(0.0f, lt * 0.25f, 0.0f);
+            m_mb.ellipsoid(base, glm::vec3(lt * 0.7f, lt * 0.35f, lt * 0.8f), glm::vec3(1), Material::Plain, seg(8, 5), seg(5, 3));
+            if (m_detailed)
+                for (int t = 0; t < 4; ++t) {
+                    const float ang = (float(t) - 1.5f) * 0.38f;
+                    const glm::vec3 dir(std::sin(ang), -0.15f, std::cos(ang));
+                    tube({base, base + dir * (lt * 1.5f)}, {lt * 0.22f, lt * 0.06f}, glm::vec3(1), 5);
+                }
+            break;
+        }
+        case Feet::Paw:
+        default:
+            m_mb.ellipsoid(foot + glm::vec3(0.0f, 0.0f, lt * 0.35f), glm::vec3(lt * glm::mix(0.6f, 1.0f, st), lt * 0.42f, lt * glm::mix(0.9f, 1.35f, st)),
+                           glm::vec3(1), Material::Plain, seg(10, 6), seg(6, 4));
+            break;
+        }
         end(Part::Hoof, {upper + 2});
+    }
+
+    // ---- Horns and antlers ----
+    void horn(float side, bool male)
+    {
+        const float k = m_sk.size();
+        const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
+        const glm::vec3 hd = glm::normalize(h1 - h0);
+        glm::vec3 a, b;
+        sidesOf(hd, a, b);
+        const float headR = m_sk.radius(Head);
+        const float hl = glm::length(h1 - h0);
+        const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k;
+        const glm::vec3 col = m_s.hornColour;
+        const glm::vec3 up(0, 1, 0), out(side, 0, 0), fwd(0, 0, 1);
+        const glm::vec3 top = h0 + hd * (headR * 0.15f) + a * (side * m_skullW * 0.45f) + b * (m_skullH * 0.85f);
+        const int sides = seg(7, 4);
+        begin();
+        switch (m_s.horns) {
+        case Horns::Antlers: antler(side); return;
+        case Horns::Palmate: { // a moose: a short beam out to the side, then a broad palm fringed with tines
+            const glm::vec3 base = top + out * (0.02f * k);
+            const glm::vec3 palm0 = base + out * (0.22f * sc) + up * (0.04f * sc);
+            tube({base, base + out * (0.12f * sc) + up * (0.03f * sc), palm0}, {0.035f * sc, 0.032f * sc, 0.03f * sc}, col, sides);
+            // The palm: wide and flat, reaching out, up and a little back.
+            const glm::vec3 pdir = glm::normalize(out * 1.0f + up * 0.45f - fwd * 0.2f);
+            const glm::vec3 pflat = glm::normalize(glm::cross(pdir, fwd));
+            const glm::vec3 pwide = glm::normalize(glm::cross(pflat, pdir));
+            const float plen = 0.55f * sc, pw = 0.2f * sc;
+            std::vector<LoftRing> palm = {{palm0, pw * 0.3f, 0.018f * sc, col},
+                                          {palm0 + pdir * (plen * 0.35f), pw * 0.9f, 0.016f * sc, col},
+                                          {palm0 + pdir * (plen * 0.75f), pw, 0.014f * sc, col},
+                                          {palm0 + pdir * plen, pw * 0.6f, 0.01f * sc, col}};
+            m_mb.loft(palm, pwide, pflat, seg(10, 6), Material::Plain);
+            if (m_detailed) // tines round the outer edge
+                for (int i = 0; i < 7; ++i) {
+                    const float t = 0.3f + 0.7f * float(i) / 6.0f;
+                    const float s = (float(i) / 6.0f) * 2.0f - 1.0f;
+                    const glm::vec3 p = palm0 + pdir * (plen * t) + pwide * (pw * 0.85f * s);
+                    const glm::vec3 dir = glm::normalize(pwide * s * 0.8f + pdir * 0.6f + up * 0.3f);
+                    tube({p, p + dir * (0.09f * sc)}, {0.012f * sc, 0.003f * sc}, col, 4);
+                }
+            break;
+        }
+        case Horns::Prong: { // straight up, a hooked tip, a short prong forward
+            const glm::vec3 base = top + b * (0.01f * k);
+            const glm::vec3 p1 = base + up * (0.14f * sc), p2 = base + up * (0.25f * sc) - fwd * (0.02f * sc);
+            tube({base, p1, p2, p2 - fwd * (0.04f * sc) - out * (0.02f * sc)}, {0.022f * sc, 0.018f * sc, 0.01f * sc, 0.004f * sc}, col, sides);
+            tube({p1 - up * (0.03f * sc), p1 + fwd * (0.05f * sc)}, {0.012f * sc, 0.004f * sc}, col, 4);
+            break;
+        }
+        case Horns::Curl: { // a ram's curl: up, back, down and round under the ear
+            const float turns = male ? 1.65f : 0.5f;
+            const float R0 = (male ? 0.13f : 0.07f) * m_s.hornScale * k;
+            const int n = seg(16, 8);
+            std::vector<glm::vec3> pts;
+            std::vector<float> rad;
+            for (int i = 0; i <= n; ++i) {
+                const float th = kPi * turns * float(i) / float(n);
+                const float R = R0 * (1.0f - 0.1f * th / kPi);
+                pts.push_back(top + b * (std::sin(th) * R) - hd * ((1.0f - std::cos(th)) * R) + a * (side * (0.03f + 0.04f * th) * R0 * 3.0f));
+                rad.push_back(glm::mix(male ? 0.05f : 0.022f, 0.008f, float(i) / float(n)) * k * m_s.hornScale);
+            }
+            tube(pts, rad, col, sides);
+            break;
+        }
+        case Horns::Spike: { // short black daggers curving back
+            tube({top, top + b * (0.12f * sc) - hd * (0.03f * sc), top + b * (0.2f * sc) - hd * (0.1f * sc)},
+                 {0.017f * sc, 0.011f * sc, 0.003f * sc}, col, sides);
+            break;
+        }
+        case Horns::Bison: { // out to the side, then hooking up
+            const glm::vec3 base = top - b * (m_skullH * 0.2f);
+            tube({base, base + a * (side * 0.12f * sc), base + a * (side * 0.19f * sc) + b * (0.1f * sc),
+                  base + a * (side * 0.17f * sc) + b * (0.2f * sc) - hd * (0.03f * sc)},
+                 {0.04f * sc, 0.032f * sc, 0.018f * sc, 0.004f * sc}, col, sides);
+            break;
+        }
+        case Horns::Buffalo: { // great crescents sweeping out and back
+            const glm::vec3 base = top - b * (m_skullH * 0.1f);
+            tube({base, base + a * (side * 0.3f * sc) - hd * (0.06f * sc), base + a * (side * 0.55f * sc) - hd * (0.3f * sc) + b * (0.08f * sc),
+                  base + a * (side * 0.5f * sc) - hd * (0.6f * sc) + b * (0.24f * sc),
+                  base + a * (side * 0.35f * sc) - hd * (0.75f * sc) + b * (0.34f * sc)},
+                 {0.06f * sc, 0.05f * sc, 0.035f * sc, 0.02f * sc, 0.004f * sc}, col, sides);
+            break;
+        }
+        case Horns::NoseHorn: { // one long horn on the nose, a shorter one behind (only built once)
+            if (side < 0.0f)
+                break;
+            const glm::vec3 nose = h0 + hd * (hl * 0.88f) + b * (m_skullH * 0.35f);
+            const glm::vec3 dir = glm::normalize(b * 1.0f + hd * 0.45f);
+            tube({nose, nose + dir * (0.35f * sc), nose + dir * (0.6f * sc) - hd * (0.06f * sc)}, {0.08f * sc, 0.045f * sc, 0.004f * sc}, col, sides);
+            const glm::vec3 second = h0 + hd * (hl * 0.6f) + b * (m_skullH * 0.6f);
+            tube({second, second + b * (0.18f * sc) + hd * (0.03f * sc)}, {0.06f * sc, 0.004f * sc}, col, sides);
+            break;
+        }
+        case Horns::Ossicones: { // a giraffe's two furry knobs
+            tube({top, top + b * (0.12f * sc) - hd * (0.02f * sc)}, {0.035f * sc, 0.03f * sc}, col, sides);
+            m_mb.ellipsoid(top + b * (0.13f * sc) - hd * (0.02f * sc), glm::vec3(0.04f * sc), glm::vec3(0.08f, 0.06f, 0.05f),
+                           Material::Plain, seg(8, 5), seg(5, 3));
+            break;
+        }
+        default: break;
+        }
+        end(Part::Antler, {Head});
     }
 
     void antler(float side)
@@ -617,7 +1160,7 @@ private:
             beam.push_back(p);
         }
         const glm::vec3 bone(0.72f, 0.64f, 0.5f);
-        auto tube = [&](const std::vector<glm::vec3>& pts, float rStart, float rEnd) {
+        auto tubeOld = [&](const std::vector<glm::vec3>& pts, float rStart, float rEnd) {
             std::vector<LoftRing> rings;
             for (size_t i = 0; i < pts.size(); ++i) {
                 const float t = float(i) / float(pts.size() - 1);
@@ -630,7 +1173,7 @@ private:
             m_mb.loft(rings, sa, sb, seg(7, 4), Material::Plain);
         };
         begin();
-        tube(beam, r0, r0 * 0.35f);
+        tubeOld(beam, r0, r0 * 0.35f);
         Random rng(m_sk.look().seed * 7u + (side > 0 ? 1u : 2u));
         const int points = std::max(1, m_sk.look().antlerPoints - 1);
         for (int i = 0; i < points; ++i) {
@@ -642,26 +1185,296 @@ private:
             glm::vec3 dir = glm::normalize(up * 1.0f + fwd * (elk ? 0.55f : 0.15f) + out * (0.1f * rng.range(-1.0f, 1.0f)));
             if (elk && i == 0)
                 dir = glm::normalize(fwd * 1.0f + up * 0.35f); // the brow tine points forward
-            tube({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * 0.18f);
+            tubeOld({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * 0.18f);
         }
         end(Part::Antler, {Head});
     }
 
-    void tusk(float side)
+    void tusk(float side, bool male)
     {
         const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
         const glm::vec3 hd = glm::normalize(h1 - h0);
         glm::vec3 a, b;
         sidesOf(hd, a, b);
         const float headR = m_sk.radius(Head);
-        const glm::vec3 base = h0 + hd * (glm::length(h1 - h0) * 0.78f) + a * (side * headR * 0.32f) - b * (headR * 0.2f);
-        const float l = headR * 0.7f;
+        const float hl = glm::length(h1 - h0);
+        const float k = m_sk.size();
         begin();
-        m_mb.loft({{base, l * 0.12f, l * 0.12f, glm::vec3(1)},
-                   {base + a * (side * l * 0.35f) + b * (l * 0.3f), l * 0.09f, l * 0.09f, glm::vec3(1)},
-                   {base + a * (side * l * 0.45f) + b * (l * 0.85f) - hd * (l * 0.2f), l * 0.02f, l * 0.02f, glm::vec3(1)}},
-                  a, b, 6, Material::Plain);
+        switch (m_s.tusks) {
+        case Tusks::Elephant: { // long ivory curving forward and up
+            const float l = (male ? 1.0f : 0.5f) * k;
+            const glm::vec3 base = h0 + hd * (hl * 0.75f) + a * (side * m_skullW * 0.42f) - b * (m_skullH * 0.55f);
+            tube({base, base - b * (0.3f * l) + hd * (0.15f * l) + a * (side * 0.04f * l),
+                  base - b * (0.55f * l) + hd * (0.45f * l) + a * (side * 0.08f * l),
+                  base - b * (0.55f * l) + hd * (0.75f * l) + a * (side * 0.06f * l)},
+                 {0.07f * l, 0.06f * l, 0.045f * l, 0.008f * l}, kIvory(), seg(8, 5));
+            break;
+        }
+        case Tusks::Hippo: { // stubby canines poking up from the lower jaw
+            const glm::vec3 base = h0 + hd * (hl * 0.92f) + a * (side * m_skullW * 0.55f) - b * (m_skullH * 0.5f);
+            tube({base, base + b * (0.12f * k) + hd * (0.03f * k), base + b * (0.2f * k) - hd * (0.02f * k)},
+                 {0.03f * k, 0.025f * k, 0.004f * k}, kIvory(), seg(6, 4));
+            break;
+        }
+        case Tusks::Boar:
+        default: {
+            const glm::vec3 base = h0 + hd * (hl * 0.78f) + a * (side * headR * 0.32f) - b * (headR * 0.2f);
+            const float l = headR * 0.7f;
+            m_mb.loft({{base, l * 0.12f, l * 0.12f, glm::vec3(1)},
+                       {base + a * (side * l * 0.35f) + b * (l * 0.3f), l * 0.09f, l * 0.09f, glm::vec3(1)},
+                       {base + a * (side * l * 0.45f) + b * (l * 0.85f) - hd * (l * 0.2f), l * 0.02f, l * 0.02f, glm::vec3(1)}},
+                      a, b, 6, Material::Plain);
+            break;
+        }
+        }
         end(Part::Tusk, {Head});
+    }
+
+    static glm::vec3 kIvory() { return {0.9f, 0.86f, 0.74f}; }
+
+    void trunk()
+    {
+        // From the end of the face, hanging down and curling a little forward at the tip.
+        const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
+        const glm::vec3 hd = glm::normalize(h1 - h0);
+        glm::vec3 a, b;
+        sidesOf(hd, a, b);
+        const float headR = m_sk.radius(Head);
+        const float drop = std::max(0.3f, h1.y * 0.9f);
+        const glm::vec3 base = h1 - b * (headR * 0.1f);
+        const glm::vec3 down(0, -1, 0), fwd(0, 0, 1);
+        std::vector<glm::vec3> pts;
+        std::vector<float> rad;
+        const int n = seg(10, 5);
+        for (int i = 0; i <= n; ++i) {
+            const float t = float(i) / float(n);
+            pts.push_back(base + hd * (0.15f * drop * std::sin(t * 1.6f)) + down * (drop * t) + fwd * (0.18f * drop * t * t * t));
+            rad.push_back(glm::mix(headR * 0.42f, headR * 0.16f, t));
+        }
+        begin();
+        tube(pts, rad, glm::vec3(1), seg(12, 6));
+        end(Part::Trunk, {Head});
+    }
+
+    void shell()
+    {
+        // A domed carapace over the body, a flat plastron under it.
+        const float k = m_sk.size();
+        const float L = m_sk.length(), w = m_s.bodyWidth * k, d = m_s.bodyDepth * k, h = m_sk.height();
+        begin();
+        m_mb.ellipsoid({0.0f, h - d * 0.35f, -L * 0.02f}, glm::vec3(w * 0.62f, d * 0.72f, L * 0.72f), glm::vec3(1), Material::Plain,
+                       seg(22, 10), seg(12, 6));
+        end(Part::Shell, {Pelvis, Chest});
+    }
+
+    void quills()
+    {
+        // Hundreds of quills down the back and sides, pointing back, pale tips.
+        Random rng(m_sk.look().seed * 31u + 5u);
+        const float k = m_sk.size();
+        for (int i = 0; i < 260; ++i) {
+            const float zf = rng.range(-0.6f, 0.5f);
+            const float ang = rng.range(-1.35f, 1.35f);
+            const float z = zf * m_sk.length();
+            const glm::vec3 p = torsoSurface(z, ang);
+            const glm::vec3 c = torsoSurface(z, 0.0f) - glm::vec3(0.0f, m_torso.empty() ? 0.0f : 0.0f, 0.0f);
+            glm::vec3 nrm = glm::normalize(glm::vec3(std::sin(ang), std::cos(ang), 0.0f));
+            (void)c;
+            const glm::vec3 dir = glm::normalize(nrm * 0.55f + glm::vec3(0.0f, 0.15f, -1.0f));
+            const float len = rng.range(0.07f, 0.13f) * k * (zf < -0.2f ? 1.25f : 1.0f);
+            const glm::vec3 dark(0.08f, 0.07f, 0.06f), pale(0.88f, 0.85f, 0.78f);
+            m_mb.loft({{p, 0.004f * k, 0.004f * k, dark}, {p + dir * (len * 0.6f), 0.003f * k, 0.003f * k, pale},
+                       {p + dir * len, 0.0005f * k, 0.0005f * k, pale}},
+                      glm::normalize(glm::cross(dir, glm::vec3(1, 0, 0)) + glm::vec3(0.0f, 0.0f, 1e-4f)), glm::vec3(1, 0, 0), 3,
+                      Material::Plain, false, false);
+        }
+        // (No begin/end per quill: one part for them all.)
+    }
+
+    void spines()
+    {
+        // A crest of small spines down the spine (and the tail).
+        const float k = m_sk.size();
+        const glm::vec3 col = m_s.coat.back * 0.8f;
+        auto spine = [&](const glm::vec3& at, const glm::vec3& upDir, float tall, float len) {
+            const glm::vec3 fwd(0, 0, 1);
+            const glm::vec3 a = at - fwd * (len * 0.5f), b = at + fwd * (len * 0.5f), t = at + upDir * tall - fwd * (len * 0.2f);
+            m_mb.triangle(a, b, t, col, Material::Plain);
+            m_mb.triangle(a, t, b, col, Material::Plain);
+        };
+        begin();
+        const int n = m_s.shell ? 0 : 16; // a turtle's shell has its own ridges
+        for (int i = 0; i < n; ++i) {
+            const float zf = glm::mix(-0.55f, 0.55f, float(i) / float(n - 1));
+            const glm::vec3 p = torsoSurface(zf * m_sk.length(), 0.0f);
+            spine(p, {0, 1, 0}, (m_s.shell ? 0.0f : 0.05f) * k * (1.0f - std::abs(zf) * 0.6f), m_sk.length() / float(n) * 0.9f);
+        }
+        end(Part::Body, {Pelvis, Chest});
+        // Down the tail.
+        const glm::vec3 t0 = m_sk.joint(Tail), t1 = m_sk.end(Tail);
+        begin();
+        for (int i = 0; i < 10; ++i) {
+            const float t = float(i) / 10.0f;
+            const glm::vec3 p = glm::mix(t0, t1, t) + glm::vec3(0.0f, m_sk.radius(Tail) * (1.0f - t) * 0.9f, 0.0f);
+            spine(p, {0, 1, 0}, 0.035f * k * (1.0f - t), glm::length(t1 - t0) / 10.0f);
+        }
+        end(Part::Tail, {Tail, Pelvis});
+    }
+
+    // ---- Colour ----
+    // Stripes, spots, rosettes and patches: worked out from where the vertex sits on the bind pose.
+    glm::vec3 pattern(const PartRange& part, const glm::vec3& p, const glm::vec3& n, glm::vec3 col) const
+    {
+        const Pattern pat = m_s.pattern;
+        if (pat == Pattern::None)
+            return col;
+        const float k = m_sk.size();
+        const float up = n.y;
+        const uint32_t seed = uint32_t(m_sk.look().species) * 977u + 11u;
+        const bool skin = part.part == Part::Body || part.part == Part::Neck || part.part == Part::Head || part.part == Part::Leg ||
+                          part.part == Part::Tail || part.part == Part::Mane;
+        if (!skin)
+            return col;
+        const glm::vec3 mark = m_s.mark;
+        switch (pat) {
+        case Pattern::Stripes: {
+            const bool darkBelly = lum(m_s.coat.back) > 0.7f; // a zebra's stripes go all the way round
+            if (!darkBelly && up < -0.35f && (part.part == Part::Body || part.part == Part::Neck))
+                return col;
+            const float size = 0.13f * m_s.patternScale * k;
+            float u;
+            float width = darkBelly ? 0.48f : 0.2f + 0.22f * std::max(up, 0.0f);
+            const float wob = std::sin(p.y * 9.0f / k + p.x * 4.0f / k) * 0.35f + std::sin(p.z * 3.1f / k) * 0.25f;
+            switch (part.part) {
+            case Part::Leg: u = p.y / (size * 0.8f) + wob * 0.3f; width = darkBelly ? 0.45f : 0.18f; break;
+            case Part::Tail: {
+                const glm::vec3 t0 = m_sk.joint(Tail), t1 = m_sk.end(Tail);
+                u = glm::length(p - t0) / std::max(0.05f, size * 0.9f);
+                (void)t1;
+                width = 0.4f;
+                break;
+            }
+            case Part::Head: u = (p.y + std::abs(p.x) * 0.8f) / (size * 0.45f) + wob * 0.2f; width *= 0.8f; break;
+            case Part::Neck: u = (p.z * 0.5f + p.y) / (size * 0.7f) + wob; break;
+            default: u = p.z / size + wob; break;
+            }
+            // Some stripes fork and break up, like real ones.
+            const float f = fract(u);
+            const float id = std::floor(u);
+            const float jitter = float(cellHash(int(id), 0, 0, seed) & 255u) / 255.0f;
+            if (f < width * (0.7f + 0.6f * jitter))
+                return glm::mix(col, mark, darkBelly ? 0.95f : 0.9f);
+            return col;
+        }
+        case Pattern::Spots:
+        case Pattern::Rosettes: {
+            if (up < -0.55f && part.part == Part::Body)
+                return col;
+            float cell = (pat == Pattern::Rosettes ? 0.085f : 0.06f) * m_s.patternScale * k;
+            if (part.part == Part::Head || part.part == Part::Leg)
+                cell *= 0.6f;
+            float d1, d2;
+            uint32_t id;
+            cells(p, cell, seed, d1, d2, id);
+            if (pat == Pattern::Rosettes && part.part != Part::Head && part.part != Part::Leg) {
+                if (d1 > 0.26f && d1 < 0.44f && (id & 7u) != 0u)
+                    return glm::mix(col, mark, 0.92f);
+                if (d1 <= 0.26f)
+                    return glm::mix(col, mark, 0.18f);
+                return col;
+            }
+            if (d1 < 0.3f + 0.08f * float(id & 3u))
+                return glm::mix(col, mark, 0.85f);
+            return col;
+        }
+        case Pattern::Patches: {
+            const bool lines = lum(mark) > 0.55f; // a giraffe's network of pale lines
+            float cell = 0.2f * m_s.patternScale * k;
+            if (part.part == Part::Leg)
+                cell *= 0.7f;
+            if (part.part == Part::Head)
+                cell *= 0.5f;
+            float d1, d2;
+            uint32_t id;
+            cells(p, cell, seed, d1, d2, id);
+            if (lines) {
+                if (part.part == Part::Leg && p.y < m_sk.height() * 0.3f)
+                    return col; // pale lower legs
+                if (d2 - d1 < 0.16f)
+                    return glm::mix(col, mark, 0.92f);
+                return col * (0.9f + 0.2f * float(id & 255u) / 255.0f);
+            }
+            if ((id % 5u) < 2u)
+                return glm::mix(col, mark, 0.9f);
+            return col;
+        }
+        case Pattern::Mask: { // a raccoon's bandit mask and ringed tail
+            if (part.part == Part::Head) {
+                const glm::vec3 h0 = m_sk.joint(Head), h1 = m_sk.end(Head);
+                const float t = glm::dot(p - h0, glm::normalize(h1 - h0)) / glm::length(h1 - h0);
+                const float hgt = (p.y - h0.y) / std::max(m_sk.radius(Head), 0.01f);
+                if (t > 0.05f && t < 0.62f && hgt > -0.35f && hgt < 0.55f && std::abs(p.x) > m_sk.radius(Head) * 0.12f)
+                    return mark;
+                if (t > 0.62f)
+                    return glm::mix(col, glm::vec3(0.9f), 0.6f);
+            }
+            if (part.part == Part::Tail) {
+                const float t = glm::length(p - m_sk.joint(Tail)) / std::max(0.01f, glm::length(m_sk.end(Tail) - m_sk.joint(Tail)));
+                if (fract(t * 5.0f) < 0.45f)
+                    return mark;
+            }
+            return col;
+        }
+        case Pattern::SkunkStripe: { // a white blaze and two stripes down the back
+            if (part.part == Part::Head && up > 0.55f && std::abs(p.x) < m_sk.radius(Head) * 0.22f)
+                return mark;
+            if ((part.part == Part::Body || part.part == Part::Neck) && up > 0.35f) {
+                const float wHalf = m_s.bodyWidth * k * 0.5f;
+                const float split = smooth01((-p.z / m_sk.length() + 0.1f) * 3.0f); // splits toward the rump
+                if (std::abs(p.x) > wHalf * 0.12f * split && std::abs(p.x) < wHalf * (0.3f + 0.25f * split))
+                    return mark;
+                if (split < 0.2f)
+                    return mark;
+            }
+            return col;
+        }
+        case Pattern::Badger: { // a white stripe from the nose over the head, black cheeks
+            if (part.part == Part::Head) {
+                const float r = m_sk.radius(Head);
+                if (up > 0.2f && std::abs(p.x) < r * 0.2f)
+                    return mark;
+                if (std::abs(p.x) > r * 0.45f && up > -0.4f)
+                    return glm::vec3(0.06f);
+                return glm::mix(col, mark, 0.6f);
+            }
+            if (part.part == Part::Neck && up > 0.6f && std::abs(p.x) < m_s.bodyWidth * k * 0.08f)
+                return mark;
+            return col;
+        }
+        case Pattern::Bands: { // an armadillo's armour bands, an iguana's tail rings
+            if (part.part == Part::Body && up > -0.2f) {
+                const float u = p.z / (0.035f * k * m_s.patternScale);
+                return fract(u) < 0.25f ? glm::mix(col, mark, 0.8f) : col;
+            }
+            if (part.part == Part::Tail) {
+                const float t = glm::length(p - m_sk.joint(Tail)) / std::max(0.01f, glm::length(m_sk.end(Tail) - m_sk.joint(Tail)));
+                return fract(t * 7.0f) < 0.4f ? glm::mix(col, mark, 0.85f) : col;
+            }
+            return col;
+        }
+        case Pattern::Scutes: { // a crocodilian's armoured back: rows of raised plates
+            if (up < 0.2f || (part.part != Part::Body && part.part != Part::Tail && part.part != Part::Neck))
+                return col;
+            const float cell = 0.07f * k;
+            const int cx = int(std::floor(p.x / cell)), cz = int(std::floor(p.z / cell));
+            const float fx = fract(p.x / cell), fz = fract(p.z / cell);
+            const bool groove = fx < 0.12f || fz < 0.12f;
+            if (groove)
+                return glm::mix(col, mark, 0.75f);
+            return col * (0.85f + 0.3f * float(cellHash(cx, 0, cz, seed) & 255u) / 255.0f);
+        }
+        default: return col;
+        }
     }
 
     glm::vec3 colourAt(const PartRange& part, const redline::Vertex& v, size_t index) const
@@ -670,6 +1483,7 @@ private:
         const glm::vec3 p = v.position, n = v.normal;
         glm::vec3 col;
         const float up = n.y;
+        const SpeciesId sp = m_sk.look().species;
         auto shade = [&](glm::vec3 back, glm::vec3 side, glm::vec3 belly) {
             return up > 0.0f ? glm::mix(side, back, smooth01(up / 0.75f)) : glm::mix(side, belly, smooth01(-up / 0.6f));
         };
@@ -677,17 +1491,26 @@ private:
         case Part::Body: {
             col = shade(c.back, c.side, c.belly);
             // Elk and deer: a pale rump patch around the tail.
-            if (m_sk.look().species == SpeciesId::Elk && p.z < -m_sk.length() * 0.45f)
-                col = glm::mix(col, c.tailTop, smooth01((-m_sk.length() * 0.45f - p.z) / (m_sk.length() * 0.08f)));
-            if (m_sk.look().species == SpeciesId::Elk && p.z > m_sk.length() * 0.4f)
+            const bool rumpPatch = sp == SpeciesId::Elk || sp == SpeciesId::Bighorn || sp == SpeciesId::Pronghorn || sp == SpeciesId::MuleDeer;
+            if (rumpPatch && p.z < -m_sk.length() * 0.45f)
+                col = glm::mix(col, c.tailUnder, smooth01((-m_sk.length() * 0.45f - p.z) / (m_sk.length() * 0.08f)));
+            if (sp == SpeciesId::Elk && p.z > m_sk.length() * 0.4f)
                 col *= 0.7f; // dark chest
+            if (sp == SpeciesId::Pronghorn && up < 0.1f && up > -0.5f && std::abs(p.z) < m_sk.length() * 0.25f)
+                col = glm::mix(col, c.belly, 0.85f); // white flanks
+            if (m_s.mane == Mane::Shaggy && p.z > 0.0f)
+                col = glm::mix(col, c.muzzle * 1.6f, smooth01(p.z / (m_sk.length() * 0.3f)) * 0.7f); // dark woolly front
+            if (sp == SpeciesId::Wolverine && up > -0.2f && up < 0.45f)
+                col = glm::mix(col, c.side, 0.8f);
             break;
         }
         case Part::Neck: {
             col = shade(c.back, c.side, c.belly);
-            if (m_sk.look().species == SpeciesId::Elk)
+            if (sp == SpeciesId::Elk)
                 col = shade(c.back * 0.6f, c.back * 0.75f, c.back * 0.55f);
-            if (m_sk.look().species == SpeciesId::Whitetail && up < -0.4f)
+            if (m_s.mane == Mane::Shaggy)
+                col = c.muzzle * 1.7f;
+            if ((sp == SpeciesId::Whitetail || sp == SpeciesId::MuleDeer || sp == SpeciesId::Pronghorn) && up < -0.4f)
                 col = glm::mix(col, c.belly, 0.7f); // white throat
             break;
         }
@@ -698,40 +1521,106 @@ private:
             col = glm::mix(col, c.muzzle, smooth01((t - 0.45f) / 0.3f));
             if (m_s.canid && up < -0.2f)
                 col = glm::mix(col, c.belly, 0.6f);
+            if (m_s.feline && up < -0.1f && t > 0.4f)
+                col = glm::mix(col, glm::vec3(0.93f, 0.91f, 0.87f), 0.7f); // a cat's white chin
+            if (m_s.mane == Mane::Shaggy && t < 0.6f)
+                col = c.muzzle * 1.7f;
             break;
         }
-        case Part::Ear: col = m_s.canid ? c.back * 0.8f : glm::mix(c.side, c.belly, n.z > 0.3f ? 0.5f : 0.0f); break;
-        case Part::Eye: col = glm::vec3(0.02f, 0.015f, 0.01f); break;
-        case Part::Nose: col = m_s.tusks ? glm::vec3(0.35f, 0.25f, 0.24f) : glm::vec3(0.04f, 0.035f, 0.035f); break;
+        case Part::Mane: {
+            col = m_s.mark;
+            if (m_s.mane == Mane::Beard)
+                col = sp == SpeciesId::Moose ? c.back : glm::mix(c.back, glm::vec3(1.0f), 0.1f);
+            if (m_s.mane == Mane::Ridge && m_s.pattern == Pattern::None && lum(m_s.mark) < 0.02f)
+                col = c.back * 0.6f;
+            break;
+        }
+        case Part::Ear:
+            if (m_s.ears == Ears::Fan || m_s.scaly)
+                col = c.side;
+            else if (m_s.canid || m_s.feline)
+                col = c.back * 0.8f;
+            else
+                col = glm::mix(c.side, c.belly, n.z > 0.3f ? 0.5f : 0.0f);
+            if (sp == SpeciesId::Jackrabbit && glm::length(p - m_sk.joint(Head)) > m_sk.radius(Head) * 3.0f)
+                col = glm::vec3(0.08f); // black ear tips
+            break;
+        case Part::Eye:
+            col = m_s.sprawl ? glm::vec3(0.55f, 0.5f, 0.15f) : glm::vec3(0.02f, 0.015f, 0.01f); // a reptile's yellow eye
+            break;
+        case Part::Nose:
+            if (m_s.tusks == Tusks::Boar)
+                col = glm::vec3(0.35f, 0.25f, 0.24f);
+            else if (m_s.feline || sp == SpeciesId::Opossum)
+                col = glm::vec3(0.6f, 0.38f, 0.36f);
+            else if (m_s.scaly || m_s.trunk)
+                col = c.muzzle * 0.85f;
+            else
+                col = glm::vec3(0.04f, 0.035f, 0.035f);
+            break;
         case Part::Tail: {
             col = up >= 0.0f ? c.tailTop : c.tailUnder;
-            if (m_s.canid) {
-                const float t = glm::length(p - m_sk.joint(Tail)) / std::max(glm::length(m_sk.end(Tail) - m_sk.joint(Tail)), 0.01f);
-                if (t > 0.85f)
-                    col = m_sk.look().species == SpeciesId::RedFox ? glm::vec3(0.95f) : glm::vec3(0.05f); // white or black tip
-            }
+            if (m_s.scaly && m_s.tail == TailKind::Thick)
+                col = shade(c.back, c.side, c.belly);
+            const float t = glm::length(p - m_sk.joint(Tail)) / std::max(glm::length(m_sk.end(Tail) - m_sk.joint(Tail)), 0.01f);
+            if (m_s.tail == TailKind::Bushy && m_s.canid && t > 0.85f)
+                col = sp == SpeciesId::RedFox ? glm::vec3(0.95f) : glm::vec3(0.05f); // white or black tip
+            if (sp == SpeciesId::GrayFox && up > 0.6f)
+                col = glm::vec3(0.06f); // the black stripe along the top
+            if ((m_s.tail == TailKind::Long || m_s.tail == TailKind::Tufted || sp == SpeciesId::MuleDeer) && t > 0.8f)
+                col = m_s.pattern == Pattern::Rosettes && lum(m_s.coat.back) > 0.6f ? m_s.mark : glm::vec3(0.06f, 0.05f, 0.04f);
+            if (m_s.tail == TailKind::Horse || (m_s.tail == TailKind::Tufted && m_s.mane == Mane::Ridge && t > 0.3f))
+                col = m_s.mark.r + m_s.mark.g > 0.02f ? m_s.mark : c.tailTop;
+            if (sp == SpeciesId::Skunk)
+                col = up > 0.0f ? glm::vec3(0.9f) : glm::vec3(0.05f);
             break;
         }
         case Part::Leg: {
             const float top = std::max(m_sk.joint(part.bones[1]).y, 0.01f);
             const float t = p.y / top;
             col = glm::mix(c.legs, shade(c.back, c.side, c.belly), smooth01((t - 0.35f) / 0.45f));
-            if (m_sk.look().species == SpeciesId::Whitetail && t < 0.12f)
+            if ((sp == SpeciesId::Whitetail) && t < 0.12f)
                 col = glm::mix(col, glm::vec3(0.9f), 0.5f);
+            if (m_s.sprawl)
+                col = shade(c.back, c.side, c.belly);
             break;
         }
-        case Part::Hoof: col = m_s.stocky > 0.5f || m_s.canid || m_s.longEars ? c.legs * 0.6f : glm::vec3(0.07f, 0.06f, 0.05f); break;
+        case Part::Hoof:
+            if (m_s.feet == Feet::Pad)
+                col = glm::mix(c.legs, glm::vec3(0.75f, 0.72f, 0.66f), 0.35f);
+            else if (m_s.feet == Feet::Claw)
+                col = v.color.r < 0.99f ? v.color : c.legs * 0.8f;
+            else if (m_s.feet == Feet::Paw)
+                col = c.legs * 0.6f;
+            else
+                col = glm::vec3(0.07f, 0.06f, 0.05f);
+            if (m_s.feet == Feet::Claw)
+                col = c.legs * 0.75f;
+            break;
         case Part::Antler: col = v.color; break;
-        case Part::Tusk: col = glm::vec3(0.88f, 0.84f, 0.72f); break;
+        case Part::Tusk: col = v.color.r < 0.99f ? v.color : kIvory(); break;
         case Part::Muzzle: col = c.muzzle; break;
+        case Part::Trunk: col = glm::mix(c.side, c.muzzle, 0.5f); break;
+        case Part::Shell: {
+            // Plates: big scutes with darker seams.
+            float d1, d2;
+            uint32_t id;
+            cells(p, 0.09f * m_sk.size(), 77u, d1, d2, id);
+            col = up < -0.2f ? c.belly : c.back * (0.85f + 0.3f * float(id & 255u) / 255.0f);
+            if (d2 - d1 < 0.1f)
+                col *= 0.5f;
+            break;
         }
+        case Part::Quill: col = v.color; break;
+        }
+        col = pattern(part, p, n, col);
         const AnimalLook& look = m_sk.look();
         if (part.part != Part::Eye && part.part != Part::Nose && part.part != Part::Hoof && part.part != Part::Antler &&
-            part.part != Part::Tusk) {
+            part.part != Part::Tusk && part.part != Part::Quill) {
             if (look.albino)
                 col = glm::mix(glm::vec3(0.93f, 0.92f, 0.88f), col, 0.08f);
             col *= look.tint;
-            // Hair-to-hair variation, so the coat isn't a flat colour.
+            // Hair-to-hair variation (or scale-to-scale), so the coat isn't a flat colour.
             const float n1 = hash01(uint32_t(index) * 2654435761u + look.seed);
             col *= 1.0f + (n1 - 0.5f) * 2.0f * c.speckle;
         }
@@ -740,9 +1629,37 @@ private:
 
     redline::SkinnedMeshData finish()
     {
+        // Everything not claimed by a part (the quills) belongs to the body.
+        {
+            size_t claimed = 0;
+            for (const PartRange& r : m_parts)
+                claimed = std::max(claimed, r.last);
+            (void)claimed;
+        }
         redline::SkinnedMeshData out;
         out.bindPose = std::move(m_mb.data());
         auto& verts = out.bindPose.vertices;
+        // Vertices outside every part range (quills) get a part of their own.
+        std::vector<int> owner(verts.size(), -1);
+        for (size_t pi = 0; pi < m_parts.size(); ++pi)
+            for (size_t i = m_parts[pi].first; i < m_parts[pi].last && i < verts.size(); ++i)
+                owner[i] = int(pi);
+        {
+            size_t i = 0;
+            while (i < verts.size()) {
+                if (owner[i] >= 0) {
+                    ++i;
+                    continue;
+                }
+                size_t j = i;
+                while (j < verts.size() && owner[j] < 0)
+                    ++j;
+                m_parts.push_back({i, j, Part::Quill, {Pelvis, Chest, Neck}});
+                for (size_t q = i; q < j; ++q)
+                    owner[q] = int(m_parts.size() - 1);
+                i = j;
+            }
+        }
         out.weights.resize(verts.size());
         out.inverseBind.resize(AnimalBoneCount);
         for (int b = 0; b < AnimalBoneCount; ++b) {
@@ -782,7 +1699,7 @@ private:
                     sw.weight[c] /= total;
                 // Rigid parts follow one bone exactly.
                 if (part.part == Part::Hoof || part.part == Part::Antler || part.part == Part::Eye || part.part == Part::Ear ||
-                    part.part == Part::Nose || part.part == Part::Tusk || part.part == Part::Head) {
+                    part.part == Part::Nose || part.part == Part::Tusk || part.part == Part::Head || part.part == Part::Trunk) {
                     sw = {};
                     sw.bone[0] = uint8_t(part.bones[0]);
                     sw.weight[0] = 1.0f;
@@ -814,6 +1731,7 @@ private:
     MeshBuilder m_mb;
     size_t m_start = 0;
     std::vector<PartRange> m_parts;
+    float m_skullW = 0.1f, m_skullH = 0.1f;
 };
 
 } // namespace

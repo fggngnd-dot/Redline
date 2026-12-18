@@ -1,0 +1,68 @@
+# Gig job: Lyfted rideshare (pause menu > JOBS).
+#
+# A random fare at a random spot, a random destination, and one of four
+# kinds of passenger (roll.kind): the talker, the one running late (a timer,
+# a big tip if you make it), the nervous one with a package, the quiet one.
+
+mission lyft_ride
+title "Pick up a fare"
+kind job
+app "Lyfted"
+giver "Lyfted"
+blurb "Strangers, small talk and five-star dreams."
+requires done.out
+repeatable
+
+cast app "Lyfted" voice 3
+cast teo "Teo" voice 1
+cast fare random voice random
+
+marker pickup random activity from teo within 200 900 kerb
+marker spot near pickup 0 4
+marker dest random landmark from pickup within 700 2000 kerb
+marker dest_door near dest 0 5
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+objective "Get a car"
+enter any
+say app phone "Ride request. {fare}, at {pickup}."
+objective "Pick up {fare} at {pickup}"
+actor fare random at spot 0
+pickup fare any
+fail_if actor_dead fare "{fare} didn't make it. No fare."
+roll kind 4
+say fare "Hi. {dest}, please."
+objective "Take {fare} to {dest}"
+if roll.kind == 1
+  say fare "You from around here? I've been in Shy Town six years and I still get lost."
+  say teo "Grew up here. Been away a while."
+  say fare "Away like vacation, or away like away?"
+  say teo "The second one."
+  say fare "Oh. Okay. Cool. Cool cool cool."
+elif roll.kind == 2
+  say fare "I'm so late. If you get me there fast, I'll tip big. I mean it."
+  timer route dest 0.8 "Get them there"
+elif roll.kind == 3
+  say fare "Don't mind the package. It's just... a package. Please don't brake hard."
+  say teo "What's in it?"
+  say fare "Nothing that ticks. Probably."
+else
+  say fare "Sorry, long day. Mind if I just close my eyes?"
+end
+reach dest in_car 10 stop
+cash 22
+if roll.kind == 2
+  cash_left 2
+  timer stop
+end
+drop fare any at dest_door
+if roll.kind == 1
+  say fare "Five stars! Good luck with... being back."
+elif roll.kind == 3
+  say fare "Thanks. You never saw me. Or the package."
+else
+  say fare "Thanks."
+end
+wait_talk
+pass

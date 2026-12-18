@@ -56,8 +56,10 @@ private:
     std::unordered_map<uint32_t, Slot> m_slots;
     std::vector<redline::Vertex> m_vertices;
     std::vector<glm::mat4> m_bones;
-    // Birds: body, left wing, right wing, per kind.
+    // Birds: body, left wing, right wing, leg, display fan, per kind.
     std::vector<std::unique_ptr<redline::Mesh>> m_birdParts;
+    // Snakes: the body segments, the head and a cobra's hood, per kind.
+    std::vector<std::unique_ptr<redline::Mesh>> m_snakeParts;
     // Tracks.
     std::unique_ptr<redline::Mesh> m_tracks;
     float m_tracksBuiltAt = -100.0f;

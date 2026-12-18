@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <glm/geometric.hpp>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -76,7 +77,8 @@ struct PlayResult {
 
 // Plays the mission in progress like a (very fast) player: teleports the car
 // where the objective is, answers the choice, loses the cops.
-PlayResult play(Simulation& sim, MissionSystem& ms, StoryState& story, int answer, int maxFrames = 60 * 60 * 20)
+PlayResult play(Simulation& sim, MissionSystem& ms, StoryState& story, int answer, int maxFrames = 60 * 60 * 20,
+                const std::string& id = "out")
 {
     PlayResult r;
     int lastLine = -1, sameFor = 0;
@@ -113,7 +115,7 @@ PlayResult play(Simulation& sim, MissionSystem& ms, StoryState& story, int answe
         sim.takeMessages();
         sim.takeRadio();
     }
-    r.passed = !ms.active() && story.get("done.out") == 1;
+    r.passed = !ms.active() && story.get("done." + id) == 1;
     return r;
 }
 
@@ -215,11 +217,17 @@ pass
         for (const Mission& m : ms.missions()) {
             bool inside = true;
             for (const Marker& k : m.markers) {
+                // Random markers (and markers placed near them) wait for the mission to start.
+                const Marker* base = &k;
+                for (int hops = 0; base && base->category < 0 && !base->near.empty() && hops < 8; ++hops)
+                    base = m.marker(base->near);
+                if (base && base->category >= 0)
+                    continue;
                 const glm::vec2 c = world->origin() + glm::vec2(half);
                 if (!k.resolved || std::abs(k.at.x - c.x) > half || std::abs(k.at.y - c.y) > half)
                     inside = false;
             }
-            check(inside, m.id + ": every marker is on the island");
+            check(inside, m.id + ": every fixed marker is on the island");
         }
         if (const int i = ms.find("out"); i >= 0) {
             const Mission& m = ms.missions()[size_t(i)];
@@ -246,7 +254,8 @@ pass
     // --- Playing "Out", once per answer ---
     Simulation::deterministic = true;
     const char* answers[] = {"", "shoot", "hostage", "run"};
-    for (int answer = 1; answer <= 3; ++answer) {
+    const bool jobsOnly = std::getenv("MISSION_JOBS_ONLY") != nullptr; // (quicker runs while writing jobs)
+    for (int answer = 1; answer <= (jobsOnly ? 0 : 3); ++answer) {
         std::printf("Playing \"Out\" (answer: %s)\n", answers[answer]);
         Simulation sim(world);
         sim.godMode = true; // the police shoot back: this checks the mission, not Teo's aim
@@ -284,6 +293,125 @@ pass
         }
         check(story.get("done.out") == 1 && !story.has("reward.pending"), "done.out set, nothing left pending");
         check(!story.history().empty(), "the run log has the choice", double(story.history().size()));
+    }
+
+    // --- Side jobs: gig apps, the bounty house, a stranger ---
+    const char* jobs[] = {"dash_food", "lyft_ride", "bail_skip", "mabel"};
+    for (const char* job : jobs) {
+        std::printf("Playing \"%s\" a few times\n", job);
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(1234);
+        StoryState story;
+        story.set("done.out", 1);
+        int cash = 0;
+        ms.giveCash = [&](int d) { cash += d; };
+        const int runs = std::string(job) == "bail_skip" ? 9 : std::string(job) == "mabel" ? 2 : 3;
+        std::vector<glm::vec2> firstMarkers;
+        std::set<int> nerves;
+        bool allPassed = true, braces = false, placesDiffer = false;
+        for (int run = 0; run < runs; ++run) {
+            if (std::string(job) == "mabel")
+                story.erase("done.mabel");
+            const int cashBefore = cash;
+            if (!ms.start(sim, story, job)) {
+                allPassed = false;
+                break;
+            }
+            const Mission& m = *ms.current();
+            std::vector<glm::vec2> markers;
+            for (const Marker& k : m.markers)
+                markers.push_back(k.at);
+            if (run == 0)
+                firstMarkers = markers;
+            else if (markers != firstMarkers)
+                placesDiffer = true;
+            bool unresolved = false;
+            for (const Marker& k : m.markers)
+                unresolved = unresolved || !k.resolved;
+            if (unresolved)
+                std::printf("      run %d: a marker wasn't placed\n", run);
+            int frames = 0;
+            std::string stuck;
+            // Play, watching the text for {names} left unfilled.
+            for (; frames < 60 * 60 * 12 && ms.active(); ++frames) {
+                if (ms.failed()) {
+                    stuck = "failed: " + ms.failReason();
+                    break;
+                }
+                MissionInput in;
+                ms.autopilot(sim, in, run % 2 + 1);
+                sim.update(SimInput{}, Simulation::kStep);
+                ms.update(sim, story, in, Simulation::kStep);
+                for (const SpokenLine& l : ms.takeLines())
+                    braces = braces || l.text.find('{') != std::string::npos || l.who.find('{') != std::string::npos;
+                braces = braces || ms.objective().find('{') != std::string::npos;
+                sim.takeMessages();
+                sim.takeRadio();
+            }
+            const bool passed = !ms.active() && story.get("done." + std::string(job)) == 1;
+            if (!passed)
+                std::printf("      run %d didn't pass: %s (line %d)\n", run, stuck.empty() ? "out of time" : stuck.c_str(),
+                            ms.stepLine());
+            allPassed = allPassed && passed && !unresolved && cash > cashBefore;
+            if (ms.active())
+                ms.abandon(sim, story);
+            nerves.insert(story.get("roll.bail_skip.nerve"));
+            std::printf("      run %d: %.0f s, +$%d\n", run, frames / 60.0, cash - cashBefore);
+        }
+        check(allPassed, std::string(job) + ": passed every run, paid each time", cash);
+        check(!braces, std::string(job) + ": every {name} in the text was filled in");
+        if (runs > 1 && std::string(job) != "bail_skip" && std::string(job) != "mabel")
+            check(placesDiffer, std::string(job) + ": new places each run");
+        if (std::string(job) != "mabel")
+            check(story.get("jobs." + std::string(job)) == runs, std::string(job) + ": the phone counts the runs",
+                  story.get("jobs." + std::string(job)));
+        if (std::string(job) == "bail_skip") {
+            check(nerves.count(1) && nerves.count(2) && nerves.count(3), "bail_skip: skips gave up, ran and fought",
+                  double(nerves.size()));
+            check(story.get("standing.bail") > 0, "bail_skip: Brandt likes Teo", story.get("standing.bail"));
+        }
+        if (std::string(job) == "mabel")
+            check(story.get("stranger.mabel") == 1, "mabel: she's seen Teo drive");
+    }
+
+    // A delivery left too long goes cold.
+    std::printf("A delivery that's too slow\n");
+    {
+        Simulation sim(world);
+        sim.godMode = true;
+        sim.fight().ambient = false;
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        ms.seed(99);
+        StoryState story;
+        story.set("done.out", 1);
+        ms.start(sim, story, "dash_food");
+        int frames = 0;
+        while (ms.active() && !ms.failed() && ms.timerLeft() < 0.0f && frames < 60 * 300) {
+            MissionInput in;
+            ms.autopilot(sim, in, 1);
+            stepFrames(sim, ms, story, in, 1);
+            ++frames;
+        }
+        const float total = ms.timerLeft();
+        check(total > 20.0f && total < 400.0f, "the clock starts once the food's picked up (s)", total);
+        stepFrames(sim, ms, story, {}, int((total + 2.0f) * 60.0f));
+        check(ms.failed() && ms.failReason().find("cold") != std::string::npos, "it fails when the clock runs out");
+        ms.abandon(sim, story);
+    }
+
+    // The phone offers gig jobs only once Teo's out.
+    {
+        MissionSystem ms(*world);
+        ms.load(missionDir);
+        StoryState story;
+        check(ms.phoneJobs(story).empty(), "no gig jobs before the opening mission");
+        story.set("done.out", 1);
+        check(ms.phoneJobs(story).size() == 2, "then DoorDosh and Lyfted", double(ms.phoneJobs(story).size()));
     }
 
     // --- Failing and retrying ---

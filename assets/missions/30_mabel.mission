@@ -1,0 +1,84 @@
+# Strangers & oddballs: "Two-Wheel Mabel".
+#
+# Mabel Pruitt, seventy-something, drove getaway for half the crews in Shy
+# Town before Teo was born. She's at the Printers Row Diner and wants to
+# see if the new kid can drive. Her old Porch 912, her route (a new one
+# each time she asks), a time for each leg. Bet her or don't:
+#   choice.mabel.bet   1 bet $200   2 just drive
+#   stranger.mabel     1 once she's seen Teo drive (later missions with her)
+
+mission mabel
+title "Two-Wheel Mabel"
+kind stranger
+giver "Mabel Pruitt"
+blurb "An old woman at the diner says she drove getaway before you were born."
+requires done.out and !done.mabel
+start diner 4
+
+cast mabel "Mabel" voice 2
+cast teo "Teo" voice 1
+
+marker diner place "Printers Row Diner" kerb
+marker booth near diner 0 5
+marker carspot near diner 9 0
+marker leg1 random landmark from diner within 450 800 kerb
+marker leg2 random activity from leg1 within 450 800 kerb
+marker leg3 random gas from leg2 within 450 900 kerb
+
+fail_if dead "Teo died."
+fail_if busted "Teo was arrested."
+cutscene "Printers Row. Mabel Pruitt."
+actor mabel 23 at booth 180
+car oldie 5 at carspot paint 6
+say mabel "You're the Marisol boy. Ozzie says you can drive."
+say teo "Ozzie says a lot of things."
+say mabel "I drove for the Kessick crews in '79. Never got caught. Not once."
+say mabel "That's my car. Show me what you've got. My route, my times."
+wait_talk
+cutscene end
+choice bet "Mabel: \"Two hundred says you can't make my times.\"" 12 2
+  option bet "Take the bet ($200)"
+  option drive "Just drive"
+if choice.bet == bet
+  say teo "You're on."
+  say mabel "Ha! I like you already."
+else
+  say teo "I'll just drive."
+  say mabel "Smart. Boring, but smart."
+end
+objective "Get in Mabel's car"
+enter oldie
+pickup mabel oldie
+fail_if wrecked oldie "You wrecked Mabel's car."
+checkpoint run
+objective "Make Mabel's time to {leg1}"
+timer route leg1 0.85 "Mabel's time"
+fail_if late "Too slow. Mabel's not impressed."
+say mabel "First stop, {leg1}. In my day I'd be there already."
+reach leg1 in oldie 14
+say mabel "Not bad. Now {leg2}. Don't baby it."
+objective "Make Mabel's time to {leg2}"
+timer route leg2 0.85 "Mabel's time"
+reach leg2 in oldie 14
+say mabel "{leg3}. Pretend the whole First District is behind you."
+objective "Make Mabel's time to {leg3}"
+timer route leg3 0.85 "Mabel's time"
+reach leg3 in oldie 14
+say mabel "Now home. Bring her back to the diner in one piece."
+objective "Back to the Printers Row Diner"
+timer route carspot 0.9 "Mabel's time"
+reach carspot in oldie 10 stop
+timer stop
+clear_fail late
+say mabel "Well. You'll do, kid. You'll do."
+if choice.bet == bet
+  say mabel "Here's your two hundred. Don't spend it on anything I wouldn't."
+  cash 400
+else
+  cash 150
+end
+drop mabel oldie at booth
+set stranger.mabel 1
+log "Mabel Pruitt saw Teo drive"
+wait_talk
+pass
