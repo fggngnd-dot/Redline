@@ -121,6 +121,7 @@ and copy the console text into the chat.
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
 - [ ] While playing, `out\build\x64-release\bin\logs\live-stats.csv` gets one line a second (FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, physics bodies, position, heading, stress test). Last session's copy: `live-stats-previous.csv`. Turn off with `--no-live-stats` or the dev menu.
+- [ ] Any frame slower than 150 ms writes a `hitch N ms: ...` line to the log and to `live-stats.csv` (event column) naming what the frame was spent on (simulation, streaming, draw list: people / cars / combat / gore / debris, render, present, gpu wait). `REDLINE_HITCH_MS=50` lowers the bar.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.

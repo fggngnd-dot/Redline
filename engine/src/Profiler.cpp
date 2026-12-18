@@ -17,6 +17,7 @@ struct Track {
 
 std::vector<Track> g_tracks;
 std::vector<Section> g_averages;
+std::vector<Section> g_lastFrame;
 Clock::time_point g_windowStart = Clock::now();
 size_t g_windowFrames = 0;
 size_t g_totalFrames = 0;
@@ -33,7 +34,10 @@ Track& track(const char* name)
 
 void closeFrame()
 {
+    g_lastFrame.clear();
     for (Track& t : g_tracks) {
+        if (t.frameMs > 0.0)
+            g_lastFrame.push_back({t.name, float(t.frameMs), 0.0f});
         t.windowMs += t.frameMs;
         t.windowWorst = std::max(t.windowWorst, t.frameMs);
         t.totalMs += t.frameMs;
@@ -67,6 +71,13 @@ void beginFrame()
 void add(const char* name, double ms)
 {
     track(name).frameMs += ms;
+}
+
+std::vector<Section> lastFrame()
+{
+    std::vector<Section> out = g_lastFrame;
+    std::sort(out.begin(), out.end(), [](const Section& a, const Section& b) { return a.ms > b.ms; });
+    return out;
 }
 
 const std::vector<Section>& averages()
