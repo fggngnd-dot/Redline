@@ -70,3 +70,8 @@ target_link_libraries(RedlineHairChecks PRIVATE RedlineGame)
 # Fixes from the first Windows playtest: walking into cars, death and the hospital, panic fading.
 add_executable(RedlinePlaytestChecks PlaytestChecks.cpp)
 target_link_libraries(RedlinePlaytestChecks PRIVATE RedlineGame)
+
+# How the picture is developed: the filmic curve matches the old look by
+# default, time-of-day grades stay sane, weather greys/cools/warms the grade.
+add_executable(RedlineLookChecks LookChecks.cpp)
+target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)

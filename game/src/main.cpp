@@ -267,6 +267,8 @@ bool writeRadioDemo(const std::string& path)
 //   --no-instancing            one draw call per copy of a mesh (to measure what instancing saves)
 //   --no-taa                   FXAA instead of temporal anti-aliasing
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
+//   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
+//   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
@@ -384,6 +386,8 @@ struct Options {
     bool instancing = true;            // --no-instancing: one draw call per copy (to compare)
     bool temporalAA = true;            // --no-taa: FXAA instead of temporal anti-aliasing
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
+    bool autoExposure = true;          // --no-auto-exposure
+    bool grade = true;                 // --no-grade
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
@@ -556,6 +560,10 @@ Options parseOptions(int argc, char** argv)
             o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
+        } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
+            o.autoExposure = false;
+        } else if (!std::strcmp(argv[i], "--no-grade")) {
+            o.grade = false;
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -965,6 +973,7 @@ int run(int argc, char** argv)
         environment.fogDensity = 0.0002f; // a light haze: the mountains show 10 km away
         environment.fogEnd = 0.0f;        // no fade-out at the edge of the streamed chunks: the horizon mesh carries on beyond
         environment.wetness = wet ? 1.0f : 0.0f;
+        renderer.resetExposure = true; // a new time of day: no slow fade into it
     };
     applyEnvironment();
     renderer.shadowRadius = 260.0f; // OpenGL's single shadow map
@@ -1154,6 +1163,7 @@ int run(int argc, char** argv)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
+    renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
         settings.minimap3d = true;
@@ -1559,6 +1569,8 @@ int run(int argc, char** argv)
             dev.addToggle("DEBUG", "Wireframe", "Same as F1.", [&] { return renderer.wireframe; }, [&](bool v) { renderer.wireframe = v; });
             dev.addToggle("DEBUG", "Shadows", "", [&] { return renderer.shadowsEnabled; }, [&](bool v) { renderer.shadowsEnabled = v; });
             dev.addToggle("DEBUG", "Ambient occlusion", "", [&] { return renderer.ambientOcclusion; }, [&](bool v) { renderer.ambientOcclusion = v; });
+            dev.addToggle("DEBUG", "Auto exposure", "The picture adapts to bright and dark scenes, like your eyes.",
+                          [&] { return renderer.autoExposure; }, [&](bool v) { renderer.autoExposure = v; });
             dev.addToggle("DEBUG", "Reflections", "", [&] { return renderer.reflectionsEnabled; }, [&](bool v) { renderer.reflectionsEnabled = v; });
             dev.addToggle("DEBUG", "Bloom", "", [&] { return renderer.bloomEnabled; }, [&](bool v) { renderer.bloomEnabled = v; });
         }
@@ -3199,6 +3211,7 @@ int run(int argc, char** argv)
             sandbox::applyRegionalSky(viewPos, frameEnv);
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;
             if (opt.cloudCover >= 0.0f) frameEnv.cloudCover = opt.cloudCover;
+            if (!opt.grade) frameEnv.grade = redline::ColorGrade{};
             for (const auto& [at, file] : opt.screenshots)
                 if (at == frame)
                     renderer.screenshotPath = file;

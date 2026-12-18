@@ -30,13 +30,15 @@ constexpr DXGI_FORMAT kBloomFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAmbientFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
 constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
+constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
 constexpr size_t kConstantBufferBytes = 64 * 1024;
 constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for the GPU to take them
 
 // Descriptor slots.
 enum RtvSlot : uint32_t {
     RTV_BACK0 = 0, RTV_SCENE = 3, RTV_SURFACE, RTV_COMPOSITE, RTV_LDR, RTV_BLOOM0, // 6 bloom levels
-    RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_COUNT = 18
+    RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE, RTV_COUNT = 20
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_COUNT = 8 };
 enum Table : uint32_t {
@@ -51,7 +53,9 @@ enum Table : uint32_t {
     T_SSAO = 17,       // depth, surface
     T_SSAO_BLUR = 18,  // raw ambient occlusion, depth
     T_TAA0 = 19,       // temporal AA writing history image 0 (+1 for image 1): composite, depth, the other image
-    T_COUNT = 21,
+    T_LUMINANCE = 21,  // composite (auto exposure, 1)
+    T_EXPOSURE = 22,   // 32x16 patch brightness (auto exposure, 2)
+    T_COUNT = 23,
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
@@ -74,6 +78,10 @@ struct FrameConstants {
     float nearPlane, reflections, bloomStrength, aoEnabled;
     glm::vec4 displayAdjust; // gamma, film grain, colour-blind filter, its strength
     float cloudCover, cloudDensity, aurora, weatherPad;
+    glm::vec4 gradeCurve;      // contrast, shoulder, b, c
+    glm::vec4 gradeBalance;    // rgb white balance, w saturation
+    glm::vec4 gradeShadows;    // rgb tint at black, w S-curve
+    glm::vec4 gradeHighlights; // rgb tint at white, w auto exposure on
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -643,6 +651,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto bloomDownPS = compileShader(post, "BloomDownPS", "ps_5_0");
     const auto bloomUpPS = compileShader(post, "BloomUpPS", "ps_5_0");
     const auto tonemapPS = compileShader(post, "TonemapPS", "ps_5_0");
+    const auto luminancePS = compileShader(post, "LuminancePS", "ps_5_0");
+    const auto exposurePS = compileShader(post, "ExposurePS", "ps_5_0");
     const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
     const auto taaPS = compileShader(post, "TaaPS", "ps_5_0");
     const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
@@ -741,6 +751,24 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(taaPS, kHdrFormat, false, m_taaPso, "Temporal AA pipeline");
     fullscreen(ssaoPS, kAoFormat, false, m_ssaoPso, "Ambient occlusion pipeline");
     fullscreen(ssaoBlurPS, kAoFormat, false, m_ssaoBlurPso, "Ambient occlusion blur pipeline");
+    fullscreen(luminancePS, kLuminanceFormat, false, m_luminancePso, "Auto exposure pipeline");
+    {
+        // Blended over last frame's exposure by the blend factor (set per frame: adaptation).
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
+        d.VS = bytecode(fullVS);
+        d.PS = bytecode(exposurePS);
+        d.NumRenderTargets = 1;
+        d.RTVFormats[0] = kExposureFormat;
+        D3D12_RENDER_TARGET_BLEND_DESC& b = d.BlendState.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_BLEND_FACTOR;
+        b.DestBlend = D3D12_BLEND_INV_BLEND_FACTOR;
+        b.BlendOp = D3D12_BLEND_OP_ADD;
+        b.SrcBlendAlpha = D3D12_BLEND_ONE;
+        b.DestBlendAlpha = D3D12_BLEND_ZERO;
+        b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        make(d, m_exposurePso, "Auto exposure pipeline");
+    }
     createOverlayPipeline();
 }
 
@@ -1012,6 +1040,14 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     colorTarget(m_ldr, kLdrFormat, m_width, m_height, RTV_LDR);
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
+    colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
+    {
+        const float one[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+        createTexture(m_exposure, kExposureFormat, 1, 1, 1, false, one);
+        m_exposure.rtv = rtvHandle(RTV_EXPOSURE);
+        m_device->CreateRenderTargetView(m_exposure.resource.Get(), nullptr, m_exposure.rtv);
+        resetExposure = true;
+    }
 
     const float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // reversed depth: 0 = infinitely far
     createTexture(m_depth, DXGI_FORMAT_R32_TYPELESS, m_width, m_height, 1, true, zero);
@@ -1030,7 +1066,13 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
         ++m_bloomCount;
     }
 
-    // Which textures each pass reads.
+    writeSizeDependentViews();
+}
+
+// Which textures each pass reads (the tables are wiped when the surface
+// textures change, so this runs again then).
+void D3D12Renderer::writeSizeDependentViews()
+{
     writeSrv(T_COMPOSITE, 0, m_sceneColor.resource.Get(), kHdrFormat);
     writeSrv(T_COMPOSITE, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_COMPOSITE, 2, m_surface.resource.Get(), kSurfaceFormat);
@@ -1043,6 +1085,9 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height)
     writeSrv(T_TONEMAP, 0, m_composite.resource.Get(), kHdrFormat);
     if (m_bloomCount > 0)
         writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
+    writeSrv(T_TONEMAP, 2, m_exposure.resource.Get(), kExposureFormat);
+    writeSrv(T_LUMINANCE, 0, m_composite.resource.Get(), kHdrFormat);
+    writeSrv(T_EXPOSURE, 0, m_luminance.resource.Get(), kLuminanceFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
     writeTaaTables();
     for (uint32_t i = 0; i < m_bloomCount; ++i) {
@@ -1077,6 +1122,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_ldr = {};
     m_taaImages[0] = {};
     m_taaImages[1] = {};
+    m_luminance = {};
+    m_exposure = {};
     m_depth = {};
     for (Texture& b : m_bloom)
         b = {};
@@ -1113,24 +1160,8 @@ void D3D12Renderer::setTextures(const TextureSetData& tex)
     fillTablesWithNulls();
     writeOverlayView();
     writeSrv(T_LIT, 3, m_shadowMap.resource.Get(), DXGI_FORMAT_R32_FLOAT, kCascades);
-    if (m_width > 0) { // the size-dependent tables were wiped too
-        writeSrv(T_COMPOSITE, 0, m_sceneColor.resource.Get(), kHdrFormat);
-        writeSrv(T_COMPOSITE, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
-        writeSrv(T_COMPOSITE, 2, m_surface.resource.Get(), kSurfaceFormat);
-        writeSrv(T_TONEMAP, 0, m_composite.resource.Get(), kHdrFormat);
-        if (m_bloomCount > 0)
-            writeSrv(T_TONEMAP, 1, m_bloom[0].resource.Get(), kBloomFormat);
-        writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
-        writeTaaTables();
-        for (uint32_t i = 0; i < m_bloomCount; ++i) {
-            if (i == 0)
-                writeSrv(T_BLOOM_DOWN, 0, m_composite.resource.Get(), kHdrFormat);
-            else
-                writeSrv(T_BLOOM_DOWN + i, 0, m_bloom[i - 1].resource.Get(), kBloomFormat);
-            if (i + 1 < m_bloomCount)
-                writeSrv(T_BLOOM_UP + i, 0, m_bloom[i + 1].resource.Get(), kBloomFormat);
-        }
-    }
+    if (m_width > 0) // the size-dependent tables were wiped too
+        writeSizeDependentViews();
     if (tex.empty())
         return;
 
@@ -1434,6 +1465,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.aurora = env.aurora;
     fc.weatherPad = 0.0f;
     {
+        const ColorGrade& g = env.grade;
+        fc.gradeCurve = g.curve();
+        fc.gradeBalance = glm::vec4(g.whiteBalance, g.saturation);
+        fc.gradeShadows = glm::vec4(g.shadows, g.sCurve);
+        fc.gradeHighlights = glm::vec4(g.highlights, autoExposure ? 1.0f : 0.0f);
+    }
+    {
         const size_t n = std::min(indoorVolumes.size(), size_t(kMaxIndoorVolumes));
         for (size_t v = 0; v < n; ++v) {
             fc.indoorMin[v] = glm::vec4(indoorVolumes[v].box.min - camPos, 0.0f);
@@ -1702,6 +1740,26 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         transition(cl, m_bloom[0], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     stamp("bloom");
+    // Auto exposure: measure the scene, then ease last frame's exposure toward what it asks for.
+    if (autoExposure) {
+        float dt = env.time - m_exposureClock;
+        m_exposureClock = env.time;
+        float k = (dt > 0.0f && dt < 0.5f) ? 1.0f - std::exp(-dt / std::max(exposureAdaptSeconds, 0.01f)) : 0.0f;
+        if (resetExposure)
+            k = 1.0f;
+        resetExposure = false;
+        drawFullscreen(cl, m_luminancePso.Get(), m_luminance, T_LUMINANCE);
+        transition(cl, m_luminance, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        const float blend[4] = {k, k, k, k};
+        cl->OMSetBlendFactor(blend);
+        const float p[4] = {env.exposureKey * display.brightness, autoExposureStrength, autoExposureRange,
+                            env.exposure * display.brightness};
+        drawFullscreen(cl, m_exposurePso.Get(), m_exposure, T_EXPOSURE, 0, p);
+        transition(cl, m_exposure, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        stamp("auto exposure");
+    } else {
+        resetExposure = true;
+    }
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     Texture& back = m_backBuffers[m_frameIndex];
     // How the player feels (see TonemapPS): blur, double vision, wobble, vignette / grey, hue, pulse, blackout / tint / time.

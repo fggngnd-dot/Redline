@@ -42,6 +42,10 @@ cbuffer FrameConstants : register(b0)
     float gNearPlane; float gReflections; float gBloomStrength; float gAoEnabled;
     float4 gDisplay;         // gamma, film grain, colour-blind filter (0-3), its strength
     float gCloudCover; float gCloudDensity; float gAurora; float gWeatherPad;
+    float4 gGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
+    float4 gGradeBalance;    // rgb white balance, w saturation
+    float4 gGradeShadows;    // rgb tint at black, w S-curve amount
+    float4 gGradeHighlights; // rgb tint at white, w 1 = auto exposure (read from the 1x1 exposure texture)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -309,17 +313,18 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
     return lerp(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (ACES fit), a little colour grading, then gamma.
+// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
 float3 toneMapAndGrade(float3 c)
 {
-    c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
-    // A touch more saturation and contrast, warm highlights, cool shadows.
+    c = max(c * gGradeBalance.rgb, 0.0); // white balance, before the curve like a camera
+    float a = gGradeCurve.x, ad = gGradeCurve.x * gGradeCurve.y;
+    c = saturate(pow(c, a) / (pow(c, ad) * gGradeCurve.z + gGradeCurve.w));
     float l = dot(c, float3(0.2126, 0.7152, 0.0722));
-    c = lerp(l.xxx, c, 1.12);
-    c = lerp(c, c * float3(0.96, 0.99, 1.05), (1.0 - l) * 0.35);
-    c = lerp(c, c * float3(1.04, 1.01, 0.96), l * 0.3);
+    c = lerp(l.xxx, c, gGradeBalance.w);
+    c *= 1.0 + (gGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
+    c *= 1.0 + (gGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = saturate(c);
-    c = c * c * (3.0 - 2.0 * c) * 0.18 + c * 0.82; // gentle S-curve
+    c = c * c * (3.0 - 2.0 * c) * gGradeShadows.w + c * (1.0 - gGradeShadows.w); // gentle S-curve
     return pow(c, 1.0 / 2.2);
 }
 
@@ -1276,6 +1281,56 @@ float3 sceneAt(float2 uv)
         c = lerp(c, tSrc1.SampleLevel(sLinear, uv, 0).rgb / 6.0, gBloomStrength);
     return c;
 }
+// Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each
+// the average of 16 taps (log2 of luminance: a geometric mean, so one lamp
+// doesn't outweigh a whole street). t0 = HDR scene.
+float4 LuminancePS(FullscreenOut i) : SV_Target
+{
+    float2 cell = float2(1.0 / 32.0, 1.0 / 16.0);
+    float2 base = i.uv - 0.5 * cell;
+    float sum = 0.0;
+    [unroll] for (int y = 0; y < 4; ++y)
+        [unroll] for (int x = 0; x < 4; ++x) {
+            float3 c = tSrc0.SampleLevel(sLinear, base + (float2(x, y) + 0.5) * 0.25 * cell, 0).rgb;
+            sum += log2(clamp(luminance(c), 1e-4, 6.0e4));
+        }
+    return float4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+
+// Auto exposure, 2: one pixel. Centre-weighted mean of the patches, then a
+// second mean that ignores patches far from the first (the sun, a black
+// doorway): roughly the middle of a histogram. The exposure moves from the
+// time of day's own (w) toward the one that would make this scene look like
+// an average one (x) by y, at most z stops either way. Blended over last
+// frame's value by the pipeline's blend factor (adaptation over time).
+// Writes (exposure, scene log2 luminance).
+float4 ExposurePS(FullscreenOut i) : SV_Target
+{
+    float sumW = 0.0, sumL = 0.0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 32; ++x) {
+            float2 d = (float2(x, y) + 0.5) / float2(32.0, 16.0) - 0.5;
+            float w = 1.0 + 3.0 * saturate(1.0 - length(d * float2(1.6, 2.0)) * 1.4);
+            sumW += w;
+            sumL += w * tSrc0.Load(int3(x, y, 0)).r;
+        }
+    float mean = sumL / sumW;
+    float tW = 0.0, tL = 0.0;
+    for (int y2 = 0; y2 < 16; ++y2)
+        for (int x2 = 0; x2 < 32; ++x2) {
+            float2 d = (float2(x2, y2) + 0.5) / float2(32.0, 16.0) - 0.5;
+            float l = tSrc0.Load(int3(x2, y2, 0)).r;
+            float w = (1.0 + 3.0 * saturate(1.0 - length(d * float2(1.6, 2.0)) * 1.4))
+                    * (1.0 - smoothstep(1.5, 3.0, abs(l - mean)));
+            tW += w;
+            tL += w * l;
+        }
+    float avg = tW > 0.01 ? tL / tW : mean;
+    float base = gDrawParams.w;
+    float ev = clamp(gDrawParams.y * (log2(gDrawParams.x) - (avg + log2(base))), -gDrawParams.z, gDrawParams.z);
+    return float4(base * exp2(ev), avg, 0.0, 1.0);
+}
+
 float4 TonemapPS(FullscreenOut i) : SV_Target
 {
     float4 fxA = gDrawParams, fxB = gMeshRot0, fxC = gMeshRot1;
@@ -1305,7 +1360,7 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
             c = lerp(c, bloom, gBloomStrength);
         }
     }
-    c *= gExposure;
+    c *= gGradeHighlights.w > 0.0 ? tSrc2.Load(int3(0, 0, 0)).r : gExposure;
     // A gentle vignette, like a real camera lens.
     float2 d = i.uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35;

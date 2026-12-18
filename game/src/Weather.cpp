@@ -89,6 +89,27 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env)
     env.sunColor = glm::mix(env.sunColor, env.sunColor * glm::vec3(1.04f, 0.97f, 0.86f), hz);
     env.sunIntensity *= 1.0f - 0.12f * hz;
     env.ambientIntensity *= 1.0f + 0.18f * hz;
+    gradeForWeather(s, env);
+}
+
+void gradeForWeather(const SkyHere& s, redline::Environment& env)
+{
+    // The colour grade follows the weather and the region, like a film's
+    // grade follows its scenes: overcast and rain flatten and cool the
+    // picture, haze softens the contrast and warms it, the far north is
+    // colder and cleaner.
+    redline::ColorGrade& g = env.grade;
+    const float overcast = smooth(0.5f, 0.95f, s.cloudCover);
+    const float wet = std::clamp(env.wetness, 0.0f, 1.0f);
+    const float hz = s.haze;
+    const float north = s.aurora; // 0 .. 1 toward the north coast
+    g.saturation *= 1.0f - 0.16f * overcast - 0.08f * wet - 0.05f * hz;
+    g.contrast *= 1.0f - 0.05f * overcast + 0.03f * wet - 0.04f * hz;
+    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.97f, 0.995f, 1.04f), std::max(overcast, wet) * 0.8f);
+    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(1.025f, 1.0f, 0.965f), hz * (1.0f - overcast));
+    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.975f, 0.995f, 1.03f), north);
+    g.shadows = glm::mix(g.shadows, glm::vec3(0.97f, 0.995f, 1.04f), 0.5f * std::max(overcast, wet));
+    g.highlights = glm::mix(g.highlights, glm::vec3(1.0f), 0.5f * overcast);
 }
 
 } // namespace sandbox
