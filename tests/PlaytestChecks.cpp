@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <string>
@@ -85,6 +86,7 @@ int main()
     sim.holdWhenWasted = true;
     SimInput idle;
     run(sim, idle, 6.0f);
+    const glm::vec3 home = sim.player().feet(); // a busy street (where the game starts)
 
     // --- Walking into a parked car ---
     {
@@ -162,7 +164,9 @@ int main()
 
     // --- Panic after gunshots fades ---
     {
-        run(sim, idle, 5.0f);
+        // Away from the burning wreck (people keep clear of a fire, rightly).
+        sim.dropPlayerAt(home.x, home.z, 0.0f);
+        run(sim, idle, 10.0f);
         sim.combat().give(combat::WeaponId::Pistol, 60);
         sim.combat().select(combat::WeaponId::Pistol);
         run(sim, idle, 1.0f);
@@ -187,6 +191,11 @@ int main()
         check(peak > 0, "shots fired: people run", peak);
         run(sim, idle, 25.0f);
         const int still = fleeingNear(sim, 80.0f);
+        if (std::getenv("PLAYTEST_VERBOSE"))
+            for (const auto& p : sim.pedestrians().people())
+                if (p->state == Pedestrian::State::Fleeing && glm::length(p->position - sim.player().feet()) < 80.0f)
+                    std::printf("    fleeing %u (%d %s): %.1f s since scared, %.0f m from threat, state time %.1f\n", p->id, int(p->pending.kind), p->pending.what.c_str(),
+                                double(p->sinceScare), double(glm::length(p->position - p->threat)), double(p->stateTime));
         check(still <= peak / 5, "half a minute after the last shot they've calmed down (still running)", still);
     }
 
