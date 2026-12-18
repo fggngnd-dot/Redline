@@ -40,6 +40,10 @@ enum class Material : uint32_t {
     LightSprite = 21, // a far-off light (street lamp) as a glowing disc: every vertex sits at the light's
                       // centre with uv = its corner (-1..1); the vertex shader turns it to face the camera,
                       // at least ~2 pixels across. Colour = the light's. Only at night; casts no shadow
+    Decal = 22,   // a mark laid on a surface (oil stain, crack, tyre marks, graffiti...): a card a
+                  // centimetre or two off the surface, pulled a little toward the camera so it never
+                  // fights the surface, its texture layer's ARM red = how much shows (soft, dithered
+                  // with temporal AA). Casts no shadow; fades out by ~120 m
     Blood = 20,   // blood: the vertex colour, glossy while wet (a soft sheen, not a mirror), matt as it
                   // dries. uv.x = how dry (0 wet .. 1 dry). No texture
 };

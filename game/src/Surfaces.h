@@ -22,6 +22,7 @@ struct Surfaces {
     int sand = -1, rock = -1;
     int bark = -1, pineBark = -1, leaves = -1; // trees (leaves: the atlas drawn in Foliage.cpp)
     int grassCards = -1; // wild grass and wildflowers (the atlas drawn in Grass.cpp)
+    int decals = -1;     // street decals (the atlas drawn in Decals.cpp)
 };
 
 // Adds every surface texture set to the library (call once, at startup).
