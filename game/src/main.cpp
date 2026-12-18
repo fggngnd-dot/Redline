@@ -106,6 +106,7 @@
 #include "fight/FightView.h"
 #include "services/DispatchRadio.h"
 #include "services/ServiceView.h"
+#include "city/CityAudio.h"
 #include "city/CityView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
@@ -1375,6 +1376,8 @@ int run(int argc, char** argv)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
+    sandbox::city::CityAudio cityAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
@@ -4219,6 +4222,7 @@ int run(int argc, char** argv)
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            cityAudio.update(sim, viewPos, right, paused, dt);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions())
                 blasts.push_back({e.position, e.radius, e.strength});

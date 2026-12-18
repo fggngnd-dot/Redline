@@ -15,6 +15,9 @@
 
 #include "Simulation.h"
 #include "World.h"
+
+#include <redline/Audio.h>
+#include "city/CityAudio.h"
 #include "city/CitySchedule.h"
 #include "city/CityServices.h"
 
@@ -44,6 +47,10 @@ void check(bool ok, const std::string& what, double value)
 
 std::vector<CityEvent> g_events;
 
+// The crews' sounds, heard from where Teo stands (a mixer with no device: nothing plays).
+CityAudio* g_audio = nullptr;
+float g_packer = 0.0f, g_brooms = 0.0f, g_winch = 0.0f, g_beeper = 0.0f;
+
 bool heardEvent(CityEvent::Kind k)
 {
     for (const auto& e : g_events)
@@ -59,6 +66,13 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
     const int steps = int(seconds * 60.0f);
     for (int i = 0; i < steps; ++i) {
         sim.update(input, Simulation::kStep);
+        if (g_audio) {
+            g_audio->update(sim, sim.player().feet() + glm::vec3(0, 1.6f, 0), glm::vec3(1, 0, 0), false, Simulation::kStep);
+            g_packer = std::max(g_packer, g_audio->packerGain());
+            g_brooms = std::max(g_brooms, g_audio->broomGain());
+            g_winch = std::max(g_winch, g_audio->winchGain());
+            g_beeper = std::max(g_beeper, g_audio->beeperGain());
+        }
         for (auto& e : sim.takeCityEvents()) {
             std::printf("    city event %d: %s ($%d)\n", int(e.kind), e.text.c_str(), e.amount);
             g_events.push_back(std::move(e));
@@ -112,6 +126,9 @@ int main()
     auto world = std::make_shared<const World>(settings);
     const World& w = *world;
     const auto t0 = std::chrono::steady_clock::now();
+    redline::audio::AudioDevice mixer(false);
+    CityAudio cityAudio(mixer);
+    g_audio = &cityAudio;
 
     std::printf("The calendar:\n");
     check(weekday(8.0) == 0, "day 1 is a Monday", weekday(8.0));
@@ -250,6 +267,9 @@ int main()
         check(cartMoved, "the laborers wheeled carts to the truck", took);
         check(emptied == int(carts), "every cart on the block was emptied (" + std::to_string(carts) + ")", emptied);
         check(city.cartsEmptied() - before >= int(carts) / 2, "most were emptied by hand, not on the clock", city.cartsEmptied() - before);
+        check(g_audio->tips() >= 2, "carts bang into the hopper (recorded)", g_audio->tips());
+        check(g_audio->brakes() >= 1, "air brakes hiss at the stops", g_audio->brakes());
+        check(g_packer > 0.2f, "the packer blade grinds the load in", g_packer);
         took = run(sim, 60.0f, [&] {
             const Crew* c = crewById(city, crewId);
             return !c || c->phase == Crew::Phase::Leaving || c->bx != tbx || c->bz != tbz;
@@ -297,6 +317,7 @@ int main()
                                 double(c->current.position.x), double(c->current.position.z));
         check(city.swept(w, face), "its first street face counts as swept today", took);
         check(speed > 0.5f && speed < 3.2f, "it brushed along at a walking pace", speed);
+        check(g_brooms > 0.2f, "its brooms are heard scrubbing", g_brooms);
         run(sim, 10.0f);
     }
 
@@ -339,6 +360,9 @@ int main()
         });
         check(hooked, "the car went up on the flatbed", took);
         check(city.carsTowed() > towed, "the car was towed away", took);
+        check(g_beeper > 0.1f, "the tow truck beeps backing up", g_beeper);
+        check(g_audio->bedMoves() >= 2, "the bed tilts down and back up", g_audio->bedMoves());
+        check(g_winch > 0.2f, "the winch hauls the car up", g_winch);
     }
 
     std::printf("Your car, towed to the auto pound:\n");

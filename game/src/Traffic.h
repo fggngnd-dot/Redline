@@ -170,6 +170,7 @@ public:
     // heading off toward `toward`; it stays (wherever the player is) until removed.
     TrafficAgent* spawnService(const World& world, int model, uint32_t paint, glm::vec2 near, glm::vec2 toward, uint32_t unit);
     TrafficAgent* findAgent(uint32_t id);
+    const TrafficAgent* findAgent(uint32_t id) const { return const_cast<TrafficSystem*>(this)->findAgent(id); }
     void removeAgent(uint32_t id);
     // New orders take effect at once (the turn at the next junction is picked again).
     // planned: follow the quickest route even when close (otherwise only beyond 250 m;

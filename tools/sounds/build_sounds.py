@@ -139,6 +139,15 @@ SOUNDS = [
     ('doors/shop_bell', 'hit', [T(57743, 0.0, 5.5)]),
     # Power: a real high-voltage discharge, a broken device sparking, and a
     # pedestal transformer humming at night
+    # City crews (game/src/city): the packer's blade, carts tipped into the hopper, a mechanical
+    # broom sweeper's brooms, a flatbed tow truck's beeper, bed and winch, air brakes
+    ('city/packer', 'loop', [T(867199, 36.6, 41.0)]),
+    ('city/cart_tip', 'calls', [T(678342, 0.0, 51.0), T(867199, 12.0, 18.0)]),
+    ('city/brooms', 'loop', [T(154941, 42.0, 54.0)]),
+    ('city/beeper', 'loop', [T(273351, 237.10, 242.24)]),
+    ('city/tow_bed', 'hit', [T(273351, 244.5, 254.5)]),
+    ('city/winch', 'loop', [T(273351, 300.0, 312.0)]),
+    ('city/air_brake', 'hit', [T(504865, 0.0, 2.5), T(273351, 399.6, 403.0), T(192170, 9.0, 11.6)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

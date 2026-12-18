@@ -251,6 +251,8 @@ add_library(RedlineGame STATIC
     src/body/Consumables.cpp
     src/body/Consumables.h
     # The city's crews: garbage trucks, street sweepers, parking aides, tow trucks, the impound.
+    src/city/CityAudio.cpp
+    src/city/CityAudio.h
     src/city/CitySchedule.cpp
     src/city/CitySchedule.h
     src/city/CityServices.cpp
