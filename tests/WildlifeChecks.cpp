@@ -57,6 +57,7 @@ int main()
 {
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
     Simulation sim(world);
     sim.trafficEnabled = false;
     sim.pedestriansEnabled = false;

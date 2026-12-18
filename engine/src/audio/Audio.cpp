@@ -81,9 +81,12 @@ void AudioDevice::mix(float* out, int frames)
         target[b] = std::clamp(busVolume[b].load(), 0.0f, 1.0f);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        const bool hold = paused.load();
         for (int start = 0; start < frames; start += kChunk) {
             const int n = std::min(kChunk, frames - start);
             for (const auto& v : m_voices) {
+                if (hold && v->bus() != Bus::Interface && v->bus() != Bus::Music)
+                    continue; // frozen mid-sound until the game resumes
                 std::fill(m_scratch.begin(), m_scratch.begin() + n * 2, 0.0f);
                 v->render(m_scratch.data(), n, m_sampleRate);
                 const int bus = std::clamp(int(v->bus()), 0, kBusCount - 1);

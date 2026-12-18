@@ -140,6 +140,7 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
     l.text = text;
     l.urgent = urgent;
     l.overlap = overlap;
+    m_lastRadioAt = std::max(m_lastRadioAt, when);
     m_pendingRadio.push_back({when, l});
 }
 
@@ -152,6 +153,7 @@ void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::st
     l.text = text;
     l.urgent = urgent;
     l.overlap = overlap;
+    m_lastRadioAt = std::max(m_lastRadioAt, when);
     m_pendingRadio.push_back({when, l});
 }
 
@@ -220,9 +222,15 @@ void EmergencyServices::chatter(const World& w, const PlayerStatus& player, floa
 {
     if (time < m_nextChatter)
         return;
+    // Other units' business is only on the air while the player is wanted (an
+    // idle scanner is silent), and never on top of the player's own manhunt: it
+    // waits for a real lull, with nothing else queued.
+    if (!m_wanted.active() || time - m_lastRadioAt < 15.0f || !m_pendingRadio.empty()) {
+        m_nextChatter = time + 5.0f;
+        return;
+    }
     const uint32_t seed = m_radioSeed++ * 2654435761u + uint32_t(time);
-    // A quiet radio between calls; busier during a manhunt.
-    m_nextChatter = time + (m_wanted.active() ? 28.0f : 40.0f) + float(seed % 30u);
+    m_nextChatter = time + 45.0f + float(seed % 40u);
     const int beat = 20 + int(seed % 60u); // somebody else's beat car
     const std::string unit = std::to_string(beat);
     // Somewhere else in the district.
@@ -1561,9 +1569,14 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         break;
     }
     case T::Drag: {
-        // Backwards to cover, bent over, hauling them along the ground.
+        // Backwards to cover, bent over, hauling them along the ground: the rescuer
+        // backs up past the cover spot so it's the wounded officer who ends up in it.
         o.hasGoal = true;
-        o.goal = cover;
+        {
+            const glm::vec2 toCover = cover - xz(pelvis);
+            const float gap = glm::length(toCover);
+            o.goal = gap > 0.05f ? cover + toCover / gap * 1.5f : cover;
+        }
         o.speed = 1.3f;
         o.arriveWithin = 0.4f;
         o.action = A::Drag;
@@ -1581,7 +1594,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
                 b.position += d;
             hurt->position += glm::vec3(d.x, 0.0f, d.z);
         }
-        if (glm::length(xz(helper->position) - cover) < 0.6f || cs.timer > 20.0f) {
+        if (glm::length(xz(pelvis) - cover) < 0.8f || helper->atGoal() || cs.timer > 20.0f) {
             hurt->state = Pedestrian::State::Down;
             hurt->stateTime = 0.0f;
             m_crew[hurt->id].inCover = true;

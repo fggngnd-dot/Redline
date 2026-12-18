@@ -28,6 +28,7 @@ CollisionStreamer::~CollisionStreamer()
         m_queue.clear();
     }
     m_wake.notify_all();
+    m_idle.notify_all();
     for (std::thread& t : m_workers)
         t.join();
     clearLoaded();
@@ -99,6 +100,8 @@ void CollisionStreamer::workerLoop()
             --m_busy;
             if (generation == m_generation)
                 m_finished.push_back(std::move(r));
+            if (m_busy == 0 && m_queue.empty())
+                m_idle.notify_all();
         }
     }
 }
@@ -138,13 +141,23 @@ void CollisionStreamer::schedule(const std::vector<glm::vec3>& focus, float rang
     m_wake.notify_all();
 }
 
+void CollisionStreamer::drain()
+{
+    std::unique_lock lock(m_mutex);
+    m_idle.wait(lock, [&] { return m_stopping || (m_queue.empty() && m_busy == 0); });
+}
+
 void CollisionStreamer::collectFinished()
 {
+    if (m_settings.synchronous)
+        drain();
     std::vector<Result> done;
     {
         std::lock_guard lock(m_mutex);
         done.swap(m_finished);
     }
+    // Added in chunk order, not in the order the threads happened to finish.
+    std::sort(done.begin(), done.end(), [](const Result& a, const Result& b) { return key(a.chunk) < key(b.chunk); });
     for (Result& r : done) {
         const uint64_t k = key(r.chunk);
         m_requested.erase(k);
@@ -162,6 +175,8 @@ void CollisionStreamer::update(const std::vector<glm::vec3>& focusPoints)
         return;
     collectFinished();
     schedule(focusPoints, m_settings.loadRange);
+    if (m_settings.synchronous)
+        collectFinished(); // what was just asked for is solid now
 
     // Unload chunks no focus point is near any more.
     const float keep = m_settings.loadRange + m_settings.unloadMargin;

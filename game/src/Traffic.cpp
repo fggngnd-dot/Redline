@@ -469,7 +469,7 @@ TrafficAgent* TrafficSystem::spawnService(const World& w, int model, uint32_t pa
     const CarModelData& md = m_models[size_t(model)];
     a.halfLength = md.halfExtents.z;
     a.halfWidth = md.halfExtents.x;
-    glm::vec2 tan;
+    glm::vec2 tan{0.0f, 1.0f};
     const glm::vec2 p = pointAt(a, a.s, &tan);
     a.position = a.previousPosition = {p.x, streets::roadHeight(w, p), p.y};
     a.yaw = a.previousYaw = yawOf(tan);
@@ -496,6 +496,8 @@ glm::vec2 TrafficSystem::pointAt(const TrafficAgent& a, float s, glm::vec2* tang
 {
     const auto& p = a.path;
     const auto& ps = a.pathS;
+    if (tangent)
+        *tangent = glm::vec2(0.0f, 1.0f); // (no path yet: every caller still gets a direction, never stack garbage)
     if (p.size() < 2)
         return p.empty() ? glm::vec2(0.0f) : p[0];
     if (s >= ps.back()) {
@@ -609,7 +611,7 @@ void TrafficSystem::spawnAround(const World& w, const glm::vec3& centre, bool in
         const CarModelData& md = m_models[size_t(a.model)];
         a.halfLength = md.halfExtents.z;
         a.halfWidth = md.halfExtents.x;
-        glm::vec2 tan;
+        glm::vec2 tan{0.0f, 1.0f};
         pointAt(a, a.s, &tan);
         a.position = a.previousPosition = {p.x, streets::roadHeight(w, p), p.y};
         a.yaw = a.previousYaw = yawOf(tan);
@@ -840,7 +842,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             a.car->aiInput.brake = std::abs(speed) > 0.5f ? 1.0f : 0.0f;
         } else {
             a.speed = 0.0f;
-            glm::vec2 tan;
+            glm::vec2 tan{0.0f, 1.0f};
             const glm::vec2 p = pointAt(a, a.s, &tan) + rightOf(tan) * a.swerve;
             if (std::isfinite(p.x) && std::isfinite(p.y)) {
                 a.position = {p.x, streets::roadHeight(w, p), p.y};
@@ -1034,7 +1036,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             lateral -= a.swerve; // relative to where the car actually is (swerving, pulled over, overtaking)
             const float alongMe = so - a.s;
             // The obstacle's size across and along my path.
-            glm::vec2 tan;
+            glm::vec2 tan{0.0f, 1.0f};
             pointAt(a, so, &tan);
             const float c = std::abs(glm::dot(o.forward, tan)), sn = std::abs(glm::dot(o.forward, rightOf(tan)));
             const float extentAcross = c * o.halfWidth + sn * o.halfLength;
@@ -1175,7 +1177,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
         while (a.s > a.pathS.back() && !a.deadEnd)
             if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
                 break;
-        glm::vec2 tan;
+        glm::vec2 tan{0.0f, 1.0f};
         glm::vec2 p = pointAt(a, a.s, &tan);
         if (a.unit)
             p += rightOf(tan) * a.swerve;
@@ -1199,7 +1201,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     }
     // Pure pursuit: aim at a point ahead on the lane.
     float look = std::clamp(4.5f + speed * 0.55f, 5.5f, 16.0f);
-    glm::vec2 tan;
+    glm::vec2 tan{0.0f, 1.0f};
     glm::vec2 aim = pointAt(a, a.s + look, &tan);
     aim += rightOf(tan) * a.swerve;
     if (a.orders.chase) {
