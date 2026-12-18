@@ -4,6 +4,7 @@
 #include "../damage/Scene.h"
 #include "../Random.h"
 #include "../Streets.h"
+#include "../vehicles/softbody/CrashSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1042,6 +1043,29 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
             // route again and ease through whatever is in the way.
             const bool travelling = u.phase == ServiceUnit::Phase::Driving || u.phase == ServiceUnit::Phase::Transport ||
                                     (u.phase == ServiceUnit::Phase::Returning && !u.crewOut);
+            // An ambulance whose rig died on the way (a crash took the engine out): a second rig
+            // takes the transport, and the dead one is left for the tow.
+            const bool deadRig = a->car && a->car->crash && (a->car->crash->enginePower() < 0.05f || a->car->crash->exploded);
+            u.deadRigFor = deadRig ? u.deadRigFor + dt : 0.0f;
+            if (u.kind == UnitKind::Ambulance && u.phase == ServiceUnit::Phase::Transport && u.deadRigFor > 20.0f) {
+                const glm::vec3 at = a->car->current.position;
+                const glm::vec2 away = glm::normalize(u.hospitalBay - xz(at) + glm::vec2(1e-3f, 0.0f));
+                if (TrafficAgent* fresh = traffic.spawnService(w, a->model, a->paint, xz(at) + away * 120.0f, u.hospitalBay, u.id)) {
+                    a->unit = 0;
+                    a->hold = false;
+                    a->orders = {};
+                    a->mode = TrafficAgent::Mode::Abandoned;
+                    a->lightsOn = false;
+                    a->orders.siren = false;
+                    u.agent = fresh->id;
+                    traffic.setDestination(w, *fresh, u.hospitalBay, true);
+                    u.stoppedFor = 0.0f;
+                    u.deadRigFor = 0.0f;
+                    say(out, "Ambulance: the rig's dead, a second unit is taking the patient");
+                    unitSays(time, u, callsign(u) + ", our rig is disabled. Second unit taking the transport.", false, true);
+                    continue;
+                }
+            }
             if (travelling && !a->hold && !a->arrived && u.stoppedFor > 40.0f) {
                 traffic.setDestination(w, *a, a->orders.destination);
                 a->squeeze = 4.0f;

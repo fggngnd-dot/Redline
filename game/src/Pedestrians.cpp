@@ -1044,8 +1044,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     // What everyone noticed this step (plus panic spreading from runners).
     std::vector<Disturbance> all = disturbances;
     for (const auto& p : m_people)
-        if (p->state == S::Fleeing && p->stateTime < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
-            // (Only so far from the real thing: otherwise runners frighten runners for ever.)
+        if (p->state == S::Fleeing && p->sinceScare < 8.0f && p->panicHops < 2 && std::fmod(p->stateTime, 1.0f) < dt) {
+            // (Only so far from the real thing, and only for the first seconds after their own fright:
+            // someone who cowered and only now gets up to run doesn't start a fresh wave.)
             Disturbance d;
             d.kind = K::Panic;
             d.position = p->position;
