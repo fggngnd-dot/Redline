@@ -1,0 +1,70 @@
+#pragma once
+// Live stress-test data: while the game runs, one line a second goes to
+// bin/logs/live-stats.csv (next to RedlineSandbox.exe; a fresh file each
+// session, the last session's kept as live-stats-previous.csv). Written and
+// flushed line by line so another program (or a person in Excel) can read it
+// while the game is still open. Events (a stress test starting or stopping,
+// the benchmark's result) get rows of their own with the `event` column set.
+//
+// Columns (see kHeader in LiveStats.cpp): time, FPS, frame-time average and
+// percentiles over that second, CPU time per profiler section, GPU time per
+// pass (Direct3D 12), draw calls, triangles, video memory, what is loaded and
+// alive (chunks, people, cars, physics bodies), where the player is and which
+// way the camera looks, and the stress test running.
+//
+// On by default; settings.ini "debug.live_stats = 0", the dev menu or
+// --no-live-stats turn it off.
+
+#include <redline/Renderer.h>
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace sandbox {
+
+// What the game knows about this second, beyond the renderer's stats.
+struct LiveWorldStats {
+    size_t chunks = 0;
+    float chunkMegabytes = 0.0f;
+    int people = 0;
+    int cars = 0;          // driving (physics) + far-off ghosts
+    int carsPhysics = 0;
+    size_t bodies = 0;     // physics bodies in the world
+    size_t activeBodies = 0; // of those, awake and moving
+    glm::vec3 player{0.0f};
+    glm::vec3 camera{0.0f};
+    float headingDeg = 0.0f; // camera, 0 = north (-Z), 90 = east (+X)
+    bool inCar = false;
+    std::string stressTest; // empty = none
+    float stressSeconds = 0.0f;
+};
+
+class LiveStats {
+public:
+    ~LiveStats();
+    // Opens <dir>/live-stats.csv (dir is created). Returns false (and logs) if it can't.
+    bool open(const std::string& dir, const std::string& apiName, const std::string& gpuName);
+    bool isOpen() const { return m_file != nullptr; }
+    void close();
+    const std::string& path() const { return m_path; }
+
+    // Every frame: its time (ms, as measured, uncapped).
+    void frame(float ms) { if (m_file) m_frameMs.push_back(ms); }
+    // True once a second (game clock `now`, seconds): then call write().
+    bool due(double now);
+    void write(double now, const redline::RenderStats& rs, const LiveWorldStats& w);
+    // A row of its own, now: "stress start: Body pile-up", "benchmark: 61 FPS"...
+    void mark(double now, const std::string& event);
+
+private:
+    std::FILE* m_file = nullptr;
+    std::string m_path;
+    double m_start = -1.0, m_last = -1.0;
+    std::vector<float> m_frameMs;
+};
+
+// bin/logs next to the executable (where the assets folder is).
+std::string liveStatsFolder();
+
+} // namespace sandbox

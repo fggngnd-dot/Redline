@@ -78,6 +78,12 @@ public:
     explicit BodyShops(const World& world);
 
     void update(Simulation& sim, PlaceSystem& places, const ShopInput& in, float dt);
+    // People were all cleared (dev menu reset): staff come back as you approach.
+    void forgetStaff()
+    {
+        for (Vendor& v : m_vendors)
+            v.staffHere = false;
+    }
     void shutdown(Simulation& sim);
 
     const std::vector<Vendor>& vendors() const { return m_vendors; }
