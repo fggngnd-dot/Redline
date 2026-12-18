@@ -306,6 +306,10 @@ flat out int vMaterial;
 flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
 flat out vec4 vDrawParams;
+out vec4 vCurClip;  // unjittered, this frame (motion vectors)
+out vec4 vPrevClip; // where this point was on last frame's screen
+uniform mat4 uViewProjNoJitter;
+uniform mat4 uPrevViewProj;
 
 void main()
 {
@@ -327,6 +331,8 @@ void main()
     vLightSpacePos = uLightViewProj * vec4(worldPos + normal * 0.06, 1.0);
     gl_Position = uViewProj * vec4(worldPos, 1.0);
     vClipW = gl_Position.w;
+    vCurClip = uViewProjNoJitter * vec4(worldPos, 1.0);
+    vPrevClip = uPrevViewProj * vec4(worldPos - aInstExtra.yzw, 1.0); // yzw: how far this copy moved
 }
 )GLSL";
 
@@ -370,6 +376,9 @@ uniform vec4 uBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
 layout(location = 0) out vec4 fragColor;   // lit colour (HDR, linear)
 layout(location = 1) out vec4 fragSurface; // xyz: normal, w: distance from the camera (for ambient occlusion)
 layout(location = 2) out vec4 fragAmbient; // the part of fragColor that is sky / bounce light (ambient occlusion darkens it)
+layout(location = 3) out vec4 fragMotion;  // screen motion since last frame (uv units)
+in vec4 vCurClip;
+in vec4 vPrevClip;
 
 const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
@@ -998,6 +1007,7 @@ void main()
     fragColor = vec4(color, paneAlpha);
     fragSurface = vec4(N, dist);
     fragAmbient = vec4(ambientPart * (1.0 - fog), 1.0);
+    fragMotion = vec4((vCurClip.xy / vCurClip.w - vPrevClip.xy / max(vPrevClip.w, 1e-4)) * 0.5, 0.0, 1.0);
 }
 )GLSL";
 
@@ -1080,6 +1090,7 @@ uniform float uTime;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragSurface;
 layout(location = 2) out vec4 fragAmbient;
+layout(location = 3) out vec4 fragMotion;
 void main()
 {
     vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
@@ -1090,6 +1101,7 @@ void main()
     fragColor = vec4(c, 1.0);
     fragSurface = vec4(0.0); // distance 0: nothing here (no ambient occlusion)
     fragAmbient = vec4(0.0);
+    fragMotion = vec4(0.0);  // the sky's motion comes from the camera's turn (motion blur pass)
 }
 )GLSL";
 
@@ -1250,6 +1262,36 @@ uniform sampler2D uBloom;
 uniform float uBloomStrength;
 uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
 uniform int uAutoExposure;
+uniform int uLens;              // lens dirt, colour fringing, ghosts (Renderer::lensEffects)
+uniform vec2 uAspect;           // width / height, 1
+// Lens dirt and ghosts: see lensDirtAndGhosts (Direct3D 12).
+float lensDirt(vec2 uv)
+{
+    vec2 p = uv * uAspect * 7.0;
+    float d = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        vec2 cell = floor(p), f = fract(p) - 0.5;
+        vec2 h = vec2(hash12(cell + float(k) * 17.0), hash12(cell.yx + float(k) * 31.0)) - 0.5;
+        float r = 0.12 + 0.3 * hash12(cell + 5.3 + float(k));
+        d += smoothstep(r, r * 0.25, length(f - h * 0.6)) * (0.35 + 0.65 * hash12(cell * 1.7 + float(k)));
+        p = p * 2.1 + 3.7;
+    }
+    return 0.25 + d * 0.6 * (0.6 + 0.4 * valueNoise(uv * 9.0));
+}
+vec3 lensDirtAndGhosts(vec2 uv, vec3 bloom)
+{
+    vec3 c = bloom * lensDirt(uv) * 0.35 * uBloomStrength;
+    vec2 mirrored = 1.0 - uv;
+    vec2 toCentre = 0.5 - mirrored;
+    vec3 ghosts = vec3(0.0);
+    for (int k = 0; k < 3; ++k) {
+        vec2 g = fract(mirrored + toCentre * (0.45 + 0.35 * float(k)));
+        float w = pow(1.0 - clamp(length(0.5 - g) / 0.7071, 0.0, 1.0), 6.0);
+        vec3 s = texture(uBloom, g).rgb / 6.0;
+        ghosts += max(s - 1.5, vec3(0.0)) * w * (k == 1 ? vec3(0.5, 0.7, 1.0) : vec3(1.0, 0.7, 0.45));
+    }
+    return c + ghosts * 0.04;
+}
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
@@ -1293,6 +1335,13 @@ void main()
         }
     } else {
         c = sceneAt(uv);
+        if (uLens != 0) {
+            vec2 off = (uv - 0.5) * dot(uv - 0.5, uv - 0.5) * 0.004;
+            c.r = sceneAt(uv - off).r;
+            c.b = sceneAt(uv + off).b;
+            if (uBloomStrength > 0.0)
+                c += lensDirtAndGhosts(uv, texture(uBloom, uv).rgb / 6.0);
+        }
     }
     c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
     vec2 d = vUv - 0.5;
@@ -1321,6 +1370,104 @@ void main()
     c = displayAdjust(c, uDisplay, gl_FragCoord.xy, uGrainSeed);
     c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
     fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
+}
+)GLSL";
+
+// Depth of field and motion blur: see DofPS / MotionBlurPS (Direct3D 12).
+// uSurface.w = distance from the camera (0 = sky).
+constexpr const char* kDofFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uSurface;
+uniform vec4 uFocus;  // focus distance, aperture (pixels at 1080p), near scale
+uniform vec2 uTexel;
+out vec4 fragColor;
+float cocAt(float dist)
+{
+    float h = 1.0 / uTexel.y;
+    if (dist <= 0.0) dist = 1e5;
+    float coc = uFocus.y * (h / 1080.0) * (1.0 - uFocus.x / max(dist, 0.01));
+    if (coc < 0.0) coc *= uFocus.z;
+    return clamp(abs(coc), 0.0, 18.0 * h / 1080.0);
+}
+void main()
+{
+    float distC = texture(uSurface, vUv).w;
+    float centreCoc = cocAt(distC);
+    vec3 sum = texture(uScene, vUv).rgb;
+    float total = 1.0;
+    float maxR = 18.0 / (uTexel.y * 1080.0);
+    for (int k = 1; k < 32; ++k) {
+        float r = sqrt(float(k) / 31.0) * maxR;
+        float a = float(k) * 2.39996;
+        vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uTexel;
+        float d = texture(uSurface, uv).w;
+        float coc = cocAt(d);
+        bool behind = (d <= 0.0 ? 1e5 : d) > (distC <= 0.0 ? 1e5 : distC);
+        float reach = behind ? min(coc, centreCoc) : coc;
+        float w = clamp(reach - r + 1.0, 0.0, 1.0);
+        sum += texture(uScene, uv).rgb * w;
+        total += w;
+    }
+    fragColor = vec4(sum / total, 1.0);
+}
+)GLSL";
+
+constexpr const char* kMotionBlurFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uSurface;
+uniform sampler2D uMotion;
+uniform mat4 uInvViewProj;
+uniform mat4 uViewProjNoJitter;
+uniform mat4 uPrevViewProj;
+uniform vec3 uCameraPos;
+uniform vec2 uTexel;
+uniform vec2 uParams; // strength, max length (pixels)
+uniform float uTime;
+out vec4 fragColor;
+vec2 motionAt(vec2 uv, float dist)
+{
+    if (dist > 0.0)
+        return texture(uMotion, uv).rg;
+    vec4 f = uInvViewProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 dir = normalize(f.xyz / f.w - uCameraPos);
+    vec4 cur = uViewProjNoJitter * vec4(dir, 0.0);
+    vec4 prev = uPrevViewProj * vec4(dir, 0.0);
+    return (cur.xy / cur.w - prev.xy / prev.w) * 0.5;
+}
+void main()
+{
+    vec3 centre = texture(uScene, vUv).rgb;
+    float distC = texture(uSurface, vUv).w;
+    vec2 size = 1.0 / uTexel;
+    vec2 v = motionAt(vUv, distC) * size * uParams.x;
+    float len = length(v);
+    if (len < 0.5) {
+        fragColor = vec4(centre, 1.0);
+        return;
+    }
+    if (len > uParams.y) {
+        v *= uParams.y / len;
+        len = uParams.y;
+    }
+    vec3 sum = centre;
+    float total = 1.0;
+    float jitter = hash12(gl_FragCoord.xy + uTime) - 0.5;
+    float zc = distC <= 0.0 ? 1e5 : distC;
+    for (int k = 0; k < 12; ++k) {
+        float t = ((float(k) + 0.5 + jitter) / 12.0) - 0.5;
+        vec2 uv = vUv + v * t * uTexel;
+        float ds = texture(uSurface, uv).w;
+        float lenS = length(motionAt(uv, ds) * size * uParams.x);
+        float d = abs(t) * len;
+        float zs = ds <= 0.0 ? 1e5 : ds;
+        float front = clamp((zc - zs) / max(zc * 0.05, 0.05) + 0.5, 0.0, 1.0); // the tap is nearer than us
+        float w = front * clamp(1.0 - d / max(lenS, 1e-3) + 0.5, 0.0, 1.0) + (1.0 - front) * clamp(1.0 - d / len + 0.5, 0.0, 1.0);
+        sum += texture(uScene, uv).rgb * w;
+        total += w;
+    }
+    fragColor = vec4(sum / total, 1.0);
 }
 )GLSL";
 

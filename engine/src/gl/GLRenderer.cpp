@@ -142,6 +142,8 @@ GLRenderer::GLRenderer(Window& window)
     m_taaShader = makeShader(shaders::kPostVertex, shaders::kTaaFragment, "temporal AA");
     m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
     m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
+    m_dofShader = makeShader(shaders::kPostVertex, shaders::kDofFragment, "depth of field");
+    m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     glGenVertexArrays(1, &m_overlayVao);
@@ -292,15 +294,17 @@ void GLRenderer::createTargets(glm::ivec2 size)
     m_sceneColor = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_LINEAR);
     m_sceneSurface = makeTexture(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneAmbient = makeTexture(GL_R11F_G11F_B10F, GL_RGB, GL_HALF_FLOAT, w, h, GL_NEAREST);
+    m_sceneMotion = makeTexture(GL_RG16F, GL_RG, GL_HALF_FLOAT, w, h, GL_NEAREST);
     m_sceneDepth = makeTexture(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, w, h, GL_NEAREST);
     glGenFramebuffers(1, &m_sceneFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_sceneColor, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 1, GL_TEXTURE_2D, m_sceneSurface, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 2, GL_TEXTURE_2D, m_sceneAmbient, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + 3, GL_TEXTURE_2D, m_sceneMotion, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_sceneDepth, 0);
-    const GLenum bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
-    glDrawBuffers(3, bufs);
+    const GLenum bufs[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
+    glDrawBuffers(4, bufs);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error("Scene framebuffer is incomplete");
 
@@ -321,6 +325,8 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_taaTargets[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_taaTargets[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_luminance, GL_R16F, GL_RED, GL_HALF_FLOAT, 32, 16);
+    target(m_cameraFx[0], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
+    target(m_cameraFx[1], GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_exposure, GL_RG32F, GL_RG, GL_FLOAT, 1, 1);
     resetExposure = true;
     m_bloomCount = 0;
@@ -339,10 +345,10 @@ void GLRenderer::releaseTargets()
 {
     if (m_sceneFbo) {
         glDeleteFramebuffers(1, &m_sceneFbo);
-        const GLuint textures[4] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth};
-        glDeleteTextures(4, textures);
+        const GLuint textures[5] = {m_sceneColor, m_sceneSurface, m_sceneAmbient, m_sceneDepth, m_sceneMotion};
+        glDeleteTextures(5, textures);
     }
-    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = 0;
+    m_sceneFbo = m_sceneColor = m_sceneSurface = m_sceneAmbient = m_sceneDepth = m_sceneMotion = 0;
     auto drop = [](Target& t) {
         if (t.fbo) {
             glDeleteFramebuffers(1, &t.fbo);
@@ -357,6 +363,8 @@ void GLRenderer::releaseTargets()
     drop(m_taaTargets[0]);
     drop(m_taaTargets[1]);
     drop(m_luminance);
+    drop(m_cameraFx[0]);
+    drop(m_cameraFx[1]);
     drop(m_exposure);
     for (Target& b : m_bloom)
         drop(b);
@@ -456,6 +464,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         occluders.clear();
         return; // minimised
     }
+    stepClock(env.time);
     gatherDraws(meshes, instances);
 
     if (m_allocatedShadowSize != shadowMapSize)
@@ -620,6 +629,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_litShader->bind();
     applyEnvironment(*m_litShader, env);
     m_litShader->set("uViewProj", viewProj);
+    m_litShader->set("uViewProjNoJitter", m_taa.viewProj);
+    m_litShader->set("uPrevViewProj", m_taa.havePrev ? m_taa.prevViewProj : m_taa.viewProj);
     m_litShader->set("uLightViewProj", lightViewProj);
     m_litShader->set("uCameraPos", camera.position);
     m_litShader->set("uAmbientIntensity", env.ambientIntensity);
@@ -694,11 +705,11 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         // Colour only: the surface and ambient targets keep what's behind the glass.
-        const GLenum colourOnly[3] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE};
-        glDrawBuffers(3, colourOnly);
+        const GLenum colourOnly[4] = {GL_COLOR_ATTACHMENT0, GL_NONE, GL_NONE, GL_NONE};
+        glDrawBuffers(4, colourOnly);
         drawBatches(glassBegin, m_batches.size(), *m_litShader);
-        const GLenum all[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2};
-        glDrawBuffers(3, all);
+        const GLenum all[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3};
+        glDrawBuffers(4, all);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
@@ -762,6 +773,44 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         m_taaShader->set("uCameraPos", camera.position);
         m_taaShader->set("uTexel", texel);
         m_taaShader->set("uHistoryValid", m_taa.historyValid ? 1.0f : 0.0f);
+        drawFullscreen();
+        scene = &out;
+    }
+
+    // 3c) The camera: depth of field, then motion blur.
+    if (depthOfField.enabled && depthOfField.aperture > 0.0f) {
+        const Target& out = m_cameraFx[0];
+        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+        m_dofShader->bind();
+        bindTexture(0, scene->texture);
+        bindTexture(1, m_sceneSurface);
+        m_dofShader->set("uScene", 0);
+        m_dofShader->set("uSurface", 1);
+        m_dofShader->set("uFocus", glm::vec4(std::max(depthOfField.focusDistance, 0.1f), depthOfField.aperture,
+                                             depthOfField.nearScale, 1.0f));
+        m_dofShader->set("uTexel", texel);
+        drawFullscreen();
+        scene = &out;
+    }
+    if (motionBlur && motionBlurStrength > 0.0f && m_taa.motionValid) {
+        const Target& out = m_cameraFx[scene == &m_cameraFx[0] ? 1 : 0];
+        glBindFramebuffer(GL_FRAMEBUFFER, out.fbo);
+        m_motionBlurShader->bind();
+        bindTexture(0, scene->texture);
+        bindTexture(1, m_sceneSurface);
+        bindTexture(2, m_sceneMotion);
+        m_motionBlurShader->set("uScene", 0);
+        m_motionBlurShader->set("uSurface", 1);
+        m_motionBlurShader->set("uMotion", 2);
+        m_motionBlurShader->set("uInvViewProj", glm::inverse(viewProj));
+        m_motionBlurShader->set("uViewProjNoJitter", m_taa.viewProj);
+        m_motionBlurShader->set("uPrevViewProj", m_taa.prevViewProj);
+        m_motionBlurShader->set("uCameraPos", camera.position);
+        m_motionBlurShader->set("uTexel", texel);
+        const float perFrame = m_frameDt > 0.0f ? (1.0f / 60.0f) / m_frameDt : 1.0f;
+        m_motionBlurShader->set("uParams", glm::vec2(motionBlurStrength * std::min(perFrame, 2.0f),
+                                                      48.0f * float(viewportSize.y) / 1080.0f));
+        m_motionBlurShader->set("uTime", env.time);
         drawFullscreen();
         scene = &out;
     }
@@ -848,6 +897,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     bindTexture(2, m_exposure.texture);
     m_tonemapShader->set("uExposureTex", 2);
     m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);
+    m_tonemapShader->set("uLens", lensEffects ? 1 : 0);
+    m_tonemapShader->set("uAspect", glm::vec2(float(viewportSize.x) / float(std::max(viewportSize.y, 1)), 1.0f));
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));
     m_tonemapShader->set("uGrainSeed", env.time);
     {

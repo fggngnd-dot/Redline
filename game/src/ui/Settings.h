@@ -33,6 +33,9 @@ struct GameSettings {
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
     float filmGrain = 0.0f;
+    float motionBlur = 0.5f;      // 0 off .. 1 (how long the shutter stays open, in 60 fps frames)
+    bool depthOfField = true;     // aiming focuses on the target and softens the background
+    bool lensEffects = true;      // lens dirt, colour fringing, ghosts of bright lights
 
     // --- Audio ---
     float masterVolume = 0.8f;

@@ -269,6 +269,9 @@ bool writeRadioDemo(const std::string& path)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
+//   --motion-blur S            motion blur strength (0 off; default: the setting)
+//   --no-lens                  no lens dirt, colour fringing or ghosts
+//   --dof F A                  depth of field focused at F metres, aperture A (blur pixels at 1080p)
 //   --world-detail M           full building detail (modelled windows) within M metres (default: the setting; 450 = before)
 //   --cpu-skinning             bend people's bodies on the CPU instead of the GPU (to compare)
 //   --no-anim-lod              work out every person's pose every step, however far away
@@ -388,6 +391,9 @@ struct Options {
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
+    float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
+    bool lens = true;                  // --no-lens
+    float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
     bool gpuSkinning = true;           // --cpu-skinning: bend people's bodies on the CPU (to compare)
     bool animationLod = true;          // --no-anim-lod: work out every pose every step
     float worldDetail = -1.0f;         // --world-detail M: full building detail this far (default: the setting)
@@ -564,6 +570,13 @@ Options parseOptions(int argc, char** argv)
             o.autoExposure = false;
         } else if (!std::strcmp(argv[i], "--no-grade")) {
             o.grade = false;
+        } else if (!std::strcmp(argv[i], "--motion-blur") && i + 1 < argc) {
+            o.motionBlur = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-lens")) {
+            o.lens = false;
+        } else if (!std::strcmp(argv[i], "--dof") && i + 2 < argc) {
+            o.dofFocus = std::strtof(argv[++i], nullptr);
+            o.dofAperture = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--bench-flythrough")) {
             o.benchFlythrough = true;
         } else if (!std::strcmp(argv[i], "--bench-label") && i + 1 < argc) {
@@ -1280,6 +1293,9 @@ int run(int argc, char** argv)
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;
+        renderer.motionBlurStrength = opt.motionBlur >= 0.0f ? opt.motionBlur : settings.motionBlur;
+        renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
+        renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.display.brightness = settings.brightness;
         renderer.display.gamma = settings.gamma;
         renderer.display.filmGrain = settings.filmGrain;
@@ -1897,6 +1913,7 @@ int run(int argc, char** argv)
     long frame = 0;
     size_t nextTown = 1;
     float waveClock = 0.0f; // seconds, for the waves
+    float aimFocus = 10.0f; // depth of field while aiming: the focus distance, eased
     float worstFrameMs = 0.0f;
     sandbox::Bench benchReport;
     if (!opt.benchPath.empty())
@@ -3219,6 +3236,23 @@ int run(int argc, char** argv)
             redline::profile::Scope renderScope("render");
             if (renderer.occlusionCulling)
                 cityOccluders.collect(*world.world, streamer, view.position, renderer.occluders);
+            // Depth of field: aiming on foot focuses on what's under the crosshair and softens the
+            // background a little (scopes keep their own look); --dof forces it for screenshots.
+            {
+                redline::DepthOfField& dof = renderer.depthOfField;
+                const float aim = follow.aimZoom * (1.0f - follow.scope);
+                if (opt.dofFocus > 0.0f) {
+                    dof = {true, opt.dofFocus, opt.dofAperture, 1.0f};
+                } else if (settings.depthOfField && aim > 0.05f && !freeCamera && !chasing) {
+                    const glm::vec3 from = viewPos + viewFwd * 1.5f;
+                    const redline::physics::RayHit hit = sim.physics().castRay(from, from + viewFwd * 400.0f, false);
+                    const float want = hit.hit ? std::max(1.5f + hit.fraction * 400.0f, 2.0f) : 400.0f;
+                    aimFocus = dof.enabled ? aimFocus + (want - aimFocus) * (1.0f - std::exp(-10.0f * dt)) : want;
+                    dof = {true, aimFocus, 3.5f * aim, 0.0f};
+                } else {
+                    dof.enabled = false;
+                }
+            }
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }

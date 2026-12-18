@@ -106,6 +106,7 @@ constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 constexpr GLenum GL_R8 = 0x8229;
 constexpr GLenum GL_R16F = 0x822D;
 constexpr GLenum GL_RG32F = 0x8230;
+constexpr GLenum GL_RG16F = 0x822F;
 constexpr GLenum GL_RG = 0x8227;
 constexpr GLenum GL_CONSTANT_COLOR = 0x8001;
 constexpr GLenum GL_ONE_MINUS_CONSTANT_COLOR = 0x8002;
