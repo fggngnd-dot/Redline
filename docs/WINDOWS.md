@@ -1,0 +1,135 @@
+# Testing Redline on your Windows PC
+
+A short, step-by-step guide for building the game on your own PC, plus a
+checklist of what to look at on the RTX 5060. Every change to `main` is
+already built and tested on a Windows machine in the cloud (the **Build and
+test** check on GitHub; see the end of this page), so the build itself should
+just work. What the cloud can't check is how it looks and runs on a real
+graphics card: that's what the checklist is for.
+
+## 1. One-time setup (skip what you already have)
+
+1. **Visual Studio Community 2022** (free): <https://visualstudio.microsoft.com/vs/community/>.
+   In the installer tick **Desktop development with C++**. Nothing else is needed.
+2. **Git for Windows**: <https://git-scm.com/download/win> (Next through the installer).
+3. **Latest NVIDIA driver** for the RTX 5060 (GeForce Experience / NVIDIA app,
+   or <https://www.nvidia.com/drivers>). Direct3D 12 needs a recent one.
+
+## 2. Get the code (or update it)
+
+First time, in **Command Prompt**:
+
+```
+git clone https://github.com/fggngnd-dot/Redline.git
+```
+
+Already have it? Update instead:
+
+```
+cd Redline
+git pull
+```
+
+## 3. Build in Visual Studio
+
+1. Open Visual Studio → **Open a local folder** → pick the `Redline` folder.
+2. Wait for the **Output** window to say *CMake generation finished*. The
+   first time it downloads libraries, about 175 MB of textures and about
+   330 MB of radio voices, so give it a few minutes.
+   - If it stops with a download error: **Project → Delete Cache and Reconfigure**.
+3. Toolbar: configuration **x64 Release**, startup item **RedlineSandbox.exe**.
+4. **Build → Build All** (Ctrl+Shift+B). The first build takes several minutes.
+5. Press **F5** to play.
+
+After a `git pull`, just press F5 again; Visual Studio rebuilds what changed.
+
+## 4. Jump straight to a feature
+
+Two ways, use whichever is quicker.
+
+### A. Double-click a shortcut
+
+After building x64 Release, open the `Redline\tools\windows` folder in
+File Explorer and double-click one of these:
+
+| Shortcut | What you see |
+| --- | --- |
+| `1-play.bat` | The normal game, starting at the title screen |
+| `2-crash-demo.bat` | Cars smash into a concrete barrier by the start (soft-body damage, smoke) |
+| `3-blackout-night.bat` | Night; a substation trips and its district goes dark, then a crew fixes it |
+| `4-police-k9.bat` | 2 wanted stars. Hide and stay hidden: dispatch sends a police dog that follows your trail |
+| `5-hud-test.bat` | The HUD test pattern: police glow, a caller, damage arrows, 3D minimap |
+| `6-wild-grass.bat` | Wild country: grass, wildflowers, every animal posing in a row |
+| `7-night-rain.bat` | Night with wet streets (reflections, city lights) |
+| `8-opengl-compare.bat` | The same game on the older OpenGL renderer, to compare if something looks wrong |
+
+`run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
+of flags is at the top of `game/src/main.cpp`.
+
+### B. The dev menu (F12, in game)
+
+Press **F12** while playing (on a gamepad: hold **Back** and press **Start**).
+**Q / E** switch tabs, arrows or mouse pick, Enter to press, **R** resets a
+value, F12 closes it.
+
+| Tab | Useful things in it |
+| --- | --- |
+| **TELEPORT** | Pick a town, landmark or wild-country place and go there; *Back to the start*; *Fly camera here* |
+| **SPAWN** | A car (and *Put me in it, on the road*), an animal, every species in a row, *Every weapon, full ammo*, *Infinite ammo*, range dummies, a hunting licence, crates and barrels |
+| **PLAYER** | *God mode*, *Infinite stamina*, *No injuries*, *No addiction or sickness*, *Max cores*, *All of the above*, *Heal me*, *HUD test pattern*, *Minimap 3D buildings*, test hits (*punched from the left*, *shot from behind*) |
+| **WORLD** | *Time of day*, *Time scale*, *Wet streets*, traffic / pedestrians / wildlife on or off, *Detection meters*, *Go to the nearest substation*, *Black out this district*, *Blow up its substation*, *Restore all power*, *Freeze streaming* |
+| **STRESS TESTS** | *Fly-through benchmark*, *Heavy shootout*, *Car pile-up*, *Body pile-up*, *Explosion chain*, *Night rain, every light on*, *Clear test debris* |
+| **DEBUG** | Shadows, reflections, bloom, ambient occlusion, wireframe, *Performance stats* |
+
+Handy keys any time: **F5** next town/landmark, **F7** next time of day,
+**F6** wet streets, **V** fly camera, **M** map. The window's title bar shows
+the FPS and video memory used.
+
+## 5. Checklist for the RTX 5060
+
+Tick what works; for anything that doesn't, take a screenshot (Win+Shift+S)
+and copy the console text into the chat.
+
+**Start-up**
+- [ ] The console says `Renderer: Direct3D 12 on NVIDIA GeForce RTX 5060` (not "Falling back to OpenGL").
+- [ ] No "texture missing" / "model missing" warnings in the console.
+- [ ] Title screen music plays; menus work with mouse, keyboard and (if you have one) a gamepad.
+
+**Looks (Direct3D 12)**
+- [ ] Streets at noon, golden hour, dusk and night (F7): shadows, sky, clouds, fog look right, nothing flickers or is black.
+- [ ] Wet streets (F6): reflections and puddles, city lights at night (`7-night-rain.bat`).
+- [ ] Wild grass and wildflowers (`6-wild-grass.bat`): grass fades out smoothly in the distance, no hard edge.
+- [ ] Distant skyline from the lake or the mountains (TELEPORT tab).
+- [ ] Shop interiors and glass windows (walk into the shop in front of you at the start).
+
+**Speed**
+- [ ] FPS in the title bar while walking and driving downtown. Note the number.
+- [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
+- [ ] Video memory in the title bar stays under the budget (8 GB card).
+- [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
+
+**Features**
+- [ ] Crash demo (`2-crash-demo.bat`): cars crumple, panels hang off, smoke rises.
+- [ ] Blackout (`3-blackout-night.bat`): the district's windows and street lights go out, then come back.
+- [ ] Police dog (`4-police-k9.bat`): hide, wait; the K9 unit arrives and the handler talks on the radio.
+- [ ] Police radio voice sounds natural (Piper voices); subtitles with **O**.
+- [ ] HUD (`5-hud-test.bat`): bars top left, stars and money top right, compass, minimap, edge glows, damage arrows.
+- [ ] Full map (**M**): drag, zoom with the wheel, right-click for a waypoint.
+- [ ] Sound: footsteps, car engines, gunshots, crashes (all through your speakers/headset).
+- [ ] Gamepad: driving and on foot, rumble.
+
+## 6. The automatic Windows check
+
+Every pull request and every change to `main` runs **Build and test** on
+GitHub (see the *Actions* tab of the repository). On a Windows machine with
+Visual Studio it:
+
+1. configures exactly like Visual Studio does (`x64-release` preset) from a fresh clone, downloading the textures and voices;
+2. builds everything with MSVC;
+3. runs every `Redline*Checks.exe` test program (physics, driving, traffic, services, wildlife, map, body, motion, crashes, stealth, gore, HUD);
+4. starts the game on Direct3D 12 with Microsoft's software renderer (WARP, since the cloud machine has no graphics card) and saves screenshots of a few scenes: download them from the run's **windows-d3d12-frames** artifact.
+
+A Linux job builds and runs the same tests with GCC.
+
+What it can't tell you: real speed, how the NVIDIA driver behaves, sound
+through real speakers, and gamepads. That's what the checklist above is for.

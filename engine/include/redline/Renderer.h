@@ -247,7 +247,16 @@ public:
 
     const RenderStats& stats() const { return m_stats; }
 
+    // Set a path and the next frame drawn (HUD included) is saved there as a
+    // 24-bit .bmp, then the path is cleared. For screenshots in automated runs
+    // (the Windows build check saves Direct3D 12 frames this way).
+    std::string screenshotPath;
+
 protected:
+    // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
+    // to screenshotPath as a .bmp and clears the path. Logs the result.
+    void saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp);
+
     // One thing to draw this frame, static or moving, in a common form.
     struct DrawEntry {
         const Mesh* mesh = nullptr;
