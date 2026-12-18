@@ -326,6 +326,7 @@ Environment Environment::preset(TimeOfDay time)
         e.groundBounce = {0.30f, 0.22f, 0.16f};
         e.ambientIntensity = 0.5f;
         e.exposure = 1.15f;
+        e.exposureKey = 0.45f;
         e.nightLights = 0.15f;
         g.contrast = 1.66f;
         g.shoulder = 0.955f;
