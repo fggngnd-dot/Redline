@@ -58,6 +58,7 @@ struct Impact {
     glm::vec3 point{0.0f};      // where (world)
     glm::vec3 normal{0.0f};     // from a toward b
     float speed = 0.0f;         // how fast they were closing (m/s)
+    glm::vec3 relativeVelocity{0.0f}; // a's velocity minus b's at the contact, just before the hit
     float massA = 0.0f, massB = 0.0f; // kg (0 = static or unknown)
 };
 

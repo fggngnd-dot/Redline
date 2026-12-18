@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "vehicles/softbody/CrashSystem.h"
 #include "CharacterMeshes.h"
 #include "WorldMeshes.h"
 #include "services/Places.h"
@@ -542,6 +543,9 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     for (const auto& car : m_cars->cars()) {
         const glm::vec3 d = car->current.position - centre;
         const float dist = glm::length(d);
+        // The blast bends the bodywork (and a car blowing up blows itself apart).
+        if (dist < radius * 1.5f)
+            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 6.0f);
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
@@ -809,7 +813,19 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-    m_cars->afterPhysics();
+    m_cars->afterPhysics(kStep);
+    // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
+    for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
+        for (const auto& c : m_cars->cars())
+            if (c->id == ig.carId) {
+                m_services->igniteCar(*c, ig.smoulder);
+                if (ig.hurry)
+                    m_services->hurryExplosion(c->id, 25.0f);
+            }
+    // Burning with fuel pouring out of it: it won't be long.
+    for (const auto& c : m_cars->cars())
+        if (c->crash && c->crash->leaking() && !c->crash->exploded && m_services->burning(c->id))
+            m_services->hurryExplosion(c->id, 20.0f);
     if (m_playerCar) {
         Car& car = *m_playerCar;
         const glm::vec3 v = car.vehicle->state().velocity;

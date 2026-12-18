@@ -31,6 +31,11 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
 
+# Soft-body crash damage: every model into a wall, a lamp post, another car and
+# onto its roof; engines, wheels, loose panels, explosions, fuel leaks, cost.
+add_executable(RedlineCrashChecks CrashChecks.cpp)
+target_link_libraries(RedlineCrashChecks PRIVATE RedlineGame)
+
 # Stealth and the power grid: substations placed, blackouts and repair crews,
 # transformers shot out, the Blackout Sequence, detection meters that fill
 # gradually (day vs night, behind, hidden), curious civilians.

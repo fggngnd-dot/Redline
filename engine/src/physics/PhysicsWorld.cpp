@@ -155,6 +155,7 @@ public:
         hit.point = toGlm(JPH::Vec3(p));
         hit.normal = toGlm(m.mWorldSpaceNormal);
         hit.speed = closing;
+        hit.relativeVelocity = toGlm(rel);
         hit.massA = a.IsStatic() ? 0.0f : massA;
         hit.massB = b.IsStatic() ? 0.0f : massB;
         std::lock_guard<std::mutex> lock(m_mutex);

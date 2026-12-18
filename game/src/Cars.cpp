@@ -1,5 +1,6 @@
 #include "Cars.h"
 #include "Random.h"
+#include "vehicles/softbody/CrashSystem.h"
 
 #include <redline/Log.h>
 
@@ -174,12 +175,19 @@ void applyDents(const redline::MeshData& original, const std::vector<Dent>& dent
 CarSystem::CarSystem(PhysicsWorld& physics, const std::vector<CarModelData>& models)
     : m_physics(physics), m_models(models)
 {
+    m_crash = std::make_unique<softbody::CrashSystem>(physics, models);
 }
 
-CarSystem::~CarSystem() { clear(); }
+CarSystem::~CarSystem()
+{
+    clear();
+    m_crash.reset();
+}
 
 void CarSystem::clear()
 {
+    if (m_crash)
+        m_crash->finish(m_cars);
     m_cars.clear();
     m_slots.clear();
     m_slotCar.clear();
@@ -222,6 +230,7 @@ void CarSystem::remove(Car* car)
 
 void CarSystem::updateParked(const World& world, const glm::vec3& centre)
 {
+    m_focus = centre;
     // Tidy away cars far from the player.
     for (size_t i = 0; i < m_cars.size();) {
         Car& c = *m_cars[i];
@@ -232,7 +241,7 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
             if (c.slot) {
                 m_slotCar.erase(c.slot);
                 // Untouched: the spot shows its parked car again. Moved or dented: it stays empty.
-                if (glm::length(p - c.spawnPosition) < 1.0f && c.dents.empty())
+                if (glm::length(p - c.spawnPosition) < 1.0f && c.dents.empty() && !c.crash)
                     m_slots.erase(c.slot);
             }
             m_cars.erase(m_cars.begin() + std::ptrdiff_t(i));
@@ -297,7 +306,11 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
     }
 }
 
-void CarSystem::afterPhysics()
+void CarSystem::finishCrashes() { m_crash->finish(m_cars); }
+
+void CarSystem::bulletHit(Car& car, const glm::vec3& localPoint) { m_crash->bullet(car, localPoint); }
+
+void CarSystem::afterPhysics(float dt)
 {
     for (auto& c : m_cars) {
         c->vehicle->afterPhysics();
@@ -315,6 +328,11 @@ void CarSystem::afterPhysics()
             addDent(*a, hit.point, -hit.normal, hit.speed);
         if (b)
             addDent(*b, hit.point, hit.normal, hit.speed);
+        // The big picture: the soft-body crash (crumple zones, parts, wheels, engine).
+        if (a)
+            m_crash->impact(*a, hit.point, hit.normal, hit.relativeVelocity, hit.speed, hit.massB, hit.b);
+        if (b)
+            m_crash->impact(*b, hit.point, -hit.normal, -hit.relativeVelocity, hit.speed, hit.massA, hit.a);
         CrashEvent e;
         e.position = hit.point;
         e.speed = hit.speed;
@@ -324,6 +342,10 @@ void CarSystem::afterPhysics()
             m_crashes.push_back(e);
         m_stepCrashes.push_back(e);
     }
+    m_crash->update(m_cars, m_focus, dt);
+    for (const CrashEvent& e : m_crash->takeEvents())
+        if (m_crashes.size() < 64)
+            m_crashes.push_back(e);
 }
 
 void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& worldDirection, float speed)
@@ -336,6 +358,10 @@ void CarSystem::addDent(Car& car, const glm::vec3& worldPoint, const glm::vec3& 
     d.direction = glm::normalize(inv * worldDirection);
     d.depth = std::clamp(0.009f * (speed - 2.0f), 0.004f, 0.17f);
     d.radius = std::clamp(0.3f + 0.035f * speed, 0.3f, 0.85f);
+    if (speed > 4.0f) { // the soft-body crash does the big shapes: this is just the local crease
+        d.depth = std::min(d.depth, 0.045f);
+        d.radius = std::min(d.radius, 0.5f);
+    }
     for (Dent& e : car.dents)
         if (glm::length(e.point - d.point) < 0.25f) {
             e.depth = std::min(std::max(e.depth, d.depth) + 0.3f * std::min(e.depth, d.depth), 0.22f);
