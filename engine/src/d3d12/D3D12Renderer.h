@@ -104,7 +104,14 @@ private:
         ComPtr<ID3D12Resource> overlayVertices;      // upload heap, mapped: this frame's HUD triangles
         uint8_t* overlayPtr = nullptr;
         size_t overlayBytes = 0;
+        ComPtr<ID3D12Resource> instances;            // upload heap, mapped: this frame's per-instance data
+        uint8_t* instancesPtr = nullptr;
+        size_t instanceBytes = 0;
     };
+    // This frame's instance records and draw batches (reused to avoid allocations).
+    std::vector<InstanceRecord> m_records;
+    std::vector<DrawBatch> m_batches;
+    std::vector<uint32_t> m_picked;
 
     // Device setup.
     void createDevice();

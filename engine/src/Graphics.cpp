@@ -6,8 +6,11 @@
 #include "d3d12/D3D12Renderer.h"
 #endif
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <exception>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <string>
 
@@ -45,6 +48,58 @@ void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::ve
     for (const MeshInstance& i : instances)
         if (i.mesh && i.mesh->gpu())
             m_draws.push_back({i.mesh, i.rotation, i.rotation * i.mesh->origin() + i.position, i.worldBounds(), i.params});
+}
+
+Renderer::InstanceRecord Renderer::instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo)
+{
+    InstanceRecord r;
+    const glm::vec3 o = d.origin - relativeTo;
+    for (int row = 0; row < 3; ++row) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
+        r.rows[row] = {d.rotation[0][row], d.rotation[1][row], d.rotation[2][row], o[row]};
+    r.params = d.params;
+    return r;
+}
+
+void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera, const glm::vec3& relativeTo,
+                          std::vector<InstanceRecord>& records, std::vector<DrawBatch>& batches)
+{
+    auto distance2 = [&](uint32_t i) {
+        const Bounds& b = m_draws[i].bounds;
+        const glm::vec3 d = glm::clamp(camera, b.min, b.max) - camera; // to the nearest point of the box
+        return glm::dot(d, d);
+    };
+    // Group by mesh (any order inside a group), remembering each group's nearest copy.
+    if (instancing)
+        std::sort(picked.begin(), picked.end(), [&](uint32_t a, uint32_t b) {
+            return std::less<const Mesh*>()(m_draws[a].mesh, m_draws[b].mesh) ||
+                   (m_draws[a].mesh == m_draws[b].mesh && a < b);
+        });
+    struct Group {
+        float nearest;
+        size_t begin, end; // into picked
+    };
+    std::vector<Group> groups;
+    for (size_t k = 0; k < picked.size();) {
+        const Mesh* mesh = m_draws[picked[k]].mesh;
+        Group g{1e30f, k, k};
+        do {
+            g.nearest = std::min(g.nearest, distance2(picked[k]));
+            ++k;
+        } while (instancing && k < picked.size() && m_draws[picked[k]].mesh == mesh);
+        g.end = k;
+        groups.push_back(g);
+    }
+    // Nearest group first: whatever is in front fills the depth buffer early.
+    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.nearest < b.nearest; });
+    for (const Group& g : groups) {
+        DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin)};
+        for (size_t k = g.begin; k < g.end; ++k)
+            records.push_back(instanceRecord(m_draws[picked[k]], relativeTo));
+        batches.push_back(batch);
+        ++m_stats.drawCalls;
+        if (batch.count > 1)
+            ++m_stats.batches;
+    }
 }
 
 void Renderer::saveScreenshot(const uint8_t* rgba, uint32_t width, uint32_t height, size_t rowPitch, bool bottomUp)

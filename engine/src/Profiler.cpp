@@ -1,0 +1,95 @@
+#include "redline/Profiler.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace redline::profile {
+namespace {
+
+struct Track {
+    const char* name;
+    double frameMs = 0.0;  // this frame so far
+    double windowMs = 0.0; // summed over the averaging window
+    double windowWorst = 0.0;
+    double totalMs = 0.0;  // since resetTotals
+    double totalWorst = 0.0;
+};
+
+std::vector<Track> g_tracks;
+std::vector<Section> g_averages;
+Clock::time_point g_windowStart = Clock::now();
+size_t g_windowFrames = 0;
+size_t g_totalFrames = 0;
+bool g_inFrame = false;
+
+Track& track(const char* name)
+{
+    for (Track& t : g_tracks)
+        if (t.name == name || std::strcmp(t.name, name) == 0)
+            return t;
+    g_tracks.push_back({name});
+    return g_tracks.back();
+}
+
+void closeFrame()
+{
+    for (Track& t : g_tracks) {
+        t.windowMs += t.frameMs;
+        t.windowWorst = std::max(t.windowWorst, t.frameMs);
+        t.totalMs += t.frameMs;
+        t.totalWorst = std::max(t.totalWorst, t.frameMs);
+        t.frameMs = 0.0;
+    }
+    ++g_windowFrames;
+    ++g_totalFrames;
+}
+
+} // namespace
+
+void beginFrame()
+{
+    if (g_inFrame)
+        closeFrame();
+    g_inFrame = true;
+    const Clock::time_point now = Clock::now();
+    if (std::chrono::duration<double>(now - g_windowStart).count() >= 0.5 && g_windowFrames > 0) {
+        g_averages.clear();
+        for (Track& t : g_tracks) {
+            g_averages.push_back({t.name, float(t.windowMs / double(g_windowFrames)), float(t.windowWorst)});
+            t.windowMs = 0.0;
+            t.windowWorst = 0.0;
+        }
+        g_windowFrames = 0;
+        g_windowStart = now;
+    }
+}
+
+void add(const char* name, double ms)
+{
+    track(name).frameMs += ms;
+}
+
+const std::vector<Section>& averages()
+{
+    return g_averages;
+}
+
+Totals totals()
+{
+    Totals out;
+    out.frames = g_totalFrames;
+    for (const Track& t : g_tracks)
+        out.sections.push_back({t.name, g_totalFrames ? float(t.totalMs / double(g_totalFrames)) : 0.0f, float(t.totalWorst)});
+    return out;
+}
+
+void resetTotals()
+{
+    for (Track& t : g_tracks) {
+        t.totalMs = 0.0;
+        t.totalWorst = 0.0;
+    }
+    g_totalFrames = 0;
+}
+
+} // namespace redline::profile

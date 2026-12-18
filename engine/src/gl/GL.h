@@ -181,7 +181,9 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, Uniform2fv, (GLint loc, GLsizei count, const GLfloat* v))                               \
     X(void, ReadBuffer, (GLenum buf))                                                               \
     X(void, PixelStorei, (GLenum pname, GLint param))                                               \
-    X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* data))
+    X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void* data))   \
+    X(void, VertexAttribDivisor, (GLuint index, GLuint divisor))                                    \
+    X(void, DrawElementsInstanced, (GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances))
 
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
 #define RL_GL_DECLARE(ret, name, params)                    \
@@ -256,6 +258,8 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glBlendFunc rlgl_BlendFunc
 #define glDrawBuffers rlgl_DrawBuffers
 #define glUniform2fv rlgl_Uniform2fv
+#define glVertexAttribDivisor rlgl_VertexAttribDivisor
+#define glDrawElementsInstanced rlgl_DrawElementsInstanced
 
 namespace redline::gl {
 

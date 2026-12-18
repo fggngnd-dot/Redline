@@ -211,6 +211,11 @@ const D3D12_INPUT_ELEMENT_DESC kVertexLayout[] = {
     {"MATERIAL", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, material)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, UINT(offsetof(Vertex, uv)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     {"LAYER", 0, DXGI_FORMAT_R32_FLOAT, 0, UINT(offsetof(Vertex, layer)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    // Slot 1: one record per copy of the mesh (Renderer::InstanceRecord).
+    {"INSTANCE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    {"INSTANCE", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
 };
 
 // The camera's projection, rebuilt for Direct3D with reversed depth and no
@@ -1351,19 +1356,90 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
     cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    auto drawMesh = [&](const DrawEntry& d, uint32_t index) {
-        const auto* gm = static_cast<const D3D12Mesh*>(d.mesh->gpu());
-        DrawConstants dc{};
-        dc.origin = d.origin - camPos;
-        dc.index = index;
-        dc.params = d.params;
-        for (int r = 0; r < 3; ++r) // glm is column-major: row r = (m[0][r], m[1][r], m[2][r])
-            dc.rotationRows[r] = {d.rotation[0][r], d.rotation[1][r], d.rotation[2][r], 0.0f};
-        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
-        cl->IASetVertexBuffers(0, 1, &gm->vbv);
-        cl->IASetIndexBuffer(&gm->ibv);
-        cl->DrawIndexedInstanced(gm->indexCount, 1, 0, 0, 0);
+    // --- What to draw: per pass, the visible draws grouped into instanced batches ---
+    m_records.clear();
+    m_batches.clear();
+    size_t cascadeBatches[kCascades + 1] = {};
+    for (uint32_t c = 0; c < kCascades; ++c) {
+        cascadeBatches[c] = m_batches.size();
+        if (!shadowsEnabled)
+            continue;
+        const Frustum lightFrustum(lightViewProj[c]);
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
+                m_picked.push_back(i);
+        }
+        batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+    }
+    cascadeBatches[kCascades] = m_batches.size();
+    const size_t sceneBegin = m_batches.size();
+    std::vector<std::pair<float, uint32_t>> glass;
+    {
+        const Frustum cameraFrustum(camera.projection * camera.view);
+        m_picked.clear();
+        for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
+            const DrawEntry& d = m_draws[i];
+            if (!cameraFrustum.intersects(d.bounds)) {
+                ++m_stats.meshesCulled;
+                continue;
+            }
+            ++m_stats.meshesDrawn;
+            m_stats.triangles += d.mesh->triangleCount();
+            if (isGlassDraw(d.params)) {
+                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
+                glass.push_back({glm::dot(c, c), i});
+                continue;
+            }
+            m_picked.push_back(i);
+        }
+        batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+    }
+    const size_t glassBegin = m_batches.size();
+    // See-through glass: farthest first, one at a time (blending needs the order).
+    std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& g : glass) {
+        m_batches.push_back({m_draws[g.second].mesh, uint32_t(m_records.size()), 1});
+        m_records.push_back(instanceRecord(m_draws[g.second], camPos));
         ++m_stats.drawCalls;
+    }
+    // Upload the records (grow this frame's buffer if needed: the GPU finished with this frame slot before render()).
+    const size_t recordBytes = std::max<size_t>(m_records.size(), 1) * sizeof(InstanceRecord);
+    if (recordBytes > frame.instanceBytes) {
+        if (frame.instances)
+            retire(std::move(frame.instances));
+        const size_t capacity = std::max<size_t>(recordBytes * 3 / 2, 512 * 1024);
+        const D3D12_HEAP_PROPERTIES up = heapProps(D3D12_HEAP_TYPE_UPLOAD);
+        const D3D12_RESOURCE_DESC bd = bufferDesc(capacity);
+        check(m_device->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                nullptr, IID_PPV_ARGS(&frame.instances)),
+              "Creating the instance buffer");
+        const D3D12_RANGE noRead{0, 0};
+        check(frame.instances->Map(0, &noRead, reinterpret_cast<void**>(&frame.instancesPtr)), "Mapping the instance buffer");
+        frame.instanceBytes = capacity;
+    }
+    if (!m_records.empty())
+        std::memcpy(frame.instancesPtr, m_records.data(), m_records.size() * sizeof(InstanceRecord));
+    D3D12_VERTEX_BUFFER_VIEW instanceView{};
+    instanceView.BufferLocation = frame.instances->GetGPUVirtualAddress();
+    instanceView.SizeInBytes = UINT(frame.instanceBytes);
+    instanceView.StrideInBytes = sizeof(InstanceRecord);
+
+    auto passConstants = [&](uint32_t index) {
+        DrawConstants dc{};
+        dc.index = index;
+        cl->SetGraphicsRoot32BitConstants(1, kDrawConstantCount, &dc, 0);
+        cl->IASetVertexBuffers(1, 1, &instanceView);
+    };
+    auto drawBatches = [&](size_t begin, size_t end) {
+        for (size_t b = begin; b < end; ++b) {
+            const DrawBatch& batch = m_batches[b];
+            const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
+            cl->IASetVertexBuffers(0, 1, &gm->vbv);
+            cl->IASetIndexBuffer(&gm->ibv);
+            cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+        }
     };
 
     // 1) Shadows.
@@ -1381,10 +1457,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             if (!shadowsEnabled)
                 continue;
             cl->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            const Frustum lightFrustum(lightViewProj[c]);
-            for (const DrawEntry& d : m_draws)
-                if (!isHorizonDraw(d.params) && !isGlassDraw(d.params) && lightFrustum.intersects(d.bounds, true))
-                    drawMesh(d, c);
+            passConstants(c);
+            drawBatches(cascadeBatches[c], cascadeBatches[c + 1]);
         }
     }
     transition(cl, m_shadowMap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -1408,32 +1482,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->RSSetScissorRects(1, &sc);
         cl->SetPipelineState(wireframe ? m_litWirePso.Get() : m_litPso.Get());
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
-
-        const Frustum cameraFrustum(camera.projection * camera.view);
-        std::vector<std::pair<float, const DrawEntry*>> glass;
-        for (const DrawEntry& d : m_draws) {
-            if (!cameraFrustum.intersects(d.bounds)) {
-                ++m_stats.meshesCulled;
-                continue;
-            }
-            if (isGlassDraw(d.params)) {
-                const glm::vec3 c = (d.bounds.min + d.bounds.max) * 0.5f - camera.position;
-                glass.push_back({glm::dot(c, c), &d});
-                continue;
-            }
-            drawMesh(d, 0);
-            ++m_stats.meshesDrawn;
-            m_stats.triangles += d.mesh->triangleCount();
-        }
+        passConstants(0);
+        drawBatches(sceneBegin, glassBegin);
         // See-through glass last, farthest first.
-        if (!glass.empty() && m_glassPso && !wireframe) {
-            std::sort(glass.begin(), glass.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        if (glassBegin < m_batches.size() && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            for (const auto& g : glass) {
-                drawMesh(*g.second, 0);
-                ++m_stats.meshesDrawn;
-                m_stats.triangles += g.second->mesh->triangleCount();
-            }
+            drawBatches(glassBegin, m_batches.size());
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

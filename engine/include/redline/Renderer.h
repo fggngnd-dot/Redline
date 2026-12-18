@@ -133,6 +133,7 @@ struct DisplayAdjust {
 
 struct RenderStats {
     size_t drawCalls = 0;
+    size_t batches = 0;       // draw calls that drew more than one copy of a mesh (instancing)
     size_t triangles = 0;     // drawn in the main (camera) pass
     size_t meshesDrawn = 0;   // main pass
     size_t meshesCulled = 0;  // skipped in the main pass because they were off screen
@@ -176,6 +177,10 @@ public:
     bool bloomEnabled = true;       // glow around bright lights
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
+    // Draw every copy of the same mesh (wheels, lamps, signs, props, parked
+    // cars...) in one instanced draw call. Off = one call per copy (for
+    // measuring the difference).
+    bool instancing = true;
     DisplayAdjust display;          // brightness, gamma, film grain, colour-blind filter
     ScreenEffects screenEffects;    // drunk / hurt / high (set every frame; all zero = none)
 
@@ -252,6 +257,21 @@ public:
     // (the Windows build check saves Direct3D 12 frames this way).
     std::string screenshotPath;
 
+    // One copy of a mesh as the vertex shader gets it (per-instance vertex
+    // data, 64 bytes): the rotation's rows, with the position of the mesh's
+    // (0,0,0) in their w (relative to a point the renderer picks), then params.
+    struct InstanceRecord {
+        glm::vec4 rows[3];
+        glm::vec4 params;
+    };
+    static_assert(sizeof(InstanceRecord) == 64, "the shaders' instance layout assumes 64 bytes");
+    // `count` copies of one mesh, records [first, first + count): one draw call.
+    struct DrawBatch {
+        const Mesh* mesh = nullptr;
+        uint32_t first = 0;
+        uint32_t count = 0;
+    };
+
 protected:
     // Writes `rgba` (top row first, 8 bits per channel; `rowPitch` bytes per row)
     // to screenshotPath as a .bmp and clears the path. Logs the result.
@@ -272,6 +292,16 @@ protected:
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
+
+    // Turns the picked draws (indices into m_draws) into batches, one per mesh
+    // (or one per draw with instancing off), appending their records. Batches
+    // are ordered nearest first (fewer hidden pixels shaded). `relativeTo` is
+    // subtracted from positions (camera-relative renderers). Counts the draw
+    // calls and batches in m_stats.
+    void batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera, const glm::vec3& relativeTo,
+                    std::vector<InstanceRecord>& records, std::vector<DrawBatch>& batches);
+    // The record for one draw.
+    static InstanceRecord instanceRecord(const DrawEntry& d, const glm::vec3& relativeTo);
 
     RenderStats m_stats;
     std::vector<DrawEntry> m_draws;
