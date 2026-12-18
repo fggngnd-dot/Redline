@@ -132,6 +132,7 @@ private:
     void createSwapChain(Window& window);
     void createRootSignatureAndPipelines();
     void createSizeDependentTargets(uint32_t width, uint32_t height);
+    void writeSizeDependentViews();
     void createShadowMaps();
     void releaseSizeDependentTargets();
     void createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
@@ -182,7 +183,7 @@ private:
 
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_shadowPso, m_litPso, m_litWirePso, m_compositePso, m_bloomDownPso, m_bloomUpPso,
-        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso;
+        m_tonemapPso, m_fxaaPso, m_ssaoPso, m_ssaoBlurPso, m_luminancePso, m_exposurePso;
     ComPtr<ID3D12PipelineState> m_shadowSkinnedPso, m_litSkinnedPso; // GPU-skinned meshes (people, animals)
     ComPtr<ID3D12PipelineState> m_glassPso; // see-through glass: blended, no depth writes (null if it failed)
 
@@ -195,6 +196,9 @@ private:
     Texture m_depth;        // reversed-Z
     Texture m_composite;    // scene + sky + reflections, HDR
     Texture m_ldr;          // tone-mapped, before anti-aliasing
+    Texture m_luminance;    // auto exposure: log2 brightness of 32x16 patches of the screen
+    Texture m_exposure;     // auto exposure: 1x1, this frame's exposure (eased over time)
+    float m_exposureClock = 0.0f; // Environment::time at the last exposure update
     std::array<Texture, kBloomLevels> m_bloom;
     uint32_t m_bloomCount = 0;
     Texture m_shadowMap;    // one array slice per cascade

@@ -26,6 +26,12 @@ struct SkyHere {
 SkyHere skyAt(const glm::vec3& position, float timeSeconds, float baseCloudCover);
 
 // Sets the environment's sky for the camera's position.
+// Also grades the picture for it (gradeForWeather).
 void applyRegionalSky(const glm::vec3& camera, redline::Environment& env);
+
+// Adjusts the time of day's colour grade (Environment::grade) for the sky
+// here and for wet streets: flatter and cooler under cloud and after rain,
+// softer and warmer in haze, colder toward the north coast.
+void gradeForWeather(const SkyHere& sky, redline::Environment& env);
 
 } // namespace sandbox

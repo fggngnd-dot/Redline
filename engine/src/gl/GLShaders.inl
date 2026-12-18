@@ -12,6 +12,10 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uGroundBounce;
 uniform float uExposure;
+uniform vec4 uGradeCurve;      // filmic curve: contrast, shoulder, b, c (ColorGrade::curve)
+uniform vec4 uGradeBalance;    // rgb white balance, w saturation
+uniform vec4 uGradeShadows;    // rgb tint at black, w S-curve amount
+uniform vec4 uGradeHighlights; // rgb tint at white
 uniform float uCloudCover;   // 0 clear .. 1 overcast
 uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
@@ -237,17 +241,18 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     return mix(skyColor(dir), c, haze);
 }
 
-// Filmic tone mapping (ACES fit), a little colour grading, then gamma.
+// Filmic tone mapping (Lottes' curve, see ColorGrade), the colour grade, then gamma.
 vec3 toneMapAndGrade(vec3 c)
 {
-    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-    // Grading: a touch more saturation and contrast, warm highlights, cool shadows.
+    c = max(c * uGradeBalance.rgb, vec3(0.0)); // white balance, before the curve like a camera
+    float a = uGradeCurve.x, ad = uGradeCurve.x * uGradeCurve.y;
+    c = clamp(pow(c, vec3(a)) / (pow(c, vec3(ad)) * uGradeCurve.z + uGradeCurve.w), 0.0, 1.0);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.12);
-    c = mix(c, c * vec3(0.96, 0.99, 1.05), (1.0 - l) * 0.35);
-    c = mix(c, c * vec3(1.04, 1.01, 0.96), l * 0.3);
+    c = mix(vec3(l), c, uGradeBalance.w);
+    c *= 1.0 + (uGradeShadows.rgb - 1.0) * (1.0 - l);   // tinted shadows
+    c *= 1.0 + (uGradeHighlights.rgb - 1.0) * l;        // tinted highlights
     c = clamp(c, 0.0, 1.0);
-    c = c * c * (3.0 - 2.0 * c) * 0.18 + c * 0.82; // gentle S-curve
+    c = c * c * (3.0 - 2.0 * c) * uGradeShadows.w + c * (1.0 - uGradeShadows.w); // gentle S-curve
     return pow(c, vec3(1.0 / 2.2));
 }
 )GLSL";
@@ -1241,6 +1246,8 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+uniform sampler2D uExposureTex; // 1x1, r = this frame's auto exposure
+uniform int uAutoExposure;
 uniform vec4 uDisplay;    // gamma, film grain, colour-blind filter (0-3), its strength
 uniform float uGrainSeed;
 // How the player feels (ScreenEffects): A blur, double vision, wobble, vignette;
@@ -1285,7 +1292,7 @@ void main()
     } else {
         c = sceneAt(uv);
     }
-    c *= uExposure;
+    c *= uAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).r : uExposure;
     vec2 d = vUv - 0.5;
     c *= 1.0 - dot(d, d) * 0.35; // a gentle vignette, like a real lens
     c = toneMapAndGrade(c);
@@ -1312,6 +1319,62 @@ void main()
     c = displayAdjust(c, uDisplay, gl_FragCoord.xy, uGrainSeed);
     c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0; // dither: no banding in the sky
     fragColor = vec4(c, sqrt(dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722))));
+}
+)GLSL";
+
+// Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each
+// the average of 16 taps (log2 of luminance). See LuminancePS (Direct3D 12).
+constexpr const char* kLuminanceFragment = R"GLSL(
+in vec2 vUv;
+uniform sampler2D uScene;
+out vec4 fragColor;
+void main()
+{
+    vec2 cell = vec2(1.0 / 32.0, 1.0 / 16.0);
+    vec2 base = vUv - 0.5 * cell;
+    float sum = 0.0;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            vec3 c = texture(uScene, base + (vec2(x, y) + 0.5) * 0.25 * cell).rgb;
+            sum += log2(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4, 6.0e4));
+        }
+    fragColor = vec4(sum / 16.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+
+// Auto exposure, 2: one pixel; see ExposurePS (Direct3D 12). uParams: x key,
+// y strength, z range (stops), w the time of day's own exposure.
+constexpr const char* kExposureFragment = R"GLSL(
+uniform sampler2D uLuminance;
+uniform vec4 uParams;
+out vec4 fragColor;
+float weightAt(int x, int y)
+{
+    vec2 d = (vec2(x, y) + 0.5) / vec2(32.0, 16.0) - 0.5;
+    return 1.0 + 3.0 * clamp(1.0 - length(d * vec2(1.6, 2.0)) * 1.4, 0.0, 1.0);
+}
+void main()
+{
+    float sumW = 0.0, sumL = 0.0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 32; ++x) {
+            float w = weightAt(x, y);
+            sumW += w;
+            sumL += w * texelFetch(uLuminance, ivec2(x, y), 0).r;
+        }
+    float mean = sumL / sumW;
+    float tW = 0.0, tL = 0.0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 32; ++x) {
+            float l = texelFetch(uLuminance, ivec2(x, y), 0).r;
+            float w = weightAt(x, y) * (1.0 - smoothstep(1.5, 3.0, abs(l - mean)));
+            tW += w;
+            tL += w * l;
+        }
+    float avg = tW > 0.01 ? tL / tW : mean;
+    float base = uParams.w;
+    float ev = clamp(uParams.y * (log2(uParams.x) - (avg + log2(base))), -uParams.z, uParams.z);
+    fragColor = vec4(base * exp2(ev), avg, 0.0, 1.0);
 }
 )GLSL";
 

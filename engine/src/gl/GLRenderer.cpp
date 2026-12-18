@@ -38,6 +38,11 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uCloudCover", env.cloudCover);
     s.set("uCloudDensity", env.cloudDensity);
     s.set("uAurora", env.aurora);
+    const ColorGrade& g = env.grade;
+    s.set("uGradeCurve", g.curve());
+    s.set("uGradeBalance", glm::vec4(g.whiteBalance, g.saturation));
+    s.set("uGradeShadows", glm::vec4(g.shadows, g.sCurve));
+    s.set("uGradeHighlights", glm::vec4(g.highlights, 0.0f));
 }
 } // namespace
 
@@ -134,6 +139,8 @@ GLRenderer::GLRenderer(Window& window)
     m_bloomUpShader = makeShader(shaders::kPostVertex, shaders::kBloomUpFragment, "bloom up");
     m_tonemapShader = makeShader(shaders::kPostVertex, shaders::kTonemapFragment, "tone mapping");
     m_fxaaShader = makeShader(shaders::kPostVertex, shaders::kFxaaFragment, "FXAA");
+    m_luminanceShader = makeShader(shaders::kPostVertex, shaders::kLuminanceFragment, "auto exposure");
+    m_exposureShader = makeShader(shaders::kPostVertex, shaders::kExposureFragment, "auto exposure");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
     glGenVertexArrays(1, &m_overlayVao);
@@ -310,6 +317,9 @@ void GLRenderer::createTargets(glm::ivec2 size)
     target(m_aoBlur, GL_R8, GL_RED, GL_UNSIGNED_BYTE, w, h);
     target(m_hdr, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, w, h);
     target(m_ldr, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, w, h);
+    target(m_luminance, GL_R16F, GL_RED, GL_HALF_FLOAT, 32, 16);
+    target(m_exposure, GL_RG32F, GL_RG, GL_FLOAT, 1, 1);
+    resetExposure = true;
     m_bloomCount = 0;
     for (int i = 0; i < kBloomLevels; ++i) {
         const int bw = w >> (i + 1), bh = h >> (i + 1);
@@ -341,6 +351,8 @@ void GLRenderer::releaseTargets()
     drop(m_aoBlur);
     drop(m_hdr);
     drop(m_ldr);
+    drop(m_luminance);
+    drop(m_exposure);
     for (Target& b : m_bloom)
         drop(b);
     m_bloomCount = 0;
@@ -757,6 +769,44 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glViewport(0, 0, viewportSize.x, viewportSize.y);
     }
 
+    // Auto exposure: measure the scene, then ease last frame's exposure toward what it asks for.
+    if (autoExposure) {
+        const float dt = env.time - m_exposureClock;
+        m_exposureClock = env.time;
+        float k = (dt > 0.0f && dt < 0.5f) ? 1.0f - std::exp(-dt / std::max(exposureAdaptSeconds, 0.01f)) : 0.0f;
+        if (resetExposure)
+            k = 1.0f;
+        resetExposure = false;
+        glBindFramebuffer(GL_FRAMEBUFFER, m_luminance.fbo);
+        glViewport(0, 0, m_luminance.width, m_luminance.height);
+        m_luminanceShader->bind();
+        bindTexture(0, m_hdr.texture);
+        m_luminanceShader->set("uScene", 0);
+        drawFullscreen();
+        glBindFramebuffer(GL_FRAMEBUFFER, m_exposure.fbo);
+        glViewport(0, 0, 1, 1);
+        m_exposureShader->bind();
+        bindTexture(0, m_luminance.texture);
+        m_exposureShader->set("uLuminance", 0);
+        m_exposureShader->set("uParams", glm::vec4(env.exposureKey * display.brightness, autoExposureStrength,
+                                                    autoExposureRange, env.exposure * display.brightness));
+        glEnable(GL_BLEND);
+        glBlendColor(k, k, k, k);
+        glBlendFunc(GL_CONSTANT_COLOR, GL_ONE_MINUS_CONSTANT_COLOR);
+        drawFullscreen();
+        glDisable(GL_BLEND);
+        glViewport(0, 0, viewportSize.x, viewportSize.y);
+        static const bool logExposure = std::getenv("REDLINE_EXPOSURE_LOG") != nullptr; // tuning: print the measurement
+        if (logExposure) {
+            float px[2] = {0.0f, 0.0f};
+            glReadPixels(0, 0, 1, 1, GL_RG, GL_FLOAT, px);
+            log::info("Auto exposure: " + std::to_string(px[0]) + " (time of day's " + std::to_string(env.exposure) +
+                      "), scene average 2^" + std::to_string(px[1]) + " = " + std::to_string(std::exp2(px[1])));
+        }
+    } else {
+        resetExposure = true;
+    }
+
     // 5) Tone mapping, 6) anti-aliasing, into the window.
     glBindFramebuffer(GL_FRAMEBUFFER, antiAliasing ? m_ldr.fbo : 0);
     m_tonemapShader->bind();
@@ -767,6 +817,9 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
     m_tonemapShader->set("uBloom", 1);
     m_tonemapShader->set("uBloomStrength", bloom ? 0.06f : 0.0f);
     m_tonemapShader->set("uExposure", env.exposure * display.brightness);
+    bindTexture(2, m_exposure.texture);
+    m_tonemapShader->set("uExposureTex", 2);
+    m_tonemapShader->set("uAutoExposure", autoExposure ? 1 : 0);
     m_tonemapShader->set("uDisplay", glm::vec4(display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength));
     m_tonemapShader->set("uGrainSeed", env.time);
     {
