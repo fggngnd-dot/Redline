@@ -30,7 +30,9 @@ class T:
 
 # ---- What each sound is made of -------------------------------------------------
 # kind: shot (gunshot: keep the whole tail), hit (one-shot), loop (seamless loop),
-#       music (stereo loop), amb (stereo loop, quieter)
+#       music (stereo loop), amb (stereo loop, quieter), pass (a long one-shot
+#       that fades in and out: a train going by), steps (the take is a run of
+#       footsteps: each step is found and cut out, see slice_steps)
 SOUNDS = [
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
@@ -87,6 +89,34 @@ SOUNDS = [
     ('radio/key_up', 'hit', [T(522164, 0.0, 0.30)]),
     ('radio/squelch_tail', 'hit', [T(760245), T(47646), T(524205, 0.0, 0.40)]),
     ('radio/static', 'amb', [T(23503, 4.0, 16.0)]),
+    # Footsteps (one recording per surface and pace, cut into single steps)
+    ('steps/concrete_walk', 'steps', [T(565711, 2.0, 40.0)]),
+    ('steps/concrete_run', 'steps', [T(565708, 1.0, 30.0)]),
+    ('steps/wood_walk', 'steps', [T(565716, 2.0, 40.0)]),
+    ('steps/wood_run', 'steps', [T(565713, 1.0, 21.0)]),
+    ('steps/gravel_walk', 'steps', [T(565720, 1.0, 50.0)]),
+    ('steps/gravel_run', 'steps', [T(565706, 1.0, 40.0)]),
+    ('steps/grass_walk', 'steps', [T(389625, 0.3, 19.0)]),
+    ('steps/grass_run', 'steps', [T(575317, 24.0, 35.0)]),
+    ('steps/sand_walk', 'steps', [T(383490, 0.0, 70.0)]),
+    # The El overhead
+    ('amb/el_train', 'pass', [T(413387, 3.0, 47.0)]),
+    # Ambience beds
+    ('amb/city_day', 'amb', [T(214319, 360.0, 391.0)]),
+    ('amb/city_night', 'amb', [T(237329, 1.0, 24.0)]),
+    ('amb/night', 'amb', [T(333221, 168.0, 194.0)]),
+    ('amb/park', 'amb', [T(345852, 10.0, 41.0)]),
+    ('amb/woods', 'amb', [T(816601, 1.0, 32.0)]),
+    ('amb/wind', 'amb', [T(165526, 150.0, 176.0)]),
+    ('amb/lake', 'amb', [T(326097, 34.0, 60.0)]),
+    # Animals
+    ('animals/elk_bugle', 'hit', [T(250188), T(250190, 0.3, 4.6), T(250190, 17.8, 23.6), T(250190, 55.8, 64.6)]),
+    ('animals/coyote', 'hit', [T(256533, 12.4, 17.6), T(256533, 31.0, 35.4), T(256533, 41.0, 46.2), T(69584, 27.4, 33.0)]),
+    ('animals/wolf_howl', 'hit', [T(500646, 1.6, 20.0), T(500646, 28.8, 38.5), T(500646, 40.3, 49.5)]),
+    ('animals/boar_grunt', 'hit', [T(492655, 0.4, 3.4), T(492655, 11.5, 14.5), T(492655, 22.8, 25.8), T(492655, 36.5, 39.5),
+                                   T(492654, 0.4, 3.4), T(492654, 8.0, 11.0)]),
+    ('animals/bear_growl', 'hit', [T(763026, 1.2, 5.8)]),
+    ('animals/fox_scream', 'hit', [T(537586, 0.4, 1.6), T(537586, 13.0, 14.4), T(537586, 17.6, 18.9), T(537586, 63.5, 65.0)]),
 ]
 
 # ---- Engines ----------------------------------------------------------------------
@@ -247,19 +277,64 @@ def cut(t, cache, stereo=False):
     return resample(x[a:b] * (10 ** (t.db / 20)), t.rate)
 
 
+def onsets(x, gap):
+    """Where each footstep lands: the energy jumps by > 3 dB in 5 ms, at most every `gap` s."""
+    h = int(0.005 * SR); n = len(x) // h
+    e = np.sqrt(np.mean(x[:n * h].reshape(n, h) ** 2, 1)) + 1e-9
+    db = 20 * np.log10(e / e.max())
+    rise = np.maximum(0, np.diff(db, prepend=db[0]))
+    out, last = [], -1e9
+    for i in range(2, n - 2):
+        if db[i] > -18 and rise[i] > 3 and i * h / SR - last > gap:
+            out.append(i * h); last = i * h / SR
+    return out
+
+
+def slice_steps(x, running, count=8):
+    """Cuts single footsteps out of a run of them, and keeps `count` of the most
+    typical ones (loudness near the median), spread over the recording."""
+    on = onsets(x, 0.2 if running else 0.3)
+    steps = []
+    for k, a in enumerate(on):
+        b = on[k + 1] if k + 1 < len(on) else len(x)
+        a0 = max(0, a - int(0.012 * SR)); b0 = min(b - int(0.02 * SR), a + int(0.42 * SR))
+        if b0 - a0 < int(0.12 * SR):
+            continue
+        y = x[a0:b0].copy()
+        steps.append((np.abs(y).max(), y))
+    if not steps:
+        raise SystemExit('no footsteps found')
+    med = np.median([p for p, _ in steps])
+    typical = [s for s in steps if abs(20 * np.log10(s[0] / med)) < 3.0] or steps
+    pick = [typical[int(i * len(typical) / count)] for i in range(min(count, len(typical)))]
+    return [y for _, y in pick]
+
+
 def build_sound(name, kind, takes, cache):
     stereo = kind in ('music', 'amb')
     outs = []
+    if kind == 'steps':
+        for t in takes:
+            for y in slice_steps(cut(t, cache), name.endswith('_run')):
+                y = highpass(y - np.mean(y[:200]), 40.0)
+                y = fade(y, 0.002, 0.05)
+                outs.append(f'{name}_{len(outs) + 1}')
+                write(outs[-1], level(y, 'hit'))
+        return outs
     for i, t in enumerate(takes):
         x = cut(t, cache, stereo)
-        if kind in ('shot', 'hit'):
+        if kind == 'pass':
+            x = fade(highpass(x, 25.0), 1.5, 3.0)
+            x = x * (10 ** (-1 / 20) / (np.abs(x).max() + 1e-12))
+        elif kind in ('shot', 'hit'):
             x = x - np.mean(x[:min(len(x), 2400)])
             x = highpass(x, 25.0)
             x = trim_tail(x, -60 if kind == 'shot' else -48)
             x = fade(x, 0.001, 0.03 if kind == 'hit' else 0.08)
         else:
             x = make_loop(x, {'loop': 0.35, 'music': 2.5, 'amb': 1.0}[kind])
-        x = level(x, kind)
+        if kind != 'pass':
+            x = level(x, kind)
         fname = name if len(takes) == 1 else f'{name}_{i + 1}'
         write(fname, x)
         outs.append(fname)

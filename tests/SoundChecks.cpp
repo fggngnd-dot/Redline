@@ -12,6 +12,8 @@
 
 #include "CarAudio.h"
 #include "CarModels.h"
+#include "World.h"
+#include "WorldAudio.h"
 #include "combat/GunAudio.h"
 #include "ui/MenuAudio.h"
 
@@ -86,10 +88,12 @@ int main()
     }
 
     // The demos render: sound, no clipping, no NaN.
-    for (int demo = 0; demo < 3; ++demo) {
+    for (int demo = 0; demo < 4; ++demo) {
         const std::string path = std::string("sound_check_") + std::to_string(demo) + ".wav";
-        const bool ok = demo == 0 ? sandbox::renderCarAudioDemo(path)
-                                  : demo == 1 ? sandbox::combat::renderGunAudioDemo(path) : sandbox::ui::renderMenuAudioDemo(path);
+        const bool ok = demo == 0   ? sandbox::renderCarAudioDemo(path)
+                        : demo == 1 ? sandbox::combat::renderGunAudioDemo(path)
+                        : demo == 2 ? sandbox::ui::renderMenuAudioDemo(path)
+                                    : sandbox::renderWorldAudioDemo(path);
         std::ifstream f(path, std::ios::binary);
         std::vector<char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         f.close(); // Windows can't delete a file that's still open
@@ -111,7 +115,83 @@ int main()
         sandbox::CarAudio cars(mixer); // every car sound loads together
         sandbox::ui::MenuAudio menu(mixer);
         sandbox::combat::GunAudio guns(mixer);
-        check(bank.loadedCount() >= 40, "recordings loaded", double(bank.loadedCount()));
+        sandbox::WorldAudio world(mixer);
+        check(bank.loadedCount() >= 60, "recordings loaded", double(bank.loadedCount()));
+    }
+
+    // The world's sound: footsteps on every surface, every ambience bed, the El, the animals.
+    for (int s = 0; s < int(sandbox::StepSurface::Count); ++s) {
+        const std::string name = std::string("steps/") + sandbox::stepSurfaceName(sandbox::StepSurface(s)) + "_walk";
+        const auto takes = bank.takes(name);
+        check(takes.size() >= 6, name + " has several steps", double(takes.size()));
+        for (const ClipPtr& c : takes)
+            if (c->seconds() < 0.1f || c->seconds() > 0.6f)
+                check(false, name + " step is one step long", double(c->seconds()));
+    }
+    for (int b = 0; b < sandbox::kAmbienceBeds; ++b) {
+        const ClipPtr c = bank.get(sandbox::ambienceName(sandbox::AmbienceBed(b)));
+        check(c && c->channels == 2 && c->seconds() > 15.0f, std::string(sandbox::ambienceName(sandbox::AmbienceBed(b))) + " is a stereo bed",
+              c ? double(c->seconds()) : 0.0);
+    }
+    check(!bank.takes("amb/el_train").empty(), "the El going by");
+    for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
+        check(!bank.takes(a).empty(), std::string(a) + " recorded");
+
+    // Where you are picks the ground under your feet and the ambience around you.
+    {
+        const sandbox::WorldSettings settings;
+        const sandbox::World world(settings);
+        using sandbox::AmbienceBed;
+        auto gain = [](const sandbox::AmbienceMix& m, AmbienceBed b) { return m.gain[size_t(b)]; };
+        glm::vec3 spawn, look;
+        world.findSpawn(spawn, look);
+        check(sandbox::stepSurfaceAt(world, spawn, false) == sandbox::StepSurface::Concrete, "downtown pavement is concrete");
+        check(sandbox::stepSurfaceAt(world, spawn, true) == sandbox::StepSurface::Wood, "indoors is a wooden floor");
+        const auto noon = sandbox::ambienceAt(world, spawn, 12.5f, false, false);
+        const auto midnight = sandbox::ambienceAt(world, spawn, 0.5f, false, false);
+        check(gain(noon, AmbienceBed::CityDay) > 0.6f, "downtown at noon: the busy street", gain(noon, AmbienceBed::CityDay));
+        check(gain(noon, AmbienceBed::CityNight) < 0.05f && gain(midnight, AmbienceBed::CityNight) > 0.6f,
+              "downtown at midnight: the quiet city", gain(midnight, AmbienceBed::CityNight));
+        check(sandbox::ambienceAt(world, spawn, 12.5f, true, false).muffle < 0.5f, "indoors the street is muffled");
+        // Find a mountain top, a lake and quiet countryside.
+        glm::vec3 mountain(0.0f), lake(0.0f), country(0.0f);
+        bool foundM = false, foundL = false, foundC = false;
+        const glm::vec2 o = world.origin();
+        const float size = world.sizeMetres();
+        for (float z = o.y + 200.0f; z < o.y + size - 200.0f; z += 97.0f)
+            for (float x = o.x + 200.0f; x < o.x + size - 200.0f; x += 97.0f) {
+                const glm::vec2 p(x, z);
+                const glm::vec3 at(x, world.groundHeight(p) + 1.7f, z);
+                const sandbox::Island& is = world.island();
+                if (!foundM && is.mountainAmount(p) > 0.8f && !is.inLake(p) && is.shoreDistance(p) > 100.0f) {
+                    mountain = at; foundM = true;
+                }
+                if (!foundL && is.inLake(p) && is.shoreDistance(p) > -60.0f) {
+                    lake = glm::vec3(x, 1.7f, z); foundL = true;
+                }
+                if (!foundC && world.density(p) < 0.01f && is.mountainAmount(p) < 0.05f && is.shoreDistance(p) > 400.0f &&
+                    world.blockKind(world.blockX(x), world.blockZ(z)) == sandbox::BlockKind::Rural) {
+                    country = at; foundC = true;
+                }
+            }
+        check(foundM && foundL && foundC, "found a mountain, the lake and countryside");
+        if (foundM) {
+            check(gain(sandbox::ambienceAt(world, mountain, 12.5f, false, false), AmbienceBed::Wind) > 0.6f, "wind up in the mountains");
+            check(sandbox::stepSurfaceAt(world, mountain, false) == sandbox::StepSurface::Gravel, "mountain ground is gravel and rock");
+        }
+        if (foundL)
+            check(gain(sandbox::ambienceAt(world, lake, 12.5f, false, false), AmbienceBed::Lake) > 0.8f, "waves on the lake");
+        if (foundC) {
+            const auto day = sandbox::ambienceAt(world, country, 12.5f, false, false);
+            const auto night = sandbox::ambienceAt(world, country, 23.5f, false, false);
+            check(gain(day, AmbienceBed::Woods) > 0.6f && gain(day, AmbienceBed::CityDay) < 0.05f, "birds in the countryside by day",
+                  gain(day, AmbienceBed::Woods));
+            check(gain(night, AmbienceBed::Night) > 0.6f && gain(night, AmbienceBed::Woods) < 0.05f, "crickets at night",
+                  gain(night, AmbienceBed::Night));
+            check(sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Grass ||
+                      sandbox::stepSurfaceAt(world, country, false) == sandbox::StepSurface::Concrete,
+                  "fields are grass (or a country road)");
+        }
     }
 
 #ifdef REDLINE_SOURCE_DIR
