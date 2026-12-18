@@ -998,9 +998,16 @@ int run(int argc, char** argv)
     sim.pedestrians().ambient = opt.ambient;
     sandbox::AmbientView ambientView;
     // The hour people live by, for each time-of-day preset (noon, golden hour, dusk, night).
+    // By day it's the game clock (the HUD's "Day 1, 08:12"), kept to daylight hours under a noon sky.
     auto peopleHour = [&] {
         static const float hours[] = {12.5f, 17.5f, 20.5f, 23.5f};
-        return opt.hour >= 0.0f ? opt.hour : hours[std::clamp(timeOfDay, 0, 3)];
+        if (opt.hour >= 0.0f)
+            return opt.hour;
+        if (timeOfDay == 0) {
+            const float h = float(std::fmod(sim.body().clock(), 24.0));
+            return std::clamp(h, 6.0f, 16.9f);
+        }
+        return hours[std::clamp(timeOfDay, 0, 3)];
     };
     sandbox::gore::GoreDemo goreDemo(opt.goreDemo, opt.goreDemoAt);
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
