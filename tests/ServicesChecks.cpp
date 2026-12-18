@@ -310,7 +310,7 @@ int main()
     check(heard("Paramedics: patient stable"), "paramedics treated and loaded the patient", took);
     check(heard("Ambulance: transporting"), "the ambulance drove them to a hospital", took);
     check(heard("Patient delivered"), "the patient was delivered", took);
-    check(heard("[radio] Medic") && heard("transporting one to"), "the ambulance crew called it in on the radio", took);
+    check(!heard("[radio] Medic") && !heard("[radio] Engine") && !heard("transporting one to"), "paramedics and firefighters stay off the police scanner", took);
 
     std::printf("Shots fired, someone hurt, the shooter still there:\n");
     g_heard.clear();

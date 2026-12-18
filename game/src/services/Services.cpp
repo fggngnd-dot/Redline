@@ -146,6 +146,10 @@ void EmergencyServices::dispatchSays(float when, const std::string& text, bool u
 
 void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
 {
+    // vvslov's playtest: only police traffic on the scanner. Paramedics and fire crews
+    // work on their own channel, so the player never hears them.
+    if (u.kind != UnitKind::Police)
+        return;
     RadioLine l;
     l.voice = u.kind == UnitKind::Police ? RadioVoice::Officer : u.kind == UnitKind::Ambulance ? RadioVoice::Medic : RadioVoice::Fire;
     l.speaker = u.id;
@@ -155,6 +159,12 @@ void EmergencyServices::unitSays(float when, const ServiceUnit& u, const std::st
     l.overlap = overlap;
     m_lastRadioAt = std::max(m_lastRadioAt, when);
     m_pendingRadio.push_back({when, l});
+}
+
+void EmergencyServices::crewDispatch(float when, const ServiceUnit& u, const std::string& text, bool urgent, bool overlap)
+{
+    if (u.kind == UnitKind::Police)
+        dispatchSays(when, text, urgent, overlap);
 }
 
 void EmergencyServices::officerRadio(const std::string& text, bool urgent)
@@ -214,7 +224,7 @@ void EmergencyServices::sceneReport(const World& w, const PedestrianSystem& peop
         line = me + ", on scene.";
     }
     unitSays(time, u, line, dead > 0 || critical > 0);
-    dispatchSays(time + 0.4f, "Copy, " + me + ".", false, true);
+    crewDispatch(time + 0.4f, u, "Copy, " + me + ".", false, true);
     (void)w;
 }
 
@@ -1694,10 +1704,10 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
         m_pendingMessages.push_back({time, "911: " + inc.what + ". Ambulance from " + u->homeName + ", ETA " + seconds(u->eta)});
         if (p.wounds.hurt()) {
             const damage::SceneSeverity sev = damage::assessScene(people, p.bones[Pelvis].position, 15.0f);
-            dispatchSays(time + 1.0f, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
+            crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to " + (sev.gunshot > 0 ? "a shooting, " : "an injured person, ") +
                                           services::radioPlace(w, inc.position) + ". Caller reports " + sev.summary() + ". Code three.");
         } else {
-            dispatchSays(time + 1.0f, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
+            crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to a person down, " + services::radioPlace(w, inc.position) +
                                           ". Caller reports they're not moving. Code three.");
         }
         unitSays(time + 1.3f, *u, callsign(*u) + ", copy, en route.", false, true);
@@ -1741,7 +1751,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
             traffic.setDestination(w, *a, u.staging);
             say(out, "Ambulance staging back: the scene isn't safe yet");
             unitSays(time, u, callsign(u) + ", we're staging a block back. Advise when the scene is secure.");
-            dispatchSays(time + 0.3f, "Copy, " + callsign(u) + ", hold your position. Police are still on scene.", false, true);
+            crewDispatch(time + 0.3f, u, "Copy, " + callsign(u) + ", hold your position. Police are still on scene.", false, true);
         }
         if (u.staged && a->arrived) {
             a->hold = true;
@@ -1770,7 +1780,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
         u.safeFor = sceneSafe(u.scene, time) ? u.safeFor + dt : 0.0f;
         if (u.safeFor > 4.0f) {
             say(out, "Ambulance: scene's safe, going in");
-            dispatchSays(time, callsign(u) + ", police advise the scene is secure. You're clear to go in.");
+            crewDispatch(time, u, callsign(u) + ", police advise the scene is secure. You're clear to go in.");
             a->hold = false;
             u.staged = false;
             u.staging = {0.0f, 0.0f};
@@ -1860,7 +1870,7 @@ void EmergencyServices::ambulance(const World& w, TrafficSystem& traffic, Pedest
             const damage::SceneSeverity sev = damage::assessScene(people, pelvis, 20.0f);
             say(out, "Paramedics: no pulse, calling it. Body covered for the coroner");
             unitSays(m_time, u, callsign(u) + ", we've got a DOA, " + sev.summary() + ". Requesting the coroner.");
-            dispatchSays(m_time + 4.0f, "Copy, " + callsign(u) + ". Coroner is notified.");
+            crewDispatch(m_time + 4.0f, u, "Copy, " + callsign(u) + ". Coroner is notified.");
             u.patient = 0;
             for (uint32_t id : u.crew)
                 if (Pedestrian* m = people.find(id))
@@ -2039,7 +2049,7 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                     inc.fireCar = f.carId;
                     m_incidents.push_back(inc);
                     m_pendingMessages.push_back({time, "911: a car on fire. Engine from " + u->homeName + ", ETA " + seconds(u->eta)});
-                    dispatchSays(time + 1.0f, callsign(*u) + ", respond to a vehicle fire, " + services::radioPlace(w, f.position) +
+                    crewDispatch(time + 1.0f, *u, callsign(*u) + ", respond to a vehicle fire, " + services::radioPlace(w, f.position) +
                                                   ". Callers report heavy smoke.");
                     unitSays(time + 1.4f, *u, callsign(*u) + ", copy, responding.", false, true);
                 }
