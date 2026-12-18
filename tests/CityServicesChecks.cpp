@@ -705,6 +705,13 @@ int main()
         check(ran, "a rat bolts when you come near", ran);
         check(hid, "and dives down its burrow", hid);
         check(city.ratSqueaks() > 0, "squeaking as they go", city.ratSqueaks());
+        if (g_audio->ratSqueaks() == 0) {
+            const glm::vec3 f = sim.player().feet();
+            const glm::vec2 q = city.lastSqueak();
+            std::printf("    (no squeak heard: nearest %.1f m flat; player %.1f %.1f %.1f, ground %.1f; last squeak %.1f %.1f, in car %d)\n",
+                        g_audio->nearestSqueak(), f.x, f.y, f.z, sim.world().groundHeight({f.x, f.z}), q.x, q.y,
+                        sim.playerCar() ? 1 : 0);
+        }
         check(g_audio->ratSqueaks() > 0, "squeaks heard (recorded)", g_audio->ratSqueaks());
 
         // The baiter.

@@ -125,7 +125,10 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
             for (int n = std::max(m_ratCount, total - CityServices::kSqueakRing); n < total && played < 3; ++n) {
                 const glm::vec2 q = sim.city().squeakAt(n);
                 const glm::vec3 at(q.x, sim.world().groundHeight(q) + 0.1f, q.y);
-                if (glm::length(at - listener) < 25.0f) {
+                // Judged flat: the rat runs along whatever it's on, which can sit off the terrain height.
+                const float away = glm::length(glm::vec2(at.x - listener.x, at.z - listener.z));
+                m_nearestSqueak = std::min(m_nearestSqueak, away);
+                if (away < 25.0f) {
                     oneShot(m_rat, at, 0.35f * muffle, listener, right, 25.0f);
                     ++m_squeaks;
                     ++played;
