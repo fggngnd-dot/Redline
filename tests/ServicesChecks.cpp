@@ -550,7 +550,7 @@ int main()
         // The dog can catch the scent so close to the hiding place that it
         // finds them in the same moment (no Tracking frame to see): the
         // handler's call still proves it picked the track up.
-        const bool calledTrack = heard("got a track") || heard("picked up the scent");
+        const bool calledTrack = heard("got a track") || heard("has a track") || heard("picked up the scent");
         const bool foundAtOnce = !tracked && calledTrack && metres <= 0.0f &&
                                  (dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding);
         if (foundAtOnce)
@@ -559,7 +559,9 @@ int main()
         check(metres > 40.0f || foundAtOnce || resighted, "and followed it", metres);
         check(dogState() == K9Dog::State::Indicating || dogState() == K9Dog::State::Holding, "and found the suspect where they were hiding", took);
         run(sim, 10.0f); // let the handler finish talking
-        check(heard("got a track") || heard("picked up the scent"), "the handler called the track in on the radio", took);
+        // The handler's words, or the dispatcher retelling them ("K9 28 has a track").
+        check(heard("got a track") || heard("has a track") || heard("picked up the scent"), "the handler called the track in on the radio",
+              took);
         check(heard("located") || heard("found the suspect") || heard("got him"), "and the find", took);
         sim.services().maxPolice = keepPolice;
         sim.services().standDown();

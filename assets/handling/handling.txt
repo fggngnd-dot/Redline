@@ -273,7 +273,7 @@ frontal_area = 2.35
 gears = 4.7 3.13 2.1 1.67 1.29 1 0.84 0.67
 
 [car Fraud Econo-Lie Ambulance]
-tyre = truck
+tyre = street
 drive = rear
 mass = 4600
 center_of_mass_height = 0.8
@@ -301,7 +301,7 @@ frontal_area = 5.4
 gears = 3.97 2.32 1.52 1.15 0.86 0.67
 
 [car Pierced Arrogant XT Pumper]
-tyre = truck
+tyre = street
 drive = rear
 mass = 9500
 center_of_mass_height = 0.8

@@ -1980,9 +1980,11 @@ CarModelData buildCarModel(const CarDesign& d)
 {
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
+    // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine;
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
-               : d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup ? "truck"
-                                                                           : "street";
+               : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
+                                                                                             : "street";
     const BodyBuilder b(d);
     const BodyDresser dress(d, b);
 
