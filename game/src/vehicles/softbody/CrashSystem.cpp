@@ -1,0 +1,898 @@
+#include "CrashSystem.h"
+
+#include <redline/Log.h>
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <chrono>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/matrix.hpp>
+
+namespace sandbox::softbody {
+
+using namespace redline::physics;
+
+namespace {
+
+// A number in [0, 1) from a few integers (deterministic "randomness").
+float hash01(uint32_t a, uint32_t b, uint32_t c = 0)
+{
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return float(h & 0xFFFFFF) / float(0x1000000);
+}
+
+glm::vec3 restNormalOf(const PartDef& p)
+{
+    switch (p.kind) {
+    case PartKind::Hood:
+    case PartKind::Trunk: return {0.0f, 1.0f, 0.0f};
+    case PartKind::BumperFront: return {0.0f, 0.0f, 1.0f};
+    case PartKind::BumperRear: return {0.0f, 0.0f, -1.0f};
+    default: return {float(p.side), 0.0f, 0.0f};
+    }
+}
+
+bool hinged(const PartDef& p) { return !p.hinges.empty(); }
+
+// The shortest rotation taking unit vector a onto unit vector b.
+glm::quat rotationBetween(const glm::vec3& a, const glm::vec3& b)
+{
+    const float d = glm::dot(a, b);
+    if (d > 0.99999f)
+        return glm::quat(1, 0, 0, 0);
+    if (d < -0.99999f)
+        return glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
+    const glm::vec3 c = glm::cross(a, b);
+    return glm::normalize(glm::quat(1.0f + d, c.x, c.y, c.z));
+}
+
+} // namespace
+
+// ---- One car's lattice ---------------------------------------------------------------
+
+CarCrash::CarCrash(const CarStructure& structure) : m_structure(&structure), m_lattice(structure.lattice)
+{
+    m_parts.assign(structure.parts.size(), PartState::Shut);
+    m_partVelocity.assign(structure.parts.size(), glm::vec3(0.0f));
+    Result scratch;
+    publish(scratch, false);
+    m_view = m_work;
+}
+
+void CarCrash::run(std::vector<Hit> hits, const Motion& motion, Result& out)
+{
+    const auto start = std::chrono::steady_clock::now();
+    out = Result{};
+    out.wheels = m_work.wheels;
+    lastSubsteps = 0;
+    for (const Hit& h : hits)
+        solveHit(h, out);
+    bool swung = false;
+    if (motion.swing) {
+        for (PartState s : m_parts)
+            swung |= s == PartState::Loose;
+        if (swung)
+            swing(motion);
+    }
+    updateParts(out);
+    publish(out, out.crashed || !out.detachedParts.empty() || !out.poppedParts.empty());
+    if (swung)
+        ++m_work.swingVersion;
+    lastJobMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void CarCrash::solveHit(const Hit& hit, Result& out)
+{
+    Lattice& L = m_lattice;
+    const CarStructure& st = *m_structure;
+    std::vector<glm::vec3> before(L.nodes.size());
+    for (size_t i = 0; i < L.nodes.size(); ++i) {
+        Node& n = L.nodes[i];
+        before[i] = n.pos;
+        n.prev = n.pos;
+        n.invMass = n.gone ? 0.0f : 1.0f / n.mass;
+        if (hit.blast) {
+            const glm::vec3 d = n.pos - hit.point + glm::vec3(0.0f, 0.25f, 0.0f);
+            const float dist = glm::length(d);
+            const float near = std::clamp(1.25f - dist / 3.0f, 0.15f, 1.0f);
+            n.vel = (dist > 1e-4f ? d / dist : glm::vec3(0, 1, 0)) * hit.blastStrength * near;
+        } else {
+            n.vel = hit.velocity;
+        }
+    }
+    for (Stop& s : L.stops)
+        s.active = false;
+    if (hit.selfBlast) {
+        // The tank and the engine going up: latches, most hinges and every panel tie let go.
+        for (size_t b = 0; b < L.beams.size(); ++b) {
+            Beam& beam = L.beams[b];
+            if (beam.kind == BeamKind::Latch || beam.kind == BeamKind::Skin ||
+                (beam.kind == BeamKind::Hinge && hash01(uint32_t(b), 77) < 0.65f))
+                beam.broken = true;
+        }
+    }
+
+    Impactor im;
+    if (!hit.blast) {
+        im.point = hit.point + hit.normal * 0.03f;
+        im.normal = hit.normal;
+        const glm::vec3 helper = std::abs(hit.normal.y) < 0.8f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+        im.tangentU = glm::normalize(glm::cross(hit.normal, helper));
+        im.tangentV = glm::cross(hit.normal, im.tangentU);
+        im.halfU = hit.footprint.x;
+        im.halfV = hit.footprint.y;
+        im.friction = 0.35f;
+        im.boxed = hit.boxed;
+        im.boxCenter = hit.boxCenter;
+        im.boxHalf = hit.boxHalf;
+        for (int k = 0; k < 3; ++k)
+            im.boxAxis[k] = hit.boxAxis[k];
+    }
+    const float mass = L.totalMass();
+    L.maxSpeed = (hit.blast ? hit.blastStrength : glm::length(hit.velocity)) * 1.5f + 15.0f;
+    const float h = 1.0f / 1200.0f;
+    const float tMax = hit.blast ? 0.06f : 0.3f;
+    SolveStats stats;
+    float t = 0.0f;
+    while (t < tMax) {
+        L.substep(h, glm::vec3(0.0f), nullptr, hit.blast ? nullptr : &im, 1.5f, stats);
+        t += h;
+        if (!hit.blast && t > 0.02f && (stats.substeps % 12) == 0) {
+            const float along = glm::dot(L.momentum(), -hit.normal);
+            if (along < 0.02f * mass * hit.speed)
+                break;
+        }
+    }
+    lastSubsteps += stats.substeps;
+    if (std::getenv("REDLINE_CRASH_DEBUG"))
+        std::fprintf(stderr, "hit p(%.2f %.2f %.2f) n(%.2f %.2f %.2f) v %.1f fp %.2f %.2f blast %d: t %.3f s, %d substeps, work %.0f J, broke %d, maxPin %.0f\n",
+                     hit.point.x, hit.point.y, hit.point.z, hit.normal.x, hit.normal.y, hit.normal.z, hit.speed,
+                     hit.footprint.x, hit.footprint.y, int(hit.blast), t, stats.substeps, stats.plasticWork, stats.brokeBeams, stats.maxPin);
+
+    // How the parts were moving relative to the cabin (for pieces flung off).
+    glm::vec3 coreVel(0.0f);
+    for (uint16_t c : st.core)
+        coreVel += L.nodes[c].vel;
+    coreVel /= float(std::max<size_t>(st.core.size(), 1));
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        glm::vec3 v(0.0f);
+        for (uint16_t n : st.parts[p].nodes)
+            v += L.nodes[n].vel;
+        v = v / float(std::max<size_t>(st.parts[p].nodes.size(), 1)) - coreVel;
+        if (glm::length(v) > glm::length(m_partVelocity[p]))
+            m_partVelocity[p] = v;
+    }
+
+    align();
+
+    // How deep it folded where it was hit.
+    float crush = 0.0f;
+    for (size_t i = 0; i < L.nodes.size(); ++i) {
+        if (L.nodes[i].gone)
+            continue;
+        const glm::vec3 r = before[i] - hit.point;
+        const glm::vec3 across = r - hit.normal * glm::dot(r, hit.normal);
+        if (glm::length(across) > 0.8f)
+            continue;
+        crush = std::max(crush, glm::dot(L.nodes[i].pos - before[i], hit.normal));
+    }
+    lastCrush = crush;
+    out.crashed = true;
+    out.crashSpeed = std::max(out.crashSpeed, hit.blast ? hit.blastStrength : hit.speed);
+    // Loose panels still can't swing in through the body.
+    for (size_t p = 0; p < st.parts.size(); ++p)
+        if (m_parts[p] == PartState::Loose)
+            for (size_t si : st.parts[p].stops) {
+                Stop& stop = L.stops[si];
+                stop.offset = std::min(stop.offset, glm::dot(stop.normal, L.nodes[stop.node].pos) - 0.012f);
+                stop.active = !L.nodes[stop.node].gone;
+            }
+    if (hit.shiftToward && crush > 0.05f)
+        out.shift += -hit.normal * std::min(crush * 0.85f, 0.6f);
+}
+
+void CarCrash::align()
+{
+    Lattice& L = m_lattice;
+    glm::mat3 r;
+    glm::vec3 t;
+    L.rigidFit(m_structure->core, r, t, true);
+    const glm::mat3 inv = glm::transpose(r);
+    for (Node& n : L.nodes) {
+        n.pos = inv * (n.pos - t);
+        n.vel = inv * n.vel;
+        n.prev = n.pos;
+    }
+    // Crushed metal stacks up from where it is now.
+    for (Beam& b : L.beams) {
+        if (!b.solid || b.broken)
+            continue;
+        const glm::vec3 d = L.nodes[b.b].pos - L.nodes[b.a].pos;
+        const float len = glm::length(d);
+        if (len > 1e-3f)
+            b.axis = d / len;
+        b.minRest = std::min(b.minRest, len * 0.9f);
+    }
+}
+
+void CarCrash::swing(const Motion& motion)
+{
+    Lattice& L = m_lattice;
+    const CarStructure& st = *m_structure;
+    for (Node& n : L.nodes)
+        n.invMass = 0.0f;
+    std::vector<int> loose;
+    for (size_t p = 0; p < st.parts.size(); ++p)
+        if (m_parts[p] == PartState::Loose) {
+            loose.push_back(int(p));
+            for (uint16_t n : st.parts[p].nodes)
+                if (!L.nodes[n].gone)
+                    L.nodes[n].invMass = 1.0f / L.nodes[n].mass;
+        }
+    if (loose.empty())
+        return;
+    m_extraAccel.assign(L.nodes.size(), glm::vec3(0.0f));
+    // Wind on each loose panel: pushes along its face's normal.
+    for (int p : loose) {
+        const PartDef& def = st.parts[size_t(p)];
+        if (def.aeroArea <= 0.0f)
+            continue;
+        glm::mat3 r;
+        glm::vec3 t;
+        L.rigidFit(def.nodes, r, t, true);
+        const glm::vec3 n = r * restNormalOf(def);
+        const float vn = glm::dot(motion.airflow, n);
+        const float force = 0.5f * 1.225f * 1.1f * def.aeroArea * vn * std::abs(vn);
+        const glm::vec3 a = n * std::clamp(force / def.mass, -60.0f, 60.0f);
+        for (uint16_t id : def.nodes)
+            m_extraAccel[id] += a;
+    }
+    const int steps = 8;
+    const float h = motion.dt / float(steps);
+    SolveStats stats;
+    for (int s = 0; s < steps; ++s) {
+        // The car is spinning: centrifugal and Coriolis pulls in its frame.
+        for (int p : loose)
+            for (uint16_t id : st.parts[size_t(p)].nodes) {
+                const Node& n = L.nodes[id];
+                const glm::vec3 spin = -glm::cross(motion.omega, glm::cross(motion.omega, n.pos)) -
+                                       2.0f * glm::cross(motion.omega, n.vel);
+                L.nodes[id].vel += spin * h;
+            }
+        L.substep(h, motion.accel, &m_extraAccel, nullptr, 0.8f, stats);
+        // Hinges flapping wear out (and a bumper on its last clips).
+        for (int p : loose) {
+            const PartDef& def = st.parts[size_t(p)];
+            for (const std::vector<size_t>* pins : {&def.hinges, &def.latches})
+                for (size_t b : *pins) {
+                    Beam& beam = L.beams[b];
+                    if (beam.broken || beam.breakForce <= 0.0f)
+                        continue;
+                    const float f = std::abs(beam.force) / beam.breakForce;
+                    if (f > 0.25f)
+                        beam.fatigue += f * h * 1.2f;
+                    if (beam.fatigue >= 1.0f)
+                        beam.broken = true;
+                }
+        }
+    }
+    lastSubsteps += stats.substeps;
+}
+
+void CarCrash::updateParts(Result& out)
+{
+    Lattice& L = m_lattice;
+    const CarStructure& st = *m_structure;
+    for (size_t p = 0; p < st.parts.size(); ++p) {
+        const PartDef& def = st.parts[p];
+        if (m_parts[p] == PartState::Gone)
+            continue;
+        int pins = 0, broken = 0;
+        for (const std::vector<size_t>* list : {&def.hinges, &def.latches})
+            for (size_t b : *list) {
+                ++pins;
+                broken += L.beams[b].broken ? 1 : 0;
+            }
+        if (m_parts[p] == PartState::Shut && broken > 0) {
+            m_parts[p] = PartState::Loose;
+            out.poppedParts.push_back(int(p));
+            for (size_t b : def.supports)
+                L.beams[b].broken = true; // it's off the frame now
+            // Its stops sit where it is now (it can swing out, not in).
+            for (size_t s : def.stops) {
+                Stop& stop = L.stops[s];
+                stop.offset = glm::dot(stop.normal, L.nodes[stop.node].pos) - 0.012f;
+                stop.active = true;
+            }
+        }
+        // Off: every pin gone, or hanging by a single clip that's too weak to hold a hinged panel.
+        const bool off = broken >= pins || (!hinged(def) && pins - broken <= 0);
+        if (m_parts[p] == PartState::Loose && off) {
+            m_parts[p] = PartState::Gone;
+            out.detachedParts.push_back(int(p));
+            for (uint16_t n : def.nodes)
+                L.nodes[n].gone = true;
+            if (def.strap >= 0)
+                L.beams[size_t(def.strap)].broken = true;
+        }
+    }
+    for (Stop& s : L.stops)
+        s.active = s.active && !L.nodes[s.node].gone;
+
+    // Wheels.
+    for (int w = 0; w < 4; ++w) {
+        const WheelDef& wd = st.wheels[size_t(w)];
+        WheelDamage& wdmg = out.wheels[size_t(w)];
+        if (m_wheelOff[size_t(w)]) {
+            wdmg.off = true;
+            continue;
+        }
+        int holding = 0;
+        for (size_t b : wd.mounts)
+            holding += L.beams[b].broken ? 0 : 1;
+        const Node& hub = L.nodes[wd.hub];
+        const Node& knuckle = L.nodes[wd.knuckle];
+        glm::vec3 offset = hub.pos - hub.rest;
+        const bool off = holding <= 1 || glm::length(offset) > 0.45f;
+        if (off) {
+            m_wheelOff[size_t(w)] = true;
+            wdmg.off = true;
+            out.wheelsOff.push_back(w);
+            out.wheelsChanged = true;
+            L.nodes[wd.hub].gone = L.nodes[wd.knuckle].gone = true;
+            continue;
+        }
+        if (glm::length(offset) > 0.25f)
+            offset *= 0.25f / glm::length(offset);
+        glm::vec3 axle = hub.pos - knuckle.pos;
+        axle = glm::length(axle) > 1e-4f ? glm::normalize(axle) : wd.axle;
+        glm::quat tilt = rotationBetween(wd.axle, axle);
+        const float angle = glm::angle(tilt);
+        if (angle > glm::radians(22.0f))
+            tilt = glm::slerp(glm::quat(1, 0, 0, 0), tilt, glm::radians(22.0f) / angle);
+        if (glm::length(offset - wdmg.offset) > 0.002f || glm::angle(tilt * glm::inverse(wdmg.tilt)) > 0.002f) {
+            wdmg.offset = offset;
+            wdmg.tilt = tilt;
+            out.wheelsChanged = true;
+        }
+    }
+
+    // The engine: radiator pushed into it, the block shoved back, mounts torn.
+    float intrusion = 0.0f;
+    const Node& ef = L.nodes[st.engineFront];
+    for (uint16_t r : st.radiator) {
+        const float restGap = L.nodes[r].rest.z - ef.rest.z;
+        const float gap = L.nodes[r].pos.z - ef.pos.z;
+        intrusion = std::max(intrusion, restGap - gap);
+    }
+    float health = 1.0f - std::clamp((intrusion - 0.08f) / (st.radiatorGap * 0.9f), 0.0f, 1.0f);
+    const Node& eb = L.nodes[st.engineBack];
+    health -= std::max(0.0f, (eb.rest.z - eb.pos.z) - 0.04f) * 2.5f;
+    for (size_t b : st.engineMounts)
+        if (L.beams[b].broken)
+            health -= 0.1f;
+    out.engineHealth = std::clamp(health, 0.0f, 1.0f);
+
+    // The tank: squashed, torn off its straps.
+    for (size_t b : st.tankBeams) {
+        const Beam& beam = L.beams[b];
+        m_tankStrain = std::max(m_tankStrain, beam.broken ? 1.0f : (beam.original - beam.rest) / std::max(beam.original, 1e-3f));
+    }
+    out.tankRuptured = m_tankStrain > 0.14f;
+}
+
+void CarCrash::publish(Result& out, bool shapeChanged)
+{
+    const Lattice& L = m_lattice;
+    const CarStructure& st = *m_structure;
+    DamageSnapshot& s = m_work;
+    const size_t n = L.nodes.size();
+    s.pos.resize(n);
+    s.grad.resize(n);
+    s.crumple.resize(n);
+    for (size_t i = 0; i < n; ++i)
+        s.pos[i] = L.nodes[i].pos;
+    s.parts = m_parts;
+    s.partRot.resize(st.parts.size());
+    s.partPos.resize(st.parts.size());
+    for (size_t p = 0; p < st.parts.size(); ++p)
+        L.rigidFit(st.parts[p].nodes, s.partRot[p], s.partPos[p], true);
+    s.wheels = out.wheels;
+    bool anyLoose = false;
+    for (PartState ps : m_parts)
+        anyLoose |= ps == PartState::Loose;
+    if (!shapeChanged && !anyLoose && s.shapeVersion != 0)
+        return; // nothing moved
+    // Each node's deformation, from its beams: F = (sum d r^T)(sum r r^T)^-1, nudged
+    // toward its part's rotation so flat panels keep a sensible normal.
+    std::vector<int> partOfNode(n, -1);
+    for (size_t p = 0; p < st.parts.size(); ++p)
+        for (uint16_t id : st.parts[p].nodes)
+            partOfNode[id] = int(p);
+    const float eps = 0.02f;
+    for (size_t i = 0; i < n; ++i) {
+        const glm::mat3 r = partOfNode[i] >= 0 ? s.partRot[size_t(partOfNode[i])] : glm::mat3(1.0f);
+        glm::mat3 a = r * eps, b = glm::mat3(1.0f) * eps;
+        for (uint16_t j : st.neighbours[i]) {
+            const glm::vec3 X = L.nodes[j].rest - L.nodes[i].rest;
+            const glm::vec3 x = L.nodes[j].pos - L.nodes[i].pos;
+            a += glm::outerProduct(x, X);
+            b += glm::outerProduct(X, X);
+        }
+        glm::mat3 f = a * glm::inverse(b);
+        // Keep it sane however mangled the metal is.
+        const float det = glm::determinant(f);
+        if (!(det > 0.05f && det < 8.0f))
+            f = r;
+        s.grad[i] = f;
+        s.crumple[i] = 0.0f;
+    }
+    for (const Beam& b : L.beams) {
+        if (b.kind == BeamKind::Hinge || b.kind == BeamKind::Latch || b.kind == BeamKind::Limit || b.original <= 0.0f)
+            continue;
+        const float c = std::clamp((b.original - b.rest) / b.original * 4.0f + (b.broken ? 0.3f : 0.0f), 0.0f, 1.0f);
+        s.crumple[b.a] = std::max(s.crumple[b.a], c);
+        s.crumple[b.b] = std::max(s.crumple[b.b], c);
+    }
+    // Only a real change of shape (a crash, a panel popping or falling off)
+    // re-bends the mesh; a loose panel swinging just moves its piece.
+    if (shapeChanged || s.shapeVersion == 0) {
+        ++m_shapeVersion;
+        s.shapeVersion = m_shapeVersion;
+        out.shapeChanged = true;
+    }
+
+    if (out.crashed) {
+        out.hull.resize(st.hull.size());
+        for (size_t i = 0; i < st.hull.size(); ++i) {
+            out.hull[i] = deformPoint(st.hullSkin[i], st.lattice.nodes, s, st.hull[i]);
+            // A crumpled nose sags, but not into the road (it would drag the car round).
+            out.hull[i].y = std::max(out.hull[i].y, std::min(st.hull[i].y, 0.12f));
+        }
+        float worst = 0.0f;
+        for (float c : s.crumple)
+            worst += c;
+        severity = std::max(severity, std::clamp(worst / float(std::max<size_t>(n, 1)) * 3.0f, 0.0f, 1.0f));
+    }
+}
+
+// ---- The system ------------------------------------------------------------------------
+
+CrashSystem::CrashSystem(PhysicsWorld& physics, const std::vector<CarModelData>& models)
+    : m_physics(physics), m_models(models), m_pool(WorkerPool::shared())
+{
+    const auto& catalogue = carCatalogue();
+    m_structures.reserve(models.size());
+    for (size_t i = 0; i < models.size(); ++i)
+        m_structures.push_back(buildCarStructure(catalogue[std::min(i, catalogue.size() - 1)], models[i]));
+}
+
+CrashSystem::~CrashSystem()
+{
+    m_pool.wait();
+    m_running.clear();
+    for (Debris& d : m_debris)
+        m_physics.removeAndDestroy(d.body);
+}
+
+void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& normal, const glm::vec3& velocity,
+                         float closingSpeed, float otherMass, JPH::BodyID other)
+{
+    const float self = car.vehicle->settings().mass;
+    const float share = otherMass > 0.0f ? otherMass / (self + otherMass) : 1.0f;
+    const float speed = closingSpeed * share;
+    if (closingSpeed < kMinCrashSpeed || speed < kMinCrashSpeed * 0.5f)
+        return;
+    if (!car.crash)
+        car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
+    const glm::quat inv = glm::inverse(car.current.rotation);
+    CarCrash::Hit hit;
+    hit.point = inv * (point - car.current.position);
+    hit.normal = glm::normalize(inv * -normal);
+    hit.speed = speed;
+    hit.shiftToward = otherMass <= 0.0f;
+    // How big is what it hit, across the hit? (a lamp post or a wall)
+    glm::vec2 half{2.5f, 2.5f};
+    if (!other.IsInvalid()) {
+        const JPH::AABox box = m_physics.bodies().GetTransformedShape(other).GetWorldSpaceBounds();
+        const glm::vec3 ext = toGlm(box.GetExtent());
+        const glm::vec3 n = glm::abs(glm::normalize(normal));
+        // Extent across the normal, roughly: the two biggest of the box's extents not along it.
+        const glm::vec3 across = ext * (glm::vec3(1.0f) - n * n);
+        float a = across.x, b = across.y, c = across.z;
+        if (a < b) std::swap(a, b);
+        if (b < c) std::swap(b, c);
+        if (a < b) std::swap(a, b);
+        half = {std::clamp(a, 0.08f, 2.5f), std::clamp(b, 0.08f, 2.5f)};
+        if (half.y < 0.35f) // a post: tall and thin, whichever way round
+            half = {half.y, 2.5f};
+        if (std::max(ext.x, std::max(ext.y, ext.z)) < 30.0f) { // not a whole block of the city
+            hit.boxed = true;
+            hit.boxCenter = inv * (toGlm(box.GetCenter()) - car.current.position);
+            hit.boxHalf = ext;
+            hit.boxAxis[0] = inv * glm::vec3(1, 0, 0);
+            hit.boxAxis[1] = inv * glm::vec3(0, 1, 0);
+            hit.boxAxis[2] = inv * glm::vec3(0, 0, 1);
+        }
+    }
+    // Never narrower than the gap between two rings of nodes (the skin between them spreads the load).
+    hit.footprint = glm::max(half, glm::vec2(0.26f));
+    // Which face of it the car ran into: for a box, the face the car was moving
+    // toward (an edge's contact normal points off at an angle; the crush goes
+    // along the travel). Otherwise the contact normal.
+    const glm::vec3 vLocal = inv * velocity * share;
+    if (hit.boxed && glm::length(vLocal) > 0.5f) {
+        const glm::vec3 dir = glm::normalize(vLocal);
+        int k = 0;
+        for (int i = 1; i < 3; ++i)
+            if (std::abs(glm::dot(hit.boxAxis[i], dir)) > std::abs(glm::dot(hit.boxAxis[k], dir)))
+                k = i;
+        const glm::vec3 nIn = hit.boxAxis[k] * (glm::dot(hit.boxAxis[k], dir) > 0.0f ? -1.0f : 1.0f);
+        if (glm::dot(nIn, hit.normal) > 0.2f) { // only if it's plausibly the face that was touched
+            hit.normal = nIn;
+            hit.point = hit.point - nIn * glm::dot(hit.point - (hit.boxCenter + nIn * hit.boxHalf[k]), nIn);
+        }
+    }
+    // Into the face at the closing speed; along it a little (scraping crumples too, but mostly it slides).
+    const float along = std::max(glm::dot(vLocal, -hit.normal), hit.speed);
+    const glm::vec3 slide = vLocal - (-hit.normal) * glm::dot(vLocal, -hit.normal);
+    hit.speed = along;
+    hit.velocity = -hit.normal * along + slide * 0.25f;
+    auto& pending = car.crash->m_pending;
+    // Several contacts in one crash: keep the hardest few.
+    if (pending.size() >= 3) {
+        auto weakest = std::min_element(pending.begin(), pending.end(),
+                                        [](const CarCrash::Hit& a, const CarCrash::Hit& b) { return a.speed < b.speed; });
+        if (weakest->speed < hit.speed)
+            *weakest = hit;
+        return;
+    }
+    // The same crash reported twice (several contact points): merge.
+    for (CarCrash::Hit& h : pending)
+        if (!h.blast && glm::length(h.point - hit.point) < 0.5f && glm::dot(h.normal, hit.normal) > 0.8f) {
+            h.speed = std::max(h.speed, hit.speed);
+            return;
+        }
+    pending.push_back(hit);
+}
+
+void CrashSystem::bullet(Car& car, const glm::vec3& p)
+{
+    if (!car.crash)
+        car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
+    CarCrash& c = *car.crash;
+    const CarStructure& st = c.structure();
+    const glm::vec3 tank = st.lattice.nodes[st.tank].rest;
+    if (glm::length(p - tank) < 0.5f && p.y < tank.y + 0.4f) {
+        ++c.m_tankShots;
+        if (!c.tankHoled) {
+            c.tankHoled = true;
+            redline::log::info("Fuel tank holed: leaking");
+        } else if (!c.m_ignitionSent && hash01(car.id, uint32_t(c.m_tankShots), 5) < 0.22f) {
+            c.m_ignitionSent = true;
+            m_ignitions.push_back({car.id, 0.5f, true}); // a spark in the fuel
+        }
+    }
+    const glm::vec3 engine = st.lattice.nodes[st.engineFront].rest;
+    if (std::abs(p.z - engine.z) < 0.7f && std::abs(p.x) < 0.7f && p.y < engine.y + 0.5f) {
+        c.shotDamage = std::min(1.0f, c.shotDamage + 0.06f);
+        c.engineHealth = std::min(c.engineHealth, 1.0f - c.shotDamage);
+        car.vehicle->setEnginePower(c.engineHealth < 0.06f ? 0.0f : 0.25f + 0.75f * c.engineHealth);
+    }
+}
+
+void CrashSystem::blast(Car& car, const glm::vec3& centre, float radius, float strength, bool self)
+{
+    if (!car.crash)
+        car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
+    CarCrash& c = *car.crash;
+    const glm::quat inv = glm::inverse(car.current.rotation);
+    CarCrash::Hit hit;
+    hit.blast = true;
+    if (self) {
+        const CarStructure& st = c.structure();
+        hit.point = 0.5f * (st.lattice.nodes[st.engineBack].rest + st.lattice.nodes[st.tank].rest);
+        hit.blastStrength = 26.0f;
+        hit.selfBlast = true;
+        c.exploded = true;
+        c.engineHealth = 0.0f;
+        car.vehicle->setEnginePower(0.0f);
+        for (int w = 0; w < 4; ++w)
+            car.vehicle->puncture(w);
+    } else {
+        hit.point = inv * (centre - car.current.position);
+        const float dist = glm::length(centre - car.current.position);
+        const float falloff = 1.0f - dist / (radius * 1.5f);
+        if (falloff <= 0.0f)
+            return;
+        hit.blastStrength = strength * falloff * 0.8f;
+        if (hit.blastStrength < 3.0f)
+            return;
+    }
+    c.m_pending.push_back(hit);
+}
+
+std::vector<CrashSystem::Ignition> CrashSystem::takeIgnitions()
+{
+    std::vector<Ignition> out;
+    out.swap(m_ignitions);
+    return out;
+}
+
+std::vector<CrashEvent> CrashSystem::takeEvents()
+{
+    std::vector<CrashEvent> out;
+    out.swap(m_events);
+    return out;
+}
+
+void CrashSystem::finish(std::vector<std::unique_ptr<Car>>& cars)
+{
+    m_pool.wait();
+    for (auto& c : cars)
+        if (c->crash && c->crash->m_busy) {
+            c->crash->m_busy = false;
+            apply(*c, *c->crash);
+        }
+    m_running.clear();
+}
+
+void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec3& focus, float dt)
+{
+    // 1. Last step's jobs.
+    finish(cars);
+    m_lastStepWorkMs = float(m_workMicros.exchange(0)) / 1000.0f;
+    m_totalWorkMs += m_lastStepWorkMs;
+
+    // Pieces on the road.
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (size_t i = 0; i < m_debris.size();) {
+        Debris& d = m_debris[i];
+        d.age += dt;
+        d.previous = d.current;
+        JPH::RVec3 p;
+        JPH::Quat q;
+        bi.GetPositionAndRotation(d.body, p, q);
+        d.current = {toGlm(JPH::Vec3(p)), toGlm(q)};
+        if (d.age > 300.0f || d.current.position.y < -40.0f) {
+            m_physics.removeAndDestroy(d.body);
+            m_debris.erase(m_debris.begin() + std::ptrdiff_t(i));
+            continue;
+        }
+        ++i;
+    }
+
+    // 2. Who swings their loose panels this step: the nearest few.
+    std::vector<std::pair<float, Car*>> swingers;
+    for (auto& c : cars) {
+        if (!c->crash)
+            continue;
+        bool loose = false;
+        for (PartState s : c->crash->m_parts)
+            loose |= s == PartState::Loose;
+        if (!loose)
+            continue;
+        const float d = glm::length(c->current.position - focus);
+        if (d < kSwingRange)
+            swingers.push_back({d, c.get()});
+    }
+    std::sort(swingers.begin(), swingers.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (swingers.size() > size_t(kMaxSwinging))
+        swingers.resize(size_t(kMaxSwinging));
+    m_swinging = int(swingers.size());
+
+    // 3. This step's jobs.
+    int crashJobs = 0;
+    const glm::vec3 gravity = m_physics.gravity();
+    for (auto& cp : cars) {
+        Car& car = *cp;
+        if (!car.crash)
+            continue;
+        CarCrash& c = *car.crash;
+        const VehicleState& vs = car.vehicle->state();
+        const glm::quat inv = glm::inverse(car.current.rotation);
+        CarCrash::Motion motion;
+        motion.dt = dt;
+        const glm::vec3 accel = c.m_haveVelocity ? (vs.velocity - c.m_lastVelocity) / dt : glm::vec3(0.0f);
+        // A crash's spike isn't something a hinge "feels" as a steady pull.
+        const glm::vec3 felt = glm::length(accel) > 60.0f ? accel * (60.0f / glm::length(accel)) : accel;
+        c.m_lastVelocity = vs.velocity;
+        c.m_haveVelocity = true;
+        motion.accel = inv * (gravity - felt);
+        motion.omega = inv * toGlm(bi.GetAngularVelocity(car.vehicle->body()));
+        motion.airflow = inv * -vs.velocity;
+        for (const auto& s : swingers)
+            motion.swing |= s.second == &car;
+
+        // Fuel dribbling out of a holed tank.
+        if (c.leaking()) {
+            c.fuel = std::max(0.0f, c.fuel - dt * 0.004f);
+            c.m_leakClock += dt;
+            if (c.m_leakClock > 0.5f && glm::length(car.current.position - focus) < 250.0f) {
+                c.m_leakClock = 0.0f;
+                const CarStructure& st = c.structure();
+                glm::vec3 drop = car.current.position + car.current.rotation * st.lattice.nodes[st.tank].rest;
+                drop.y = car.current.position.y + 0.015f;
+                if (c.puddles.empty() || glm::length(c.puddles.back() - drop) > 0.25f) {
+                    c.puddles.push_back(drop);
+                    if (c.puddles.size() > 40)
+                        c.puddles.erase(c.puddles.begin());
+                }
+            }
+        }
+
+        std::vector<CarCrash::Hit> hits;
+        if (!c.m_pending.empty() && crashJobs < 6) {
+            hits.swap(c.m_pending);
+            ++crashJobs;
+        }
+        if (hits.empty() && !motion.swing)
+            continue;
+        c.m_busy = true;
+        std::shared_ptr<CarCrash> keep = car.crash;
+        m_running.push_back(keep);
+        m_crashesSolved += int(hits.size());
+        m_pool.submit([this, keep, hits = std::move(hits), motion]() mutable {
+            keep->run(std::move(hits), motion, keep->m_result);
+            m_workMicros.fetch_add(int(keep->lastJobMs * 1000.0f));
+        });
+    }
+}
+
+void CrashSystem::apply(Car& car, CarCrash& c)
+{
+    CarCrash::Result& r = c.m_result;
+    c.m_view = c.m_work;
+    Vehicle& v = *car.vehicle;
+    JPH::BodyInterface& bi = m_physics.bodies();
+    if (r.crashed) {
+        ++car.damageVersion;
+        car.damage = std::max(car.damage, std::max(c.severity, std::clamp(c.lastCrush / 0.9f, 0.0f, 1.0f)));
+        if (!r.hull.empty())
+            v.setHull(r.hull);
+        if (glm::length(r.shift) > 0.01f) {
+            const glm::vec3 move = car.current.rotation * r.shift;
+            const glm::vec3 at = toGlm(JPH::Vec3(bi.GetPosition(v.body())));
+            bi.SetPosition(v.body(), toJolt(at + move), JPH::EActivation::Activate);
+            car.current.position += move;
+            car.previous.position += move;
+        }
+    }
+    if (r.wheelsChanged)
+        for (int w = 0; w < 4; ++w) {
+            const WheelDamage& wd = r.wheels[size_t(w)];
+            if (wd.off) {
+                if (!v.wheelDetached(w)) {
+                    spawnWheelDebris(car, w);
+                    v.detachWheel(w);
+                    CrashEvent e;
+                    e.position = car.wheels[size_t(w)].position;
+                    e.speed = 8.0f;
+                    e.involvesPlayer = car.driven;
+                    m_events.push_back(e);
+                }
+            } else {
+                v.setWheelAlignment(w, wd.offset, wd.tilt);
+            }
+        }
+    c.engineHealth = std::min(r.engineHealth, 1.0f - c.shotDamage);
+    if (c.exploded)
+        c.engineHealth = 0.0f;
+    v.setEnginePower(c.engineHealth < 0.06f ? 0.0f : 0.25f + 0.75f * c.engineHealth);
+    if (r.tankRuptured && !c.tankHoled) {
+        c.tankHoled = true;
+        redline::log::info("Fuel tank ruptured in the crash: leaking");
+    }
+    // A wrecked engine (or a very hard hit) catches fire.
+    if (!c.m_ignitionSent && !c.exploded) {
+        const bool wrecked = c.engineHealth < 0.1f;
+        const bool violent = r.crashSpeed > 24.0f && hash01(car.id, uint32_t(c.m_shapeVersion), 9) < 0.35f;
+        if (wrecked || violent) {
+            c.m_ignitionSent = true;
+            m_ignitions.push_back({car.id, wrecked ? 10.0f + 20.0f * hash01(car.id, 3) : 4.0f, c.tankHoled});
+        }
+    }
+    for (size_t i = 0; i < r.poppedParts.size(); ++i) {
+        CrashEvent e;
+        e.position = car.current.position;
+        e.speed = 3.0f;
+        e.involvesPlayer = car.driven;
+        m_events.push_back(e);
+    }
+    for (int p : r.detachedParts) {
+        spawnPartDebris(car, c, p);
+        CrashEvent e;
+        e.position = car.current.position;
+        e.speed = 6.0f;
+        e.involvesPlayer = car.driven;
+        m_events.push_back(e);
+    }
+}
+
+void CrashSystem::spawnPartDebris(Car& car, CarCrash& c, int part)
+{
+    const CarStructure& st = c.structure();
+    const PartDef& def = st.parts[size_t(part)];
+    const DamageSnapshot& s = c.m_view;
+    const glm::mat3 r = s.partRot[size_t(part)];
+    const glm::vec3 t = s.partPos[size_t(part)];
+    glm::vec3 c0(0.0f);
+    for (uint16_t n : def.nodes)
+        c0 += st.lattice.nodes[n].rest;
+    c0 /= float(def.nodes.size());
+    Debris d;
+    d.id = m_nextDebris++;
+    d.carId = car.id;
+    d.model = car.model;
+    d.part = part;
+    d.paint = car.paint;
+    d.centre = c0;
+    const glm::mat3 rt = glm::transpose(r);
+    for (uint16_t n : def.nodes)
+        d.nodes.push_back(rt * (s.pos[n] - t));
+    const glm::quat rot = car.current.rotation * glm::quat_cast(r);
+    const glm::vec3 pos = car.current.position + car.current.rotation * (r * c0 + t);
+    glm::vec3 half = def.halfExtents;
+    half = glm::max(half, glm::vec3(0.025f));
+    JPH::RefConst<JPH::Shape> box = new JPH::BoxShape(toJolt(half), 0.01f);
+    d.body = m_physics.addDynamic(box, pos, rot, def.mass, 0.55f, 0.15f);
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 base = toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos))));
+    glm::vec3 fling = car.current.rotation * c.m_partVelocity[size_t(part)];
+    if (glm::length(fling) > 25.0f)
+        fling *= 25.0f / glm::length(fling);
+    bi.SetLinearVelocity(d.body, toJolt(base + fling));
+    bi.SetAngularVelocity(d.body, toJolt(glm::vec3(hash01(d.id, 1) - 0.5f, hash01(d.id, 2) - 0.5f, hash01(d.id, 3) - 0.5f) *
+                                         (2.0f + glm::length(fling) * 0.4f)));
+    d.current = d.previous = {pos, rot};
+    m_debris.push_back(std::move(d));
+    if (int(m_debris.size()) > kMaxDebris) {
+        m_physics.removeAndDestroy(m_debris.front().body);
+        m_debris.erase(m_debris.begin());
+    }
+    redline::log::info(std::string("The ") + partName(def.kind) + " came off");
+}
+
+void CrashSystem::spawnWheelDebris(Car& car, int wheel)
+{
+    const VehicleSettings& vs = car.vehicle->settings();
+    Debris d;
+    d.id = m_nextDebris++;
+    d.carId = car.id;
+    d.model = car.model;
+    d.wheel = wheel;
+    d.paint = car.paint;
+    const glm::vec3 pos = car.wheels[size_t(wheel)].position;
+    const glm::quat rot = car.wheels[size_t(wheel)].steering;
+    JPH::RefConst<JPH::Shape> cyl =
+        JPH::RotatedTranslatedShapeSettings(JPH::Vec3::sZero(), JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), 1.5707963f),
+                                            new JPH::CylinderShape(vs.wheelWidth * 0.5f + 0.02f, vs.wheelRadius, 0.02f))
+            .Create()
+            .Get();
+    d.body = m_physics.addDynamic(cyl, pos, rot, 22.0f, 0.9f, 0.3f);
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 base = toGlm(bi.GetPointVelocity(car.vehicle->body(), JPH::RVec3(toJolt(pos))));
+    const glm::vec3 outward = car.current.rotation * glm::vec3((wheel % 2) == 0 ? 1.0f : -1.0f, 0.3f, 0.0f);
+    bi.SetLinearVelocity(d.body, toJolt(base + outward * 2.5f));
+    d.current = d.previous = {pos, rot};
+    m_debris.push_back(std::move(d));
+    if (int(m_debris.size()) > kMaxDebris) {
+        m_physics.removeAndDestroy(m_debris.front().body);
+        m_debris.erase(m_debris.begin());
+    }
+    redline::log::info("A wheel was torn off");
+}
+
+} // namespace sandbox::softbody

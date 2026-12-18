@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "vehicles/softbody/CrashSystem.h"
 #include "CharacterMeshes.h"
 #include "WorldMeshes.h"
 #include "services/Places.h"
@@ -542,6 +543,9 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     for (const auto& car : m_cars->cars()) {
         const glm::vec3 d = car->current.position - centre;
         const float dist = glm::length(d);
+        // The blast bends the bodywork (and a car blowing up blows itself apart).
+        if (dist < radius * 1.5f)
+            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 6.0f);
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
@@ -559,6 +563,13 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     if (dist < radius) {
         const float falloff = 1.0f - dist / radius;
         m_player->knockDown(glm::normalize(d + glm::vec3(0.0f, 0.8f, 0.0f)) * strength * falloff);
+    } else if (dist < radius * 1.4f) {
+        // Further out: the blast shoves and staggers.
+        motion::Hit hit;
+        hit.kind = motion::Hit::Kind::Blast;
+        hit.bone = Chest;
+        hit.impulse = glm::normalize(d + glm::vec3(0.0f, 0.5f, 0.0f)) * strength * (1.4f - dist / radius) * 30.0f;
+        m_player->stagger(hit);
     }
 }
 
@@ -680,7 +691,7 @@ void Simulation::lookAround(const SimInput& input)
     if (pedestriansEnabled) {
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
         if (onFoot)
-            m_peds->makeWay(m_player->feet(), 0.6f);
+            m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }
@@ -813,7 +824,19 @@ void Simulation::step(const SimInput& rawInput)
             spawnPlayer({land.x, (hit.hit ? hit.point.y : land.y) + 0.05f, land.z}, m_player->yaw());
         }
     }
-    m_cars->afterPhysics();
+    m_cars->afterPhysics(kStep);
+    // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
+    for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
+        for (const auto& c : m_cars->cars())
+            if (c->id == ig.carId) {
+                m_services->igniteCar(*c, ig.smoulder);
+                if (ig.hurry)
+                    m_services->hurryExplosion(c->id, 25.0f);
+            }
+    // Burning with fuel pouring out of it: it won't be long.
+    for (const auto& c : m_cars->cars())
+        if (c->crash && c->crash->leaking() && !c->crash->exploded && m_services->burning(c->id))
+            m_services->hurryExplosion(c->id, 20.0f);
     if (m_playerCar) {
         Car& car = *m_playerCar;
         const glm::vec3 v = car.vehicle->state().velocity;
@@ -1138,6 +1161,22 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
                 m_body->hurt(body::Body::Cause::Gunshot, h.damage, zone);
             changeHealth(-m_body->resilience.hitDamage(zone, h.damage));
             noteAttack({h.from, hud::AttackKind::Gun, h.damage, h.shooter});
+            // The body reels from it (and catches itself, mostly: Teo is tough).
+            if (!m_playerCar && m_wastedTimer <= 0.0f) {
+                motion::Hit hit;
+                hit.kind = motion::Hit::Kind::Bullet;
+                hit.bone = h.zone == 0 ? Head : h.zone == 1 ? Chest : h.zone == 2 ? Pelvis
+                         : ((uint32_t(m_time * 997.0f) & 1u) ? ThighL : ThighR);
+                // Pushed away from the shooter (straight back if we don't know where they were).
+                const float yaw = m_player->yaw();
+                glm::vec3 back(-std::sin(yaw), 0.0f, -std::cos(yaw));
+                const glm::vec3 away = m_player->feet() - h.from;
+                if (h.shooter != 0 && glm::length(glm::vec2(away.x, away.z)) > 0.5f)
+                    back = glm::normalize(glm::vec3(away.x, 0.0f, away.z));
+                hit.impulse = back * (10.0f + h.damage * 0.4f);
+                hit.severity = std::min(1.0f, h.damage / 90.0f);
+                m_player->stagger(hit);
+            }
         }
     } else if (m_time - m_lastHurt > 8.0f && m_health < 100.0f && m_wastedTimer <= 0.0f) {
         // Health comes back faster on a full stomach (the health core).

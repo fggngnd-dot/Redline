@@ -5,6 +5,13 @@ add_library(RedlineGame STATIC
     src/HumanBody.h
     src/Animation.cpp
     src/Animation.h
+    # Motion capture and active ragdolls
+    src/motion/ActiveRagdoll.cpp
+    src/motion/ActiveRagdoll.h
+    src/motion/GetUp.cpp
+    src/motion/GetUp.h
+    src/motion/Motion.cpp
+    src/motion/Motion.h
     src/CarAudio.cpp
     src/CarAudio.h
     src/CarModels.cpp
@@ -55,6 +62,18 @@ add_library(RedlineGame STATIC
     src/World.h
     src/WorldMeshes.cpp
     src/WorldMeshes.h
+    # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
+    src/vehicles/softbody/NodeBeam.cpp
+    src/vehicles/softbody/NodeBeam.h
+    src/vehicles/softbody/CarStructure.cpp
+    src/vehicles/softbody/CarStructure.h
+    src/vehicles/softbody/CrashSystem.cpp
+    src/vehicles/softbody/CrashSystem.h
+    src/vehicles/softbody/DamageView.cpp
+    src/vehicles/softbody/DamageView.h
+    src/vehicles/softbody/Skin.h
+    src/vehicles/softbody/WorkerPool.cpp
+    src/vehicles/softbody/WorkerPool.h
     # The emergency services: police, ambulances, the fire department.
     src/services/DispatchRadio.cpp
     src/services/DispatchRadio.h

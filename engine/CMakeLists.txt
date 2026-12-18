@@ -5,6 +5,7 @@ add_library(RedlineEngine STATIC
     include/redline/Frustum.h
     include/redline/Graphics.h
     include/redline/Log.h
+    include/redline/anim/MotionClip.h
     include/redline/Mesh.h
     include/redline/MeshBuilder.h
     include/redline/Model.h
@@ -37,6 +38,7 @@ add_library(RedlineEngine STATIC
     src/physics/CharacterController.cpp
     src/physics/CollisionStreamer.cpp
     src/physics/Humanoid.cpp
+    src/anim/MotionClip.cpp
     src/physics/PhysicsWorld.cpp
     include/redline/physics/Vehicle.h
     src/physics/Vehicle.cpp

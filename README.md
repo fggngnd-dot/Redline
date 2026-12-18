@@ -54,6 +54,25 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Soft-body car crashes
+
+![Before: a head-on in the making and a car heading for a concrete barrier](docs/screenshots/crash-before.jpg)
+![After the offset head-on at 55 km/h each: crushed noses, bumpers off, a hood torn loose](docs/screenshots/crash-head-on.jpg)
+![Into the barrier at 80 km/h: the front end folds back, the cabin holds](docs/screenshots/crash-barrier.jpg)
+
+Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, and crashes bend it for real:
+
+- **Structure per car**, built from the car's own shape: rings of nodes every 42 cm from bumper to bumper, joined by beams with their own stiffness, yield and break limits: soft **crumple zones** front and rear, a stiff **cabin cage**, sills, pillars and roof rails, the engine on mounts, the fuel tank, and every wheel on its own suspension mounts. Heavier vehicles (trucks, the ambulance, the fire engine) are built stronger.
+- **Crashes are solved in the impact's frame** on worker threads (XPBD, 1/1200 s substeps until the crash pulse is over), then the cabin is fitted back onto the car. Beams **bend for good** past their yield and **snap** past their break limit. Same crash, same dent: the solve is deterministic.
+- **Panels**: hood, trunk lid, four doors and both bumpers hang on **hinges and latches**. A hit can spring a latch (the hood pops up, a door swings open on its check strap), tear a hinge (the panel hangs by one corner) or rip the panel off entirely (it becomes debris you can hit). Loose panels swing with the car's motion.
+- **The car drives as bent as it looks**: the physics hull is rebuilt from the crushed body, wheels are knocked out of line (toe and camber, up to 22°) so the car **pulls**, and a hard enough hit **tears a wheel off**. Engine damage cuts power; a wrecked engine steams, then smokes, then can catch fire.
+- **Fuel and fire**: a holed tank (crash or a bullet) **leaks a trail of fuel**; a leaking car that's burning goes up sooner. Explosions blow panels off and crush the shell from inside.
+- **Drawing**: the car's mesh is skinned onto the nodes (each vertex follows its four nearest nodes, with the local bend and stretch), so metal **creases**, paint **scrapes** to bare metal, lamps smash, door glass falls out and windscreens **craze** milky. The engine bay shows when the hood is gone. Smoke and steam are now soft, see-through puffs (also the fire department's burning cars).
+- **Cost**: one crash takes about 1 ms on a worker thread; 20 cars crashing into each other averaged 1.1–1.7 ms per step in the cloud with two worker threads. Only the 12 nearest cars within 70 m swing loose panels; at most 6 crash solves start per step; distant "ghost" traffic never crashes.
+- Code: `game/src/vehicles/softbody/` (NodeBeam: the lattice and solver; CarStructure: building a car's structure; CrashSystem: crashes, panels, wheels, engine, fuel, debris; Skin.h + DamageView: drawing; WorkerPool). Engine: `Vehicle::setHull`, `setWheelAlignment`, `detachWheel`, `setEnginePower`; `Impact::relativeVelocity`; shader flag 64 (with 32) = soft see-through smoke, `params.x` = opacity.
+- Checks: `RedlineCrashChecks` (every model into a wall at 56 km/h: crush depth, cabin intrusion, engine, wheels, panels; a 14 km/h nudge; 110 km/h; side pole; head-on; roof drop; a corner hit that bends a wheel and makes the car pull; a loose hood flapping; an explosion; a shot tank leaking; 20 cars at once; determinism). `REDLINE_CRASH_DEBUG=1` prints every crash solve.
+- Flag for screenshots: `--crash-demo N` (a concrete barrier, a car into it at 80 km/h, an offset head-on at 55+55 km/h and a sideways launch, all let go at frame N).
+
 ## The map: minimap and full-screen map
 
 ![The full map over Shy Town: robbery targets with their tier, activities, the GPS route](docs/screenshots/map-city.jpg)
@@ -841,6 +860,7 @@ game/                Redline Sandbox, the test game built on the engine
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
 tests/DrivingChecks.cpp  Headless driving checks for every car (RedlineDrivingChecks)
 tests/MapChecks.cpp      Headless map checks: places, land shapes, GPS routes (RedlineMapChecks)
+tests/CrashChecks.cpp    Headless soft-body crash checks (RedlineCrashChecks)
 cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physics and miniaudio
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md

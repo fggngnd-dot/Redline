@@ -1,9 +1,14 @@
 #pragma once
-// Hand-made (procedural) body animation for people: standing, walking,
-// jogging, sprinting and jumping, plus the poses a ragdoll's "muscles" aim
-// for. No animation files yet: every pose is worked out from a few numbers.
+// Body animation for people. Standing, walking, jogging, running and
+// sprinting come from motion capture (motion/Motion.h) when the clips are
+// there, with a hand-made fallback; jumping, and the poses a ragdoll's
+// "muscles" aim for, are worked out from a few numbers.
+
+#include "motion/Motion.h"
 
 #include <redline/physics/Humanoid.h>
+
+#include <cstdint>
 
 namespace sandbox {
 
@@ -14,13 +19,19 @@ struct LocomotionState {
     float verticalSpeed = 0.0f;  // m/s, up is positive
     float time = 0.0f;           // seconds, for breathing and idle sway
     float lean = 0.0f;           // sideways lean into turns (-1..1)
+    motion::Gait gait = motion::Gait::Normal; // how they walk (an older person, a limp, drunk...)
+    uint32_t seed = 0;           // picks between variants (which idle, which everyday walk)
 };
 
 // Standing and moving on foot.
 redline::physics::HumanoidPose locomotionPose(const LocomotionState& s);
 
-// How far through a stride cycle `metres` of travel takes you at this speed.
-float strideAdvance(float metres, float speed);
+// How far through a stride cycle (radians) `metres` of travel takes you at this speed.
+float strideAdvance(float metres, float speed, motion::Gait gait = motion::Gait::Normal, uint32_t seed = 0);
+inline float strideAdvance(float metres, float speed, const LocomotionState& s)
+{
+    return strideAdvance(metres, speed, s.gait, s.seed);
+}
 
 // What a falling person's body does by reflex: arms out to break the fall,
 // knees and hips bent, chin tucked. A ragdoll's motors aim for this.

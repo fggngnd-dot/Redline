@@ -132,6 +132,8 @@ constexpr float kElbowMin = deg(-150.0f), kElbowMax = deg(2.0f);
 
 const HumanoidBoneInfo& humanoidBone(int bone) { return kBones[bone]; }
 
+float HumanoidRig::boneMass(int bone) const { return kBones[bone].mass * (m_mass / referenceMass()); }
+
 HumanoidRig::HumanoidRig(float heightMetres, float massKg)
     : m_height(heightMetres), m_scale(heightMetres / kReferenceHeight), m_mass(massKg)
 {
@@ -365,6 +367,107 @@ void HumanoidRagdoll::driveToward(const HumanoidPose& pose, float strength)
     if (!m_motorsOn)
         m_ragdoll->Activate();
     m_motorsOn = true;
+}
+
+void HumanoidRagdoll::drive(const HumanoidPose& pose, const std::array<float, BoneCount>& torque,
+                            const std::array<float, BoneCount>& frequency)
+{
+    if (!m_ragdoll)
+        return;
+    const JPH::RagdollSettings& settings = *m_rig.ragdollSettings();
+    for (int b = 1; b < BoneCount; ++b) {
+        const int ci = settings.GetConstraintIndexForBodyIndex(b);
+        if (ci < 0)
+            continue;
+        const float t = std::max(torque[size_t(b)], 0.0f);
+        const float hz = std::clamp(frequency[size_t(b)], 0.5f, 40.0f);
+        JPH::TwoBodyConstraint* c = m_ragdoll->GetConstraint(ci);
+        if (c->GetSubType() == JPH::EConstraintSubType::SwingTwist) {
+            auto* st = static_cast<JPH::SwingTwistConstraint*>(c);
+            for (JPH::MotorSettings* m : {&st->GetSwingMotorSettings(), &st->GetTwistMotorSettings()}) {
+                m->SetTorqueLimit(t);
+                m->mSpringSettings.mFrequency = hz;
+                m->mSpringSettings.mDamping = 1.0f;
+            }
+        } else if (c->GetSubType() == JPH::EConstraintSubType::Hinge) {
+            JPH::MotorSettings& m = static_cast<JPH::HingeConstraint*>(c)->GetMotorSettings();
+            m.SetTorqueLimit(t);
+            m.mSpringSettings.mFrequency = hz;
+            m.mSpringSettings.mDamping = 1.0f;
+        }
+    }
+    JPH::SkeletonPose target;
+    target.SetSkeleton(m_rig.skeleton());
+    for (int b = 0; b < BoneCount; ++b)
+        target.GetJoint(b).mRotation = toJolt(glm::normalize(pose.local[size_t(b)]));
+    m_ragdoll->DriveToPoseUsingMotors(target);
+    if (!m_motorsOn)
+        m_ragdoll->Activate();
+    m_motorsOn = true;
+}
+
+void HumanoidRagdoll::addForce(int bone, const glm::vec3& force)
+{
+    if (m_ragdoll)
+        m_world.bodies().AddForce(m_ragdoll->GetBodyID(bone), toJolt(force));
+}
+
+void HumanoidRagdoll::addTorque(int bone, const glm::vec3& torque)
+{
+    if (m_ragdoll)
+        m_world.bodies().AddTorque(m_ragdoll->GetBodyID(bone), toJolt(torque));
+}
+
+void HumanoidRagdoll::addImpulseAt(int bone, const glm::vec3& impulse, const glm::vec3& point)
+{
+    if (m_ragdoll)
+        m_world.bodies().AddImpulse(m_ragdoll->GetBodyID(bone), toJolt(impulse), JPH::RVec3(point.x, point.y, point.z));
+}
+
+glm::vec3 HumanoidRagdoll::angularVelocity(int bone) const
+{
+    return m_ragdoll ? toGlm(m_world.bodies().GetAngularVelocity(m_ragdoll->GetBodyID(bone))) : glm::vec3(0.0f);
+}
+
+BoneTransform HumanoidRagdoll::boneTransform(int bone) const
+{
+    BoneTransform t;
+    if (!m_ragdoll)
+        return t;
+    JPH::RVec3 pos;
+    JPH::Quat rot;
+    m_world.bodies().GetPositionAndRotation(m_ragdoll->GetBodyID(bone), pos, rot);
+    t.position = glm::vec3(float(pos.GetX()), float(pos.GetY()), float(pos.GetZ()));
+    t.rotation = glm::normalize(toGlm(rot));
+    return t;
+}
+
+glm::vec3 HumanoidRagdoll::centerOfMass() const
+{
+    if (!m_ragdoll)
+        return glm::vec3(0.0f);
+    glm::vec3 sum(0.0f);
+    float mass = 0.0f;
+    for (int b = 0; b < BoneCount; ++b) {
+        const float m = m_rig.boneMass(b);
+        sum += toGlm(JPH::Vec3(m_world.bodies().GetCenterOfMassPosition(m_ragdoll->GetBodyID(b)))) * m;
+        mass += m;
+    }
+    return sum / mass;
+}
+
+glm::vec3 HumanoidRagdoll::centerOfMassVelocity() const
+{
+    if (!m_ragdoll)
+        return glm::vec3(0.0f);
+    glm::vec3 sum(0.0f);
+    float mass = 0.0f;
+    for (int b = 0; b < BoneCount; ++b) {
+        const float m = m_rig.boneMass(b);
+        sum += velocity(b) * m;
+        mass += m;
+    }
+    return sum / mass;
 }
 
 void HumanoidRagdoll::sever(int bone)
