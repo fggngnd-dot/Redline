@@ -925,9 +925,9 @@ void main()
         ambientPart *= 1.0 - mirrorWeight;
     }
 
-    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 64) != 0;
+    bool haze = (int(max(uDrawParams.w, 0.0) + 0.5) & 128) != 0;
     if (pane && haze) {
-        // Smoke and steam (flags 32 + 64): lit like a matte surface, soft at the edges, params.x = opacity.
+        // Smoke and steam (flags 32 + 128): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(uDrawParams.x, 0.0, 1.0) * nv * nv;
     } else if (pane) {
