@@ -242,6 +242,9 @@ public:
     // Breakable buildings: blown apart, rammed, falling down (destruction/).
     destruction::DestructionSystem& destruction() { return *m_destruction; }
     const destruction::DestructionSystem& destruction() const { return *m_destruction; }
+    // Dev menu / --house-fire: a fire in the nearest breakable building's
+    // nearest room (within `reach` m). False if there's none.
+    bool setNearestBuildingOnFire(float reach, bool accelerant = false);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
     power::PowerGrid& grid() { return *m_grid; }
@@ -290,6 +293,10 @@ private:
     void makeDestruction();
     void forwardChunkRebuilds();
     void stepDestruction();
+    // Building fires handed to the fire department (their short ids -> lot seeds).
+    std::vector<std::pair<uint32_t, uint64_t>> m_structureFireIds;
+    std::vector<uint32_t> m_carFiresSpread; // burning cars that already set a building alight
+    void shareStructureFires();
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;

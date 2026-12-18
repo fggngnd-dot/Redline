@@ -17,7 +17,9 @@
 // Run RedlineDestructionChecks; non-zero exit if any check failed.
 
 #include "Simulation.h"
+#include "Pedestrians.h"
 #include "World.h"
+#include "services/Services.h"
 #include "WorldMeshes.h"
 #include "destruction/BuildingFire.h"
 #include "destruction/Convex.h"
@@ -521,6 +523,65 @@ int main()
             std::printf("    standing inside a walk-up as it falls: health %.0f -> %.0f\n", before, hurt.health());
             check(hurt.health() < before, "standing under it as it falls hurts", hurt.health());
         }
+    }
+
+    // A house fire: the fire department is called, comes and puts it out.
+    // (A plain fire near a firehouse is out before flashover: tested above with BuildingFire.)
+    {
+        Simulation fire(world); // with traffic and people: the engines drive in from the firehouse
+        fire.dropPlayerAt(mid.x, house.l.z0 - 9.0f, 0.0f);
+        for (int i = 0; i < 20; ++i)
+            fire.update(idle, Simulation::kStep);
+        DestructionSystem& fd = fire.destruction();
+        fd.fireTimeScale = 3.0f; // flashover in ~1.5 min instead of ~4
+        // Arson: petrol through the front room. It's going before anyone calls.
+        check(fire.setNearestBuildingOnFire(30.0f, true), "petrol and a match set the house alight", 1.0);
+        float calledAt = -1.0f, engineAt = -1.0f, hoseAt = -1.0f, outAt = -1.0f;
+        int maxAlarm = 0, maxEngines = 0;
+        bool saved = false;
+        for (int i = 0; i < 60 * 60 * 9 && outAt < 0.0f; ++i) {
+            fire.update(idle, Simulation::kStep);
+            const float t = float(i) * Simulation::kStep;
+            const auto sites = fd.fireSites();
+            for (const FireSite& f : sites)
+                maxAlarm = std::max(maxAlarm, f.alarm);
+            int engines = 0, onScene = 0;
+            for (const auto& u : fire.services().units())
+                if (u->kind == UnitKind::FireEngine) {
+                    ++engines;
+                    onScene += u->phase == ServiceUnit::Phase::OnScene ? 1 : 0;
+                }
+            maxEngines = std::max(maxEngines, engines);
+            for (const Incident& inc : fire.services().incidents())
+                if (inc.structureFire && calledAt < 0.0f)
+                    calledAt = t;
+            if (onScene && engineAt < 0.0f)
+                engineAt = t;
+            if (!saved && !sites.empty() && sites[0].alarm >= 2) {
+                std::ostringstream os;
+                fd.save(os);
+                saved = os.str().find("burn ") != std::string::npos;
+            }
+            if (engineAt > 0.0f && hoseAt < 0.0f) {
+                for (const auto& u : fire.services().units())
+                    for (uint32_t id : u->crew)
+                        if (const Pedestrian* m = fire.pedestrians().find(id))
+                            if (m->orders.action == Pedestrian::Action::Hose)
+                                hoseAt = t;
+            }
+            if (calledAt > 0.0f && !sites.empty() && !sites[0].burning)
+                outAt = t;
+        }
+        const float standing = fd.structures().empty() ? 1.0f : fd.structures()[0].structure->standingFraction();
+        std::printf("    house fire: called in at %.0f s, engines %d (alarm %d), first on scene %.0f s, hoses %.0f s, out %.0f s, standing %.2f\n",
+                    calledAt, maxEngines, maxAlarm, engineAt, hoseAt, outAt, standing);
+        check(calledAt > 0.0f, "someone calls it in", calledAt);
+        check(maxEngines >= 2, "fire showing: struck to a still and box, more than one engine", maxEngines);
+        check(engineAt > 0.0f, "an engine gets there", engineAt);
+        check(hoseAt > 0.0f, "the crew put water on it", hoseAt);
+        check(outAt > 0.0f, "they put it out", outAt);
+        check(standing > 0.5f, "and most of the house is still standing", standing);
+        check(saved, "a burning building saves its fire", 1.0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll destruction checks passed\n", g_failures);

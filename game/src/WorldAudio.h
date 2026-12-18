@@ -92,7 +92,8 @@ public:
 
     // Buildings coming apart (destruction/): one per DestructionEvent.
     // kind: 0 creak, 1 snap, 2 chunk knocked out, 3 piece landed (size = kg),
-    // 4 a whole building down (size = metres across). wood: timber, not masonry.
+    // 4 a whole building down (size = metres across), 5 a window failing in a fire.
+    // wood: timber, not masonry.
     struct Crumble {
         int kind = 0;
         glm::vec3 position{0.0f};
@@ -145,6 +146,9 @@ private:
         uint32_t car = 0;
     };
     FireVoice m_fires[2];
+    FireVoice m_buildingFires[2];                          // the nearest burning buildings
+    std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
+    std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
     std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_creak, m_snap, m_debrisBrick, m_debrisWood,
         m_rubbleSlide;
