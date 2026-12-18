@@ -3144,7 +3144,7 @@ int run(int argc, char** argv)
         }
         frontEnd.dev().recordFrame(rawDt * 1000.0f);
         // Frame rate limit (settings).
-        if (settings.frameCap > 0 && opt.frames < 0) {
+        if (settings.frameCap > 0 && opt.frames < 0 && opt.benchPath.empty()) {
             const double until = now + 1.0 / double(settings.frameCap);
             while (window.time() < until - 0.0015)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
