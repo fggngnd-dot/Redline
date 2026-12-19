@@ -114,10 +114,105 @@ void detourChecks()
 
 } // namespace
 
+void squadChecks()
+{
+    std::printf("Squad coordinator\n");
+    using ai::Role;
+    const glm::vec2 threat{0.0f, 0.0f};
+    auto member = [](uint32_t id, glm::vec2 at) {
+        ai::SquadMember m;
+        m.id = id;
+        m.at = at;
+        m.inCover = true;
+        m.hasLineOfFire = true;
+        return m;
+    };
+    auto count = [](const std::vector<ai::SquadMember>& ms, Role r) {
+        int n = 0;
+        for (const auto& m : ms)
+            n += m.role == r ? 1 : 0;
+        return n;
+    };
+    // Four officers east of the suspect, about 20 m out, one a little further round to the north.
+    std::vector<ai::SquadMember> ms = {member(1, {20, 0}), member(2, {19, 4}), member(3, {18, -5}), member(4, {15, 12})};
+    ai::SquadCoordinator sq;
+    sq.update(ms, threat, true, 0.0f);
+    check(count(ms, Role::Flank) == 0, "nobody goes round before the fight settles", count(ms, Role::Flank));
+    const glm::vec2 v = sq.combatVector();
+    check(v.x > 0.9f, "the combat vector points from the suspect to the squad", v.x);
+    sq.update(ms, threat, true, 7.0f);
+    check(count(ms, Role::Flank) == 1, "one flanker once it has settled", count(ms, Role::Flank));
+    check(sq.flanker() == 4, "the one already furthest round goes", sq.flanker());
+    check(count(ms, Role::Suppress) == 2, "two cover the flanker with suppressing fire", count(ms, Role::Suppress));
+    const float aim = ai::angleBetween(sq.flankDirection(), sq.combatVector());
+    check(aim > 70.0f && aim < 100.0f, "sent well round the side (degrees off the combat vector)", aim);
+    const glm::vec2 fd = sq.flankDirection();
+    check(fd.y > 0.0f, "round the side it was already on", fd.y);
+    // Half way round: still flanking.
+    ms[3].at = glm::vec2(12.0f, 14.0f);
+    ms[3].inCover = false;
+    ms[3].moving = true;
+    sq.update(ms, threat, true, 8.0f);
+    check(ms[3].role == Role::Flank, "still flanking on the way", int(ms[3].role));
+    check(ai::angleBetween(sq.combatVector(), {1.0f, 0.0f}) < 12.0f, "the combat vector doesn't swing after the flanker",
+          ai::angleBetween(sq.combatVector(), {1.0f, 0.0f}));
+    // Round the side and in cover: flank made, back to a normal fighter.
+    ms[3].at = glm::vec2(1.0f, 18.0f);
+    ms[3].inCover = true;
+    ms[3].moving = false;
+    sq.update(ms, threat, true, 12.0f);
+    check(sq.stats().flanksMade == 1 && ms[3].role == Role::Assault, "flank made once round past 60 degrees", sq.stats().flanksMade);
+    sq.update(ms, threat, true, 14.0f);
+    check(count(ms, Role::Flank) == 0, "a cooldown before the next flank", count(ms, Role::Flank));
+    // A flanker who goes down: called off, and nobody suppresses for nothing once the suspect is in view again.
+    sq.update(ms, threat, true, 30.0f);
+    const uint32_t f2 = sq.flanker();
+    check(f2 != 0, "a second flank later", f2);
+    ms.erase(std::remove_if(ms.begin(), ms.end(), [&](const ai::SquadMember& m) { return m.id == f2; }), ms.end());
+    sq.update(ms, threat, true, 31.0f);
+    check(sq.stats().flanksCalledOff == 1 && sq.flanker() == 0, "the flank is called off when the flanker drops", sq.stats().flanksCalledOff);
+    check(count(ms, Role::Suppress) == 0, "no suppressing while the suspect's in view and nobody's moving", count(ms, Role::Suppress));
+    sq.update(ms, threat, false, 31.6f);
+    check(count(ms, Role::Suppress) == 2, "suspect ducked out of sight: two keep his head down", count(ms, Role::Suppress));
+    // Two officers: too few to send one round.
+    std::vector<ai::SquadMember> pair = {member(1, {20, 0}), member(2, {19, 4})};
+    ai::SquadCoordinator small;
+    small.update(pair, threat, true, 0.0f);
+    small.update(pair, threat, true, 10.0f);
+    check(count(pair, Role::Flank) == 0, "two officers hold together, no flank", count(pair, Role::Flank));
+
+    // Soldiers: bounding overwatch. Half moves, half covers, then they swap.
+    ai::SquadSettings noFlank;
+    noFlank.flankersPer = 100;
+    ai::SquadCoordinator army(true, noFlank);
+    std::vector<ai::SquadMember> squad = {member(10, {40, 0}), member(11, {40, 5}), member(12, {41, -4}), member(13, {42, 8})};
+    army.update(squad, threat, true, 0.0f);
+    const int bound0 = count(squad, Role::Bound), over0 = count(squad, Role::Overwatch);
+    check(bound0 == 2 && over0 == 2, "half the squad bounds, half overwatches", bound0 * 10 + over0);
+    const int half = army.boundingHalf();
+    // The moving half runs (out of cover)...
+    for (auto& m : squad)
+        if (int(m.id & 1u) == half)
+            m.inCover = false;
+    army.update(squad, threat, true, 6.0f);
+    check(army.boundingHalf() == half, "no swap while the moving half is still running", army.boundingHalf());
+    // ...and gets to new cover: swap.
+    for (auto& m : squad)
+        m.inCover = true;
+    army.update(squad, threat, true, 7.0f);
+    check(army.boundingHalf() != half, "swap once they're down in cover", army.boundingHalf());
+    int nowBounding = 0;
+    for (const auto& m : squad)
+        if (m.role == Role::Bound && int(m.id & 1u) != half)
+            ++nowBounding;
+    check(nowBounding == 2, "the other half moves now", nowBounding);
+}
+
 int main()
 {
     schedulerChecks();
     detourChecks();
+    squadChecks();
 
     std::printf("Gunfight downtown\n");
     WorldSettings settings;
@@ -207,6 +302,23 @@ int main()
     check(cycled >= 1, "someone peeked and ducked back more than once", cycled);
     check(worstQueries <= brain->scheduler().settings.queriesPerStep + 1, "tactical queries inside the step budget (worst step)", worstQueries);
     check(worstRays <= brain->scheduler().settings.raysPerStep + 4, "cover rays inside the step budget (worst step)", worstRays);
+
+    // The squad: a flank (if enough of them came), quietly, with cover fire.
+    if (const ai::SquadCoordinator* sq = brain->squad(0)) {
+        const auto& ss = sq->stats();
+        int quietBreaks = 0;
+        for (const auto& [id, f] : brain->fighters())
+            quietBreaks += f.shotsWhileFlanking;
+        std::printf("    squad: %zu fighters, flanks started %d made %d called off %d, best flank angle %.0f deg, flank covers %d, suppressing shots %d\n",
+                    brain->fighters().size(), ss.flanksStarted, ss.flanksMade, ss.flanksCalledOff, double(ss.bestFlankAngle), stats.flanks,
+                    sim.services().suppressingShots());
+        if (brain->fighters().size() >= 3) {
+            check(ss.flanksStarted >= 1, "with three or more, someone goes round the side", ss.flanksStarted);
+            check(stats.flanks >= 1, "the flanker finds cover off to the side", stats.flanks);
+            check(ss.flanksMade >= 1 || ss.bestFlankAngle > 40.0f, "and gets round (flanks made, or best angle)", ss.flanksMade ? 100.0 : ss.bestFlankAngle);
+        }
+        check(quietBreaks == 0, "flankers hold fire on the way round", quietBreaks);
+    }
 
     // Flank one: walk round to the open side of someone's cover.
     uint32_t target = 0;

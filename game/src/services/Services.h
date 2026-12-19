@@ -422,6 +422,7 @@ public:
     bool coverAi = true;
     const AirUnit& air() const { return m_air; }
     // The police gunfight brain (cover, peeks): null until the first gunfight.
+    int suppressingShots() const { return m_suppressingShots; } // blind rounds fired at where the suspect went to ground
     const ai::CombatBrain* combatBrain() const { return m_brain.get(); }
     void requestAir() { m_airRequest = true; } // dev menu, flags and checks: overhead right now
     // The National Guard's gunship (AirSupport.h), at six stars.
@@ -576,12 +577,15 @@ private:
     // Gunfights on foot (ai/CombatBrain.h): cover, peeking, moving up, falling back.
     // `m_sideKnows` = what the police side knows of the suspect (the radio).
     void stepFighters(const World& w, CarSystem& cars, const PlayerStatus& player, float time);
+    void squadChatter(ServiceEvents& out, float time);
     ai::FightOrders fightFromCover(const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
                                    const ServiceUnit& u, const Pedestrian& p, bool seesSuspect, float time, float dt);
     std::unique_ptr<ai::CombatBrain> m_brain;
     const World* m_brainWorld = nullptr;
     const PedestrianSystem* m_brainPeople = nullptr;
     ai::Belief m_sideKnows;
+    float m_lastSquadShout = -1e9f;
+    int m_suppressingShots = 0;
     uint64_t m_brainStep = 0;
     std::unordered_map<uint32_t, float> m_downSince; // casualties: when they went down
     std::vector<uint32_t> m_patients;                // already someone's patient

@@ -20,6 +20,7 @@
 
 #include "AiScheduler.h"
 #include "CoverPoints.h"
+#include "Squad.h"
 #include "TacticalQuery.h"
 #include "ThreatMemory.h"
 
@@ -28,6 +29,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace sandbox::ai {
@@ -65,6 +67,14 @@ struct Fighter {
     float queryAfter = 0.0f;   // game time before asking again (after a failed search)
     bool fallenBack = false;
     int misses = 0;                // cover searches in a row that found nothing: look further each time
+    uint8_t squad = 0;             // whose side (each squad has its own coordinator)
+    Role role = Role::Assault;     // handed out by the squad's coordinator
+    bool flankCover = false;       // the cover it holds was picked to flank
+    glm::vec3 feet{0.0f};
+    bool seesNow = false;
+    float hurt = 0.0f;
+    int quietMoves = 0;            // flank moves made without firing (for the checks)
+    int shotsWhileFlanking = 0;
     Belief belief;
     // What was asked for last time (kept between thoughts on slow tiers).
     glm::vec2 goal{0.0f};
@@ -83,6 +93,8 @@ struct FightOrders {
     bool mayFire = false;   // the owner may fire this step if it has a shot
     glm::vec3 face{0.0f};   // look and aim at this
     bool reloading = false;
+    bool blindFire = false; // may fire at `face` though nobody sees the threat (suppressing fire)
+    Role role = Role::Assault;
 };
 
 // What the brain needs to know about the one it's thinking for.
@@ -94,6 +106,7 @@ struct FighterView {
     glm::vec3 threatVelocity{0.0f};
     float hurt = 0.0f;           // 0 fine .. 1 badly hurt
     std::vector<glm::vec2> mates;  // teammates' positions
+    uint8_t squad = 0;           // 0 police, 1 army (bounding overwatch); squads coordinate apart
 };
 
 class CombatBrain {
@@ -124,11 +137,17 @@ public:
     const std::unordered_map<uint32_t, Fighter>& fighters() const { return m_fighters; }
 
     struct Stats {
-        int queries = 0, found = 0, flanked = 0, advanced = 0, fellBack = 0;
+        int queries = 0, found = 0, flanked = 0, advanced = 0, fellBack = 0, flanks = 0; // flanks: flank covers taken
     };
     const Stats& stats() const { return m_stats; }
 
+    // A squad's coordinator (null until that squad has fought).
+    const SquadCoordinator* squad(uint8_t id) const;
+    // Role changes since last asked, for radio lines: (squad, event).
+    std::vector<std::pair<uint8_t, SquadEvent>> takeSquadEvents();
+
 private:
+    void coordinate(uint8_t squad, float time);
     bool pickCover(const World& world, const redline::physics::PhysicsWorld& physics, Fighter& f, const FighterView& v, const FighterStyle& style,
                    CoverQuery::Intent intent, bool urgent, float time);
     glm::vec2 routeTo(const World& world, const Fighter& f, glm::vec2 from, glm::vec2 to);
@@ -138,6 +157,8 @@ private:
     glm::vec3 m_viewer{0.0f};
     std::unordered_map<uint32_t, Fighter> m_fighters;
     std::unordered_map<uint32_t, float> m_suppressed; // id -> until (game time)
+    std::unordered_map<uint8_t, SquadCoordinator> m_squads;
+    std::vector<std::pair<uint8_t, SquadEvent>> m_squadEvents;
     Stats m_stats;
 };
 

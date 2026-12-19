@@ -126,6 +126,10 @@ CoverChoice findCover(const World& world, const PhysicsWorld& physics, CoverFiel
             continue;
         if (q.intent == CoverQuery::Intent::FallBack && range < q.currentRange + 4.0f)
             continue;
+        // Flank: only spots well round to the side the coordinator picked.
+        const float flankAlign = q.intent == CoverQuery::Intent::Flank ? glm::dot(-dir, q.flankDir) : 0.0f;
+        if (q.intent == CoverQuery::Intent::Flank && flankAlign < 0.8f)
+            continue;
 
         // Score (Killzone-style weights, out of ~100).
         float s = 0.0f;
@@ -140,6 +144,8 @@ CoverChoice findCover(const World& world, const PhysicsWorld& physics, CoverFiel
             s += 15.0f * std::clamp((q.currentRange - range) / 15.0f, 0.0f, 1.0f);
         if (q.intent == CoverQuery::Intent::FallBack)
             s += 15.0f * std::clamp((range - q.currentRange) / 15.0f, 0.0f, 1.0f);
+        if (q.intent == CoverQuery::Intent::Flank)
+            s += 25.0f * (flankAlign - 0.8f) / 0.2f;
         // Spread out: a squad bunched behind one car is one grenade.
         for (glm::vec2 m : q.mates) {
             const float d = glm::length(m - p.at);

@@ -34,7 +34,8 @@ struct CoverQuery {
     float minRange = 6.0f, maxRange = 45.0f;            // from the threat
     float preferredMin = 12.0f, preferredMax = 26.0f;   // where they like to fight from
     // Moving up (closer than `current` by a few metres) or falling back (further).
-    enum class Intent : uint8_t { Any, Advance, FallBack } intent = Intent::Any;
+    enum class Intent : uint8_t { Any, Advance, FallBack, Flank } intent = Intent::Any;
+    glm::vec2 flankDir{0.0f};   // Flank: unit vector from the threat out to where they should end up
     float currentRange = 0.0f;  // their range to the threat now (for Advance / FallBack)
     std::vector<glm::vec2> taken;   // spots teammates hold or are heading for
     std::vector<glm::vec2> mates;   // where teammates are

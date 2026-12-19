@@ -7,6 +7,7 @@
 // pins officers it's aimed at: they stay down longer behind their cover.
 
 #include "Services.h"
+#include "RadioScript.h"
 
 #include "../Streets.h"
 #include "../World.h"
@@ -106,12 +107,52 @@ ai::FightOrders EmergencyServices::fightFromCover(const World& w, const redline:
     v.threatFeet = player.feet;
     v.threatVelocity = player.velocity;
     v.hurt = std::max(p.injury, p.wounds.severity());
+    v.squad = u.army ? 1 : 0; // soldiers bound and overwatch; police flank and suppress
     for (const auto& [id, f] : m_brain->fighters())
         if (id != p.id)
             v.mates.push_back(f.goal);
     if (seesSuspect)
         m_sideKnows.see(player.feet, player.velocity, time);
     return m_brain->think(w, physics, v, u.army ? ai::soldierStyle() : ai::policeStyle(), m_sideKnows, time, dt);
+}
+
+void EmergencyServices::squadChatter(ServiceEvents& out, float time)
+{
+    // What the squads' coordinators decided, shouted across the street: the
+    // player hears the flank coming if they're listening (F.E.A.R.'s squad
+    // dialogue did the same job: it tells you the AI is thinking).
+    if (!m_brain)
+        return;
+    for (const auto& [squad, e] : m_brain->takeSquadEvents()) {
+        if (time - m_lastSquadShout < 4.0f)
+            continue;
+        const uint32_t seed = m_radioSeed++;
+        const char* line = nullptr;
+        const bool army = squad == 1;
+        switch (e.kind) {
+        case ai::SquadEvent::Kind::FlankStarted:
+            line = army ? radio::pick(seed, {"Moving to flank! Keep him pinned!", "Flanking! Cover me!", "Going wide, keep fire on him!"})
+                        : radio::pick(seed, {"I'm going round! Cover me!", "Cover me, I'm moving up the side!", "Keep him busy, I'm flanking!"});
+            break;
+        case ai::SquadEvent::Kind::FlankMade:
+            line = army ? radio::pick(seed, {"In position on the flank!", "Set! I've got the angle!"})
+                        : radio::pick(seed, {"I'm on his side! I've got him!", "In position!"});
+            break;
+        case ai::SquadEvent::Kind::Suppressing:
+            line = army ? radio::pick(seed, {"Suppressing fire!", "Keep his head down!", "Laying down fire!"})
+                        : radio::pick(seed, {"Covering! Go!", "Keep his head down!", "I've got you covered!"});
+            break;
+        case ai::SquadEvent::Kind::Bounding:
+            line = radio::pick(seed, {"Moving!", "Bounding! Cover us!", "Set! Your move!", "Move up, move up!"});
+            break;
+        case ai::SquadEvent::Kind::FlankCalledOff:
+            break;
+        }
+        if (!line)
+            continue;
+        m_lastSquadShout = time;
+        say(out, std::string(army ? "Soldier: \"" : "Officer: \"") + line + "\"");
+    }
 }
 
 } // namespace sandbox

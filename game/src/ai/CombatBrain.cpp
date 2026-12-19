@@ -59,8 +59,12 @@ void CombatBrain::beginStep(uint64_t step, const glm::vec3& viewer, std::vector<
 void CombatBrain::fired(uint32_t id)
 {
     auto it = m_fighters.find(id);
-    if (it != m_fighters.end() && it->second.rounds > 0)
+    if (it == m_fighters.end())
+        return;
+    if (it->second.rounds > 0)
         --it->second.rounds;
+    if (it->second.role == Role::Flank && it->second.flankCover && it->second.phase == FightPhase::Move)
+        ++it->second.shotsWhileFlanking;
 }
 
 void CombatBrain::suppress(uint32_t id, float until)
@@ -79,7 +83,58 @@ void CombatBrain::clear()
 {
     m_fighters.clear();
     m_suppressed.clear();
+    m_squads.clear();
+    m_squadEvents.clear();
     m_stats = {};
+}
+
+const SquadCoordinator* CombatBrain::squad(uint8_t id) const
+{
+    auto it = m_squads.find(id);
+    return it == m_squads.end() ? nullptr : &it->second;
+}
+
+std::vector<std::pair<uint8_t, SquadEvent>> CombatBrain::takeSquadEvents()
+{
+    return std::move(m_squadEvents);
+}
+
+void CombatBrain::coordinate(uint8_t squadId, float time)
+{
+    auto [it, fresh] = m_squads.try_emplace(squadId, SquadCoordinator(squadId == 1));
+    (void)fresh;
+    SquadCoordinator& sq = it->second;
+    // What the squad believes: the freshest belief anyone has.
+    const Belief* best = nullptr;
+    bool seen = false;
+    std::vector<SquadMember> members;
+    for (const auto& [id, f] : m_fighters) {
+        if (f.squad != squadId)
+            continue;
+        if (f.belief.known() && (!best || f.belief.at > best->at))
+            best = &f.belief;
+        seen = seen || f.seesNow;
+        SquadMember m;
+        m.id = id;
+        m.at = flat(f.feet);
+        m.inCover = f.hasCover && (f.phase == FightPhase::Hide || f.phase == FightPhase::Peek);
+        m.moving = f.phase == FightPhase::Move;
+        m.hasLineOfFire = f.lineOfFire;
+        m.hurt = f.hurt;
+        m.role = f.role;
+        members.push_back(m);
+    }
+    if (!best)
+        return;
+    if (!sq.update(members, flat(best->estimate(time)), seen, time))
+        return;
+    for (const SquadMember& m : members)
+        m_fighters[m.id].role = m.role;
+    for (const SquadEvent& e : sq.takeEvents()) {
+        m_squadEvents.emplace_back(squadId, e);
+        if (m_squadEvents.size() > 32)
+            m_squadEvents.erase(m_squadEvents.begin());
+    }
 }
 
 const Fighter* CombatBrain::find(uint32_t id) const
@@ -95,6 +150,13 @@ bool CombatBrain::pickCover(const World& world, const redline::physics::PhysicsW
     q.agent = flat(v.feet);
     q.threat = f.belief.estimate(time);
     q.searchRadius = style.searchRadius * (intent == CoverQuery::Intent::FallBack ? 1.3f : 1.0f) * (1.0f + 0.35f * float(std::min(f.misses, 3)));
+    if (intent == CoverQuery::Intent::Flank) {
+        auto sq = m_squads.find(f.squad);
+        q.flankDir = sq != m_squads.end() ? sq->second.flankDirection() : glm::vec2(0.0f);
+        if (glm::length(q.flankDir) < 0.5f)
+            return false;
+        q.searchRadius = style.searchRadius * 1.8f; // going round is a longer run
+    }
     if (f.misses >= 2)
         q.maxRange = std::max(q.maxRange, style.maxRange * 1.4f); // further back is better than nowhere
     q.minRange = style.minRange;
@@ -124,6 +186,7 @@ bool CombatBrain::pickCover(const World& world, const redline::physics::PhysicsW
     f.misses = 0;
     ++m_stats.found;
     f.hasCover = true;
+    f.flankCover = intent == CoverQuery::Intent::Flank;
     f.cover = c.point;
     f.lineOfFire = c.lineOfFire;
     f.peeks = 0;
@@ -177,6 +240,14 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
         f.id = v.id;
         f.rounds = style.magazine;
     }
+    f.squad = v.squad;
+    f.feet = v.feet;
+    f.seesNow = v.seesThreat;
+    f.hurt = v.hurt;
+    coordinate(v.squad, time);
+    if (f.role != Role::Flank)
+        f.flankCover = false; // made it (or called off): it's just cover now
+    o.role = f.role;
     f.phaseTime += dt;
     if (f.reloading > 0.0f)
         f.reloading = std::max(0.0f, f.reloading - dt);
@@ -210,7 +281,11 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
         }
     }
 
-    const int advanceAfter = std::max(1, int(std::round(4.0f - 3.0f * style.aggression)));
+    int advanceAfter = std::max(1, int(std::round(4.0f - 3.0f * style.aggression)));
+    if (f.role == Role::Bound)
+        advanceAfter = 1;     // this half moves up now
+    else if (f.role == Role::Overwatch || f.role == Role::Suppress)
+        advanceAfter = 1000;  // hold and cover the others
     switch (f.phase) {
     case FightPhase::Seek:
     case FightPhase::Exposed: {
@@ -267,9 +342,15 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
         o.speed = left < 2.5f ? 2.0f : style.runSpeed;
         o.arriveWithin = 0.35f;
         o.crouch = left < 2.5f && f.cover.low();
-        // A snap shot on the way, if they're right there.
+        // A snap shot on the way, if they're right there. Not a flanker: it keeps
+        // quiet till it's round the side, or the whole point is lost.
         o.gunUp = v.seesThreat && range < 22.0f;
         o.mayFire = o.gunUp && f.phaseTime > 0.4f && f.reloading <= 0.0f;
+        if (f.flankCover && f.role == Role::Flank) {
+            o.gunUp = false;
+            o.mayFire = false;
+            o.speed = std::max(o.speed, left < 2.5f ? 2.0f : style.runSpeed * 1.05f);
+        }
         break;
     }
     case FightPhase::Hide: {
@@ -284,6 +365,13 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
             f.rounds = style.magazine;
         }
         o.reloading = f.reloading > 0.0f;
+        // Picked to go round the side: look for cover out there as soon as we're
+        // settled (the coordinator calls it off if there isn't any).
+        if (f.role == Role::Flank && !f.flankCover && f.phaseTime > 0.4f && time >= f.queryAfter && !pinned && f.reloading <= 0.0f &&
+            pickCover(world, physics, f, v, style, CoverQuery::Intent::Flank, false, time)) {
+            ++m_stats.flanks;
+            break;
+        }
         if (f.phaseTime < f.phaseLength || f.reloading > 0.0f || pinned)
             break;
         // Time to come up. First: move up, or fall back?
@@ -302,7 +390,8 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
         }
         f.phase = FightPhase::Peek;
         f.phaseTime = 0.0f;
-        f.phaseLength = rng.range(style.peekMin, style.peekMax);
+        f.phaseLength = rng.range(style.peekMin, style.peekMax) *
+                        (f.role == Role::Suppress ? 1.7f : f.role == Role::Overwatch ? 1.3f : 1.0f);
         break;
     }
     case FightPhase::Peek: {
@@ -313,12 +402,16 @@ FightOrders CombatBrain::think(const World& world, const redline::physics::Physi
         o.crouch = false;
         o.gunUp = true;
         o.mayFire = f.rounds > 0 && f.reloading <= 0.0f && f.phaseTime > 0.3f;
+        // Suppressing: fire at where they were even with nothing in sight, to keep
+        // their head down while the others move.
+        const bool suppressing = f.role == Role::Suppress && f.belief.confidenceAt(time) > 0.3f;
+        o.blindFire = suppressing && !v.seesThreat;
         // Nothing to shoot at from here: don't hang about in the open.
-        const bool pointless = !v.seesThreat && f.phaseTime > 1.2f;
+        const bool pointless = !v.seesThreat && !suppressing && f.phaseTime > 1.2f;
         if (f.phaseTime > f.phaseLength || pointless || pinned || f.rounds <= 0) {
             f.phase = FightPhase::Hide;
             f.phaseTime = 0.0f;
-            f.phaseLength = rng.range(style.hideMin, style.hideMax) * (pinned ? 1.8f : 1.0f);
+            f.phaseLength = rng.range(style.hideMin, style.hideMax) * (pinned ? 1.8f : 1.0f) * (f.role == Role::Suppress ? 0.6f : 1.0f);
             ++f.peeks;
         }
         break;

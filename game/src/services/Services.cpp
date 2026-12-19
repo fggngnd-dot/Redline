@@ -1200,6 +1200,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     stepRoadblock(w, traffic, player, time, out);
     stepSpikes(cars, player, time, out);
     stepFighters(w, cars, player, time);
+    squadChatter(out, time);
 
     // Each unit.
     for (auto& up : m_units) {
@@ -1670,6 +1671,37 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
             o.hasFace = true;
             o.face = fo.face;
             p->crouch = fo.crouch;
+            // Suppressing fire: rounds into where they went to ground, to keep them
+            // there while a partner goes round. Loud and scary; it hits only if they
+            // stick their head up into it.
+            cs.shootIn -= dt;
+            if (fo.blindFire && fo.mayFire && cs.shootIn <= 0.0f && !p->disarmed) {
+                Random rng(hashOf(p->id, uint64_t(time * 100.0f), 31));
+                if (u.army)
+                    cs.shootIn = (++cs.burst % 3 != 0) ? rng.range(0.1f, 0.15f) : rng.range(0.9f, 1.6f);
+                else
+                    cs.shootIn = rng.range(0.8f, 1.6f);
+                const glm::vec3 muzzle = p->bones[ForeArmR].position + p->bones[ForeArmR].rotation * glm::vec3(0.0f, -0.42f, 0.0f);
+                const glm::vec3 at = fo.face + glm::vec3(rng.range(-1.2f, 1.2f), rng.range(-0.6f, 0.4f), rng.range(-1.2f, 1.2f));
+                if (u.army)
+                    out.rifleShots.push_back({muzzle, at});
+                else
+                    out.shots.push_back(muzzle);
+                o.lastShot = time;
+                Disturbance g;
+                g.kind = Disturbance::Kind::Gunshot;
+                g.position = muzzle;
+                g.radius = 80.0f;
+                out.disturbances.push_back(g);
+                m_brain->fired(p->id);
+                ++m_suppressingShots;
+                // Head up into the fire: a small chance, if they really are there and in view.
+                if (glm::length(xz(player.feet) - xz(fo.face)) < 2.5f && canSee(physics, eye, player.chest) && rng.chance(0.12f)) {
+                    const float dmg = u.army ? rng.range(12.0f, 20.0f) : rng.range(8.0f, 14.0f);
+                    out.playerDamage += dmg;
+                    out.playerHits.push_back({dmg, 1, muzzle, p->id});
+                }
+            }
             continue;
         }
         if (m_brain && cs.task == Task::Shoot)
