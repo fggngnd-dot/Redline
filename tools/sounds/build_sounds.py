@@ -163,6 +163,8 @@ SOUNDS = [
     ('collapse/snap', 'hit', [T(98056, 0.0, 0.5), T(400638, 10.0, 10.5), T(400638, 11.0, 11.6), T(400638, 23.1, 23.6)]),
     ('collapse/debris_brick', 'hit', [T(145694), T(145698), T(145693), T(145695), T(77086, 0.0, 1.4, db=-3)]),
     ('collapse/debris_wood', 'hit', [T(400638, 15.4, 16.0), T(400638, 20.3, 21.1), T(487142, 6.5, 8.1, db=-4)]),
+    # A water tower's tank bursting on the ground (hero collapses): real large splashes
+    ('collapse/water_dump', 'shot', [T(436792), T(442773)]),
     ('collapse/rubble_slide', 'hit', [T(234360, 12.0, 17.5), T(234360, 26.4, 28.6), T(234360, 100.0, 106.0)]),
     # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
     ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),

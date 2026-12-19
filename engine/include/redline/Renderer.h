@@ -255,6 +255,10 @@ public:
     bool wireframe = false;
     bool reflectionsEnabled = true; // reflections of the scene (probe below; plus screen-space ones on Direct3D 12)
     bool bloomEnabled = true;       // glow around bright lights
+    // How strongly glass, water, paint and wet streets mirror their
+    // surroundings: 1 = true to life (glass ~4% head-on, Fresnel to grazing),
+    // lower = softer, higher = glossier (Settings graphics.reflection_strength).
+    float reflectionStrength = 1.0f;
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
     // Upscaling (look step 1b): the world is drawn at renderScale x the

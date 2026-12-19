@@ -12,4 +12,5 @@ unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, stea
 walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4
 storm-country | A thunderstorm on a country road: green-grey sky, rain murk, the road running with water | --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4
 storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm-here --camera 1012 3.5 -530 -61 -12
+cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62

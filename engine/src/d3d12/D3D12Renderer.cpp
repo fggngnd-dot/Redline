@@ -1670,7 +1670,7 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     fc.wetness = env.wetness;
     fc.nightLights = env.nightLights;
     fc.nearPlane = nearPlane;
-    fc.reflections = reflectionsEnabled ? 1.0f : 0.0f;
+    fc.reflections = reflectionsEnabled ? std::clamp(reflectionStrength, 0.05f, 2.0f) : 0.0f; // > 0: screen-space reflections on, and their strength
     fc.bloomStrength = (bloomEnabled && m_bloomCount > 0) ? 0.06f : 0.0f;
     fc.aoEnabled = ambientOcclusion ? 1.0f : 0.0f;
     fc.displayAdjust = {display.gamma, display.filmGrain, float(display.colorblind), display.colorblindStrength};

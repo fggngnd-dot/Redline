@@ -39,7 +39,7 @@ public:
     void clear();
 
     size_t puffCount() const { return m_puffs.size(); }
-    static constexpr size_t kMaxPuffs = 260;
+    static constexpr size_t kMaxPuffs = 360;
 
     // The geometry of a set of chunks (for tests and the view): each chunk
     // moved from its rest place by `rotation` about its centroid, then to `at`

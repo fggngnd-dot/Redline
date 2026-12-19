@@ -109,6 +109,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.world_detail", &s.worldDetail);
     add("graphics.ambient_occlusion", &s.ambientOcclusion);
     add("graphics.reflections", &s.reflections);
+    add("graphics.reflection_strength", &s.reflectionStrength);
     add("graphics.bloom", &s.bloom);
     add("graphics.anti_aliasing", &s.antiAliasing);
     add("graphics.temporal_aa", &s.temporalAA);
@@ -207,6 +208,7 @@ void clampAll(GameSettings& s)
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
+    s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,
                      &s.vibrationStrength, &s.subtitleBackground, &s.colorblindStrength, &s.cameraShake})
         *v = std::clamp(*v, 0.0f, 1.0f);
