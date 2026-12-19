@@ -30,6 +30,7 @@
 #include "../Cars.h"
 #include "../Pedestrians.h"
 #include "../Traffic.h"
+#include "PursuitTactics.h"
 
 #include <memory>
 #include <string>
@@ -116,6 +117,7 @@ struct ServiceUnit {
         Pursuit,     // chasing the suspect's car
         Transport,   // a patient aboard, driving to the hospital
         Returning,   // done: heading home (removed once out of the way)
+        Blocking,    // setting up or standing at a roadblock (PursuitTactics)
     };
     uint32_t id = 0;
     UnitKind kind = UnitKind::Police;
@@ -151,6 +153,8 @@ struct ServiceUnit {
     float stoppedFor = 0.0f;     // seconds the vehicle has stood still (stuck behind something?)
     float radioAt = -1e9f;       // when this unit last called something in
     float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
+    int blockSlot = -1;          // Blocking: which place in the roadblock
+    bool leavingBlock = false;   // Blocking: the block is over, crew getting back in
 };
 
 struct Incident {
@@ -186,6 +190,9 @@ struct ServiceEvents {
     // bail when it ended in an arrest.
     int ticket = 0;
     int bail = 0;
+    // Tyres that gave out this step after a spike strip.
+    struct TyreGone { uint32_t carId; glm::vec3 position; };
+    std::vector<TyreGone> tyresGone;
 };
 
 // A traffic stop: a patrol car lights the player up (Midnight Club style:
@@ -336,6 +343,45 @@ public:
     float backupAfter = 150.0f;
     bool arrests = true;               // false: officers never cuff the player (checks that need the scene to play out)
     int heldCalls() const { return int(m_held.size()); }
+
+    // Ending a chase (PursuitTactics.h): the PIT from 2 stars, spikes from 3,
+    // a full roadblock from 4. Off: they only follow.
+    bool tactics = true;
+    struct PitState {
+        enum class Stage { None, Approach, Strike };
+        Stage stage = Stage::None;
+        uint32_t unit = 0;
+        float side = -1.0f;
+        float since = 0.0f, ready = 0.0f;
+        float nextAt = 0.0f, judgeAt = -1.0f, lastOnAir = -1e9f;
+        glm::vec2 headingBefore{0.0f, 1.0f};
+        uint32_t carId = 0, lastUnit = 0;
+        bool lastSpun = false;
+        int strikes = 0, spun = 0; // so far
+    };
+    const PitState& pit() const { return m_pit; }
+    struct Roadblock {
+        bool active = false;
+        bool staged = false;  // laid out by a check or the dev menu
+        bool set = false;     // every car sent is across the road
+        int lookAt = 0;       // planning: how many junctions ahead to try next (0: not looking)
+        bool lone = false;    // ... and settling for one car, since no two can make it
+        bool spikes = false;
+        pursuit::BlockPoint at;
+        std::vector<uint32_t> units;
+        float orderedAt = 0.0f, awaySince = -1.0f, nextAt = 0.0f, thrownAt = 0.0f;
+        uint32_t strip = 0;   // the strip thrown from it (0: not yet)
+        int setUp = 0;        // how many so far
+    };
+    const Roadblock& roadblock() const { return m_block; }
+    const std::vector<pursuit::SpikeStrip>& spikeStrips() const { return m_strips; }
+    const std::vector<pursuit::TyreLeak>& tyreLeaks() const { return m_leaks; }
+    int timesSpiked() const { return m_spiked; }
+    uint32_t throwSpikes(const World& world, glm::vec2 from, glm::vec2 to, float time, uint32_t unit = 0);
+    void pullSpikes(uint32_t id, float time);
+    // Dev menu, flags and checks: a roadblock already standing `blocks` junctions
+    // ahead of the way the player faces (its cars are put there, not driven in).
+    void requestRoadblock(int blocks, int cars) { m_blockRequest = blocks; m_blockRequestCars = cars; }
     // Police dogs and the scent they follow.
     const std::vector<K9Dog>& dogs() const { return m_dogs; }
     const ScentTrail& scent() const { return m_scent; }
@@ -365,6 +411,27 @@ public:
     };
 
 private:
+    // Ending a chase (PursuitTactics.cpp).
+    void stepPit(const World& w, TrafficSystem& traffic, const PedestrianSystem& people, const PlayerStatus& player, float time, float dt,
+                 ServiceEvents& out);
+    void stepSpikes(CarSystem& cars, const PlayerStatus& player, float time, ServiceEvents& out);
+    void stepRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time, ServiceEvents& out);
+    void assignToBlock(const World& w, TrafficSystem& traffic, ServiceUnit& u);
+    void endRoadblock(float time);
+    void blockingUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
+                      TrafficAgent& a, float time);
+    bool stageRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks, int cars, float time);
+    bool boxedIn(PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u, size_t member, float time, float dt, ServiceEvents& out);
+    PitState m_pit;
+    Roadblock m_block;
+    std::vector<pursuit::SpikeStrip> m_strips;
+    std::vector<pursuit::TyreLeak> m_leaks;
+    uint32_t m_nextStrip = 1;
+    int m_spiked = 0, m_blockRequest = 0, m_blockRequestCars = 0;
+    float m_lastSpiked = -1e9f, m_boxedOnAir = -1e9f;
+    float m_carStillFor = 0.0f; // seconds the suspect's car has been stopped
+    float m_doorTimer = 0.0f, m_doorStep = -1.0f;
+
     // Traffic enforcement (TrafficStops.cpp): patrols, offences seen, the stop itself.
     void enforceTraffic(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,
                         const PlayerStatus& player, float time, float dt, ServiceEvents& out);

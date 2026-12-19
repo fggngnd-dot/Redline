@@ -1,0 +1,350 @@
+// Headless checks of how the police end a car chase (no window):
+//
+//   * the geometry: where a cruiser goes for a PIT, a spike strip sliding out
+//     and back, where a roadblock stands and that it leaves a way round;
+//   * the real thing in the game's own simulation, downtown in Shy Town: a
+//     cruiser PITs a fleeing car, a strip lets its tyres down one by one, a
+//     roadblock throws its spikes, cars already on their way get ahead of a
+//     long chase and block the road, and a suspect who stops is boxed in and
+//     pulled out of the car.
+//
+// Run RedlinePursuitChecks; it prints what happened and returns non-zero if
+// any check failed. PURSUIT_VERBOSE=1 also prints the chase twice a second.
+
+#include "Simulation.h"
+#include "Streets.h"
+#include "World.h"
+#include "services/PursuitTactics.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+
+namespace {
+
+int g_failures = 0;
+std::vector<std::string> g_heard;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.1f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+bool heard(const std::string& part)
+{
+    for (const std::string& h : g_heard)
+        if (h.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
+float run(Simulation& sim, float seconds, const std::function<SimInput()>& input, const std::function<bool()>& done = {})
+{
+    const float start = sim.time();
+    const int steps = int(seconds * 60.0f);
+    for (int i = 0; i < steps; ++i) {
+        sim.update(input(), Simulation::kStep);
+        for (std::string& m : sim.takeMessages()) {
+            std::printf("    %6.1f s  %s\n", double(sim.time()), m.c_str());
+            g_heard.push_back(std::move(m));
+        }
+        for (RadioLine& m : sim.takeRadio()) {
+            std::printf("    %6.1f s  [radio] %s: %s\n", double(sim.time()), m.who.c_str(), m.text.c_str());
+            g_heard.push_back("[radio] " + m.text);
+        }
+        if (std::getenv("PURSUIT_VERBOSE") && i % 30 == 0 && sim.playerCar()) {
+            const glm::vec3 p = sim.playerCar()->current.position;
+            std::printf("      car %.0f %.0f at %.1f m/s, %d stars, pit stage %d\n", double(p.x), double(p.z),
+                        double(sim.playerCar()->vehicle->state().forwardSpeed), sim.services().wanted().stars(), int(sim.services().pit().stage));
+            for (const auto& u : sim.services().units())
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent)
+                        std::printf("        unit %u phase %d at %.0f %.0f (%.0f m) %.1f m/s phys %d hold %d\n", u->id, int(u->phase),
+                                    double(a->position.x), double(a->position.z),
+                                    double(glm::length(glm::vec2(a->position.x - p.x, a->position.z - p.z))), double(a->speed), a->car != nullptr,
+                                    int(a->hold));
+        }
+        if (done && done())
+            break;
+    }
+    return sim.time() - start;
+}
+
+SimInput idleInput() { return {}; }
+SimInput brakeInput()
+{
+    SimInput in;
+    in.drive.handbrake = true;
+    return in;
+}
+
+// Someone at the wheel: along a straight road in the right-hand lane at `want` m/s.
+struct Driver {
+    Simulation& sim;
+    glm::vec2 from, dir;
+    float want;
+    SimInput operator()() const
+    {
+        SimInput in;
+        const Car* c = sim.playerCar();
+        if (!c)
+            return in;
+        const glm::vec3 p = c->current.position;
+        const glm::vec2 pos{p.x, p.z};
+        const float speed = c->vehicle->state().forwardSpeed;
+        const glm::vec2 aim = from + dir * (glm::dot(pos - from, dir) + 8.0f + std::abs(speed) * 0.6f);
+        const glm::vec3 local = glm::inverse(c->current.rotation) * glm::vec3(aim.x - p.x, 0.0f, aim.y - p.z);
+        in.drive.steer = std::clamp(-std::atan2(local.x, std::max(local.z, 0.1f)) * 2.0f, -1.0f, 1.0f);
+        in.drive.throttle = speed < want ? std::clamp((want - speed) * 0.4f + 0.15f, 0.0f, 1.0f) : 0.0f;
+        in.drive.brake = speed > want + 1.5f ? 0.3f : 0.0f;
+        return in;
+    }
+};
+
+// The longest straight run of road near `near`, up to 12 junctions: its start and which way.
+struct Run {
+    int lx = 0, lz = 0, blocks = 0;
+    Heading h = Heading::PosX;
+};
+Run longestRun(const World& w, glm::vec2 near)
+{
+    Run best;
+    const glm::vec2 rel = (near - w.origin()) / w.pitch();
+    const int cx = int(rel.x), cz = int(rel.y);
+    for (int dz = -5; dz <= 5; ++dz)
+        for (int dx = -5; dx <= 5; ++dx)
+            for (int k = 0; k < 4; ++k) {
+                const Heading h = Heading(k);
+                int lx = cx + dx, lz = cz + dz, n = 0;
+                while (n < 12 && streets::roadFrom(w, lx, lz, h) == RoadKind::Street) {
+                    step(lx, lz, h);
+                    ++n;
+                }
+                if (n > best.blocks)
+                    best = {cx + dx, cz + dz, n, h};
+            }
+    return best;
+}
+
+void geometry(const World& w, const Run& road)
+{
+    std::printf("The geometry:\n");
+    using namespace pursuit;
+    check(crosses({0, -1}, {0, 1}, {-1, 0}, {1, 0}), "a wheel rolling over a line crosses it", 1);
+    check(!crosses({3, -1}, {3, 1}, {-1, 0}, {1, 0}), "and past its end doesn't", 0);
+
+    SpikeStrip s;
+    s.from = {0, 0};
+    s.to = {10, 0};
+    s.thrownAt = 5.0f;
+    check(s.out(5.0f) == 0.0f && s.out(6.0f) == 1.0f, "a thrown strip slides right out", s.out(6.0f));
+    s.pulledAt = 8.0f;
+    check(s.out(9.0f) == 0.0f, "and back in when it's pulled", s.out(9.0f));
+
+    Body target, cruiser;
+    target.forward = cruiser.forward = {1, 0};
+    target.velocity = {12, 0};
+    const glm::vec2 right = rightOf(target.forward);
+    cruiser.position = glm::vec2(-12.0f, 0.0f);
+    check(sideOf(target, cruiser.position) < 0.0f, "from right behind, the cruiser goes up the left", sideOf(target, cruiser.position));
+    check(!pitApproach(cruiser, target, -1.0f).inPosition && pitApproach(cruiser, target, -1.0f).speed > 12.0f, "12 m back it closes in",
+          pitApproach(cruiser, target, -1.0f).speed);
+    cruiser.position = glm::vec2(-6.0f, 0.0f);
+    check(pitApproach(cruiser, target, -1.0f).speed <= 12.0f, "but doesn't ram the bumper before it has pulled out", pitApproach(cruiser, target, -1.0f).speed);
+    cruiser.position = glm::vec2(-target.halfLength * 0.45f - cruiser.halfLength, 0.0f) - right * (1.9f + 0.35f);
+    check(pitApproach(cruiser, target, -1.0f).inPosition, "bumper by the rear wheel: in position", pitApproach(cruiser, target, -1.0f).across);
+    const PitPlan hit = pitStrike(cruiser, target, -1.0f);
+    check(glm::dot(hit.aim - cruiser.position, right) > 1.0f, "and the nudge steers into the car", glm::dot(hit.aim - cruiser.position, right));
+
+    const glm::vec2 d = headingDir(road.h);
+    const glm::vec2 at = streets::junctionCentre(w, road.lx, road.lz) + d * 20.0f;
+    const BlockPoint b = blockPoint(w, at, d * 15.0f, 3);
+    check(b.found && b.distance > 2.0f * w.pitch(), "a block goes well ahead", b.distance);
+    check(std::abs(glm::dot(b.centre - at, rightOf(d))) < 0.5f, "on the suspect's own road", glm::dot(b.centre - at, rightOf(d)));
+    float covered = 0.0f, widest = 0.0f;
+    for (int slot = 0; slot < 2; ++slot) {
+        const Slot c = blockSlot(w, b, slot);
+        const glm::vec2 nose{std::sin(c.yaw), std::cos(c.yaw)};
+        const float half = std::abs(glm::dot(nose, rightOf(d))) * 2.6f + std::abs(glm::dot(nose, d)) * 1.0f;
+        covered += half * 2.0f;
+        widest = std::max(widest, std::abs(glm::dot(c.position - b.centre, rightOf(d))) + half);
+    }
+    check(covered > w.roadWidth() * 0.7f, "two cars close most of the road (metres)", covered);
+    check(widest < w.roadWidth() * 0.5f + 0.3f, "and leave the sidewalks: there's a way round", widest);
+    const float offRoad = w.pitch() * 0.5f;
+    check(!blockPoint(w, at + rightOf(d) * offRoad, d * 15.0f, 3).found, "no block for someone who isn't on the road", 0);
+}
+
+} // namespace
+
+int main()
+{
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true; // same game every run
+    Simulation sim(world);
+    run(sim, 4.0f, idleInput);
+    const glm::vec3 home = sim.player().feet();
+    const Run road = longestRun(*world, {home.x, home.z});
+    std::printf("Longest straight near the start: %d blocks\n", road.blocks);
+    check(road.blocks >= 8, "a long straight street to run on", road.blocks);
+    geometry(*world, road);
+
+    auto& services = sim.services();
+    const glm::vec2 dir = headingDir(road.h);
+    const glm::vec2 lane = streets::junctionCentre(*world, road.lx, road.lz) + rightOf(dir) * streets::laneOffset(*world);
+    const float yaw = std::atan2(dir.x, dir.y);
+    const int usualCars = sim.traffic().maxCars;
+    auto startAt = [&](float along, bool quiet = true) {
+        sim.traffic().clear();
+        sim.traffic().maxCars = quiet ? 0 : usualCars; // an empty street: only the chase
+        services.standDown();
+        services.wanted().clear();
+        services.record().clear();
+        services.clear(sim.traffic(), const_cast<PedestrianSystem&>(sim.pedestrians()));
+        g_heard.clear();
+        const glm::vec2 p = lane + dir * along;
+        sim.dropPlayerAt(p.x, p.y, 0.0f);
+        run(sim, 1.0f, idleInput);
+        sim.spawnPlayerInCar(0, {p.x, world->groundHeight(p) + 0.6f, p.y}, yaw);
+        run(sim, 1.0f, brakeInput);
+    };
+    auto flats = [&] {
+        int n = 0;
+        for (int k = 0; k < 4; ++k)
+            n += sim.playerCar() && sim.playerCar()->vehicle->flat(k) ? 1 : 0;
+        return n;
+    };
+
+    std::printf("A PIT:\n");
+    {
+        startAt(45.0f);
+        services.requestTrafficStop(false); // a patrol car right behind
+        run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
+        sim.reportPlayer(2);
+        const int before = services.pit().strikes;
+        const float took = run(sim, 55.0f, Driver{sim, lane, dir, 11.0f}, [&] { return services.pit().strikes > before; });
+        check(services.pit().strikes > before, "a cruiser caught up, lined up and nudged the car", took);
+        check(heard("PIT"), "the dispatcher put it on the air", 0);
+        run(sim, 2.5f, Driver{sim, lane, dir, 11.0f});
+        check(services.pit().lastSpun, "the car was spun round", services.pit().spun);
+    }
+
+    std::printf("Over a spike strip:\n");
+    {
+        startAt(45.0f);
+        const glm::vec2 line = streets::junctionCentre(*world, road.lx, road.lz) + dir * 80.0f, across = rightOf(dir) * 6.5f;
+        const uint32_t strip = services.throwSpikes(*world, line + across, line - across, sim.time());
+        run(sim, 12.0f, Driver{sim, lane, dir, 12.0f}, [&] { return services.timesSpiked() > 0; });
+        check(services.timesSpiked() == 1, "the tyres picked up quills", services.timesSpiked());
+        check(flats() == 0, "nothing flat at once: the air goes slowly", flats());
+        services.pullSpikes(strip, sim.time());
+        const float took = run(sim, 12.0f, Driver{sim, lane, dir, 9.0f}, [&] { return flats() == 4; });
+        check(flats() == 4, "then all four went down", took);
+        check(services.spikeStrips().empty(), "and the strip is off the road", double(services.spikeStrips().size()));
+    }
+
+    std::printf("Into a roadblock:\n");
+    {
+        startAt(45.0f);
+        const int spikedBefore = services.timesSpiked();
+        services.requestRoadblock(4, 2);
+        sim.reportPlayer(4);
+        run(sim, 9.0f, brakeInput);
+        int across = 0, officers = 0;
+        for (const auto& u : services.units())
+            if (u->phase == ServiceUnit::Phase::Blocking) {
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent && a->hold)
+                        ++across;
+                officers += u->crewOut ? int(u->crew.size()) : 0;
+            }
+        check(across == 2, "two cars stand across the road", across);
+        check(officers == 4, "their officers are out", officers);
+        run(sim, 30.0f, Driver{sim, lane, dir, 16.0f}, [&] { return services.timesSpiked() > spikedBefore; });
+        check(services.roadblock().strip != 0, "an officer threw the spikes as the car came up", services.roadblock().strip);
+        check(services.timesSpiked() > spikedBefore, "and it went over them", services.timesSpiked() - spikedBefore);
+    }
+
+    std::printf("A long chase (cars on their way get ahead of it):\n");
+    {
+        startAt(14.0f); // (no other traffic: the driver here would only crash into it)
+        sim.reportPlayer(4);
+        const int before = services.roadblock().setUp;
+        sim.godMode = true;
+        services.arrests = false; // so that it goes on until two cars get ahead of it
+        bool ordered = false;
+        int across = 0; // the most cars across the road at once
+        float lateFor = -1.0f; // the block (by when it was ordered) the car came to before all its cars were there
+        int late = 0;
+        // Up and down the long street, seen by an officer the whole time (as by a helicopter).
+        glm::vec2 way = dir;
+        glm::vec2 from = lane;
+        const glm::vec2 start = streets::junctionCentre(*world, road.lx, road.lz);
+        float took = 0.0f;
+        for (int leg = 0; leg < 8 && across < 2; ++leg) {
+            const float length = float(road.blocks) * world->pitch() - 30.0f;
+            took += run(sim, 45.0f, Driver{sim, from, way, 17.0f}, [&] {
+                if (sim.playerCar())
+                    services.wanted().sighting(sim.playerCar()->current.position, sim.time(), {});
+                ordered |= services.roadblock().active;
+                int now = 0;
+                for (const auto& u : services.units())
+                    if (const TrafficAgent* a = sim.traffic().findAgent(u->agent); a && u->phase == ServiceUnit::Phase::Blocking)
+                        now += a->hold;
+                across = std::max(across, now);
+                const auto& block = services.roadblock();
+                if (block.active && !block.set && block.orderedAt != lateFor && sim.playerCar()) {
+                    const glm::vec3 c = sim.playerCar()->current.position;
+                    const float ahead = glm::dot(block.at.centre - glm::vec2(c.x, c.z), block.at.travel);
+                    if (ahead > 0.0f && ahead < 40.0f) {
+                        lateFor = block.orderedAt;
+                        ++late;
+                    }
+                }
+                const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
+                const float along = glm::dot(glm::vec2(p.x, p.z) - start, dir);
+                return across >= 2 || (way == dir ? along > length : along < 30.0f);
+            });
+            way = -way;
+            from = start + rightOf(way) * streets::laneOffset(*world);
+            const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
+            const float along = std::clamp(glm::dot(glm::vec2(p.x, p.z) - start, dir), 20.0f, length);
+            const glm::vec2 q = from + dir * along;
+            if (across < 2)
+                sim.spawnPlayerInCar(0, {q.x, world->groundHeight(q) + 0.6f, q.y}, std::atan2(way.x, way.y));
+        }
+        services.arrests = true;
+        sim.godMode = false;
+        check(ordered, "dispatch ordered a roadblock ahead of the chase", took);
+        check(services.roadblock().setUp > before, "and the cars drove there and closed the road (at most, at once)", across);
+        check(late == 0, "never still on their way when the chase got there (late)", late);
+        check(heard("roadblock"), "it went out on the radio", 0);
+    }
+
+    std::printf("Boxed in:\n");
+    {
+        startAt(45.0f);
+        services.requestTrafficStop(false);
+        run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
+        sim.reportPlayer(2);
+        run(sim, 8.0f, Driver{sim, lane, dir, 9.0f});
+        const float took = run(sim, 60.0f, brakeInput, [&] { return sim.busted(); });
+        check(heard("Out of the car"), "the officers got out and came up to the car", took);
+        check(sim.busted(), "and pulled the driver out: busted at the wheel", took);
+    }
+
+    std::printf("\n%s (%d failed)\n", g_failures ? "SOME CHECKS FAILED" : "all pursuit checks passed", g_failures);
+    return g_failures ? 1 : 0;
+}
