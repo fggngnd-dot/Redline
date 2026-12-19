@@ -10,6 +10,7 @@
 
 #include "water/BoatHull.h"
 #include "water/Boats.h"
+#include "water/Swimmer.h"
 #include "water/WaterSystem.h"
 
 #include <redline/physics/PhysicsWorld.h>
@@ -264,6 +265,141 @@ void damageChecks()
     }
 }
 
+void swimChecks()
+{
+    std::printf("Swimming\n");
+    {
+        // Treading water in a flat calm: head out, chest just under.
+        FlatWater calm;
+        calm.level = -1.0f;
+        Swimmer s;
+        s.chest = {0.0f, -1.0f, 0.0f};
+        for (int i = 0; i < 600; ++i)
+            s.step(calm, {}, -20.0f, kDt);
+        check(s.depth > 0.05f && s.depth < 0.4f, "floats with the chest just under, head out (m under)", s.depth);
+        check(!s.under && s.breath >= Swimmer::kBreath, "breathing", s.breath);
+        // Front crawl, then flat out.
+        SwimInput go;
+        go.wish = {0.0f, 0.0f, 1.0f};
+        for (int i = 0; i < 600; ++i)
+            s.step(calm, go, -20.0f, kDt);
+        const float crawl = glm::length(glm::vec2(s.velocity.x, s.velocity.z));
+        check(crawl > 0.8f && crawl < 1.3f, "a steady crawl, m/s (real ~1)", crawl);
+        check(s.pace > 0.8f, "lying flat to swim", s.pace);
+        go.sprint = true;
+        for (int i = 0; i < 300; ++i)
+            s.step(calm, go, -20.0f, kDt);
+        const float sprint = glm::length(glm::vec2(s.velocity.x, s.velocity.z));
+        check(sprint > 1.35f && sprint < 2.0f, "flat out, m/s (real 1.5-2)", sprint);
+        check(s.stamina < 0.9f, "and it tires you", s.stamina);
+        // Against a current.
+        FlatWater river = calm;
+        river.current = {0.0f, 0.0f, -0.6f};
+        Swimmer r;
+        r.chest = {0.0f, -1.2f, 0.0f};
+        SwimInput up;
+        up.wish = {0.0f, 0.0f, 1.0f};
+        for (int i = 0; i < 1200; ++i)
+            r.step(river, up, -20.0f, kDt);
+        check(r.velocity.z > 0.2f && r.velocity.z < 0.7f, "against a 0.6 m/s current it makes slow headway, m/s", r.velocity.z);
+    }
+    {
+        // Diving: down, the breath running out; let go and back up for air.
+        FlatWater calm;
+        calm.level = -1.0f;
+        Swimmer s;
+        s.chest = {0.0f, -1.2f, 0.0f};
+        SwimInput dive;
+        dive.dive = true;
+        dive.wish = {0.0f, 0.0f, 1.0f};
+        for (int i = 0; i < 600; ++i)
+            s.step(calm, dive, -20.0f, kDt);
+        check(s.under && s.depth > 2.0f, "dives under, m down after 10 s", s.depth);
+        check(s.breath < Swimmer::kBreath - 8.0f, "holding its breath, s left", s.breath);
+        float upIn = -1.0f;
+        for (int i = 0; i < 1200 && upIn < 0.0f; ++i) {
+            s.step(calm, {}, -20.0f, kDt);
+            if (!s.under)
+                upIn = float(i) * kDt;
+        }
+        check(upIn > 0.0f && upIn < 12.0f, "lets go and comes up for air, s", upIn);
+        for (int i = 0; i < 600; ++i)
+            s.step(calm, {}, -20.0f, kDt);
+        check(s.breath >= Swimmer::kBreath - 0.01f, "and gets its breath back", s.breath);
+        // Kept under past its breath: drowning.
+        Swimmer d;
+        d.chest = {0.0f, -1.2f, 0.0f};
+        bool drowned = false;
+        for (int i = 0; i < int((Swimmer::kBreath + 5.0f) / kDt); ++i) {
+            d.step(calm, dive, -6.0f, kDt);
+            drowned = drowned || d.drowning;
+        }
+        check(drowned, "kept under past its breath, it drowns", drowned ? 1.0 : 0.0);
+        check(d.chest.y >= -6.0f + 0.2f, "and never goes through the lake bed (chest y)", d.chest.y);
+    }
+    {
+        // A wind sea lifts and drops a swimmer and sets them drifting.
+        Pond p(16.0f);
+        p.wind = {16.0f, 0.0f};
+        Swimmer s;
+        s.chest = {0.0f, -1.2f, 0.0f};
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < 60 * 30; ++i) {
+            p.water.step(kDt, p.wind, 0.0f, s.chest);
+            SeaSampler sea(p.water);
+            s.step(sea, {}, -50.0f, kDt);
+            if (i > 300) {
+                lo = std::min(lo, s.chest.y);
+                hi = std::max(hi, s.chest.y);
+            }
+        }
+        check(hi - lo > 0.5f, "a 16 m/s wind sea lifts and drops a swimmer, m", hi - lo);
+        const float drift = glm::length(glm::vec2(s.chest.x, s.chest.z));
+        check(drift > 0.3f, "and moves them about, m in 30 s", drift);
+    }
+    {
+        // A cruiser going by 15 m off rocks a swimmer treading water.
+        Pond p;
+        const int gc = int(BoatModel::GoldCoast42);
+        Boat* b = p.boats.spawn(gc, {-15.0f, -1.0f, -120.0f}, 0.0f);
+        p.boats.take(*b);
+        b->controls.throttle = 0.35f;
+        Swimmer s;
+        s.chest = {0.0f, -1.2f, 0.0f};
+        float lo = 1e9f, hi = -1e9f, sLo = 1e9f, sHi = -1e9f, worstUnder = 0.0f;
+        for (int i = 0; i < 60 * 70; ++i) {
+            // Hold the heading (see the wake checks: with the helm centred it wanders).
+            const float err = headingOf(*b);
+            b->controls.steer = std::clamp(3.0f * err, -1.0f, 1.0f);
+            p.run(kDt, b);
+            SeaSampler sea(p.water);
+            s.step(sea, {}, -50.0f, kDt);
+            if (i > 600) {
+                lo = std::min(lo, s.chest.y);
+                hi = std::max(hi, s.chest.y);
+                const float h = sea.height({s.chest.x, s.chest.z});
+                sLo = std::min(sLo, h);
+                sHi = std::max(sHi, h);
+                worstUnder = std::max(worstUnder, s.depth);
+            }
+            if (std::getenv("SWIM_DEBUG") && i % 60 == 0 && i > 1900 && i < 2900)
+            {
+                const glm::vec3 fl = sea.velocity({s.chest.x, s.chest.z});
+                std::printf("      t %.0f swimmer y %.2f surf %.2f flow %.2f %.2f %.2f boat %.1f %.1f v %.1f\n", i * kDt, s.chest.y,
+                            sea.height({s.chest.x, s.chest.z}), fl.x, fl.y, fl.z, b->current.position.x, b->current.position.z,
+                            glm::length(b->velocity));
+            }
+        }
+        if (std::getenv("SWIM_DEBUG"))
+            std::printf("    swimmer y %.2f..%.2f, at %.1f %.1f; boat at %.1f %.1f\n", lo, hi, s.chest.x, s.chest.z, b->current.position.x,
+                        b->current.position.z);
+        std::printf("    the wake: %.2f m crest to trough where the swimmer is\n", sHi - sLo);
+        check(sHi - sLo > 0.3f && sHi - sLo < 1.3f, "a 42 ft cruiser at hull speed 15 m off: a wake a believable size, m (~0.5-1)", sHi - sLo);
+        check(hi - lo > 0.3f, "it lifts and drops a swimmer treading water, m", hi - lo);
+        check(worstUnder < 1.0f, "who rides it rather than being dragged under (chest's worst depth, m)", worstUnder);
+    }
+}
+
 void wakeChecks()
 {
     const int kBS = int(BoatModel::BigShoulders25);
@@ -379,6 +515,11 @@ void wakeChecks()
 
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string(argv[1]) == "swim") {
+        swimChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "damage") {
         damageChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -602,6 +743,7 @@ int main(int argc, char** argv)
 
     wakeChecks();
     damageChecks();
+    swimChecks();
 
     std::printf("Determinism\n");
     {

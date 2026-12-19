@@ -76,6 +76,7 @@ const char* Player::stateName() const
     case State::GettingUp: return "getting up";
     case State::InCar: return "driving";
     case State::Hidden: return "hiding";
+    case State::Swimming: return m_swim.under ? "under water" : "swimming";
     }
     return "";
 }
@@ -91,6 +92,8 @@ glm::vec3 Player::feet() const
 
 glm::vec3 Player::velocity() const
 {
+    if (m_state == State::Swimming)
+        return m_swim.velocity;
     return m_state == State::Ragdoll ? m_ragdoll.velocity(Pelvis) : m_controller.velocity();
 }
 
@@ -100,6 +103,8 @@ glm::vec3 Player::focus() const
         return m_controller.position() + glm::vec3(0.0f, m_rig.height() * (0.82f - 0.22f * m_crouchBlend), 0.0f);
     if (m_state == State::Hidden)
         return m_hideSpot + glm::vec3(0.0f, 1.1f, 0.0f);
+    if (m_state == State::Swimming)
+        return m_swim.chest + glm::vec3(0.0f, 0.3f, 0.0f);
     return m_bones[Pelvis].position + glm::vec3(0.0f, 0.4f, 0.0f);
 }
 
@@ -245,6 +250,7 @@ void Player::step(const PlayerInput& input, float dt)
     case State::GettingUp: stepGettingUp(dt); break;
     case State::InCar: break; // sitIn() places the body
     case State::Hidden: break; // out of sight: nothing moves
+    case State::Swimming: stepSwimming(input, dt); break;
     }
 }
 
@@ -301,6 +307,121 @@ void Player::ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, c
     m_state = State::OnFoot;
     redline::log::info("Thrown through the windscreen");
     startRagdoll(velocity);
+}
+
+namespace {
+
+// Swimming (water milestone 5): treading water upright (pace 0) to a flat-out
+// front crawl (pace 1). `stroke` turns the arms over. The body's lie (how
+// far it tips forward) is given separately to poseToWorld.
+redline::physics::HumanoidPose swimPose(float stroke, float pace, float time)
+{
+    using namespace redline::physics;
+    HumanoidPose p;
+    auto rx = [](float a) { return glm::angleAxis(a, glm::vec3(1, 0, 0)); };
+    auto ry = [](float a) { return glm::angleAxis(a, glm::vec3(0, 1, 0)); };
+    auto rz = [](float a) { return glm::angleAxis(a, glm::vec3(0, 0, 1)); };
+    const float tread = 1.0f - pace;
+    // Treading: arms sculling out to the sides, legs in a slow eggbeater.
+    const float scull = std::sin(time * 3.2f);
+    HumanoidPose t;
+    t.local[UpperArmL] = rz(0.95f) * rx(-0.35f) * ry(0.5f * scull);
+    t.local[UpperArmR] = rz(-0.95f) * rx(-0.35f) * ry(-0.5f * scull);
+    t.local[ForeArmL] = rx(-0.5f) * rz(0.25f * scull);
+    t.local[ForeArmR] = rx(-0.5f) * rz(-0.25f * scull);
+    t.local[ThighL] = rx(-0.55f + 0.3f * std::sin(time * 2.6f)) * rz(0.2f);
+    t.local[ThighR] = rx(-0.55f + 0.3f * std::sin(time * 2.6f + 3.1f)) * rz(-0.2f);
+    t.local[ShinL] = rx(1.0f + 0.25f * std::sin(time * 2.6f + 1.2f));
+    t.local[ShinR] = rx(1.0f + 0.25f * std::sin(time * 2.6f + 4.3f));
+    t.local[Head] = rx(-0.1f);
+    // The crawl: each arm swings all the way round (rotX(-a): forward and up over the head, then
+    // pulled back down under the body), the other half a turn behind; the body rolls toward the
+    // arm that's pulling; the head turns to breathe every other stroke; the legs flutter.
+    HumanoidPose c;
+    const float a = std::fmod(stroke, 6.2831853f);
+    c.local[UpperArmL] = rx(-a) * rz(0.15f);
+    c.local[UpperArmR] = rx(-std::fmod(stroke + 3.1415927f, 6.2831853f)) * rz(-0.15f);
+    // Elbows bend on the recovery (arm out of the water, coming forward), straight on the pull.
+    c.local[ForeArmL] = rx(-0.9f * std::max(std::sin(a), 0.0f));
+    c.local[ForeArmR] = rx(-0.9f * std::max(std::sin(a + 3.1415927f), 0.0f));
+    const float roll = 0.45f * std::sin(a);
+    c.local[Spine] = ry(roll * 0.5f);
+    c.local[Chest] = ry(roll * 0.5f);
+    c.local[Head] = rx(-0.55f) * ry(-roll * 0.6f + 0.6f * std::max(std::sin(stroke * 0.5f), 0.0f) * std::sin(a));
+    const float kick = std::sin(stroke * 3.0f);
+    c.local[ThighL] = rx(0.22f * kick);
+    c.local[ThighR] = rx(-0.22f * kick);
+    c.local[ShinL] = rx(0.25f + 0.2f * std::max(-kick, 0.0f));
+    c.local[ShinR] = rx(0.25f + 0.2f * std::max(kick, 0.0f));
+    c.local[FootL] = rx(0.9f);
+    c.local[FootR] = rx(0.9f);
+    for (int b = 0; b < BoneCount; ++b)
+        p.local[size_t(b)] = glm::slerp(c.local[size_t(b)], t.local[size_t(b)], tread);
+    return p;
+}
+
+} // namespace
+
+void Player::startSwimming()
+{
+    glm::vec3 chest = m_controller.position() + glm::vec3(0.0f, kChestAboveFeet, 0.0f);
+    glm::vec3 vel = velocity();
+    if (m_state == State::Ragdoll) {
+        chest = m_bones[Chest].position;
+        vel = m_ragdoll.velocity(Pelvis);
+        m_ragdoll.deactivate();
+    } else if (m_state == State::InCar) {
+        chest = m_bones[Chest].position;
+        vel = glm::vec3(0.0f);
+    }
+    m_state = State::Swimming;
+    m_stateTime = 0.0f;
+    m_crouched = false;
+    m_diving = false;
+    m_swim.chest = chest;
+    m_swim.velocity = vel;
+    m_swim.yaw = m_yaw;
+    m_swim.pace = 0.0f;
+    m_controller.teleport(chest - glm::vec3(0.0f, kChestAboveFeet, 0.0f));
+    redline::log::info("Into the water");
+}
+
+void Player::stopSwimming(const glm::vec3& feet)
+{
+    teleport(feet, m_swim.yaw);
+}
+
+void Player::stepSwimming(const PlayerInput& input, float dt)
+{
+    const glm::vec3 camForward(std::sin(input.cameraYaw), 0.0f, -std::cos(input.cameraYaw));
+    const glm::vec3 camRight(std::cos(input.cameraYaw), 0.0f, std::sin(input.cameraYaw));
+    water::SwimInput in;
+    in.wish = camForward * input.move.y + camRight * input.move.x;
+    in.sprint = input.sprint && body.canSprint;
+    if (input.crouch)
+        m_diving = !m_diving; // crouch dives; again to come up
+    if (m_diving && m_swim.breath < water::Swimmer::kBreath * 0.15f)
+        m_diving = false;     // lungs bursting: up you go
+    in.dive = m_diving;
+    if (water)
+        m_swim.step(*water, in, swimBottom, dt);
+    // The capsule follows (walls, pier legs and hulls stop it), the swimmer keeps its own height.
+    const glm::vec3 want = m_swim.chest - glm::vec3(0.0f, kChestAboveFeet, 0.0f);
+    m_controller.update(dt, (want - m_controller.position()) / std::max(dt, 1e-4f));
+    const glm::vec3 got = m_controller.position();
+    m_swim.chest.x = got.x;
+    m_swim.chest.z = got.z;
+    if (glm::length(glm::vec2(got.x - want.x, got.z - want.z)) > 0.02f) {
+        // Swam into something: lose the speed going into it.
+        m_swim.velocity.x *= 0.5f;
+        m_swim.velocity.z *= 0.5f;
+    }
+    m_yaw = m_swim.yaw;
+    // The body: tipped forward as the pace picks up (headfirst down when diving), the chest where the swimmer is.
+    const float lie = 1.35f * m_swim.pace + (m_diving && m_swim.depth < 3.0f ? 0.45f : 0.0f);
+    const glm::quat rot = yawRotation(m_yaw) * glm::angleAxis(lie, glm::vec3(1, 0, 0));
+    const glm::vec3 feet = m_swim.chest - rot * m_rig.restJoint(Chest);
+    m_rig.poseToWorld(swimPose(m_swim.stroke, m_swim.pace, m_time), feet, rot, m_bones);
 }
 
 void Player::stepOnFoot(const PlayerInput& input, float dt)

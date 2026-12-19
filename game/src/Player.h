@@ -12,6 +12,7 @@
 #include "fight/FightPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
+#include "water/Swimmer.h"
 
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
@@ -36,7 +37,7 @@ struct PlayerInput {
 
 class Player {
 public:
-    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden };
+    enum class State { OnFoot, Ragdoll, GettingUp, InCar, Hidden, Swimming };
 
     Player(redline::physics::PhysicsWorld& world, const redline::physics::HumanoidRig& rig, const glm::vec3& feet,
            float yaw);
@@ -87,6 +88,17 @@ public:
     void exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity);
     // Thrown out (through the windscreen) by a crash.
     void ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, const glm::vec3& velocity);
+
+    // In deep water (water milestone 5). Set `water` (the sea the swimmer floats in) and `swimBottom`
+    // (the lake bed's height under the player) before each step; the game decides when they go in
+    // (startSwimming: from their feet, a fall or a ragdoll) and when they find their feet or climb out
+    // (stopSwimming: standing at `feet`). Crouch dives and comes back up.
+    water::WaterSampler* water = nullptr;
+    float swimBottom = -1000.0f;
+    void startSwimming();
+    void stopSwimming(const glm::vec3& feet);
+    const water::Swimmer& swimmer() const { return m_swim; }
+    bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
     const char* stateName() const;
@@ -139,6 +151,7 @@ private:
     void stepOnFoot(const PlayerInput& input, float dt);
     void stepRagdoll(const PlayerInput& input, float dt);
     void stepGettingUp(float dt);
+    void stepSwimming(const PlayerInput& input, float dt);
     void startRagdoll(const glm::vec3& velocity);
     void startStagger();
     void recoverFromStagger();
@@ -179,6 +192,10 @@ private:
     float m_recoverBlend = 1.0f;
 
     std::array<redline::physics::BoneTransform, redline::physics::BoneCount> m_bones{};
+
+    water::Swimmer m_swim;
+    bool m_diving = false;
+    static constexpr float kChestAboveFeet = 1.35f; // the walking capsule's feet hang this far under the swimmer's chest
 };
 
 } // namespace sandbox
