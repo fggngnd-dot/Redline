@@ -336,7 +336,7 @@ void EmergencyServices::stepSpikes(CarSystem& cars, const PlayerStatus& player, 
         }
         for (const auto& c : cars.cars())
             if (c->id == m_leaks[i].carId && !c->vehicle->flat(m_leaks[i].wheel)) {
-                c->vehicle->puncture(m_leaks[i].wheel);
+                c->vehicle->deflate(m_leaks[i].wheel); // the quills have let it all out: flat, no bang
                 out.tyresGone.push_back({c->id, c->wheels[size_t(m_leaks[i].wheel)].position});
             }
         m_leaks.erase(m_leaks.begin() + std::ptrdiff_t(i));

@@ -83,6 +83,7 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | birds/pheasant | [Ring-necked pheasant](https://freesound.org/people/MrAuralization/sounds/273726/) | MrAuralization | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/turkey | [Wild Turkey.wav](https://freesound.org/people/itinerantmonk108/sounds/684815/) | itinerantmonk108 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/turkey | [Fowl - Turkey Gobble, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/768391/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/rim_scrape | [S37-35 Car skids on its belly on cement; foley.wav](https://freesound.org/people/craigsmith/sounds/675481/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_glass | [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

@@ -372,6 +372,9 @@ void CarSystem::afterPhysics(float dt)
         const VehicleState& s = c->vehicle->state();
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
+        for (const redline::physics::TyreEvent& e : c->vehicle->takeTyreEvents())
+            if (m_tyreEvents.size() < 64)
+                m_tyreEvents.push_back({c->id, e});
     }
     m_stepCrashes.clear();
     for (const Impact& hit : m_physics.takeImpacts()) {
@@ -476,6 +479,13 @@ Car* CarSystem::find(JPH::BodyID body)
         if (c->vehicle->body() == body)
             return c.get();
     return nullptr;
+}
+
+std::vector<CarTyreEvent> CarSystem::takeTyreEvents()
+{
+    std::vector<CarTyreEvent> out;
+    out.swap(m_tyreEvents);
+    return out;
 }
 
 std::vector<CrashEvent> CarSystem::takeCrashes()

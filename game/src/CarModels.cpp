@@ -1387,6 +1387,54 @@ MeshData buildWheel(const CarDesign& d, bool far)
     return std::move(mb.data());
 }
 
+// Splits a wheel into its rim (everything metal) and its tyre, and folds the
+// tyre into a flat: below the axle the carcass sags most of the way down to
+// the rim and bulges out sideways, the way a flat looks parked or rolling.
+void splitTyre(const MeshData& wheel, const CarDesign& d, MeshData& rimOnly, MeshData& flat)
+{
+    rimOnly = {};
+    flat = {};
+    rimOnly.origin = flat.origin = wheel.origin;
+    const float R = d.wheelRadius, rr = d.rimRadius;
+    const float keep = 0.25f; // how much of the sidewall's height is left at the bottom
+    auto isTyre = [&](const Vertex& v) {
+        return redline::Material(int(v.material + 0.5f)) == Material::Plain &&
+               glm::length(glm::vec2(v.position.y, v.position.z)) > rr + 0.004f;
+    };
+    std::vector<int32_t> mapRim(wheel.vertices.size(), -1), mapFlat(wheel.vertices.size(), -1);
+    for (size_t i = 0; i + 2 < wheel.indices.size(); i += 3) {
+        const uint32_t a = wheel.indices[i], b = wheel.indices[i + 1], c = wheel.indices[i + 2];
+        const bool tyre = isTyre(wheel.vertices[a]) && isTyre(wheel.vertices[b]) && isTyre(wheel.vertices[c]);
+        MeshData& out = tyre ? flat : rimOnly;
+        std::vector<int32_t>& map = tyre ? mapFlat : mapRim;
+        for (uint32_t o : {a, b, c}) {
+            if (map[o] < 0) {
+                map[o] = int32_t(out.vertices.size());
+                Vertex v = wheel.vertices[o];
+                if (tyre) {
+                    const float r = glm::length(glm::vec2(v.position.y, v.position.z));
+                    const float down = r > 1e-4f ? std::max(0.0f, -v.position.y / r) : 0.0f;
+                    const float sag = down * down;
+                    const float nr = rr + (r - rr) * (1.0f - sag * (1.0f - keep));
+                    const float s = r > 1e-4f ? nr / r : 1.0f;
+                    v.position.y *= s;
+                    v.position.z *= s;
+                    v.position.x *= 1.0f + 0.3f * sag * std::clamp((r - rr) / std::max(R - rr, 1e-3f), 0.0f, 1.0f);
+                    v.color *= 0.9f;
+                }
+                out.vertices.push_back(v);
+            }
+            out.indices.push_back(uint32_t(map[o]));
+        }
+    }
+    for (MeshData* m : {&rimOnly, &flat}) {
+        m->bounds = {};
+        for (const Vertex& v : m->vertices)
+            m->bounds.include(v.position + m->origin);
+    }
+}
+
+
 MeshData buildCaliper(const CarDesign& d)
 {
     redline::MeshBuilder mb;
@@ -2614,6 +2662,8 @@ CarModelData buildCarModel(const CarDesign& d)
     }
     out.wheel = buildWheel(d, false);
     out.wheelFar = buildWheel(d, true);
+    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
     out.caliper = buildCaliper(d);
 
     // Physics: the design's engine and handling, with wheels where the body puts them.
@@ -2627,6 +2677,7 @@ CarModelData buildCarModel(const CarDesign& d)
     ps.rearTrack = d.rearTrack;
     ps.wheelRadius = d.wheelRadius;
     ps.wheelWidth = d.tyreWidth;
+    ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
