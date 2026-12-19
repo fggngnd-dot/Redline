@@ -135,3 +135,9 @@ target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 # minutes, determinism, Lake Kaskaw in a west wind.
 add_executable(RedlineWaterChecks WaterChecks.cpp)
 target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
+
+# Boats (water milestone 2): floats at its draft, rights itself, planes at a
+# real centre console's speed and trim, turns and banks the right way, backs
+# up, rides a gale, slams, drifts, holds to dock lines and anchor, determinism.
+add_executable(RedlineBoatChecks BoatChecks.cpp)
+target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)

@@ -114,12 +114,12 @@ float WaterSystem::exposureAt(glm::vec2 xz)
     return glm::mix(glm::mix(a, b, t.x), glm::mix(c, d, t.x), t.y);
 }
 
-float WaterSystem::heightAt(glm::vec2 xz, glm::vec3* normal)
+float WaterSystem::heightAt(glm::vec2 xz, glm::vec3* normal, float ahead)
 {
-    return m_geo.stillLevel + elevation(m_surface, xz, exposureAt(xz), renderAhead, normal);
+    return m_geo.stillLevel + elevation(m_surface, xz, exposureAt(xz), ahead, normal);
 }
 
-glm::vec3 WaterSystem::velocityAt(glm::vec2 xz) { return orbitalVelocity(m_surface, xz, exposureAt(xz), renderAhead); }
+glm::vec3 WaterSystem::velocityAt(glm::vec2 xz, float ahead) { return orbitalVelocity(m_surface, xz, exposureAt(xz), ahead); }
 
 glm::vec2 WaterSystem::windOver(glm::vec2 wind) const
 {
@@ -133,6 +133,7 @@ glm::vec2 WaterSystem::windOver(glm::vec2 wind) const
 void WaterSystem::step(float dt, glm::vec2 wind, float severity, glm::vec3 focus)
 {
     wind = windOver(wind);
+    m_wind = wind;
     const float speed = glm::length(wind);
     const glm::vec2 dir = speed > 0.05f ? wind / speed : glm::vec2(1.0f, 0.0f);
     const int sector = sectorOf(dir);
@@ -163,6 +164,7 @@ void WaterSystem::step(float dt, glm::vec2 wind, float severity, glm::vec3 focus
 void WaterSystem::settle(glm::vec2 wind, float severity, glm::vec3 focus)
 {
     wind = windOver(wind);
+    m_wind = wind;
     const float speed = glm::length(wind);
     const glm::vec2 dir = speed > 0.05f ? wind / speed : glm::vec2(1.0f, 0.0f);
     const glm::vec2 f(focus.x, focus.z);

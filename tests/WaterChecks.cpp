@@ -157,7 +157,7 @@ int main()
                 const float e = ws.exposureAt(x0);
                 const glm::vec3 d = displacement(ws.surface(), x0, e, ws.renderAhead);
                 const glm::vec2 moved = x0 + glm::vec2(d.x, d.z);
-                const float solved = ws.heightAt(moved) - (-1.0f);
+                const float solved = ws.heightAt(moved, nullptr, ws.renderAhead) - (-1.0f);
                 worstSolve = std::max(worstSolve, std::abs(solved - d.y));
                 // The shader's formula at the same still point.
                 glm::vec3 nShader, nGame;

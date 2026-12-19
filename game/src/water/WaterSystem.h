@@ -49,10 +49,11 @@ public:
     // --- Reading the water (anywhere on the map) ---
     // 0 dry land .. 1 the full open-water sea.
     float exposureAt(glm::vec2 xz);
-    // The water surface's height (m, world y) and normal at a fixed place.
-    float heightAt(glm::vec2 xz, glm::vec3* normal = nullptr);
+    // The water surface's height (m, world y) and normal at a fixed place,
+    // `ahead` seconds after the last step (the physics reads 0: the step's own sea).
+    float heightAt(glm::vec2 xz, glm::vec3* normal = nullptr, float ahead = 0.0f);
     // How the surface water moves there (wave orbits; currents come later).
-    glm::vec3 velocityAt(glm::vec2 xz);
+    glm::vec3 velocityAt(glm::vec2 xz, float ahead = 0.0f);
     // Is there lake, sea or river water here (not dry land)?
     bool isWater(glm::vec2 xz) const;
     // Open water upwind of here (m, already scaled to Kaskaw's real-world size).
@@ -75,6 +76,8 @@ public:
     // weather's wind until cleared (negative clears).
     void forceWind(float speed, glm::vec2 dir = {1.0f, 0.0f}) { m_forcedSpeed = speed; m_forcedDir = dir; }
     float forcedWind() const { return m_forcedSpeed; }
+    // The wind over the water at the focus last step (m/s, x east, y = world z): the forced one if set.
+    glm::vec2 wind() const { return m_wind; }
 
 private:
     float exposureOfCell(int cx, int cz);
@@ -95,6 +98,7 @@ private:
     float m_cachedSpeed = 0.0f;
     int stamp() const { return m_windSector + 36 * m_epoch; }
     float m_forcedSpeed = -1.0f;
+    glm::vec2 m_wind{0.0f};
     glm::vec2 m_forcedDir{1.0f, 0.0f};
     struct CellEntry { float exposure; int sector; };
     std::unordered_map<uint64_t, CellEntry> m_cells;
