@@ -1,4 +1,5 @@
 #include "buildings/MarinaPity.h"
+#include "buildings/Collection.h"
 
 #include "Foliage.h"
 #include "GroundMeshes.h"
@@ -495,6 +496,24 @@ glm::vec3 cobBay(const World& world, int cob, int turn, int bay, float* yaw)
     return L.frame.local(c.x + std::cos(phi) * r, cobHeight(cob, phi, turn), c.y + std::sin(phi) * r);
 }
 
+// The Collection's plaques: a bronze panel on a black post at the lane end of each bay.
+void collectionPlaques(const Ctx& c, const World& world)
+{
+    for (const OneOff& car : collection()) {
+        glm::vec3 facing{0.0f};
+        const glm::vec3 at = collectionPlaque(world, car, &facing);
+        const float floorY = at.y - 1.05f;
+        const glm::vec3 side(facing.z, 0.0f, -facing.x);
+        // The post, then a backing board a little bigger than the plate.
+        c.mb.box(glm::vec3(at.x - 0.04f, floorY, at.z - 0.04f) - facing * 0.06f, glm::vec3(at.x + 0.04f, at.y - 0.12f, at.z + 0.04f) - facing * 0.06f,
+                 glm::vec3(0.03f), Material::Metal);
+        const glm::vec3 b0 = at - facing * 0.04f - side * 0.62f - glm::vec3(0, 0.13f, 0), b1 = at - facing * 0.08f + side * 0.62f + glm::vec3(0, 0.13f, 0);
+        c.mb.box(glm::min(b0, b1), glm::max(b0, b1), glm::vec3(0.05f, 0.04f, 0.03f), Material::Metal);
+        if (const SignRef* s = signNamed(car.plaque))
+            wallSign(c.mb, at, facing, 0.15f, *s, 1.2f);
+    }
+}
+
 void buildMarinaPity(MeshBuilder& mb, const World& world, const LandmarkPlacement& site, bool far)
 {
     Ctx c{mb, marinaLayout(world).frame};
@@ -520,6 +539,7 @@ void buildMarinaPity(MeshBuilder& mb, const World& world, const LandmarkPlacemen
     husk(c, false);
     bridge(c);
     plazaDressing(c, false);
+    collectionPlaques(c, world);
 }
 
 void buildMarinaInteriors(MeshBuilder& mb, const World& world, const LandmarkPlacement& site)

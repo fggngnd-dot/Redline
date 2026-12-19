@@ -85,7 +85,11 @@ add_library(RedlineGame STATIC
     src/buildings/Buildings.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
+    src/buildings/Collection.cpp
+    src/buildings/CollectionView.cpp
     src/buildings/MarinaPity.h
+    src/buildings/Collection.h
+    src/buildings/CollectionView.h
     src/buildings/Elevator.h
     src/buildings/TowerSystem.cpp
     src/buildings/TowerSystem.h
