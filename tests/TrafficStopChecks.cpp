@@ -336,14 +336,16 @@ int main()
         services.requestTrafficStop(false);
         run(sim, 2.5f, brakeInput);
         check(services.trafficStop().active(), "lit up again", int(services.trafficStop().phase));
-        // Off down the street, then hard left/right at whatever is ahead: just keep going.
+        // Pull out round the car parked ahead (wheel hard over, then straighten), off down the
+        // street, then hard left/right at whatever is ahead: just keep going.
         int steerTick = 0;
         const float took = run(
             sim, 40.0f,
             [&] {
                 SimInput in;
                 in.drive.throttle = 1.0f;
-                in.drive.steer = (++steerTick / 240) % 2 ? 0.25f : -0.25f;
+                ++steerTick;
+                in.drive.steer = steerTick < 100 ? -0.6f : steerTick < 140 ? 0.3f : steerTick < 240 ? 0.0f : (steerTick / 240) % 2 ? 0.25f : -0.25f;
                 return in;
             },
             [&] { return services.wanted().stars() > 0; });

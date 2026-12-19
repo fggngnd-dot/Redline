@@ -541,8 +541,19 @@ int main()
             r.step(in);
         };
         auto cruiseRig = [&](Rig& r, float kmh) {
+            bool told = false;
             for (int i = 0; i < 60 * 150 && r.kmh() < kmh; ++i) {
                 holdRig(r, kmh + 3.0f);
+                if (!told && (rollOfV(*r.trailer) > 15.0f || rollOfV(*r.tractor) > 15.0f)) {
+                    told = true; // (a rig must never lean over on a straight run-up: say how it happened)
+                    std::printf("    !! leaning on the run-up at step %d: %.1f km/h gear %d, roll %.1f/%.1f, wheels %d+%d, "
+                                "y %.2f/%.2f, vy %.2f/%.2f, articulation %.1f, gear down %d\n",
+                                i, double(r.kmh()), r.tractor->state().gear, double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
+                                r.tractor->state().wheelsOnGround, r.trailer->state().wheelsOnGround,
+                                double(r.tractor->state().position.y), double(r.trailer->state().position.y),
+                                double(r.tractor->state().velocity.y), double(r.trailer->state().velocity.y),
+                                double(glm::degrees(r.hitch->articulation())), int(r.trailer->landingGearDown()));
+                }
                 if (std::getenv("REDLINE_TRACE") && i % 5 == 0)
                     std::printf("    cruise i=%d %.1f km/h gear %d art %.1f roll %.1f/%.1f wheels %d+%d y %.2f/%.2f susp %.2f %.2f %.2f %.2f / %.2f %.2f %.2f %.2f pre %.3f low %.2f/%.2f\n", i, double(r.kmh()), r.tractor->state().gear,
                                 double(glm::degrees(r.hitch->articulation())), double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
@@ -618,6 +629,8 @@ int main()
                             float& tractorRoll, bool slosh = true) {
             Rig r(tm, trailerModel, slosh, settings);
             r.park(60);
+            if (rollOfV(*r.trailer) > 15.0f || rollOfV(*r.tractor) > 15.0f)
+                std::printf("    !! leaning after parking: roll %.1f/%.1f\n", double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)));
             cruiseRig(r, 30.0f);
             std::printf("    (rig after the run-up: %.1f km/h, gear %d, roll %.1f/%.1f deg, wheels %d+%d)\n", double(r.kmh()),
                         r.tractor->state().gear, double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
