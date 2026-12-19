@@ -428,11 +428,32 @@ comes is the nearest, from a real station, through real traffic.
   and siren only when it's serious). Firefighters put out burning cars with
   hoses before they explode.
 
+- **Chases that get ended.** Two stars in a car and a cruiser that has caught
+  up lines its front bumper up with your back wheel, matches your speed and
+  steers in: the PIT maneuver, and round you go. Officers keep it under 35 mph
+  (from five stars they stop caring) and won't try it with people close by. From
+  three stars, cars that are still on their way to you are sent to get ahead
+  instead: an officer waits with a spike strip and throws it across your lanes
+  as you come up. From four stars two cars close the whole road, just past a
+  junction, so the side street is your way out if you're quick. Quills let a
+  tyre down over several seconds, one by one, and they don't care whose tyre
+  it is: yours, a cruiser's, or some commuter's. Stop the car with officers
+  about and they box you in, walk up and pull you out of it. Every car in a
+  roadblock drove there from its station; if none can get ahead of you in time,
+  there's no roadblock.
+
+  ![Two cruisers across the road behind a spike strip](docs/screenshots/pursuit-roadblock.jpg)
+  ![The same trap at night](docs/screenshots/pursuit-roadblock-night.jpg)
+
 New keys: **J** sets the nearest car on fire, **K** makes the nearest person
 collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
 `--injure-at N`, `--service-cam F W D A H` (W 6 = a police dog), `--no-patrols`, `--noservices`, `--noradio`,
-`--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
-collapse, a shooting and a getaway with no window.
+`--radio-demo FILE.wav`, `--roadblock F N` (one N junctions ahead at frame F,
+while driving), `--roadblock-spikes`, `--roadblock-cam D A H L`. The dev menu's
+WORLD page can put a roadblock ahead of you or switch the chase tactics off.
+Checks: `RedlineServicesChecks` runs a car fire, a collapse, a shooting and a
+getaway with no window; `RedlinePursuitChecks` runs a PIT, a spike strip, a
+roadblock, a long chase and an arrest at the wheel.
 
 ## Visual pass 1: trees, towers, light and air
 
