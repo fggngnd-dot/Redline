@@ -59,6 +59,7 @@ EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, in
     const int truck = carModelWithLivery(Livery::Army), apc = carModelWithLivery(Livery::ArmyApc);
     m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
     m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
+    m_armyAir.army = true;
 }
 
 int EmergencyServices::modelOf(const ServiceUnit& u) const
@@ -101,6 +102,9 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_pit = {};
     m_air = {};
     m_airRequest = false;
+    m_armyAir = {};
+    m_armyAir.army = true;
+    m_armyAirRequest = false;
     m_trapRequest = 0;
     m_block = {};
     m_strips.clear();
@@ -913,7 +917,8 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
-    stepAir(w, physics, player, time, dt);
+    stepAir(m_air, m_airRequest, w, physics, player, time, dt, out);
+    stepAir(m_armyAir, m_armyAirRequest, w, physics, player, time, dt, out);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;
@@ -1090,7 +1095,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
 
     // Ending a chase: the PIT, the roadblock and its spikes.
     if (m_blockRequest > 0) {
-        stageRoadblock(w, traffic, player, m_blockRequest, std::max(m_blockRequestCars, 1), time);
+        stageRoadblock(w, traffic, player, m_blockRequest, std::max(m_blockRequestCars, 1), time, m_blockRequestArmy);
         m_blockRequest = 0;
     }
     m_carStillFor = player.car && glm::length(xz(player.velocity)) < 1.2f ? m_carStillFor + dt : 0.0f;
@@ -1267,7 +1272,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
 
     switch (u.phase) {
     case P::Blocking:
-        blockingUnit(w, traffic, people, player, u, *a, time);
+        blockingUnit(w, traffic, people, physics, player, u, *a, time, dt, out);
         return;
     case P::Driving: {
         // Where to: the suspect if they're in sight, otherwise where they were last placed.

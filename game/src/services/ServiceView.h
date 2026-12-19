@@ -23,6 +23,7 @@
 namespace sandbox {
 
 class Simulation;
+struct AirUnit;
 
 // How strongly a light bar's flash lights up the street and walls around it
 // (its red/blue wash), 0..1 for each side: x = the left (red) half, y = the
@@ -70,9 +71,9 @@ private:
     };
     const LightBar& lightBar(const Simulation& sim, int model);
 
-    void drawAir(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
+    void drawAir(const Simulation& sim, const AirUnit& a, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
                  std::vector<redline::LocalLight>* lights);
-    std::unique_ptr<redline::Mesh> m_heli, m_heliRotor, m_heliTail, m_heliWhite, m_heliRed, m_heliGreen;
+    std::unique_ptr<redline::Mesh> m_heli, m_armyHeli, m_heliRotor, m_heliTail, m_heliWhite, m_heliRed, m_heliGreen;
 
     std::map<int, LightBar> m_bars;
     // Police dogs: one shepherd build, skinned per dog every frame.

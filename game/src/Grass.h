@@ -53,8 +53,11 @@ public:
     // Builds up to `budget` missing cells near `view` (nearest first) and
     // drops cells left far behind.
     void update(const World& world, const glm::vec3& view, int budget);
-    // Adds the cells near `view` to a frame's draws (flag 128: fades out with distance).
-    void draw(std::vector<redline::MeshInstance>& instances, const glm::vec3& view) const;
+    // Adds the cells near `view` to a frame's draws (flag 128: fades out with
+    // distance; flag 1024: each cell bends in the wind where it is, from
+    // trees::localWindAt at `time`, or `forcedWind` everywhere).
+    void draw(std::vector<redline::MeshInstance>& instances, const glm::vec3& view, float time = 0.0f,
+              const glm::vec3* forcedWind = nullptr) const;
     void clear() { m_cells.clear(); }
     size_t cellCount() const { return m_cells.size(); }
 

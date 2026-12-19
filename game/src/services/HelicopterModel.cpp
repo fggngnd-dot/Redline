@@ -39,9 +39,12 @@ void fin(MeshBuilder& mb, const std::array<glm::vec2, 4>& zy, float half, const 
 
 } // namespace
 
-redline::MeshData body()
+redline::MeshData body(bool army)
 {
     MeshBuilder mb;
+    // The Guard's: olive drab over a darker belly and tail, no checkers.
+    const glm::vec3 kWhite = army ? glm::vec3(0.24f, 0.26f, 0.13f) : heli::kWhite;
+    const glm::vec3 kBlue = army ? glm::vec3(0.11f, 0.12f, 0.065f) : heli::kBlue;
     // The cabin and tail boom, nose to tail.
     mb.loft({{{0, -0.42f, 2.62f}, 0.1f, 0.08f, kWhite},
              {{0, -0.4f, 2.45f}, 0.42f, 0.3f, kWhite},
@@ -103,7 +106,7 @@ redline::MeshData body()
         mb.box({x - 0.1f, -1.4f, -0.1f}, {x + 0.1f, -1.37f, 0.5f}, kBlack, Material::Plain, false);
     }
     // The checkered band every Shy Town police car wears, along the boom.
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < (army ? 0 : 8); ++i)
         for (int row = 0; row < 2; ++row) {
             const float z = -2.95f - float(i) * 0.16f, r = 0.245f - float(i) * 0.0055f;
             const float y = 0.315f + float(i) * 0.0085f + (row ? 0.0f : -0.075f);
@@ -116,6 +119,22 @@ redline::MeshData body()
     mb.cylinder({0.0f, -1.0f, 1.5f}, 0.05f, 0.14f, kBlack, Material::Metal, 10);
     mb.ellipsoid({0.0f, -1.04f, 1.5f}, {0.16f, 0.16f, 0.2f}, kBlack, Material::Plain, 16, 12);
     bar(mb, {0.0f, 0.75f, -2.0f}, {0.0f, 1.35f, -2.35f}, 0.008f, kBlack, Material::Plain); // a whip aerial
+    if (army) {
+        // Stub wings with a rocket pod each, and a rifle on a pintle in each door.
+        const glm::vec3 kGun{0.03f, 0.03f, 0.03f};
+        for (float s : {-1.0f, 1.0f}) {
+            mb.box({s * 0.9f - (s > 0 ? 0.0f : 0.75f), -0.32f, -0.35f}, {s * 0.9f + (s > 0 ? 0.75f : 0.0f), -0.26f, 0.15f}, kBlue, Material::Paint, false);
+            mb.loft({{{s * 1.5f, -0.55f, 0.55f}, 0.04f, 0.04f, kBlue},
+                     {{s * 1.5f, -0.55f, 0.4f}, 0.17f, 0.17f, kBlue},
+                     {{s * 1.5f, -0.55f, -0.7f}, 0.17f, 0.17f, kBlue},
+                     {{s * 1.5f, -0.55f, -0.8f}, 0.1f, 0.1f, kBlack}},
+                    X, Y, 14, Material::Paint);
+            bar(mb, {s * 1.5f, -0.35f, -0.1f}, {s * 1.5f, -0.28f, -0.1f}, 0.03f, kBlue, Material::Metal);
+            bar(mb, {s * 0.98f, -0.3f, -0.1f}, {s * 1.08f, -0.05f, -0.1f}, 0.025f, kGun, Material::Metal);
+            mb.box({s * 1.1f - 0.05f, -0.1f, -0.45f}, {s * 1.1f + 0.05f, 0.0f, 0.05f}, kGun, Material::Metal, false);
+            bar(mb, {s * 1.1f, -0.05f, 0.05f}, {s * 1.1f, -0.05f, 0.75f}, 0.018f, kGun, Material::Metal);
+        }
+    }
     return mb.data();
 }
 
