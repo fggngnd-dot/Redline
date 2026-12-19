@@ -65,6 +65,10 @@ private:
     std::unordered_map<uint32_t, float> m_drumAngle; // by traffic agent id
     // The medical examiner's cot and body bag; the mail carrier's satchel.
     std::unique_ptr<redline::Mesh> m_cot, m_bodyBag, m_satchel;
+    std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
+    std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
+    void buildYardMeshes();
+    void drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     float m_lastTime = 0.0f;
 };
 

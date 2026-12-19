@@ -928,7 +928,7 @@ void Simulation::lookAround(const SimInput& input)
         o.forward = z.forward;
         o.halfLength = z.halfLength;
         o.halfWidth = z.halfWidth;
-        o.stalled = true;
+        o.stalled = !z.stop;
         m_scratchObstacles.push_back(o);
     }
 
@@ -1071,6 +1071,8 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
         return best && m_city->sendCoroner(*m_world, *m_traffic, *m_peds, best);
     }
     case city::CrewKind::Mail: return m_city->sendMailCarrier(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::SchoolBus: return m_city->sendSchoolBus(*m_world, *m_traffic, near);
+    case city::CrewKind::Landscaper: return m_city->sendLandscapers(*m_world, *m_traffic, *m_peds, near);
     default: break;
     }
     return false;

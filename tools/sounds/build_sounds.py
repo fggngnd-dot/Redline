@@ -192,6 +192,14 @@ SOUNDS = [
     ('city/body_bag_zip', 'hit', [T(536237, 0.0, 0.86), T(536233, 0.0, 1.0)]),
     # Mail carriers (city/MailCarriers.cpp): a house's metal mailbox lid clacking shut.
     ('city/mailbox_lid', 'hit', [T(824996, 1.15, 1.9), T(50736, 0.0, 0.2)]),
+    # School buses (city/SchoolBuses.cpp): a school bus's folding front door opening (the air
+    # brakes are the garbage truck's city/air_brake).
+    ('city/bus_door', 'hit', [T(451696, 0.05, 1.85)]),
+    # Landscapers (city/Landscapers.cpp): a 166cc push mower running, a two-stroke grass trimmer
+    # at full throttle, a leaf blower blowing.
+    ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
+    ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
+    ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically
