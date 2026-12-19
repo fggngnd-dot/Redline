@@ -108,6 +108,7 @@ private:
     std::vector<EdgeSample> m_edgeShown; // eased, so glows fade in and out
     float m_lastTime = -1.0f;
     float m_frameDt = 0.0f;
+    float m_now = 0.0f; // game time of this frame (for the shooters' fading glow)
     float m_shownHealth = 1.0f;  // the pale "just lost" chunk drains to the real value
     float m_healthHold = 0.0f;   // seconds left before it starts draining
     float m_lastHealth = 1.0f;
