@@ -344,6 +344,12 @@ bool CityServices::parkingFilter(const void* context, const ParkedSlot& slot)
     if (!self || !self->enabled || !self->m_world)
         return true;
     const Face f{slot.faceBx, slot.faceBz, slot.faceSide};
+    // A snow ban on: everyone moved their car, bar the odd one (towed).
+    if (self->banNow(*self->m_world, f) != SnowBan::None)
+        return scofflaw(slot.id) && !self->m_towedSlots.count(slot.id);
+    // Dibs: the spot's been dug out and its owner's out; a chair holds it.
+    if (self->m_dibs && !snowRoute(*self->m_world, f) && dibsItem(slot.id, self->m_day) != 0)
+        return false;
     if (!sweepToday(*self->m_world, f, self->m_clock))
         return true;
     // Sweeping day: people moved their cars last night. The odd one forgot (and gets towed).
@@ -1058,7 +1064,7 @@ bool CityServices::sendParkingAide(const World& w, PedestrianSystem& people, glm
     return true;
 }
 
-void CityServices::ticket(const World& w, const Car& car, bool playerCar)
+void CityServices::ticket(const World& w, const Car& car, bool playerCar, const char* why, int amount)
 {
     (void)w;
     m_tickets[car.id] = m_day;
@@ -1066,9 +1072,9 @@ void CityServices::ticket(const World& w, const Car& car, bool playerCar)
     if (playerCar) {
         CityEvent e;
         e.kind = CityEvent::Kind::Ticket;
-        e.amount = kStreetCleaningTicket;
+        e.amount = amount;
         e.position = car.current.position;
-        e.text = "Parking ticket: street cleaning, $" + std::to_string(kStreetCleaningTicket);
+        e.text = std::string("Parking ticket: ") + why + ", $" + std::to_string(amount);
         m_events.push_back(e);
     }
 }
@@ -1370,9 +1376,12 @@ void CityServices::checkPlayerCar(const World& w, const CityInput& in, TrafficSy
     const bool hours = weekday(m_clock) < 5 && m_hour >= kSweepFrom && m_hour < kSweepTo;
     // Left far away (not a physics car): towed on the clock once its street's sweeper is due.
     const CarSystem::RememberedCar& rem = cars.rememberedLastCar();
-    if (rem.active && hours) {
-        Face f;
-        if (faceAt(w, flat(rem.position), f) && sweepToday(w, f, m_clock) && m_hour >= sweepHour(w, f) - 0.5f) {
+    Face remFace;
+    const bool remOnStreet = rem.active && faceAt(w, flat(rem.position), remFace);
+    const SnowBan remBan = remOnStreet ? banNow(w, remFace) : SnowBan::None;
+    const bool remSwept = remOnStreet && hours && sweepToday(w, remFace, m_clock) && m_hour >= sweepHour(w, remFace) - 0.5f;
+    if (remOnStreet && (remSwept || remBan != SnowBan::None)) {
+        {
             const auto& lots = impoundLots(w);
             int lot = 0;
             float best = 1e30f;
@@ -1386,9 +1395,11 @@ void CityServices::checkPlayerCar(const World& w, const CityInput& in, TrafficSy
             m_impounded.push_back({rem.model, rem.paint, rem.damage, lot, m_day});
             CityEvent t;
             t.kind = CityEvent::Kind::Ticket;
-            t.amount = kStreetCleaningTicket;
+            t.amount = remSwept ? kStreetCleaningTicket : kSnowBanTicket;
             t.position = rem.position;
-            t.text = "Parking ticket: street cleaning, $" + std::to_string(kStreetCleaningTicket);
+            t.text = std::string("Parking ticket: ") +
+                     (remSwept ? "street cleaning" : remBan == SnowBan::Overnight ? "winter overnight parking ban" : "2-inch snow route ban") +
+                     ", $" + std::to_string(t.amount);
             m_events.push_back(t);
             CityEvent e;
             e.kind = CityEvent::Kind::Towed;
@@ -1476,6 +1487,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             coronerDirector(w, in, *traffic, *people);
             mailDirector(w, in, *traffic, *people);
             snowDirector(w, in, *traffic);
+            banDirector(w, in, cars);
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);

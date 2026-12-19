@@ -3671,8 +3671,14 @@ int run(int argc, char** argv)
             }
         }
         if (opt.cityCam >= 0 && frame >= opt.cityCam && !sim.city().crews().empty()) {
-            // Screenshot helper: frame the newest city crew's truck or worker.
-            const auto& crew = *sim.city().crews().back();
+            // Screenshot helper: frame the newest city crew's truck or worker (of the kind
+            // --city-crew sent, if it did: other crews may have turned up since).
+            const sandbox::city::Crew* pick = sim.city().crews().back().get();
+            if (opt.cityCrew >= 0)
+                for (const auto& c : sim.city().crews())
+                    if (int(c->kind) == opt.cityCrew)
+                        pick = c.get();
+            const auto& crew = *pick;
             glm::vec3 subject{0.0f};
             float facing = 0.0f, lookUp = 1.2f;
             bool have = false;

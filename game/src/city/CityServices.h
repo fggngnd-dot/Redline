@@ -471,6 +471,23 @@ public:
     int plowPasses() const { return m_plowPasses; } // faces plowed by a truck you could see
     int saltPasses() const { return m_saltPasses; }
     float plowMetres() const { return m_plowMetres; }
+    // ---- Snow bans and dibs (winter S4b; city/SnowBans.cpp) ----
+    // Which ban, if any, is on for this face right now.
+    SnowBan banNow(const World& world, const Face& f) const;
+    bool twoInchBan() const { return m_twoInchBan; }
+    // Dibs chairs out on the side streets (a big snow lying).
+    bool dibsOut() const { return m_dibs; }
+    int day() const { return m_day; }
+    int banTows() const { return m_banTows; }
+    int dibsNotes() const { return m_dibsNotes; }
+    // Hold the ban and dibs state as set (tests): skip the weather's say.
+    bool holdSnowRules = false;
+    void setSnowRules(bool twoInchBan, bool dibs, float dayOfYear)
+    {
+        m_twoInchBan = twoInchBan;
+        m_dibs = dibs;
+        m_dayOfYear = dayOfYear;
+    }
 
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
@@ -527,6 +544,7 @@ private:
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
     void snowDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    void banDirector(const World& w, const CityInput& in, CarSystem& cars);
     void stepSnowPlow(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, float dt);
     bool faceNeedsPlow(const World& w, const Face& f, bool* salt) const;
     void finishPlowFace(const World& w, Crew& c, const Face& f, bool sawIt);
@@ -544,7 +562,7 @@ private:
     void checkPlayerCar(const World& w, const CityInput& in, TrafficSystem* traffic, PedestrianSystem* people, CarSystem& cars);
     bool planGarbage(const World& w, Crew& c, int bx, int bz);
     bool blockDone(const World& w, int bx, int bz) const;
-    void ticket(const World& w, const Car& car, bool playerCar);
+    void ticket(const World& w, const Car& car, bool playerCar, const char* why = "street cleaning", int amount = kStreetCleaningTicket);
     TrafficAgent* truckOf(TrafficSystem& traffic, const Crew& c) const;
 
     const std::vector<CarModelData>& m_models;
@@ -557,6 +575,13 @@ private:
     const weather::WeatherSystem* m_weather = nullptr;
     int m_plowPasses = 0, m_saltPasses = 0;
     float m_plowMetres = 0.0f, m_plowCooldown = 0.0f;
+    // Snow bans and dibs.
+    float m_dayOfYear = 196.0f;
+    bool m_twoInchBan = false, m_dibs = false;
+    float m_banCooldown = 0.0f, m_myCarOnBan = 0.0f, m_myCarInDibs = 0.0f;
+    uint64_t m_dibsTaken = 0; // the dibs spot your car is in (slot id)
+    int m_dibsStage = 0;      // 0 nothing yet, 1 the note, 2 the tyre
+    int m_banTows = 0, m_dibsNotes = 0;
     // School buses: blocks a bus has stopped at this run (morning or afternoon), stops made.
     std::unordered_set<uint64_t> m_busServed;
     int m_busRun = -1; // dayIndex * 2 + (afternoon)

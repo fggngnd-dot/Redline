@@ -1380,6 +1380,93 @@ int main()
         run(sim, 2.0f);
     }
 
+    std::printf("Snow bans and dibs:\n");
+    {
+        check(overnightBanSeason(340.0f) && overnightBanSeason(20.0f) && !overnightBanSeason(100.0f) && !overnightBanSeason(200.0f),
+              "the overnight ban runs December 1 to April 1", 1.0);
+        int mile = 0, routes = 0, faces = 0, dibs = 0, slots = 0;
+        const glm::vec3 me0 = sim.player().feet();
+        for (int bz = w.blockZ(me0.z) - 25; bz <= w.blockZ(me0.z) + 25; ++bz)
+            for (int bx = w.blockX(me0.x) - 25; bx <= w.blockX(me0.x) + 25; ++bx)
+                for (int side = 0; side < 4; ++side) {
+                    const Face f{bx, bz, side};
+                    if (!faceGeometry(w, f).street)
+                        continue;
+                    ++faces;
+                    mile += overnightBanStreet(w, f);
+                    routes += snowRoute(w, f);
+                }
+        for (uint64_t id = 1; id < 20000; ++id) {
+            ++slots;
+            dibs += dibsItem(id * 7919u, 30) != 0;
+        }
+        std::printf("    (%d street faces: %d on mile streets, %d snow routes)\n", faces, mile, routes);
+        check(mile > 0 && mile < routes && routes < faces / 2, "the bans cover the arterials, not the side streets", double(routes) / faces);
+        check(dibs > slots / 8 && dibs < slots / 4, "about one side-street spot in six held with dibs", double(dibs) / slots);
+
+        freshScene(sim);
+        // A parked car on a snow route near the player, and the 2-inch ban declared.
+        const glm::vec3 me = sim.player().feet();
+        const Car* parked = nullptr;
+        float best = 1e30f;
+        for (const auto& c : sim.cars().cars()) {
+            Face f;
+            if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f) || !snowRoute(w, f))
+                continue;
+            const float d = glm::length(c->current.position - me);
+            if (d < best)
+                best = d, parked = c.get();
+        }
+        if (!parked) {
+            // None in view: walk to the nearest snow route and wait for the street to fill in.
+            float bestF = 1e30f;
+            glm::vec2 to{me.x, me.z};
+            for (int bz = w.blockZ(me.z) - 6; bz <= w.blockZ(me.z) + 6; ++bz)
+                for (int bx = w.blockX(me.x) - 6; bx <= w.blockX(me.x) + 6; ++bx)
+                    for (int side = 0; side < 4; ++side) {
+                        const Face f{bx, bz, side};
+                        if (!snowRoute(w, f))
+                            continue;
+                        const FaceGeometry g = faceGeometry(w, f);
+                        const glm::vec2 mid = g.kerb(g.length() * 0.5f, 1.5f);
+                        const float d = glm::length(mid - glm::vec2(me.x, me.z));
+                        if (d < bestF)
+                            bestF = d, to = mid;
+                    }
+            sim.dropPlayerAt(to.x, to.y, 0.0f);
+            run(sim, 6.0f);
+            const glm::vec3 me2 = sim.player().feet();
+            for (const auto& c : sim.cars().cars()) {
+                Face f;
+                if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f) || !snowRoute(w, f))
+                    continue;
+                const float d = glm::length(c->current.position - me2);
+                if (d < best)
+                    best = d, parked = c.get();
+            }
+        }
+        check(parked != nullptr, "a car parked on a snow route nearby", best);
+        if (parked) {
+            const uint32_t id = parked->id;
+            const int tows = city.banTows(), towed = city.carsTowed();
+            city.holdSnowRules = true;
+            city.setSnowRules(true, true, 20.0f);
+            Face f;
+            faceAt(w, {parked->current.position.x, parked->current.position.z}, f);
+            check(city.banNow(w, f) == SnowBan::TwoInch, "its street is under the 2-inch ban", int(city.banNow(w, f)));
+            const float took = run(sim, 420.0f, [&] {
+                for (const auto& c : sim.cars().cars())
+                    if (c->id == id)
+                        return false;
+                return true;
+            });
+            check(city.banTows() > tows, "ticketed for the snow ban", city.banTows() - tows);
+            check(city.carsTowed() > towed, "and towed away", took);
+            city.setSnowRules(false, false, 196.0f);
+            city.holdSnowRules = false;
+        }
+    }
+
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("\n%s (%d failed, %.1f s)\n", g_failures ? "FAILED" : "All city services checks passed", g_failures, secs);
     return g_failures ? 1 : 0;

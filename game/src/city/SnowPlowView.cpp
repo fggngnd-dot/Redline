@@ -130,6 +130,123 @@ void CityView::buildWinterMeshes()
     }
     for (int k = 0; k < 3; ++k)
         m_berm[k] = std::make_unique<Mesh>(buildBerm(101u + uint32_t(k) * 17u));
+
+    // ---- The ban signs (S4b): white plates on their own posts ----
+    const glm::vec3 white{0.95f, 0.95f, 0.93f}, red{0.78f, 0.06f, 0.05f}, black{0.05f, 0.05f, 0.05f}, post{0.35f, 0.36f, 0.38f};
+    {
+        // WINTER OVERNIGHT PARKING BAN / NO PARKING 3 AM - 7 AM / DEC 1 - APR 1 / TOW ZONE
+        MeshBuilder mb;
+        mb.box({-0.03f, 0.0f, -0.03f}, {0.03f, 2.6f, 0.03f}, post, Material::Metal);
+        mb.box({-0.23f, 1.85f, 0.03f}, {0.23f, 2.55f, 0.036f}, white, Material::Plain);
+        mb.box({-0.23f, 2.38f, 0.036f}, {0.23f, 2.55f, 0.039f}, red, Material::Plain); // the red head band
+        for (float y : {2.42f, 2.48f}) // its white lettering
+            mb.box({-0.19f, y, 0.039f}, {0.19f, y + 0.03f, 0.041f}, white, Material::Plain);
+        mb.box({-0.2f, 2.25f, 0.036f}, {0.2f, 2.31f, 0.039f}, red, Material::Plain);   // NO PARKING
+        mb.box({-0.17f, 2.14f, 0.036f}, {0.17f, 2.19f, 0.039f}, black, Material::Plain); // 3 AM - 7 AM
+        mb.box({-0.15f, 2.05f, 0.036f}, {0.15f, 2.09f, 0.039f}, black, Material::Plain); // DEC 1 - APR 1
+        mb.box({-0.2f, 1.89f, 0.036f}, {0.2f, 1.98f, 0.039f}, red, Material::Plain);   // TOW ZONE strip
+        mb.box({-0.21f, 1.85f, 0.03f}, {0.21f, 1.86f, 0.04f}, red, Material::Plain);
+        m_banSign = std::make_unique<Mesh>(mb.data());
+    }
+    {
+        // SNOW ROUTE / NO PARKING IF 2 IN. OF SNOW: a red-bordered plate, a snowflake.
+        MeshBuilder mb;
+        mb.box({-0.03f, 0.0f, -0.03f}, {0.03f, 2.5f, 0.03f}, post, Material::Metal);
+        mb.box({-0.24f, 1.9f, 0.03f}, {0.24f, 2.45f, 0.036f}, red, Material::Plain);
+        mb.box({-0.21f, 1.93f, 0.036f}, {0.21f, 2.42f, 0.038f}, white, Material::Plain);
+        mb.box({-0.18f, 2.33f, 0.038f}, {0.18f, 2.39f, 0.04f}, red, Material::Plain);   // SNOW ROUTE
+        const glm::vec3 flake{0.1f, 0.35f, 0.75f};
+        for (int k = 0; k < 3; ++k) { // the snowflake: three crossed bars
+            const size_t first = mb.vertexCount();
+            mb.box({-0.06f, -0.008f, 0.0f}, {0.06f, 0.008f, 0.003f}, flake, Material::Plain);
+            mb.transformFrom(first, glm::mat3_cast(glm::angleAxis(float(k) * kPi / 3.0f, glm::vec3(0, 0, 1))), {0.0f, 2.21f, 0.038f});
+        }
+        for (float y : {2.06f, 1.99f})
+            mb.box({-0.17f, y, 0.038f}, {0.17f, y + 0.035f, 0.04f}, black, Material::Plain); // NO PARKING IF 2 IN. OF SNOW
+        m_routeSign = std::make_unique<Mesh>(mb.data());
+    }
+    // ---- Dibs (S4b): what holds a dug-out spot ----
+    {
+        // 1: a kitchen chair, wooden, its paint chipped.
+        MeshBuilder mb;
+        const glm::vec3 wood{0.42f, 0.27f, 0.15f};
+        for (float x : {-0.19f, 0.19f})
+            for (float z : {-0.19f, 0.19f})
+                mb.box({x - 0.02f, 0.0f, z - 0.02f}, {x + 0.02f, 0.45f, z + 0.02f}, wood, Material::Plain);
+        mb.box({-0.22f, 0.45f, -0.22f}, {0.22f, 0.49f, 0.22f}, wood * 1.1f, Material::Plain);
+        for (float x : {-0.19f, 0.19f})
+            mb.box({x - 0.02f, 0.49f, -0.21f}, {x + 0.02f, 0.95f, -0.17f}, wood, Material::Plain);
+        for (float y : {0.62f, 0.78f, 0.9f})
+            mb.box({-0.19f, y, -0.21f}, {0.19f, y + 0.05f, -0.18f}, wood, Material::Plain);
+        m_dibs[0] = std::make_unique<Mesh>(mb.data());
+    }
+    {
+        // 2: a folding lawn chair, aluminium tubes and green-and-white webbing.
+        MeshBuilder mb;
+        const glm::vec3 alu{0.7f, 0.71f, 0.73f}, green{0.1f, 0.45f, 0.2f};
+        for (float x : {-0.25f, 0.25f}) {
+            mb.box({x - 0.012f, 0.0f, -0.25f}, {x + 0.012f, 0.02f, 0.25f}, alu, Material::Metal);
+            mb.box({x - 0.012f, 0.0f, 0.22f}, {x + 0.012f, 0.4f, 0.25f}, alu, Material::Metal);
+            mb.box({x - 0.012f, 0.38f, -0.25f}, {x + 0.012f, 0.4f, 0.25f}, alu, Material::Metal);
+            mb.box({x - 0.012f, 0.4f, -0.27f}, {x + 0.012f, 0.85f, -0.24f}, alu, Material::Metal);
+        }
+        for (int i = 0; i < 5; ++i) {
+            const float z = -0.2f + float(i) * 0.1f;
+            mb.box({-0.25f, 0.385f, z}, {0.25f, 0.395f, z + 0.06f}, i % 2 ? white : green, Material::Plain);
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float y = 0.45f + float(i) * 0.1f;
+            mb.box({-0.25f, y, -0.26f}, {0.25f, y + 0.06f, -0.255f}, i % 2 ? white : green, Material::Plain);
+        }
+        m_dibs[1] = std::make_unique<Mesh>(mb.data());
+    }
+    // 3: a traffic cone (CityView's own, m_cone).
+    {
+        // 4: a laundry basket, blue plastic.
+        MeshBuilder mb;
+        const glm::vec3 blue{0.12f, 0.3f, 0.7f};
+        mb.box({-0.3f, 0.0f, -0.22f}, {0.3f, 0.02f, 0.22f}, blue, Material::Plain);
+        mb.box({-0.3f, 0.0f, -0.22f}, {0.3f, 0.3f, -0.2f}, blue, Material::Plain, false);
+        mb.box({-0.3f, 0.0f, 0.2f}, {0.3f, 0.3f, 0.22f}, blue, Material::Plain, false);
+        mb.box({-0.3f, 0.0f, -0.22f}, {-0.28f, 0.3f, 0.22f}, blue, Material::Plain, false);
+        mb.box({0.28f, 0.0f, -0.22f}, {0.3f, 0.3f, 0.22f}, blue, Material::Plain, false);
+        m_dibs[3] = std::make_unique<Mesh>(mb.data());
+    }
+    {
+        // 5: a sawhorse, scuffed yellow.
+        MeshBuilder mb;
+        const glm::vec3 yellow{0.85f, 0.65f, 0.08f};
+        mb.box({-0.5f, 0.7f, -0.05f}, {0.5f, 0.78f, 0.05f}, yellow, Material::Plain);
+        for (float x : {-0.42f, 0.42f})
+            for (float z : {-1.0f, 1.0f}) {
+                const size_t first = mb.vertexCount();
+                mb.box({-0.025f, 0.0f, -0.025f}, {0.025f, 0.75f, 0.025f}, yellow * 0.9f, Material::Plain);
+                mb.transformFrom(first, glm::mat3_cast(glm::angleAxis(z * 0.3f, glm::vec3(1, 0, 0))), {x, 0.0f, z * 0.2f});
+            }
+        m_dibs[4] = std::make_unique<Mesh>(mb.data());
+    }
+    {
+        // 6: an orange hardware-store bucket with a push broom stood in it.
+        MeshBuilder mb;
+        mb.cylinder({0.0f, 0.0f, 0.0f}, 0.15f, 0.36f, {0.95f, 0.42f, 0.05f}, Material::Plain, 14);
+        mb.box({-0.012f, 0.1f, -0.012f}, {0.012f, 1.35f, 0.012f}, {0.55f, 0.4f, 0.25f}, Material::Plain);
+        mb.box({-0.25f, 1.35f, -0.04f}, {0.25f, 1.42f, 0.04f}, {0.15f, 0.15f, 0.15f}, Material::Plain);
+        m_dibs[5] = std::make_unique<Mesh>(mb.data());
+    }
+    {
+        // 7: two milk crates, one on the other.
+        MeshBuilder mb;
+        const glm::vec3 crate{0.7f, 0.08f, 0.06f};
+        for (int k = 0; k < 2; ++k) {
+            const float y = float(k) * 0.28f;
+            mb.box({-0.17f, y, -0.17f}, {0.17f, y + 0.02f, 0.17f}, crate, Material::Plain);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                mb.box({float(sx) * 0.17f - 0.01f, y, -0.17f}, {float(sx) * 0.17f + 0.01f, y + 0.27f, 0.17f}, crate, Material::Plain, false);
+                mb.box({-0.17f, y, float(sx) * 0.17f - 0.01f}, {0.17f, y + 0.27f, float(sx) * 0.17f + 0.01f}, crate, Material::Plain, false);
+            }
+        }
+        m_dibs[6] = std::make_unique<Mesh>(mb.data());
+    }
 }
 
 void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
@@ -199,6 +316,80 @@ void CityView::drawWinter(const Simulation& sim, float blend, const glm::vec3& v
                                glm::vec4(0.22f * (1.0f - age) * k * std::min(1.0f, a->speed / 10.0f), 0.0f, 0.0f, 288.0f)});
             }
         }
+    }
+
+    // ---- Ban signs, on their streets all winter ----
+    {
+        const bool winter = overnightBanSeason(sim.weather().dayOfYear());
+        const float signRange = 140.0f;
+        for (int bz = w.blockZ(eye.y - signRange); bz <= w.blockZ(eye.y + signRange); ++bz)
+            for (int bx = w.blockX(eye.x - signRange); bx <= w.blockX(eye.x + signRange); ++bx) {
+                if (w.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                for (int side = 0; side < 4; ++side) {
+                    const Face f{bx, bz, side};
+                    const FaceGeometry g = faceGeometry(w, f);
+                    if (!g.street || glm::length((g.from + g.to) * 0.5f - eye) > signRange + g.length() * 0.5f)
+                        continue;
+                    const bool ban = overnightBanStreet(w, f), route = snowRoute(w, f);
+                    if (!route)
+                        continue;
+                    const float yaw = std::atan2(g.out.x, g.out.y);
+                    // Snow route signs stay up all year; the overnight ban's go up in the winter.
+                    for (float a = 15.0f; a < g.length() - 10.0f; a += 55.0f) {
+                        const glm::vec2 p = g.kerb(a, 0.4f);
+                        if (glm::length(p - eye) > signRange)
+                            continue;
+                        const float y = w.groundHeight(p) < -50.0f ? 0.0f : w.settings().kerbHeight;
+                        out.push_back({m_routeSign.get(), yawOnly(yaw + kPi * 0.5f), glm::vec3(p.x, y, p.y)});
+                        if (ban && winter) {
+                            const glm::vec2 q = g.kerb(a + 24.0f, 0.4f);
+                            out.push_back({m_banSign.get(), yawOnly(yaw + kPi * 0.5f), glm::vec3(q.x, y, q.y)});
+                        }
+                    }
+                }
+            }
+    }
+
+    // ---- Dibs on the side streets ----
+    if (cs.dibsOut()) {
+        const float dibsRange = 90.0f;
+        for (int bz = w.blockZ(eye.y - dibsRange); bz <= w.blockZ(eye.y + dibsRange); ++bz)
+            for (int bx = w.blockX(eye.x - dibsRange); bx <= w.blockX(eye.x + dibsRange); ++bx) {
+                if (w.blockKind(bx, bz) != BlockKind::Urban)
+                    continue;
+                const uint64_t key = blockKey(bx, bz);
+                auto it = m_slotCache.find(key);
+                if (it == m_slotCache.end()) {
+                    if (m_slotCache.size() > 400)
+                        m_slotCache.clear();
+                    std::vector<ParkedSlot> slots;
+                    parkedCarsForBlock(w, bx, bz, slots);
+                    it = m_slotCache.emplace(key, std::move(slots)).first;
+                }
+                for (const ParkedSlot& s : it->second) {
+                    if (glm::length(glm::vec2(s.position.x, s.position.z) - eye) > dibsRange)
+                        continue;
+                    const int item = dibsItem(s.id, cs.day());
+                    if (item == 0 || snowRoute(w, {s.faceBx, s.faceBz, s.faceSide}))
+                        continue;
+                    // Something's driven into the spot: the chair's knocked aside, on its back.
+                    bool knocked = false;
+                    for (const auto& car : sim.cars().cars())
+                        if (glm::length(glm::vec2(car->current.position.x - s.position.x, car->current.position.z - s.position.z)) < 2.2f)
+                            knocked = true;
+                    const Mesh* mesh = item == 3 ? m_cone.get() : m_dibs[size_t(item - 1)].get();
+                    const float jitter = (hashF(int(s.id & 0xffff), 1, 5u) - 0.5f) * 0.6f;
+                    glm::mat3 r = yawOnly(s.yaw + jitter);
+                    glm::vec3 at = s.position + glm::vec3(0.0f, 0.02f, 0.0f);
+                    if (knocked) {
+                        const glm::vec3 side = r * glm::vec3(1.0f, 0.0f, 0.0f);
+                        r = r * glm::mat3_cast(glm::angleAxis(1.45f, glm::vec3(0, 0, 1)));
+                        at += side * 1.3f + glm::vec3(0.0f, 0.2f, 0.0f);
+                    }
+                    out.push_back({mesh, r, at});
+                }
+            }
     }
 
     // ---- Ridges of plowed snow along the kerbs ----

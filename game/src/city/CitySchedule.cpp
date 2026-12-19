@@ -3,6 +3,7 @@
 #include "../Random.h"
 #include "../ShyTown.h"
 #include "../Streets.h"
+#include "../roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -165,6 +166,51 @@ float sweepHour(const World& w, const Face& f)
 }
 
 bool scofflaw(uint64_t slotId) { return hashOf(slotId, 0x5C0F) % 7u == 0u; }
+
+// ---- Snow bans ------------------------------------------------------------------------
+
+namespace {
+roads::StreetClass faceClass(const World& w, const Face& f)
+{
+    switch (f.side) {
+    case 0: return w.roads().classX(f.bx, f.bz);
+    case 1: return w.roads().classX(f.bx, f.bz + 1);
+    case 2: return w.roads().classZ(f.bx, f.bz);
+    default: return w.roads().classZ(f.bx + 1, f.bz);
+    }
+}
+} // namespace
+
+bool overnightBanStreet(const World& w, const Face& f)
+{
+    return faceGeometry(w, f).street && faceClass(w, f) == roads::StreetClass::Mile;
+}
+
+bool snowRoute(const World& w, const Face& f)
+{
+    if (!faceGeometry(w, f).street)
+        return false;
+    const roads::StreetClass c = faceClass(w, f);
+    return c == roads::StreetClass::Mile || c == roads::StreetClass::HalfMile;
+}
+
+bool overnightBanSeason(float dayOfYear)
+{
+    // December 1 is day 334 (335 in a leap year: a day either way doesn't matter); April 1 is day 90.
+    return dayOfYear >= 334.0f || dayOfYear < 90.0f;
+}
+
+int dibsItem(uint64_t slotId, int day)
+{
+    // About one spot in five on a snowed-in side street; the same spots day to day
+    // (people keep "their" spot all winter), the odd one changes.
+    const uint64_t h = hashOf(slotId, 0xD1B5);
+    if (h % 5u != 0u)
+        return 0;
+    if (hashOf(slotId, uint64_t(day), 0xD1B6) % 9u == 0u)
+        return 0; // in it today (or given up)
+    return 1 + int((h >> 8) % uint64_t(kDibsKinds));
+}
 
 // ---- Potholes ---------------------------------------------------------------------------
 
