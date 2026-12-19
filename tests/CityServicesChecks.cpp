@@ -546,10 +546,20 @@ int main()
         const glm::vec3 me = sim.player().feet();
         Pedestrian* owner = nullptr;
         float best = 120.0f;
+        // Not someone hemmed in by parked cars: the officer can't squeeze
+        // through a one-metre gap between bumpers (a crowd-steering gap, not
+        // what this checks), and whether that happens depends on where the
+        // world happened to park its cars.
+        auto besideParkedCars = [&](glm::vec3 at) {
+            for (const auto& car : sim.cars().cars())
+                if (glm::length(glm::vec2(car->current.position.x - at.x, car->current.position.z - at.z)) < 9.0f)
+                    return true;
+            return false;
+        };
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) &&
                 p->role == Pedestrian::Role::Civilian && !p->keep && !p->stationed &&
-                glm::length(p->position - me) < best) {
+                glm::length(p->position - me) < best && !besideParkedCars(p->position)) {
                 best = glm::length(p->position - me);
                 owner = p.get();
             }
@@ -594,6 +604,12 @@ int main()
                         if (const Pedestrian* q = sim.pedestrians().find(id))
                             std::printf("    person at %.1f %.1f %.1f state %d goal %d %.1f %.1f\n", q->position.x, q->position.y, q->position.z, int(q->state),
                                         int(q->orders.hasGoal), q->orders.goal.x, q->orders.goal.y);
+                    for (const auto& car : sim.cars().cars())
+                        if (glm::length(glm::vec2(car->current.position.x + 207.0f, car->current.position.z + 920.0f)) < 14.0f)
+                            std::printf("    car at %.1f %.1f %.1f\n", car->current.position.x, car->current.position.y, car->current.position.z);
+                    for (const auto& q : sim.pedestrians().people())
+                        if (glm::length(glm::vec2(q->position.x + 207.0f, q->position.z + 920.0f)) < 10.0f)
+                            std::printf("    ped %u at %.1f %.1f state %d role %d\n", q->id, q->position.x, q->position.z, int(q->state), int(q->role));
                     if (const Pedestrian* o = sim.pedestrians().find(ownerId))
                         std::printf("    owner at %.1f %.1f %.1f dog %.1f %.1f %.1f\n", o->position.x, o->position.y, o->position.z, o->dogPos.x, o->dogPos.y, o->dogPos.z);
                 }
@@ -844,6 +860,13 @@ int main()
                     continue;
                 const TrafficAgent* a = sim.traffic().findAgent(c->agent);
                 const Livery livery = a && a->model >= 0 ? carCatalogue()[size_t(a->model)].livery : Livery::None;
+                if (c->bring == construction::Haul && std::getenv("CITY_HAUL")) {
+                    static int lastPhase = -1;
+                    if (int(c->phase) != lastPhase) {
+                        lastPhase = int(c->phase);
+                        std::printf("    haul crew %u phase %d loaded %d loads %d livery %d at %.0f s\n", c->id, lastPhase, int(c->loaded), c->loads, int(livery), double(sim.time()));
+                    }
+                }
                 if (c->bring == construction::Haul && livery == Livery::DumpTruck) {
                     dumpTruck |= c->phase == Crew::Phase::Working;
                     if (!c->loaded)
