@@ -8,7 +8,8 @@
 // the animal control officer's catch pole, ComEdy line trucks' booms, bucket
 // and outriggers, the rats, their burrows and the baiter's bait, and the
 // building sites' excavators and contractors' trucks (dump bodies, mixer
-// drums, boom truck cranes).
+// drums, boom truck cranes), the medical examiner's cot and body bag, and
+// the mail carrier's satchel.
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -62,6 +63,8 @@ private:
     std::unique_ptr<redline::Mesh> m_exTracks, m_exHouse, m_exBoom, m_exStick, m_exBucket, m_dirt;
     std::unique_ptr<redline::Mesh> m_dumpBody, m_dumpLoad, m_drum, m_chute, m_craneTurret, m_craneBoom, m_hook, m_rope, m_liftLoad;
     std::unordered_map<uint32_t, float> m_drumAngle; // by traffic agent id
+    // The medical examiner's cot and body bag; the mail carrier's satchel.
+    std::unique_ptr<redline::Mesh> m_cot, m_bodyBag, m_satchel;
     float m_lastTime = 0.0f;
 };
 

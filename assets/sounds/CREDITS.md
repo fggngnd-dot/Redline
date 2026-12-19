@@ -107,6 +107,13 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | city/rat | [ratSqueak.wav](https://freesound.org/people/Zabuhailo/sounds/143125/) | Zabuhailo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/rat | [20240319_142259_1 distressed rat](https://freesound.org/people/macohibs/sounds/728086/) | macohibs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/rubble_dump | [excavator tearing up cobblestone street, dumping](https://freesound.org/people/Petrosilia/sounds/698748/) | Petrosilia | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/camera_shutter | [DSLR Shutter Slow 001.wav](https://freesound.org/people/ristooooo1/sounds/539134/) | ristooooo1 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/camera_shutter | [DSLR Shutter fast 003.wav](https://freesound.org/people/ristooooo1/sounds/539131/) | ristooooo1 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/camera_shutter | [DSLR Shutter fast 005.wav](https://freesound.org/people/ristooooo1/sounds/539137/) | ristooooo1 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/body_bag_zip | [Zipper Regular Pull Deep 02](https://freesound.org/people/Rudmer_Rotteveel/sounds/536237/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/body_bag_zip | [Zipper Regular Pull 02](https://freesound.org/people/Rudmer_Rotteveel/sounds/536233/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/mailbox_lid | [Residential mailbox lid](https://freesound.org/people/SoundsLikeYukon/sounds/824996/) | SoundsLikeYukon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/mailbox_lid | [Mailbox Metal Flap.wav](https://freesound.org/people/RutgerMuller/sounds/50736/) | RutgerMuller | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

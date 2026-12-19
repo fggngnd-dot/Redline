@@ -44,6 +44,9 @@ public:
     int ratSqueaks() const { return m_squeaks; }
     float nearestSqueak() const { return m_nearestSqueak; } // flat metres, closest squeak so far (tests)
     int rubbleDumps() const { return m_rubbleDumps; }
+    int shutters() const { return m_shutters; }     // the medical examiner's camera
+    int zips() const { return m_zips; }             // a body bag zipped shut
+    int mailboxLids() const { return m_lids; }      // a mailbox lid clacking shut
     // How loud each working loop is right now (0..1).
     float packerGain() const;
     float broomGain() const;
@@ -71,7 +74,7 @@ private:
     void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid;
     Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
@@ -80,6 +83,7 @@ private:
     int m_ratCount = -1, m_squeaks = 0;
     float m_nearestSqueak = 1e9f;
     int m_bucketCount = -1, m_rubbleDumps = 0;
+    int m_photoCount = -1, m_shutters = 0, m_zipCount = -1, m_zips = 0, m_lidCount = -1, m_lids = 0;
 };
 
 } // namespace sandbox::city

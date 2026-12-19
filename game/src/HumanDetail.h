@@ -14,6 +14,11 @@
 #include <redline/Mesh.h>
 
 #include <glm/vec3.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+#include <array>
+#include <unordered_map>
+#include <string>
 #include <vector>
 
 namespace redline {
@@ -31,8 +36,35 @@ struct HumanTextures {
 
 // Bakes the skin layers and draws the hair atlas into `lib` (before it is
 // built). Leaves the layers at -1 if assets/human/base.obj is missing.
+// Also registers the character packs found in assets/characters/.
 void registerHumanTextures(redline::TextureLibrary& lib);
 const HumanTextures& humanTextures();
+
+// A character built offline in Blender (tools/characters/build_character.py):
+// its shape as one MakeHuman target, and skin maps baked from a sculpted,
+// painted high-resolution copy (assets/characters/<name>/). The body uses the
+// base mesh's own UVs; the face (forehead to under the chin, ear to ear) has
+// a layer of its own in MakeHuman's unwrapped-face layout, about four times
+// the detail; the rest of the head's UV island is split into `tiles` layers
+// along v (each overlapping its neighbours by `margin`).
+struct CharacterPack {
+    std::string name;
+    std::string target;           // path under assets/, for the body's shape
+    float headMinY = 5.0f;        // UV islands whose centre (base mesh, decimetres) is above this are the head;
+    glm::vec4 headUV{0, 0, 1, 1}; // the head island's UV box (u0, v0, u1, v1)
+    int tiles = 2;
+    float margin = 0.02f;
+    int bodyLayer = -1;
+    std::vector<int> headLayers;  // one per tile
+    int faceLayer = -1;
+    // The face layer's UVs: base.obj face index (every group counted) -> u, v per corner.
+    std::unordered_map<int, std::array<glm::vec2, 4>> faceUV;
+    bool valid() const { return bodyLayer >= 0 && int(headLayers.size()) == tiles && (faceUV.empty() || faceLayer >= 0); }
+};
+// The pack called `name` if it was found and registered, else null.
+const CharacterPack* characterPack(const std::string& name);
+// The packs the game looks for in assets/characters/.
+const std::vector<const char*>& characterPackNames();
 
 // What the hair grows on, in metres, model space (feet at y = 0, facing +Z).
 struct Scalp {

@@ -186,6 +186,12 @@ SOUNDS = [
     # turning, and an excavator's buckets of stone crashing into a truck body.
     ('city/mixer', 'loop', [T(686070, 4.0, 16.0)]),
     ('city/rubble_dump', 'hit', [T(698748, 152.0, 155.0), T(698748, 80.6, 83.6), T(698748, 47.8, 51.0), T(698748, 64.8, 67.6)]),
+    # The medical examiner (city/CoronerCrews.cpp): a DSLR's mirror and shutter, a long zip pulled
+    # shut (heavy zipper pulls standing in for the body bag's).
+    ('city/camera_shutter', 'hit', [T(539134, 0.0, 0.7), T(539131, 0.0, 0.4), T(539137, 0.0, 0.5)]),
+    ('city/body_bag_zip', 'hit', [T(536237, 0.0, 0.86), T(536233, 0.0, 1.0)]),
+    # Mail carriers (city/MailCarriers.cpp): a house's metal mailbox lid clacking shut.
+    ('city/mailbox_lid', 'hit', [T(824996, 1.15, 1.9), T(50736, 0.0, 0.2)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

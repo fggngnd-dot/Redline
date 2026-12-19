@@ -37,13 +37,16 @@ enum class Livery {
     DumpTruck,  // a red cab, a steel dump body (drawn by the game so it can tip)
     Mixer,      // a white cab, a ready-mix drum (drawn by the game so it can turn), the chute at the back
     BoomTruck,  // a white cab with a yellow band, a flatbed and a telescopic crane behind the cab
+    // More of the city's vans (city/CoronerCrews.cpp, city/MailCarriers.cpp).
+    Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
+    Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
 };
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
-           l == Livery::BoomTruck;
+           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l); }

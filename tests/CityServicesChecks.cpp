@@ -762,9 +762,12 @@ int main()
         if (cbx == bx && cbz == bz) {
             city.ageBaiting(6);
             sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            // (The ones already out run home first: count once they've had time to get there.)
             int later = 0;
+            const float from = sim.time() + 15.0f;
             run(sim, 25.0f, [&] {
-                later = std::max(later, ratsOn());
+                if (sim.time() >= from)
+                    later = std::max(later, ratsOn());
                 return false;
             });
             check(later < out, "a week on, the rats have died off", later);
@@ -934,6 +937,122 @@ int main()
         sites.speed = 1.0f;
         sites.cityWork = true;
         sim.godMode = false;
+    }
+
+    std::printf("The medical examiner takes a body away:\n");
+    {
+        g_events.clear();
+        sim.godMode = true; // (the player only watches)
+        // Someone shot dead on the sidewalk near the player.
+        const glm::vec3 me = sim.player().feet();
+        Pedestrian* victim = nullptr;
+        float best = 60.0f;
+        for (const auto& p : sim.pedestrians().people())
+            if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) && p->role == Pedestrian::Role::Civilian &&
+                !p->keep && !p->stationed && !p->dog && glm::length(p->position - me) > 6.0f && glm::length(p->position - me) < best) {
+                best = glm::length(p->position - me);
+                victim = p.get();
+            }
+        check(victim != nullptr, "someone near the player", best);
+        if (victim) {
+            const uint32_t id = victim->id;
+            sim.pedestrians().wound(*victim, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f, glm::vec3(0.0f),
+                                    victim->bones[redline::physics::Head].position, sandbox::damage::Organ::Brain, -1);
+            const Pedestrian* v = sim.pedestrians().find(id);
+            check(v && v->wounds.dead, "killed outright", v ? v->wounds.dead : 0);
+            const int removed = city.bodiesRemoved(), photos = city.photosTaken(), zips = city.bagsZipped();
+            const int shutters = g_audio->shutters(), zipsHeard = g_audio->zips();
+            bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
+            glm::vec3 cotFrom{0.0f};
+            const float took = run(sim, 600.0f, [&] {
+                const Crew* c = nullptr;
+                for (const auto& cp : city.crews())
+                    if (cp->kind == CrewKind::Coroner && cp->body == id)
+                        c = cp.get();
+                if (c) {
+                    van = true;
+                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                        coronerModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Coroner;
+                    for (uint32_t pid : c->people)
+                        if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                            photographed |= p->activity == motion::Activity::PhoneText;
+                            kneeling |= p->orders.action == Pedestrian::Action::Kneel;
+                        }
+                    if (c->cotOut && !cot) {
+                        cot = true;
+                        cotFrom = c->cot;
+                    }
+                    if (c->cotOut && c->bagged) {
+                        bagOnCot = true;
+                        wheeled |= glm::length(c->cot - cotFrom) > 1.5f;
+                    }
+                }
+                return city.bodiesRemoved() > removed && !sim.pedestrians().find(id);
+            });
+            check(van, "a medical examiner's van came", took);
+            check(coronerModel, "the Chevrolay removal van", coronerModel);
+            check(city.photosTaken() - photos >= 4, "the body photographed from round about", city.photosTaken() - photos);
+            check(photographed, "camera up to the eye", photographed);
+            check(kneeling, "an investigator down beside the body", kneeling);
+            check(g_audio->shutters() > shutters, "the shutter heard (recorded)", g_audio->shutters() - shutters);
+            check(cot, "the cot came out of the back", cot);
+            check(city.bagsZipped() > zips && bagOnCot, "the body bagged on the cot", city.bagsZipped() - zips);
+            check(g_audio->zips() > zipsHeard, "the zip heard (recorded)", g_audio->zips() - zipsHeard);
+            check(wheeled, "wheeled to the van", wheeled);
+            check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
+            check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
+        }
+        sim.godMode = false;
+    }
+
+    std::printf("A mail carrier walks a block of houses:\n");
+    {
+        // Monday to Saturday, from 10 AM: the next mail morning, a little after ten.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.5f - hour + 24.0f, 24.0f), false);
+        if (sandbox::city::weekday(sim.body().clock()) == 6)
+            sim.body().passTime(24.0f, false);
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        const bool houses = findHouses(w, city, glm::vec2(me.x, me.z), 4, bx, bz);
+        check(houses, "a block of houses", houses);
+        if (houses) {
+            const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f);
+            // Stand on the corner, out of the truck's way.
+            const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            run(sim, 2.0f);
+            const int delivered = city.mailDelivered(), lids = g_audio->mailboxLids();
+            const bool sent = city.sendMailCarrier(w, sim.traffic(), sim.pedestrians(), mid);
+            check(sent, "a carrier sent", sent);
+            bool mailTruck = false, posting = false, satchelOut = false, leftOff = false;
+            uint32_t crewId = 0;
+            size_t houseCount = 0;
+            const float took = run(sim, 600.0f, [&] {
+                const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Mail);
+                if (!c)
+                    return crewId != 0;
+                crewId = c->id;
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent)) {
+                    mailTruck |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Mail;
+                    houseCount = std::max(houseCount, c->mailStops.size());
+                }
+                for (uint32_t pid : c->people)
+                    if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                        satchelOut |= !p->hidden;
+                        posting |= p->activity == motion::Activity::WashWindow;
+                    }
+                leftOff |= c->phase == Crew::Phase::Leaving;
+                return leftOff;
+            });
+            check(mailTruck, "the Oshgosh delivery truck", mailTruck);
+            check(satchelOut, "the carrier out with the satchel", satchelOut);
+            check(posting, "mail into the boxes", posting);
+            check(houseCount >= 2 && city.mailDelivered() - delivered >= int(houseCount), "every house round the block",
+                  city.mailDelivered() - delivered);
+            check(g_audio->mailboxLids() > lids, "mailbox lids heard (recorded)", g_audio->mailboxLids() - lids);
+            check(leftOff, "back in the truck and on to the next block", took);
+        }
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
