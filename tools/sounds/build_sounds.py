@@ -356,7 +356,7 @@ def fetch_all(ids, cache, key, meta):
         for s in r['results']:
             path = os.path.join(cache, f"{s['id']}.ogg")
             if not os.path.exists(path):
-                data = urllib.request.urlopen(urllib.request.Request(s['previews']['preview-hq-ogg'], headers=UA)).read()
+                data = urllib.request.urlopen(urllib.request.Request(s['previews']['preview-hq-ogg'], headers=UA), timeout=60).read()
                 open(path, 'wb').write(data)
             meta[str(s['id'])] = {k2: s[k2] for k2 in ('name', 'license', 'username', 'url')}
             print('  got', s['id'], s['name'])

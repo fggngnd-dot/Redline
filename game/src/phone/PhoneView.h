@@ -33,6 +33,9 @@ public:
 
     // Plays what the phone asked for, and stops the ringtone once nobody's calling.
     void playSounds(const Phone& phone, const PhoneOutput& out);
+    // The pad buzzes like the phone in Teo's pocket: a pulse with each ring (when
+    // he isn't holding it), a tick for a text.
+    void padFeel(redline::Window& window, const Phone& phone, const PhoneOutput& out, float strength);
     // `hidden`: no HUD this frame (still keeps the ringtone going).
     void drawHud(redline::Renderer& renderer, glm::ivec2 size, const Phone& phone, const PhoneContext& ctx, float uiScale = 1.0f);
     // The words being said on a call (caption under the middle of the screen).
@@ -48,6 +51,7 @@ private:
     redline::OverlayCanvas m_hud;
     bool m_ready = false;
     std::shared_ptr<redline::audio::Voice> m_ring;
+    float m_nextBuzz = 0.0f;
     std::string m_captionWho, m_captionText;
     float m_captionUntil = 0.0f, m_clock = 0.0f;
     uint32_t m_take = 0;

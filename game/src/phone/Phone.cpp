@@ -604,8 +604,25 @@ void Phone::step(const PhoneInput& input, const PhoneContext& ctx, float dt, Pho
     else if (m_up && in.back && m_call.state == CallState::None && !wasRinging)
         putAway(out);
 
+    stepBattery(ctx, dt);
     watchWorld(ctx);
     stepAmbient(ctx, out);
+}
+
+void Phone::stepBattery(const PhoneContext& ctx, float dt)
+{
+    // Per real second: about 3% a minute with the screen on or on a call, a quarter
+    // of a percent a minute in the pocket, and a car charger adds 15% a minute.
+    m_charging = ctx.driving;
+    const float use = (m_raise > 0.0f || onCall()) ? 0.0005f : 0.00004f;
+    m_battery += (m_charging ? 0.0025f - use : -use) * dt;
+    m_battery = std::clamp(m_battery, 0.03f, 1.0f);
+    if (m_battery < 0.2f && !m_charging && !m_warnedLow) {
+        m_warnedLow = true;
+        notify("Low battery", "20% left. Plug it in: any car has a charger.");
+    }
+    if (m_battery > 0.3f)
+        m_warnedLow = false;
 }
 
 void Phone::showForTest(const std::string& name)
@@ -650,6 +667,7 @@ void Phone::save(std::ostream& out) const
 {
     out << "phone settings " << settings.ringtone << ' ' << settings.notifySound << ' ' << int(settings.silent) << ' '
         << settings.wallpaper << ' ' << settings.textSize << ' ' << int(settings.doNotDisturb) << ' ' << m_missed << '\n';
+    out << "phone battery " << m_battery << '\n';
     for (const Thread& t : m_threads) {
         out << "phone thread " << t.contact << ' ' << t.unread << '|';
         for (size_t i = 0; i < t.replies.size(); ++i)
@@ -700,6 +718,10 @@ bool Phone::loadLine(const std::string& line)
         if (!text.empty() && text[0] == ' ')
             text.erase(0, 1);
         threadFor(contact).messages.push_back({fromTeo != 0, text, time});
+    } else if (what == "battery") {
+        float b = m_battery;
+        if (in >> b)
+            m_battery = std::clamp(b, 0.03f, 1.0f);
     } else if (what == "called") {
         std::string contact;
         float time = 0.0f;

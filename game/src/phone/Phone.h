@@ -183,6 +183,12 @@ public:
 
     PhoneSettings settings;
 
+    // Battery, 0..1: the screen drains it, a car charger fills it. It never quite dies
+    // (a warning at 20%), so a call for help always goes through.
+    float battery() const { return m_battery; }
+    bool charging() const { return m_charging; }
+    void setBatteryForTest(float b) { m_battery = b; }
+
     // ---- From the game ----
     // A text arrives (notification, sound, badge). `replies`: what Teo can say back.
     void receiveText(const std::string& contact, const std::string& text, const std::vector<std::string>& replies = {});
@@ -221,6 +227,7 @@ private:
     void stepCall(const PhoneInput& input, const PhoneContext& ctx, float dt, PhoneOutput& out);
     void stepScreens(const PhoneInput& input, const PhoneContext& ctx, PhoneOutput& out);
     void stepAmbient(const PhoneContext& ctx, PhoneOutput& out);
+    void stepBattery(const PhoneContext& ctx, float dt);
     void watchWorld(const PhoneContext& ctx);
     void dial(const Contact& c, const PhoneContext& ctx, PhoneOutput& out);
     void dial911(int kind, const PhoneContext& ctx, PhoneOutput& out);
@@ -244,6 +251,9 @@ private:
     std::string m_thread;          // open Yapp thread
     int m_missed = 0;
     float m_clock = 0.0f;          // real seconds (banners)
+    float m_battery = 0.86f;
+    bool m_charging = false;
+    bool m_warnedLow = false;
     float m_nextRing = 0.0f;
     float m_nextAmbient = 600.0f;  // game seconds
     float m_lastTime = -1.0f;

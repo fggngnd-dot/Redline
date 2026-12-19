@@ -466,6 +466,45 @@ void checkSave()
     check(!loaded.loadLine("body weight 80"), "other lines are left for the rest of the game");
 }
 
+void checkBattery()
+{
+    std::printf("Battery:\n");
+    Rig r;
+    r.ctx.canHold = true;
+    const float start = r.phone.battery();
+    r.run(60.0f);
+    const float pocket = start - r.phone.battery();
+    check(pocket > 0.0f && pocket < 0.01f, "in the pocket it barely drains (per minute)", pocket);
+    r.press(key(&PhoneInput::toggle));
+    const float before = r.phone.battery();
+    r.run(60.0f);
+    const float used = before - r.phone.battery();
+    check(used > pocket * 5.0f, "the screen on drains it much faster", used);
+    r.press(key(&PhoneInput::back));
+    r.phone.setBatteryForTest(0.21f);
+    r.run(400.0f, [&] { return r.phone.battery() < 0.2f; });
+    r.run(0.2f);
+    bool warned = false;
+    for (const Notification& n : r.phone.notifications())
+        warned = warned || n.title == "Low battery";
+    check(warned, "a warning at 20%");
+    r.phone.setBatteryForTest(0.05f);
+    r.run(600.0f);
+    check(r.phone.battery() >= 0.03f, "it never quite dies (a call for help always goes through)", r.phone.battery());
+    r.ctx.driving = true;
+    const float low = r.phone.battery();
+    r.run(60.0f);
+    check(r.phone.charging() && r.phone.battery() - low > 0.1f, "a car charger fills it", r.phone.battery() - low);
+    std::ostringstream out;
+    r.phone.save(out);
+    Phone loaded;
+    std::istringstream in(out.str());
+    std::string line;
+    while (std::getline(in, line))
+        loaded.loadLine(line);
+    check(std::abs(loaded.battery() - r.phone.battery()) < 0.001f, "the charge is saved", loaded.battery());
+}
+
 void checkSounds()
 {
     std::printf("Sounds (real recordings, assets/sounds/phone):\n");
@@ -504,6 +543,7 @@ int main(int argc, char** argv)
     part("law", checkLaw);
     part("keys", checkKeys);
     part("save", checkSave);
+    part("battery", checkBattery);
     part("sounds", checkSounds);
     std::printf(g_failures ? "\n%d phone check(s) FAILED\n" : "\nAll phone checks passed\n", g_failures);
     return g_failures ? 1 : 0;

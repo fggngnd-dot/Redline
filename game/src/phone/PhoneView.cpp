@@ -210,6 +210,24 @@ void PhoneView::playSounds(const Phone& phone, const PhoneOutput& out)
     }
 }
 
+void PhoneView::padFeel(redline::Window& window, const Phone& phone, const PhoneOutput& out, float strength)
+{
+    if (strength <= 0.0f)
+        return;
+    const float now = phone.realTime();
+    for (PhoneSound s : out.sounds)
+        if (s == PhoneSound::Notify)
+            window.rumble(0.0f, 0.25f * strength, 0.1f);
+    if (phone.ringing() && !phone.up()) {
+        if (now >= m_nextBuzz) {
+            window.rumble(0.3f * strength, 0.15f * strength, 0.4f); // the buzz, then a pause, like a real vibrate pattern
+            m_nextBuzz = now + 1.4f;
+        }
+    } else {
+        m_nextBuzz = 0.0f;
+    }
+}
+
 void PhoneView::setCaption(const std::string& who, const std::string& text, float seconds)
 {
     m_captionWho = who;
@@ -322,10 +340,23 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         m_hud.rect({scrAt.x + scr.x - 92.0f * s + float(b) * 7.0f * s, scrAt.y + 28.0f * s - bh}, {5.0f * s, bh},
                    b < ctx.signal ? ink : ink.withAlpha(0.3f));
     }
+    float statusLeft = scrAt.x + scr.x - 98.0f * s; // right edge of the words left of the bars
+    // Battery: the fill shows what's left, red under 20%, green on a charger.
+    {
+        const float bat = phone.battery();
+        const glm::vec2 b0(scrAt.x + scr.x - 54.0f * s, scrAt.y + 15.0f * s);
+        m_hud.frame(b0, {30.0f * s, 14.0f * s}, 1.5f * s, ink);
+        m_hud.rect({b0.x + 30.0f * s, b0.y + 4.0f * s}, {2.5f * s, 6.0f * s}, ink);
+        const Rgba fill = phone.charging() ? hex(0x34c759, a) : bat < 0.2f ? hex(0xff3b30, a) : ink;
+        m_hud.rect({b0.x + 2.5f * s, b0.y + 2.5f * s}, {std::max(1.5f, 25.0f * bat) * s, 9.0f * s}, fill);
+        if (bat < 0.2f || phone.charging()) {
+            m_hud.text(std::to_string(int(std::round(bat * 100.0f))) + "%", {statusLeft, b0.y + 13.0f * s}, 16.0f * s, ink,
+                       TextAlign::Right);
+            statusLeft -= 44.0f * s;
+        }
+    }
     if (ctx.signal == 0)
-        m_hud.text("NO SIGNAL", {scrAt.x + scr.x - 98.0f * s, scrAt.y + 28.0f * s}, 16.0f * s, ink, TextAlign::Right);
-    m_hud.frame({scrAt.x + scr.x - 54.0f * s, scrAt.y + 15.0f * s}, {30.0f * s, 14.0f * s}, 1.5f * s, ink);
-    m_hud.rect({scrAt.x + scr.x - 51.5f * s, scrAt.y + 17.5f * s}, {22.0f * s, 9.0f * s}, ink);
+        m_hud.text("NO SIGNAL", {statusLeft, scrAt.y + 28.0f * s}, 16.0f * s, ink, TextAlign::Right);
 
     const float left = scrAt.x + 20.0f * s, width = scr.x - 40.0f * s;
     float y = scrAt.y + 70.0f * s;

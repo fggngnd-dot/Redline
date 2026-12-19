@@ -4135,6 +4135,7 @@ int run(int argc, char** argv)
                 window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
             if (!warming)
                 phoneView.playSounds(phone, po);
+                phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
             for (const sandbox::phone::CallLine& l : po.say) {
                 sandbox::story::SpokenLine sl;
                 const sandbox::phone::Contact* c = phone.contact(l.who);
