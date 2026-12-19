@@ -497,6 +497,19 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
             }
     }
 
+    // Scamtrak's line round the island (planned: no trains yet).
+    for (const roads::RailLine& line : m_world.roads().rail()) {
+        if (!line.intercity)
+            continue;
+        std::vector<glm::vec2> pts;
+        const int step = s > 0.15f ? 2 : 6;
+        for (size_t i = 0; i < line.track.samples.size(); i += size_t(step))
+            pts.push_back(line.track.samples[i].p);
+        pts.push_back(line.track.samples.back().p);
+        p.polylineWorld(pts, 4.0f, kCasing);
+        p.polylineWorld(pts, 2.2f, Rgba{0.710f, 0.549f, 1.0f, 1.0f});
+    }
+
     // The El, on the full map.
     if (full && s > 0.09f)
         for (const ElPath& e : g.el())

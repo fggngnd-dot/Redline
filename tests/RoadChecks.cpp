@@ -137,6 +137,27 @@ void writeScript(const World& w, const RoadNetwork& net, const char* path)
         const glm::vec2 m = shytown::toMap(ic.at, w.origin());
         std::fprintf(f, "['%s',%.0f,%.0f,%d],", esc(ic.name).c_str(), m.x, m.y, ic.system ? 1 : 0);
     }
+    // const RAIL=[[name, operator, intercity, [[x, y, form], ...], [[station, x, y, subway], ...]], ...];
+    // (the El's lines are already drawn by the page: only their stations matter there)
+    std::fprintf(f, "];\nconst RAIL=[");
+    for (const RailLine& line : net.rail()) {
+        std::fprintf(f, "['%s','%s',%d,[", esc(line.name).c_str(), esc(line.operatorName).c_str(), line.intercity ? 1 : 0);
+        float next = 0.0f;
+        const auto& sm = line.track.samples;
+        for (size_t i = 0; i < sm.size() && line.intercity; ++i) {
+            if (sm[i].s < next && i + 1 != sm.size())
+                continue;
+            const glm::vec2 m = shytown::toMap(sm[i].p, w.origin());
+            std::fprintf(f, "[%.0f,%.0f,%d],", m.x, m.y, int(sm[i].form));
+            next = sm[i].s + 40.0f;
+        }
+        std::fprintf(f, "],[");
+        for (const Station& st : line.stations) {
+            const glm::vec2 m = shytown::toMap(st.at, w.origin());
+            std::fprintf(f, "['%s',%.0f,%.0f,%d],", esc(st.name).c_str(), m.x, m.y, st.subway ? 1 : 0);
+        }
+        std::fprintf(f, "]],\n");
+    }
     std::fprintf(f, "];\n");
     std::fclose(f);
     std::printf("  wrote %s\n", path);
@@ -308,6 +329,48 @@ int main()
             }
             check(hits > 0, "the Kennerly's pavement is in its chunk's collision", hits);
         }
+    }
+
+    std::printf("Railways\n");
+    {
+        int elStations = 0, subwayStations = 0, lines = 0;
+        for (const RailLine& line : net.rail()) {
+            const Route& t = line.track;
+            float steepest = 0.0f;
+            int bridges = 0;
+            for (size_t i = 1; i < t.samples.size(); ++i) {
+                const float ds = t.samples[i].s - t.samples[i - 1].s;
+                if (ds > 0.5f)
+                    steepest = std::max(steepest, std::abs(t.samples[i].height - t.samples[i - 1].height) / ds);
+                bridges += t.samples[i].form == RouteForm::Bridge;
+            }
+            if (line.intercity) {
+                std::printf("  %s (%s): %.1f km, %zu stations, steepest %.1f%%, %d m of bridge\n", line.name.c_str(),
+                            line.operatorName.c_str(), t.length / 1000.0f, line.stations.size(), steepest * 100.0f, bridges * 8);
+                check(t.length > 25000.0f, line.name + ": goes round the island (km)", t.length / 1000.0f);
+                check(line.stations.size() >= 10, line.name + ": stops at Union Terminal and every big town", double(line.stations.size()));
+                check(steepest <= t.maxGrade + 0.001f, line.name + ": no grade a train can't climb (%)", steepest * 100.0f);
+                int wet = 0;
+                for (const Station& st : line.stations)
+                    wet += world.groundHeight(st.at) < kWaterLevel + 0.5f;
+                check(wet == 0, line.name + ": every station on dry land", wet);
+                for (const RailSpec& spec : RoadNetwork::railPlan())
+                    if (spec.name == line.name)
+                        for (size_t k = 0; k < spec.stations.size() && k < line.stations.size(); ++k) {
+                            const float d = glm::distance(line.stations[k].at, shytown::toWorld(spec.stations[k].second, world.origin()));
+                            check(d < 900.0f, line.name + ": " + spec.stations[k].first + " station is in town (m from its centre)", d);
+                        }
+            } else {
+                ++lines;
+                elStations += int(line.stations.size());
+                for (const Station& st : line.stations)
+                    subwayStations += st.subway;
+            }
+        }
+        std::printf("  El: %d lines, %d stations (%d in the downtown subways)\n", lines, elStations, subwayStations);
+        check(lines == int(shytown::elLines().size()), "every El line is in the rail plan", lines);
+        check(elStations >= 40, "El stations all over Shy Town", elStations);
+        check(subwayStations >= 2, "the Crimson and Blue Lines go underground downtown (subway stations)", subwayStations);
     }
 
     std::printf("Street hierarchy\n");

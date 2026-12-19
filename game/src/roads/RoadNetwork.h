@@ -31,6 +31,7 @@ enum class RouteKind : uint8_t {
     Tollway,    // the same, with toll plazas
     Parkway,    // Shore Parkway: landscaped median, a few signals, no trucks
     Highway,    // state highway: two lanes, follows the land
+    Rail,       // railway track (RoadNetwork::rail(), never in routes())
 };
 
 // How the road meets the ground at a point.
@@ -99,6 +100,34 @@ struct Route {
     RouteSample at(float s) const;
 };
 
+// A railway line's plan (RoadPlan.cpp railPlan()): the intercity line;
+// the El's lines come from shytown::elLines().
+struct RailSpec {
+    std::string name;
+    std::string operatorName;
+    float designSpeedKmh = 130.0f;
+    std::vector<glm::vec2> map;                                 // control points, map units
+    std::vector<std::pair<std::string, glm::vec2>> stations;    // name, near this map point
+};
+
+struct Station {
+    std::string name;
+    glm::vec2 at{0.0f};
+    float s = 0.0f;
+    bool subway = false; // under the street (downtown subways)
+};
+
+// A railway: its track (a Route of kind Rail: samples with heights and
+// forms; El lines up on their steel or down in their subways) and stations.
+// Reserved in the plan for now; trains run in a later milestone.
+struct RailLine {
+    std::string name;
+    std::string operatorName; // "Scamtrak" or "Constantly Tardy Authority"
+    bool intercity = false;
+    Route track;
+    std::vector<Station> stations;
+};
+
 struct Interchange {
     std::string name;      // "The Tangle", "The Junction", or "<route> at <street>"
     glm::vec2 at{0.0f};    // world metres
@@ -114,6 +143,8 @@ public:
     const std::vector<Route>& routes() const { return m_routes; }
     const std::vector<Interchange>& interchanges() const { return m_interchanges; }
     const Route* find(const std::string& name) const;
+    // The railways: Scamtrak's line round the island and the El's lines.
+    const std::vector<RailLine>& rail() const { return m_rail; }
 
     // The hierarchy of the grid's streets: the strip on the low-Z side of
     // block column bx at grid line lineZ (runs along X), and the strip on the
@@ -155,9 +186,11 @@ public:
 
     // The plan itself (RoadPlan.cpp).
     static const std::vector<RouteSpec>& plan();
+    static const std::vector<RailSpec>& railPlan();
 
 private:
-    void buildRoute(const RouteSpec& spec);
+    void buildRoute(const RouteSpec& spec, std::vector<Route>& into);
+    void buildRail();
     void findInterchanges();
     void computeDecks(Route& route) const;
     void buildIndex();
@@ -167,6 +200,7 @@ private:
     const World& m_world;
     std::vector<Route> m_routes;
     std::vector<Interchange> m_interchanges;
+    std::vector<RailLine> m_rail;
     std::vector<std::vector<SegRef>> m_cells; // per block: segments whose corridor reaches it
     int m_cellsPerSide = 0;
 };

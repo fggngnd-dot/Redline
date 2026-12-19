@@ -2,6 +2,7 @@
 #include "../Random.h"
 #include "../Streets.h"
 #include "../GroundMeshes.h"
+#include "../services/Places.h"
 
 #include <algorithm>
 #include <array>
@@ -18,6 +19,7 @@ const char* toString(RouteKind k)
     case RouteKind::Expressway: return "expressway";
     case RouteKind::Tollway: return "tollway";
     case RouteKind::Parkway: return "parkway";
+    case RouteKind::Rail: return "rail";
     default: return "highway";
     }
 }
@@ -72,6 +74,8 @@ float maxGradeFor(const RouteSpec& s)
 {
     // Interstate standard: 4% level, 5% rolling, 6% mountainous. Two-lane
     // state roads may go to 8%, a mountain pass to 10%.
+    if (s.kind == RouteKind::Rail)
+        return s.designSpeedKmh < 60.0f ? 0.035f : 0.02f; // trains don't climb
     if (s.kind != RouteKind::Highway)
         return 0.05f;
     return s.designSpeedKmh <= 55.0f ? 0.10f : 0.07f;
@@ -79,6 +83,8 @@ float maxGradeFor(const RouteSpec& s)
 
 float halfWidthFor(const RouteSpec& s)
 {
+    if (s.kind == RouteKind::Rail)
+        return 6.5f; // two tracks on their ballast
     if (s.kind == RouteKind::Highway)
         return 3.6f + 2.4f; // a 3.6 m lane and a 2.4 m shoulder each side
     // Lanes, a 3 m right shoulder, a 1.2 m left shoulder, half the median
@@ -212,9 +218,98 @@ RouteSample Route::at(float s) const
 RoadNetwork::RoadNetwork(const World& world) : m_world(world)
 {
     for (const RouteSpec& spec : plan())
-        buildRoute(spec);
+        buildRoute(spec, m_routes);
     findInterchanges();
     buildIndex();
+    buildRail();
+}
+
+void RoadNetwork::buildRail()
+{
+    // The intercity line around the island, then the El (and its subways).
+    for (const RailSpec& spec : railPlan()) {
+        RouteSpec rs;
+        rs.name = spec.name;
+        rs.shortName = spec.operatorName;
+        rs.kind = RouteKind::Rail;
+        rs.lanesEachWay = 1;
+        rs.designSpeedKmh = spec.designSpeedKmh;
+        rs.cityForm = RouteForm::AtGrade;
+        rs.map = spec.map;
+        std::vector<Route> built;
+        buildRoute(rs, built);
+        if (built.empty())
+            continue;
+        RailLine line;
+        line.name = spec.name;
+        line.operatorName = spec.operatorName;
+        line.intercity = true;
+        line.track = std::move(built.front());
+        for (const auto& st : spec.stations) {
+            const glm::vec2 want = shytown::toWorld(st.second, m_world.origin());
+            float best = 1e9f;
+            Station station;
+            station.name = st.first;
+            for (const RouteSample& s : line.track.samples)
+                if (glm::distance(s.p, want) < best) {
+                    best = glm::distance(s.p, want);
+                    station.at = s.p;
+                    station.s = s.s;
+                }
+            line.stations.push_back(station);
+        }
+        m_rail.push_back(std::move(line));
+    }
+
+    const float pitch = m_world.pitch();
+    for (const ElLine& el : shytown::elLines()) {
+        RouteSpec rs;
+        rs.name = el.name;
+        rs.shortName = "CTA";
+        rs.kind = RouteKind::Rail;
+        rs.lanesEachWay = 1;
+        rs.designSpeedKmh = 25.0f; // the El turns street corners
+        rs.map = el.path;
+        std::vector<Route> built;
+        buildRoute(rs, built);
+        if (built.empty())
+            continue;
+        RailLine line;
+        line.name = el.name;
+        line.operatorName = "Constantly Tardy Authority";
+        line.intercity = false;
+        line.track = std::move(built.front());
+        // Up on the El's steel, except the Crimson and Blue Lines, which go
+        // under the downtown streets in their subways.
+        const std::string n = el.name;
+        const bool subwayLine = n.rfind("Crimson", 0) == 0 || n.rfind("Blue", 0) == 0;
+        for (RouteSample& s : line.track.samples) {
+            const District* d = m_world.districtAt(s.p);
+            const bool subway = subwayLine && d && d->kind == DistrictKind::Downtown;
+            s.form = subway ? RouteForm::Tunnel : RouteForm::Elevated;
+            s.height = subway ? -12.0f : 7.5f;
+        }
+        // A station every six blocks or so, named for the cross street.
+        float last = -1e9f;
+        for (size_t i = 0; i < line.track.samples.size(); ++i) {
+            const RouteSample& s = line.track.samples[i];
+            const bool end = i == 0 || i + 1 == line.track.samples.size();
+            if (!end && s.s - last < pitch * 6.0f)
+                continue;
+            if (end && i > 0 && s.s - last < pitch * 2.5f)
+                continue;
+            Station station;
+            station.at = s.p;
+            station.s = s.s;
+            station.subway = s.form == RouteForm::Tunnel;
+            const glm::vec2 g = (s.p - m_world.origin()) / pitch;
+            station.name = std::abs(s.dir.x) > std::abs(s.dir.y) ? services::streetAlongZ(int(std::lround(g.x)))
+                                                                  : services::streetAlongX(int(std::lround(g.y)));
+            line.stations.push_back(station);
+            last = s.s;
+        }
+        m_rail.push_back(std::move(line));
+    }
 }
 
 void RoadNetwork::computeDecks(Route& route) const
@@ -408,7 +503,7 @@ const Route* RoadNetwork::find(const std::string& name) const
     return nullptr;
 }
 
-void RoadNetwork::buildRoute(const RouteSpec& spec)
+void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
 {
     Route route;
     route.spec = spec;
@@ -568,7 +663,7 @@ void RoadNetwork::buildRoute(const RouteSpec& spec)
         route.max = glm::max(route.max, s.p + glm::vec2(route.halfWidth));
     }
     computeDecks(route);
-    m_routes.push_back(std::move(route));
+    into.push_back(std::move(route));
 }
 
 void RoadNetwork::findInterchanges()

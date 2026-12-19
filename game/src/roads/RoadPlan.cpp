@@ -77,4 +77,30 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
     return list;
 }
 
+// Scamtrak, the state's passenger railroad: out of Union Terminal by the
+// river, round the island through every major town. Map units. The line
+// stops at Sable Creek for now; the Kaskaw Narrows Bridge (R6) will close
+// the circle back to Wrenfield.
+const std::vector<RailSpec>& RoadNetwork::railPlan()
+{
+    static const std::vector<RailSpec> list = {
+        {"Lakeshore Circle", "Scamtrak", 130.0f,
+         {{498, 648}, {440, 590}, {330, 470}, {240, 260}, {215, 40}, {200, -250}, {150, -400}, {0, -380}, {-150, -300},
+          {-260, -150}, {-320, 100}, {-330, 350}, {-320, 600}, {-360, 900}, {-420, 1150}, {-420, 1350}, {-300, 1580},
+          {-150, 1680}, {100, 1790}, {420, 1830}, {700, 1800}, {1060, 1640}, {1300, 1500}, {1560, 1220}, {1690, 900},
+          {1700, 600}, {1660, 380}},
+         {{"Union Terminal", {498, 648}},
+          {"Wrenfield", {188, -382}},
+          {"Millbrook", {-242, -208}},
+          {"Fairhaven", {-314, 613}},
+          {"Garnet", {-437, 1280}},
+          {"Redwater", {-160, 1669}},
+          {"Cedar Falls", {434, 1854}},
+          {"Pike's Landing", {1070, 1659}},
+          {"Port Halcyon", {1717, 797}},
+          {"Sable Creek", {1655, 367}}}},
+    };
+    return list;
+}
+
 } // namespace sandbox::roads
