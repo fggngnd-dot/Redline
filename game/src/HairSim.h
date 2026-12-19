@@ -7,6 +7,7 @@
 // The guides then turn about their pivots on the skull, and skinning
 // (CPU or GPU) bends every strand card with them.
 
+#include <redline/anim/Skeleton.h>
 #include "HumanBody.h"
 
 #include <array>
@@ -35,11 +36,19 @@ struct HairState {
 // boneMatrices (resized to the skin's bone count). boneMatrices[Head] must
 // already hold the head for this frame, relative to `anchor` (as for
 // skinVertices). `seed` makes each person's mess their own.
+// `hands`: the hands', fingers' and toes' pose (null: at rest), see restHair.
 void updateHair(HairState& state, const HairRig& rig, const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices,
-                const glm::vec3& anchor, float dt, const HairWeather& weather, uint64_t seed);
+                const glm::vec3& anchor, float dt, const HairWeather& weather, uint64_t seed,
+                const redline::anim::DetailPose* hands = nullptr);
 
 // No simulation: the guides just follow the head (people far away, or
-// skins without moving hair). Also resizes boneMatrices to the skin's bone count.
-void restHair(const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices);
+// skins without moving hair). Also resizes boneMatrices to the skin's bone
+// count and fills in the bones past the 14 physics bones: the hands, fingers,
+// toes and helpers (anim/Skeleton.h) from the physics bones and `hands`
+// (null: hands at rest), then the hair guides.
+void restHair(const redline::SkinnedMeshData& skin, std::vector<glm::mat4>& boneMatrices,
+              const redline::anim::DetailPose* hands = nullptr);
+// The first hair guide bone on a skin (after the detail bones if it has them).
+int firstHairBone(const redline::SkinnedMeshData& skin);
 
 } // namespace sandbox

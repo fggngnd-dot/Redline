@@ -9,9 +9,12 @@
 #include <cstdint>
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
+#include <memory>
 #include <vector>
 
 namespace redline {
+
+namespace anim { struct DetailRig; }
 
 struct SkinWeights {
     std::array<uint8_t, 4> bone{};  // up to four bones per vertex
@@ -22,6 +25,11 @@ struct SkinnedMeshData {
     MeshData bindPose;                 // the mesh as modelled (positions in model space)
     std::vector<SkinWeights> weights;  // one per vertex
     std::vector<glm::mat4> inverseBind; // per bone: model space -> that bone's space, at bind time
+    // People (anim/Skeleton.h): the hands, fingers, toes and helper bones come
+    // after the 14 physics bones, from firstDetailBone on (-1: this skin has
+    // none), placed by detailRig's offsets. Anything past them (hair guides) follows.
+    int firstDetailBone = -1;
+    std::shared_ptr<const anim::DetailRig> detailRig;
 };
 
 // GPU skinning: the bind pose with each vertex's bones and weights (8-bit),

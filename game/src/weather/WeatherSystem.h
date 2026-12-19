@@ -1,0 +1,234 @@
+#pragma once
+// Kaskaw's weather (weather overhaul W1): what the sky is doing, where, and
+// how it changes. Research and plan: "Redline weather overhaul: research and
+// build plan" (project doc).
+//
+// Two layers, like a forecaster's day:
+//   - A REGIME for the whole island: the kind of day it is (fair, overcast,
+//     showery, a rainy front, thunderstorms, a squall line, fog, lake effect,
+//     a tropical storm). It changes every few game hours through a seasonal
+//     Markov chain, always easing through clouds before rain and clearing
+//     slowly after (as GTA's weather chains do).
+//   - CELLS that exist at a place and move with the wind: showers,
+//     thunderstorms (grow -> mature with rain, lightning and a gust front ->
+//     die back under their anvil), supercells, lake-effect bands off the
+//     downwind shore of Lake Kaskaw, a squall line or front crossing the
+//     island, a tropical storm's rain bands coming in from the south sea.
+//     They are scaled to the island (a storm is 2-5 km across), so one side
+//     of Kaskaw can be under a green-black storm while the other is sunny.
+//
+// Everything reads weatherAt(p). The game sets the renderer's Environment
+// from it for the camera; NPCs, destruction (storm damage), audio and the
+// ground's water read it wherever they are.
+//
+// Deterministic: the same seed and the same steps give the same weather, and
+// a save holds only the regime, the cells, the random stream and the ground water.
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+namespace sandbox::weather {
+
+enum class Regime : uint8_t {
+    Fair,          // fair-weather cumulus, summer haze, a lake breeze in the afternoon
+    Overcast,      // a flat grey deck, dry
+    Showery,       // cumulus growing into showers, mostly over the Ironbacks
+    Rainy,         // a front: steady rain spreading in from the west
+    Thunderstorms, // hot and humid: green-grey storm cells in the afternoon
+    Squall,        // a squall line (a derecho) crossing the island west to east
+    Fog,           // lake fog / valley fog, burns off by midday
+    LakeEffect,    // a cold north-east wind over the lake: bands off the downwind shore
+    Tropical,      // a tropical storm coming ashore from the south sea
+    Count
+};
+const char* regimeName(Regime r);
+bool regimeFromName(const std::string& name, Regime& out); // case-insensitive, also "storm" etc.
+
+enum class CellKind : uint8_t {
+    Shower,       // 1-2 km, light-moderate rain, 10-25 min
+    Thunderstorm, // 2-5 km, heavy rain, lightning, a gust front, 30-60 min
+    Supercell,    // a long-lived severe storm: green, hail, the strongest gusts
+    LakeBand,     // a lake-effect band: long and narrow, downwind of the lake
+    Front,        // a line of steady rain crossing the island
+    SquallLine,   // a line of storms with a gust front and shelf cloud
+    Tropical,     // a tropical storm's spiral of rain bands, centred off the coast
+    Count
+};
+const char* cellKindName(CellKind k);
+
+struct Cell {
+    uint32_t id = 0;
+    CellKind kind = CellKind::Shower;
+    glm::vec2 pos{0.0f};  // world metres (x east, y = world z, south)
+    glm::vec2 vel{0.0f};  // m/s (game seconds)
+    glm::vec2 axis{1.0f, 0.0f}; // lines and bands: the direction they lie along
+    float radius = 1500.0f;     // m: across (circles), half width (lines and bands)
+    float length = 0.0f;        // m: lines and bands only
+    float peakRain = 20.0f;     // mm/h at the core when mature
+    float severity = 0.3f;      // 0..1: darkness, green tint, gusts, lightning
+    float age = 0.0f, life = 2400.0f; // game seconds
+    float flashBudget = 0.0f;   // lightning owed (fractional flashes)
+    // How grown the cell is now (0 forming .. 1 mature .. 0 gone): the
+    // thunderstorm life cycle, cumulus stage, mature, dissipating.
+    float strength() const;
+    bool line() const { return kind == CellKind::LakeBand || kind == CellKind::Front || kind == CellKind::SquallLine; }
+};
+
+// The weather at one place.
+struct WeatherHere {
+    float cloudCover = 0.4f;  // 0 clear .. 1 overcast
+    float stratus = 0.0f;     // 0..1: how much of the cloud is a flat grey deck
+    float towering = 0.0f;    // 0..1: cumulonimbus (storm towers, anvils)
+    float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
+    float rainRate = 0.0f;    // mm/h at the ground
+    float severity = 0.0f;    // 0..1: storm strength here (darkness, green light, alerts)
+    float fog = 0.0f;         // 0..1: fog (1 = ~150 m of sight)
+    glm::vec3 wind{0.0f};     // m/s, with gusts and storm outflow
+    float gustFront = 0.0f;   // 0..1: inside a storm's gust front (a sudden, violent wind shift)
+    float lightningRate = 0.0f; // flashes per minute from storms overhead
+    glm::vec3 stormWind{0.0f};  // (working value while summing the cells; zero in results)
+};
+
+// A lightning flash. Most stay in the cloud; about a quarter strike the ground.
+struct Flash {
+    glm::vec3 pos{0.0f};    // ground strikes: where it hits (y from groundHeight); in-cloud: in the cloud
+    float strength = 1.0f;  // 0.5 .. 1.5
+    float time = 0.0f;      // weather clock (game seconds) when it flashed
+    bool ground = false;
+    uint32_t seed = 0;      // the bolt's own shape
+};
+
+// The ground's water on one tile of the island (about 470 m across).
+struct GroundWater {
+    float wet = 0.0f;     // 0 dry .. 1 soaked surfaces (darker, shinier)
+    float puddles = 0.0f; // 0 none .. 1 every low spot full
+    float film = 0.0f;    // mm of water running over the road surface (the Gallaway film)
+    float storage = 0.0f; // mm of rain held in the ground and drains (floods past ~20 mm)
+};
+
+// Where land, lake, sea and mountains are (kept out of World so the system
+// and its checks need no world). Any member left empty uses Kaskaw's rough
+// shape: the Ironbacks west of x -3000, Lake Kaskaw x 1000..5300, sea round the coast.
+struct Geography {
+    std::function<bool(glm::vec2)> inLake;        // on Lake Kaskaw
+    std::function<float(glm::vec2)> shoreDistance; // + on land, - at sea or on the lake
+    std::function<float(glm::vec2)> mountains;    // 0 lowland .. 1 high in the Ironbacks
+    std::function<float(glm::vec2)> groundHeight; // m
+    // Lightning goes for tall things: given a strike point, return where it
+    // really hits (the top of a tower, a mast, a lone tree). Optional.
+    std::function<glm::vec3(glm::vec3)> strikeTarget;
+    float halfSize = 7488.0f; // the world spans -halfSize .. +halfSize on x and z
+};
+
+class WeatherSystem {
+public:
+    explicit WeatherSystem(uint64_t seed, Geography geo = {});
+
+    // Game time passes `dt` seconds (the sim step). The weather runs on its own
+    // clock, `timeScale` times faster (default 8: a storm cell lives 4-8 real
+    // minutes, a regime 20-60). `hourOfDay` 0..24 (storms prefer afternoons,
+    // fog mornings); `focus` = the player, where the ground water is tracked most closely.
+    void step(float dt, float hourOfDay, glm::vec3 focus);
+
+    WeatherHere at(glm::vec3 p) const;
+    // Shorthands for other systems (destruction's storm damage, NPCs, audio).
+    float rainRateAt(glm::vec3 p) const { return at(p).rainRate; }
+    float stormSeverityAt(glm::vec3 p) const { return at(p).severity; }
+    glm::vec3 windAt(glm::vec3 p) const { return at(p).wind; }
+    float gustFrontAt(glm::vec3 p) const { return at(p).gustFront; }
+    // 0 dry .. 1 flooded low ground (from the rain held in the ground).
+    float groundWaterAt(glm::vec3 p) const;
+    const GroundWater& groundAt(glm::vec3 p) const;
+
+    // Lightning that flashed during the last step() (ground strikes and in-cloud).
+    const std::vector<Flash>& lightningStrikes() const { return m_newFlashes; }
+    // How bright the lightning is right now, seen from `eye` (0 .. ~1.5):
+    // flickers over a fraction of a second after each flash, fades with distance.
+    float flashAt(glm::vec3 eye) const;
+    // Thunder reaching `ear` since the last call with the same `since` time:
+    // each flash's thunder arrives distance / 343 m/s later. W4's audio plays these.
+    struct Thunder { float distance; float strength; bool ground; };
+    std::vector<Thunder> thunderBetween(glm::vec3 ear, float fromClock, float toClock) const;
+
+    Regime regime() const { return m_regime; }
+    Regime nextRegime() const { return m_next; }
+    float transition() const { return m_blend; } // 0 .. 1 into the next regime
+    float clock() const { return m_clock; }      // weather seconds since the game started
+    int month() const { return m_month; }        // 1..12 (default 7: July, like the reference)
+    void setMonth(int m) { m_month = m < 1 ? 1 : m > 12 ? 12 : m; }
+    const std::vector<Cell>& cells() const { return m_cells; }
+
+    // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
+    void setRegime(Regime r, bool instant);
+    // A storm right here (dev menu "Storm on me", --storm-here): a mature cell over `p`.
+    void spawnStorm(glm::vec2 p, CellKind kind = CellKind::Thunderstorm, float severity = 0.8f);
+    // Set the ground's water to what the current rain would leave after a
+    // while (screenshots, a storm placed by hand, a loaded mission start).
+    void settleGround();
+    // Run the weather forward (skip time): `seconds` of weather time, coarse steps.
+    void advance(float seconds, float hourOfDay, glm::vec3 focus);
+
+    float timeScale = 8.0f;
+    bool frozen = false; // tests and screenshots: the weather holds still
+
+    // Save lines: "weather <regime> <next> <blend> <regimeAge> <regimeLen> <clock> <month> <rng> <nextId>",
+    // "wcell <id> <kind> <x> <z> <vx> <vz> <ax> <az> <radius> <length> <peak> <severity> <age> <life> <flashes owed>",
+    // "wground <tile> <wet> <puddles> <film> <storage>" (wet tiles only).
+    void save(std::ostream& f) const;
+    bool loadLine(const std::string& line);
+
+    static constexpr int kTiles = 32;
+
+private:
+    struct RegimeInfo;
+    static const RegimeInfo& info(Regime r);
+    uint32_t rand();
+    float unit() { return float(rand() >> 8) * (1.0f / 16777216.0f); }
+    float range(float a, float b) { return a + (b - a) * unit(); }
+
+    void stepRegime(float dt, float hour);
+    void stepCells(float dt, float hour);
+    void spawnCells(float dt, float hour);
+    void stepLightning(float dt);
+    void stepGround(float dt, float hour);
+    Regime pickNext(float hour);
+    float lakeFetch(glm::vec2 p, glm::vec2 windDir) const;
+    glm::vec2 prevailingWind() const;          // regime's steady wind (m/s)
+    void cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore) const;
+    bool inLake(glm::vec2 p) const;
+    float shore(glm::vec2 p) const;
+    float mountains(glm::vec2 p) const;
+    int tileOf(glm::vec2 p) const;
+
+    uint64_t m_seed;
+    uint64_t m_rng;
+    Geography m_geo;
+    Regime m_regime = Regime::Fair, m_next = Regime::Fair;
+    float m_blend = 0.0f;       // 0..1 toward m_next (when they differ)
+    float m_regimeAge = 0.0f, m_regimeLen = 6.0f * 3600.0f;
+    float m_clock = 0.0f;
+    float m_hour = 12.0f;
+    int m_month = 7;
+    uint32_t m_nextId = 1;
+    float m_spawnDebt = 0.0f;
+    float m_groundTimer = 0.0f;
+    std::vector<Cell> m_cells;
+    std::vector<Flash> m_flashes;    // the last ~2 minutes (for thunder and flicker)
+    std::vector<Flash> m_newFlashes; // this step
+    std::vector<GroundWater> m_ground;
+};
+
+// Water above the road's texture (mm) in rain of `rainRate` mm/h on a
+// two-lane road (Gallaway, 7.3 m drainage path, 2% cross slope, 1 mm texture).
+float roadFilmDepth(float rainRate);
+// How far you can see in rain alone (m): sigma = 0.16 R^0.74 per km (Shipley
+// et al. 1974), visibility = 3 / sigma. Infinite when dry.
+float rainVisibility(float rainRate);
+
+} // namespace sandbox::weather

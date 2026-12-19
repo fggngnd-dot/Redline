@@ -180,6 +180,10 @@ SOUNDS = [
     ('city/rake', 'loop', [T(496721, 3.0, 9.0)]),
     ('city/hydraulic', 'loop', [T(877385, 18.0, 20.2)]),
     ('city/rat', 'calls', [T(143125, 0.0, 10.5), T(728086, 2.5, 9.0)]),
+    # Building site crews (city/ConstructionCrews.cpp): a ready-mix truck idling with its drum
+    # turning, and an excavator's buckets of stone crashing into a truck body.
+    ('city/mixer', 'loop', [T(686070, 4.0, 16.0)]),
+    ('city/rubble_dump', 'hit', [T(698748, 152.0, 155.0), T(698748, 80.6, 83.6), T(698748, 47.8, 51.0), T(698748, 64.8, 67.6)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

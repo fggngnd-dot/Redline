@@ -583,12 +583,13 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
             DummyBody& body = m_dummyBodies[d.id];
             body.seen = true;
             const redline::SkinnedMeshData& skin = m_dummySkins[size_t(d.look % 4)];
+            m_boneScratch.resize(BoneCount);
             for (int b = 0; b < BoneCount; ++b) {
                 const glm::vec3 p = glm::mix(d.previous[size_t(b)].position, d.bones[size_t(b)].position, blend);
                 const glm::quat q = glm::slerp(d.previous[size_t(b)].rotation, d.bones[size_t(b)].rotation, blend);
                 m_boneScratch[size_t(b)] = glm::translate(glm::mat4(1.0f), p - anchor) * glm::mat4_cast(q);
             }
-            m_boneScratch.resize(BoneCount);
+            restHair(skin, m_boneScratch); // the hands, fingers and any hair guides
             redline::Bounds bounds;
             redline::skinVertices(skin, m_boneScratch, m_skinScratch, bounds);
             if (!body.mesh)

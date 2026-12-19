@@ -39,7 +39,9 @@ add_library(RedlineGame STATIC
     src/fight/FightView.cpp
     src/fight/FightView.h
     src/motion/Activities.cpp
+    src/motion/Hands.cpp
     src/motion/Activities.h
+    src/motion/Hands.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp
@@ -107,6 +109,9 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
+    # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
+    src/weather/WeatherSystem.cpp
+    src/weather/WeatherSystem.h
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h
@@ -305,6 +310,7 @@ add_library(RedlineGame STATIC
     src/city/CityServices.cpp
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
+    src/city/ConstructionCrews.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
