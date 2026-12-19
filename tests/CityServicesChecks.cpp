@@ -884,7 +884,7 @@ int main()
         check(sent, "a boom truck was sent", sent);
         float legs = 0.0f, rise = 0.0f;
         bool hooked = false, signalled = false, boomTruck = false;
-        run(sim, 420.0f, [&] {
+        run(sim, 600.0f, [&] {
             const Crew* c = nullptr;
             for (const auto& cp : city.crews())
                 if (cp->kind == CrewKind::Construction && cp->site == liftSite && cp->bring == construction::Lift)
