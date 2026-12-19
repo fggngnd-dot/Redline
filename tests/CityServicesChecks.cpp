@@ -555,10 +555,20 @@ int main()
         const glm::vec3 me = sim.player().feet();
         Pedestrian* owner = nullptr;
         float best = 120.0f;
+        // Not someone hemmed in by parked cars: the officer can't squeeze
+        // through a one-metre gap between bumpers (a crowd-steering gap, not
+        // what this checks), and whether that happens depends on where the
+        // world happened to park its cars.
+        auto besideParkedCars = [&](glm::vec3 at) {
+            for (const auto& car : sim.cars().cars())
+                if (glm::length(glm::vec2(car->current.position.x - at.x, car->current.position.z - at.z)) < 9.0f)
+                    return true;
+            return false;
+        };
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) &&
                 p->role == Pedestrian::Role::Civilian && !p->keep && !p->stationed &&
-                glm::length(p->position - me) < best) {
+                glm::length(p->position - me) < best && !besideParkedCars(p->position)) {
                 best = glm::length(p->position - me);
                 owner = p.get();
             }
@@ -569,6 +579,14 @@ int main()
                 owner->dogPos = owner->position + glm::vec3(0.8f, 0.0f, 0.0f);
             }
             const uint32_t ownerId = owner->id;
+            // Strangers squaring up nearby would scare the crew off the job: not what this checks.
+            const bool fightsWere = sim.fight().ambient;
+            sim.fight().ambient = false;
+            // The owner stays put for this one: an ambulance taking them away before
+            // the kennel van gets there would take the dog's spot with them (a race
+            // that depends on traffic, so on the platform's floating point).
+            const bool servicesWere = sim.servicesEnabled;
+            sim.servicesEnabled = false;
             sim.pedestrians().injure(*owner, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f);
             const int taken = city.dogsTaken();
             bool vanCame = false, onPole = false;
@@ -580,7 +598,33 @@ int main()
             });
             check(vanCame, "a kennel van came for the dog", vanCame);
             check(onPole, "the officer led it on the catch pole", onPole);
+            if (city.dogsTaken() <= taken)
+                if (const Crew* c = crewOf(city, CrewKind::AnimalControl)) {
+                    std::printf("    crew: %zu people, stage %d phase %d lost %.1f\n", c->people.size(), c->jobs.empty() ? -1 : c->jobs[0].stage, int(c->phase), c->lostCrew);
+                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                        std::printf("    van at %.1f %.1f %.1f\n", a->position.x, a->position.y, a->position.z);
+                    const glm::vec3 pf = sim.player().feet();
+                    for (int dz = -3; dz <= 3; ++dz) {
+                        for (int dx = -3; dx <= 3; ++dx)
+                            std::printf("%d", int(w.blockKind(w.blockX(pf.x) + dx, w.blockZ(pf.z) + dz)));
+                        std::printf("\n");
+                    }
+                    for (uint32_t id : c->people)
+                        if (const Pedestrian* q = sim.pedestrians().find(id))
+                            std::printf("    person at %.1f %.1f %.1f state %d goal %d %.1f %.1f\n", q->position.x, q->position.y, q->position.z, int(q->state),
+                                        int(q->orders.hasGoal), q->orders.goal.x, q->orders.goal.y);
+                    for (const auto& car : sim.cars().cars())
+                        if (glm::length(glm::vec2(car->current.position.x + 207.0f, car->current.position.z + 920.0f)) < 14.0f)
+                            std::printf("    car at %.1f %.1f %.1f\n", car->current.position.x, car->current.position.y, car->current.position.z);
+                    for (const auto& q : sim.pedestrians().people())
+                        if (glm::length(glm::vec2(q->position.x + 207.0f, q->position.z + 920.0f)) < 10.0f)
+                            std::printf("    ped %u at %.1f %.1f state %d role %d\n", q->id, q->position.x, q->position.z, int(q->state), int(q->role));
+                    if (const Pedestrian* o = sim.pedestrians().find(ownerId))
+                        std::printf("    owner at %.1f %.1f %.1f dog %.1f %.1f %.1f\n", o->position.x, o->position.y, o->position.z, o->dogPos.x, o->dogPos.y, o->dogPos.z);
+                }
             check(city.dogsTaken() > taken, "the dog went to the shelter", took);
+            sim.fight().ambient = fightsWere;
+            sim.servicesEnabled = servicesWere;
             check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
         }
     }
@@ -847,6 +891,13 @@ int main()
                     continue;
                 const TrafficAgent* a = sim.traffic().findAgent(c->agent);
                 const Livery livery = a && a->model >= 0 ? carCatalogue()[size_t(a->model)].livery : Livery::None;
+                if (c->bring == construction::Haul && std::getenv("CITY_HAUL")) {
+                    static int lastPhase = -1;
+                    if (int(c->phase) != lastPhase) {
+                        lastPhase = int(c->phase);
+                        std::printf("    haul crew %u phase %d loaded %d loads %d livery %d at %.0f s\n", c->id, lastPhase, int(c->loaded), c->loads, int(livery), double(sim.time()));
+                    }
+                }
                 if (c->bring == construction::Haul && livery == Livery::DumpTruck) {
                     dumpTruck |= c->phase == Crew::Phase::Working;
                     if (!c->loaded)
@@ -1080,6 +1131,150 @@ int main()
             check(g_audio->mailboxLids() > lids, "mailbox lids heard (recorded)", g_audio->mailboxLids() - lids);
             check(leftOff, "back in the truck and on to the next block", took);
         }
+    }
+
+    std::printf("A school bus stops for children (unseen):\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
+    sim.godMode = true; // (standing on corners as traffic and fights go by)
+    {
+        // A school day's afternoon run (Monday to Friday, 2:15-4:15 PM).
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(14.6f - hour + 24.0f, 24.0f), false);
+        while (sandbox::city::weekday(sim.body().clock()) >= 5)
+            sim.body().passTime(24.0f, false);
+        run(sim, 1.5f);
+        check(city.schoolBusHours(), "school bus hours", float(std::fmod(sim.body().clock(), 24.0)));
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        const bool houses = findHouses(w, city, glm::vec2(me.x, me.z), 2, bx, bz);
+        if (houses) {
+            const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            run(sim, 2.0f);
+        }
+        // (The city may already have one out on its own: use that.)
+        const int stops = city.busStopsMade(), doors = city.busDoors(), heardDoors = g_audio->busDoors();
+        const bool sent = crewOf(city, CrewKind::SchoolBus) != nullptr ||
+                          city.sendSchoolBus(w, sim.traffic(), glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        check(sent, "a bus on its run", sent);
+        bool yellowBus = false, ambers = false, reds = false, armOut = false, leaving = false;
+        uint32_t crewId = 0;
+        std::unordered_map<uint32_t, float> behind; // cars behind the stopped bus: how far back
+        int passed = 0;
+        size_t waited = 0;
+        const float took = run(sim, 900.0f, [&] {
+            const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::SchoolBus);
+            if (!c)
+                return crewId != 0;
+            crewId = c->id;
+            const TrafficAgent* bus = sim.traffic().findAgent(c->agent);
+            if (!bus)
+                return false;
+            yellowBus |= bus->model >= 0 && carCatalogue()[size_t(bus->model)].livery == Livery::SchoolBus;
+            ambers |= c->ambers;
+            reds |= c->reds;
+            armOut |= c->stopArm > 0.95f;
+            if (c->reds && c->stopArm > 0.5f) {
+                // Nobody behind it, going its way, gets past while the arm's out.
+                const glm::vec2 f{std::sin(bus->yaw), std::cos(bus->yaw)};
+                const glm::vec2 b{bus->position.x, bus->position.z};
+                for (const auto& ag : sim.traffic().agents()) {
+                    if (ag->id == bus->id || ag->unit != 0 || std::cos(ag->yaw - bus->yaw) < 0.7f) // (everyday traffic: units out of sight can slip past snags)
+                        continue;
+                    const glm::vec2 d = glm::vec2(ag->position.x, ag->position.z) - b;
+                    const float along = glm::dot(d, f), across = std::abs(glm::dot(d, glm::vec2(f.y, -f.x)));
+                    if (across > 9.0f)
+                        continue;
+                    auto it = behind.find(ag->id);
+                    if (along < -bus->halfLength - 1.0f && along > -45.0f) {
+                        behind[ag->id] = along;
+                        if (ag->speed < 0.5f)
+                            waited = std::max(waited, behind.size());
+                    } else if (it != behind.end() && along > bus->halfLength + 2.0f) {
+                        std::printf("    car %u (model %d, unit %u) went past the bus: from %.1f m behind to %.1f m ahead, %.1f m across, %.1f m/s\n",
+                                    ag->id, ag->model, ag->unit, double(it->second), double(along), double(across), double(ag->speed));
+                        ++passed;
+                        behind.erase(it);
+                    }
+                }
+            } else {
+                behind.clear();
+            }
+            leaving |= c->phase == Crew::Phase::Leaving;
+            return leaving;
+        });
+        check(yellowBus, "the Blue Bored school bus", yellowBus);
+        check(ambers, "amber lights coming up to the stop", ambers);
+        check(reds && armOut, "stopped: reds flashing, the stop arm out", reds && armOut);
+        check(city.busStopsMade() > stops && city.busDoors() > doors, "stops made, doors opened", city.busStopsMade() - stops);
+        check(passed == 0, "no traffic passed the stopped bus", passed);
+        std::printf("    (%zu cars waited behind it at most)\n", waited);
+        check(g_audio->busDoors() > heardDoors, "brakes and doors heard (recorded)", g_audio->busDoors() - heardDoors);
+        check(leaving, "the arm folded, on its way", took);
+    }
+
+    std::printf("A landscaping crew does a yard:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
+    {
+        // A weekday mid-morning (8 AM - 5 PM).
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.0f - hour + 24.0f, 24.0f), false);
+        while (sandbox::city::weekday(sim.body().clock()) >= 5)
+            sim.body().passTime(24.0f, false);
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        const bool houses = findHouses(w, city, glm::vec2(me.x, me.z), 2, bx, bz);
+        if (houses) {
+            const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            run(sim, 2.0f);
+        }
+        const int yards = city.yardsDone();
+        const bool sent = crewOf(city, CrewKind::Landscaper) != nullptr ||
+                          city.sendLandscapers(w, sim.traffic(), sim.pedestrians(), glm::vec2(sim.player().feet().x, sim.player().feet().z));
+        check(sent, "a crew sent", sent);
+        bool pickup = false, rampDown = false, mowerOff = false, mowing = false, trimming = false, blowing = false, mowerBack = false;
+        float mowerTravel = 0.0f, mowerHeard = 0.0f, trimmerHeard = 0.0f, blowerHeard = 0.0f;
+        glm::vec2 lastMower{0.0f};
+        uint32_t crewId = 0;
+        const float took = run(sim, 900.0f, [&] {
+            const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Landscaper);
+            if (!c)
+                return crewId != 0;
+            crewId = c->id;
+            if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                pickup |= a->model >= 0;
+            rampDown |= c->ramp > 0.95f;
+            if (c->mowerOff) {
+                mowerOff = true;
+                if (c->mowing && lastMower != glm::vec2(0.0f))
+                    mowerTravel += glm::length(c->mowerAt - lastMower);
+                lastMower = c->mowerAt;
+            } else if (mowerOff) {
+                mowerBack = true;
+            }
+            mowing |= c->mowing;
+            for (size_t i = 0; i < c->people.size(); ++i) {
+                bool on = false;
+                const int tool = CityServices::landscaperTool(*c, i, &on);
+                trimming |= tool == 1 && on;
+                blowing |= tool == 2 && on;
+            }
+            mowerHeard = std::max(mowerHeard, g_audio->mowerGain());
+            trimmerHeard = std::max(trimmerHeard, g_audio->trimmerGain());
+            blowerHeard = std::max(blowerHeard, g_audio->blowerGain());
+            return c->phase == Crew::Phase::Leaving;
+        });
+        check(pickup, "the crew's pickup and trailer", pickup);
+        check(rampDown && mowerOff, "the ramp down, the mower rolled off", rampDown && mowerOff);
+        check(mowing && mowerTravel > 20.0f, "the mower round the yard", mowerTravel);
+        check(trimming, "edging with the string trimmer", trimming);
+        check(blowing, "blowing the clippings off the walk", blowing);
+        check(mowerBack, "the mower back on the trailer", mowerBack);
+        check(city.yardsDone() > yards, "the yard done", city.yardsDone() - yards);
+        check(mowerHeard > 0.05f && trimmerHeard > 0.05f && blowerHeard > 0.05f, "mower, trimmer and blower heard (recorded)",
+              std::min({mowerHeard, trimmerHeard, blowerHeard}));
+        check(took < 900.0f, "packed up and driving on", took);
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

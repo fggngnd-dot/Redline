@@ -13,6 +13,8 @@
 #include "wild/WildCountry.h"
 #include "Surfaces.h"
 #include "places/PlaceDesign.h"
+#include "roads/RoadMeshes.h"
+#include "roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <array>
@@ -1458,8 +1460,9 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             continue; // no trees on beaches, in water or on cliffs
         if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
             continue; // thin out toward the tree line
-        if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f))
-            continue; // lakes, streams, trails and clearings
+        if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
+            w.roads().onCorridor(p, 6.0f))
+            continue; // lakes, streams, trails, clearings and roads
         Random tr(hashOf(b.seed, 40, i));
         const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
         if (needles)
@@ -1471,7 +1474,8 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 
     // The odd farm on flat land: a house and a red barn.
     Random farm(hashOf(b.seed, 41));
-    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f)) {
+    if (forest < 0.5f && mountain < 0.05f && farm.chance(0.07f) && !wildPlaces.nearPoi(mid, 45.0f) &&
+        !w.roads().blockOnCorridor(b.bx, b.bz, 4.0f)) {
         const float y = groundAt(w, mid);
         float lowest = y, highest = y;
         for (const glm::vec2& q : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)}) {
@@ -1510,8 +1514,8 @@ void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     for (int i = 0; i < trees; ++i) {
         const glm::vec2 p{rng.range(b.x0 + 3.0f, b.x1 - 3.0f), rng.range(b.z0 + 3.0f, b.z1 - 3.0f)};
         const float h = groundAt(w, p);
-        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f)
-            continue; // keep the beach open
+        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f || w.roads().onCorridor(p, 6.0f))
+            continue; // keep the beach and Shore Parkway open
         Random tr(hashOf(b.seed, 50, i));
         tree(mb, {p.x, h - 0.1f, p.y}, tr, far);
     }
@@ -1604,6 +1608,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             case BlockKind::Shore: shoreBlock(mb, world, plan, far); break;
             case BlockKind::River: riverBlock(mb, world, plan, far); break;
             case BlockKind::Water: waterBlock(mb, world, plan); break;
+            case BlockKind::Corridor: naturalGround(mb, world, {plan.x0, plan.z0}, {plan.x1, plan.z1}, far); break;
             case BlockKind::Landmark:
                 for (const LandmarkPlacement& l : world.landmarks()) {
                     if (l.id != plan.landmark)
@@ -1622,6 +1627,8 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                 break;
             }
         }
+    if (layer != LayerInteriors)
+        roads::routeGeometry(mb, world, chunkX, chunkZ, layer, g_buildingCollision);
     return std::move(mb.data());
 }
 

@@ -4,6 +4,7 @@
 #include "Player.h"
 #include "Simulation.h"
 #include "World.h"
+#include "weather/WeatherSystem.h"
 #include "places/PlaceSystem.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
@@ -332,6 +333,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_collapseHouse = bank.takes("collapse/house");
     m_collapseMasonry = bank.takes("collapse/masonry");
     m_collapseFar = bank.takes("collapse/far");
+    m_waterDump = bank.takes("collapse/water_dump");
     m_creak = bank.takes("collapse/creak");
     m_snap = bank.takes("collapse/snap");
     m_debrisBrick = bank.takes("collapse/debris_brick");
@@ -416,7 +418,15 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_siteBed = loop("construction/site_bed", 0.0f);
         m_excavator = loop("construction/excavator", 7.0f);
         m_framing = loop("construction/framing", 3.0f);
+        m_rainLight = loop("weather/rain_light", 0.0f);
+        m_rainHeavy = loop("weather/rain_heavy", 2.0f);
+        m_rainLeaves = loop("weather/rain_leaves", 5.0f);
+        m_rainRoof = loop("weather/rain_roof", 1.0f);
+        m_rainWindow = loop("weather/rain_window", 3.0f);
+        m_stormWind = loop("weather/wind_storm", 9.0f);
     }
+    m_thunderNear = bank.takes("weather/thunder_near");
+    m_thunderFar = bank.takes("weather/thunder_far");
     m_birdCalls.resize(size_t(wildlife::kBirdKindCount));
     for (int k = 0; k < wildlife::kBirdKindCount; ++k)
         if (const char* name = birdCallName(wildlife::BirdKind(k)))
@@ -454,7 +464,8 @@ WorldAudio::~WorldAudio()
         m_device.remove(m_reliefValve.get());
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
-    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing})
+    for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_stormWind})
         if (*v)
             m_device.remove(v->get());
 }
@@ -616,6 +627,9 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
             if (!loudestLand || e.size > loudestLand->size)
                 loudestLand = &e;
             break;
+        case 6: // a water tower's tank bursting: a wall of water hitting the yard
+            oneShot(m_waterDump, e.position, 1.6f, 0.62f + 0.1f * unit(m_seed), listener, right, 900.0f);
+            break;
         case 5: // a window giving way in the heat
             oneShot(m_windowOut, e.position, 0.9f, 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);
             break;
@@ -667,6 +681,66 @@ void WorldAudio::footstep(const glm::vec3& at, StepSurface surface, bool running
     ++m_stepsPlayed;
 }
 
+float WorldAudio::rainGain() const
+{
+    float g = 0.0f;
+    for (const auto* v : {&m_rainLight, &m_rainHeavy, &m_rainRoof, &m_rainWindow})
+        if (*v)
+            g = std::max(g, (*v)->gain.load());
+    return g;
+}
+
+void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, const AmbienceMix& mix,
+                               bool indoors, bool inCar)
+{
+    const weather::WeatherSystem& wx = sim.weather();
+    const weather::WeatherHere here = wx.at(listener);
+    const float rate = here.rainRate; // mm/h
+    const float outside = (indoors || inCar) ? 0.0f : 1.0f;
+    const float through = 0.35f + 0.65f * mix.muffle;
+    const float cutoff = mix.muffle < 1.0f ? 600.0f + 4000.0f * mix.muffle : 20000.0f;
+    // A light, steady rain under ~8 mm/h; a downpour takes over above it.
+    const float light = smooth(0.2f, 3.0f, rate) * (1.0f - 0.8f * smooth(8.0f, 30.0f, rate));
+    const float heavy = smooth(5.0f, 40.0f, rate);
+    const float trees = std::clamp(mix.gain[size_t(AmbienceBed::Woods)] + mix.gain[size_t(AmbienceBed::Park)], 0.0f, 1.0f);
+    const float wind = glm::length(here.wind);
+    auto set = [&](const std::shared_ptr<redline::audio::LoopVoice>& v, float g, float cut) {
+        if (v) {
+            v->gain = std::clamp(g, 0.0f, 1.5f);
+            v->cutoffHz = cut;
+        }
+    };
+    // Outside you hear the rain itself; in a car, on the roof; indoors, at the window.
+    set(m_rainLight, light * 0.8f * (outside + 0.5f * (1.0f - outside)) * through, cutoff);
+    set(m_rainHeavy, heavy * 1.0f * (outside + 0.45f * (1.0f - outside)) * through, cutoff);
+    set(m_rainLeaves, smooth(0.5f, 12.0f, rate) * trees * 0.8f * outside, 20000.0f);
+    set(m_rainRoof, inCar ? smooth(0.3f, 25.0f, rate) * 1.1f : 0.0f, 20000.0f);
+    set(m_rainWindow, indoors ? smooth(0.3f, 25.0f, rate) * 0.8f : 0.0f, 20000.0f);
+    set(m_stormWind, smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, cutoff);
+    // Thunder: each flash's crack and roll reaches us at the speed of sound.
+    const float now = wx.clock();
+    if (m_thunderClock < 0.0f || now < m_thunderClock)
+        m_thunderClock = now;
+    if (now > m_thunderClock) {
+        for (const weather::WeatherSystem::Thunder& t : wx.thunderBetween(listener, m_thunderClock, now)) {
+            const bool near = t.distance < 2500.0f;
+            const auto& takes = near ? m_thunderNear : m_thunderFar;
+            if (takes.empty())
+                continue;
+            redline::audio::OneShotVoice::Params p;
+            p.gain = std::clamp(t.strength * 1.3f / (1.0f + t.distance / 1500.0f), 0.0f, 1.4f) * (0.5f + 0.5f * through);
+            if (p.gain < 0.02f)
+                continue;
+            p.pan = (unit(m_seed) - 0.5f) * 0.8f;
+            p.pitch = 1.0f - std::min(t.distance / 60000.0f, 0.12f) + (unit(m_seed) - 0.5f) * 0.06f;
+            p.cutoffHz = std::min(cutoff, 18000.0f / (1.0f + t.distance / 1500.0f));
+            m_device.add(std::make_shared<redline::audio::OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
+            ++m_thunderPlayed;
+        }
+        m_thunderClock = now;
+    }
+}
+
 void WorldAudio::update(const Simulation& sim, const World& world, const glm::vec3& listener,
                         const glm::vec3& listenerRight, float hour, bool paused, float dt)
 {
@@ -684,9 +758,14 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
     for (int i = 0; i < kAmbienceBeds; ++i) {
         if (!m_beds[size_t(i)])
             continue;
-        m_beds[size_t(i)]->gain = mix.gain[size_t(i)] * (0.35f + 0.65f * mix.muffle) * 0.9f;
+        // Heavy rain drowns the birds and the park (and sends them quiet).
+        const AmbienceBed b = AmbienceBed(i);
+        const float rainDuck = (b == AmbienceBed::Park || b == AmbienceBed::Woods || b == AmbienceBed::Night)
+                                   ? 1.0f - 0.75f * smooth(1.0f, 20.0f, sim.weather().rainRateAt(listener)) : 1.0f;
+        m_beds[size_t(i)]->gain = mix.gain[size_t(i)] * (0.35f + 0.65f * mix.muffle) * 0.9f * rainDuck;
         m_beds[size_t(i)]->cutoffHz = mix.muffle < 1.0f ? 600.0f + 4000.0f * mix.muffle : 20000.0f;
     }
+    weatherSounds(sim, listener, listenerRight, mix, indoors, inCar);
 
     // Burning cars: the nearest two crackle, and roar once they're well alight.
     {

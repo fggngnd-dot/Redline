@@ -59,6 +59,7 @@ const char* kindName(SiteKind k)
     case SiteKind::Renovation: return "renovation";
     case SiteKind::NewBuild: return "new building";
     case SiteKind::Bridge: return "bridge repair";
+    case SiteKind::Hero: return "tower rebuild";
     }
     return "?";
 }
@@ -117,6 +118,8 @@ float ConstructionSystem::hoursFor(const Site& s, Stage st) const
         size = 1.0f;
     if (s.kind == SiteKind::Renovation)
         size *= 2.5f; // a renovation drags on (and there's nothing urgent about it)
+    if (s.kind == SiteKind::Hero) // slip-formed in the round: weeks of game time for a cooling tower
+        size = std::clamp((s.topY - s.baseY) / 20.0f, 1.5f, 6.0f);
     float h = 0.0f;
     switch (st) {
     case Stage::Debris: h = t.debris; break;
@@ -140,7 +143,8 @@ uint8_t ConstructionSystem::needsFor(const Site& s, Stage st) const
     case Stage::Cleared: return 0;
     case Stage::Fenced: return Crew;
     case Stage::Foundation: return Dig | Pour | Crew;
-    case Stage::Frame: return uint8_t(Crew | (s.big || s.kind == SiteKind::Bridge ? Lift : 0) | (s.kind == SiteKind::Bridge ? Pour : 0));
+    case Stage::Frame:
+        return uint8_t(Crew | (s.big || s.kind == SiteKind::Bridge ? Lift : 0) | (s.kind == SiteKind::Bridge || s.kind == SiteKind::Hero ? Pour : 0));
     case Stage::Enclosed: return uint8_t(Crew | (s.big ? Lift : 0));
     case Stage::Finishing: return uint8_t(Crew | Haul);
     case Stage::Done: return 0;
@@ -213,6 +217,28 @@ uint32_t ConstructionSystem::addGasStation(int station, glm::vec2 centre, glm::v
     s.house = false;
     const glm::vec2 front(std::sin(yaw), std::cos(yaw));
     s.gate = centre + front * (half.y + 5.0f);
+    placeSpots(s);
+    m_sites.push_back(s);
+    enter(m_sites.back(), Stage::Debris);
+    return s.id;
+}
+
+uint32_t ConstructionSystem::addHero(uint64_t id, glm::vec2 centre, float baseY, float radius, float height)
+{
+    if (const Site* s = siteFor(id, false))
+        return s->id;
+    Site s;
+    s.id = m_nextId++;
+    s.kind = SiteKind::Hero;
+    s.building = id;
+    s.centre = centre;
+    s.halfSize = glm::vec2(radius + 4.0f);
+    s.baseY = baseY;
+    s.topY = baseY + height;
+    s.floors = std::max(1, int(height / 3.3f));
+    s.house = false;
+    s.big = true; // cranes for the shell
+    s.gate = streetGate(centre - s.halfSize, centre + s.halfSize);
     placeSpots(s);
     m_sites.push_back(s);
     enter(m_sites.back(), Stage::Debris);
@@ -447,7 +473,7 @@ bool ConstructionSystem::loadLine(const std::string& line)
     if (!(in >> s.id >> kind >> stage >> s.building >> s.centre.x >> s.centre.y >> s.halfSize.x >> s.halfSize.y >> s.yaw >> s.baseY >> s.topY >>
           s.floors >> house >> big >> s.gate.x >> s.gate.y >> s.hours >> worked >> s.waiting))
         return true;
-    s.kind = SiteKind(std::clamp(kind, 0, int(SiteKind::Bridge)));
+    s.kind = SiteKind(std::clamp(kind, 0, int(SiteKind::Hero)));
     s.stage = Stage(std::clamp(stage, 0, int(Stage::Finishing)));
     s.house = house != 0;
     s.big = big != 0;

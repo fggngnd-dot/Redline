@@ -99,6 +99,9 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Mail carriers: the pale blue-grey uniform shirt, navy-grey trousers, black shoes.
         {"caucasian-male-young", false, srgb(0.68f, 0.50f, 0.36f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
         {"african-female-young", true, srgb(0.47f, 0.32f, 0.22f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
+        // A lawn crew: lime hi-vis tees, khaki work trousers or jeans, boots.
+        {"caucasian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, lime, lime, khaki, boots, false, true},
+        {"caucasian-male-old", false, srgb(0.62f, 0.45f, 0.32f), srgb(0.20f, 0.18f, 0.16f), 0.0f, 3, lime, lime, jeans, boots, false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;

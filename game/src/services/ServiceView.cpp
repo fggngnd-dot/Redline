@@ -31,6 +31,23 @@ glm::mat3 yawMat(float yaw) { return glm::mat3_cast(glm::angleAxis(yaw, glm::vec
 
 } // namespace
 
+glm::vec2 lightBarWash(float time, int unit, float darkness)
+{
+    // The same beat as the bar's lamps in ServiceView::draw: 1.6 cycles a
+    // second, left half then right half, two flashes in each half.
+    const float t = std::fmod(time * 1.6f + float(unit) * 0.37f, 1.0f);
+    const float half = std::fmod(t * 2.0f, 1.0f);        // 0..1 through this side's half-beat
+    // Rises and falls over the half-beat, peaking between its two flashes
+    // (the lamps flash over 0..0.28 and 0.5..0.78 of it).
+    const float swell = std::sin(3.14159265f * std::fmod(half + 0.1f, 1.0f));
+    const float flicker = 0.5f + 0.5f * std::cos(6.2831853f * (half * 2.0f - 0.25f)); // the double flash, softened
+    const float pulse = swell * swell * (0.8f + 0.2f * flicker);
+    // By day a light bar hardly shows on a sunlit wall; after dark it's the whole street.
+    const float strength = 0.1f + 0.9f * std::clamp(darkness, 0.0f, 1.0f);
+    const float w = pulse * strength;
+    return t < 0.5f ? glm::vec2(w, 0.0f) : glm::vec2(0.0f, w);
+}
+
 ServiceView::ServiceView()
 {
     {
@@ -284,16 +301,29 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         }
         out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
         out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
-        if (lights && (left || right) && glm::length(pos - viewPos) < 260.0f) {
+        if (lights && a->lightsOn && glm::length(pos - viewPos) < 260.0f) {
             // The flash washes the street, the walls and the cars around it.
+            // vvslov 12-19: buildings "constantly flashing" and hard glare
+            // around police cars. It used to switch fully on and off with the
+            // lamps, at 60 (a street lamp is 26, steady), day and night, from
+            // just 0.25 m above the bar. Now: eased in and out (lightBarWash),
+            // so walls pulse red and blue instead of strobing; faint by day;
+            // about a third as bright; and lit from 0.7 m above the bar so the
+            // car's own roof, glass and bonnet aren't lit from a hand's width away.
             const CarModelData& md = sim.carModels()[size_t(a->model)];
             const bool police = carCatalogue()[size_t(a->model)].livery == Livery::Police;
             const glm::vec3 red{1.0f, 0.05f, 0.03f}, blue{0.06f, 0.22f, 1.0f};
-            redline::LocalLight glow;
-            glow.radius = 24.0f;
-            glow.position = pos + r * (md.lightBar + glm::vec3(left ? md.lightBarHalfWidth * 0.5f : -md.lightBarHalfWidth * 0.5f, 0.25f, 0.0f));
-            glow.color = (left ? red : (police ? blue : red)) * 60.0f;
-            lights->push_back(glow);
+            const glm::vec2 wash = lightBarWash(time, a->unit, darkness);
+            for (int side = 0; side < 2; ++side) {
+                const float w = side == 0 ? wash.x : wash.y;
+                if (w * policeLightStrength <= 0.01f)
+                    continue;
+                redline::LocalLight glow;
+                glow.radius = kLightBarWashRadius;
+                glow.position = pos + r * (md.lightBar + glm::vec3(side == 0 ? md.lightBarHalfWidth * 0.5f : -md.lightBarHalfWidth * 0.5f, 0.7f, 0.0f));
+                glow.color = (side == 0 ? red : (police ? blue : red)) * (kLightBarWashPower * w * policeLightStrength);
+                lights->push_back(glow);
+            }
         }
     }
 

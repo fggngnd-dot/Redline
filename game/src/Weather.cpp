@@ -51,7 +51,7 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);
     env.sunIntensity *= 1.0f - 0.85f * overcast * std::max(sev, 0.4f * here.stratus);
-    env.ambientIntensity *= 1.0f - 0.45f * sev;
+    env.ambientIntensity *= 1.0f - 0.2f * sev;
     // True fog (lake fog, valley fog): ~150 m of sight at its thickest.
     if (here.fog > 0.0f) {
         env.fogDensity = glm::mix(env.fogDensity, 0.02f, here.fog * here.fog);
@@ -59,6 +59,31 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
         const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
         env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum * 1.05f), 0.6f * here.fog);
         env.sunIntensity *= 1.0f - 0.6f * here.fog;
+    }
+    // What the shaders need for the storm's clouds and rain (W2): a low, heavy deck,
+    // towers, murk from the rain rate, water on the roads.
+    env.storm = glm::vec4(sev, std::clamp(here.towering, 0.0f, 1.0f), std::clamp(here.stratus, 0.0f, 1.0f), std::clamp(lightning, 0.0f, 1.0f));
+    env.rainFx = glm::vec4(std::max(here.rainRate, 0.0f), here.cloudBase, std::clamp(ground.puddles, 0.0f, 1.0f), std::max(ground.film, 0.0f));
+    // Under a storm the whole sky closes into one dark dome, tinted green-grey: the
+    // light reaching the ground has come through kilometres of water-laden cloud,
+    // which soaks up red (and the low sun's light is already reddened) - what's left
+    // is the storm green. Reference: sky ~sRGB (80, 98, 85).
+    // Steady rain under a grey deck (nimbostratus) gets a milder, greyer version.
+    const float rainDeck = 0.6f * std::clamp(here.stratus, 0.0f, 1.0f) * smooth(1.0f, 12.0f, here.rainRate);
+    const float dome = std::max(smooth(0.1f, 0.7f, sev), rainDeck) * smooth(0.5f, 0.9f, here.cloudCover);
+    if (dome > 0.0f) {
+        const glm::vec3 tint = glm::mix(glm::vec3(0.9f, 0.97f, 1.0f), glm::vec3(0.7f, 1.0f, 0.68f), smooth(0.1f, 0.6f, sev));
+        const float lum = glm::dot(env.skyHorizon, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        const glm::vec3 storm = tint * lum * glm::mix(0.42f, 0.17f, sev);
+        env.skyHorizon = glm::mix(env.skyHorizon, storm, dome);
+        env.skyZenith = glm::mix(env.skyZenith, storm * 0.82f, dome);
+        env.groundBounce = glm::mix(env.groundBounce, env.groundBounce * tint * 0.7f, dome);
+        env.sunColor = glm::mix(env.sunColor, env.sunColor * tint, dome);
+        // and the eye (auto exposure) must not lift it back to a bright day: a storm is dark.
+        env.sunIntensity *= 1.0f - 0.9f * dome; // no shadows under the storm
+        env.exposureKey *= 1.0f - 0.78f * dome;
+        env.ambientIntensity *= 1.0f + 1.0f * dome; // all the light is the diffuse glow of the cloud
+        env.exposure *= 1.0f - 0.45f * dome;
     }
     // Lightning: a flicker of hard white light over everything.
     if (lightning > 0.0f) {
@@ -125,7 +150,8 @@ void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const 
     const float hz = s.haze;
     env.fogDensity *= 1.0f + 1.4f * hz;
     const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
-    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(1.0f, 0.96f, 0.88f) * lum * 1.08f, 0.6f * hz);
+    const float calm = 1.0f - std::clamp(env.storm.x, 0.0f, 1.0f); // a storm's dome keeps its own colour
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(1.0f, 0.96f, 0.88f) * lum * 1.08f, 0.6f * hz * calm);
     env.sunColor = glm::mix(env.sunColor, env.sunColor * glm::vec3(1.04f, 0.97f, 0.86f), hz);
     env.sunIntensity *= 1.0f - 0.12f * hz;
     env.ambientIntensity *= 1.0f + 0.18f * hz;
@@ -147,7 +173,7 @@ FogHere fogAt(const glm::vec3& camera, const redline::Environment& env)
     const glm::vec2 q = glm::vec2(camera.x, camera.z) / 1800.0f + glm::vec2(env.time * 0.002f, -env.time * 0.0013f);
     const float banks = 0.55f + 0.9f * (noise2(q + glm::vec2(31.0f, 7.0f)) - 0.5f);
     const float lowland = 1.0f - smooth(60.0f, 260.0f, camera.y);
-    f.mist = std::clamp(lowSun * (0.25f + 0.55f * wet) * banks * lowland + 0.25f * rain * lowland, 0.0f, 1.0f);
+    f.mist = std::clamp(lowSun * (0.25f + 0.55f * wet) * banks * lowland + 0.1f * rain * lowland, 0.0f, 1.0f);
     return f;
 }
 
@@ -157,10 +183,11 @@ FogHere applyCloudFog(const glm::vec3& camera, redline::Environment& env)
     const float overcast = smooth(0.5f, 0.95f, env.cloudCover);
     const float rain = std::clamp(env.rain, 0.0f, 1.0f);
     // A grey sky: thicker haze that reaches higher, in the sky's own grey.
-    env.fogDensity *= 1.0f + 0.9f * overcast + 1.6f * rain;
+    env.fogDensity *= 1.0f + 0.9f * overcast + 0.4f * rain; // the rain's own murk is in the shaders (rainSigma)
     env.fogHeightFalloff *= 1.0f - 0.45f * overcast;
     const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
-    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum), 0.45f * overcast);
+    const float calm = 1.0f - std::clamp(env.storm.x, 0.0f, 1.0f); // a storm's dome keeps its green-grey
+    env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum), 0.45f * overcast * calm);
     // Mist: dense at the ground, thinning fast with height (halves every ~25 m).
     env.fogDensity *= 1.0f + 5.0f * f.mist;
     env.fogHeightFalloff = glm::mix(env.fogHeightFalloff, 0.028f, f.mist);
@@ -190,6 +217,10 @@ void gradeForWeather(const SkyHere& s, redline::Environment& env)
     g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(1.025f, 1.0f, 0.965f), hz * (1.0f - overcast));
     g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.975f, 0.995f, 1.03f), north);
     g.shadows = glm::mix(g.shadows, glm::vec3(0.97f, 0.995f, 1.04f), 0.5f * std::max(overcast, wet));
+    // A storm's light is green-grey and flat.
+    const float storm = std::clamp(env.storm.x, 0.0f, 1.0f);
+    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.96f, 1.02f, 0.95f), storm);
+    g.saturation *= 1.0f - 0.3f * storm;
     g.highlights = glm::mix(g.highlights, glm::vec3(1.0f), 0.5f * overcast);
 }
 

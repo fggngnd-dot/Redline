@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <string>
+#include <functional>
 #include <vector>
 
 namespace sandbox {
@@ -78,6 +79,11 @@ public:
     static constexpr float kCell = 8.0f;
     glm::vec2 origin() const { return m_origin; }
     float size() const { return m_size; }
+
+    // Reshapes the ground (cuts and embankments for roads): every height
+    // grid point inside lo..hi becomes f(point, its height). Call before
+    // anything reads the ground from other threads.
+    void reshape(glm::vec2 lo, glm::vec2 hi, const std::function<float(glm::vec2, float)>& f);
 
     // The height function itself (slow: use heightAt).
     float computeHeight(glm::vec2 p) const;

@@ -3,6 +3,8 @@
 #include "Simulation.h"
 #include "nuclear/Plant.h"
 #include "nuclear/Reactor.h"
+#include "WorldMeshes.h"
+#include "destruction/HeroModels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,6 +87,8 @@ void NuclearView::draw(const Simulation& sim, const glm::vec3& viewPos, float ti
     // downwind and breaking up into cloud a few hundred metres off.
     if (m_towers > 0.01f)
         for (int t = 0; t < 2; ++t) {
+            if (lotRemoved(destruction::kHeroIdBase | uint64_t(1 + t)))
+                continue; // that tower has been brought down
             const glm::vec3 top = towerTop(p, t);
             const int puffs = dist < 3000.0f ? 26 : 14;
             for (int i = 0; i < puffs; ++i) {
@@ -165,13 +169,16 @@ void NuclearView::draw(const Simulation& sim, const glm::vec3& viewPos, float ti
                 lights->push_back({at, 30.0f, glm::vec3(1.0f, 0.05f, 0.02f) * 40.0f});
         };
         for (int t = 0; t < 2; ++t) {
+            if (lotRemoved(destruction::kHeroIdBase | uint64_t(1 + t)))
+                continue;
             const glm::vec3 top = towerTop(p, t);
             for (int k = 0; k < 4; ++k) {
                 const float a = float(k) * 1.5708f + 0.4f;
                 beacon(top + glm::vec3(std::cos(a) * p.towerTopR, 1.0f, std::sin(a) * p.towerTopR));
             }
         }
-        beacon({p.stack.x, p.ground + p.stackH + 1.0f, p.stack.y});
+        if (!lotRemoved(destruction::kHeroIdBase | 3u))
+            beacon({p.stack.x, p.ground + p.stackH + 1.0f, p.stack.y});
     }
 }
 

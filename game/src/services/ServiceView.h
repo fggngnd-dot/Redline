@@ -24,6 +24,19 @@ namespace sandbox {
 
 class Simulation;
 
+// How strongly a light bar's flash lights up the street and walls around it
+// (its red/blue wash), 0..1 for each side: x = the left (red) half, y = the
+// right (blue) half. `time` in seconds, `unit` gives each car its own beat,
+// `darkness` 0 (noon) .. 1 (night). The bar itself still flashes hard; the
+// wash rises and falls over each half-beat (with a little of the double
+// flash in it), so walls pulse instead of strobing frame to frame, and in
+// daylight the sun drowns most of it, as it does in real life.
+glm::vec2 lightBarWash(float time, int unit, float darkness);
+
+// Peak brightness of one side's wash at night (LocalLight colour scale) and its reach (m).
+constexpr float kLightBarWashPower = 22.0f;
+constexpr float kLightBarWashRadius = 20.0f;
+
 class ServiceView {
 public:
     bool healthBar = true; // off: the minimap shows health instead
@@ -43,6 +56,11 @@ public:
     // On-screen text is optional: the radio is heard. With subtitles on, the
     // radio's words, the call log and what the police know show on screen too.
     bool subtitles = false;
+    // 0 day .. 1 night (Environment::nightLights): how strongly the light bars
+    // wash the walls around them (set each frame before draw).
+    float darkness = 1.0f;
+    // The light bars' wash on the street around them (--police-lights S, 1 = normal).
+    float policeLightStrength = 1.0f;
     // Adds the HUD to a canvas that's already drawing (after the combat HUD).
     void drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Simulation& sim, float time, bool flying);
 

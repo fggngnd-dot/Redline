@@ -140,6 +140,7 @@ struct TrafficAgent {
     bool arrived = false;   // stopped at the destination
     bool hold = false;      // parked where it is (engine running, handbrake on)
     bool lightsOn = false;  // emergency lights flashing (drawn by the game)
+    bool stopArm = false;   // a school bus stopped with its stop arm out: traffic waits behind it, nobody goes round
     float overtake = 0.0f;  // seconds left going round something in the lane (on the wrong side)
     float lastReplan = 0.0f;
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road

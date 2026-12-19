@@ -226,11 +226,28 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Walk up to someone and press H: they answer (subtitle at the bottom).
 - [ ] Press Shift+H at the same person twice: they insult Teo back, back off, or start a fight.
 
-**Weather (weather overhaul W1).** Kaskaw now has weather of its own. Each day has a kind of weather for the whole island (fair, overcast, showers, a rainy front, thunderstorms, a squall line, fog, lake effect in the cold months, a tropical storm in late summer), changing every so often and always easing through cloud before rain. Storms are places: a thunderstorm is a few kilometres across, grows, pours with lightning and a gust front ahead of it, drifts east with the wind and dies away, so one side of the island can be stormy while the other is sunny. Storms like to start over the Ironbacks in the afternoon. The streets soak in rain and dry out afterwards. The weather clock runs 8x game time (a storm lasts 4-8 minutes of play). Dev menu WORLD: *Weather* (pick one), *Thunderstorm on me*, *Supercell on me*, *Skip an hour of weather*, *Hold the weather still*; *Rain* now forces rain on top of the weather. Flags: `--weather thunderstorms` (or fair, rainy, squall, fog, lake, tropical...), `--storm-here`, `--supercell-here`, `--weather-speed S`, `--weather-freeze`, `--weather-skip S`, `--month M`. The sky and rain don't look like vvslov's storm reference yet: that's the next milestones.
+**Weather (weather overhaul W1).** Kaskaw now has weather of its own. Each day has a kind of weather for the whole island (fair, overcast, showers, a rainy front, thunderstorms, a squall line, fog, lake effect in the cold months, a tropical storm in late summer), changing every so often and always easing through cloud before rain. Storms are places: a thunderstorm is a few kilometres across, grows, pours with lightning and a gust front ahead of it, drifts east with the wind and dies away, so one side of the island can be stormy while the other is sunny. Storms like to start over the Ironbacks in the afternoon. The streets soak in rain and dry out afterwards. The weather clock runs 8x game time (a storm lasts 4-8 minutes of play). Dev menu WORLD: *Weather* (pick one), *Thunderstorm on me*, *Supercell on me*, *Skip an hour of weather*, *Hold the weather still*; *Rain* now forces rain on top of the weather. Flags: `--weather thunderstorms` (or fair, rainy, squall, fog, lake, tropical...), `--storm-here`, `--supercell-here`, `--weather-speed S`, `--weather-freeze`, `--weather-skip S`, `--month M`.
 
 - [ ] Dev menu WORLD > *Thunderstorm on me*: it gets dark and pours within seconds, lightning flickers, the trees thrash, and over a few minutes the storm drifts off east and the sun comes back while the road stays wet.
 - [ ] Leave the game running on *Thunderstorms* for 10 minutes: storms come and go by themselves.
 - [ ] Save in a storm, load: still storming in the same place.
+
+**Storm sky and rain murk (weather overhaul W2).** Under a storm the sky closes into one low, dark green-grey dome (deep, water-laden cloud soaks up the red), the cloud base drops to a few hundred metres and storm towers reach 7+ km. Rain now hides the distance by how hard it falls (about 800 m of sight at 50 mm/h, like the storm reference; things 150 m off are half gone), in grey, so you can still see the road ahead. In a downpour the road runs with a sheen of water and puddles; wet grass and trees only darken (no more frosty white leaves). Steady rain gets a milder grey deck. Lightning lights the cloud from inside. Rain streaks are fainter: in heavy rain you see murk and colour more than drops.
+
+- [ ] *Thunderstorm on me* on a country road: dark green-grey, utility poles fading out by ~150-300 m, road shiny with water, no white leaves, no shadows.
+- [ ] *Weather: Rainy*: a grey deck, wet road with puddles, distance a bit soft but clear.
+- [ ] Look up in a storm: a low, dark, lumpy cloud base (Direct3D 12 shaders are only checked by the WARP CI frames so far).
+
+**Rain sheets and spray (weather overhaul W3).** Heavy rain comes in sheets: curtains of heavier and lighter rain that the wind sweeps past, so the murk shifts and drifts instead of sitting still. Rain bouncing off the ground hangs as a low splash mist over roads and fields further off. Cars near you throw up grey spray behind their tyres on wet roads (more on flooded roads, more the faster they go).
+
+- [ ] In a storm, watch down a long road for 20 seconds: patches of heavier rain drift across with the wind.
+- [ ] Drive at 60+ km/h on a soaked road in a storm: spray plumes behind the wheels; none on a dry road.
+
+**Weather sounds (weather overhaul W4).** All real recordings (Freesound CC0): a gentle residential rain, a heavy city downpour, rain on the leaves among trees, rain drumming on the roof while you're in a car, rain at the window indoors, storm wind that rises with the wind speed, and thunder for every lightning flash, arriving late by the distance (a sharp crack close by, a long roll far off). Heavy rain quiets the birds.
+
+- [ ] *Thunderstorm on me*: count the seconds between a flash and its thunder; far flashes rumble low and late, close ones crack almost at once.
+- [ ] Get in a car in the rain: the rain becomes drumming on the roof. Walk into a building: rain at the window.
+- [ ] Rain, then fair weather: the rain sound fades out as the storm moves off.
 
 ## 6. The automatic Windows check
 

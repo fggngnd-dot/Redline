@@ -129,6 +129,12 @@ target_link_libraries(RedlineDestructionChecks PRIVATE RedlineGame)
 add_executable(RedlineCameraChecks CameraChecks.cpp)
 target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
 
+# Kaskaw's road network: every planned expressway, tollway and highway built
+# with curves and grades its design speed allows, trenches and bridges where
+# they belong, the named interchanges, and the city's street hierarchy and alleys.
+add_executable(RedlineRoadChecks RoadChecks.cpp)
+target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
+
 # Kaskaw's weather: the same seed gives the same weather, a month of July
 # rains believably, storms live and die with lightning and gust fronts,
 # squall lines cross the island, lake effect lies downwind, the ground soaks
