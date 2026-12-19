@@ -114,6 +114,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | city/body_bag_zip | [Zipper Regular Pull 02](https://freesound.org/people/Rudmer_Rotteveel/sounds/536233/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/mailbox_lid | [Residential mailbox lid](https://freesound.org/people/SoundsLikeYukon/sounds/824996/) | SoundsLikeYukon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/mailbox_lid | [Mailbox Metal Flap.wav](https://freesound.org/people/RutgerMuller/sounds/50736/) | RutgerMuller | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/bus_door | [school bus truck int front door open close.flac](https://freesound.org/people/kyles/sounds/451696/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/mower | [166cc gas-powered pushmower, sitting nine months, "cold" start](https://freesound.org/people/Mihacappy/sounds/807190/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/trimmer | [Gasoline grass trimmer: start, idle, rev, shutoff](https://freesound.org/people/Mihacappy/sounds/746334/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/blower | [Leaf Blower.wav](https://freesound.org/people/Kiano.ow/sounds/594138/) | Kiano.ow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

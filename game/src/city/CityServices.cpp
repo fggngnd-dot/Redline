@@ -87,6 +87,8 @@ const char* crewName(CrewKind k)
     case CrewKind::Construction: return "building site crew";
     case CrewKind::Coroner: return "Crook County Medical Examiner";
     case CrewKind::Mail: return "U.S. Postal Disservice carrier";
+    case CrewKind::SchoolBus: return "school bus";
+    case CrewKind::Landscaper: return "landscaping crew";
     default: return "city crew";
     }
 }
@@ -142,6 +144,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_boomTruckModel = carModelWithLivery(Livery::BoomTruck);
     m_coronerModel = carModelWithLivery(Livery::Coroner);
     m_mailModel = carModelWithLivery(Livery::Mail);
+    m_busModel = carModelWithLivery(Livery::SchoolBus);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].model == "F-1500" && list[i].livery == Livery::None)
@@ -205,6 +208,8 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
     }
     if (c.kind == CrewKind::Mail)
         m_mailClaimed.erase(blockKey(c.bx, c.bz));
+    if (c.kind == CrewKind::Landscaper)
+        m_yardClaimed.erase(c.yard);
     if (people && (c.kind == CrewKind::LineCrew))
         for (uint32_t id : c.people)
             if (Pedestrian* p = people->find(id))
@@ -244,6 +249,7 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_bodiesClaimed.clear();
     m_bodyLying.clear();
     m_mailClaimed.clear();
+    m_yardClaimed.clear();
     m_sites = nullptr; // (the sites' own crewed flags are let go by releaseSites, or go with the sites)
     m_blocksWatched.clear();
     m_facesWatched.clear();
@@ -1412,6 +1418,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_towedSlots.clear();
         m_forcedPickup.clear();
         m_mailDone.clear();
+        m_yardsToday.clear();
         for (auto it = m_tickets.begin(); it != m_tickets.end();)
             it = it->second < m_day ? m_tickets.erase(it) : std::next(it);
     }
@@ -1460,6 +1467,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             siteDirector(w, in, *traffic, *people);
             coronerDirector(w, in, *traffic, *people);
             mailDirector(w, in, *traffic, *people);
+            busDirector(w, in, *traffic);
+            landscapeDirector(w, in, *traffic, *people);
         }
     }
     // Tows waiting for a truck (one at a time).
@@ -1496,6 +1505,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Construction: stepSite(w, c, *traffic, *people, dt); break;
         case CrewKind::Coroner: stepCoroner(w, c, *traffic, *people, dt); break;
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
+        case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
+        case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1526,6 +1537,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                 markSite(c.site, c.bring); // finished out of sight
             if (c.kind == CrewKind::Mail && c.phase != Crew::Phase::Leaving)
                 m_mailDone.insert(blockKey(c.bx, c.bz));
+            if (c.kind == CrewKind::Landscaper && c.phase != Crew::Phase::Leaving)
+                m_yardsToday.insert(c.yard);
             if (c.kind == CrewKind::Coroner && c.phase != Crew::Phase::Leaving)
                 c.bagged = true; // (taken away out of sight: removeCrew takes the body)
             removeCrew(c, traffic, people);

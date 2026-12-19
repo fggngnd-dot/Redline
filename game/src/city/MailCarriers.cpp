@@ -255,9 +255,9 @@ void CityServices::stepMail(const World& w, Crew& c, TrafficSystem& traffic, Ped
         a->orders.active = false;
         return;
     }
-    const glm::vec2 f = forwardOf(a->yaw), right{f.y, -f.x};
+    const glm::vec2 f = forwardOf(a->yaw), left{f.y, -f.x}; // (+X is a vehicle's left)
     // The carrier's seat is on the right: out on the kerb side.
-    const glm::vec2 door = flat(a->position) + f * (a->halfLength - 1.4f) + right * (a->halfWidth + 0.45f);
+    const glm::vec2 door = flat(a->position) + f * (a->halfLength - 1.4f) - left * (a->halfWidth + 0.45f);
     if (c.phase == Crew::Phase::Driving) {
         c.phaseTime += dt;
         if (!a->arrived && !(c.phaseTime > 120.0f && a->speed < 0.5f && !c.mailStops.empty() &&
