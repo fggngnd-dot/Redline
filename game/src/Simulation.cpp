@@ -353,6 +353,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     }
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
+    m_dice = std::make_unique<dice::DiceSystem>();
     setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
     m_stealth = std::make_unique<stealth::Stealth>();
     m_fight = std::make_unique<fight::FightSystem>();
@@ -383,6 +384,7 @@ Simulation::~Simulation()
     streets::setPowerQuery(nullptr, nullptr);
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
+    m_dice->clear(m_peds.get(), m_physics.get());
     m_stealth->clear(*m_physics);
     m_combat.reset();
     m_services.reset();
@@ -413,6 +415,7 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
+    m_dice->clear(m_peds.get(), m_physics.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -466,6 +469,7 @@ void Simulation::resetAfterStressTest()
     m_combat->clear();
     m_services->clear(*m_traffic, *m_peds);
     m_city->clear(m_traffic.get(), m_peds.get());
+    m_dice->clear(m_peds.get(), m_physics.get());
     m_health = 100.0f;
     m_wastedTimer = m_bustedTimer = 0.0f;
     m_peds->clear();
@@ -682,6 +686,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
     m_pending.antagonize |= input.antagonize;
     m_pending.blast |= input.blast;
     m_pending.enterExit |= input.enterExit;
+    m_pending.diceAct |= input.diceAct;
     combat::CombatInput& pc = m_pending.combat;
     pc.firePressed |= input.combat.firePressed;
     pc.reload |= input.combat.reload;
@@ -703,6 +708,7 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         in.antagonize = m_pending.antagonize;
         in.blast = m_pending.blast;
         in.enterExit = m_pending.enterExit;
+        in.diceAct = m_pending.diceAct;
         in.combat.firePressed = m_pending.combat.firePressed;
         in.combat.reload = m_pending.combat.reload;
         in.combat.spawnDummies = m_pending.combat.spawnDummies;
@@ -938,13 +944,14 @@ void Simulation::lookAround(const SimInput& input)
         m_traffic->clear();
     if (pedestriansEnabled) {
         m_peds->step(*m_world, centre, m_scratchCars, m_disturbances, m_time, kStep);
-        if (onFoot)
+        if (onFoot && !m_dice->playerIn()) // (shuffling round a dice game isn't barging)
             m_peds->bump(m_player->feet(), m_player->velocity(), 0.6f);
     } else {
         m_peds->clear();
     }
     serviceStep(m_disturbances);
     stepCity(input);
+    stepDice();
     m_disturbances.clear();
     // What the services did this step (officers' shots, a burning car) is seen next step.
     m_disturbances.insert(m_disturbances.end(), m_serviceDisturbances.begin(), m_serviceDisturbances.end());
@@ -1174,6 +1181,7 @@ void Simulation::step(const SimInput& rawInput)
         input.combat.cameraPos = rawInput.combat.cameraPos;
         input.combat.cameraDir = rawInput.combat.cameraDir;
     }
+    readDice(input); // in a dice game the keys are for the game
     for (Moving& m : m_playerBones)
         m.previous = m.current;
     for (Prop& p : m_props)
@@ -1687,6 +1695,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     // Traffic law: what the driving broke, and what an officer at the window would find.
     ps.offences = std::move(m_offences);
     m_offences.clear();
+    ps.daylight = m_daylight;
     if (inCar) {
         ps.carOwned = m_playerCar->slot == 0 && !m_playerCar->keep && !m_services->record().stolen(m_playerCar->id, 1e30f);
         ps.darkCar = m_daylight < 0.25f && !m_playerCar->headlights;

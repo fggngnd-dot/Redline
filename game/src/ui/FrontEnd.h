@@ -75,6 +75,7 @@ public:
 
     Screen screen() const { return m_screen; }
     bool playing() const { return m_screen == Screen::Playing; }
+    bool usingPad() const { return m_in.usingPad; } // the gamepad was the last thing touched
     // The game's clock stands still (pause menu, settings from it).
     bool pausesGame() const;
     // A full-screen game overlay (the map) is up: Esc and clicks are its own,
