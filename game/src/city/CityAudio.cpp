@@ -47,6 +47,7 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_shutter = bank.takes("city/camera_shutter");
     m_zip = bank.takes("city/body_bag_zip");
     m_lid = bank.takes("city/mailbox_lid");
+    m_busDoor = bank.takes("city/bus_door");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -61,6 +62,9 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     make(m_rake, "city/rake");
     make(m_hydraulic, "city/hydraulic");
     make(m_mixer, "city/mixer");
+    make(m_mower, "city/mower");
+    make(m_trimmer, "city/trimmer");
+    make(m_blower, "city/blower");
 }
 
 float CityAudio::packerGain() const { return m_packer.level; }
@@ -70,6 +74,9 @@ float CityAudio::beeperGain() const { return m_beeper.level; }
 float CityAudio::rakeGain() const { return m_rake.level; }
 float CityAudio::hydraulicGain() const { return m_hydraulic.level; }
 float CityAudio::mixerGain() const { return m_mixer.level; }
+float CityAudio::mowerGain() const { return m_mower.level; }
+float CityAudio::trimmerGain() const { return m_trimmer.level; }
+float CityAudio::blowerGain() const { return m_blower.level; }
 
 void CityAudio::oneShot(const std::vector<ClipPtr>& takes, const glm::vec3& at, float gain, const glm::vec3& listener,
                         const glm::vec3& right, float reach)
@@ -107,7 +114,7 @@ void CityAudio::loop(Loop& l, float target, const glm::vec3& at, const glm::vec3
 void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, bool paused, float dt)
 {
     if (paused) {
-        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer})
+        for (Loop* l : {&m_packer, &m_brooms, &m_winch, &m_beeper, &m_rake, &m_hydraulic, &m_mixer, &m_mower, &m_trimmer, &m_blower})
             if (l->voice)
                 l->voice->gain = 0.0f;
         return;
@@ -121,7 +128,7 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         float gain = 0.0f, heard = 0.0f;
         glm::vec3 at{0.0f};
     };
-    Best packer, brooms, winch, beeper, rake, hydraulic, mixer;
+    Best packer, brooms, winch, beeper, rake, hydraulic, mixer, mower, trimmer, blower;
 
     // A rat squeaking as it bolts (the simulation counts them).
     // Several can squeak between two audio updates: each one near enough is heard (at most 3 at once).
@@ -353,6 +360,52 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
     counted(sim.city().bagsZipped(), m_zipCount, CrewKind::Coroner, m_zip, 0.7f, 35.0f, m_zips);
     counted(sim.city().mailboxesShut(), m_lidCount, CrewKind::Mail, m_lid, 0.6f, 45.0f, m_lids);
 
+    // A school bus at a stop: the air brakes and the doors folding open (from the nearest bus).
+    if (sim.city().busDoors() != m_busDoorCount) {
+        if (m_busDoorCount >= 0) {
+            float best = 1e9f;
+            glm::vec3 at{0.0f};
+            for (const auto& c : sim.city().crews())
+                if (c->kind == CrewKind::SchoolBus)
+                    if (const TrafficAgent* a = traffic.findAgent(c->agent)) {
+                        const glm::vec3 p = a->car ? a->car->current.position : a->position;
+                        if (glm::length(p - listener) < best) {
+                            best = glm::length(p - listener);
+                            at = p + glm::vec3(0.0f, 1.2f, 0.0f);
+                        }
+                    }
+            if (best < 120.0f) {
+                oneShot(m_brake, at, 0.6f * muffle, listener, right, 120.0f);
+                if (!m_busDoor.empty()) {
+                    oneShot(m_busDoor, at, 0.65f * muffle, listener, right, 50.0f);
+                    ++m_busDoorsHeard;
+                }
+            }
+        }
+        m_busDoorCount = sim.city().busDoors();
+    }
+    // Landscapers: the mower while it's cutting, the trimmer and the blower while they're running.
+    for (const auto& c : sim.city().crews()) {
+        if (c->kind != CrewKind::Landscaper)
+            continue;
+        if (c->mowing)
+            consider(mower, 0.55f, glm::vec3(c->mowerAt.x, sim.world().groundHeight(c->mowerAt) + 0.4f, c->mowerAt.y), 130.0f);
+        for (size_t i = 0; i < c->people.size(); ++i) {
+            bool running = false;
+            const int tool = CityServices::landscaperTool(*c, i, &running);
+            const Pedestrian* p = running ? people.find(c->people[i]) : nullptr;
+            if (!p || p->hidden)
+                continue;
+            if (tool == 1)
+                consider(trimmer, 0.5f, p->position + glm::vec3(0.0f, 0.4f, 0.0f), 110.0f);
+            else if (tool == 2)
+                consider(blower, 0.6f, p->position + glm::vec3(0.0f, 1.0f, 0.0f), 160.0f);
+        }
+    }
+
+    loop(m_mower, mower.gain * muffle, mower.at, listener, right, 130.0f, dt);
+    loop(m_trimmer, trimmer.gain * muffle, trimmer.at, listener, right, 110.0f, dt);
+    loop(m_blower, blower.gain * muffle, blower.at, listener, right, 160.0f, dt);
     loop(m_packer, packer.gain * muffle, packer.at, listener, right, 110.0f, dt);
     loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
     loop(m_winch, winch.gain * muffle, winch.at, listener, right, 80.0f, dt);

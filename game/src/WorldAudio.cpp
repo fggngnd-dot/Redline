@@ -332,6 +332,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_collapseHouse = bank.takes("collapse/house");
     m_collapseMasonry = bank.takes("collapse/masonry");
     m_collapseFar = bank.takes("collapse/far");
+    m_waterDump = bank.takes("collapse/water_dump");
     m_creak = bank.takes("collapse/creak");
     m_snap = bank.takes("collapse/snap");
     m_debrisBrick = bank.takes("collapse/debris_brick");
@@ -615,6 +616,9 @@ void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3
         case 3:
             if (!loudestLand || e.size > loudestLand->size)
                 loudestLand = &e;
+            break;
+        case 6: // a water tower's tank bursting: a wall of water hitting the yard
+            oneShot(m_waterDump, e.position, 1.6f, 0.62f + 0.1f * unit(m_seed), listener, right, 900.0f);
             break;
         case 5: // a window giving way in the heat
             oneShot(m_windowOut, e.position, 0.9f, 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);

@@ -114,6 +114,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | city/body_bag_zip | [Zipper Regular Pull 02](https://freesound.org/people/Rudmer_Rotteveel/sounds/536233/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/mailbox_lid | [Residential mailbox lid](https://freesound.org/people/SoundsLikeYukon/sounds/824996/) | SoundsLikeYukon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/mailbox_lid | [Mailbox Metal Flap.wav](https://freesound.org/people/RutgerMuller/sounds/50736/) | RutgerMuller | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/bus_door | [school bus truck int front door open close.flac](https://freesound.org/people/kyles/sounds/451696/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/mower | [166cc gas-powered pushmower, sitting nine months, "cold" start](https://freesound.org/people/Mihacappy/sounds/807190/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/trimmer | [Gasoline grass trimmer: start, idle, rev, shutoff](https://freesound.org/people/Mihacappy/sounds/746334/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/blower | [Leaf Blower.wav](https://freesound.org/people/Kiano.ow/sounds/594138/) | Kiano.ow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -226,6 +230,8 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | collapse/house | [S10-19 Falling wooden beam; big interior crash; house collapses; long.wav](https://freesound.org/people/craigsmith/sounds/675967/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | collapse/rubble_slide | [Bricks, stones, tumble, rockslide](https://freesound.org/people/nebulousflynn/sounds/234360/) | nebulousflynn | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| collapse/water_dump | [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/water_dump | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

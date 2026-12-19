@@ -78,6 +78,7 @@
 #include "fuel/FuelView.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
+#include "destruction/HeroView.h"
 #include "Rain.h"
 #include "HumanBody.h"
 #include "Props.h"
@@ -88,6 +89,7 @@
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
+#include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
@@ -277,6 +279,7 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
+//   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
@@ -324,7 +327,8 @@ bool writeRadioDemo(const std::string& path)
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
-//                              9 the medical examiner for the nearest body, 10 a mail carrier (city/CityServices.h)
+//                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
+//                              12 a landscaping crew (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -436,6 +440,8 @@ struct Options {
     long ragdollAt = -1;
     long blastAt = -1;
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
+    long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
+    float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -487,6 +493,7 @@ struct Options {
     float weatherSkip = 0.0f;          // --weather-skip S
     int month = 0;                     // --month M
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
@@ -552,7 +559,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers
     long cityCrewAt = -1;
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
@@ -719,6 +726,8 @@ Options parseOptions(int argc, char** argv)
             o.grime = false;
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
+        } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
+            o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
         } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
@@ -908,6 +917,10 @@ Options parseOptions(int argc, char** argv)
             o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
             o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
             o.rebuildStage = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 6);
+        } else if (!std::strcmp(argv[i], "--hero-collapse") && i + 1 < argc) {
+            o.heroAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--hero-skip") && i + 1 < argc) {
+            o.heroSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--build-speed") && i + 1 < argc) {
             o.buildSpeed = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--go") && i + 2 < argc) {
@@ -1386,6 +1399,7 @@ int run(int argc, char** argv)
     sandbox::fuel::FuelView fuelView;
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
+    sandbox::destruction::HeroView heroView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -1611,11 +1625,13 @@ int run(int argc, char** argv)
             sim.fuel().save(f);              // gas stations burnt out
             sim.reactor().save(f);           // Unit 0 and its fallout
             sim.construction().save(f);      // rebuilds and the city's own building sites
+            sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
         places->loadExtra = [&sim](const std::string& line) {
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.weather().loadLine(line))
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
+                sim.weather().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -1819,6 +1835,7 @@ int run(int argc, char** argv)
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
+        renderer.reflectionStrength = opt.reflectionStrength >= 0.0f ? opt.reflectionStrength : settings.reflectionStrength;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;
@@ -2317,6 +2334,12 @@ int run(int argc, char** argv)
                               else
                                   frontEnd.dev().notify("No gas station within 80 m");
                           });
+            dev.addButton("WORLD", "Bring down the nearest tower or stack",
+                          "The nearest hero structure within 400 m (Kaskaw Point's cooling towers and vent stack, the industrial "
+                          "districts' smokestacks and water towers) gives way at its foot and comes down, away from you.", [&] {
+                              const std::string name = sim.bringDownNearestHero(400.0f);
+                              frontEnd.dev().notify(name.empty() ? "No tower, stack or water tower within 400 m" : "Coming down: " + name);
+                          });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
                           "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
@@ -2405,6 +2428,12 @@ int run(int argc, char** argv)
             });
             dev.addButton("CITY SERVICES", "Send a mail carrier", "The U.S. Postal Disservice truck to the nearest house block: the carrier walks each side.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Mail) ? "Mail carrier on the way" : "No houses near here");
+            });
+            dev.addButton("CITY SERVICES", "Send a school bus", "A yellow bus runs its stops on the house blocks near you: ambers, stop arm, reds; traffic waits.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::SchoolBus) ? "School bus on its run" : "No house blocks near here");
+            });
+            dev.addButton("CITY SERVICES", "Send a landscaping crew", "Pickup and trailer to a house nearby: mowing round the house, edging, blowing the walk.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Landscaper) ? "Landscapers on the way" : "No yards near here");
             });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
@@ -2572,6 +2601,7 @@ int run(int argc, char** argv)
                 fuelView.clear();
                 nuclearView.clear();
                 constructionView.clear();
+                heroView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
@@ -2831,6 +2861,7 @@ int run(int argc, char** argv)
     int fpsFrames = 0;
     long frame = 0;
     size_t nextTown = 1;
+    size_t nextRoute = 0;
     float waveClock = 0.0f; // seconds, for the waves
     float aimFocus = 10.0f; // depth of field while aiming: the focus distance, eased
     float worstFrameMs = 0.0f;
@@ -3054,7 +3085,26 @@ int run(int argc, char** argv)
                 crowd.load(sim.pedestrians());
             redline::log::info(sim.trafficEnabled ? "Traffic and people on" : "Traffic and people off");
         }
-        if (window.wasKeyPressed(redline::Key::F5)) {
+        if (window.wasKeyPressed(redline::Key::F5) && window.isKeyDown(redline::Key::LeftShift)) {
+            // Shift+F5: the start of the next expressway, tollway or highway (roads/RoadNetwork.h), on its pavement.
+            const auto& routes = world.world->roads().routes();
+            if (!routes.empty()) {
+                const sandbox::roads::Route& r = routes[size_t(nextRoute++) % routes.size()];
+                const sandbox::roads::RouteSample& sm = r.samples[std::min<size_t>(r.samples.size() - 1, 8)];
+                const glm::vec2 right{-sm.dir.y, sm.dir.x};
+                const glm::vec2 at = sm.p + right * std::min(6.0f, r.halfWidth * 0.5f);
+                redline::log::info("Jumping to " + r.spec.name + " (" + r.spec.shortName + ")");
+                if (flying) {
+                    camera.position = {at.x - sm.dir.x * 40.0f, sm.deck + 25.0f, at.y - sm.dir.y * 40.0f};
+                    camera.lookAt({at.x + sm.dir.x * 60.0f, sm.deck, at.y + sm.dir.y * 60.0f});
+                    streamer.preload(camera.position, 400.0f);
+                } else {
+                    sim.dropPlayerAt(at.x, at.y, std::atan2(sm.dir.x, sm.dir.y));
+                    faceCameraBehindPlayer();
+                    streamer.preload(sim.player().focus(), 400.0f);
+                }
+            }
+        } else if (window.wasKeyPressed(redline::Key::F5)) {
             // Towns first, then Shy Town's landmarks.
             const auto& towns = world.world->settlements();
             const auto& sights = world.world->landmarks();
@@ -3678,6 +3728,18 @@ int run(int argc, char** argv)
             sim.destruction().demolishNear(sim.player().feet(), 60.0f, 1.0f);
         if (frame == 0)
             sim.construction().speed = opt.buildSpeed;
+        if (frame == opt.heroAt) {
+            const std::string name = sim.bringDownNearestHero(400.0f);
+            std::printf("Hero collapse: %s\n", name.empty() ? "nothing within 400 m" : name.c_str());
+            if (name.empty())
+                for (const sandbox::destruction::HeroSite& s : sim.heroes().sites())
+                    std::printf("  hero site: %s at %.0f %.0f\n", s.name.c_str(), s.base.x, s.base.z);
+            if (!name.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
         if (frame == opt.rebuildAt) {
             const uint32_t site = opt.rebuildGas ? sim.startGasRebuildNear(120.0f, opt.rebuildStage) : sim.startRebuildNear(60.0f, opt.rebuildStage);
             std::printf("Construction: %s site %u at stage %d\n", opt.rebuildGas ? "gas station" : "building", site, opt.rebuildStage);
@@ -4230,6 +4292,10 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope constructionScope("draw list: construction");
             constructionView.draw(sim.construction(), sim.world(), viewPos, instances, &renderer.localLights, night);
+        }
+        {
+            redline::profile::Scope heroScope("draw list: hero collapses");
+            heroView.draw(sim.heroes(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -4797,7 +4863,7 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

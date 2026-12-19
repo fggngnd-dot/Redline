@@ -724,7 +724,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             for (TrafficObstacle& o : m_obstacles)
                 if (o.carId == a->car->id) {
                     o.siren = a->orders.siren && !a->hold;
-                    o.parkedService = a->hold || a->arrived;
+                    o.parkedService = (a->hold || a->arrived) && !a->stopArm;
                     o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
                 }
     for (const auto& a : m_agents)
@@ -737,8 +737,8 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             o.halfWidth = a->halfWidth;
             o.carId = 0x80000000u | a->id;
             o.siren = a->unit && a->orders.siren && !a->hold;
-            o.parkedService = a->unit && (a->hold || a->arrived);
-            o.stalled = a->mode != TrafficAgent::Mode::Driving;
+            o.parkedService = a->unit && (a->hold || a->arrived) && !a->stopArm;
+            o.stalled = a->mode != TrafficAgent::Mode::Driving && !a->stopArm;
             m_obstacles.push_back(o);
         }
 

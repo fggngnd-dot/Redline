@@ -958,6 +958,13 @@ static const bool kNoLocalLights = true; // the grid's cells are the main camera
 #else
 static const bool kNoLocalLights = false;
 #endif
+// Lamps are not points: a bulb behind a lens is ~20 cm across, so a mirror-
+// smooth surface shows a small disc, not a needle-bright dot. Widening the
+// highlight by the lamp's size over its distance (Karis 2013, "representative
+// point" sphere lights: alpha' = alpha + radius / (3 * distance)) keeps the
+// energy but lowers the peak, which is what made glass and wet streets glare.
+static const float kLampRadius = 0.2;
+
 float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
@@ -966,13 +973,16 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     uint2 cl = lightCluster(dot(rel, gCameraForward), pixel);
     for (uint k = 0; k < cl.y; ++k) {
         float3 L;
-        float3 radiance = lightAt(gridUint(cl.x + k, (uint)gLightGrid.y), rel, L);
+        uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
+        float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
         float3 H = normalize(L + V);
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
-        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        float dist = length(asfloat(gLights[li * 3u]).xyz - rel);
+        float aL = min(a + kLampRadius / (3.0 * max(dist, 0.01)), 1.0);
+        float3 spec = D_GGX(saturate(dot(N, H)), aL) * V_SmithGGX(NdotV, NdotL, a) * F;
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
@@ -1406,6 +1416,16 @@ LitOut LitPS(LitVSOut i)
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
     ao *= contact;
+    // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
+    // swings within a pixel (ripples, rain rings, window reveals, far-off
+    // bumps) the highlight is spread over the pixel instead of flashing as one
+    // over-bright dot. Widens alpha^2 by the normal's screen-space variance.
+    {
+        float3 dNx = ddx(N), dNy = ddy(N);
+        float kernel = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.18);
+        float a2 = roughness * roughness * roughness * roughness;
+        roughness = sqrt(sqrt(saturate(a2 + kernel)));
+    }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
     float3 f0 = lerp(f0s.xxx, albedo, metal);
@@ -1463,7 +1483,8 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * (wrap * 0.8 + through * saturate(-NdotLraw + 0.3) * float3(0.9, 1.0, 0.55));
             NdotL = 1.0;
         }
-        float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
+        float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1494,20 +1515,28 @@ LitOut LitPS(LitVSOut i)
     float2 brdf = envBRDF(NdotV, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     float envSpec = luminance(envSpec3);
-    float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
+    // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
+    // in front of it looking straight on (water 2%), nearly all of it at a
+    // grazing angle, and a rough surface never becomes a full mirror. envSpec
+    // already is that for smooth surfaces, so mirror only lifts rougher ones
+    // up to it (adding both, plus a flat 12% floor, made windows glare).
+    // gReflections = the reflection strength setting (0 = screen-space ones off).
+    float reflScale = gReflections > 0.0 ? gReflections : 1.0;
+    float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
+    float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
 #else
-    bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane;
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
         float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
-        color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
+        color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
     } else {
         color *= 1.0 - reflectWeight;
@@ -1525,11 +1554,11 @@ LitOut LitPS(LitVSOut i)
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
         float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
-        color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
+        color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
             // Tinted car glass: the cabin shows through, darkened.
-            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate(Fp * 1.4 + 0.15)) + color * 0.2;
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;

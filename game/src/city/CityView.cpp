@@ -251,6 +251,149 @@ CityView::CityView()
         mb.box({-0.14f, 1.05f, -0.03f}, {0.2f, 1.08f, 0.03f}, strap, Material::Plain); // up across the chest
         m_satchel = upload(mb.data());
     }
+    buildYardMeshes();
+}
+
+namespace {
+
+// A basis whose Y axis runs along `dir` (to stand an upright cylinder along a line).
+glm::mat3 alongY(glm::vec3 dir)
+{
+    dir = glm::normalize(dir);
+    glm::vec3 side = glm::cross(dir, glm::vec3(0, 0, 1));
+    if (glm::length(side) < 1e-3f)
+        side = glm::cross(dir, glm::vec3(1, 0, 0));
+    side = glm::normalize(side);
+    return glm::mat3(side, dir, glm::cross(side, dir));
+}
+
+// A round tube from a to b.
+void tube(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float radius, const glm::vec3& colour, Material m)
+{
+    const size_t first = mb.vertexCount();
+    mb.cylinder({0.0f, 0.0f, 0.0f}, radius, glm::length(b - a), colour, m, 8);
+    mb.transformFrom(first, alongY(b - a), a);
+}
+
+} // namespace
+
+// The school bus's lights and stop arm; the landscapers' trailer, mower, trimmer and blower.
+void CityView::buildYardMeshes()
+{
+    {
+        // One lit lens of the 8-way lights (the housings are in the bus's body, CarModels.cpp).
+        MeshBuilder red, amber;
+        red.box({-0.12f, -0.105f, -0.03f}, {0.12f, 0.105f, 0.03f}, {1.0f, 0.08f, 0.04f}, Material::Emissive);
+        amber.box({-0.12f, -0.105f, -0.03f}, {0.12f, 0.105f, 0.03f}, {1.0f, 0.55f, 0.08f}, Material::Emissive);
+        m_busRed = upload(red.data());
+        m_busAmber = upload(amber.data());
+    }
+    {
+        // The stop arm: a red octagon with a white rim and a white band for the lettering, on a
+        // short bracket; hinged at the origin, the sign out along +X, its faces along +-Z.
+        MeshBuilder mb;
+        const glm::vec3 red{0.62f, 0.03f, 0.03f}, white{0.92f, 0.92f, 0.9f}, steel{0.1f, 0.1f, 0.11f};
+        const glm::mat3 stand = glm::mat3_cast(glm::angleAxis(kPi * 0.5f, glm::vec3(1, 0, 0)) * glm::angleAxis(kPi / 8.0f, glm::vec3(0, 1, 0)));
+        size_t first = mb.vertexCount();
+        mb.cylinder({0.0f, -0.008f, 0.0f}, 0.24f, 0.016f, white, Material::Paint, 8);
+        mb.transformFrom(first, stand, {0.34f, 0.0f, 0.0f});
+        first = mb.vertexCount();
+        mb.cylinder({0.0f, -0.012f, 0.0f}, 0.215f, 0.024f, red, Material::Paint, 8);
+        mb.transformFrom(first, stand, {0.34f, 0.0f, 0.0f});
+        for (float z : {-0.0125f, 0.0105f})
+            mb.box({0.18f, -0.045f, z}, {0.5f, 0.045f, z + 0.002f}, white, Material::Plain); // "STOP"
+        for (float y : {0.16f, -0.16f})
+            for (float z : {-0.016f, 0.012f})
+                mb.cylinder({0.34f, y - 0.02f, z}, 0.035f, 0.004f, glm::vec3(0.2f, 0.02f, 0.02f), Material::Plain, 10); // lamp lenses
+        mb.box({0.0f, -0.05f, -0.015f}, {0.12f, 0.05f, 0.015f}, steel, Material::Metal);
+        m_stopArm = upload(mb.data());
+        MeshBuilder lamp;
+        lamp.box({-0.04f, -0.04f, -0.02f}, {0.04f, 0.04f, 0.02f}, {1.0f, 0.08f, 0.04f}, Material::Emissive);
+        m_armLamp = upload(lamp.data());
+    }
+    {
+        // A 6x12 open utility trailer: the A-frame tongue from the hitch (origin), a mesh-sided
+        // steel deck on one axle with fenders, along -Z.
+        MeshBuilder mb;
+        const glm::vec3 black{0.04f, 0.04f, 0.045f}, deck{0.25f, 0.24f, 0.22f}, tyre{0.02f, 0.02f, 0.02f}, rim{0.5f, 0.5f, 0.52f};
+        const float hw = 0.8f, z0 = -1.0f, z1 = -3.6f, top = 0.48f;
+        tube(mb, {0.0f, 0.42f, 0.0f}, {-hw, 0.42f, z0 - 0.05f}, 0.045f, black, Material::Metal);
+        tube(mb, {0.0f, 0.42f, 0.0f}, {hw, 0.42f, z0 - 0.05f}, 0.045f, black, Material::Metal);
+        mb.box({-0.07f, 0.38f, -0.25f}, {0.07f, 0.5f, 0.08f}, black, Material::Metal); // coupler
+        mb.cylinder({0.25f, 0.1f, -0.55f}, 0.035f, 0.42f, black, Material::Metal, 8);  // jack
+        mb.box({-hw, top - 0.1f, z1}, {hw, top, z0}, deck, Material::Metal);
+        for (float sx : {-1.0f, 1.0f}) {
+            mb.box({sx * hw - 0.04f, top, z1}, {sx * hw + 0.04f, top + 0.06f, z0}, black, Material::Metal);         // bottom rail
+            mb.box({sx * hw - 0.03f, top + 0.42f, z1}, {sx * hw + 0.03f, top + 0.47f, z0}, black, Material::Metal);  // top rail
+            for (float z = z0; z >= z1 - 0.01f; z -= 0.65f)
+                mb.box({sx * hw - 0.025f, top, z - 0.05f}, {sx * hw + 0.025f, top + 0.45f, z}, black, Material::Metal); // posts
+            for (int k = 1; k < 4; ++k)
+                mb.box({sx * hw - 0.008f, top + float(k) * 0.11f, z1}, {sx * hw + 0.008f, top + float(k) * 0.11f + 0.012f, z0}, black,
+                       Material::Metal); // mesh
+            const float x = sx * (hw + 0.16f);
+            const size_t first = mb.vertexCount();
+            mb.cylinder({0.0f, -0.1f, 0.0f}, 0.3f, 0.2f, tyre, Material::Plain, 16);
+            mb.cylinder({0.0f, -0.105f, 0.0f}, 0.17f, 0.21f, rim, Material::Metal, 12);
+            mb.transformFrom(first, glm::mat3_cast(glm::angleAxis(kPi * 0.5f, glm::vec3(0, 0, 1))), {x, 0.3f, -2.4f});
+            mb.box({x - 0.13f, 0.62f, -2.85f}, {x + 0.13f, 0.66f, -1.95f}, black, Material::Metal); // fender
+        }
+        mb.box({-hw, top - 0.1f, z0 - 0.02f}, {hw, top + 0.45f, z0}, black, Material::Metal); // front wall
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx * (hw - 0.1f) - 0.06f, 0.3f, z1 - 0.03f}, {sx * (hw - 0.1f) + 0.06f, 0.38f, z1}, {0.6f, 0.05f, 0.04f}, Material::Plain);
+        m_trailer = upload(mb.data());
+        // The gate: a mesh ramp, hinged at the origin (the deck's back edge), up along +Y.
+        MeshBuilder gate;
+        for (float sx : {-1.0f, 1.0f})
+            gate.box({sx * (hw - 0.05f) - 0.03f, 0.0f, -0.03f}, {sx * (hw - 0.05f) + 0.03f, 1.05f, 0.03f}, black, Material::Metal);
+        for (int k = 0; k <= 7; ++k)
+            gate.box({-hw + 0.05f, float(k) * 0.145f, -0.02f}, {hw - 0.05f, float(k) * 0.145f + 0.03f, 0.02f}, black, Material::Metal);
+        m_trailerGate = upload(gate.data());
+    }
+    {
+        // A commercial walk-behind mower: a red deck on four wheels, the engine on top, the
+        // handlebars back and up (origin on the ground under the deck, +Z forward).
+        MeshBuilder mb;
+        const glm::vec3 red{0.62f, 0.08f, 0.05f}, black{0.035f, 0.035f, 0.04f}, alu{0.6f, 0.6f, 0.62f}, bag{0.12f, 0.13f, 0.1f};
+        mb.box({-0.38f, 0.1f, -0.3f}, {0.38f, 0.28f, 0.42f}, red, Material::Paint);
+        mb.box({-0.18f, 0.28f, -0.12f}, {0.18f, 0.55f, 0.2f}, black, Material::Plain);  // engine
+        mb.cylinder({0.0f, 0.55f, 0.04f}, 0.12f, 0.05f, red * 0.8f, Material::Paint, 12); // fuel cap / shroud
+        for (float sx : {-1.0f, 1.0f}) {
+            for (float z : {-0.32f, 0.36f}) {
+                const float r = z > 0.0f ? 0.11f : 0.15f;
+                const size_t first = mb.vertexCount();
+                mb.cylinder({0.0f, -0.04f, 0.0f}, r, 0.08f, black, Material::Plain, 10);
+                mb.transformFrom(first, glm::mat3_cast(glm::angleAxis(kPi * 0.5f, glm::vec3(0, 0, 1))), {sx * 0.42f, r, z});
+            }
+            tube(mb, {sx * 0.25f, 0.28f, -0.28f}, {sx * 0.25f, 0.98f, -1.0f}, 0.016f, alu, Material::Metal);
+        }
+        tube(mb, {-0.27f, 0.98f, -1.0f}, {0.27f, 0.98f, -1.0f}, 0.018f, black, Material::Plain); // grip
+        mb.box({-0.2f, 0.12f, -0.75f}, {0.2f, 0.55f, -0.32f}, bag, Material::Plain);            // grass bag
+        m_mower = upload(mb.data());
+    }
+    {
+        // A string trimmer in the right hand (people's -X), the head down in front of the feet
+        // (origin at the feet, +Z forward).
+        MeshBuilder mb;
+        const glm::vec3 orange{0.85f, 0.38f, 0.05f}, black{0.035f, 0.035f, 0.04f}, shaft{0.55f, 0.55f, 0.57f};
+        mb.box({-0.32f, 0.88f, -0.32f}, {-0.16f, 1.04f, -0.12f}, orange, Material::Paint); // engine at the back
+        tube(mb, {-0.22f, 0.95f, -0.15f}, {-0.16f, 0.1f, 0.85f}, 0.016f, shaft, Material::Metal);
+        tube(mb, {-0.4f, 0.98f, 0.12f}, {0.05f, 0.98f, 0.18f}, 0.012f, black, Material::Plain); // bike handle
+        mb.cylinder({-0.16f, 0.04f, 0.88f}, 0.08f, 0.06f, orange, Material::Paint, 12);        // head
+        mb.box({-0.13f, 0.06f, 0.92f}, {-0.0f, 0.12f, 1.04f}, black, Material::Plain);          // guard
+        m_trimmer = upload(mb.data());
+    }
+    {
+        // A backpack leaf blower: the engine on the back, the tube from under the right arm down
+        // to a nozzle a foot off the ground.
+        MeshBuilder mb;
+        const glm::vec3 orange{0.85f, 0.38f, 0.05f}, black{0.035f, 0.035f, 0.04f}, grey{0.3f, 0.3f, 0.31f};
+        mb.box({-0.2f, 0.82f, -0.48f}, {0.2f, 1.42f, -0.18f}, orange, Material::Paint);
+        mb.box({-0.17f, 0.9f, -0.5f}, {0.17f, 1.25f, -0.46f}, black, Material::Plain);
+        mb.box({-0.22f, 0.8f, -0.24f}, {0.22f, 0.84f, -0.14f}, black, Material::Plain); // waist strap
+        tube(mb, {-0.2f, 0.95f, -0.25f}, {-0.3f, 0.92f, 0.1f}, 0.05f, black, Material::Plain);
+        tube(mb, {-0.3f, 0.92f, 0.1f}, {-0.36f, 0.3f, 0.95f}, 0.04f, grey, Material::Plain);
+        m_blower = upload(mb.data());
+    }
 }
 
 // The building sites' machines (city/ConstructionCrews.cpp).
@@ -646,6 +789,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                     out.push_back({m_satchel.get(), yawMat(p->yaw), p->position});
     }
 
+    drawBusesAndYards(sim, blend, viewPos, time, out);
+
     // Rats, their burrows, and the baiter's bait.
     {
         const float burrowDistance = 45.0f;
@@ -704,6 +849,111 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                                                            d.length * 0.5f - age * 3.5f);
                 const float size = 0.5f + age * 1.6f;
                 out.push_back({m_dust.get(), glm::mat3(size), at, glm::vec4(0.28f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+            }
+        }
+    }
+}
+
+void CityView::drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    const World& w = sim.world();
+    const CityServices& cs = sim.city();
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    auto pose = [&](const TrafficAgent* a, glm::vec3& pos, glm::quat& rot) {
+        if (a->car) {
+            pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+            rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+        } else {
+            pos = glm::mix(a->previousPosition, a->position, blend);
+            rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+        }
+    };
+    for (const auto& c : cs.crews()) {
+        const TrafficAgent* a = c->agent ? sim.traffic().findAgent(c->agent) : nullptr;
+        if (c->kind == CrewKind::SchoolBus && a && a->model >= 0) {
+            glm::vec3 pos;
+            glm::quat rot;
+            pose(a, pos, rot);
+            if (glm::length(pos - viewPos) > 250.0f)
+                continue;
+            const CarDesign& d = carCatalogue()[size_t(a->model)];
+            const glm::mat3 r = glm::mat3_cast(rot);
+            const float half = d.length * 0.5f, hw = d.width * 0.5f;
+            const float zF = half - d.roofFront + 0.1f, zB = -half + 0.08f;
+            // The 8-way lights: the ambers while it slows for a stop, the reds while it's
+            // stopped, the two sides taking turns about 75 times a minute.
+            const bool leftOn = std::fmod(time * 1.25f, 1.0f) < 0.5f;
+            if (c->ambers || c->reds)
+                for (float zEnd : {zF + 0.07f, zB - 0.07f})
+                    for (float sx : {-1.0f, 1.0f}) {
+                        if ((sx > 0.0f) != leftOn)
+                            continue;
+                        const float x = sx * (c->reds ? hw - 0.30f : hw - 0.62f);
+                        out.push_back({c->reds ? m_busRed.get() : m_busAmber.get(), r, pos + rot * glm::vec3(x, 2.835f, zEnd)});
+                    }
+            // The stop arm on the driver's side (+X), under the driver's window: folded flat
+            // along the side pointing back, out square to the bus while stopped.
+            const glm::vec3 hinge{hw + 0.03f, 1.75f, zF - 1.25f};
+            const glm::mat3 arm = r * glm::mat3_cast(glm::angleAxis((1.0f - c->stopArm) * kPi * 0.5f, glm::vec3(0, 1, 0)));
+            out.push_back({m_stopArm.get(), arm, pos + rot * hinge});
+            if (c->reds && c->stopArm > 0.5f)
+                for (float y : {0.16f, -0.16f})
+                    if ((y > 0.0f) == leftOn)
+                        for (float z : {-0.022f, 0.022f})
+                            out.push_back({m_armLamp.get(), arm, pos + rot * hinge + arm * glm::vec3(0.34f, y, z)});
+        }
+        if (c->kind == CrewKind::Landscaper) {
+            glm::vec3 truck{0.0f};
+            bool haveTruck = false;
+            if (a) {
+                glm::vec3 pos;
+                glm::quat rot;
+                pose(a, pos, rot);
+                if (glm::length(pos - viewPos) < 220.0f) {
+                    const glm::mat3 r = glm::mat3_cast(rot);
+                    const glm::vec3 hitch = pos + rot * glm::vec3(0.0f, 0.0f, -a->halfLength);
+                    out.push_back({m_trailer.get(), r, hitch});
+                    // The gate: up, or let down as a ramp to the ground.
+                    out.push_back({m_trailerGate.get(), r * pitchMat(-c->ramp * 2.03f), hitch + rot * glm::vec3(0.0f, 0.48f, -3.6f)});
+                    truck = pos;
+                    haveTruck = true;
+                }
+            }
+            if (glm::length(c->mowerAt - eye) < 150.0f && (c->mowerOff || haveTruck)) {
+                float y = std::max(0.0f, w.groundHeight(c->mowerAt));
+                if (!c->mowerOff)
+                    y = truck.y + 0.48f;
+                // A shiver while the engine runs.
+                const float shake = c->mowing ? 0.004f * std::sin(time * 90.0f) : 0.0f;
+                out.push_back({m_mower.get(), yawMat(c->mowerYaw), glm::vec3(c->mowerAt.x, y + shake, c->mowerAt.y)});
+                if (c->mowing)
+                    for (int i = 0; i < 3; ++i) {
+                        const float life = 1.4f, age = std::fmod(time + float(i) * life / 3.0f, life) / life;
+                        const glm::vec2 side{std::cos(c->mowerYaw), -std::sin(c->mowerYaw)};
+                        const glm::vec2 at = c->mowerAt - side * (0.5f + age * 0.6f);
+                        out.push_back({m_dust.get(), glm::mat3(0.3f + age * 0.6f), glm::vec3(at.x, y + 0.15f + age * 0.3f, at.y),
+                                       glm::vec4(0.12f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                    }
+            }
+            for (size_t i = 0; i < c->people.size(); ++i) {
+                bool running = false;
+                const int tool = CityServices::landscaperTool(*c, i, &running);
+                if (!tool)
+                    continue;
+                const Pedestrian* p = sim.pedestrians().find(c->people[i]);
+                if (!p || p->hidden || glm::length(glm::vec2(p->position.x, p->position.z) - eye) > 120.0f)
+                    continue;
+                // Working: the trimmer sweeps side to side, the blower's nozzle swings slower.
+                const float sweep = running ? (tool == 1 ? 0.35f * std::sin(time * 2.6f) : 0.25f * std::sin(time * 1.3f)) : 0.0f;
+                out.push_back({tool == 1 ? m_trimmer.get() : m_blower.get(), yawMat(p->yaw + sweep), p->position});
+                if (running && tool == 2)
+                    for (int k = 0; k < 4; ++k) {
+                        // Grit and clippings off the nozzle.
+                        const float life = 1.2f, age = std::fmod(time + float(k) * life / 4.0f, life) / life;
+                        const glm::vec3 nozzle = p->position + yawMat(p->yaw + sweep) * glm::vec3(-0.36f, 0.3f, 0.95f + age * 2.2f);
+                        out.push_back({m_dust.get(), glm::mat3(0.3f + age * 1.2f), nozzle + glm::vec3(0.0f, age * 0.5f, 0.0f),
+                                       glm::vec4(0.2f * (1.0f - age), 0.0f, 0.0f, 288.0f)});
+                    }
             }
         }
     }

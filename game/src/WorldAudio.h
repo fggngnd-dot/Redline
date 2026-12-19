@@ -176,7 +176,7 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
-    std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_creak, m_snap, m_debrisBrick, m_debrisWood,
+    std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_waterDump, m_creak, m_snap, m_debrisBrick, m_debrisWood,
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;

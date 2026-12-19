@@ -12,6 +12,8 @@
 //   * rats squeaking as they bolt for their holes
 //   * building sites: a ready-mix drum turning, an excavator's (and a boom truck's)
 //     hydraulics, buckets of debris crashing into a dump truck's body
+//   * a school bus's air brakes and its doors folding open at each stop
+//   * landscapers: a walk-behind mower, a string trimmer and a backpack leaf blower
 // The trucks' engines are the traffic's (CarAudio::traffic).
 #include <redline/SoundBank.h>
 #include <glm/vec3.hpp>
@@ -47,6 +49,7 @@ public:
     int shutters() const { return m_shutters; }     // the medical examiner's camera
     int zips() const { return m_zips; }             // a body bag zipped shut
     int mailboxLids() const { return m_lids; }      // a mailbox lid clacking shut
+    int busDoors() const { return m_busDoorsHeard; } // a school bus's doors (and brakes) at a stop
     // How loud each working loop is right now (0..1).
     float packerGain() const;
     float broomGain() const;
@@ -55,6 +58,9 @@ public:
     float rakeGain() const;
     float hydraulicGain() const;
     float mixerGain() const;
+    float mowerGain() const;
+    float trimmerGain() const;
+    float blowerGain() const;
 
 private:
     struct Seen {
@@ -74,8 +80,8 @@ private:
     void loop(Loop& l, float target, const glm::vec3& at, const glm::vec3& listener, const glm::vec3& right, float reach, float dt);
 
     redline::audio::AudioDevice& m_device;
-    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid;
-    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer;
+    std::vector<redline::audio::ClipPtr> m_tip, m_brake, m_bed, m_pothole, m_shovel, m_rat, m_rubble, m_shutter, m_zip, m_lid, m_busDoor;
+    Loop m_packer, m_brooms, m_winch, m_beeper, m_rake, m_hydraulic, m_mixer, m_mower, m_trimmer, m_blower;
     std::unordered_map<uint32_t, Seen> m_seen; // by crew id
     uint32_t m_seed = 0xc17e;
     int m_tips = 0, m_brakes = 0, m_bedMoves = 0, m_thumps = 0, m_shovels = 0;
@@ -84,6 +90,7 @@ private:
     float m_nearestSqueak = 1e9f;
     int m_bucketCount = -1, m_rubbleDumps = 0;
     int m_photoCount = -1, m_shutters = 0, m_zipCount = -1, m_zips = 0, m_lidCount = -1, m_lids = 0;
+    int m_busDoorCount = -1, m_busDoorsHeard = 0;
 };
 
 } // namespace sandbox::city

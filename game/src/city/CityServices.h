@@ -56,6 +56,8 @@ enum class CrewKind : uint8_t {
     Construction, // a building site's trucks and trades: dump truck, mixer, boom truck, builders' pickup
     Coroner,     // the Crook County Medical Examiner: a removal van and two investigators, for a body
     Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
+    SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
+    Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
     Count
 };
 const char* crewName(CrewKind k);
@@ -173,6 +175,21 @@ struct Crew {
     // and how far round.
     std::vector<glm::vec2> mailStops, mailDoors;
     size_t mailAt = 0;
+
+    // School bus: its stops (in the kerb lane) and the way it faces at each, which one it's on,
+    // the stop arm (0 folded .. 1 out), and the 8-way lights (amber approaching, red stopped).
+    std::vector<glm::vec2> busStops, busFacing;
+    size_t busAt = 0;
+    float stopArm = 0.0f;
+    bool ambers = false, reds = false;
+
+    // Landscapers: the yard (its lawn's corners, the house side and the street side), the mower
+    // on it (where, which way, running?), and the trailer's ramp (0 up .. 1 down).
+    uint64_t yard = 0; // the lot (Lot::seed)
+    glm::vec2 lawnA{0.0f}, lawnB{0.0f}, lawnC{0.0f}, lawnD{0.0f};
+    glm::vec2 mowerAt{0.0f};
+    float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
+    bool mowerOff = false, mowing = false;
 };
 
 // An excavator on a building site (it came on a lowboy; it stays while the site needs digging).
@@ -249,6 +266,7 @@ struct CityEvent {
 struct WorkZone {
     glm::vec2 centre{0.0f}, forward{0.0f, 1.0f};
     float halfLength = 4.0f, halfWidth = 1.4f;
+    bool stop = false; // traffic stops and waits at it (a school bus's stop arm), it doesn't go round
 };
 
 struct CityInput {
@@ -389,6 +407,23 @@ public:
     bool sendMailCarrier(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
     bool mailToday(const World& world, int bx, int bz, float* hour = nullptr) const;
     int mailDelivered() const { return m_mailDelivered; } // houses
+    // ---- School buses ----
+    // School days (Monday to Friday), 6:30-8:30 AM and 2:15-4:15 PM: a yellow bus runs a few stops
+    // on the house blocks near the player. At each stop it flashes ambers, stops, swings the stop
+    // arm out with the reds flashing, and traffic behind it (both lanes its way) waits. (The
+    // children are aboard or meet it out of sight: like other games of this kind, Redline has no
+    // children in its streets.)
+    bool sendSchoolBus(const World& world, TrafficSystem& traffic, glm::vec2 near);
+    bool schoolBusHours() const;
+    int busStopsMade() const { return m_busStops; }
+    int busDoors() const { return m_busDoors; } // the doors folding open (CityAudio)
+    // ---- Landscapers ----
+    // Weekdays 8 AM - 5 PM, a crew mows, edges and blows a house's front yard now and then.
+    bool sendLandscapers(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    int yardsDone() const { return m_yardsDone; }
+    // What a landscaper (c.people[i]) has in hand: 0 nothing, 1 a string trimmer, 2 a leaf blower;
+    // and whether that tool's running.
+    static int landscaperTool(const Crew& c, size_t i, bool* running = nullptr);
     int mailboxesShut() const { return m_mailboxLids; }   // mailbox lids (CityAudio)
 
     int crewsOut(CrewKind k) const;
@@ -440,6 +475,12 @@ private:
     void mailDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void busDirector(const World& w, const CityInput& in, TrafficSystem& traffic);
+    bool startBus(const World& w, TrafficSystem& traffic, const std::vector<std::pair<glm::vec2, glm::vec2>>& stops);
+    void stepBus(const World& w, Crew& c, TrafficSystem& traffic, float dt);
+    void landscapeDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startLandscapers(const World& w, TrafficSystem& traffic, int bx, int bz);
+    void stepLandscapers(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void releaseSites(); // every site back to serving itself
     const construction::Site* siteById(uint32_t id) const;
     static uint64_t burrowKey(glm::vec2 b) { return (uint64_t(uint32_t(int32_t(std::floor(b.x * 4.0f)))) << 32) | uint32_t(int32_t(std::floor(b.y * 4.0f))); }
@@ -455,7 +496,16 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
-    int m_coronerModel = -1, m_mailModel = -1;
+    int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1;
+    // School buses: blocks a bus has stopped at this run (morning or afternoon), stops made.
+    std::unordered_set<uint64_t> m_busServed;
+    int m_busRun = -1; // dayIndex * 2 + (afternoon)
+    int m_busStops = 0, m_busDoors = 0;
+    float m_busCooldown = 0.0f;
+    // Landscapers: yards done today (by lot), the block a crew's on.
+    std::unordered_set<uint64_t> m_yardsToday, m_yardClaimed;
+    int m_yardsDone = 0;
+    float m_yardCooldown = 0.0f;
     // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
     // a van is coming for.
     std::unordered_map<uint32_t, float> m_bodyLying;

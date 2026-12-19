@@ -149,6 +149,8 @@ SOUNDS = [
     ('collapse/snap', 'hit', [T(98056, 0.0, 0.5), T(400638, 10.0, 10.5), T(400638, 11.0, 11.6), T(400638, 23.1, 23.6)]),
     ('collapse/debris_brick', 'hit', [T(145694), T(145698), T(145693), T(145695), T(77086, 0.0, 1.4, db=-3)]),
     ('collapse/debris_wood', 'hit', [T(400638, 15.4, 16.0), T(400638, 20.3, 21.1), T(487142, 6.5, 8.1, db=-4)]),
+    # A water tower's tank bursting on the ground (hero collapses): real large splashes
+    ('collapse/water_dump', 'shot', [T(436792), T(442773)]),
     ('collapse/rubble_slide', 'hit', [T(234360, 12.0, 17.5), T(234360, 26.4, 28.6), T(234360, 100.0, 106.0)]),
     # Streams and rivers (field recordings: a Belgian forest stream, a High Atlas river)
     ('amb/stream', 'amb', [T(197023, 20.0, 50.0)]),
@@ -190,6 +192,14 @@ SOUNDS = [
     ('city/body_bag_zip', 'hit', [T(536237, 0.0, 0.86), T(536233, 0.0, 1.0)]),
     # Mail carriers (city/MailCarriers.cpp): a house's metal mailbox lid clacking shut.
     ('city/mailbox_lid', 'hit', [T(824996, 1.15, 1.9), T(50736, 0.0, 0.2)]),
+    # School buses (city/SchoolBuses.cpp): a school bus's folding front door opening (the air
+    # brakes are the garbage truck's city/air_brake).
+    ('city/bus_door', 'hit', [T(451696, 0.05, 1.85)]),
+    # Landscapers (city/Landscapers.cpp): a 166cc push mower running, a two-stroke grass trimmer
+    # at full throttle, a leaf blower blowing.
+    ('city/mower', 'loop', [T(807190, 1.0, 8.0)]),
+    ('city/trimmer', 'loop', [T(746334, 14.0, 23.0)]),
+    ('city/blower', 'loop', [T(594138, 2.0, 10.0)]),
     ('power/spark', 'hit', [T(549878, 5.9, 9.8), T(438500, 4.0, 5.6), T(438500, 0.6, 1.6)]),
     ('power/hum', 'loop', [T(641208, 5.0, 17.0)]),
     # The wider roster's calls (animals, birds, snakes): each recording's loudest calls, found automatically

@@ -6,6 +6,7 @@
 // MapRenderer draws it at any zoom.
 
 #include "../World.h"
+#include "../roads/RoadNetwork.h"
 
 #include <glm/vec2.hpp>
 #include <string>
@@ -33,6 +34,7 @@ struct ContourLayer {
 struct MapRoad {
     glm::vec2 a, b;
     RoadKind kind;
+    roads::StreetClass cls = roads::StreetClass::Side; // mile and half-mile arterials draw wider
 };
 
 struct MapBlock {
