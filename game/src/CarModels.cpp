@@ -657,7 +657,7 @@ std::vector<CarDesign> makeCatalogue()
         d.model = "SnowStir 7400 Plow";
         d.livery = Livery::SnowPlow;
         d.chromeTrim = false;
-        d.physics.mass = 9600.0f;
+        d.physics.mass = 8000.0f; // empty, salt box part-loaded (the handling file has the same figure)
         list.push_back(d);
     }
     return list;

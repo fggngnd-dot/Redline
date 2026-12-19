@@ -1336,7 +1336,9 @@ int main()
                     if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
                         speed = std::max(speed, a->speed);
             }
-            return city.plowPasses() > passes;
+            // Done with its first face (a second truck may finish one of its own first).
+            const FaceWinter* fw = city.faceWinter(face);
+            return city.plowPasses() > passes && fw && fw->plowedAt > -1e8;
         });
         check(city.plowPasses() > passes, "its first face plowed", took);
         check(city.saltPasses() > salts, "... and salted", city.saltPasses() - salts);

@@ -778,7 +778,7 @@ gears = 3.49 1.86 1.41 1 0.75 0.65
 [car Internationale SnowStir 7400 Plow]
 tyre = truck
 drive = rear
-mass = 9600
+mass = 8000
 center_of_mass_height = 0.75
 center_of_mass_forward = 0.5
 suspension_travel = 0.22
