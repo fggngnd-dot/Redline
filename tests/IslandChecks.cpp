@@ -1,0 +1,193 @@
+// Headless checks for the shape of the State of Kaskaw (IslandShape.cpp):
+//
+//   * every town, the city, the nuclear plant, Fort Ironclad and every rail
+//     stop stand on the mainland, clear of the reshaped coast;
+//   * every island is land where it should be, the channels between keys
+//     and round the lake islands are water, and the lake islands are not
+//     counted as Lake Kaskaw;
+//   * each kind of island has its own ground: keys low, barrier islands with
+//     dunes on the sea side, bluffs and stacks standing tall;
+//   * the coast highway keeps to the mainland (never jumps onto an island);
+//   * the edge of the world is open sea, and the toe reaches far south.
+//
+// Run RedlineIslandChecks; it prints what happened and returns non-zero if any check failed.
+
+#include "ShyTown.h"
+#include "World.h"
+#include "roads/RoadNetwork.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <glm/glm.hpp>
+#include <string>
+
+using namespace sandbox;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+bool mainlandAt(const Island& is, glm::vec2 p, float margin)
+{
+    return is.shoreDistance(p) > margin && !is.inLake(p) && is.isleAt(p) < 0 && is.heightAt(p) > kWaterLevel + 0.3f;
+}
+
+} // namespace
+
+int main()
+{
+    WorldSettings s;
+    World world(s);
+    const Island& is = world.island();
+
+    std::printf("Towns and sites on the mainland\n");
+    for (const Settlement& t : world.settlements()) {
+        float worst = 1e9f;
+        const float r = t.isCity ? 0.0f : t.radius;
+        for (int k = 0; k <= 16; ++k) {
+            const float a = 6.2831853f * float(k) / 16.0f;
+            const glm::vec2 p = t.centre + glm::vec2(std::cos(a), std::sin(a)) * (k == 16 ? 0.0f : r);
+            worst = std::min(worst, is.inLake(p) || is.isleAt(p) >= 0 ? -1.0f : is.shoreDistance(p));
+        }
+        check(worst > 40.0f, t.name + ": the whole town is on land, shore distance at its edge", worst);
+    }
+    const glm::vec2 plant = shytown::toWorld({1790, 880}, world.origin());
+    const glm::vec2 fort = shytown::toWorld({720, 1760}, world.origin());
+    check(mainlandAt(is, plant, 0.0f), "Kaskaw Point nuclear plant is on land", is.shoreDistance(plant));
+    check(mainlandAt(is, fort, 300.0f), "Fort Ironclad is well inland", is.shoreDistance(fort));
+    for (const roads::RailLine& line : world.roads().rail())
+        for (const roads::Station& st : line.stations)
+            if (!st.subway)
+                check(is.shoreDistance(st.at) > 10.0f && !is.inLake(st.at) && is.isleAt(st.at) < 0, line.name + " stop " + st.name + " is on land", is.shoreDistance(st.at));
+
+    std::printf("Islands\n");
+    const std::vector<IsleSpec>& isles = is.isles();
+    check(isles.size() >= 20, "islands defined", double(isles.size()));
+    int keys = 0, barriers = 0, lake = 0;
+    for (size_t i = 0; i < isles.size(); ++i) {
+        const IsleSpec& sp = isles[i];
+        // Its widest point along the spine.
+        size_t wide = 0;
+        for (size_t k = 0; k < sp.halfWidth.size(); ++k)
+            if (sp.halfWidth[k] > sp.halfWidth[wide])
+                wide = k;
+        const glm::vec2 c = sp.spine[wide];
+        const float h = is.heightAt(c);
+        check(is.isleAt(c) == int(i) && h > kWaterLevel + 0.2f, sp.name + " is land at its middle, height", h);
+        check(!is.inLake(c), sp.name + " is not counted as lake water", 0.0);
+        // Find its highest ground along the spine.
+        float top = -1e9f;
+        for (size_t k = 0; k + 1 < sp.spine.size() || k == 0; ++k) {
+            const glm::vec2 b = sp.spine.size() > 1 ? sp.spine[k + 1] : sp.spine[k];
+            for (int j = 0; j <= 8; ++j)
+                for (int l = -6; l <= 6; ++l) {
+                    const glm::vec2 along = glm::mix(sp.spine[k], b, float(j) / 8.0f);
+                    const glm::vec2 q = along + glm::vec2(float(l) * sp.halfWidth[k] / 6.0f * 0.9f, 0.0f);
+                    top = std::max(top, is.heightAt(q) - kWaterLevel);
+                }
+            if (sp.spine.size() == 1)
+                break;
+        }
+        switch (sp.kind) {
+        case IsleKind::Key:
+            ++keys;
+            check(top < 4.5f, sp.name + " (key) stays low, highest ground above the sea", top);
+            break;
+        case IsleKind::Barrier:
+            ++barriers;
+            check(top > 3.0f && top < 16.0f, sp.name + " (barrier) has dunes, highest above the sea", top);
+            break;
+        case IsleKind::Bluff:
+            check(top > 8.0f, sp.name + " (bluff) stands tall, highest above the sea", top);
+            break;
+        case IsleKind::Rock:
+            check(top > 6.0f, sp.name + " (rock) stands tall, highest above the sea", top);
+            break;
+        }
+        if (sp.group == "The Many-Two Islands")
+            ++lake;
+    }
+    check(keys >= 9, "keys in the Lost Keys", keys);
+    check(barriers >= 3, "barrier islands in the Outer Blanks", barriers);
+    check(lake >= 3, "islands in Lake Kaskaw", lake);
+
+    // Channels: between consecutive keys of the chain there is water.
+    int channels = 0, wet = 0;
+    for (size_t i = 0; i + 1 < isles.size(); ++i) {
+        const IsleSpec &a = isles[i], &b = isles[i + 1];
+        if (a.group != "The Lost Keys" || b.group != "The Lost Keys" || b.name == "Lint Key" || a.name == "Master Key")
+            continue;
+        const glm::vec2 mid = (a.spine.back() + b.spine.front()) * 0.5f;
+        ++channels;
+        const bool w = is.heightAt(mid) < kWaterLevel;
+        wet += w ? 1 : 0;
+        if (!w)
+            std::printf("    no channel between %s and %s\n", a.name.c_str(), b.name.c_str());
+    }
+    check(channels >= 8 && wet == channels, "every channel between keys is water", wet);
+    // The water round a lake island is still Lake Kaskaw.
+    for (const IsleSpec& sp : isles) {
+        if (sp.group != "The Many-Two Islands" || sp.kind != IsleKind::Bluff)
+            continue;
+        const glm::vec2 c = sp.spine.front();
+        const float maxW = *std::max_element(sp.halfWidth.begin(), sp.halfWidth.end());
+        const glm::vec2 off = c + glm::vec2(0.0f, -(maxW + 320.0f));
+        check(is.inLake(off) && is.heightAt(off) < kWaterLevel, sp.name + ": the water round it is Lake Kaskaw", is.heightAt(off));
+    }
+    // Barrier islands: the sea side has the dunes.
+    {
+        const IsleSpec* hat = nullptr;
+        for (const IsleSpec& sp : isles)
+            if (sp.name == "Okay-Coke Island")
+                hat = &sp;
+        float sea = -1e9f, sound = -1e9f;
+        if (hat)
+            for (int j = 1; j < 10; ++j) {
+                const glm::vec2 c = glm::mix(hat->spine[0], hat->spine[2], float(j) / 10.0f);
+                for (float o = 10.0f; o < 70.0f; o += 5.0f) {
+                    sea = std::max(sea, is.heightAt(c + glm::vec2(o, 0.0f)));
+                    sound = std::max(sound, is.heightAt(c - glm::vec2(o, 0.0f)));
+                }
+            }
+        check(sea > sound + 1.0f, "Okay-Coke Island: dunes face the sea (sea side minus sound side)", sea - sound);
+    }
+
+    std::printf("Coast\n");
+    {
+        int onIsle = 0, n = 0;
+        for (const roads::Route& r : world.roads().routes())
+            if (r.spec.name == "Kaskaw Coast Highway")
+                for (const roads::RouteSample& smp : r.samples) {
+                    ++n;
+                    onIsle += is.isleAt(smp.p, 40.0f) >= 0 ? 1 : 0;
+                }
+        check(n > 100 && onIsle == 0, "the coast highway keeps to the mainland (samples on an island)", onIsle);
+    }
+    {
+        float worst = -1e9f;
+        const float h = world.sizeMetres() * 0.5f - 20.0f;
+        for (float t = -h; t <= h; t += 200.0f)
+            for (const glm::vec2 p : {glm::vec2(t, -h), glm::vec2(t, h), glm::vec2(-h, t), glm::vec2(h, t)})
+                worst = std::max(worst, is.heightAt(p));
+        check(worst < kWaterLevel - 2.0f, "the edge of the world is open sea, highest ground there", worst);
+        float south = -1e9f;
+        for (float x = -3000.0f; x <= 3000.0f; x += 50.0f)
+            for (float y = 5000.0f; y < 7400.0f; y += 25.0f) {
+                const glm::vec2 p(x, y);
+                if (is.isleAt(p, 30.0f) < 0 && is.mainlandDistance(p) > 0.0f)
+                    south = std::max(south, y);
+            }
+        check(south > 6400.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+    }
+
+    std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll island checks passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}
