@@ -379,6 +379,27 @@ vec3 windSway(vec3 worldPos, int material, float layer, vec2 uv, float time)
     return worldPos + off * bend;
 }
 
+// Rain sheets: a downpour comes in curtains of heavier and lighter rain that
+// the wind sweeps past (the "sheets" you see crossing a road or a field). The
+// rain murk's optical depth along a view ray: Shipley's rainSigma, made uneven
+// by drifting sheets sampled at a few distances (25, 75, 225, 675 m).
+float rainMurkDepth(vec3 cam, vec3 dir, float dist, float time)
+{
+    float s = rainSigma();
+    if (s <= 0.0) return 0.0;
+    vec2 drift = uWind.xy * time * 1.2;
+    float od = 0.0, prev = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float t = min(dist, 25.0 * pow(3.0, float(k)));
+        vec3 p = cam + dir * t;
+        vec2 q = (p.xz - drift) / (45.0 + 30.0 * float(k));
+        float sheet = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + vec2(time * 0.07, 3.1)) * 0.35;
+        od += s * (t - prev) * (0.45 + 1.1 * smoothstep(0.3, 0.75, sheet));
+        prev = t;
+    }
+    return od + s * max(dist - prev, 0.0);
+}
+
 // Rain on standing water: rings spreading from where drops land, one drop per
 // 0.6 m cell at a time, two staggered sets. Returns the slope (xz) they add.
 vec2 rainRipples(vec2 p, float time)
@@ -1399,7 +1420,11 @@ void main()
     // goes blue-grey and the far haze takes the sky's colour toward the sun.
     vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
     if (uFogEnd > 0.0 && !horizon) fog3 = max(fog3, vec3(smoothstep(uFogEnd * 0.72, uFogEnd, dist)));
-    float murk = 1.0 - exp(-rainSigma() * dist);
+    float murk = 1.0 - exp(-rainMurkDepth(uCameraPos, -V, dist, uTime));
+    // Splash mist: heavy rain bouncing off the ground hangs in a low haze, seen
+    // edge-on over roads and fields further off.
+    if (!wall && N.y > 0.7)
+        murk = 1.0 - (1.0 - murk) * (1.0 - 0.3 * smoothstep(8.0, 70.0, uRainFx.x) * smoothstep(6.0, 60.0, dist));
     fog3 = 1.0 - (1.0 - fog3) * (1.0 - murk);
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);

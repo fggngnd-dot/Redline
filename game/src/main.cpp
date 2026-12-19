@@ -3814,6 +3814,24 @@ int run(int argc, char** argv)
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
             goreView.update(sim, paused ? 0.0f : dt, viewPos);
+            // Tyre spray on wet roads (weather W3): cars near the camera throw up water.
+            if (!paused && dt > 0.0f) {
+                const sandbox::weather::WeatherSystem& wx = sim.weather();
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    if (glm::length(vs.velocity) < 3.0f || glm::distance(vs.position, viewPos) > 70.0f)
+                        continue;
+                    const sandbox::weather::GroundWater gw = wx.groundAt(vs.position);
+                    const float water = std::clamp(0.25f * gw.wet + 0.5f * gw.puddles * gw.wet + 0.6f * gw.film, 0.0f, 1.0f);
+                    if (water <= 0.02f)
+                        continue;
+                    for (int w = 0; w < 4; ++w) {
+                        const redline::physics::WheelState& ws = c->vehicle->wheels()[size_t(w)];
+                        if (ws.onGround && !ws.detached)
+                            combatView.tyreSpray(ws.contactPoint, vs.velocity, water * (w < 2 ? 0.6f : 1.0f), dt);
+                    }
+                }
+            }
             destructionView.update(paused ? 0.0f : dt, opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time));
             if (chasing)
                 chase.kick(kick.x, kick.y);

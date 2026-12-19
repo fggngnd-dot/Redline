@@ -242,6 +242,32 @@ void CombatView::puff(const glm::vec3& p, const glm::vec3& n, int count, const g
     }
 }
 
+void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt)
+{
+    const float speed = glm::length(carVelocity);
+    if (water <= 0.01f || speed < 3.0f || dt <= 0.0f)
+        return;
+    // ~1.3 puffs per (m/s) per second at full water: a car at 70 km/h on a
+    // flooded road leaves a short grey plume behind each wheel.
+    float n = speed * water * 1.3f * dt;
+    const glm::vec3 back = -carVelocity / speed;
+    while (n > 0.0f && m_particles.size() + 400 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.1f, 0.0f) + randomDir() * 0.12f;
+        q.velocity = carVelocity * 0.35f + glm::vec3(0.0f, 1.0f + 1.6f * random(), 0.0f) + back * (0.5f + 0.06f * speed) + randomDir() * 0.7f;
+        q.color = glm::vec3(0.62f, 0.66f, 0.66f) * (0.85f + 0.3f * random());
+        q.size = 0.12f + 0.1f * random();
+        q.grow = 0.9f + 0.03f * speed;
+        q.maxLife = 0.6f + 0.7f * random();
+        q.gravity = 2.5f; // fine droplets: fall slowly, hang as mist
+        q.drag = 2.2f;
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::addDecal(const glm::vec3& p, const glm::vec3& n, float size)
 {
     if (m_decals.size() >= kMaxDecals)

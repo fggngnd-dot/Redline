@@ -302,6 +302,27 @@ float cloudTop() { return cloudBottom() + lerp(1900.0, 7000.0, saturate(gStorm.y
 // ~800 m). Grey: drops are far bigger than light's wavelengths.
 float rainSigma() { return gRainFx.x > 0.05 ? 0.0002 * pow(gRainFx.x, 0.74) : 0.0; }
 
+// Rain sheets: a downpour comes in curtains of heavier and lighter rain that
+// the wind sweeps past (the "sheets" you see crossing a road or a field). The
+// rain murk's optical depth along a view ray: Shipley's rainSigma, made uneven
+// by drifting sheets sampled at a few distances (25, 75, 225, 675 m).
+float rainMurkDepth(float3 cam, float3 dir, float dist, float time)
+{
+    float s = rainSigma();
+    if (s <= 0.0) return 0.0;
+    float2 drift = uWind.xy * time * 1.2;
+    float od = 0.0, prev = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float t = min(dist, 25.0 * pow(3.0, float(k)));
+        float3 p = cam + dir * t;
+        float2 q = (p.xz - drift) / (45.0 + 30.0 * float(k));
+        float sheet = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + float2(time * 0.07, 3.1)) * 0.35;
+        od += s * (t - prev) * (0.45 + 1.1 * smoothstep(0.3, 0.75, sheet));
+        prev = t;
+    }
+    return od + s * max(dist - prev, 0.0);
+}
+
 float hash13(float3 p)
 {
     p = frac(p * 0.1031);
@@ -463,7 +484,7 @@ float3 fogAmount(float3 rel, bool horizon = false)
     // Aerial perspective: the air scatters blue more than red, so distance
     // goes blue-grey (per channel).
     float3 fog = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
-    fog = 1.0 - (1.0 - fog) * exp(-rainSigma() * dist); // rain murk (grey)
+    fog = 1.0 - (1.0 - fog) * exp(-rainMurkDepth(gCameraPos, rel / max(dist, 1e-3), dist, gTime)); // rain murk (grey), in sheets
     if (gFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
     return fog;
 }
@@ -1561,6 +1582,10 @@ LitOut LitPS(LitVSOut i)
     }
 
     float3 fog3 = fogAmount(i.rel, horizon);
+    // Splash mist: heavy rain bouncing off the ground hangs in a low haze, seen
+    // edge-on over roads and fields further off.
+    if (!wall && N.y > 0.7)
+        fog3 = 1.0 - (1.0 - fog3) * (1.0 - 0.3 * smoothstep(8.0, 70.0, gRainFx.x) * smoothstep(6.0, 60.0, length(i.rel)));
     float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
     color = lerp(color, skyColor(-V) * 0.95, fog3);
 

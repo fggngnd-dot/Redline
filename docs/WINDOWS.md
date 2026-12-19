@@ -238,6 +238,11 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] *Weather: Rainy*: a grey deck, wet road with puddles, distance a bit soft but clear.
 - [ ] Look up in a storm: a low, dark, lumpy cloud base (Direct3D 12 shaders are only checked by the WARP CI frames so far).
 
+**Rain sheets and spray (weather overhaul W3).** Heavy rain comes in sheets: curtains of heavier and lighter rain that the wind sweeps past, so the murk shifts and drifts instead of sitting still. Rain bouncing off the ground hangs as a low splash mist over roads and fields further off. Cars near you throw up grey spray behind their tyres on wet roads (more on flooded roads, more the faster they go).
+
+- [ ] In a storm, watch down a long road for 20 seconds: patches of heavier rain drift across with the wind.
+- [ ] Drive at 60+ km/h on a soaked road in a storm: spray plumes behind the wheels; none on a dry road.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on
