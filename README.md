@@ -3,13 +3,14 @@
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-18 by the README shots job (Linux, software OpenGL), redrawn every day from the latest `main`.
+Drawn on 2026-12-19 by the README shots job (Linux, software OpenGL), redrawn every day from the latest `main`.
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-on-fire.jpg" alt="A walk-up on fire at night"><br><sub>A walk-up on fire at night</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/gas-station-fire.jpg" alt="A gas station fire at night"><br><sub>A gas station fire at night</sub></td><td width="50%"><img src="docs/screenshots/latest/kaskaw-point.jpg" alt="Kaskaw Point Nuclear Generating Station"><br><sub>Kaskaw Point Nuclear Generating Station</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: green-grey sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: green-grey sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 
@@ -297,7 +298,8 @@ Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mappi
 ![The northern lights over the north of Kaskaw](docs/screenshots/sky-aurora.jpg)
 
 - **Volumetric clouds**: a layer of cumulus 1.5-3.4 km up, ray-marched in the sky pass (36 steps, 4 toward the sun for self-shadowing, forward-scattering silver linings, fading into the haze), drifting with the wind. Both renderers.
-- **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Weather systems (fronts, storms, a hurricane hitting one side of the island) will plug in there later.
+- **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Kaskaw's own weather drives it now (see Weather below).
+- **Weather** (`game/src/weather/`, weather overhaul W1-W4): a seasonal day-by-day regime (fair, overcast, showers, fronts, thunderstorms, squall lines, fog, lake effect, tropical storms) plus storm cells that grow, pour, flash and drift east, so one side of the island can be stormy while the other is sunny. Under a storm the sky closes into a low green-grey dome; rain hides the distance by how hard it falls (Shipley's rain extinction) and sweeps past in sheets; roads run with water; cars throw up spray. Real recorded rain, storm wind and thunder that arrives at the speed of sound. Flags: `--weather NAME`, `--storm-here`, `--supercell-here`, `--weather-speed S`, `--month M`.
 - **Northern lights** over the far north of the island at night, stronger the further north you are, plus **stars** and a smaller moon glow.
 - Flags: `--clouds C` (0 clear .. 1 overcast), `--aurora A` (0..1) force them for screenshots.
 

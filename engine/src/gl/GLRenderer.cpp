@@ -38,6 +38,8 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uCloudCover", env.cloudCover);
     s.set("uCloudDensity", env.cloudDensity);
     s.set("uAurora", env.aurora);
+    s.set("uStorm", env.storm);
+    s.set("uRainFx", env.rainFx);
     const ColorGrade& g = env.grade;
     s.set("uGradeCurve", g.curve());
     s.set("uGradeBalance", glm::vec4(g.whiteBalance, g.saturation));
@@ -782,6 +784,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
+        sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
     };
 

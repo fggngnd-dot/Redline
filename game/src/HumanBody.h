@@ -36,8 +36,43 @@ struct HairRig {
     bool valid() const { return guides > 0; }
 };
 
+// Clothes that move (ClothSim.h): the loose parts of real garments (an
+// open jacket's fronts and hem, a tee's hem, jeans at the ankle) swing about
+// a few "cloth guides", each riding on a core bone. Unlike hair these are
+// not skin bones: after skinning, each loose vertex turns about its guide's
+// pivot by as much as it is loose.
+constexpr int kClothGuides = 12;
+struct ClothRig {
+    int guides = 0;
+    std::array<int, kClothGuides> parent{};               // the core (physics) bone each rides on
+    std::array<glm::vec3, kClothGuides> pivot{}, tip{};   // model space (bind pose)
+    std::array<float, kClothGuides> stiffness{};          // 0 limp .. 1 stiff (leather vs a cotton tee)
+    struct Loose { uint32_t vertex; uint16_t guide; float amount; };
+    std::vector<Loose> vertices; // skin vertices that swing, and how much
+    bool valid() const { return guides > 0 && !vertices.empty(); }
+};
+
+// The face's blendshapes (FaceSim.h): each expression unit of the pack as
+// offsets of this skin's own vertices (bind pose, model units).
+struct FaceRig {
+    struct Unit {
+        std::string name;
+        std::vector<std::pair<uint32_t, glm::vec3>> offsets;
+    };
+    std::vector<Unit> units;
+    int find(const char* name) const
+    {
+        for (size_t i = 0; i < units.size(); ++i)
+            if (units[i].name == name)
+                return int(i);
+        return -1;
+    }
+    bool valid() const { return !units.empty(); }
+};
+
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
-                   std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr);
+                   std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

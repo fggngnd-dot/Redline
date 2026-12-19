@@ -52,6 +52,8 @@ cbuffer FrameConstants : register(b0)
     float4 gBounce;          // x: bounce light strength (0 = off), y: grime masks layer (-1 = off), z: grime strength
     float4 gVolume;          // volumetric light: x sun strength (0 = off), y lamp strength, z how far (m), w haze forward scatter
     float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
+    float4 gStorm;           // weather here: x storm severity, y towering cloud, z stratus deck, w lightning flash
+    float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -290,8 +292,36 @@ float3 displayAdjust(float3 c, float4 settings, float2 pixel, float seed)
 // gCloudCover (0 clear .. 1 overcast) and gCloudDensity come from the game,
 // which sets them for wherever the camera is (so weather can differ across
 // the island).
-static const float kCloudBottom = 1500.0;
-static const float kCloudTop = 3400.0;
+// The cloud base comes down in wet weather (gRainFx.y, ~300 m under a storm) and
+// storm towers reach 7+ km (gStorm.y).
+float cloudBottom() { return clamp(gRainFx.y, 250.0, 1500.0); }
+float cloudTop() { return cloudBottom() + lerp(1900.0, 7000.0, saturate(gStorm.y)); }
+
+// Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
+// the mist and spray a downpour throws up (a 50 mm/h storm hides things past
+// ~800 m). Grey: drops are far bigger than light's wavelengths.
+float rainSigma() { return gRainFx.x > 0.05 ? 0.0002 * pow(gRainFx.x, 0.74) : 0.0; }
+
+// Rain sheets: a downpour comes in curtains of heavier and lighter rain that
+// the wind sweeps past (the "sheets" you see crossing a road or a field). The
+// rain murk's optical depth along a view ray: Shipley's rainSigma, made uneven
+// by drifting sheets sampled at a few distances (25, 75, 225, 675 m).
+float rainMurkDepth(float3 cam, float3 dir, float dist, float time)
+{
+    float s = rainSigma();
+    if (s <= 0.0) return 0.0;
+    float2 drift = gWind.xy * time * 1.2;
+    float od = 0.0, prev = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float t = min(dist, 25.0 * pow(3.0, float(k)));
+        float3 p = cam + dir * t;
+        float2 q = (p.xz - drift) / (45.0 + 30.0 * float(k));
+        float sheet = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + float2(time * 0.07, 3.1)) * 0.35;
+        od += s * (t - prev) * (0.45 + 1.1 * smoothstep(0.3, 0.75, sheet));
+        prev = t;
+    }
+    return od + s * max(dist - prev, 0.0);
+}
 
 float hash13(float3 p)
 {
@@ -313,7 +343,8 @@ float valueNoise3(float3 p)
 
 float cloudDensity(float3 p, float time, bool detail)
 {
-    float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+    float bottom = cloudBottom();
+    float h = (p.y - bottom) / (cloudTop() - bottom);
     if (h < 0.0 || h > 1.0) return 0.0;
     float2 wind = float2(time * 7.0, time * 2.5);
     float2 q = (p.xz + wind) * 0.00022;
@@ -322,12 +353,15 @@ float cloudDensity(float3 p, float time, bool detail)
     float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, min(1.0, 0.35 + weather * 0.8), h));
     float cover = max(gCloudCover, 0.0);
     float d = clamp((weather * shape - (1.0 - cover) * 0.85) / max(cover * 0.85, 0.05), 0.0, 1.0);
+    // A stratus deck (nimbostratus in rain): one low, lumpy sheet over everything.
+    float deck = gStorm.z * smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.1, 0.25 + 0.5 * gStorm.y, h));
+    d = max(d, deck * (0.6 + 0.4 * weather));
     if (detail && d > 0.0) {
         float3 w3 = float3(wind.x, 0.0, wind.y);
         float n = valueNoise3((p + w3) * 0.0011) * 0.65 + valueNoise3((p + w3 * 1.3) * 0.0042) * 0.35;
         d = clamp(d * 1.5 - (1.0 - n) * 0.75, 0.0, 1.0);
     }
-    return d * gCloudDensity;
+    return d * gCloudDensity * (1.0 + 1.5 * gStorm.x); // rain-laden storm cloud is far denser
 }
 
 float phaseHG(float c, float g)
@@ -371,8 +405,9 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
 {
     float3 sky = skyColor(dir) + starsAndAurora(dir, time);
     if (dir.y < 0.01 || gCloudCover <= 0.001 || gCloudDensity <= 0.0) return sky;
-    float t0 = max((kCloudBottom - cam.y) / dir.y, 0.0);
-    float t1 = (kCloudTop - cam.y) / dir.y;
+    float bottom = cloudBottom(), top = cloudTop();
+    float t0 = max((bottom - cam.y) / dir.y, 0.0);
+    float t1 = (top - cam.y) / dir.y;
     if (t1 <= 0.0 || t0 > 60000.0) return sky;
     t1 = min(t1, t0 + 14000.0);
     const int kSteps = 36;
@@ -391,10 +426,15 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
         float toward = 0.0;
         for (int j = 1; j <= 4; ++j)
             toward += cloudDensity(p + gSunDir * (float(j * j) * 70.0), time, false) * float(2 * j - 1) * 70.0;
+        float h = (p.y - bottom) / (top - bottom);
         float sunT = exp(-0.012 * toward);
+        sunT *= 1.0 - 0.9 * gStorm.x * (1.0 - h * h); // a storm's base sits under kilometres of cloud
         float powder = 1.0 - 0.65 * exp(-d * 5.0);
-        float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
         float3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
+        // Storm cloud: deep and full of water, it soaks up the light (the red most, so
+        // what gets through is the storm's green-grey); lightning lights it from inside.
+        scatter *= lerp((float3)1.0, float3(0.45, 0.58, 0.5), gStorm.x * (1.0 - 0.5 * h));
+        scatter += float3(0.75, 0.8, 1.0) * gStorm.w * 4.0 * (0.4 + 0.6 * valueNoise(p.xz * 0.0004 + gStorm.w * 3.0));
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
         T *= stepT;
@@ -402,7 +442,7 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
     }
     float3 c = sky * T + light;
     // Far-off clouds fade into the haze toward the horizon.
-    float haze = exp(-t0 * 0.000032);
+    float haze = exp(-t0 * (0.000032 + rainSigma()));
     return lerp(skyColor(dir), c, haze);
 }
 
@@ -444,6 +484,7 @@ float3 fogAmount(float3 rel, bool horizon = false)
     // Aerial perspective: the air scatters blue more than red, so distance
     // goes blue-grey (per channel).
     float3 fog = 1.0 - exp(-amount * float3(0.78, 0.95, 1.25));
+    fog = 1.0 - (1.0 - fog) * exp(-rainMurkDepth(gCameraPos, rel / max(dist, 1e-3), dist, gTime)); // rain murk (grey), in sheets
     if (gFogEnd > 0.0 && !horizon) fog = max(fog, smoothstep(gFogEnd * 0.72, gFogEnd, dist));
     return fog;
 }
@@ -958,6 +999,13 @@ static const bool kNoLocalLights = true; // the grid's cells are the main camera
 #else
 static const bool kNoLocalLights = false;
 #endif
+// Lamps are not points: a bulb behind a lens is ~20 cm across, so a mirror-
+// smooth surface shows a small disc, not a needle-bright dot. Widening the
+// highlight by the lamp's size over its distance (Karis 2013, "representative
+// point" sphere lights: alpha' = alpha + radius / (3 * distance)) keeps the
+// energy but lowers the peak, which is what made glass and wet streets glare.
+static const float kLampRadius = 0.2;
+
 float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseColor, float3 f0, float a, float NdotV)
 {
     float3 sum = 0.0;
@@ -966,13 +1014,16 @@ float3 localLights(float3 rel, float2 pixel, float3 N, float3 V, float3 diffuseC
     uint2 cl = lightCluster(dot(rel, gCameraForward), pixel);
     for (uint k = 0; k < cl.y; ++k) {
         float3 L;
-        float3 radiance = lightAt(gridUint(cl.x + k, (uint)gLightGrid.y), rel, L);
+        uint li = gridUint(cl.x + k, (uint)gLightGrid.y);
+        float3 radiance = lightAt(li, rel, L);
         float NdotL = dot(N, L);
         if (NdotL <= 0.0 || radiance.r + radiance.g + radiance.b <= 0.0)
             continue;
         float3 H = normalize(L + V);
         float3 F = fresnelSchlick3(f0, saturate(dot(V, H)));
-        float3 spec = D_GGX(saturate(dot(N, H)), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        float dist = length(asfloat(gLights[li * 3u]).xyz - rel);
+        float aL = min(a + kLampRadius / (3.0 * max(dist, 0.01)), 1.0);
+        float3 spec = D_GGX(saturate(dot(N, H)), aL) * V_SmithGGX(NdotV, NdotL, a) * F;
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
@@ -1288,7 +1339,10 @@ LitOut LitPS(LitVSOut i)
             albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08); // large patches of newer and older tarmac
         }
         // Puddles: low spots of a large-scale noise fill with water first.
-        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25) * gWetness;
+        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + gWetness * 0.25 + gRainFx.z * 0.08) * gWetness;
+        // In a downpour the whole road runs with a film of water (Gallaway: ~0.8 mm at 50 mm/h).
+        float film = smoothstep(0.08, 0.9, gRainFx.w) * gWetness;
+        puddle = max(puddle, film * (0.25 + 0.3 * valueNoise(P.xz * 0.6)));
         mirror = max(mirror, puddle * 0.9);
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
@@ -1399,13 +1453,25 @@ LitOut LitPS(LitVSOut i)
         N = normalize(N + float3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
     // Wet surfaces are darker (water fills the pores) and much smoother.
-    albedo *= lerp(1.0, 0.55, wet);
-    roughness = lerp(roughness, min(roughness, 0.12), wet);
-    mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
+    // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
+    bool plant = i.mat == MAT_FOLIAGE || leaves || i.mat == MAT_TERRAIN;
+    albedo *= lerp(1.0, plant ? 0.82 : 0.55, wet);
+    roughness = lerp(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+    mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
 
     float ao = texAO * (wall && i.mat != MAT_WINDOW ? lerp(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(i.rel, N);
     ao *= contact;
+    // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
+    // swings within a pixel (ripples, rain rings, window reveals, far-off
+    // bumps) the highlight is spread over the pixel instead of flashing as one
+    // over-bright dot. Widens alpha^2 by the normal's screen-space variance.
+    {
+        float3 dNx = ddx(N), dNy = ddy(N);
+        float kernel = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.18);
+        float a2 = roughness * roughness * roughness * roughness;
+        roughness = sqrt(sqrt(saturate(a2 + kernel)));
+    }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
     float3 f0 = lerp(f0s.xxx, albedo, metal);
@@ -1463,7 +1529,8 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * (wrap * 0.8 + through * saturate(-NdotLraw + 0.3) * float3(0.9, 1.0, 0.55));
             NdotL = 1.0;
         }
-        float3 spec = D_GGX(NdotH, a) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
+        float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1494,20 +1561,28 @@ LitOut LitPS(LitVSOut i)
     float2 brdf = envBRDF(NdotV, roughness);
     float3 envSpec3 = f0 * brdf.x + brdf.y;
     float envSpec = luminance(envSpec3);
-    float reflectWeight = saturate(envSpec + mirror * fresnelSchlick(0.04, NdotV) + 0.12 * mirror);
+    // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of what is
+    // in front of it looking straight on (water 2%), nearly all of it at a
+    // grazing angle, and a rough surface never becomes a full mirror. envSpec
+    // already is that for smooth surfaces, so mirror only lifts rougher ones
+    // up to it (adding both, plus a flat 12% floor, made windows glare).
+    // gReflections = the reflection strength setting (0 = screen-space ones off).
+    float reflScale = gReflections > 0.0 ? gReflections : 1.0;
+    float Fr = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
+    float reflectWeight = saturate(max(envSpec, mirror * Fr) * reflScale);
     if (indoors) reflectWeight = 0.0;
     float3 R = reflect(-V, N);
 #ifdef PROBE
     bool deferReflection = false; // no composite pass after a probe face
     bool probeOn = false;
 #else
-    bool deferReflection = roughness < 0.3 && gReflections > 0.5 && !pane;
+    bool deferReflection = roughness < 0.3 && gReflections > 0.0 && !pane;
     bool probeOn = gProbeOn > 0.5;
 #endif
     if (!deferReflection) {
         float3 rough = probeOn ? probeLookup(R, clamp(roughness * 5.0, 2.0, 4.0))
                                : lerp(skyReflection(R), gSkyHorizon * 0.5 + gGroundBounce * 0.5, saturate(roughness * 1.2));
-        color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * (indoors ? 0.0 : 1.0);
+        color += rough * gAmbientIntensity * 1.6 * envSpec3 * ao * reflScale * (indoors ? 0.0 : 1.0);
         reflectWeight = 0.0;
     } else {
         color *= 1.0 - reflectWeight;
@@ -1525,17 +1600,21 @@ LitOut LitPS(LitVSOut i)
     } else if (pane) {
         float Fp = fresnelSchlick(0.04, saturate(abs(dot(N, V))));
         float3 refl = indoors ? color * 0.6 + 0.03 : (probeOn ? probeLookup(R, 0.0) : skyReflection(R));
-        color = lerp(color * 0.35, refl, saturate(Fp * 1.5 + 0.25));
+        color = lerp(color * 0.35, refl, saturate((Fp * 1.2 + 0.2) * reflScale));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (i.mat == MAT_CARGLASS) {
             // Tinted car glass: the cabin shows through, darkened.
-            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate(Fp * 1.4 + 0.15)) + color * 0.2;
+            color = lerp(float3(0.004, 0.0045, 0.005), refl * 0.22, saturate((Fp * 1.2 + 0.12) * reflScale)) + color * 0.2;
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
         }
         reflectWeight = 0.0;
     }
 
     float3 fog3 = fogAmount(i.rel, horizon);
+    // Splash mist: heavy rain bouncing off the ground hangs in a low haze, seen
+    // edge-on over roads and fields further off.
+    if (!wall && N.y > 0.7)
+        fog3 = 1.0 - (1.0 - fog3) * (1.0 - 0.3 * smoothstep(8.0, 70.0, gRainFx.x) * smoothstep(6.0, 60.0, length(i.rel)));
     float fog = dot(fog3, float3(0.2126, 0.7152, 0.0722));
     color = lerp(color, skyColor(-V) * 0.95, fog3);
 
