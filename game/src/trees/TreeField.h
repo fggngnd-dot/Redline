@@ -109,7 +109,11 @@ public:
     void draw(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view,
               std::vector<redline::MeshInstance>& instances, float time = 0.0f,
               const glm::vec3* forcedWind = nullptr) const;
-    void clear() { m_blocks.clear(); }
+    void clear()
+    {
+        m_blocks.clear();
+        m_farChunks.clear();
+    }
     // The season the trees are dressed for (from the weather's month):
     // changing it rebuilds the library and the merged far blocks.
     void setSeason(Season season);
@@ -118,6 +122,8 @@ public:
         size_t blocks = 0, trees = 0;
         size_t copies[kTreeLods] = {0, 0, 0}; // drawn last frame, per level
         size_t mergedBlocks = 0;              // drawn last frame as one mesh
+        size_t farChunks = 0;                 // far chunks' thinned woods drawn last frame
+        size_t farTriangles = 0;
         size_t shaking = 0;                   // trees still shaking from a knock
     };
     const Stats& stats() const { return m_stats; }
@@ -137,12 +143,22 @@ private:
         bool mergedBuilt = false;
         glm::vec2 lo{0.0f}, hi{0.0f};
     };
+    // A far chunk's woods: every other tree's picture (a little bigger, so
+    // the canopy stays closed), all its blocks in one mesh.
+    struct FarChunk {
+        std::unique_ptr<redline::Mesh> mesh;
+        bool built = false;
+        glm::vec2 lo{0.0f}, hi{0.0f};
+        float groundY = 0.0f;
+    };
     static uint64_t key(int bx, int bz) { return (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz); }
-    float range(const redline::WorldStreamer& streamer) const;
+    float range(const redline::WorldStreamer& streamer) const;    // the near and middle chunks' reach
+    float farRange(const redline::WorldStreamer& streamer) const; // the far chunks' reach
 
     TreeLibrary m_library;
     Season m_season = Season::Summer;
     std::unordered_map<uint64_t, Block> m_blocks;
+    std::unordered_map<uint64_t, FarChunk> m_farChunks;
     mutable Stats m_stats;
 };
 

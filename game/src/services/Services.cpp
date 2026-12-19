@@ -464,6 +464,95 @@ std::string EmergencyServices::hoaxCall(const World& w, const glm::vec3& phone, 
            " on the way: get clear before they arrive.";
 }
 
+EmergencyServices::PhoneCallAnswer EmergencyServices::phoneCall(const World& w, const glm::vec3& caller, int kind, bool someoneDown,
+                                                                const SuspectDescription& description, float time)
+{
+    PhoneCallAnswer a;
+    if (m_mode == DispatchMode::Down) {
+        a.operatorLine = "...";
+        a.banner = "911 rings and rings. Nobody's picking up.";
+        return a;
+    }
+    const glm::vec2 at = xz(caller);
+    const std::string place = services::radioPlace(w, caller);
+    bool fire = false;
+    for (const CarFire& f : m_fires)
+        if (glm::length(xz(f.position) - at) < 200.0f)
+            fire = true;
+    auto falseReport = [&](const std::string& line) {
+        m_falseReports.erase(std::remove_if(m_falseReports.begin(), m_falseReports.end(), [&](float t) { return time - t > 900.0f; }),
+                             m_falseReports.end());
+        m_falseReports.push_back(time);
+        if (m_falseReports.size() >= 3) {
+            a.operatorLine = "Sir, this number has called us three times about nothing. We know who you are. Officers are coming to talk to you.";
+            a.banner = "False 911 calls from your own phone: the police are coming for you.";
+            a.traced = true;
+            m_falseReports.clear();
+            crime(1, caller, time, description, false);
+            return;
+        }
+        a.operatorLine = line;
+    };
+    if (kind == 2) {
+        if (!someoneDown) {
+            falseReport("I'm not showing anyone hurt there, sir. If someone's injured, call us back.");
+            if (a.banner.empty())
+                a.banner = "911 didn't send anyone: nobody's hurt here.";
+            return a;
+        }
+        m_callAmbulanceAt = at;
+        m_callAmbulanceTime = time;
+        a.operatorLine = "Okay. Paramedics are on the way to " + place + ". Don't move them unless you have to.";
+        a.banner = "You called an ambulance to " + place + ".";
+        return a;
+    }
+    if (kind == 3) {
+        if (!fire) {
+            falseReport("I don't have any fire reported there, sir. I'll have the engine company drive by.");
+            if (a.banner.empty())
+                a.banner = "911 has no fire reported there.";
+            return a;
+        }
+        m_callFireAt = at;
+        m_callFireTime = time;
+        a.operatorLine = "The fire department is on the way to " + place + ". Get away from the flames.";
+        a.banner = "You called the fire department to " + place + ".";
+        return a;
+    }
+    // Police: to the trouble that's already been reported, or to look around.
+    const Incident* near = nullptr;
+    for (const Incident& inc : m_incidents)
+        if (!inc.closed && inc.type != Incident::Type::Hoax && time - inc.time < 600.0f && glm::length(xz(inc.position) - at) < 200.0f)
+            near = &inc;
+    uint32_t incident = near ? near->id : 0;
+    if (!near && !m_wanted.active()) {
+        falseReport("Okay, sir. I'm sending an officer to " + place + " to take a look.");
+        if (a.traced)
+            return a;
+        Incident inc;
+        inc.id = m_nextIncident++;
+        inc.type = Incident::Type::Hoax; // nothing there: they look around and clear
+        inc.position = caller;
+        inc.what = "a caller asking for police";
+        inc.time = time;
+        m_incidents.push_back(inc);
+        incident = inc.id;
+    } else {
+        a.operatorLine = "Officers are on their way to " + place + ". Stay somewhere safe.";
+    }
+    const uint32_t seed = m_radioSeed++;
+    dispatchSays(time + 0.5f, std::string(radio::pick(seed, {"Units, caller requesting police at ", "Any unit, check on a caller at "})) +
+                                  place + ". Caller is on a cell phone.");
+    ServiceUnit* u = m_wanted.active() ? nullptr : dispatch(w, UnitKind::Police, at, incident, near != nullptr, time);
+    if (u) {
+        unitSays(time + 2.5f, *u, callsign(*u) + ", I'll take it.");
+        a.banner = "You called the police. " + callsign(*u) + " is on the way.";
+    } else {
+        a.banner = m_wanted.active() ? "You called the police. They're already looking for someone." : "You called the police. Every car is busy.";
+    }
+    return a;
+}
+
 int EmergencyServices::roster(const Station& s, UnitKind kind, bool k9, bool army)
 {
     const bool sheriff = s.name.find("Sheriff") != std::string::npos;
@@ -1826,10 +1915,12 @@ void EmergencyServices::findCasualties(const World& w, PedestrianSystem& people,
             m_downSince[p.id] = time;
             continue;
         }
-        if (time - it->second < 8.0f)
+        // Teo phoned it in: no waiting for someone else to call.
+        const bool phoned = time - m_callAmbulanceTime < 90.0f && glm::length(xz(p.position) - m_callAmbulanceAt) < 150.0f;
+        if (time - it->second < 8.0f && !phoned)
             continue;
         // Somebody calls an ambulance (if anyone's around to see).
-        bool witness = flatDistance(player.feet, p.position) < 60.0f;
+        bool witness = phoned || flatDistance(player.feet, p.position) < 60.0f;
         for (const auto& q : people.people())
             if (!witness && q->id != p.id && q->state != Pedestrian::State::Down && flatDistance(q->position, p.position) < 60.0f)
                 witness = true;
@@ -2185,8 +2276,9 @@ void EmergencyServices::updateFires(const World& w, CarSystem& cars, PedestrianS
                 out.disturbances.push_back(d);
             }
             // Someone calls it in.
-            if (!f.reported && f.burning > 6.0f) {
-                bool witness = flatDistance(player.feet, f.position) < 120.0f;
+            const bool phoned = time - m_callFireTime < 90.0f && glm::length(xz(f.position) - m_callFireAt) < 200.0f;
+            if (!f.reported && (f.burning > 6.0f || phoned)) {
+                bool witness = phoned || flatDistance(player.feet, f.position) < 120.0f;
                 for (const auto& q : people.people())
                     if (!witness && q->role == Pedestrian::Role::Civilian && flatDistance(q->position, f.position) < 80.0f)
                         witness = true;

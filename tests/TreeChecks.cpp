@@ -23,6 +23,8 @@
 #include "World.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
+#include "trees/Impostors.h"
+#include "Foliage.h"
 #include "trees/TreeSpots.h"
 #include "wild/WildCountry.h"
 #include "Weather.h"
@@ -31,6 +33,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -193,6 +196,41 @@ int main()
         }
         if (done)
             break;
+    }
+
+    std::printf("Far-tree pictures\n");
+    {
+        double ms = 0.0;
+        const redline::TextureLayerDesc atlas = bakeImpostorAtlas(leafAtlas(), &ms);
+        std::printf("  sheet %d x %d in %.0f ms\n", atlas.pixelsWidth, atlas.pixelsHeight, ms);
+        check(ms < 5000.0, "the far-tree pictures are quick to take (ms)", ms);
+        for (Season season : {Season::Summer, Season::EarlyFall, Season::PeakFall, Season::Winter}) {
+            float least = 1.0f, most = 0.0f;
+            for (int k = 0; k < kSpecies; ++k)
+                for (int v = 0; v < kVariants; ++v)
+                    for (int view = 0; view < kImpostorViews; ++view) {
+                        const float c = impostorCoverage(atlas, season, Species(k), v, view);
+                        least = std::min(least, c);
+                        most = std::max(most, c);
+                    }
+            std::printf("  look %d: cells covered %.0f%% .. %.0f%%\n", impostorLook(season), least * 100.0, most * 100.0);
+            check(least > 0.03f, "every tree's picture has a tree in it (least covered share)", least);
+            check(most < 0.9f, "and none is a solid block (most covered share)", most);
+        }
+        if (const char* dump = std::getenv("REDLINE_IMPOSTOR_DUMP")) { // to look at: PPM, colour where the outline is solid
+            if (FILE* f = std::fopen(dump, "wb")) {
+                std::fprintf(f, "P6 %d %d 255\n", atlas.pixelsWidth, atlas.pixelsHeight);
+                for (int i = 0; i < atlas.pixelsWidth * atlas.pixelsHeight; ++i) {
+                    const bool in = (*atlas.armPixels)[size_t(i) * 4] >= 128;
+                    for (int c = 0; c < 3; ++c)
+                        std::fputc(in ? (*atlas.albedoPixels)[size_t(i) * 4 + size_t(c)] : 255, f);
+                }
+                std::fclose(f);
+            }
+        }
+        redline::MeshBuilder mb;
+        impostorCards(mb, Species::BurOak, 0, 0, Season::Summer);
+        check(mb.data().indices.size() / 3 == 12, "a far tree is 12 triangles", double(mb.data().indices.size() / 3));
     }
 
     std::printf("Wind\n");

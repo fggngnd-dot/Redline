@@ -112,6 +112,8 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/trees/Impostors.cpp
+    src/trees/Impostors.h
     src/trees/Species.cpp
     src/trees/Species.h
     src/trees/TreeSpots.cpp
@@ -139,6 +141,8 @@ add_library(RedlineGame STATIC
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
+    src/weather/Seasons.cpp
+    src/weather/RoadGrip.cpp
     src/weather/WeatherSystem.h
     src/water/BoatHull.cpp
     src/water/BoatHull.h
@@ -237,6 +241,16 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/phone/Phone.cpp
+    src/phone/Phone.h
+    src/phone/PhoneContent.cpp
+    src/phone/PhoneContent.h
+    src/phone/PhoneProp.cpp
+    src/phone/PhoneProp.h
+    src/phone/PhoneView.cpp
+    src/phone/PhoneView.h
+    src/phone/PhoneWorld.cpp
+    src/phone/PhoneWorld.h
     src/places/PlaceSystem.cpp
     src/places/PlaceSystem.h
     src/places/PlacesView.cpp
