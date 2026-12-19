@@ -706,6 +706,8 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glUniform4fv(sh.location("uWaveGrid"), 25, &env.water.grid[0].x);
         sh.set("uWaveGridInfo", env.water.gridInfo);
         sh.set("uWaveLook", env.water.look);
+        glUniform4fv(sh.location("uWakes"), 120, &env.water.wakes[0].x);
+        sh.set("uWakeInfo", env.water.wakeInfo);
         sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
         sh.set("uNightLights", env.nightLights);
         sh.set("uTime", env.time);

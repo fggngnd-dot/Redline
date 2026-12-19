@@ -68,6 +68,8 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
+    float4 gWakeInfo;        // x rings
     TextureLayerParams gLayers[128];
 };
 
@@ -436,9 +438,9 @@ float3 volumetricSky(float3 dir, float3 cam, float time, float2 pixel)
         sunT *= 1.0 - 0.9 * gStorm.x * (1.0 - h * h); // a storm's base sits under kilometres of cloud
         float powder = 1.0 - 0.65 * exp(-d * 5.0);
         float3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
-        // Storm cloud: deep and full of water, it soaks up the light (the red most, so
-        // what gets through is the storm's green-grey); lightning lights it from inside.
-        scatter *= lerp((float3)1.0, float3(0.45, 0.58, 0.5), gStorm.x * (1.0 - 0.5 * h));
+        // Storm cloud: deep and full of water, it soaks up the light (a dull blue-grey;
+        // the game tints the sky green only under a tornadic supercell); lightning lights it from inside.
+        scatter *= lerp((float3)1.0, float3(0.5, 0.54, 0.6), gStorm.x * (1.0 - 0.5 * h));
         scatter += float3(0.75, 0.8, 1.0) * gStorm.w * 4.0 * (0.4 + 0.6 * valueNoise(p.xz * 0.0004 + gStorm.w * 3.0));
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
@@ -571,7 +573,49 @@ float waveExposure(float2 xz)
     return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
 }
 
-float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest)
+// Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()).
+void wakeFamily(float r, float k, float R, float phase, float amp, inout float h, inout float dhdr)
+{
+    float w = 3.14159265 / k + 0.1 * R;
+    float s = (r - R) / w;
+    float e = exp(-s * s);
+    float ph = k * r - phase;
+    float c = cos(ph);
+    h += amp * e * c;
+    dhdr += amp * e * (-2.0 * s / w * c - k * sin(ph));
+}
+
+float boatWakes(float2 xz, out float2 slope, out float foam)
+{
+    float h = 0.0;
+    slope = 0.0;
+    foam = 0.0;
+    int n = (int)(gWakeInfo.x + 0.5);
+    [loop] for (int i = 0; i < 40; ++i) {
+        if (i >= n)
+            break;
+        float4 a = gWakes[3 * i], b = gWakes[3 * i + 1], c = gWakes[3 * i + 2];
+        float2 d = xz - a.xy;
+        float r2 = dot(d, d);
+        float r = sqrt(r2) + 1e-3;
+        // Churned water: a strip along the track from this sample back to the one before.
+        float2 seg = c.xy - a.xy;
+        float2 off = d - seg * clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        foam += c.z * exp(-dot(off, off) / max(c.w * c.w, 0.01));
+        float dr = 0.0;
+        if (b.x > 0.0)
+            wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);
+        wakeFamily(r, b.z, 0.5 * sqrt(9.81 / b.z) * a.w, sqrt(9.81 * b.z) * a.w, b.y, h, dr);
+        slope += d / r * dr;
+    }
+    foam = min(foam, 1.0);
+    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
+    float t = tanh(h / 1.5);
+    slope *= 1.0 - t * t;
+    return 1.5 * t;
+}
+
+float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest, out float wake)
 {
     float e = saturate(waveExposure(xz));
     float slope = gWaveGridInfo.w * e;
@@ -596,6 +640,9 @@ float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out flo
         n.y -= w.y * h * sn;
         jac -= w.y * h * sn * float3(d.x * d.x, d.y * d.y, d.x * d.y);
     }
+    float2 wakeSlope;
+    disp.y += boatWakes(xz, wakeSlope, wake);
+    n.xz -= wakeSlope;
     normal = normalize(n);
     // Crests are where the surface bunches up (the Jacobian falls below 1): whitecaps break there.
     float squeeze = 1.0 - ((1.0 + jac.x) * (1.0 + jac.y) - jac.z * jac.z);
@@ -725,8 +772,8 @@ LitVSOut LitVS(VSIn i)
         // calming to the flat far water at its edge.
         float edge = 1.0 - smoothstep(170.0, 250.0, length(o.rel.xz));
         float3 wn;
-        float crest;
-        o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest) * edge;
+        float crest, wake;
+        o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest, wake) * edge;
     }
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
@@ -1331,8 +1378,8 @@ LitOut LitPS(LitVSOut i)
         float3 ripple = float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
         // The wind's waves underneath (look step 13), the ripples riding on them.
         float3 wn;
-        float crest;
-        lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest);
+        float crest, wake;
+        lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, dist);
         wn = normalize(lerp(float3(0.0, 1.0, 0.0), wn, waveFade));
         N = normalize(wn + float3(ripple.x, 0.0, ripple.z));
@@ -1348,6 +1395,8 @@ LitOut LitPS(LitVSOut i)
         float top = 1.0 - clamp(cover * 3.0, 0.0, 0.55);
         float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + float2(gTime * 0.2, -gTime * 0.15)));
+        // A boat's wake: white churned water along its track, breaking up as it spreads.
+        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + float2(gTime * 0.3, -gTime * 0.2)))) * waveFade);
         albedo = lerp(albedo, float3(0.75, 0.78, 0.78), foam);
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;

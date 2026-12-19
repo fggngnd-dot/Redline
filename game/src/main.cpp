@@ -95,6 +95,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "Grass.h"
+#include "trees/TreeField.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -163,6 +164,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <exception>
 #include <glm/glm.hpp>
@@ -285,8 +287,11 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
-//   --boat                     start at the helm of a boat at the Navel Pier marina (W/S throttle,
-//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it
+//   --boat [MODEL]             start at the helm of a boat at the Navel Pier marina (W/S throttle,
+//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it.
+//                              MODEL = 0..11 or part of its name (e.g. tug, taxi, canoe): one not tied up
+//                              in the marina waits in open water off the end of the pier
+//   --no-boat-traffic          no boats out on the lake round the player
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -512,6 +517,8 @@ struct Options {
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
     float seaWind = -1.0f;             // --sea WIND [FROM]
     bool boat = false;                 // --boat
+    std::string boatModel;             // --boat MODEL
+    bool boatTraffic = true;           // --no-boat-traffic
     float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
@@ -949,8 +956,12 @@ Options parseOptions(int argc, char** argv)
             o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
+            o.boatTraffic = false;
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.boatModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--supercell-here")) {
             o.stormHere = 2;
         } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
@@ -1444,6 +1455,8 @@ int run(int argc, char** argv)
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
+    // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
+    sandbox::trees::TreeField trees;
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -2910,9 +2923,30 @@ int run(int argc, char** argv)
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
     }
+    sim.boatTrafficEnabled = opt.boatTraffic;
     if (opt.boat) {
-        if (!sim.marinaBoats().empty()) {
-            sim.putPlayerInBoat(*sim.marinaBoats().front());
+        int model = int(sandbox::water::BoatModel::BigShoulders25);
+        if (!opt.boatModel.empty()) {
+            const auto& cat = sandbox::water::boatCatalogue();
+            char* end = nullptr;
+            const long n = std::strtol(opt.boatModel.c_str(), &end, 10);
+            if (end && *end == 0 && n >= 0 && n < long(cat.size()))
+                model = int(n);
+            else {
+                auto lower = [](std::string t) {
+                    for (char& c : t)
+                        c = char(std::tolower(static_cast<unsigned char>(c)));
+                    return t;
+                };
+                for (size_t k = 0; k < cat.size(); ++k)
+                    if ((lower(cat[k].name) + " " + lower(cat[k].style)).find(lower(opt.boatModel)) != std::string::npos) {
+                        model = int(k);
+                        break;
+                    }
+            }
+        }
+        if (sandbox::water::Boat* b = sim.boatOffPier(model)) {
+            sim.putPlayerInBoat(*b);
             flying = false;
         } else {
             redline::log::warn("--boat: this map has no marina (no Navel Pier)");
@@ -3228,6 +3262,7 @@ int run(int argc, char** argv)
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             grass.clear();
+            trees.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -4831,6 +4866,17 @@ int run(int argc, char** argv)
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         grass.draw(instances, viewPos);
+        {
+            redline::profile::Scope scope("trees");
+            trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            trees.draw(*world.world, streamer, viewPos, instances);
+            static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
+            if (treeLog && frame % 30 == 0) {
+                const auto& ts = trees.stats();
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu\n", frame, ts.blocks,
+                            ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks);
+            }
+        }
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
@@ -5197,6 +5243,7 @@ int run(int argc, char** argv)
                     frameEnv.water.grid[c] = pk.grid[size_t(c)];
                 frameEnv.water.gridInfo = pk.gridInfo;
                 frameEnv.water.look = pk.look;
+                frameEnv.water.wakeInfo = {float(wtr.packWakes({viewPos.x, viewPos.z}, frameEnv.water.wakes)), 0.0f, 0.0f, 0.0f};
                 if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
                     char line[256];
                     std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),

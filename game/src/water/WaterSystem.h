@@ -11,6 +11,7 @@
 // against the real Lake Michigan it stands in for, so a gale on the lake
 // still builds the 3-5 m seas the Great Lakes are known for.
 
+#include "water/Wakes.h"
 #include "water/Waves.h"
 
 #include <glm/vec2.hpp>
@@ -20,6 +21,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace sandbox::water {
 
@@ -51,9 +53,15 @@ public:
     float exposureAt(glm::vec2 xz);
     // The water surface's height (m, world y) and normal at a fixed place,
     // `ahead` seconds after the last step (the physics reads 0: the step's own sea).
-    float heightAt(glm::vec2 xz, glm::vec3* normal = nullptr, float ahead = 0.0f);
+    // Boats' wakes are in it too unless `wakes` is false (a boat adds the others' itself).
+    float heightAt(glm::vec2 xz, glm::vec3* normal = nullptr, float ahead = 0.0f, bool wakes = true);
     // How the surface water moves there (wave orbits; currents come later).
-    glm::vec3 velocityAt(glm::vec2 xz, float ahead = 0.0f);
+    glm::vec3 velocityAt(glm::vec2 xz, float ahead = 0.0f, bool wakes = true);
+    // Boats' wakes (Wakes.h), on the same clock as the waves.
+    WakeField& wakes() { return m_wakes; }
+    const WakeField& wakes() const { return m_wakes; }
+    // The shaders' copy of the wakes nearest `focus` (WakeField::pack), `renderAhead` on.
+    int packWakes(glm::vec2 focus, glm::vec4* out) const { return m_wakes.pack(focus, clock() + double(renderAhead), out); }
     // Is there lake, sea or river water here (not dry land)?
     bool isWater(glm::vec2 xz) const;
     // Open water upwind of here (m, already scaled to Kaskaw's real-world size).
@@ -87,6 +95,8 @@ private:
 
     WaterGeography m_geo;
     WaveSlots m_slots;
+    WakeField m_wakes;
+    std::vector<WakeRing> m_ringScratch;
     SeaTarget m_target;
     Surface m_surface;
     glm::vec2 m_origin{0.0f};     // exposure grid's low corner (multiple of the cell)

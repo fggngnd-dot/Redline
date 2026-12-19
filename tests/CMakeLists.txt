@@ -173,3 +173,9 @@ target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)
 # The State of Kaskaw's shape: the coast, the keys, barrier islands and lake islands.
 add_executable(RedlineIslandChecks IslandChecks.cpp)
 target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)
+
+# Kaskaw's trees: the woods come out the same every time, stay off roads,
+# water, beaches, cliffs and trails, conifers up the mountains, and the tree
+# library's levels of detail get lighter and hand over without gaps.
+add_executable(RedlineTreeChecks TreeChecks.cpp)
+target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
