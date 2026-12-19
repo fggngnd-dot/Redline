@@ -73,6 +73,7 @@
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
+#include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
@@ -297,6 +298,7 @@ bool writeRadioDemo(const std::string& path)
 //   --snow D                   start with D metres of snow on the ground wherever it is cold enough,
 //                              roads plowed and salted (0.05 a dusting, 0.15 a storm, 0.4 a big one)
 //   --cold C                   push the temperature C degrees (negative: a cold snap)
+//   --tracks-demo X Z          lay a sample of tracks in the snow round (X, Z): boots, deer, tyres, a body, birds
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
 //   --boat [MODEL]             start at the helm of a boat at the Navel Pier marina (W/S throttle,
@@ -550,6 +552,8 @@ struct Options {
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
     float cold = 0.0f;                 // --cold C
+    bool tracksDemo = false;           // --tracks-demo X Z
+    glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -1020,6 +1024,10 @@ Options parseOptions(int argc, char** argv)
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
             o.cold = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--tracks-demo") && i + 2 < argc) {
+            o.tracksDemo = true;
+            o.tracksDemoAt.x = std::strtof(argv[++i], nullptr);
+            o.tracksDemoAt.y = std::strtof(argv[++i], nullptr);
         } else if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
             o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
             o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
@@ -1531,6 +1539,7 @@ int run(int argc, char** argv)
         crowd.load(sim.pedestrians());
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
+    sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -1603,6 +1612,10 @@ int run(int argc, char** argv)
             wx.settleSnow(opt.snow);
         else if (opt.screenshots.empty())
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
+        if (opt.tracksDemo) {
+            sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
+            redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
+        }
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
@@ -4895,6 +4908,11 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope combatScope("draw list: combat");
             combatView.draw(sim, blend, viewPos, viewFwd, instances);
+        }
+        // Tracks in the snow (winter S3): tyre ribbons, footprints, animal tracks.
+        {
+            redline::profile::Scope tracksScope("draw list: snow tracks");
+            snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
         }
         // Blood: drops in flight, splats, pools, stumps and bone.
         {
