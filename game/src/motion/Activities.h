@@ -104,6 +104,8 @@ void mirrorPose(redline::physics::HumanoidPose& pose);
 // Turns the head (and a little of the chest) by `yaw` radians (+ = to their
 // left) and `pitch` (+ = down), blended in by `weight`. Glancing at someone.
 void lookAt(redline::physics::HumanoidPose& pose, float yaw, float pitch, float weight);
+// Caps how far the head turns from the chest (all layers added up): never thrown back at the sky.
+void limitNeck(redline::physics::HumanoidPose& pose);
 
 // A walking pace (m/s) that suits a style of walk (its clip's own speed), or 0.
 float gaitPace(Gait g);

@@ -1,5 +1,6 @@
 #include "Player.h"
 #include "Cars.h"
+#include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
 
 #include <redline/Log.h>
@@ -606,6 +607,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         if (speed < 0.3f)
             m_yaw = wrapAngle(m_yaw + wrapAngle(diceYaw - m_yaw) * std::min(1.0f, 7.0f * dt * diceStance.blend));
     }
+    motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {

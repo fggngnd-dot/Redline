@@ -1664,6 +1664,35 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 }
             }
         }
+        // Lamp posts, bins, trees, hydrants, crates, walls: they look a couple of
+        // steps ahead (a few times a second) and step round what's in the way
+        // instead of walking into it (playtest 2: people walking into the scenery).
+        p.avoidFor = std::max(0.0f, p.avoidFor - dt);
+        if ((p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing || p.state == S::Responding ||
+             p.state == S::Investigating) && avoidScenery && glm::length(want) > 0.3f && p.seatHeight < 0.0f) {
+            const float wantLen = glm::length(want);
+            const glm::vec2 dir = want / wantLen;
+            if ((m_poseTick + p.id) % 6u == 0u && p.avoidFor <= 0.0f) {
+                const float look = std::clamp(0.9f + wantLen * 0.6f, 1.2f, 3.0f);
+                auto clear = [&](const glm::vec2& d) {
+                    const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
+                    const redline::physics::RayHit h = m_physics.castRay(from, from + glm::vec3(d.x, 0.0f, d.y) * look);
+                    return h.hit ? h.fraction : 1.0f;
+                };
+                if (clear(dir) < 0.999f) {
+                    const float c = std::cos(0.6f), sn = std::sin(0.6f);
+                    const glm::vec2 left(dir.x * c - dir.y * sn, dir.x * sn + dir.y * c);
+                    const glm::vec2 right(dir.x * c + dir.y * sn, -dir.x * sn + dir.y * c);
+                    const float l = clear(left), r = clear(right);
+                    // Prefer their usual side when both are open.
+                    const bool goLeft = std::abs(l - r) < 0.05f ? (p.seed & 1u) != 0u : l > r;
+                    p.avoid = goLeft ? left : right;
+                    p.avoidFor = 0.7f;
+                }
+            }
+            if (p.avoidFor > 0.0f && glm::dot(p.avoid, dir) > 0.0f)
+                want = p.avoid * wantLen;
+        }
         // Keep a little room from the people around them.
         if (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing ||
             ((p.state == S::Responding || p.state == S::Investigating || p.state == S::Watching) && glm::length(want) > 0.3f)) {
@@ -1878,6 +1907,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
+    motion::limitNeck(pose);
     // The simulation's bones: the pose as it is.
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
     const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
