@@ -431,6 +431,10 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
+    // Into and out of the water (water milestone 5): after the physics step.
+    void stepSwimming(const SimInput& input);
+    bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
     std::vector<water::Boat*> m_marina;

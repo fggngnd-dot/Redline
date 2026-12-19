@@ -133,6 +133,8 @@ add_library(RedlineGame STATIC
     src/water/BoatMeshes.h
     src/water/Boats.cpp
     src/water/Boats.h
+    src/water/Swimmer.cpp
+    src/water/Swimmer.h
     src/water/WaterSystem.cpp
     src/water/WaterSystem.h
     src/water/Wakes.cpp

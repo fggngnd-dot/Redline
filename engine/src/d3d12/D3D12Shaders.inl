@@ -609,10 +609,10 @@ float boatWakes(float2 xz, out float2 slope, out float foam)
         slope += d / r * dr;
     }
     foam = min(foam, 1.0);
-    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
-    float t = tanh(h / 1.5);
+    // Soft limit, as Wakes.cpp (kWakeLimit): waves break before they stack higher than 0.6 m.
+    float t = tanh(h / 0.6);
     slope *= 1.0 - t * t;
-    return 1.5 * t;
+    return 0.6 * t;
 }
 
 float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest, out float wake)
