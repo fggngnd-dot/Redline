@@ -16,6 +16,8 @@
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
+#include "buildings/MarinaPity.h"
+#include <redline/physics/PhysicsWorld.h>
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +142,7 @@ int main()
     std::printf("Riding the Skydeck express:\n");
     Simulation::deterministic = true;
     Simulation sim(world);
-    TowerSystem tower(w, sim.physics());
+    TowerSystem tower(w, sim.physics(), &L);
     sim.beforePhysicsStep = [&tower](float s) { tower.step(s); };
     const int sky = tower.shaftOf(0, 0);
     check(sky >= 0, "the Skydeck express has its car", sky);
@@ -201,6 +203,76 @@ int main()
     run(sim, tower, idle, {}, 1.0f);
     check(std::abs(sim.player().feet().y - start.floor.y) < 0.4f, "holding E skips to the museum floor (m off)",
           sim.player().feet().y - start.floor.y);
+
+    // --- Marina Pity ---
+    std::printf("Marina Pity:\n");
+    const LandmarkPlacement* mp = marinaPlacement(w);
+    check(mp != nullptr, "Marina Pity has its site", mp ? 1 : 0);
+    if (mp) {
+        const TowerLayout& M = marinaLayout(w);
+        std::printf("  (site centre %.1f %.1f, %.0f x %.0f m)\n", M.frame.centre.x, M.frame.centre.y, mp->max.x - mp->min.x,
+                    mp->max.y - mp->min.y);
+        check(M.banks.size() == 2 && M.shafts.size() == 2, "a lift in each cob", double(M.shafts.size()));
+        const float tops[2] = {cobHeight(0, 0.0f, kCobTurns[0]), cobHeight(1, 0.0f, kCobTurns[1])};
+        check(tops[1] > tops[0] + 8.0f, "the east cob stands taller (m)", tops[1] - tops[0]);
+        const float bw = cobHeight(0, 0.0f, kBridgeTurn), be = cobHeight(1, 3.14159265f, kBridgeTurn);
+        check(std::abs(bw - be) < 0.4f && bw > 50.0f, "the skybridge meets both cobs at the same height (m apart)", bw - be);
+        // The spiral is solid where the cars park: a ray down onto every bay of a few turns lands on it.
+        Simulation::deterministic = true;
+        Simulation ms(world);
+        int hits = 0, tries = 0;
+        for (int cob = 0; cob < 2; ++cob) {
+            float yaw = 0.0f;
+            ms.spawnPlayer(cobBay(w, cob, 0, 0) + glm::vec3(0, 0.1f, 0), 0.0f);
+            for (int turn : {0, 7, 19, kCobTurns[cob] - 1})
+                for (int bay = 0; bay < kCobBays; ++bay) {
+                    const glm::vec3 p = cobBay(w, cob, turn, bay, &yaw);
+                    const auto hit = ms.physics().castRay(p + glm::vec3(0, 1.2f, 0), p - glm::vec3(0, 1.0f, 0));
+                    ++tries;
+                    hits += hit.hit && std::abs(hit.point.y - p.y) < 0.15f ? 1 : 0;
+                }
+        }
+        check(hits == tries, "every parking bay sampled has a floor under it", hits);
+        // Ride the west cob's lift to the bridge level and walk across to the east cob.
+        TowerSystem mt(w, ms.physics(), &M);
+        ms.beforePhysicsStep = [&mt](float s) { mt.step(s); };
+        const int ws = mt.shaftOf(0, 0);
+        const auto& stops = mt.bank(0).stops();
+        int bridgeStop = -1;
+        for (size_t i = 0; i < stops.size(); ++i)
+            if (stops[i].label == "Level " + std::to_string(kBridgeTurn + 1))
+                bridgeStop = int(i);
+        check(bridgeStop > 0, "the west lift stops at the bridge level", bridgeStop);
+        if (bridgeStop > 0) {
+            mt.placeCarAt(ws, 0);
+            ms.spawnPlayer(mt.cab(ws).floor + glm::vec3(0, 0.05f, -0.3f), 0.0f);
+            run(ms, mt, idle, {}, 0.5f);
+            for (int k = 0; k < 40 && mt.riding() == ws; ++k) {
+                TowerInput pick;
+                pick.browse = 1;
+                if (mt.prompt().find(stops[size_t(bridgeStop)].label) != std::string::npos)
+                    break;
+                run(ms, mt, idle, pick, Simulation::kStep);
+            }
+            run(ms, mt, idle, go, Simulation::kStep);
+            for (int k = 0; k < 60 * 60 && !(mt.cab(ws).door > 0.95f && k > 120); ++k)
+                run(ms, mt, idle, {}, Simulation::kStep);
+            check(std::abs(ms.player().feet().y - stops[size_t(bridgeStop)].y) < 0.3f, "rode up to the bridge level (m off)",
+                  ms.player().feet().y - stops[size_t(bridgeStop)].y);
+            const glm::vec3 cab = mt.cab(ws).floor;
+            walkTo(ms, mt, cab + glm::vec3(0.0f, 0.0f, 3.0f), 3.0f);
+            const glm::vec2 wc = M.frame.centre + cobCentre(0), ec = M.frame.centre + cobCentre(1);
+            auto at = [&](const char* w) { const glm::vec3 q = ms.player().feet(); std::printf("  (%s: %.1f %.1f %.1f)\n", w, q.x - wc.x, q.y, q.z - wc.y); };
+            at("out of the lift");
+            walkTo(ms, mt, {wc.x + 11.0f, 0.0f, wc.y}, 8.0f);
+            at("east side of the west cob");
+            walkTo(ms, mt, {ec.x - 11.0f, 0.0f, ec.y}, 20.0f);
+            at("after the bridge");
+            const glm::vec3 f = ms.player().feet();
+            check(f.x > ec.x - 16.0f && std::abs(f.y - be) < 1.0f, "walked across the skybridge into the east cob (m to go)",
+                  (ec.x - 11.0f) - f.x);
+        }
+    }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
