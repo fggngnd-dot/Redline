@@ -62,6 +62,7 @@ const Field kFields[] = {
     {"rear_spring_hz", &VehicleSettings::rearSpringHz},
     {"damping", &VehicleSettings::damping},
     {"anti_roll", &VehicleSettings::antiRollStiffness},
+    {"rear_anti_roll_share", &VehicleSettings::rearAntiRollShare},
     {"max_steer_degrees", &VehicleSettings::maxSteerDegrees},
     {"front_grip", &VehicleSettings::frontGrip},
     {"rear_grip", &VehicleSettings::rearGrip},
@@ -296,7 +297,8 @@ std::string writeHandling(const std::vector<CarModelData>& models)
         "# Tyres: grip against slip. longitudinal = slip ratio : grip (0 rolling, 1 locked or spinning);\n"
         "# lateral = slip angle in degrees : grip. Grip peaks at a little slip, then falls off as it slides.\n"
         "# Units: mass kg, torque Nm (brakes per wheel), springs as a bounce frequency (Hz), damping 0..1\n"
-        "# of critical, anti_roll N/m, frontal_area m2. drive = front, rear or all.\n"
+        "# of critical, anti_roll N/m (the front bar; rear_anti_roll_share = the rear bar as a share of it),\n"
+        "# frontal_area m2. drive = front, rear or all.\n"
         "# Crashes: crumple_strength (how hard the front and rear crumple zones are to fold) and\n"
         "# cabin_strength (how well the cabin keeps its shape around the driver) multiply the built-in\n"
         "# structure: 1 = as built, 2 = twice as stiff. They apply to cars that haven't crashed yet.\n\n";

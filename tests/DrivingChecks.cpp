@@ -16,6 +16,8 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +26,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <string>
 
 using namespace redline::physics;
 
@@ -540,12 +543,45 @@ int main()
             in.throttle = r.kmh() < kmh ? 1.0f : (r.kmh() < kmh + 2.0f ? 0.2f : 0.0f);
             r.step(in);
         };
+        // Up to speed in a straight line. Returns the fastest either half moved up or down (m/s).
         auto cruiseRig = [&](Rig& r, float kmh) {
             bool told = false;
+            float hop = 0.0f;
+            // The last half second, step by step: printed if the rig ever leans over on the run-up.
+            std::array<std::string, 30> recent;
             for (int i = 0; i < 60 * 150 && r.kmh() < kmh; ++i) {
                 holdRig(r, kmh + 3.0f);
+                hop = std::max({hop, std::abs(r.tractor->state().velocity.y), std::abs(r.trailer->state().velocity.y)});
+                {
+                    char line[320];
+                    const auto& tw = r.tractor->wheels();
+                    const auto& rw = r.trailer->wheels();
+                    std::snprintf(line, sizeof line,
+                                  "      i=%d %.1f km/h g%d rpm %.0f y %.2f/%.2f vy %.2f/%.2f pitch %.1f susp %.2f %.2f %.2f %.2f / %.2f %.2f %.2f %.2f "
+                                  "gap %.3f art %.1f pre %.3f",
+                                  i, double(r.kmh()), r.tractor->state().gear, double(r.tractor->state().rpm),
+                                  double(r.tractor->state().position.y), double(r.trailer->state().position.y),
+                                  double(r.tractor->state().velocity.y), double(r.trailer->state().velocity.y),
+                                  double(glm::degrees(std::asin(std::clamp((r.tractor->state().rotation * glm::vec3(0, 0, 1)).y, -1.0f, 1.0f)))),
+                                  double(tw[0].suspension), double(tw[1].suspension), double(tw[2].suspension), double(tw[3].suspension),
+                                  double(rw[0].suspension), double(rw[1].suspension), double(rw[2].suspension), double(rw[3].suspension),
+                                  double(r.hitchGap()), double(glm::degrees(r.hitch->articulation())), double(r.tractor->airRidePreload()));
+                    recent[size_t(i) % recent.size()] = line;
+                    for (const Impact& h : r.track->world.takeImpacts()) {
+                        std::snprintf(line, sizeof line, " | hit %s/%s %.1f m/s at %.1f %.1f %.1f",
+                                      h.a == r.tractor->body() ? "tractor" : h.a == r.trailer->body() ? "trailer" : "other",
+                                      h.b == r.tractor->body() ? "tractor" : h.b == r.trailer->body() ? "trailer" : "other",
+                                      double(h.speed), double(h.point.x), double(h.point.y), double(h.point.z));
+                        recent[size_t(i) % recent.size()] += line;
+                    }
+                }
+                if (std::getenv("REDLINE_RUNUP") && i < std::atoi(std::getenv("REDLINE_RUNUP")))
+                    std::printf("%s\n", recent[size_t(i) % recent.size()].c_str());
                 if (!told && (rollOfV(*r.trailer) > 15.0f || rollOfV(*r.tractor) > 15.0f)) {
                     told = true; // (a rig must never lean over on a straight run-up: say how it happened)
+                    for (size_t k = 1; k <= recent.size(); ++k)
+                        if (!recent[(size_t(i) + k) % recent.size()].empty())
+                            std::printf("%s\n", recent[(size_t(i) + k) % recent.size()].c_str());
                     std::printf("    !! leaning on the run-up at step %d: %.1f km/h gear %d, roll %.1f/%.1f, wheels %d+%d, "
                                 "y %.2f/%.2f, vy %.2f/%.2f, articulation %.1f, gear down %d\n",
                                 i, double(r.kmh()), r.tractor->state().gear, double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
@@ -563,6 +599,7 @@ int main()
                                 double(r.track->world.bodies().GetTransformedShape(r.tractor->body()).GetWorldSpaceBounds().mMin.GetY()),
                                 double(r.track->world.bodies().GetTransformedShape(r.trailer->body()).GetWorldSpaceBounds().mMin.GetY()));
             }
+            return hop;
         };
         // Coupled and parked: sits level on its wheels, the coupling holds.
         {
@@ -605,6 +642,18 @@ int main()
             const float stop = glm::length(r.tractor->state().position - from);
             check(stop > 40.0f && stop < 110.0f, "a loaded rig stops from 80 km/h in a truck's distance (m)", stop);
             check(worstArt < 5.0f, "straight-line braking with anti-lock brakes doesn't jackknife (degrees)", worstArt);
+        }
+        // Left standing a while (the air bags level out and the bodies go to sleep), then away: the
+        // rig rolls off smoothly. (The bags used to keep pumping while the tractor slept and kick it
+        // off the road when it woke, and the anti-roll bars rocked the bodies side to side every
+        // step: a tanker bounced itself into a rollover pulling away.)
+        {
+            Rig r(tm, tank);
+            r.park(60 * 5);
+            const float hop = cruiseRig(r, 30.0f);
+            check(hop < 0.3f, "a parked rig pulls away without a hop or a bounce (worst m/s up or down)", hop);
+            check(rollOfV(*r.tractor) < 3.0f && rollOfV(*r.trailer) < 3.0f, "and drives off level (degrees)",
+                  std::max(rollOfV(*r.tractor), rollOfV(*r.trailer)));
         }
         // A city turn at walking pace: the trailer swings out behind, nothing tips.
         {

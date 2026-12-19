@@ -145,7 +145,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 2.9f;
         d.physics.dragCoefficient = 0.38f;
         d.physics.suspensionTravel = 0.28f;
-        d.physics.antiRollStiffness = 1600.0f;
+        d.physics.antiRollStiffness = 20000.0f;
         d.physics.frontSpringHz = 1.3f;
         d.physics.rearSpringHz = 1.4f;
         d.physics.brakeTorque = 2900.0f;
@@ -183,7 +183,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 3.2f;
         d.physics.dragCoefficient = 0.42f;
         d.physics.suspensionTravel = 0.30f;
-        d.physics.antiRollStiffness = 1500.0f;
+        d.physics.antiRollStiffness = 30000.0f;
+        d.physics.rearAntiRollShare = 0.0f; // leaf springs out back and no bar: the empty bed's light enough already
         d.physics.frontSpringHz = 1.35f;
         d.physics.rearSpringHz = 1.6f;
         d.physics.rearGrip = 0.95f;
@@ -229,7 +230,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.suspensionTravel = 0.18f;
         d.physics.frontSpringHz = 1.9f;
         d.physics.rearSpringHz = 2.0f;
-        d.physics.antiRollStiffness = 2200.0f;
+        d.physics.antiRollStiffness = 26000.0f;
         d.physics.brakeTorque = 3200.0f;
         d.sound = EngineSound::Flat6;
         d.cylinders = 6;
@@ -347,7 +348,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 5.4f;
         d.physics.dragCoefficient = 0.48f;
         d.physics.suspensionTravel = 0.24f;
-        d.physics.antiRollStiffness = 22000.0f;
+        d.physics.antiRollStiffness = 45000.0f;
         d.physics.maxPitchRollDegrees = 40.0f;
         d.physics.frontSpringHz = 1.45f;
         d.physics.rearSpringHz = 1.65f;
@@ -392,7 +393,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 7.5f;
         d.physics.dragCoefficient = 0.7f;
         d.physics.suspensionTravel = 0.22f;
-        d.physics.antiRollStiffness = 20000.0f;
+        d.physics.antiRollStiffness = 90000.0f;
+        d.physics.rearAntiRollShare = 0.8f;
         d.physics.maxPitchRollDegrees = 35.0f; // a game fire engine doesn't end up on its roof
         d.physics.frontSpringHz = 1.5f;
         d.physics.rearSpringHz = 1.7f;
@@ -488,7 +490,8 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.frontalArea = 6.0f;
         d.physics.dragCoefficient = 0.65f;
         d.physics.suspensionTravel = 0.22f;
-        d.physics.antiRollStiffness = 22000.0f;
+        d.physics.antiRollStiffness = 80000.0f;
+        d.physics.rearAntiRollShare = 0.8f;
         d.physics.maxPitchRollDegrees = 35.0f;
         d.physics.frontSpringHz = 1.5f;
         d.physics.rearSpringHz = 1.7f;
@@ -655,6 +658,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.suspensionTravel = 0.24f;
         d.physics.damping = 0.38f;
         d.physics.antiRollStiffness = 60000.0f;
+        d.physics.rearAntiRollShare = 0.8f;
         d.physics.maxPitchRollDegrees = 180.0f; // a rig can roll all the way over
         d.physics.frontSpringHz = 1.6f;
         d.physics.rearSpringHz = 1.5f;         // air ride on the drive axles
@@ -700,6 +704,7 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.suspensionTravel = 0.22f;
         d.physics.damping = 0.38f;
         d.physics.antiRollStiffness = 90000.0f; // a rigid axle on wide-set air springs
+        d.physics.rearAntiRollShare = 0.8f;
         d.physics.maxPitchRollDegrees = 180.0f;
         d.physics.frontSpringHz = 1.5f;
         d.physics.rearSpringHz = 1.5f;

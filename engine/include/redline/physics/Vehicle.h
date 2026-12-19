@@ -66,7 +66,10 @@ struct VehicleSettings {
     // Air ride with a levelling valve on the rear axle (a tractor's drive tandem): the bags pump
     // up under the trailer's weight on the fifth wheel and the ride height comes back over a second or two.
     bool rearAirRide = false;
-    float antiRollStiffness = 1000.0f;    // N/m: resists leaning in corners
+    // The front anti-roll bar, N per metre of difference between its two springs, and the rear's
+    // as a share of it: resists leaning in corners (a stiffer front bar pushes the nose wide).
+    float antiRollStiffness = 18000.0f;   // a family car's
+    float rearAntiRollShare = 0.6f;
     // Most the body may lean (roll or pitch) away from upright, degrees. 180: it can roll over.
     float maxPitchRollDegrees = 180.0f;
     float maxSteerDegrees = 34.0f;
@@ -302,6 +305,7 @@ private:
     // Air ride: the levelling valve's slow view of the rear axle's spring length, and the bags' extra pressure (as preload).
     float m_rearLevel = 0.0f, m_rearPreload = 0.0f, m_levelClock = 0.0f, m_rearTarget = 0.0f;
     void levelAirRide(float dt);
+    void applyAntiRollBars();
 public:
     float airRidePreload() const { return m_rearPreload; }
 private:

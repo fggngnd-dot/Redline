@@ -160,13 +160,11 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         setCurve(w->mLateralFriction, s.lateralGrip, VehicleSettings::defaultLateralGrip());
         vc.mWheels.push_back(JPH::Ref<JPH::WheelSettings>(w.GetPtr()));
     }
-    vc.mAntiRollBars.resize(2);
-    vc.mAntiRollBars[0].mLeftWheel = 0;
-    vc.mAntiRollBars[0].mRightWheel = 1;
-    vc.mAntiRollBars[0].mStiffness = s.antiRollStiffness;
-    vc.mAntiRollBars[1].mLeftWheel = 2;
-    vc.mAntiRollBars[1].mRightWheel = 3;
-    vc.mAntiRollBars[1].mStiffness = s.antiRollStiffness * 0.8f;
+    // No Jolt anti-roll bars: Jolt feeds a bar's push into the suspension constraint as a velocity
+    // bias, so its "N/m" acts scaled by the wheel's effective mass. On a heavy vehicle that's
+    // thousands of times too stiff and it over-corrects every step: the body rocks side to side
+    // each frame (a loaded trailer bounced itself off the road pulling away). The bars are
+    // applied as real forces instead, in applyAntiRollBars().
 
     // --- Engine, gearbox, differentials ---
     JPH::Ref<JPH::WheeledVehicleControllerSettings> cs = new JPH::WheeledVehicleControllerSettings;
@@ -613,11 +611,6 @@ void Vehicle::retune(const VehicleSettings& in)
     t.mSwitchTime = s.shiftTime;
     for (JPH::VehicleDifferentialSettings& d : m_controller->GetDifferentials())
         d.mDifferentialRatio = s.finalDrive;
-    JPH::VehicleAntiRollBars& bars = m_constraint->GetAntiRollBars();
-    if (bars.size() >= 2) {
-        bars[0].mStiffness = s.antiRollStiffness;
-        bars[1].mStiffness = s.antiRollStiffness * 0.8f;
-    }
     for (int i = 0; i < 4; ++i) {
         JPH::WheelSettingsWV* w = m_wheelSettings[size_t(i)];
         if (!w)
@@ -753,6 +746,38 @@ void Vehicle::lowerLandingGear(bool down)
     m_world.bodies().SetShape(m_body, makeBodyShape(s), false, JPH::EActivation::Activate);
 }
 
+void Vehicle::applyAntiRollBars()
+{
+    // Each axle's bar twists by the difference in its two springs' lengths and pushes the
+    // compressed side's body corner up and pulls the other side's down by as much (N per m of
+    // difference). It can't pull more than a wheel carries: past that the light wheel lifts.
+    const float k[2] = {m_settings.antiRollStiffness, m_settings.antiRollStiffness * m_settings.rearAntiRollShare};
+    JPH::BodyInterface& bi = m_world.bodies();
+    const glm::vec3 up = m_state.rotation * glm::vec3(0, 1, 0);
+    const float dt = std::max(m_lastDt, 1e-4f);
+    bool pushed = false;
+    for (int axle = 0; axle < 2; ++axle) {
+        const int l = axle * 2, r = l + 1;
+        if (k[axle] <= 0.0f || m_detached[size_t(l)] || m_detached[size_t(r)] || !m_wheelSettings[size_t(l)] || !m_wheelSettings[size_t(r)])
+            continue;
+        const JPH::Wheel* wl = m_constraint->GetWheel(JPH::uint(l));
+        const JPH::Wheel* wr = m_constraint->GetWheel(JPH::uint(r));
+        if (!wl->HasContact() || !wr->HasContact())
+            continue; // one wheel in the air: the bar has nothing to push against
+        // + : the left spring is the shorter (more compressed) one.
+        float f = k[axle] * (wr->GetSuspensionLength() - wl->GetSuspensionLength());
+        const float lightLoad = (f > 0.0f ? wr : wl)->GetSuspensionLambda() / dt; // the extended side's spring force
+        f = std::clamp(f, -std::max(lightLoad, 0.0f), std::max(lightLoad, 0.0f));
+        if (std::abs(f) < 1.0f)
+            continue;
+        bi.AddForce(m_body, toJolt(up * f), JPH::RVec3(toJolt(m_wheels[size_t(l)].contactPoint)));
+        bi.AddForce(m_body, toJolt(-up * f), JPH::RVec3(toJolt(m_wheels[size_t(r)].contactPoint)));
+        pushed = true;
+    }
+    if (pushed)
+        bi.ActivateBody(m_body);
+}
+
 void Vehicle::levelAirRide(float dt)
 {
     if (!m_settings.rearAirRide)
@@ -781,9 +806,20 @@ void Vehicle::levelAirRide(float dt)
     const float gain = settling ? 1.2f : 0.5f;      // preload per second per metre off
     const float rate = settling ? 0.25f : 0.06f;    // the most the bags fill or dump per second
     const float err = m_rearTarget - m_rearLevel;  // + : sitting too low, pump up
-    m_rearPreload = std::clamp(m_rearPreload + std::clamp(err * gain, -rate, rate) * dt, 0.0f, 1.0f);
+    // A real valve has a dead band: within a few millimetres of ride height it leaves the bags
+    // alone (and so does this, which lets a parked rig go to sleep).
+    if (std::abs(err) < 0.004f)
+        return;
+    const float preload = std::clamp(m_rearPreload + std::clamp(err * gain, -rate, rate) * dt, 0.0f, 1.0f);
+    if (preload == m_rearPreload)
+        return;
+    m_rearPreload = preload;
     for (int i = 2; i < 4; ++i)
         m_wheelSettings[size_t(i)]->mSuspensionPreloadLength = m_rearPreload;
+    // The bags must lift the body as they fill. A sleeping body doesn't see a new spring until
+    // something wakes it, and then all the air pumped in meanwhile kicked it off the ground at
+    // once (a parked rig leapt into the air the moment it pulled away).
+    m_world.bodies().ActivateBody(m_body);
 }
 
 void Vehicle::park()
@@ -793,6 +829,7 @@ void Vehicle::park()
     m_steer = 0.0f;
     m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f);
     updateTyres(m_lastDt);
+    applyAntiRollBars();
 }
 
 float Vehicle::brakeInput() const { return m_controller->GetBrakeInput(); }
@@ -801,6 +838,7 @@ void Vehicle::tow(const Vehicle& tractor, float dt)
 {
     m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
     updateTyres(m_lastDt);
+    applyAntiRollBars();
     levelAirRide(m_lastDt);
     m_steer = 0.0f;
     if (tractor.parked()) {
@@ -831,6 +869,7 @@ void Vehicle::drive(const DriverInput& in, float dt)
     JPH::BodyInterface& bi = m_world.bodies();
     const float speed = m_state.forwardSpeed;
     updateTyres(m_lastDt);
+    applyAntiRollBars();
     levelAirRide(m_lastDt);
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
