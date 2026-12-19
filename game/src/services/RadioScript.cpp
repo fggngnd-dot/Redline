@@ -244,7 +244,7 @@ std::string describeMovement(const SuspectDescription& d, float time, uint32_t s
     }
     std::string out = pick(mix(seed, 21), {"Last seen ", "Suspect last seen ", "Last known, "});
     if (d.inCar)
-        out += heading ? d.get(Trait::Heading) + "bound" : std::string("on");
+        out += heading ? d.get(Trait::Heading) + "bound" : std::string("driving");
     else
         out += heading ? "on foot, heading " + d.get(Trait::Heading) : std::string("on foot");
     if (!onStreet.empty())

@@ -1740,6 +1740,16 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
+    // A tyre that ran over spikes giving out: the pop and the puff of a tyre shot out.
+    for (const ServiceEvents::TyreGone& t : ev.tyresGone) {
+        combat::ImpactEvent e;
+        e.point = t.position;
+        e.normal = {0.0f, 1.0f, 0.0f};
+        e.direction = {0.0f, -1.0f, 0.0f};
+        e.surface = combat::Surface::Tyre;
+        e.carId = t.carId;
+        m_combat->pushImpact(e);
+    }
     m_serviceDisturbances = std::move(ev.disturbances);
     for (const glm::vec3& at : ev.explosions) {
         blastAt(at, 9.0f, 16.0f);
