@@ -4,6 +4,7 @@
 #include "GroundMeshes.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "buildings/WheeliesTower.h"
 
 #include <algorithm>
 #include <cmath>
@@ -97,42 +98,6 @@ void pediment(MeshBuilder& mb, glm::vec3 from, glm::vec3 to, float rise, float d
 
 // ---- The towers -------------------------------------------------------------------
 
-void wheeliesTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
-{
-    // Nine square tubes stepping down: the city's tallest, 108 floors.
-    plaza(mb, l.min, l.max, k);
-    const glm::vec2 c = (l.min + l.max) * 0.5f;
-    const float tube = 17.5f, fl = 3.9f;
-    const int floors[3][3] = {{66, 108, 50}, {90, 108, 90}, {50, 90, 66}}; // [row north..south][col west..east]
-    const glm::vec2 o = c - glm::vec2(tube * 1.5f);
-    for (int r = 0; r < 3; ++r)
-        for (int q = 0; q < 3; ++q) {
-            const glm::vec2 lo = o + glm::vec2(float(q), float(r)) * tube, hi = lo + glm::vec2(tube);
-            const float top = k + float(floors[r][q]) * fl;
-            mb.box({lo.x, k, lo.y}, {hi.x, top, hi.y}, kBlackGlass, Material::Glass);
-            mb.texture = surfaces().metal;
-            // Dark bands at the mechanical floors.
-            for (int f : {29, 65, 88, 104})
-                if (f < floors[r][q])
-                    mb.box({lo.x - 0.15f, k + float(f) * fl, lo.y - 0.15f}, {hi.x + 0.15f, k + float(f) * fl + 2.6f, hi.y + 0.15f},
-                           glm::vec3(0.07f), Material::Plain);
-            mb.box({lo.x + 0.3f, top, lo.y + 0.3f}, {hi.x - 0.3f, top + 1.2f, hi.y - 0.3f}, glm::vec3(0.12f), Material::Plain);
-            mb.texture = -1;
-        }
-    // The twin masts on top.
-    const float roof = k + 108.0f * fl + 1.2f;
-    for (float dx : {-5.0f, 5.0f}) {
-        const glm::vec3 b{c.x + dx, roof, c.y - 3.0f};
-        mb.cylinder(b, 1.1f, 20.0f, glm::vec3(0.85f), Material::Plain, 10);
-        mb.cylinder(b + glm::vec3(0, 20.0f, 0), 0.6f, 45.0f, glm::vec3(0.88f), Material::Plain, 8);
-        mb.cylinder(b + glm::vec3(0, 65.0f, 0), 0.3f, 22.0f, glm::vec3(0.9f), Material::Plain, 6);
-        mb.ellipsoid(b + glm::vec3(0, 87.5f, 0), glm::vec3(0.6f), {1.0f, 0.1f, 0.05f}, Material::Emissive, 8, 5);
-    }
-    if (!far) {
-        // A glass lobby pavilion at the foot.
-        mb.box({c.x - 12.0f, k, o.y - 6.0f}, {c.x + 12.0f, k + 7.0f, o.y}, {0.5f, 0.6f, 0.65f}, Material::Glass);
-    }
-}
 
 void handcuffTower(MeshBuilder& mb, const LandmarkPlacement& l, float k, bool far)
 {
@@ -762,7 +727,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
 {
     const float k = w.settings().kerbHeight;
     switch (l.id) {
-    case LandmarkId::WheeliesTower: wheeliesTower(mb, l, k, far); break;
+    case LandmarkId::WheeliesTower: buildings::buildWheeliesTower(mb, w, l, far); break;
     case LandmarkId::HandcuffTower: handcuffTower(mb, l, k, far); break;
     case LandmarkId::WrigglyBuilding: wrigglyBuilding(mb, l, k, far); break;
     case LandmarkId::TribulationTower: tribulationTower(mb, l, k, far); break;

@@ -115,8 +115,7 @@ frames it. The dev menu has a STREET DICE tab. `RedlineDiceChecks` tests the rul
 the payouts, the fairness of the dice, whole games and the trouble.
 
 Run and looked at on Windows with Direct3D 12. Not tried yet: a real gamepad, the
-OpenGL renderer, Linux, and the sounds by ear. The rustle of banknotes is a
-recording of playing cards sliding; a recording of real paper money would be better.
+OpenGL renderer, Linux, and the sounds by ear.
 
 ## The police station, the 911 room and decoy calls
 
