@@ -86,7 +86,7 @@ int main()
             }
             for (size_t i = 0; i < a.size(); ++i) {
                 const TreeSpot& s = a[i];
-                if (i < b.size() && (glm::distance(s.base, b[i].base) > 1e-4f || s.kind != b[i].kind || s.variant != b[i].variant))
+                if (i < b.size() && (glm::distance(s.base, b[i].base) > 1e-4f || s.species != b[i].species || s.variant != b[i].variant))
                     ++differ;
                 const glm::vec2 p{s.base.x, s.base.z};
                 badCorridor += world.roads().onCorridor(p, 5.9f);
@@ -96,10 +96,10 @@ int main()
                 badSlope += glm::length(world.island().slopeAt(p)) > 1.25f;
                 if (mountain > 0.3f) {
                     ++mountainTrees;
-                    mountainConifers += s.kind == TreeKind::Conifer;
+                    mountainConifers += isConifer(s.species);
                 } else if (s.base.y < 60.0f) {
                     ++lowTrees;
-                    lowConifers += s.kind == TreeKind::Conifer;
+                    lowConifers += isConifer(s.species);
                 }
                 if (s.variant >= kVariants || s.scale <= 0.3f || s.scale > 2.0f)
                     ++differ;
@@ -122,14 +122,14 @@ int main()
     check(spotMs / double(std::max<size_t>(blocks, 1)) < 5.0, "working out a block's trees is quick (ms)", spotMs / double(std::max<size_t>(blocks, 1)));
 
     std::printf("Levels of detail\n");
-    for (int k = 0; k < kTreeKinds; ++k) {
+    for (int k = 0; k < kSpecies; ++k) {
         size_t tris[kTreeLods] = {0, 0, 0};
         for (int v = 0; v < kVariants; ++v)
             for (int l = 0; l < kTreeLods; ++l)
-                tris[l] += buildTree(TreeKind(k), v, l).indices.size() / 3;
+                tris[l] += buildTree(Species(k), v, l).indices.size() / 3;
         for (int l = 0; l < kTreeLods; ++l)
             tris[l] /= kVariants;
-        const char* name = k == 0 ? "conifer" : "broadleaf";
+        const char* name = speciesName(Species(k));
         std::printf("  %s: %zu / %zu / %zu triangles per tree\n", name, tris[0], tris[1], tris[2]);
         check(tris[0] > tris[1] * 3, std::string(name) + ": level 1 under a third of the full tree (level 0 tris)", double(tris[0]));
         check(tris[1] >= tris[2] && tris[2] < 200, std::string(name) + ": the distant shape is light (tris)", double(tris[2]));
@@ -163,11 +163,11 @@ int main()
             wildTreeSpots(world, plan, a);
             size_t expect = 0;
             for (const TreeSpot& s : a)
-                expect += buildTree(s.kind, s.variant, 2).indices.size();
+                expect += buildTree(s.species, s.variant, 2).indices.size();
             // Merge by hand from buildTree (TreeLibrary::build needs a renderer).
             redline::MeshData merged;
             for (const TreeSpot& s : a) {
-                const redline::MeshData d = buildTree(s.kind, s.variant, 2);
+                const redline::MeshData d = buildTree(s.species, s.variant, 2);
                 const auto first = uint32_t(merged.vertices.size());
                 const glm::mat3 r = spotRotation(s);
                 for (redline::Vertex v : d.vertices) {

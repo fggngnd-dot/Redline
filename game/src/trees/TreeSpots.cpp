@@ -40,24 +40,20 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
             continue; // lakes, streams, trails, clearings and roads
         Random tr(hashOf(b.seed, 40, i));
         const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
-        Random look(hashOf(b.seed, 43, i)); // which prepared tree, turned which way
+        Random look(hashOf(b.seed, 43, i)); // which species and prepared tree, turned which way
         TreeSpot s;
         s.variant = uint8_t(look.next() % uint32_t(kVariants));
         s.yaw = look.range(0.0f, 6.2831853f);
-        if (needles) {
-            const float height = tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f);
-            s.kind = TreeKind::Conifer;
-            s.base = {p.x, h - 0.2f, p.y};
-            s.scale = height / kConiferBuildHeight;
-            s.height = height;
-            s.trunkRadius = 0.08f + height * 0.012f;
-        } else {
-            s.kind = TreeKind::Broadleaf;
-            s.base = {p.x, h - 0.1f, p.y};
-            s.scale = look.range(0.85f, 1.2f);
-            s.height = 7.5f * s.scale;
-            s.trunkRadius = 0.18f * s.scale;
-        }
+        s.base = {p.x, h - (needles ? 0.2f : 0.1f), p.y};
+        s.species = chooseSpecies(w, {p.x, h, p.y}, needles, cover <= 0.05f, look.unit());
+        const SpeciesLook form = speciesLook(s.species, Season::Summer);
+        // Conifers keep the heights they always had (relative to a 14 m tree),
+        // stretched to their species; broadleaves vary round their species' height.
+        const float relative = needles ? tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f) / 14.0f : look.range(0.7f, 1.15f);
+        s.height = form.height * relative;
+        s.scale = relative;
+        const float girth = form.trunkGirth;
+        s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * girth * relative;
         out.push_back(s);
     }
 }

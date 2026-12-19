@@ -1,7 +1,6 @@
 #include "trees/TreeField.h"
 
 #include "Foliage.h"
-#include "GroundMeshes.h"
 #include "Random.h"
 #include "Weather.h"
 #include "WorldMeshes.h"
@@ -40,40 +39,32 @@ LodPick pickLod(float d)
     return p;
 }
 
-redline::MeshData buildTree(TreeKind kind, int variant, int lod)
+redline::MeshData buildTree(Species species, int variant, int lod, Season season)
 {
     redline::MeshBuilder mb;
-    const glm::vec3 base(0.0f);
-    if (kind == TreeKind::Conifer) {
-        const uint64_t seed = hashOf(0xC0F1E2ULL, variant);
-        if (lod == 0)
-            coniferTree(mb, base, kConiferBuildHeight, seed, false);
-        else if (lod == 1)
-            coniferTree(mb, base, kConiferBuildHeight, seed, true);
-        else
-            conifer(mb, base, kConiferBuildHeight, seed, true);
-    } else {
-        const uint64_t seed = hashOf(0xB0AD1EULL, variant);
-        broadleafTree(mb, base, seed, 0.9f, lod >= 1, true);
-    }
+    const SpeciesLook look = speciesLook(species, season);
+    const uint64_t seed = hashOf(0x7EE5ULL, int(species), variant);
+    speciesTree(mb, glm::vec3(0.0f), look, seed, isConifer(species) ? lod : std::min(lod, 1));
     mb.texture = -1;
     return std::move(mb.data());
 }
 
-void TreeLibrary::build()
+void TreeLibrary::build(Season season)
 {
     clear();
-    for (int k = 0; k < kTreeKinds; ++k)
+    m_season = season;
+    for (int k = 0; k < kSpecies; ++k)
         for (int v = 0; v < kVariants; ++v) {
             const size_t i = size_t(k * kVariants + v);
-            const auto kind = TreeKind(k);
+            const auto species = Species(k);
+            const bool broad = !isConifer(species);
             for (int l = 0; l < kTreeLods; ++l) {
-                if (kind == TreeKind::Broadleaf && l == 2) {
+                if (broad && l == 2) {
                     m_meshes[i][2] = m_meshes[i][1]; // its light version is already the distant shape
                     continue;
                 }
-                const redline::MeshData data = buildTree(kind, v, l);
-                if (l == kTreeLods - 1 || (kind == TreeKind::Broadleaf && l == 1))
+                const redline::MeshData data = buildTree(species, v, l, season);
+                if (l == kTreeLods - 1 || (broad && l == 1))
                     m_far[i] = data;
                 if (!data.indices.empty())
                     m_meshes[i][size_t(l)] = std::make_shared<redline::Mesh>(data);
@@ -112,14 +103,14 @@ redline::MeshData mergeFarShapes(const TreeLibrary& library, const std::vector<T
     redline::MeshData out;
     size_t verts = 0, idx = 0;
     for (const TreeSpot& s : spots) {
-        const redline::MeshData& d = library.farShape(s.kind, s.variant);
+        const redline::MeshData& d = library.farShape(s.species, s.variant);
         verts += d.vertices.size();
         idx += d.indices.size();
     }
     out.vertices.reserve(verts);
     out.indices.reserve(idx);
     for (const TreeSpot& s : spots) {
-        const redline::MeshData& d = library.farShape(s.kind, s.variant);
+        const redline::MeshData& d = library.farShape(s.species, s.variant);
         const glm::mat3 rot = spotRotation(s);
         const auto first = uint32_t(out.vertices.size());
         for (const redline::Vertex& v : d.vertices) {
@@ -196,6 +187,17 @@ void TreeField::bump(const World& world, const std::vector<Bumper>& movers, floa
     }
 }
 
+void TreeField::setSeason(Season season)
+{
+    if (season == m_season)
+        return;
+    m_season = season;
+    for (auto& [k, b] : m_blocks) { // their colours change: merge them again
+        b.merged.reset();
+        b.mergedBuilt = false;
+    }
+}
+
 float TreeField::range(const redline::WorldStreamer& streamer) const
 {
     const auto& r = streamer.settings().lodRanges;
@@ -216,8 +218,8 @@ float blockDistance(glm::vec2 lo, glm::vec2 hi, glm::vec2 p)
 
 void TreeField::update(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view, int budget)
 {
-    if (!m_library.built())
-        m_library.build();
+    if (!m_library.built() || m_library.season() != m_season)
+        m_library.build(m_season);
     const glm::vec2 v(view.x, view.z);
     const float reach = range(streamer);
     const float pitch = world.pitch();
@@ -315,13 +317,13 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
                     w += shakeWind(sh.dir, sh.strength, time - sh.start);
             const glm::vec4 params(w.x, w.y, wind.y, 1024.0f + 2048.0f);
             auto add = [&](int lod, float fade) {
-                const redline::Mesh* m = m_library.mesh(s.kind, s.variant, lod);
+                const redline::Mesh* m = m_library.mesh(s.species, s.variant, lod);
                 if (!m)
                     return;
                 redline::MeshInstance mi{m, rot, s.base, params};
                 mi.fade = chunkFade != 0.0f ? chunkFade : fade;
                 if (lod < 2)
-                    mi.shadowMesh = m_library.mesh(s.kind, s.variant, 2); // far cascades: the distant shape
+                    mi.shadowMesh = m_library.mesh(s.species, s.variant, 2); // far cascades: the distant shape
                 instances.push_back(mi);
                 ++m_stats.copies[lod];
             };

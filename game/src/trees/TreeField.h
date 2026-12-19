@@ -51,29 +51,31 @@ struct LodPick {
 };
 LodPick pickLod(float distance);
 
-// The library's tree geometry (CPU side): kind x variant x level. Needs the
-// game's surfaces (texture sets) registered. Level 2 of a broadleaf is its
-// level 1 (already the far chunks' distant shape).
-redline::MeshData buildTree(TreeKind kind, int variant, int lod);
+// The library's tree geometry (CPU side): species x variant x level, in a
+// season. Needs the game's surfaces (texture sets) registered. Level 2 of a
+// broadleaf is its level 1 (already a distant shape).
+redline::MeshData buildTree(Species species, int variant, int lod, Season season = Season::Summer);
 
 class TreeLibrary {
 public:
-    void build(); // makes every mesh (needs the renderer)
+    void build(Season season); // makes every mesh (needs the renderer)
     bool built() const { return m_built; }
-    const redline::Mesh* mesh(TreeKind kind, int variant, int lod) const
+    Season season() const { return m_season; }
+    const redline::Mesh* mesh(Species species, int variant, int lod) const
     {
-        return m_meshes[size_t(int(kind) * kVariants + variant)][size_t(lod)].get();
+        return m_meshes[size_t(int(species) * kVariants + variant)][size_t(lod)].get();
     }
-    const redline::MeshData& farShape(TreeKind kind, int variant) const
+    const redline::MeshData& farShape(Species species, int variant) const
     {
-        return m_far[size_t(int(kind) * kVariants + variant)];
+        return m_far[size_t(int(species) * kVariants + variant)];
     }
-    size_t triangles(int lod) const; // over every kind and variant
+    size_t triangles(int lod) const; // over every species and variant
     void clear();
 
 private:
-    std::array<std::array<std::shared_ptr<redline::Mesh>, kTreeLods>, kTreeKinds * kVariants> m_meshes;
-    std::array<redline::MeshData, kTreeKinds * kVariants> m_far;
+    std::array<std::array<std::shared_ptr<redline::Mesh>, kTreeLods>, kSpecies * kVariants> m_meshes;
+    std::array<redline::MeshData, kSpecies * kVariants> m_far;
+    Season m_season = Season::Summer;
     bool m_built = false;
 };
 
@@ -108,6 +110,9 @@ public:
               std::vector<redline::MeshInstance>& instances, float time = 0.0f,
               const glm::vec3* forcedWind = nullptr) const;
     void clear() { m_blocks.clear(); }
+    // The season the trees are dressed for (from the weather's month):
+    // changing it rebuilds the library and the merged far blocks.
+    void setSeason(Season season);
 
     struct Stats {
         size_t blocks = 0, trees = 0;
@@ -136,6 +141,7 @@ private:
     float range(const redline::WorldStreamer& streamer) const;
 
     TreeLibrary m_library;
+    Season m_season = Season::Summer;
     std::unordered_map<uint64_t, Block> m_blocks;
     mutable Stats m_stats;
 };

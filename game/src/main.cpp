@@ -4697,6 +4697,7 @@ int run(int argc, char** argv)
         grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
+            trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
             // Anything pushing through the woods shakes the trees it touches.
             std::vector<sandbox::trees::Bumper> movers;
