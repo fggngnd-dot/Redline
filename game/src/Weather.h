@@ -14,6 +14,18 @@
 
 namespace sandbox {
 
+namespace weather {
+class WeatherSystem;
+struct WeatherHere;
+struct GroundWater;
+} // namespace weather
+
+// The game's weather (weather/WeatherSystem): once set, windAt() follows it
+// (storm gusts, gust fronts, a tropical storm's winds) everywhere. Null = the
+// old drifting regional wind only (tests, tools).
+void setActiveWeather(const weather::WeatherSystem* system);
+const weather::WeatherSystem* activeWeather();
+
 struct SkyHere {
     float cloudCover = 0.45f; // 0 clear .. 1 overcast
     float cloudDensity = 1.0f;
@@ -32,7 +44,17 @@ glm::vec3 windAt(const glm::vec3& position, float timeSeconds);
 
 // Sets the environment's sky for the camera's position.
 // Also grades the picture for it (gradeForWeather).
-void applyRegionalSky(const glm::vec3& camera, redline::Environment& env);
+// With `here` (the weather where the camera is), the weather's cloud cover
+// replaces the drifting patches (which still add a little local variation).
+void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const weather::WeatherHere* here = nullptr);
+
+// The weather where the camera is, into the renderer's environment: rain
+// (streak density from mm/h), the ground's wetness, true fog, storm darkness
+// and the lightning's flicker. Call before applyRegionalSky (the grade reads
+// the wetness) and applyCloudFog.
+void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& ground, float lightning, redline::Environment& env);
+// Rain rate (mm/h) -> the renderer's 0..1 rain amount (drizzle 0.3, steady 0.6, downpour 1).
+float rainAmount(float rainRate);
 
 // Fog that follows the clouds (perf/look step 8, like RDR2's fog and clouds
 // sharing one weather): call after the final cloud cover and rain are set.

@@ -266,7 +266,13 @@ bool writeRadioDemo(const std::string& path)
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
-//   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles)
+//   --rain R                   falling rain, 0..1 (wets the streets; ripples in the puddles), whatever the weather
+//   --weather NAME             start in this weather: fair, overcast, showery, rainy, thunderstorms,
+//                              squall, fog, lake, tropical (screenshots without it: fair, held still)
+//   --storm-here               a mature thunderstorm over the player at the start (--supercell-here: a supercell)
+//   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
+//   --weather-skip S           run the weather S seconds forward before the first frame
+//   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
@@ -466,6 +472,12 @@ struct Options {
     bool volumetrics = true;           // --no-volumetrics
     bool grime = true;                 // --no-grime
     float rain = 0.0f;                 // --rain R (0..1)
+    std::string weather;               // --weather NAME
+    int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
+    float weatherSpeed = -1.0f;        // --weather-speed S
+    bool weatherFreeze = false;        // --weather-freeze
+    float weatherSkip = 0.0f;          // --weather-skip S
+    int month = 0;                     // --month M
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
@@ -865,7 +877,21 @@ Options parseOptions(int argc, char** argv)
         if (matched)
             continue;
         matched = true;
-        if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
+        if (!std::strcmp(argv[i], "--weather") && i + 1 < argc) {
+            o.weather = argv[++i];
+        } else if (!std::strcmp(argv[i], "--storm-here")) {
+            o.stormHere = 1;
+        } else if (!std::strcmp(argv[i], "--supercell-here")) {
+            o.stormHere = 2;
+        } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
+            o.weatherSpeed = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--weather-freeze")) {
+            o.weatherFreeze = true;
+        } else if (!std::strcmp(argv[i], "--weather-skip") && i + 1 < argc) {
+            o.weatherSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--month") && i + 1 < argc) {
+            o.month = int(std::strtol(argv[++i], nullptr, 10));
+        } else if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
             o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
             o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
             o.rebuildStage = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 6);
@@ -1354,6 +1380,33 @@ int run(int argc, char** argv)
         }
         return hours[std::clamp(timeOfDay, 0, 3)];
     };
+    // Kaskaw's weather (weather/WeatherSystem): the sky, rain, fog, wind and
+    // lightning come from it. Screenshots hold a fair sky still unless --weather says otherwise.
+    {
+        sandbox::weather::WeatherSystem& wx = sim.weather();
+        sandbox::setActiveWeather(&wx);
+        if (opt.month > 0)
+            wx.setMonth(opt.month);
+        if (opt.weatherSpeed >= 0.0f)
+            wx.timeScale = opt.weatherSpeed;
+        sandbox::weather::Regime regime = sandbox::weather::Regime::Fair;
+        if (!opt.weather.empty()) {
+            if (sandbox::weather::regimeFromName(opt.weather, regime))
+                wx.setRegime(regime, true);
+            else
+                redline::log::warn("--weather: no weather called '" + opt.weather + "' (try fair, rainy, thunderstorms, squall, fog, lake, tropical)");
+        } else if (!opt.screenshots.empty()) {
+            wx.setRegime(sandbox::weather::Regime::Fair, true);
+            wx.frozen = true;
+        }
+        if (opt.weatherSkip > 0.0f)
+            wx.advance(opt.weatherSkip, peopleHour(), sim.player().feet());
+        if (opt.weatherFreeze)
+            wx.frozen = true;
+        if (!opt.weather.empty())
+            wx.settleGround();
+    }
+    bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -1521,10 +1574,11 @@ int run(int argc, char** argv)
             sim.fuel().save(f);              // gas stations burnt out
             sim.reactor().save(f);           // Unit 0 and its fallout
             sim.construction().save(f);      // rebuilds and the city's own building sites
+            sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
         places->loadExtra = [&sim](const std::string& line) {
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line) || sim.construction().loadLine(line))
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.weather().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
                 sim.body().loadLine(line);
@@ -2134,7 +2188,33 @@ int run(int argc, char** argv)
             dev.addChoice("WORLD", "Time of day", "", {"Noon", "Golden hour", "Dusk", "Night"}, [&] { return timeOfDay; },
                           [&](int v) { timeOfDay = v; applyEnvironment(); });
             dev.addToggle("WORLD", "Wet streets", "The look after rain (Direct3D 12 shows puddles).", [&] { return wet; }, [&](bool v) { wet = v; applyEnvironment(); });
-            dev.addChoice("WORLD", "Rain", "Falling rain, ripples in the puddles (wets the streets).", {"None", "Light", "Steady", "Downpour"},
+            {
+                static const std::vector<std::string> regimes = [] {
+                    std::vector<std::string> v;
+                    for (int r = 0; r < int(sandbox::weather::Regime::Count); ++r)
+                        v.push_back(sandbox::weather::regimeName(sandbox::weather::Regime(r)));
+                    return v;
+                }();
+                dev.addChoice("WORLD", "Weather", "Kaskaw's weather right now (changes the whole island at once; storms then come and go by themselves).",
+                              regimes, [&] { return int(sim.weather().regime()); },
+                              [&](int v) {
+                                  sim.weather().setRegime(sandbox::weather::Regime(v), true);
+                                  sim.weather().settleGround();
+                              });
+                dev.addButton("WORLD", "Thunderstorm on me", "A mature thunderstorm right overhead: heavy rain, lightning, a gust front.", [&] {
+                    const glm::vec3 f = sim.player().feet();
+                    sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Thunderstorm, 0.8f);
+                });
+                dev.addButton("WORLD", "Supercell on me", "A severe, green-black supercell overhead.", [&] {
+                    const glm::vec3 f = sim.player().feet();
+                    sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Supercell, 0.95f);
+                });
+                dev.addButton("WORLD", "Skip an hour of weather", "Runs the weather an hour forward (storms move on, the ground dries or soaks).",
+                              [&] { sim.weather().advance(3600.0f, peopleHour(), sim.player().feet()); });
+                dev.addToggle("WORLD", "Hold the weather still", "Stops the weather where it is (storms stay put).",
+                              [&] { return sim.weather().frozen; }, [&](bool v) { sim.weather().frozen = v; });
+            }
+            dev.addChoice("WORLD", "Rain", "Forces falling rain whatever the weather (wets the streets).", {"Weather's own", "Light", "Steady", "Downpour"},
                           [&] { return rain <= 0.0f ? 0 : rain < 0.5f ? 1 : rain < 0.9f ? 2 : 3; },
                           [&](int v) {
                               rain = v == 0 ? 0.0f : v == 1 ? 0.3f : v == 2 ? 0.65f : 1.0f;
@@ -4535,13 +4615,32 @@ int run(int argc, char** argv)
                 frameEnv.fogEnd = environment.fogEnd;
                 frameEnv.time = environment.time;
             }
-            sandbox::applyRegionalSky(viewPos, frameEnv);
+            {
+                // The weather where the camera is (weather/): cloud, rain, the ground's water, fog,
+                // storm darkness and lightning. --rain and the dev menu's Rain/Wet force their own on top.
+                sandbox::weather::WeatherSystem& wx = sim.weather();
+                sim.setHourOfDay(peopleHour());
+                if (stormPending) {
+                    stormPending = false;
+                    const glm::vec3 f = sim.player().feet();
+                    wx.spawnStorm({f.x, f.z}, opt.stormHere == 2 ? sandbox::weather::CellKind::Supercell : sandbox::weather::CellKind::Thunderstorm,
+                                  opt.stormHere == 2 ? 0.95f : 0.8f);
+                    wx.settleGround();
+                }
+                frameEnv.rain = titleShot ? 0.0f : rain;
+                if (!titleShot) {
+                    const sandbox::weather::WeatherHere here = wx.at(viewPos);
+                    sandbox::applyWeather(here, wx.groundAt(viewPos), wx.flashAt(viewPos), frameEnv);
+                    sandbox::applyRegionalSky(viewPos, frameEnv, &here);
+                } else {
+                    sandbox::applyRegionalSky(viewPos, frameEnv);
+                }
+            }
             {
                 // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
                 frameEnv.wind = {wv.x, wv.z};
-                frameEnv.rain = titleShot ? 0.0f : rain;
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
