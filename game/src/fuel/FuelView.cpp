@@ -2,6 +2,7 @@
 
 #include "Simulation.h"
 #include "power/PowerGrid.h"
+#include "fx/ExplosionFx.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,10 @@ float hash01(float x)
 
 glm::mat3 yawMat(float a) { return glm::mat3_cast(glm::angleAxis(a, glm::vec3(0, 1, 0))); }
 
+// Fire, not solid yellow shapes: see-through, glowing, licking upward (fx/ExplosionFx.h).
+const glm::vec4 kFlame = fx::fireParams(0.85f, 0.55f, 6.0f);
+const glm::vec4 kFlameCore = fx::fireParams(0.9f, 0.95f, 10.0f);
+
 } // namespace
 
 FuelView::FuelView()
@@ -42,12 +47,12 @@ FuelView::FuelView()
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.5f, 0.55f, 0.5f}, {1.0f, 0.38f, 0.06f}, Material::Emissive, 10, 8);
+        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.5f, 0.55f, 0.5f}, {1.0f, 0.38f, 0.06f}, Material::Plain, 12, 8); // drawn as fire (fx::fireParams)
         m_flame = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.35f, 0.0f}, {0.4f, 0.38f, 0.4f}, {1.0f, 0.78f, 0.35f}, Material::Emissive, 10, 8);
+        mb.ellipsoid({0.0f, 0.35f, 0.0f}, {0.4f, 0.38f, 0.4f}, {1.0f, 0.78f, 0.35f}, Material::Plain, 10, 8);
         m_flameCore = std::make_unique<redline::Mesh>(mb.data());
     }
     {
@@ -67,12 +72,12 @@ FuelView::FuelView()
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.85f, 1.0f}, {1.0f, 0.45f, 0.1f}, Material::Emissive, 18, 12);
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.85f, 1.0f}, {1.0f, 0.45f, 0.1f}, Material::Plain, 18, 12);
         m_fireball = std::make_unique<redline::Mesh>(mb.data());
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.9f, 1.0f}, {1.0f, 0.85f, 0.45f}, Material::Emissive, 16, 10);
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.9f, 1.0f}, {1.0f, 0.85f, 0.45f}, Material::Plain, 16, 10);
         m_fireballCore = std::make_unique<redline::Mesh>(mb.data());
     }
 }
@@ -187,8 +192,8 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 const float hh = h * (1.05f - 0.6f * rr / std::max(r, 0.1f)) * flick * (0.7f + 0.5f * hash01(k + ps));
                 const float w = std::clamp(r * 0.45f, 0.6f, 3.2f) * (0.7f + 0.4f * hash01(k * 1.3f + ps));
                 const glm::mat3 mm = yawMat(time * 0.5f + k) * glm::mat3(glm::vec3(w, 0, 0), glm::vec3(0, hh, 0), glm::vec3(0, 0, w));
-                out.push_back({m_flame.get(), mm, base});
-                out.push_back({m_flameCore.get(), mm * 0.7f, base});
+                out.push_back({m_flame.get(), mm, base, kFlame});
+                out.push_back({m_flameCore.get(), mm * 0.7f, base, kFlameCore});
             }
             // A column of black smoke, leaning with the wind, as tall as the fire is big.
             const int puffs = std::clamp(int(h * 2.0f), 8, 28);
@@ -220,8 +225,8 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             if (c.lit) {
                 const float flick = 0.75f + 0.3f * std::sin(time * 23.0f + k);
                 const glm::mat3 mm(glm::vec3(0.25f, 0, 0), glm::vec3(0, 1.6f * flick, 0), glm::vec3(0, 0, 0.25f));
-                out.push_back({m_flame.get(), mm, valve});
-                out.push_back({m_flameCore.get(), mm * 0.7f, valve});
+                out.push_back({m_flame.get(), mm, valve, kFlame});
+                out.push_back({m_flameCore.get(), mm * 0.7f, valve, kFlameCore});
             } else {
                 for (int i = 0; i < 4; ++i) {
                     const float age = std::fmod(time * 2.0f + float(i) * 0.25f + k, 1.0f);
@@ -237,8 +242,8 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 for (int i = 0; i < 4; ++i) {
                     const float flick = 0.8f + 0.25f * std::sin(time * (17.0f + float(i) * 3.0f) + float(i));
                     const glm::mat3 mm(glm::vec3(0.9f - 0.15f * float(i), 0, 0), glm::vec3(0, (8.0f - float(i)) * flick, 0), glm::vec3(0, 0, 0.9f - 0.15f * float(i)));
-                    out.push_back({m_flame.get(), mm, stack + glm::vec3(0.0f, float(i) * 0.4f, 0.0f)});
-                    out.push_back({m_flameCore.get(), mm * 0.6f, stack});
+                    out.push_back({m_flame.get(), mm, stack + glm::vec3(0.0f, float(i) * 0.4f, 0.0f), kFlame});
+                    out.push_back({m_flameCore.get(), mm * 0.6f, stack, kFlameCore});
                 }
                 Glow g;
                 g.light.position = stack + glm::vec3(0.0f, 4.0f, 0.0f);
@@ -261,7 +266,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 const float x = x0 + (x1 - x0) * (float(i) + 0.5f) / 6.0f;
                 const float flick = 0.7f + 0.4f * std::sin(time * (7.0f + float(i)) + float(i) * 2.0f);
                 const glm::mat3 mm(glm::vec3(1.0f, 0, 0), glm::vec3(0, 0.25f, 0.9f) * (2.4f * flick), glm::vec3(0, 0, 0.6f));
-                out.push_back({m_flame.get(), R * mm, at({x, 2.2f, L.kioskMax.z + 0.2f})});
+                out.push_back({m_flame.get(), R * mm, at({x, 2.2f, L.kioskMax.z + 0.2f}), kFlame});
             }
             for (int i = 0; i < 10; ++i) {
                 const float age = std::fmod(time / 12.0f + float(i) * 0.1f + seed, 1.0f);
@@ -275,7 +280,7 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
                 const glm::vec3 top = at(L.vents + glm::vec3((float(i) - 1.0f) * 0.22f, 4.12f, 0.0f));
                 const float flick = 0.7f + 0.4f * std::sin(time * 13.0f + float(i) * 2.0f);
                 const glm::mat3 mm(glm::vec3(0.3f, 0, 0), glm::vec3(0, 1.2f * flick, 0), glm::vec3(0, 0, 0.3f));
-                out.push_back({m_flame.get(), mm, top});
+                out.push_back({m_flame.get(), mm, top, kFlame});
             }
     }
 
@@ -289,11 +294,11 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             const float r = f.radius * (0.35f + 0.65f * grow);
             const glm::vec3 c = f.centre + up * (f.rise() + r * 0.6f);
             const float fade = 1.0f - std::max(0.0f, (f.age - f.duration * 0.7f) / (f.duration * 0.3f));
-            out.push_back({m_fireball.get(), glm::mat3(r), c});
-            out.push_back({m_fireballCore.get(), glm::mat3(r * 0.72f * fade), c});
+            out.push_back({m_fireball.get(), glm::mat3(r), c, fx::fireParams(0.92f, 0.55f + 0.4f * fade, 9.0f * fade + 3.0f)});
+            out.push_back({m_fireballCore.get(), glm::mat3(r * 0.72f * fade), c, fx::fireParams(0.95f, 1.0f, 14.0f * fade + 4.0f)});
             for (int i = 0; i < 8; ++i) {
                 const float a = float(i) * 0.785f + f.age;
-                out.push_back({m_fireball.get(), glm::mat3(r * 0.45f), c + glm::vec3(std::cos(a) * r * 0.7f, -r * 0.3f + std::sin(a * 2.0f) * r * 0.2f, std::sin(a) * r * 0.7f)});
+                out.push_back({m_fireball.get(), glm::mat3(r * 0.45f), c + glm::vec3(std::cos(a) * r * 0.7f, -r * 0.3f + std::sin(a * 2.0f) * r * 0.2f, std::sin(a) * r * 0.7f), fx::fireParams(0.92f, 0.55f + 0.4f * fade, 9.0f * fade + 3.0f)});
             }
             Glow g;
             g.light.position = c;
@@ -330,8 +335,8 @@ void FuelView::draw(const Simulation& sim, const glm::vec3& viewPos, float time,
             const glm::vec3 fwd = glm::cross(side, v);
             const float w = f.cylinder ? 0.35f : 0.9f;
             const glm::mat3 mm(side * w, v * len, fwd * w);
-            out.push_back({m_flame.get(), mm, f.position});
-            out.push_back({m_flameCore.get(), mm * 0.6f, f.position});
+            out.push_back({m_flame.get(), mm, f.position, kFlame});
+            out.push_back({m_flameCore.get(), mm * 0.6f, f.position, kFlameCore});
         }
     }
     if (lights && !glows.empty()) {

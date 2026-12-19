@@ -187,6 +187,8 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
 
     m_frameDt = dt;
     m_canvas.append(renderer.overlay);
+    if (blastFlash > 0.01f) // a blast close by: the whole screen flushes red-pink for a moment
+        m_canvas.rect({0.0f, 0.0f}, {W, H}, Rgba{1.0f, 0.22f, 0.26f, 0.22f * std::min(blastFlash, 1.0f)});
     drawEdgeGlow(f, W, H, u, realTime);
     drawDamage(f, W, H, u, gameTime);
     drawBars(f, u, realTime);

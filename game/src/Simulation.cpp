@@ -1571,7 +1571,7 @@ void Simulation::step(const SimInput& rawInput)
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
     if (input.blast)
-        blastAt(m_player->feet() + fwd * 3.5f + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+        blastAt(m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         playerSpeaks(input.antagonize);
 

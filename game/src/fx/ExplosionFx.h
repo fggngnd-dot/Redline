@@ -1,0 +1,85 @@
+#pragma once
+// What an explosion looks like (playtest 2, modelled on the GTA 6 reference
+// clips studied frame by frame): a white-hot flash that lights the street
+// with a star of spark streaks (0-0.2 s), a rolling orange fireball two or
+// three car widths across (0.2-0.6 s) that rises into a mushroom whose edges
+// go red then black (0.6-1.6 s), burning debris arcing out on smoke trails,
+// a column of black smoke, and a scorch mark left on the ground for minutes.
+//
+// Fire itself is drawn with the renderer's fire flag (params.w 32 + 512):
+// see-through, glowing, soft at the edges and licking upward, instead of
+// solid yellow shapes. flame() builds one such instance for anyone else
+// drawing fire (burning cars, pool fires).
+//
+// Pure looks: the blast's damage, sound and screen shake live elsewhere.
+
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+#include <memory>
+#include <redline/Mesh.h>
+#include <redline/Renderer.h>
+#include <vector>
+
+namespace sandbox::fx {
+
+// Renderer flags for a fire instance (see redline::MeshInstance::params).
+inline constexpr float kFireFlags = 32.0f + 512.0f;
+inline constexpr float kSmokeFlags = 32.0f + 256.0f;
+// params for fire: opacity, heat (1 white-yellow .. 0 dull red), brightness.
+inline glm::vec4 fireParams(float opacity, float heat, float brightness) { return {opacity, heat, brightness, kFireFlags}; }
+
+class ExplosionFx {
+public:
+    ExplosionFx();
+    ~ExplosionFx();
+
+    // A blast at `centre` (radius and strength as Simulation::Explosion), the ground under it at `groundY`.
+    void add(const glm::vec3& centre, float radius, float strength, float groundY, float time);
+    // Ages everything (game time).
+    void step(float time);
+    void draw(const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out, std::vector<redline::LocalLight>* lights) const;
+    // 0..1: how much a blast near `viewPos` should flash the screen red right now.
+    float screenFlash(const glm::vec3& viewPos, float time) const;
+    void clear();
+
+    // A soft fire puff (unit sphere: scale with the matrix), for other views.
+    const redline::Mesh* puff() const { return m_puff.get(); }
+    const redline::Mesh* smokePuff() const { return m_smoke.get(); }
+
+    size_t active() const { return m_blasts.size(); }
+    size_t scorches() const { return m_scorches.size(); }
+
+    static constexpr size_t kMaxBlasts = 16;
+    static constexpr size_t kMaxScorches = 24;
+    static constexpr float kLife = 12.0f;       // seconds a blast is drawn (smoke last)
+    static constexpr float kScorchLife = 240.0f;
+
+    struct Debris {
+        glm::vec3 velocity{0.0f};
+        float spin = 0.0f, size = 0.3f;
+        bool burning = true;
+    };
+    struct Blast {
+        glm::vec3 centre{0.0f};
+        float radius = 5.0f, strength = 1.0f, groundY = 0.0f, born = 0.0f;
+        uint32_t seed = 0;
+        std::vector<glm::vec3> sparks; // directions
+        std::vector<Debris> debris;
+    };
+    struct Scorch {
+        glm::vec3 at{0.0f};
+        float radius = 3.0f, born = 0.0f, yaw = 0.0f;
+    };
+    const std::vector<Blast>& blasts() const { return m_blasts; }
+    // Where a piece of debris is `t` seconds after its blast (it lands and stops on the ground).
+    static glm::vec3 debrisAt(const Blast& b, const Debris& d, float t);
+
+private:
+    std::unique_ptr<redline::Mesh> m_puff, m_smoke, m_spark, m_chunk, m_scorch;
+    std::vector<Blast> m_blasts;
+    std::vector<Scorch> m_scorches;
+    uint32_t m_count = 0;
+};
+
+} // namespace sandbox::fx
