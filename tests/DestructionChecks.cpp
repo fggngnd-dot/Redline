@@ -38,6 +38,13 @@
 #include "nuclear/Reactor.h"
 #include "construction/Construction.h"
 #include "construction/ConstructionView.h"
+#include "destruction/HeroBake.h"
+#include "destruction/HeroModels.h"
+#include "destruction/HeroSystem.h"
+#include "destruction/HeroView.h"
+
+#include <redline/Textures.h>
+#include <filesystem>
 
 #include <algorithm>
 #include <chrono>
@@ -774,6 +781,166 @@ void constructionChecks(const std::shared_ptr<const World>& world, const Found& 
     }
 }
 
+// ---- Hero collapses: cooling towers, stacks, chimneys, water towers ----------
+void heroChecks(const std::shared_ptr<const World>& world)
+{
+    std::printf("\nHero collapses\n");
+    const World& w = *world;
+    SimInput idle;
+    // The bakes in assets/ match today's models (else re-run RedlineBakeHeroes).
+    for (int k = 0; k < int(HeroKind::Count); ++k) {
+        const HeroKind kind = HeroKind(k);
+        HeroBake b;
+        const bool ok = b.read(redline::assetPath(heroFile(kind)));
+        const size_t cells = heroModel(kind).cells.size();
+        std::printf("    %s: %zu pieces, %zu frames (%.1f s), %zu events\n", heroName(kind), b.pieces.size(), size_t(b.frames), b.duration(),
+                    b.events.size());
+        check(ok && b.pieces.size() == cells, std::string("the ") + heroName(kind) + " bake loads and matches its model", double(b.pieces.size()));
+        bool settled = ok;
+        for (size_t i = 0; settled && i < b.pieces.size(); ++i)
+            settled = b.sample(i, b.duration()).position.y < heroHeight(kind) * 0.5f;
+        check(settled, std::string("the ") + heroName(kind) + " ends on the ground", 1.0);
+        bool collapse = false;
+        for (const HeroBakeEvent& e : b.events)
+            collapse = collapse || e.kind == HeroBakeEvent::Kind::Collapse;
+        check(collapse, "with a collapse moment for the dust and the roar", 1.0);
+    }
+    // A bake written and read back is the same (the water tower bakes in well under a second).
+    {
+        const HeroBake b = bakeHero(HeroKind::WaterTower, 7);
+        const std::string path = (std::filesystem::temp_directory_path() / "redline_check.hero").string();
+        HeroBake back;
+        const bool ok = b.write(path) && back.read(path);
+        std::filesystem::remove(path);
+        bool same = ok && back.pieces.size() == b.pieces.size() && back.events.size() == b.events.size();
+        float worst = 0.0f;
+        for (size_t i = 0; same && i < b.pieces.size(); ++i)
+            for (float t : {0.0f, b.duration() * 0.3f, b.duration()}) {
+                const HeroKey x = b.sample(i, t), y = back.sample(i, t);
+                worst = std::max(worst, glm::distance(x.position, y.position));
+                worst = std::max(worst, 1.0f - std::abs(glm::dot(x.rotation, y.rotation)));
+            }
+        check(same && worst < 0.01f, "a bake writes and reads back the same", worst);
+        bool tank = false;
+        for (const HeroBakeEvent& e : b.events)
+            tank = tank || e.kind == HeroBakeEvent::Kind::Splash;
+        check(tank, "the water tower's tank bursts", 1.0);
+        const redline::MeshData ruin = HeroView::ruinMesh(b);
+        check(!ruin.indices.empty() && ruin.bounds.max.y < heroHeight(HeroKind::WaterTower) * 0.5f, "its ruin makes a low heap to draw",
+              ruin.bounds.max.y);
+    }
+
+    const std::vector<HeroSite> sites = heroSites(w);
+    int towers = 0, stacks = 0, chimneys = 0, tanks = 0;
+    for (const HeroSite& s : sites) {
+        towers += s.kind == HeroKind::CoolingTower;
+        stacks += s.kind == HeroKind::PlantStack;
+        chimneys += s.kind == HeroKind::Smokestack;
+        tanks += s.kind == HeroKind::WaterTower;
+    }
+    std::printf("    %d cooling towers, %d vent stack, %d smokestacks, %d water towers\n", towers, stacks, chimneys, tanks);
+    check(towers == 2 && stacks == 1, "Kaskaw Point's two cooling towers and its vent stack", towers);
+    check(chimneys >= 3 && tanks >= 2, "old chimneys and water towers in the industrial districts", chimneys + tanks);
+
+    Simulation::deterministic = true;
+    // A cooling tower: a small blast at its foot isn't enough; a big one is.
+    {
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        const HeroSite* tower = nullptr;
+        for (const HeroSite& s : sim.heroes().sites())
+            if (s.kind == HeroKind::CoolingTower && !tower)
+                tower = &s;
+        if (!tower)
+            return;
+        const uint64_t id = tower->id;
+        const glm::vec3 base = tower->base;
+        sim.dropPlayerAt(base.x - 120.0f, base.z - 160.0f, 0.0f);
+        for (int i = 0; i < 20; ++i)
+            sim.update(idle, Simulation::kStep);
+        const glm::vec3 foot = base + glm::vec3(-heroRadius(HeroKind::CoolingTower) - 1.0f, 1.0f, 0.0f);
+        sim.blastAt(foot, 9.0f, 16.0f); // a car going up beside a leg
+        check(sim.heroes().site(id)->state == HeroSite::State::Standing, "a car bomb by one leg: the tower stands", sim.heroes().site(id)->damage);
+        sim.blastAt(foot, 30.0f, 400.0f); // demolition charges
+        const HeroSite* s = sim.heroes().site(id);
+        check(s->state == HeroSite::State::Falling, "charges at its foot: it comes down", s->damage);
+        check(lotRemoved(id), "the plant's baked tower is struck off", 1.0);
+        float peakSpeed = 0.0f;
+        for (int i = 0; i < 60 * 30 && s->state == HeroSite::State::Falling; ++i)
+            sim.update(idle, Simulation::kStep);
+        std::printf("    the tower came down in %.1f s\n", s->t);
+        check(s->state == HeroSite::State::Down, "it settles into a ruin", int(s->state));
+        check(!s->ruin.IsInvalid(), "the heap is solid", 1.0);
+        (void)peakSpeed;
+        std::ostringstream os;
+        sim.heroes().save(os);
+        const std::string line = os.str().substr(0, os.str().find('\n'));
+        std::printf("    save line: %s\n", line.c_str());
+        check(line.rfind("hero ", 0) == 0, "a fallen tower saves in one line", double(line.size()));
+        // Rebuilt: a site opens on the heap once it's been quiet; cleared, then standing again.
+        for (int i = 0; i < 60 * 35; ++i)
+            sim.update(idle, Simulation::kStep);
+        const construction::Site* site = sim.construction().siteFor(id, false);
+        check(site && site->kind == construction::SiteKind::Hero, "half a minute later the heap is a building site", site ? 1.0 : 0.0);
+        if (site) {
+            const uint32_t sid = site->id;
+            const construction::Stage first = site->stage;
+            check(first == construction::Stage::Debris, "debris first", int(first));
+            const redline::MeshData mesh = construction::ConstructionView::siteMesh(*site, w);
+            check(!mesh.indices.empty(), "the site draws", double(mesh.indices.size()));
+            bool cleared = false, framed = false, restored = false;
+            for (int k = 0; k < 12 && sim.construction().siteFor(id, false); ++k) {
+                sim.construction().advance(sid);
+                sim.update(idle, Simulation::kStep);
+                const HeroSite* h = sim.heroes().site(id);
+                cleared = cleared || h->state == HeroSite::State::Cleared;
+                if (const construction::Site* now = sim.construction().siteFor(id, false))
+                    if (now->stage == construction::Stage::Frame)
+                        framed = !construction::ConstructionView::siteMesh(*now, w).indices.empty();
+                restored = restored || h->state == HeroSite::State::Standing;
+            }
+            check(cleared, "the heap is hauled away", 1.0);
+            check(framed, "the shell goes back up", 1.0);
+            check(restored && !lotRemoved(id), "and the tower stands again", 1.0);
+        }
+        // (Last: a second game shares the struck-off list, and its end puts the tower back.)
+        {
+            Simulation fresh(world);
+            fresh.heroes().loadLine(line);
+            const HeroSite* f = fresh.heroes().site(id);
+            check(f && f->state == HeroSite::State::Down && !f->ruin.IsInvalid() && lotRemoved(id), "loaded: the ruin is back", 1.0);
+            check(fresh.heroes().takeEvents().empty(), "loaded: no dust or thunder", 0.0);
+        }
+    }
+    // A brick chimney falling on someone.
+    {
+        Simulation sim(world);
+        sim.trafficEnabled = false;
+        sim.pedestriansEnabled = false;
+        const HeroSite* chimney = nullptr;
+        for (const HeroSite& s : sim.heroes().sites())
+            if (s.kind == HeroKind::Smokestack && !chimney)
+                chimney = &s;
+        if (chimney) {
+            const uint64_t id = chimney->id;
+            const glm::vec3 base = chimney->base;
+            sim.dropPlayerAt(base.x + 24.0f, base.z, 0.0f);
+            for (int i = 0; i < 30; ++i)
+                sim.update(idle, Simulation::kStep);
+            const float before = sim.health();
+            const glm::vec3 me = base + glm::vec3(24.0f, 0.0f, 0.0f);
+            check(!sim.heroes().site(id)->intact.IsInvalid(), "a standing chimney is solid", 1.0);
+            check(sim.heroes().bringDown(id, &me), "a chimney brought down toward the player", 1.0);
+            for (int i = 0; i < 60 * 12; ++i)
+                sim.update(idle, Simulation::kStep);
+            std::printf("    standing 24 m off as a 52 m chimney falls on them: health %.0f -> %.0f\n", before, sim.health());
+            check(sim.health() < before, "it hurts whoever it lands on", sim.health());
+            check(sim.heroes().site(id)->intact.IsInvalid(), "the standing collider is gone", 1.0);
+        }
+    }
+}
+
 int main()
 {
     std::printf("Cutting:\n");
@@ -1247,6 +1414,7 @@ int main()
 
     reactorChecks(world);
     constructionChecks(world, house);
+    heroChecks(world);
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll destruction checks passed\n", g_failures);
     return g_failures ? 1 : 0;

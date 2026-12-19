@@ -412,6 +412,61 @@ MeshData ConstructionView::siteMesh(const Site& s, const World& world)
     if (s.stage >= Stage::Fenced && s.stage <= Stage::Finishing)
         yardKit(mb, fenceRect, y, s.gate, true);
 
+    if (s.kind == SiteKind::Hero) {
+        // A tower going back up in the round: the heap's ground scraped, a ring
+        // footing, then the shell slip-formed up with its working deck and a
+        // hoist alongside, then scaffold round the finished top.
+        const float r = s.halfSize.x - 4.0f, H = s.topY - y;
+        const glm::vec3 base{s.centre.x, y, s.centre.y};
+        if (s.stage >= Stage::Cleared && s.stage <= Stage::Foundation)
+            mb.cylinder(base + glm::vec3(0.0f, 0.03f, 0.0f), r + 2.0f, 0.01f, kDirt, Material::Plain, 32, false, true);
+        if (s.stage == Stage::Foundation)
+            for (int k = 0; k < 24; ++k) {
+                const float a = float(k) / 24.0f * 6.2831853f;
+                if (float(k) / 24.0f > p)
+                    break;
+                const glm::vec2 q = s.centre + glm::vec2(std::cos(a), std::sin(a)) * r;
+                mb.box({q.x - 1.2f, y, q.y - 1.2f}, {q.x + 1.2f, y + 0.8f, q.y + 1.2f}, kConcreteNew, Material::Concrete);
+            }
+        if (s.stage == Stage::Frame || s.stage == Stage::Enclosed) {
+            const float up = s.stage == Stage::Frame ? std::max(0.05f, p) : 1.0f;
+            const float top = y + H * up;
+            // Tall shells (towers, chimneys) narrow as they rise.
+            const float taper = H > 45.0f ? 0.62f : 1.0f;
+            auto radiusAt = [&](float h) { return r * (1.0f + (taper - 1.0f) * h / H); };
+            const int seg = 40, rings = 8;
+            for (int l = 0; l < rings; ++l) {
+                const float ha = H * up * float(l) / float(rings), hb = H * up * float(l + 1) / float(rings);
+                const float ra = radiusAt(ha), rb = radiusAt(hb);
+                for (int i = 0; i < seg; ++i) {
+                    const float a0 = float(i) / float(seg) * 6.2831853f, a1 = float(i + 1) / float(seg) * 6.2831853f;
+                    auto P = [&](float a, float rr, float hh) { return glm::vec3(s.centre.x + std::cos(a) * rr, y + hh, s.centre.y + std::sin(a) * rr); };
+                    mb.quad(P(a0, ra, ha), P(a0, rb, hb), P(a1, rb, hb), P(a1, ra, ha), kConcreteNew, Material::Concrete);         // outside
+                    mb.quad(P(a1, ra * 0.95f, ha), P(a1, rb * 0.95f, hb), P(a0, rb * 0.95f, hb), P(a0, ra * 0.95f, ha), kConcreteNew * 0.6f,
+                            Material::Concrete); // inside
+                }
+            }
+            // The slip-form deck at the top, rebar sticking out above it.
+            const float rTop = radiusAt(H * up);
+            mb.cylinder({base.x, top - 0.4f, base.z}, rTop + 1.6f, 1.6f, kScaffold, Material::Metal, 40, true, true);
+            for (int k = 0; k < 32 && s.stage == Stage::Frame; ++k) {
+                const float a = float(k) / 32.0f * 6.2831853f;
+                const glm::vec3 q{s.centre.x + std::cos(a) * rTop * 0.97f, top, s.centre.y + std::sin(a) * rTop * 0.97f};
+                mb.box(q - glm::vec3(0.04f, 0.0f, 0.04f), q + glm::vec3(0.04f, 1.6f, 0.04f), kRebar, Material::Metal);
+            }
+            hoist(mb, s.centre + glm::vec2(r + 2.5f, 0.0f), y, top);
+        }
+        if (s.stage == Stage::Finishing) {
+            // Scaffold on the gate side while the last of it is done.
+            const glm::vec2 out = glm::normalize(s.gate - s.centre + glm::vec2(0.001f));
+            const glm::vec2 side(-out.y, out.x);
+            const glm::vec2 c = s.centre + out * (r + 1.5f);
+            scaffold(mb, c - side * std::min(r, 12.0f), c + side * std::min(r, 12.0f), out, y, std::min(s.topY, y + 30.0f), true);
+        }
+        (void)world;
+        return mb.data();
+    }
+
     const bool framed = s.kind == SiteKind::Rebuild || s.kind == SiteKind::NewBuild;
     if (framed && s.stage >= Stage::Cleared && s.stage <= Stage::Fenced)
         mb.quadXZ(body.c.x - body.h.x - 0.5f, body.c.y - body.h.y - 0.5f, body.c.x + body.h.x + 0.5f, body.c.y + body.h.y + 0.5f, y + 0.03f, kDirt,
