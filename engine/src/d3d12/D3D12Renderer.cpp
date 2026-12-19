@@ -115,6 +115,8 @@ struct FrameConstants {
     glm::vec4 waveGrid[25];
     glm::vec4 waveGridInfo;
     glm::vec4 waveLook;
+    glm::vec4 wakes[80];       // water milestone 3: boats' wakes
+    glm::vec4 wakeInfo;
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -1704,6 +1706,9 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.waveGrid[c] = env.water.grid[c];
         fc.waveGridInfo = env.water.gridInfo;
         fc.waveLook = env.water.look;
+        for (int w = 0; w < 80; ++w)
+            fc.wakes[w] = env.water.wakes[w];
+        fc.wakeInfo = env.water.wakeInfo;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};

@@ -168,8 +168,21 @@ float ittcFriction(float reynolds)
     return 0.075f / (l * l);
 }
 
-float SeaSampler::height(glm::vec2 xz) { return water.heightAt(xz); }
-glm::vec3 SeaSampler::velocity(glm::vec2 xz) { return water.velocityAt(xz); }
+float SeaSampler::height(glm::vec2 xz)
+{
+    if (!wakes)
+        return water.heightAt(xz);
+    return water.heightAt(xz, nullptr, 0.0f, false) + wakeHeight(wakes->data(), wakes->size(), xz);
+}
+
+glm::vec3 SeaSampler::velocity(glm::vec2 xz)
+{
+    if (!wakes)
+        return water.velocityAt(xz);
+    glm::vec3 w(0.0f);
+    wakeHeight(wakes->data(), wakes->size(), xz, nullptr, &w);
+    return water.velocityAt(xz, 0.0f, false) + w;
+}
 
 HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler& water, const HydroTuning& tuning,
                        HydroMemory& memory, float dt)

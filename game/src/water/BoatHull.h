@@ -18,6 +18,8 @@
 // breaking sea shoves the boat about. Research: "Redline water and boats:
 // research and build plan" (project doc), part 3.
 
+#include "water/Wakes.h"
+
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -125,11 +127,14 @@ struct WaterSampler {
 };
 
 // Reads a WaterSystem (the real sea).
+// With `wakes` set, the boats' wakes come from that list (the other boats'
+// rings near this one, gathered once a step) instead of the whole field.
 struct SeaSampler final : WaterSampler {
     explicit SeaSampler(WaterSystem& w) : water(w) {}
     float height(glm::vec2 xz) override;
     glm::vec3 velocity(glm::vec2 xz) override;
     WaterSystem& water;
+    const std::vector<WakeRing>* wakes = nullptr;
 };
 
 // Flat water at one height (tests, a pond).

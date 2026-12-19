@@ -433,6 +433,48 @@ uniform vec4 uWaveInfo;    // x waves, y steepness Q, z seconds ahead of the pha
 uniform vec4 uWaveGrid[25];
 uniform vec4 uWaveGridInfo; // xy grid origin (world X/Z), z 1 / cell, w sum of k * amplitude
 uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+// Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()): rings of
+// waves left along each boat's track, two rows each: (x, z, k, seconds since),
+// (transverse height, diverging height, diverging k, foam radius x 4 + foam). Two
+// families per ring: transverse waves (k) and the shorter diverging waves (k2).
+uniform vec4 uWakes[80];
+uniform vec4 uWakeInfo;     // x rings
+
+void wakeFamily(float r, float k, float R, float phase, float amp, inout float h, inout float dhdr)
+{
+    float w = 3.14159265 / k + 0.1 * R;
+    float s = (r - R) / w;
+    float e = exp(-s * s);
+    float ph = k * r - phase;
+    float c = cos(ph);
+    h += amp * e * c;
+    dhdr += amp * e * (-2.0 * s / w * c - k * sin(ph));
+}
+
+float boatWakes(vec2 xz, out vec2 slope, out float foam)
+{
+    float h = 0.0;
+    slope = vec2(0.0);
+    foam = 0.0;
+    int n = int(uWakeInfo.x + 0.5);
+    for (int i = 0; i < 40; ++i) {
+        if (i >= n)
+            break;
+        vec4 a = uWakes[2 * i], b = uWakes[2 * i + 1];
+        vec2 d = xz - a.xy;
+        float r2 = dot(d, d);
+        float r = sqrt(r2) + 1e-3;
+        float fr = floor(b.w) * 0.25;
+        foam += (b.w - floor(b.w)) * exp(-r2 / max(fr * fr, 0.01));
+        float dr = 0.0;
+        if (b.x > 0.0)
+            wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);
+        wakeFamily(r, b.z, 0.5 * sqrt(9.81 / b.z) * a.w, sqrt(9.81 * b.z) * a.w, b.y, h, dr);
+        slope += d / r * dr;
+    }
+    foam = min(foam, 1.0);
+    return h;
+}
 
 float waveExposure(vec2 xz)
 {
@@ -447,7 +489,7 @@ float waveExposure(vec2 xz)
     return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
 }
 
-vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float crest)
+vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float crest, out float wake)
 {
     float e = clamp(waveExposure(xz), 0.0, 1.0);
     float slope = uWaveGridInfo.w * e;
@@ -472,6 +514,9 @@ vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float cre
         n.y -= w.y * h * sn;
         jac -= w.y * h * sn * vec3(d.x * d.x, d.y * d.y, d.x * d.y);
     }
+    vec2 wakeSlope;
+    disp.y += boatWakes(xz, wakeSlope, wake);
+    n.xz -= wakeSlope;
     normal = normalize(n);
     // Crests are where the surface bunches up (the Jacobian falls below 1): whitecaps break there.
     float squeeze = 1.0 - ((1.0 + jac.x) * (1.0 + jac.y) - jac.z * jac.z);
@@ -553,8 +598,8 @@ void main()
         // calming to the flat far water at its edge.
         float edge = 1.0 - smoothstep(170.0, 250.0, length(worldPos.xz - uSpriteCamera.xz));
         vec3 wn;
-        float crest;
-        worldPos += lakeWaves(worldPos.xz, uTime, 1.0, wn, crest) * edge;
+        float crest, wake;
+        worldPos += lakeWaves(worldPos.xz, uTime, 1.0, wn, crest, wake) * edge;
     }
     if (int(aMaterial + 0.5) == 23) {
         // A raindrop: falls with the wind through a box round the camera
@@ -1135,8 +1180,8 @@ void main()
         vec3 ripple = vec3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
         // The wind's waves underneath (look step 13), the ripples riding on them.
         vec3 wn;
-        float crest;
-        lakeWaves(P.xz, uTime, 1.0 - smoothstep(60.0, 200.0, d), wn, crest);
+        float crest, wake;
+        lakeWaves(P.xz, uTime, 1.0 - smoothstep(60.0, 200.0, d), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, d);
         wn = normalize(mix(vec3(0.0, 1.0, 0.0), wn, waveFade));
         N = normalize(wn + vec3(ripple.x, 0.0, ripple.z));
@@ -1152,6 +1197,8 @@ void main()
         float top = 1.0 - clamp(cover * 3.0, 0.0, 0.55);
         float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + vec2(uTime * 0.2, -uTime * 0.15)));
+        // A boat's wake: white churned water along its track, breaking up as it spreads.
+        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + vec2(uTime * 0.3, -uTime * 0.2)))) * waveFade);
         albedo = mix(albedo, vec3(0.75, 0.78, 0.78), foam);
         roughness = mix(roughness, 0.7, foam);
         mirror *= 1.0 - foam;

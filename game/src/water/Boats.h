@@ -162,6 +162,7 @@ private:
     std::vector<std::unique_ptr<Boat>> m_boats;
     std::vector<JPH::RefConst<JPH::Shape>> m_shapes; // per model
     uint32_t m_nextId = 1;
+    std::vector<WakeRing> m_wakeRings; // scratch: the rings reaching the boat being worked out
 };
 
 } // namespace sandbox::water

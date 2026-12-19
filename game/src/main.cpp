@@ -5171,6 +5171,7 @@ int run(int argc, char** argv)
                     frameEnv.water.grid[c] = pk.grid[size_t(c)];
                 frameEnv.water.gridInfo = pk.gridInfo;
                 frameEnv.water.look = pk.look;
+                frameEnv.water.wakeInfo = {float(wtr.packWakes({viewPos.x, viewPos.z}, frameEnv.water.wakes)), 0.0f, 0.0f, 0.0f};
                 if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
                     char line[256];
                     std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),

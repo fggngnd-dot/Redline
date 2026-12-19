@@ -645,8 +645,13 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
             bi.SetGravityFactor(b.body, sleep ? 0.0f : 1.0f);
             bi.SetLinearAndAngularVelocity(b.body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
         }
-        if (sleep)
+        if (sleep) {
+            water.wakes().stop(b.id);
             continue;
+        }
+        // The other boats' wakes that reach this one (its own runs out behind it).
+        water.wakes().ringsNear({b.current.position.x, b.current.position.z}, 0.5f * d.hull.length, b.id, water.clock(), m_wakeRings);
+        sea.wakes = &m_wakeRings;
 
         // --- The helm: throttle lever, engine spool, the outboard swinging ---
         if (!b.driven)
@@ -705,6 +710,19 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
             const glm::quat spin(0.0f, pose.angularVelocity.x, pose.angularVelocity.y, pose.angularVelocity.z);
             pose.rotation = glm::normalize(pose.rotation + (spin * pose.rotation) * (0.5f * h));
             pose.position = pose.centreOfMass - pose.rotation * comLocal;
+        }
+        // The wake it leaves: a ring of waves from the stern every fraction of a wavelength, as big as the
+        // work its wave-making drag does (planing hulls leave the hump behind, so a small wake).
+        {
+            const glm::vec3 fwd = R0 * glm::vec3(0, 0, 1);
+            const glm::vec3 stern = toGlm(bi.GetPosition(b.body)) - fwd * (0.35f * d.hull.length);
+            const glm::vec2 vel(v0.x, v0.z);
+            const float U = glm::length(vel);
+            const float fn = U / std::sqrt(9.81f * d.hull.length);
+            const float x = fn / 0.55f;
+            const float share = std::max(d.tuning.waveMaking * fn * fn * fn * fn * std::exp(-x * x * x * x), 0.04f * std::min(fn, 1.0f));
+            const float drag = b.last.displaced > 0.0f ? share * 1000.0f * 9.81f * b.last.displaced : 0.0f;
+            water.wakes().emit(b.id, {stern.x, stern.z}, vel, d.hull.length, overallBeam(d.hull), drag, water.clock());
         }
         const glm::vec3 force = d.mass * ((pose.velocity - v0) / dt - gravity);
         const glm::vec3 torque = glm::inverse(invInertiaWorld) * ((pose.angularVelocity - w0) / dt);
