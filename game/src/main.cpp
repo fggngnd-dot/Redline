@@ -153,6 +153,7 @@
 #include "gore/GoreView.h"
 
 #include <redline/Audio.h>
+#include <redline/Crash.h>
 #include <redline/FlyCamera.h>
 #include <redline/Frustum.h>
 #include <redline/Profiler.h>
@@ -185,6 +186,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <cctype>
 #include <cstring>
 #include <exception>
@@ -591,6 +593,7 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    std::string crashTest;             // --crash-test segv|abort|throw|divide|stack: crash on purpose at frame 3
     int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
     int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
@@ -876,6 +879,8 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--crash-test") && i + 1 < argc) {
+            o.crashTest = argv[++i];
         } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
             o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
         } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
@@ -3191,6 +3196,10 @@ int run(int argc, char** argv)
                     crowd.load(sim.pedestrians());
                 liveStats.mark(window.time(), what);
             };
+            dev.addButton("STRESS TESTS", "Crash test",
+                          "Crashes the game on purpose (a bad memory read) to check crash reports: it closes and writes bin\\crashes\\crash-<time>.txt (what happened, the call stack, the last log lines) and a .dmp for Visual Studio.", [&] {
+                redline::crash::test("segv");
+            });
             dev.addHeader("STRESS TESTS", "RESET");
             dev.addButton("STRESS TESTS", "Stop and reset stress test",
                           "Stops the test running (and the benchmark), puts the time, weather, traffic and people back as they were before it, and clears the world.", [&] {
@@ -6292,6 +6301,19 @@ int run(int argc, char** argv)
                 fullTitle += "  |  " + wanted;
             window.setTitle(fullTitle.c_str());
             frontEnd.setLocation(placeName(*world.world, flying ? camera.position : sim.player().feet()));
+            {
+                // For crash reports: where the player was and what the game was doing.
+                const glm::vec3 at = flying ? camera.position : sim.player().feet();
+                char where[160];
+                std::snprintf(where, sizeof where, "%s (x %.0f, y %.0f, z %.0f)", mode, double(at.x), double(at.y), double(at.z));
+                redline::crash::note("Place", placeName(*world.world, at));
+                redline::crash::note("Player", where + weaponNote);
+                std::snprintf(where, sizeof where, "%.0f FPS, %d cars, %zu people, %zu chunks loaded, %.0f MB of meshes",
+                              fpsFrames / fpsTimer, ts.physics + ts.ghosts, sim.pedestrians().people().size(),
+                              st.chunksLoaded, double(st.gpuMegabytes));
+                redline::crash::note("World", where);
+                redline::crash::note("Frame", std::to_string(frame));
+            }
             fpsTimer = 0.0;
             fpsFrames = 0;
         }
@@ -6319,6 +6341,8 @@ int run(int argc, char** argv)
             window.close();
         else if (opt.frames < 0)
             ++frame;
+            if (!opt.crashTest.empty() && frame == 3)
+                redline::crash::test(opt.crashTest);
     }
 
     places->shutdown(sim);
@@ -6346,10 +6370,31 @@ int run(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
+    // bin/logs/redline.log (the run before kept as redline-previous.log) and
+    // crash reports in bin/crashes.
+    {
+        namespace fs = std::filesystem;
+        const fs::path logs = sandbox::liveStatsFolder();
+        redline::log::openFile((logs / "redline.log").string());
+        const char* ci = std::getenv("CI");
+        const char* noDialog = std::getenv("REDLINE_NO_CRASH_DIALOG");
+        const bool dialog = !(ci && *ci) && !(noDialog && *noDialog && std::strcmp(noDialog, "0") != 0);
+        redline::crash::install((logs.parent_path() / "crashes").string(), dialog);
+        std::string args;
+        for (int i = 1; i < argc; ++i)
+            args += std::string(i > 1 ? " " : "") + argv[i];
+        redline::crash::note("Command line", args.empty() ? "(none)" : args);
+        const std::string previous = redline::crash::unseenReport();
+        if (!previous.empty())
+            redline::log::warn("The last run crashed: its report is " + previous + " (please send it)");
+    }
     try {
         return run(argc, argv);
     } catch (const std::exception& e) {
         redline::log::error(e.what());
+        const std::string report = redline::crash::reportError(e.what());
+        if (!report.empty())
+            redline::log::error("Report saved to " + report);
         std::fprintf(stderr, "\nPress Enter to close...");
         std::getchar();
         return 1;

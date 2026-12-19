@@ -149,6 +149,39 @@ jobs:
           }
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
+      - name: Crash reports (crash on purpose, check the report and minidump)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          REDLINE_D3D12_WARP: "1"
+        run: |
+          $bin = Resolve-Path "out/build/x64-release/bin"
+          $crashes = Join-Path $bin "crashes"
+          $failed = @()
+          Push-Location $bin
+          # segv: a bad memory read (unhandled exception filter); stack: a stack
+          # overflow (the report must be written from a second thread).
+          foreach ($kind in @("segv", "stack", "abort")) {
+            Remove-Item $crashes -Recurse -Force -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath ".\RedlineSandbox.exe" -NoNewWindow -PassThru `
+                 -ArgumentList "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 10 --crash-test $kind" `
+                 -RedirectStandardOutput "crash-$kind.log" -RedirectStandardError "crash-$kind.err.log"
+            if (-not $p.WaitForExit(1200000)) { $p.Kill(); $failed += "$kind (hung)"; continue }
+            Write-Host "::group::crash test $kind (exit $($p.ExitCode))"
+            $report = Join-Path $crashes "crash.txt"
+            if (Test-Path $report) { Get-Content $report | Select-Object -First 60 } else { Get-Content "crash-$kind.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 30 }
+            Get-ChildItem $crashes -ErrorAction SilentlyContinue | Format-Table Name, Length
+            Write-Host "::endgroup::"
+            $dump = Get-ChildItem $crashes -Filter "crash-*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 }
+            if ($p.ExitCode -eq 0) { $failed += "$kind (exit code 0)" }
+            elseif (-not (Test-Path $report)) { $failed += "$kind (no crash.txt)" }
+            elseif (-not $dump) { $failed += "$kind (no minidump)" }
+            elseif (-not (Select-String -Path $report -Pattern "Call stack" -Quiet)) { $failed += "$kind (no call stack)" }
+          }
+          Pop-Location
+          Copy-Item $crashes -Destination "ci-shots/crashes" -Recurse -ErrorAction SilentlyContinue
+          if ($failed.Count -gt 0) { Write-Host "::error::Crash reports not right: $($failed -join ', ')"; exit 1 }
+
       - name: Upload screenshots and logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -216,6 +249,19 @@ jobs:
           bench street --fly-at 0 --camera 1012 3.5 -530 -61 -12
           bench aerial --fly-at 0 --camera 700 140 200 20 -8
           python3 "$GITHUB_WORKSPACE/tools/perf/check_perf.py" perf/street.txt.json perf/aerial.txt.json
+      - name: Crash reports (crash on purpose, check the report)
+        if: ${{ always() }}
+        run: |
+          cd out/build/unix-release/bin
+          rm -rf crashes
+          code=0
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x900x24" ./RedlineSandbox --skip-menu --mute --noradio \
+            --novsync --frames 10 --crash-test segv < /dev/null > crash-segv.log 2>&1 || code=$?
+          echo "exit code $code"
+          cat crashes/crash.txt || true
+          [ $code -ne 0 ] || { echo "::error::the crash test didn't crash"; exit 1; }
+          grep -q "SIGSEGV" crashes/crash.txt || { echo "::error::no crash report written"; exit 1; }
+          grep -q "Call stack" crashes/crash.txt || { echo "::error::the report has no call stack"; exit 1; }
       - name: Upload logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

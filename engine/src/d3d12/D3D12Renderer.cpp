@@ -1,5 +1,6 @@
 #include "D3D12Renderer.h"
 #include "Streamline.h"
+#include "redline/Crash.h"
 #include "redline/DiskCache.h"
 #include "redline/Profiler.h"
 #include "redline/ShaderBake.h"
@@ -155,11 +156,131 @@ std::string hex(HRESULT hr)
     return buf;
 }
 
+// ---- GPU crashes (device removed): DRED's report -------------------------
+
+ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+
+const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
+{
+    static const char* const names[] = {
+        "SetMarker", "BeginEvent", "EndEvent", "DrawInstanced", "DrawIndexedInstanced", "ExecuteIndirect", "Dispatch",
+        "CopyBufferRegion", "CopyTextureRegion", "CopyResource", "CopyTiles", "ResolveSubresource",
+        "ClearRenderTargetView", "ClearUnorderedAccessView", "ClearDepthStencilView", "ResourceBarrier", "ExecuteBundle",
+        "Present", "ResolveQueryData", "BeginSubmission", "EndSubmission", "DecodeFrame", "ProcessFrames",
+        "AtomicCopyBufferUint", "AtomicCopyBufferUint64", "ResolveSubresourceRegion", "WriteBufferImmediate",
+        "DecodeFrame1", "SetProtectedResourceSession", "DecodeFrame2", "ProcessFrames1",
+        "BuildRaytracingAccelerationStructure", "EmitRaytracingAccelerationStructurePostbuildInfo",
+        "CopyRaytracingAccelerationStructure", "DispatchRays", "InitializeMetaCommand", "ExecuteMetaCommand",
+        "EstimateMotion", "ResolveMotionVectorHeap", "SetPipelineState1", "InitializeExtensionCommand",
+        "ExecuteExtensionCommand", "DispatchMesh"};
+    const size_t i = size_t(op);
+    return i < std::size(names) ? names[i] : "(newer operation)";
+}
+
+const char* removedReasonName(HRESULT hr)
+{
+    switch (hr) {
+    case DXGI_ERROR_DEVICE_HUNG: return "DEVICE_HUNG: the GPU took too long on something (a shader stuck in a loop, or too much work at once)";
+    case DXGI_ERROR_DEVICE_REMOVED: return "DEVICE_REMOVED: the graphics card was physically removed, or its driver was updated or crashed";
+    case DXGI_ERROR_DEVICE_RESET: return "DEVICE_RESET: a badly formed command (the game's fault)";
+    case DXGI_ERROR_DRIVER_INTERNAL_ERROR: return "DRIVER_INTERNAL_ERROR: the graphics driver hit an error";
+    case DXGI_ERROR_INVALID_CALL: return "INVALID_CALL: the game used Direct3D wrongly";
+    case S_OK: return "none (the device is fine)";
+    default: return "other";
+    }
+}
+
+std::string wideToUtf8(const wchar_t* w);
+std::string toUtf8(const wchar_t* w);
+
+// What DRED (Device Removed Extended Data) saw: for each command list the GPU
+// was running, how far it got (the "breadcrumbs"), and any GPU page fault.
+std::string dredReport(ID3D12Device* device)
+{
+    std::string r = "Redline GPU crash report (Direct3D 12 device removed)\n";
+    r += "=====================================================\n";
+    const HRESULT reason = device->GetDeviceRemovedReason();
+    r += "Reason: " + hex(reason) + " " + removedReasonName(reason) + "\n\n";
+    ComPtr<ID3D12DeviceRemovedExtendedData> dred;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dred)))) {
+        r += "DRED was not on (needs Windows 10 1903 or newer), so there are no breadcrumbs.\n";
+        return r;
+    }
+    auto name = [](const char* a, const wchar_t* w) {
+        if (a && *a)
+            return std::string(a);
+        if (w && *w)
+            return wideToUtf8(w);
+        return std::string("(unnamed)");
+    };
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs{};
+    if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput(&crumbs))) {
+        r += "GPU work in flight (\">>\" = where the GPU stopped):\n";
+        int lists = 0;
+        for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n && lists < 32; n = n->pNext, ++lists) {
+            const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+            const UINT count = n->BreadcrumbCount;
+            r += "  Command list " + name(n->pCommandListDebugNameA, n->pCommandListDebugNameW) + " on queue " +
+                 name(n->pCommandQueueDebugNameA, n->pCommandQueueDebugNameW) + ": " + std::to_string(done) + " of " +
+                 std::to_string(count) + " operations finished" + (done >= count ? " (all done)\n" : "\n");
+            if (done >= count || !n->pCommandHistory)
+                continue;
+            const UINT from = done > 12 ? done - 12 : 0, to = std::min(count, done + 6);
+            for (UINT i = from; i < to; ++i)
+                r += std::string(i == done ? "    >> " : "       ") + std::to_string(i) + " " +
+                     breadcrumbOpName(n->pCommandHistory[i]) + "\n";
+        }
+        if (lists == 0)
+            r += "  (none recorded)\n";
+    } else {
+        r += "No breadcrumbs (DRED auto-breadcrumbs were off).\n";
+    }
+    D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
+    if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA) {
+        char line[96];
+        std::snprintf(line, sizeof line, "\nGPU page fault at address 0x%llx\n", static_cast<unsigned long long>(fault.PageFaultVA));
+        r += line;
+        int k = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* a = fault.pHeadExistingAllocationNode; a && k < 16; a = a->pNext, ++k)
+            r += "  Still alive there: " + name(a->ObjectNameA, a->ObjectNameW) + "\n";
+        k = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* a = fault.pHeadRecentFreedAllocationNode; a && k < 16; a = a->pNext, ++k)
+            r += "  Recently freed there (used after free?): " + name(a->ObjectNameA, a->ObjectNameW) + "\n";
+    } else {
+        r += "\nNo GPU page fault recorded.\n";
+    }
+    return r;
+}
+
+bool isDeviceLost(HRESULT hr)
+{
+    return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG || hr == DXGI_ERROR_DEVICE_RESET ||
+           hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+}
+
+// Writes the GPU crash report once (later failures are the same crash).
+// Returns " GPU crash report: <path>." or "".
+std::string reportDeviceLost()
+{
+    static std::atomic<bool> done{false};
+    if (!g_dredDevice || done.exchange(true))
+        return {};
+    const std::string path = crash::writeFile("gpu-crash", dredReport(g_dredDevice));
+    if (path.empty())
+        return {};
+    log::error("The graphics card stopped: GPU crash report (DRED) saved to " + path);
+    return " GPU crash report: " + path + ".";
+}
+
 void check(HRESULT hr, const char* what)
 {
-    if (FAILED(hr))
-        throw std::runtime_error(std::string(what) + " failed (" + hex(hr) + ")");
+    if (FAILED(hr)) {
+        const std::string gpu = isDeviceLost(hr) ? reportDeviceLost() : std::string();
+        throw std::runtime_error(std::string(what) + " failed (" + hex(hr) + ")" + gpu);
+    }
 }
+
+std::string wideToUtf8(const wchar_t* w) { return toUtf8(w); }
 
 std::string toUtf8(const wchar_t* w)
 {
@@ -656,6 +777,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].allocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
+    m_commandList->SetName(L"Redline frame");
     {
         // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
         D3D12_QUERY_HEAP_DESC qd{};
@@ -680,6 +802,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].uploadAllocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_uploadList)),
           "CreateCommandList");
+    m_uploadList->SetName(L"Redline uploads");
     m_uploadList->Close();
 
     // Descriptor heaps: render targets, depth targets, and the shader-visible
@@ -732,6 +855,8 @@ D3D12Renderer::D3D12Renderer(Window& window)
 D3D12Renderer::~D3D12Renderer()
 {
     setMeshUploader(nullptr);
+    if (g_dredDevice == m_device.Get())
+        g_dredDevice = nullptr;
     if (m_queue && m_fence) {
         if (m_uploadListOpen) {
             m_uploadList->Close();
@@ -769,6 +894,19 @@ void D3D12Renderer::createDevice()
 #endif
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
+
+    // DRED (Device Removed Extended Data): if the graphics card ever stops,
+    // Windows records which GPU work was running and any bad GPU memory access,
+    // for bin/crashes/gpu-crash-*.txt. Costs next to nothing (Windows 10 2004+).
+    // REDLINE_NO_DRED=1 turns it off.
+    {
+        const char* noDred = std::getenv("REDLINE_NO_DRED");
+        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;
+        if (!(noDred && *noDred && std::strcmp(noDred, "0") != 0) && SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))) {
+            dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+            dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        }
+    }
 
     // Prefer the fastest graphics card (on laptops: the NVIDIA/AMD one, not
     // the one built into the CPU).
@@ -818,6 +956,9 @@ void D3D12Renderer::createDevice()
     }
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
+    g_dredDevice = m_device.Get();
+    crash::note("Graphics card", m_deviceName);
+    crash::note("Renderer", "Direct3D 12");
 
     // DLSS: on an NVIDIA card, load and start NVIDIA Streamline now (before
     // the swap chain, which it has to see). A no-op anywhere else.
@@ -826,6 +967,7 @@ void D3D12Renderer::createDevice()
         streamline::start(m_device.Get(), m_adapter.Get(), status);
         dlssStatus = status;
         log::info("DLSS: " + status);
+        crash::note("DLSS", status);
         reflexSupported = streamline::reflexAvailable();
         frameGenSupported = streamline::frameGenAvailable();
         frameGenMax = streamline::frameGenMaxMultiplier();
@@ -839,6 +981,7 @@ void D3D12Renderer::createDevice()
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     // Through Streamline when it is loaded: Frame Generation presents from this queue.
     check(streamline::createCommandQueue(m_device.Get(), q, &m_queue), "CreateCommandQueue");
+    m_queue->SetName(L"Redline main queue"); // names show in GPU crash reports and PIX
 
     ComPtr<IDXGIFactory5> factory5;
     if (SUCCEEDED(m_factory.As(&factory5))) {
@@ -2720,9 +2863,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         streamline::presentEnd();
     }
     m_stats.framesPresented = streamline::framesPresented();
-    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+    if (isDeviceLost(hr)) {
+        const std::string gpu = reportDeviceLost();
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
-                                 hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver.");
+                                 hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver." + gpu);
+    }
     check(hr, "Present");
 
     frame.fenceValue = ++m_lastSignaled;
