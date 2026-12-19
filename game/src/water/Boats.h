@@ -94,6 +94,7 @@ struct Boat {
     float thrustNow = 0.0f;    // N
     float propDepth = 0.0f;    // m below the surface (negative: out of the water, ventilating)
     float slamShake = 0.0f;    // decays: camera kick and the thump
+    bool asleep = false;       // tied up far from anyone: held still, no water forces worked out
 };
 
 class BoatSystem {
@@ -110,7 +111,9 @@ public:
     void clear();
 
     // Before the physics step: the water's forces, the engine, the wind (m/s, world xz).
-    void beforePhysics(WaterSystem& water, glm::vec2 wind, float dt);
+    // Boats tied up or at anchor more than kAwakeRange from `focus` (the player) sleep where they are.
+    void beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm::vec3 focus = glm::vec3(0.0f), bool useFocus = false);
+    static constexpr float kAwakeRange = 300.0f;
     // After it: positions and speeds for drawing and the driver.
     void afterPhysics(float dt);
 

@@ -264,7 +264,7 @@ Loads boatLoads(Boat& b, const BoatDesign& d, const HullModel& hull, const HullP
 
 } // namespace
 
-void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt)
+void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm::vec3 focus, bool useFocus)
 {
     JPH::BodyInterface& bi = m_physics.bodies();
     SeaSampler sea(water);
@@ -273,6 +273,17 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt)
         Boat& b = *bp;
         const BoatDesign& d = design(b);
         const HullModel& hull = boatHull(b.model);
+
+        // Tied up or anchored far from the player: hold it still and skip the water's sums.
+        const glm::vec2 off(b.current.position.x - focus.x, b.current.position.z - focus.z);
+        const bool sleep = useFocus && !b.driven && (b.moored || b.anchored) && glm::dot(off, off) > kAwakeRange * kAwakeRange;
+        if (sleep != b.asleep) {
+            b.asleep = sleep;
+            bi.SetGravityFactor(b.body, sleep ? 0.0f : 1.0f);
+            bi.SetLinearAndAngularVelocity(b.body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+        }
+        if (sleep)
+            continue;
 
         // --- The helm: throttle lever, engine spool, the outboard swinging ---
         if (!b.driven)

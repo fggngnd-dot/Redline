@@ -1328,7 +1328,10 @@ void Simulation::step(const SimInput& rawInput)
         m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
         m_playerBoat->controls.steer = input.drive.steer;
     }
-    m_boats->beforePhysics(*m_water, m_waterWind, kStep);
+    {
+        const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
+        m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
+    }
     {
         // How the body is doing changes how you move and shoot.
         const body::Effects fx = bodyEnabled ? m_body->effects() : body::Effects{};
