@@ -1,6 +1,7 @@
 #include "destruction/HeroSystem.h"
 
 #include "Pedestrians.h"
+#include "Random.h"
 #include "ShyTown.h"
 #include "World.h"
 #include "WorldMeshes.h"
@@ -92,7 +93,7 @@ std::vector<HeroSite> heroSites(const World& world)
             const District* d = world.districtAt(centre);
             if (!d || d->kind != DistrictKind::Industrial)
                 continue;
-            if ((mix(uint64_t(bx) * 73856093ull ^ uint64_t(bz) * 19349663ull) & 3u) != 0)
+            if ((mix(uint64_t(legacyBlock(bx)) * 73856093ull ^ uint64_t(legacyBlock(bz)) * 19349663ull) & 3u) != 0)
                 continue; // a quarter of the industrial blocks are even looked at
             const BlockPlan block = world.planBlock(bx, bz);
             if (block.kind != BlockKind::Urban)

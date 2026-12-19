@@ -354,6 +354,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
         geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
+        geo.halfSize = w->sizeMetres() * 0.5f;
         geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
         // Traffic drivers ease off on wet, snowy and icy roads (winter S2).

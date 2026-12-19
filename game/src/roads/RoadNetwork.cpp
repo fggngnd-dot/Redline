@@ -135,7 +135,7 @@ std::vector<glm::vec2> coastLine(const World& w)
         P best{{0, 0}, false, a};
         // March in from the open sea to the first land, then on inland.
         float landAt = -1.0f;
-        for (float r = 7400.0f; r > 2000.0f; r -= 20.0f) {
+        for (float r = w.sizeMetres() * 0.5f - 90.0f; r > 2000.0f; r -= 20.0f) {
             const glm::vec2 p = dir * r;
             const bool land = island.heightAt(p) > 0.5f && !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
             if (landAt < 0.0f && land)
@@ -896,7 +896,7 @@ bool RoadNetwork::alley(int bx, int bz, bool* alongX) const
     if (m_world.blockKind(bx, bz) != BlockKind::Urban)
         return false;
     const glm::vec2 c = m_world.blockMin(bx, bz) + glm::vec2(m_world.settings().blockSize * 0.5f);
-    Random rng(hashOf(m_world.settings().seed, 0xA11E7, bx, bz));
+    Random rng(hashOf(m_world.settings().seed, 0xA11E7, legacyBlock(bx), legacyBlock(bz)));
     uint64_t areaHash = 0;
     float share = 0.0f;
     if (const District* d = m_world.districtAt(c)) {
