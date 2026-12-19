@@ -2,9 +2,17 @@
 
 #include <redline/MeshBuilder.h>
 
+#include <redline/Log.h>
+#include <redline/Textures.h>
+
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -3402,7 +3410,176 @@ CarModelData buildCarModel(const CarDesign& d)
     if (backSeat)
         for (float x : {0.38f, -0.38f})
             out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
+    // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
+    if (d.livery == Livery::None)
+        loadCarPack(carSlug(d), out);
     return out;
+}
+
+// --- Blender-built cars (tools/cars/build_car.py) ---
+
+std::string carSlug(const CarDesign& d)
+{
+    std::string out;
+    for (char ch : d.make + " " + d.model) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c))
+            out += char(std::tolower(c));
+        else if (ch == ' ' || ch == '-')
+            if (!out.empty() && out.back() != '-')
+                out += '-';
+    }
+    while (!out.empty() && out.back() == '-')
+        out.pop_back();
+    return out;
+}
+
+std::string carDesignJson(const CarDesign& d)
+{
+    const BodyBuilder b(d);
+    const BodyDresser dress(d, b);
+    std::ostringstream o;
+    o.setf(std::ios::fixed);
+    o.precision(4);
+    auto v3 = [&](const glm::vec3& v) { o << "[" << v.x << ", " << v.y << ", " << v.z << "]"; };
+    static const char* kStyles[] = {"sedan", "hatchback", "muscle", "suv", "pickup", "coupe"};
+    o << "{\n  \"slug\": \"" << carSlug(d) << "\",\n  \"make\": \"" << d.make << "\",\n  \"model\": \"" << d.model << "\",\n";
+    o << "  \"style\": \"" << kStyles[int(d.style)] << "\",\n";
+    o << "  \"twoDoors\": " << (d.twoDoors ? "true" : "false") << ", \"bed\": " << (d.bed ? "true" : "false")
+      << ", \"grille\": " << (d.grille ? "true" : "false") << ", \"chromeTrim\": " << (d.chromeTrim ? "true" : "false")
+      << ", \"blackCladding\": " << (d.blackCladding ? "true" : "false") << ", \"trunkLid\": " << (dress.trunkLid() ? "true" : "false")
+      << ", \"electric\": " << (d.sound == EngineSound::Electric ? "true" : "false") << ",\n";
+    o << "  \"length\": " << d.length << ", \"width\": " << d.width << ", \"wheelbase\": " << d.wheelbase << ",\n";
+    o << "  \"frontAxleZ\": " << b.frontAxleZ() << ", \"rearAxleZ\": " << b.rearAxleZ() << ", \"archRadius\": " << b.archRadius() << ",\n";
+    o << "  \"wheelRadius\": " << d.wheelRadius << ", \"tyreWidth\": " << d.tyreWidth << ", \"frontTrack\": " << d.frontTrack
+      << ", \"rearTrack\": " << d.rearTrack << ",\n";
+    o << "  \"clearance\": " << d.clearance << ", \"bumperFront\": " << d.bumperFront << ", \"bumperRear\": " << d.bumperRear
+      << ", \"beltFront\": " << d.beltFront << ", \"beltRear\": " << d.beltRear << ",\n";
+    o << "  \"noseHeight\": " << d.noseHeight << ", \"cowlHeight\": " << d.cowlHeight << ", \"deckHeight\": " << d.deckHeight
+      << ", \"tailHeight\": " << d.tailHeight << ", \"roofHeight\": " << d.roofHeight << ",\n";
+    o << "  \"tumblehome\": " << d.tumblehome << ", \"planRoundness\": " << d.planRoundness << ", \"noseRake\": " << d.noseRake
+      << ", \"tailRake\": " << d.tailRake << ", \"spokes\": " << d.spokes << ",\n";
+    // Lines along the car (z, car frame).
+    o << "  \"windshieldZ\": " << b.zOf(dress.tWB()) << ", \"roofFrontZ\": " << b.zOf(dress.tRF()) << ", \"roofBackZ\": "
+      << b.zOf(dress.tRB()) << ", \"backlightZ\": " << b.zOf(dress.tBB()) << ",\n";
+    o << "  \"doorFrontZ\": " << b.zOf(dress.seamFront()) << ", \"doorMiddleZ\": " << b.zOf(dress.seamMiddle())
+      << ", \"doorRearZ\": " << (d.twoDoors ? b.zOf(dress.seamMiddle()) : b.zOf(dress.seamRear()))
+      << ", \"hoodRearZ\": " << b.zOf(dress.tWB() + 0.03f) << ", \"trunkFrontZ\": "
+      << (dress.trunkLid() ? b.zOf(dress.tBB() - 0.025f) : b.zOf(dress.tBB())) << ",\n";
+    // Seats and the wheel (CarModels interior / buildCarModel).
+    const float seatZ = b.zOf(dress.tWB()) - 0.75f;
+    const float hipY = d.clearance + 0.38f;
+    const bool rearRow = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors);
+    o << "  \"seatZ\": " << seatZ << ", \"hipY\": " << hipY << ", \"rearRow\": " << (rearRow ? "true" : "false") << ",\n";
+    o << "  \"steeringWheel\": ";
+    v3({0.37f, hipY + 0.36f, seatZ + 0.44f});
+    o << ",\n";
+    // The body's outline from tail to nose (what the crash structure is built from), finely.
+    const int farSeg[SegCount] = {1, 1, 2, 2, 3, 3};
+    std::vector<float> ends; // the nose and tail turn fast: sample them finely
+    for (int k = 1; k < 120; ++k) {
+        const float e = 0.05f * std::pow(float(k) / 120.0f, 1.5f);
+        ends.push_back(e);
+        ends.push_back(1.0f - e);
+    }
+    const BodyGrid g = b.build(241, farSeg, ends);
+    o << "  \"sections\": [\n";
+    for (size_t i = 0; i < g.st.size(); ++i) {
+        const Station& st = g.st[i];
+        o << "    [" << st.z << ", " << st.halfWidth << ", " << st.bottom << ", " << st.belt << ", " << st.top << ", "
+          << st.cabin << ", " << st.roofHalf << "]" << (i + 1 < g.st.size() ? ",\n" : "\n");
+    }
+    o << "  ]\n}\n";
+    return o.str();
+}
+
+namespace {
+
+template <class T> bool readPod(std::istream& f, T& v) { return bool(f.read(reinterpret_cast<char*>(&v), sizeof(T))); }
+
+// One mesh of a pack, zlib-packed as arrays: positions (float x3), normals (snorm16 x3), sRGB
+// colours (unorm16 x3), materials (uint16), uvs (float x2), then the triangles (uint32 x3).
+bool readPackMesh(std::istream& f, std::string& name, MeshData& m)
+{
+    uint32_t nameLen = 0, vcount = 0, icount = 0, packed = 0;
+    if (!readPod(f, nameLen) || nameLen > 64)
+        return false;
+    name.assign(nameLen, '\0');
+    if (!f.read(name.data(), nameLen) || !readPod(f, vcount) || !readPod(f, icount) || !readPod(f, packed) ||
+        vcount > 4000000u || icount > 12000000u || packed > 400000000u)
+        return false;
+    std::vector<char> zipped(packed);
+    if (!f.read(zipped.data(), std::streamsize(packed)))
+        return false;
+    const size_t want = size_t(vcount) * 34u + size_t(icount) * 4u;
+    std::vector<uint8_t> raw;
+    if (!redline::inflateZlib(zipped.data(), zipped.size(), want, raw) || raw.size() != want)
+        return false;
+    const uint8_t* at = raw.data();
+    auto take = [&](void* dst, size_t bytes) {
+        std::memcpy(dst, at, bytes);
+        at += bytes;
+    };
+    std::vector<float> pos(size_t(vcount) * 3u), uv(size_t(vcount) * 2u);
+    std::vector<int16_t> nrm(size_t(vcount) * 3u);
+    std::vector<uint16_t> col(size_t(vcount) * 3u), mat(vcount);
+    take(pos.data(), pos.size() * 4u);
+    take(nrm.data(), nrm.size() * 2u);
+    take(col.data(), col.size() * 2u);
+    take(mat.data(), mat.size() * 2u);
+    take(uv.data(), uv.size() * 4u);
+    m.indices.resize(icount);
+    take(m.indices.data(), size_t(icount) * 4u);
+    m.vertices.resize(vcount);
+    for (size_t i = 0; i < vcount; ++i) {
+        Vertex& v = m.vertices[i];
+        v.position = {pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]};
+        const glm::vec3 n{float(nrm[i * 3]) / 32767.0f, float(nrm[i * 3 + 1]) / 32767.0f, float(nrm[i * 3 + 2]) / 32767.0f};
+        v.normal = glm::length(n) > 1e-6f ? glm::normalize(n) : glm::vec3(0.0f, 1.0f, 0.0f);
+        v.color = {float(col[i * 3]) / 65535.0f, float(col[i * 3 + 1]) / 65535.0f, float(col[i * 3 + 2]) / 65535.0f};
+        v.material = float(mat[i]);
+        v.uv = {uv[i * 2], uv[i * 2 + 1]};
+        v.layer = -1.0f;
+        m.bounds.include(v.position);
+    }
+    for (uint32_t i : m.indices)
+        if (i >= vcount)
+            return false;
+    return true;
+}
+
+} // namespace
+
+bool loadCarPack(const std::string& slug, CarModelData& out)
+{
+    const std::string path = redline::assetPath("cars/" + slug + "/" + slug + ".carpack");
+    std::ifstream f(path, std::ios::binary);
+    if (!f)
+        return false;
+    char magic[8];
+    uint32_t count = 0;
+    if (!f.read(magic, 8) || std::memcmp(magic, "RLCARPK2", 8) != 0 || !readPod(f, count) || count > 16) {
+        redline::log::warn("Car pack " + path + " is not a car pack: the lofted body is used");
+        return false;
+    }
+    MeshData body, glass, mid, far;
+    for (uint32_t k = 0; k < count; ++k) {
+        std::string name;
+        MeshData m;
+        if (!readPackMesh(f, name, m)) {
+            redline::log::warn("Car pack " + path + " is cut short: the lofted body is used");
+            return false;
+        }
+        (name == "body" ? body : name == "glass" ? glass : name == "mid" ? mid : name == "far" ? far : m) = std::move(m);
+    }
+    if (body.empty() || far.empty())
+        return false;
+    out.body = std::move(body);
+    out.glass = std::move(glass);
+    out.bodyMid = std::move(mid);
+    out.bodyFar = std::move(far);
+    out.modelled = true;
+    return true;
 }
 
 } // namespace sandbox

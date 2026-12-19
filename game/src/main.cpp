@@ -668,6 +668,7 @@ struct Options {
     std::string settingsFile;
     std::string writeHandling; // --write-handling FILE: every car's built-in handling as a handling file, then quit
     std::string writePopulation; // --write-population FILE: the built-in population table as a file, then quit
+    std::string exportCarDesigns; // --export-car-designs DIR: every everyday car's measurements (tools/cars), then quit
     int greetAt = -1;            // --greet-at N: say hello to the person in front at frame N (screenshots)
     bool greetNeedle = false;    // --needle-at N: needle them instead
     std::string devTest;   // --dev-test LABEL FRAME: press a dev menu button (screenshots)
@@ -1166,6 +1167,8 @@ Options parseOptions(int argc, char** argv)
             o.writeHandling = argv[++i];
         } else if (!std::strcmp(argv[i], "--write-population") && i + 1 < argc) {
             o.writePopulation = argv[++i];
+        } else if (!std::strcmp(argv[i], "--export-car-designs") && i + 1 < argc) {
+            o.exportCarDesigns = argv[++i];
         } else if (!std::strcmp(argv[i], "--greet-at") && i + 1 < argc) {
             o.greetAt = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--needle-at") && i + 1 < argc) {
@@ -1258,6 +1261,7 @@ redline::ChunkGenerator chunkGenerator(std::shared_ptr<const sandbox::World> wor
 constexpr float kFarDetailRange = 2000.0f;
 // Cars closer than this get their detailed body (~110k triangles: shut lines, lamps, cabin).
 constexpr float kCarDetailDistance = 32.0f;
+constexpr float kCarMidDistance = 14.0f; // Blender-built cars: past this the lighter near body (no cabin details)
 // The skyline takes over from the streamed buildings here: any point nearer
 // than kFarDetailRange is always inside a loaded chunk.
 constexpr float kSkylineFrom = kFarDetailRange - 40.0f;
@@ -1339,6 +1343,24 @@ int run(int argc, char** argv)
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
         std::printf("Wrote %s (%zu cars)\n", opt.writeHandling.c_str(), models.size());
+        return 0;
+    }
+    if (!opt.exportCarDesigns.empty()) {
+        // Every everyday car's measurements for the Blender car builder (tools/cars/build_car.py).
+        int n = 0;
+        for (const sandbox::CarDesign& d : sandbox::carCatalogue()) {
+            if (d.livery != sandbox::Livery::None)
+                continue;
+            const std::string path = opt.exportCarDesigns + "/" + sandbox::carSlug(d) + ".json";
+            std::FILE* f = std::fopen(path.c_str(), "wb");
+            if (!f)
+                return 1;
+            const std::string text = sandbox::carDesignJson(d);
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+            ++n;
+        }
+        std::printf("Wrote %d car designs to %s\n", n, opt.exportCarDesigns.c_str());
         return 0;
     }
     if (!opt.writePopulation.empty()) {
@@ -1640,6 +1662,7 @@ int run(int argc, char** argv)
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
         std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> bodyMid; // Blender-built cars: the lighter near body past kCarMidDistance
         std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
     };
     std::vector<CarMeshes> carMeshes;
@@ -1650,6 +1673,8 @@ int run(int argc, char** argv)
             CarMeshes cm;
             cm.body = std::make_unique<redline::Mesh>(m.body);
             cm.bodyFar = std::make_unique<redline::Mesh>(m.bodyFar);
+            if (!m.bodyMid.empty())
+                cm.bodyMid = std::make_unique<redline::Mesh>(m.bodyMid);
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
@@ -4569,7 +4594,10 @@ int run(int argc, char** argv)
             const CarMeshes& cm = carMeshes[size_t(model)];
             const glm::mat3 r = glm::mat3_cast(rot);
             if (!bodyDrawn) {
-                instances.push_back({bodyOverride ? bodyOverride : (near ? cm.body : cm.bodyFar).get(), r, pos, params});
+                const redline::Mesh* bodyMesh = (near ? cm.body : cm.bodyFar).get();
+                if (near && cm.bodyMid && dist > kCarMidDistance)
+                    bodyMesh = cm.bodyMid.get();
+                instances.push_back({bodyOverride ? bodyOverride : bodyMesh, r, pos, params});
                 if (near && !bodyOverride)
                     instances.back().shadowMesh = cm.bodyFar.get(); // far shadow cascades: the far model
                 if (near && cm.glass)

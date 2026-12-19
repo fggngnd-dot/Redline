@@ -143,6 +143,8 @@ struct CarShape {
 struct CarModelData {
     CarShape shape;
     redline::MeshData body, bodyFar;     // near (detailed, with the cabin inside) and far (simple, opaque glass) versions
+    redline::MeshData bodyMid;           // Blender-built cars only: a lighter near body (no cabin details) past ~15 m
+    bool modelled = false;               // body, glass and far body come from a Blender-built pack (loadCarPack)
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
@@ -175,6 +177,16 @@ struct CarModelData {
     float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
     glm::vec3 tankCentre{0.0f};
 };
+
+// Blender-built cars (tools/cars/build_car.py): a model's folder name under assets/cars/
+// ("toyoyo-calmly"), and every measurement the builder needs, as JSON (the body's lines, axles,
+// shut lines, seats), so that the modelled body lines up with the crash structure and the drivers.
+// RedlineSandbox --export-car-designs DIR writes them.
+std::string carSlug(const CarDesign& design);
+std::string carDesignJson(const CarDesign& design);
+// Reads assets/cars/<slug>/<slug>.carpack into the model (body, glass, mid and far bodies). False if
+// there is none (the lofted body stays). buildCarModel calls it for every everyday car.
+bool loadCarPack(const std::string& slug, CarModelData& model);
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);

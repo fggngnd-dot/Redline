@@ -161,6 +161,42 @@ int main()
         std::printf("Handling file %s%s\n%s", path.c_str(), read ? "" : " (unreadable)", report.c_str());
         check(read && report.empty(), "the handling file reads with no problems", double(report.size()));
     }
+    // Blender-built bodies (tools/cars/build_car.py): every everyday car has one, the same size as
+    // its design (the crash structure and the seats come from the design), with its lighter copies.
+    if (!only) {
+        int modelled = 0, everyday = 0;
+        for (size_t mi = 0; mi < models.size(); ++mi) {
+            const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];
+            if (d.livery != sandbox::Livery::None)
+                continue;
+            ++everyday;
+            const sandbox::CarModelData& m = models[mi];
+            if (!m.modelled)
+                continue;
+            ++modelled;
+            redline::Bounds b;
+            for (const redline::Vertex& v : m.body.vertices)
+                b.include(v.position);
+            const std::string name = d.make + " " + d.model;
+            std::printf("  %-24s body %6zu tris, mid %6zu, far %5zu; %.2f x %.2f x %.2f m\n", name.c_str(), m.body.indices.size() / 3,
+                        m.bodyMid.indices.size() / 3, m.bodyFar.indices.size() / 3, double(b.max.x - b.min.x), double(b.max.y),
+                        double(b.max.z - b.min.z));
+            check(std::abs((b.max.z - b.min.z) - d.length) < 0.08f, (name + ": the modelled body is the design's length (m)").c_str(),
+                  double(b.max.z - b.min.z));
+            check(b.max.x < d.width * 0.5f + 0.3f && b.max.x > d.width * 0.5f, (name + ": as wide, mirrors out (m)").c_str(),
+                  double(b.max.x));
+            check(b.max.y < d.roofHeight + 0.1f && b.max.y > d.roofHeight - 0.05f, (name + ": as tall (m)").c_str(), double(b.max.y));
+            check(!m.glass.empty() && m.bodyFar.indices.size() / 3 < 12000 && m.bodyMid.indices.size() < m.body.indices.size(),
+                  (name + ": glass, a lighter mid body and a far body under 12k triangles").c_str(), double(m.bodyFar.indices.size() / 3));
+            bool seated = true;
+            for (const glm::vec3& seat : m.seats)
+                seated = seated && seat.x > b.min.x && seat.x < b.max.x && seat.y < b.max.y && seat.z > b.min.z && seat.z < b.max.z;
+            check(seated, (name + ": every seat inside the body").c_str(), double(m.seats.size()));
+        }
+        check(modelled == everyday, "every everyday car has its Blender-built body (assets/cars)", modelled);
+        sandbox::CarModelData none;
+        check(!sandbox::loadCarPack("no-such-car", none) && !none.modelled, "a model with no pack keeps the lofted body", 0);
+    }
     std::printf("%-26s %8s %8s %8s %9s %8s %8s\n", "car", "0-100 s", "top km/h", "100-0 m", "corner g", "drift deg", "ride cm");
     for (size_t mi = 0; mi < models.size(); ++mi) {
         const sandbox::CarDesign& d = sandbox::carCatalogue()[mi];

@@ -80,6 +80,21 @@ const std::string& assetRoot()
 
 std::string assetPath(const std::string& relative) { return assetRoot() + "/" + relative; }
 
+bool inflateZlib(const void* data, size_t size, size_t expected, std::vector<uint8_t>& out)
+{
+    if (size > size_t(INT32_MAX))
+        return false;
+    int len = 0;
+    char* raw = stbi_zlib_decode_malloc_guesssize(static_cast<const char*>(data), int(size),
+                                                  expected > 0 && expected < size_t(INT32_MAX) ? int(expected) : int(size) * 4,
+                                                  &len);
+    if (!raw)
+        return false;
+    out.assign(reinterpret_cast<uint8_t*>(raw), reinterpret_cast<uint8_t*>(raw) + len);
+    STBI_FREE(raw);
+    return true;
+}
+
 bool fileExists(const std::string& path)
 {
     std::error_code ec;

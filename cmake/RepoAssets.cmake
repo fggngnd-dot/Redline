@@ -6,6 +6,8 @@
 #   assets/collapses            hero collapses baked by RedlineBakeHeroes (tools/bake/BakeHeroes.cpp)
 #   assets/characters/<name>/   character packs: shape + baked skin maps
 #                               (tools/characters/build_character.py)
+#   assets/cars/<model>/        car packs: Blender-built bodies, glass and LODs
+#                               (tools/cars/build_car.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
@@ -17,7 +19,8 @@ file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/characters/*.faceuv"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.garment"
      "${CMAKE_SOURCE_DIR}/assets/characters/*.expr"
-     "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg")
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg"
+     "${CMAKE_SOURCE_DIR}/assets/cars/*.carpack")
 foreach(_file ${REDLINE_REPO_ASSETS})
     file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets" "${_file}")
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/${_rel}" COPYONLY)
