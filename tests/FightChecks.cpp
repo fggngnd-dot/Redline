@@ -269,6 +269,15 @@ int main()
     // --- A held person slammed into a car ---
     {
         // Bare hands (if the gun was kept, F would not grab), and well away from the last fight.
+        // The brawler who took the pistol is let go and guns lying about are picked up, so
+        // a dropped pistol going off (an 18% chance) can't break up the grab.
+        sim.fight().clear();
+        for (auto& pp : sim.pedestrians().people())
+            if (pp->inFight) {
+                pp->inFight = false;
+                pp->state = Pedestrian::State::Walking;
+                pp->stateTime = 0.0f;
+            }
         sim.combat().select(combat::WeaponId::Fists);
         sim.combat().take(combat::WeaponId::Pistol);
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 40.0f, sim.player().yaw());
