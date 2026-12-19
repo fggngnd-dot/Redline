@@ -100,6 +100,13 @@ target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 # (pull over for a warning or ticket, flee for stars, felony stop -> booked).
 add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
 target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
+
+# Ending a chase: the geometry of the PIT, spike strips and roadblocks, then
+# the real thing downtown (spun round, tyres going down, a block set ahead of
+# the suspect by cars that drove there, and boxed in and pulled out of the car).
+add_executable(RedlinePursuitChecks PursuitChecks.cpp)
+target_link_libraries(RedlinePursuitChecks PRIVATE RedlineGame)
+
 # Recorded sound: every recording the game names loads, engines cover the rev
 # range, the demos render cleanly, and no Voice in the code synthesises sound.
 add_executable(RedlineSoundChecks SoundChecks.cpp)
