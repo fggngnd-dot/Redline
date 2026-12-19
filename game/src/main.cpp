@@ -106,6 +106,7 @@
 #include "Signs.h"
 #include "combat/CombatView.h"
 #include "ui/Controls.h"
+#include "ui/EmoteWheel.h"
 #include "ui/FrontEnd.h"
 #include "ui/Settings.h"
 #include "wild/WildCountry.h"
@@ -354,6 +355,7 @@ bool writeRadioDemo(const std::string& path)
 //                              other (offset head-on) and one rolls (screenshots of the soft-body damage)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
+//   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
@@ -579,6 +581,8 @@ struct Options {
     bool bodyPanel = false;   // --body-panel: the body / pocket panel open
     bool nobody = false;      // --nobody: no body simulation
     long wheelAt = -1;
+    int emote = -1;
+    long emoteAt = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
@@ -933,6 +937,9 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
             for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
             o.hasOrbit = true;
+        } else if (!std::strcmp(argv[i], "--emote") && i + 2 < argc) {
+            o.emote = std::strtol(argv[++i], nullptr, 10);
+            o.emoteAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--wheel-at") && i + 1 < argc) {
             o.wheelAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--shove-at") && i + 2 < argc) {
@@ -1580,6 +1587,7 @@ int run(int argc, char** argv)
     sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
     sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
+    sandbox::ui::EmoteWheel emoteWheel;
     std::unique_ptr<redline::Mesh> humanMesh;
     if (opt.runtimeBody) {
         sandbox::CharacterLook look = sim.playerLook();
@@ -1704,6 +1712,7 @@ int run(int argc, char** argv)
     std::unique_ptr<sandbox::body::BodyShops> bodyShops;
     sandbox::body::BodyView bodyView;
     bodyView.loadHud();
+    emoteWheel.loadHud();
     // Substations and the power grid; being seen (detection meters, dumpsters, cameras).
     sandbox::power::PowerView powerView;
     sandbox::stealth::StealthView stealthView;
@@ -3903,6 +3912,23 @@ int run(int argc, char** argv)
         {
             const bool onFootNow = !flying && !driving && sim.player().state() == sandbox::Player::State::OnFoot;
             in.hunting = huntingView.readInput(window, sim.hunting(), onFootNow);
+            // The emote wheel (hold the middle mouse button): gestures on the spot.
+            {
+                sandbox::Player& pl = sim.player();
+                const bool armed = sim.combat().current() != sandbox::combat::WeaponId::Fists;
+                const bool fighting = pl.fightStance.mode != sandbox::fight::Stance::Mode::Off;
+                // (the fly camera doesn't stop one: test runs film emotes with it)
+                const bool free = pl.state() == sandbox::Player::State::OnFoot && !armed && !fighting;
+                const int pick = emoteWheel.readInput(window, free && onFootNow && !combatView.wheelOpen() && !mapOpen);
+                if (pick >= 0)
+                    pl.emote.start(sandbox::motion::Emote(pick));
+                if (frame == opt.emoteAt && opt.emote >= 0)
+                    pl.emote.start(sandbox::motion::Emote(opt.emote));
+                const glm::vec3 v = pl.velocity();
+                if (pl.emote.emote >= 0 && (!free || glm::length(glm::vec2(v.x, v.z)) > 0.6f))
+                    pl.emote.stop();
+                pl.emote.step(dt);
+            }
             if (opt.sense)
                 in.hunting.sense = true;
             if (frame == opt.pressEAt)
@@ -4055,7 +4081,7 @@ int run(int argc, char** argv)
         if (audio)
             audio->paused = frontEnd.pausesGame() || mapOpen;
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
-        const bool wheelOpen = combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
         chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
@@ -4451,6 +4477,8 @@ int run(int argc, char** argv)
                     g = {redline::anim::Grip::Fist, redline::anim::Grip::Fist};
                 else if (pl.diceStance.blend > 0.2f)
                     g = sandbox::dice::gripsFor(pl.diceStance);
+                if (pl.emote.emote >= 0 && pl.emote.blend > 0.2f)
+                    g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -5124,6 +5152,7 @@ int run(int argc, char** argv)
         towerView->drawHud(*tower, renderer, size, flying || warming || hideHud || dashNow);
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
+        emoteWheel.drawHud(renderer, size);
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,

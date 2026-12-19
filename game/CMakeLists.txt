@@ -40,8 +40,10 @@ add_library(RedlineGame STATIC
     src/fight/FightView.h
     src/motion/Activities.cpp
     src/motion/Hands.cpp
+    src/motion/Emotes.cpp
     src/motion/Activities.h
     src/motion/Hands.h
+    src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp
@@ -317,6 +319,7 @@ add_library(RedlineGame STATIC
     src/ui/Captions.cpp
     src/ui/Captions.h
     src/ui/Controls.cpp
+    src/ui/EmoteWheel.cpp
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h
