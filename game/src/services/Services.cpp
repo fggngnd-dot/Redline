@@ -812,7 +812,7 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
             const bool heard = d.kind == Disturbance::Kind::Gunshot && dist < 60.0f;
             if (!heard && (glm::dot(to, e.facing) < -0.2f || !canSee(physics, e.at, d.position + glm::vec3(0, 0.5f, 0))))
                 continue;
-            const int stars = d.kind == Disturbance::Kind::Gunshot ? 3 : d.kind == Disturbance::Kind::WeaponShown ? 2 : 2;
+            const int stars = d.stars != 0 ? int(d.stars) : d.kind == Disturbance::Kind::Gunshot ? 3 : 2;
             crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
             break;
         }
