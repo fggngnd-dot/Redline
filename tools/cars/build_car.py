@@ -1532,6 +1532,44 @@ def add_lamps(part, surf, design, style, end, lens_part=None, fine=True):
             dome(part, (x, y, front - 0.001), (0.0, 0.0, 1.0), rp, rp * 0.3, lamp_look(0), sides=24 if fine else 10,
                  rings=4 if fine else 2)
 
+        # Multi-element LED headlamps: a row of small square cells, each a chrome reflector
+        # pocket with its LED chip and a tiny lens, black fins between them (style "leds": N).
+        nled = 0 if tail else sh.get("leds", 0)
+        for k in range(nled):
+            u = -0.62 + 1.24 * (k + 0.5) / nled
+            x, y = at(u, -0.1)
+            x *= side
+            zf = _face_z(surf, x, y)
+            if zf is None:
+                continue
+            kk = 0.5 * (u + 1.0)
+            cw = min(0.5 * rx * 1.24 / nled, 0.024)
+            ch = min(0.32 * ry * (1.0 - taper * kk), 0.02)
+            front = zf - 0.012
+            depth = 0.016
+            mid = front - depth * 0.5
+            B = np.eye(3)
+            flat_box(part, (x, y, front - depth), B, (cw, ch, 0.001), L_PROJ_SHROUD)          # the back of the pocket
+            for sy in (1.0, -1.0):                                                            # its top and bottom
+                flat_box(part, (x, y + sy * ch, mid), B, (cw, 0.001, depth * 0.5), L_PROJ_SHROUD)
+            for sx in (1.0, -1.0):                                                            # the fins either side
+                flat_box(part, (x + sx * cw, y, mid), B, (0.0012, ch * 1.08, depth * 0.5 + 0.001), L_LAMP_BASIN)
+            if fine:
+                flat_box(part, (x, y, front - depth + 0.003), B, (cw * 0.28, ch * 0.28, 0.0015), L_LAMP_BEZEL)  # the chip's board
+            flat_box(part, (x, y, front - depth + 0.005), B, (cw * 0.16, ch * 0.16, 0.0012), lamp_look(0))  # the LED
+            dome(part, (x, y, front - 0.004), (0.0, 0.0, 1.0), min(cw, ch) * 0.7, min(cw, ch) * 0.25, lamp_look(0),
+                 sides=16 if fine else 8, rings=3 if fine else 1)
+        if not tail and sh.get("indicatorStrip"):
+            # A sequential amber strip along the bottom edge of the lamp.
+            strip = []
+            for t in np.linspace(-0.7, 0.7, 20):
+                x, y = at(t, -0.72)
+                zf = _face_z(surf, x * side, y)
+                if zf is not None:
+                    strip.append((x * side, y, zf - 0.014))
+            if len(strip) > 2:
+                tube(part, strip, 0.0032, lamp_look(3), sides=8 if fine else 4)
+
         # LED light guides (the daytime running lights).
         path = []
         if drl == "brow":

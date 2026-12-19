@@ -10,8 +10,10 @@
     "p": 3.5,
     "sweep": 0.025,
     "taper": 0.3,
-    "projectors": 2,
-    "drl": "ring"
+    "projectors": 0,
+    "drl": "ring",
+    "leds": 5,
+    "indicatorStrip": true
   },
   "grille": {
     "rx": 0.3,
