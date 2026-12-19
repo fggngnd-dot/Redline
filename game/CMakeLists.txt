@@ -122,6 +122,16 @@ add_library(RedlineGame STATIC
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatHull.cpp
+    src/water/BoatHull.h
+    src/water/BoatMeshes.cpp
+    src/water/BoatMeshes.h
+    src/water/Boats.cpp
+    src/water/Boats.h
+    src/water/WaterSystem.cpp
+    src/water/WaterSystem.h
+    src/water/Waves.cpp
+    src/water/Waves.h
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h
@@ -156,6 +166,10 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/AirSupport.cpp
+    src/services/AirSupport.h
+    src/services/HelicopterModel.cpp
+    src/services/HelicopterModel.h
     src/services/PursuitTactics.cpp
     src/services/PursuitTactics.h
     src/services/K9.h
@@ -338,6 +352,24 @@ add_library(RedlineGame STATIC
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
+    # Street dice: craps on the kerb with real thrown dice.
+    src/dice/Craps.cpp
+    src/dice/Craps.h
+    src/dice/DiceAudio.cpp
+    src/dice/DiceAudio.h
+    src/dice/DicePlayer.cpp
+    src/dice/DicePose.cpp
+    src/dice/DicePose.h
+    src/dice/DiceSim.cpp
+    src/dice/DiceSites.cpp
+    src/dice/DiceSystem.cpp
+    src/dice/DiceSystem.h
+    src/dice/DiceTable.h
+    src/dice/DiceTrouble.cpp
+    src/dice/DiceView.cpp
+    src/dice/DiceView.h
+    src/dice/DicePhysics.cpp
+    src/dice/DicePhysics.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
