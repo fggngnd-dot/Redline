@@ -87,6 +87,16 @@ struct Environment {
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
+    // The lake and sea's waves (water milestone 1): Gerstner waves the game's
+    // physics reads too (game/src/water/Waves.h), and how much of them reaches
+    // each 80 m cell round the camera. Drawn on the wave patch (params.w flag 512).
+    struct WaterWaves {
+        glm::vec4 waves[16]{};   // per wave: direction (rad), wavenumber k, amplitude (m), phase at the grid origin
+        glm::vec4 info{0.0f};    // x waves, y steepness Q, z seconds since the phases, w 1 = patch drawn
+        glm::vec4 grid[25]{};    // 10 x 10 exposures (0..1), four to a row
+        glm::vec4 gridInfo{0.0f};// x, y the grid's low corner (world X/Z), z 1 / cell size, w sum of k * amplitude
+        glm::vec4 look{0.0f};    // x whitecap cover (0..1), y rough-sea murk, z spare, w wind direction (rad)
+    } water;
 
     // Ready-made times of day.
     enum class TimeOfDay { Noon, GoldenHour, Dusk, Night, Count };

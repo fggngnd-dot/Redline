@@ -112,6 +112,10 @@ add_library(RedlineGame STATIC
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
     src/weather/WeatherSystem.h
+    src/water/WaterSystem.cpp
+    src/water/WaterSystem.h
+    src/water/Waves.cpp
+    src/water/Waves.h
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h

@@ -698,6 +698,12 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         sh.set("uShadowMap", 0);
         sh.set("uWetness", env.wetness);
         sh.set("uWind", glm::vec4(env.wind, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)));
+        // The lake and sea's waves (water milestone 1), shared with the game's physics.
+        glUniform4fv(sh.location("uWaves"), 16, &env.water.waves[0].x);
+        sh.set("uWaveInfo", env.water.info);
+        glUniform4fv(sh.location("uWaveGrid"), 25, &env.water.grid[0].x);
+        sh.set("uWaveGridInfo", env.water.gridInfo);
+        sh.set("uWaveLook", env.water.look);
         sh.set("uGrime", glm::vec4(grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f, 0.0f));
         sh.set("uNightLights", env.nightLights);
         sh.set("uTime", env.time);

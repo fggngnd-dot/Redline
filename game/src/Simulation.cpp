@@ -351,6 +351,19 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
     }
+    {
+        // The water knows where the lake, the sea and the rivers are.
+        water::WaterGeography geo;
+        const World* w = m_world.get();
+        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
+        geo.inRiver = [w](glm::vec2 p) {
+            const RiverInfo r = w->island().river(p);
+            return r.distance < r.halfWidth;
+        };
+        geo.halfSize = w->sizeMetres() * 0.5f;
+        geo.stillLevel = kWaterLevel;
+        m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
+    }
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
@@ -1146,6 +1159,12 @@ void Simulation::step(const SimInput& rawInput)
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
+    {
+        // The waves follow the weather over the water near the camera.
+        const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
+        const weather::WeatherHere here = m_weather->at(focus);
+        m_water->step(kStep, {here.wind.x, here.wind.z}, here.severity, focus);
+    }
     if (m_bustedTimer > 0.0f || m_wastedTimer > 0.0f) {
         input = SimInput{};
         input.cameraYaw = rawInput.cameraYaw;

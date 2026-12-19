@@ -128,3 +128,10 @@ target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+
+# Kaskaw's water (water milestone 1): the wind-wave growth law, the sea state
+# the waves hold, the height solve and the shaders' copy of the wave formula,
+# crests that never loop, sheltered rivers and shores, gales that build over
+# minutes, determinism, Lake Kaskaw in a west wind.
+add_executable(RedlineWaterChecks WaterChecks.cpp)
+target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)

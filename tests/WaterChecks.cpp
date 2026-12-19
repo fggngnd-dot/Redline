@@ -1,0 +1,255 @@
+// Kaskaw's water (water milestone 1): the wind-wave growth law matches the
+// forecasters' numbers, the waves hold the significant height the sea state
+// asks for, the CPU's height solve lands on the surface the shaders draw,
+// the shaders' formula (copied here line for line) agrees with the game's,
+// crests never loop even in a storm, sheltered water stays calm, gales build
+// over minutes with the chop first, and the same seed gives the same sea.
+//
+// Run RedlineWaterChecks; non-zero exit if any check failed.
+
+#include "Island.h"
+#include "water/WaterSystem.h"
+#include "water/Waves.h"
+
+#include <cmath>
+#include <cstdio>
+#include <glm/glm.hpp>
+#include <string>
+
+using namespace sandbox;
+using namespace sandbox::water;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.4f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+bool near(double a, double b, double frac) { return std::abs(a - b) <= std::abs(b) * frac; }
+
+// The shaders' lakeWaves() (GLShaders.inl / D3D12Shaders.inl), copied line for
+// line from GLSL so a change to one without the other shows up here.
+glm::vec3 shaderLakeWaves(const Packed& p, glm::vec2 xz, float detail, glm::vec3& normal, float& crest)
+{
+    auto waveExposure = [&](glm::vec2 q) {
+        glm::vec2 g = glm::clamp((q - glm::vec2(p.gridInfo.x, p.gridInfo.y)) * p.gridInfo.z - 0.5f, glm::vec2(0.0f), glm::vec2(9.0f));
+        glm::ivec2 i0 = glm::min(glm::ivec2(glm::floor(g)), glm::ivec2(8));
+        glm::vec2 t = g - glm::vec2(i0);
+        int n00 = i0.y * 10 + i0.x;
+        float a = p.grid[size_t(n00 / 4)][n00 % 4];
+        float b = p.grid[size_t((n00 + 1) / 4)][(n00 + 1) % 4];
+        float c = p.grid[size_t((n00 + 10) / 4)][(n00 + 10) % 4];
+        float d = p.grid[size_t((n00 + 11) / 4)][(n00 + 11) % 4];
+        return glm::mix(glm::mix(a, b, t.x), glm::mix(c, d, t.x), t.y);
+    };
+    float e = glm::clamp(waveExposure(xz), 0.0f, 1.0f);
+    float slope = p.gridInfo.w * e;
+    float side = slope > p.info.y ? p.info.y / slope : 1.0f;
+    glm::vec2 rel = xz - glm::vec2(p.gridInfo.x, p.gridInfo.y);
+    int count = int(p.info.x + 0.5f);
+    glm::vec3 disp(0.0f);
+    glm::vec3 n(0.0f, 1.0f, 0.0f);
+    glm::vec3 jac(0.0f);
+    for (int i = 0; i < 16; ++i) {
+        if (i >= count)
+            break;
+        glm::vec4 w = p.waves[size_t(i)];
+        glm::vec2 d(std::cos(w.x), std::sin(w.x));
+        float a = w.z * e * (w.y > 0.6f ? detail : 1.0f);
+        float h = a * side;
+        float ph = w.y * glm::dot(d, rel) + w.w - std::sqrt(9.81f * w.y) * p.info.z;
+        float c = std::cos(ph), sn = std::sin(ph);
+        disp.x += h * d.x * c;
+        disp.z += h * d.y * c;
+        disp.y += a * sn;
+        n.x -= d.x * w.y * a * c;
+        n.z -= d.y * w.y * a * c;
+        n.y -= w.y * h * sn;
+        jac -= w.y * h * sn * glm::vec3(d.x * d.x, d.y * d.y, d.x * d.y);
+    }
+    normal = glm::normalize(n);
+    float squeeze = 1.0f - ((1.0f + jac.x) * (1.0f + jac.y) - jac.z * jac.z);
+    crest = glm::clamp(squeeze * 2.0f, 0.0f, 1.0f);
+    return disp;
+}
+
+// A test lake: land west of x = 0, open water from 0 to 6 km east, land again
+// beyond, and a 50 m river channel running west into the land at z = 0.
+WaterGeography testLake()
+{
+    WaterGeography g;
+    g.shoreDistance = [](glm::vec2 p) { return std::max(-p.x, p.x - 6000.0f); };
+    g.inRiver = [](glm::vec2 p) { return p.x < 0.0f && std::abs(p.y) < 25.0f; };
+    g.halfSize = 20000.0f;
+    g.stillLevel = -1.0f;
+    return g;
+}
+
+const glm::vec2 kFromWest{12.0f, 0.0f};
+
+} // namespace
+
+int main()
+{
+    std::printf("Wind waves: the Shore Protection Manual growth law\n");
+    {
+        const float hs = significantHeight(10.0f, 100000.0f), tp = peakPeriod(10.0f, 100000.0f);
+        check(near(hs, 1.6, 0.1), "20 kt over 100 km: Hs about 1.6 m (NWS: 1-2 m)", hs);
+        check(near(tp, 6.2, 0.1), "and a peak period about 6.2 s", tp);
+        const float gale = significantHeight(20.0f, 200000.0f);
+        check(gale > 4.0f && gale < 5.2f, "a 20 m/s gale over 200 km: 4-5 m seas (open Lake Michigan storms)", gale);
+        const float full = significantHeight(10.0f, 1e9f);
+        check(near(full, 0.2433 * 100.0 / 9.81, 0.01), "unlimited fetch stops at the fully developed sea", full);
+        check(significantHeight(10.0f, 4000.0f) < 0.4f, "a 4 km pond in 20 kt: under 0.4 m", significantHeight(10.0f, 4000.0f));
+        check(near(waveSpeed(6.2831853f / 40.0f), 7.9, 0.02), "a 40 m wave travels at 7.9 m/s (deep water)", waveSpeed(6.2831853f / 40.0f));
+    }
+
+    std::printf("The waves hold the sea state\n");
+    for (float u : {4.0f, 10.0f, 18.0f, 26.0f}) {
+        WaveSlots slots(7);
+        const SeaTarget t = seaTarget(glm::vec2(u, 0.0f), 150000.0f, u > 20.0f ? 0.8f : 0.0f);
+        slots.settle(t);
+        const Surface s = slots.surface(glm::vec2(0.0f));
+        const float hs = surfaceHs(s);
+        check(near(hs, t.hs, 0.05), "wind " + std::to_string(int(u)) + " m/s: settled Hs matches the target " + std::to_string(t.hs), hs);
+        // Measured off the surface itself: 4 x the standard deviation of the elevation.
+        double sum = 0.0, sum2 = 0.0;
+        int n = 0;
+        for (int j = 0; j < 60; ++j)
+            for (int i = 0; i < 60; ++i) {
+                const float y = elevation(s, glm::vec2(float(i) * 7.3f, float(j) * 6.1f), 1.0f, float(i + j) * 0.37f);
+                sum += y;
+                sum2 += double(y) * y;
+                ++n;
+            }
+        const double mean = sum / n, sd = std::sqrt(std::max(0.0, sum2 / n - mean * mean));
+        check(near(4.0 * sd, t.hs, 0.25), "  and the water measured off the surface agrees (4 sigma)", 4.0 * sd);
+        bool looped = false;
+        for (int j = 0; j < 80 && !looped; ++j)
+            for (int i = 0; i < 80; ++i) {
+                glm::vec3 nrm;
+                displacement(s, glm::vec2(float(i) * 0.9f, float(j) * 1.1f), 1.0f, 0.0f, &nrm);
+                if (nrm.y <= 0.05f) {
+                    looped = true;
+                    break;
+                }
+            }
+        check(!looped, "  crests never loop over", 0.0);
+    }
+
+    std::printf("The height the physics reads is the surface the shaders draw\n");
+    {
+        WaterSystem ws(11, testLake());
+        const glm::vec3 focus(3000.0f, 0.0f, 400.0f);
+        ws.settle(glm::vec2(15.0f, 3.0f), 0.3f, focus);
+        ws.renderAhead = 0.007f;
+        const Packed p = ws.pack();
+        float worstSolve = 0.0f, worstShader = 0.0f;
+        for (int j = -8; j <= 8; ++j)
+            for (int i = -8; i <= 8; ++i) {
+                const glm::vec2 x0 = glm::vec2(focus.x, focus.z) + glm::vec2(float(i) * 21.7f, float(j) * 19.3f);
+                // A still point moves to x0 + D; the solve must find the same height there.
+                const float e = ws.exposureAt(x0);
+                const glm::vec3 d = displacement(ws.surface(), x0, e, ws.renderAhead);
+                const glm::vec2 moved = x0 + glm::vec2(d.x, d.z);
+                const float solved = ws.heightAt(moved) - (-1.0f);
+                worstSolve = std::max(worstSolve, std::abs(solved - d.y));
+                // The shader's formula at the same still point.
+                glm::vec3 nShader, nGame;
+                float cS, cG;
+                const glm::vec3 ds = shaderLakeWaves(p, x0, 1.0f, nShader, cS);
+                displacement(ws.surface(), x0, e, ws.renderAhead, &nGame, &cG);
+                worstShader = std::max({worstShader, glm::length(ds - d), glm::length(nShader - nGame), std::abs(cS - cG)});
+            }
+        check(worstSolve < 0.03f, "the height solve lands on the moved surface (worst error, m)", worstSolve);
+        check(worstShader < 0.002f, "the shaders' formula matches the game's (worst difference)", worstShader);
+        check(ws.hsNow() > 1.0f, "a 15 m/s wind over the test lake makes a real sea (Hs, m)", ws.hsNow());
+    }
+
+    std::printf("Shelter: fetch, shores and rivers\n");
+    {
+        WaterSystem ws(3, testLake());
+        ws.settle(kFromWest, 0.0f, glm::vec3(3000.0f, 0.0f, 0.0f));
+        const float upwind = ws.exposureAt({150.0f, 1000.0f}), downwind = ws.exposureAt({5700.0f, 1000.0f});
+        check(downwind > 0.6f, "the far (downwind) shore takes the sea", downwind);
+        check(upwind < downwind * 0.5f, "the upwind shore stays calmer", upwind);
+        const float river = ws.exposureAt({-2000.0f, 0.0f});
+        check(river > 0.02f && river < 0.12f, "the river only ripples", river);
+        check(ws.exposureAt({-2000.0f, 900.0f}) == 0.0f, "dry land has no waves", ws.exposureAt({-2000.0f, 900.0f}));
+        check(ws.fetchAt({5900.0f, 0.0f}, {1.0f, 0.0f}) > 100000.0f, "the far shore's fetch, scaled to Kaskaw (m)", ws.fetchAt({5900.0f, 0.0f}, {1.0f, 0.0f}));
+    }
+
+    std::printf("Storms build the sea over minutes, the chop first\n");
+    {
+        WaterSystem ws(5, testLake());
+        const glm::vec3 focus(5000.0f, 0.0f, 0.0f);
+        ws.settle(glm::vec2(1.0f, 0.0f), 0.0f, focus);
+        const float calm = ws.hsNow();
+        check(calm < 0.15f, "calm morning: a ripple (Hs, m)", calm);
+        const float dt = 1.0f / 30.0f;
+        float shortAt20 = 0.0f, longAt20 = 0.0f;
+        for (int i = 0; i < int(20.0f / dt); ++i)
+            ws.step(dt, glm::vec2(20.0f, 0.0f), 0.8f, focus);
+        const float hs20 = ws.hsNow();
+        for (int w = 0; w < ws.surface().count; ++w) {
+            const Wave& x = ws.surface().waves[size_t(w)];
+            const float kp = std::pow(6.2831853f / ws.target().tp, 2.0f) / 9.81f;
+            (x.k > 3.0f * kp ? shortAt20 : longAt20) += x.amp;
+        }
+        for (int i = 0; i < int(900.0f / dt); ++i)
+            ws.step(dt, glm::vec2(20.0f, 0.0f), 0.8f, focus);
+        const float hs900 = ws.hsNow();
+        check(hs20 > calm * 3.0f, "20 s into a gust front the chop is up (Hs, m)", hs20);
+        check(hs20 < hs900 * 0.7f, "but the sea isn't built yet", hs20 / hs900);
+        check(near(hs900, ws.target().hs, 0.2), "after 15 minutes it holds the gale's sea (Hs, m)", hs900);
+        check(ws.target().hs > 2.5f, "a gale across the lake: a 2.5 m+ sea", ws.target().hs);
+        bool smooth = true;
+        float prev = ws.heightAt({5000.0f, 0.0f});
+        for (int i = 0; i < 600; ++i) {
+            ws.step(dt, glm::vec2(20.0f, 0.0f) + glm::vec2(0.0f, float(i) * 0.01f), 0.8f, focus);
+            const float h = ws.heightAt({5000.0f, 0.0f});
+            if (std::abs(h - prev) > 0.6f)
+                smooth = false;
+            prev = h;
+        }
+        check(smooth, "the surface never jumps while the wind turns", prev);
+    }
+
+    std::printf("Determinism\n");
+    {
+        WaterSystem a(9, testLake()), b(9, testLake());
+        const glm::vec3 focus(4000.0f, 0.0f, 0.0f);
+        for (int i = 0; i < 600; ++i) {
+            a.step(1.0f / 60.0f, glm::vec2(9.0f, 2.0f), 0.1f, focus);
+            b.step(1.0f / 60.0f, glm::vec2(9.0f, 2.0f), 0.1f, focus);
+        }
+        check(a.heightAt({4100.0f, 30.0f}) == b.heightAt({4100.0f, 30.0f}), "same seed, same sea", a.heightAt({4100.0f, 30.0f}));
+    }
+
+    std::printf("Kaskaw: Lake Kaskaw in a west wind\n");
+    {
+        const Island island(1, glm::vec2(-7488.0f), 14976.0f, {});
+        WaterGeography g;
+        g.shoreDistance = [&](glm::vec2 p) { return island.shoreDistance(p); };
+        g.inRiver = [&](glm::vec2 p) {
+            const RiverInfo r = island.river(p);
+            return r.distance < r.halfWidth;
+        };
+        g.halfSize = 7488.0f;
+        WaterSystem ws(2, g);
+        // A west wind blows toward +x: the lake's east (far) side takes the sea.
+        ws.settle(glm::vec2(18.0f, 0.0f), 0.5f, glm::vec3(3000.0f, 0.0f, 0.0f));
+        const float east = ws.exposureAt({4900.0f, 0.0f}), west = ws.exposureAt({1250.0f, -1000.0f});
+        std::printf("  %s\n", ws.describe().c_str());
+        check(ws.target().hs > 2.0f, "an 18 m/s west wind raises a 2 m+ sea on Lake Kaskaw", ws.target().hs);
+        check(east > west, "the far east shore is rougher than the Shy Town shore", east - west);
+    }
+
+    std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll water checks passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

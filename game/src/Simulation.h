@@ -27,6 +27,7 @@
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
 #include "weather/WeatherSystem.h"
+#include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -299,6 +300,11 @@ public:
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    water::WaterSystem& water() { return *m_water; }
+    const water::WaterSystem& water() const { return *m_water; }
+    // Where the waves are worked out in most detail (the camera); the player's feet by default.
+    void setWaterFocus(glm::vec3 p) { m_waterFocus = p; m_waterFocusSet = true; }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
     void setHourOfDay(float hour) { m_hourOfDay = hour; }
     float hourOfDay() const { return m_hourOfDay; }
@@ -375,6 +381,9 @@ private:
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
+    std::unique_ptr<water::WaterSystem> m_water;
+    glm::vec3 m_waterFocus{0.0f};
+    bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;

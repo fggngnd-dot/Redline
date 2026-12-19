@@ -273,6 +273,8 @@ bool writeRadioDemo(const std::string& path)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
 //   --month M                  the month the weather plays to, 1..12 (default 7)
+//   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
+//                              from, default 280) and start with the sea it would have built
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
@@ -474,6 +476,8 @@ struct Options {
     float rain = 0.0f;                 // --rain R (0..1)
     std::string weather;               // --weather NAME
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
+    float seaWind = -1.0f;             // --sea WIND [FROM]
+    float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
     float weatherSkip = 0.0f;          // --weather-skip S
@@ -881,6 +885,10 @@ Options parseOptions(int argc, char** argv)
             o.weather = argv[++i];
         } else if (!std::strcmp(argv[i], "--storm-here")) {
             o.stormHere = 1;
+        } else if (!std::strcmp(argv[i], "--sea") && i + 1 < argc) {
+            o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.seaFrom = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--supercell-here")) {
             o.stormHere = 2;
         } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
@@ -1407,6 +1415,11 @@ int run(int argc, char** argv)
             wx.settleGround();
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
+    bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
+    if (seaPending) {
+        const float b = glm::radians(opt.seaFrom);
+        sim.water().forceWind(opt.seaWind, {-std::sin(b), std::cos(b)});
+    }
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -2213,6 +2226,18 @@ int run(int argc, char** argv)
                               [&] { sim.weather().advance(3600.0f, peopleHour(), sim.player().feet()); });
                 dev.addToggle("WORLD", "Hold the weather still", "Stops the weather where it is (storms stay put).",
                               [&] { return sim.weather().frozen; }, [&](bool v) { sim.weather().frozen = v; });
+                // The waves (water/): the weather's wind builds them; these force a sea for testing.
+                dev.addChoice("WORLD", "Sea", "The wind over the water: the weather's own, or a forced breeze, gale or storm from the west.",
+                              {"Weather's own", "Calm", "Breeze (8 m/s)", "Gale (18 m/s)", "Storm (28 m/s)"},
+                              [&] {
+                                  const float f = sim.water().forcedWind();
+                                  return f < 0.0f ? 0 : f < 1.0f ? 1 : f < 12.0f ? 2 : f < 23.0f ? 3 : 4;
+                              },
+                              [&](int v) {
+                                  static const float speeds[] = {-1.0f, 0.0f, 8.0f, 18.0f, 28.0f};
+                                  const float b = glm::radians(280.0f);
+                                  sim.water().forceWind(speeds[v], {-std::sin(b), std::cos(b)});
+                              });
             }
             dev.addChoice("WORLD", "Rain", "Forces falling rain whatever the weather (wets the streets).", {"Weather's own", "Light", "Steady", "Downpour"},
                           [&] { return rain <= 0.0f ? 0 : rain < 0.5f ? 1 : rain < 0.9f ? 2 : 3; },
@@ -4634,6 +4659,32 @@ int run(int argc, char** argv)
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
+                }
+            }
+            {
+                // The lake and sea's waves (water/): the same ones boats and swimmers ride.
+                sandbox::water::WaterSystem& wtr = sim.water();
+                sim.setWaterFocus(viewPos);
+                if (seaPending) {
+                    seaPending = false;
+                    const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
+                    wtr.settle({here.wind.x, here.wind.z}, here.severity, viewPos);
+                }
+                wtr.renderAhead = blend * sandbox::Simulation::kStep;
+                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f;
+                const sandbox::water::Packed pk = wtr.pack();
+                for (int w = 0; w < 16; ++w)
+                    frameEnv.water.waves[w] = pk.waves[size_t(w)];
+                frameEnv.water.info = pk.info;
+                for (int c = 0; c < 25; ++c)
+                    frameEnv.water.grid[c] = pk.grid[size_t(c)];
+                frameEnv.water.gridInfo = pk.gridInfo;
+                frameEnv.water.look = pk.look;
+                if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
+                    char line[256];
+                    std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),
+                                  double(wtr.exposureAt({viewPos.x, viewPos.z})), double(wtr.heightAt({viewPos.x, viewPos.z})));
+                    redline::log::info(line);
                 }
             }
             {
