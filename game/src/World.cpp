@@ -2,6 +2,7 @@
 #include "Random.h"
 #include "map/MapPlaces.h"
 #include "power/Substations.h"
+#include "roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,8 +124,24 @@ World::World(const WorldSettings& s) : m_s(s)
     classifyBlocks();
     layRoads();
     layEl();
+    // The expressways and highways, then the city and town blocks their
+    // corridors cut through (before the hand-built places pick their plots).
+    m_roads = std::make_unique<roads::RoadNetwork>(*this);
+    // Cut and fill the ground along them (one pass: carve() picks the nearest route).
+    m_island->reshape(m_origin, m_origin + glm::vec2(sizeMetres()), [&](glm::vec2 p, float h) { return m_roads->carve(p, h); });
+    {
+        const int n = blocksPerSide();
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                BlockInfo& b = m_blocks[size_t(bz) * size_t(n) + size_t(bx)];
+                if (cityLike(b.kind) && m_roads->blockOnCorridor(bx, bz, 2.0f))
+                    b.kind = BlockKind::Corridor;
+            }
+    }
     findPlaceSites();
 }
+
+World::~World() = default;
 
 bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const
 {

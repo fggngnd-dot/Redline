@@ -590,6 +590,16 @@ std::vector<CarDesign> makeCatalogue()
         d.roofBack = 5.45f; d.backlightBase = 5.56f;
         list.push_back(d);
     }
+    { // A conventional (Type C) school bus: the medium-duty cab's hood and windshield with the
+      // bus body over and behind it (the body's a kit, below). The line truck's chassis and handling.
+        CarDesign d = rollback;
+        d.make = "Blue Bored";
+        d.model = "Vision School Bus";
+        d.livery = Livery::SchoolBus;
+        d.chromeTrim = false;
+        d.physics.mass = 9600.0f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -2004,6 +2014,8 @@ glm::vec3 liveryBase(Livery l)
 {
     if (l == Livery::DumpTruck)
         return {0.50f, 0.05f, 0.045f}; // a deep red cab
+    if (l == Livery::SchoolBus)
+        return {0.95f, 0.58f, 0.02f}; // National School Bus Glossy Yellow
     if (l == Livery::Coroner)
         return {0.035f, 0.045f, 0.075f}; // near-black navy
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
@@ -2090,6 +2102,11 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::Coroner:
             if (side && p.y > belt - 0.24f && p.y < belt - 0.20f)
                 c = kExamSilver;
+            break;
+        case Livery::SchoolBus:
+            // A black rub rail along the hood line.
+            if (side && p.y > belt - 0.12f && p.y < belt - 0.05f)
+                c = glm::vec3(0.03f);
             break;
         case Livery::Mail:
             // A red stripe over a blue one, low down the sides and round the back.
@@ -2350,6 +2367,54 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
                 }
         }
         // The body's hull, as the line truck's (the same chassis and handling).
+        for (float x : {-hw, hw})
+            for (float z : {-half - 0.02f, zFront})
+                out.physics.hullPoints.push_back({x, 2.05f, z});
+    }
+    if (d.livery == Livery::SchoolBus) {
+        // The bus body over the cab and behind it: school bus yellow, a band of windows each side
+        // with yellow posts between, black rub rails, the entry door at the front on the curb side,
+        // the emergency door at the back, the 8-way lights' housings (the game lights them) and the
+        // "SCHOOL BUS" sign plate over the windshield.
+        const glm::vec3 yellow = liveryBase(Livery::SchoolBus), glassTint{0.05f, 0.06f, 0.07f}, red{0.55f, 0.04f, 0.03f},
+                        amber{0.60f, 0.32f, 0.02f};
+        const float zF = half - d.roofFront + 0.1f, zB = -half + 0.08f, y0 = 1.05f, y1 = 3.0f, wy0 = 1.95f, wy1 = 2.62f;
+        mb.box({-hw, y0, zB}, {hw, y1, zF}, yellow, Material::Paint);
+        mb.box({-hw + 0.05f, y1, zB + 0.05f}, {hw - 0.05f, y1 + 0.06f, zF - 0.05f}, yellow * 0.95f, Material::Paint); // roof cap
+        mb.box({-hw + 0.02f, 0.55f, zB}, {hw - 0.02f, y0, zB + 0.25f}, glm::vec3(0.03f), Material::Plain);             // rear bumper
+        for (float sx : {-1.0f, 1.0f}) {
+            const float xs = sx * (hw + 0.004f);
+            auto skin = [&](float z0, float z1, float ya, float yb, const glm::vec3& c, Material m, float out = 0.0f) {
+                const float x = xs + sx * out;
+                mb.box({std::min(x, x + sx * 0.012f), ya, z0}, {std::max(x, x + sx * 0.012f), yb, z1}, c, m);
+            };
+            if (!far) {
+                skin(zB + 0.35f, zF - (sx < 0 ? 1.0f : 0.15f), wy0, wy1, glassTint, Material::CarGlass);
+                for (float z = zB + 0.35f; z < zF - 0.2f; z += 0.82f)
+                    skin(z, z + 0.09f, wy0 - 0.02f, wy1 + 0.02f, yellow, Material::Paint, 0.004f); // window posts
+                for (float y : {1.28f, 1.62f, wy0 - 0.08f})
+                    skin(zB, zF, y, y + 0.06f, glm::vec3(0.03f), Material::Plain, 0.004f);           // rub rails
+            }
+        }
+        // The entry door (curb side, -X), two glass leaves.
+        mb.box({-hw - 0.02f, 0.62f, zF - 0.95f}, {-hw + 0.01f, 2.62f, zF - 0.12f}, glassTint, Material::CarGlass);
+        mb.box({-hw - 0.03f, 0.62f, zF - 0.55f}, {-hw + 0.01f, 2.62f, zF - 0.51f}, glm::vec3(0.03f), Material::Plain);
+        // The front cap over the windshield: the sign plate and the 8-way lights' housings.
+        mb.box({-0.75f, 2.68f, zF - 0.02f}, {0.75f, 2.95f, zF + 0.03f}, glm::vec3(0.03f), Material::Plain);
+        mb.box({-0.7f, 2.71f, zF + 0.03f}, {0.7f, 2.92f, zF + 0.04f}, yellow, Material::Paint);
+        for (float zEnd : {zF + 0.04f, zB - 0.04f})
+            for (float sx : {-1.0f, 1.0f}) {
+                mb.box({sx * (hw - 0.30f) - 0.13f, 2.72f, std::min(zEnd, zEnd - 0.02f)}, {sx * (hw - 0.30f) + 0.13f, 2.95f, std::max(zEnd, zEnd + 0.02f)},
+                       red, Material::Plain);
+                mb.box({sx * (hw - 0.62f) - 0.13f, 2.72f, std::min(zEnd, zEnd - 0.02f)}, {sx * (hw - 0.62f) + 0.13f, 2.95f, std::max(zEnd, zEnd + 0.02f)},
+                       amber, Material::Plain);
+            }
+        // The emergency door at the back: its window, the tail lights.
+        mb.box({-0.45f, 1.95f, zB - 0.03f}, {0.45f, 2.65f, zB}, glassTint, Material::CarGlass);
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx * (hw - 0.25f) - 0.1f, 1.1f, zB - 0.03f}, {sx * (hw - 0.25f) + 0.1f, 1.45f, zB}, red, Material::Plain);
+        // The hull: as the line truck's (the same chassis and handling).
+        const float zFront = half - d.backlightBase - 0.2f;
         for (float x : {-hw, hw})
             for (float z : {-half - 0.02f, zFront})
                 out.physics.hullPoints.push_back({x, 2.05f, z});

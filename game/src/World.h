@@ -24,6 +24,10 @@
 
 namespace sandbox {
 
+namespace roads {
+class RoadNetwork;
+}
+
 struct WorldSettings {
     uint64_t seed = 1987;
     int chunksPerSide = 96;    // 96 chunks x 156 m = 15 km per side: the island and the sea around it
@@ -57,6 +61,7 @@ enum class BlockKind {
     River,    // the river and its banks
     Water,    // lake or sea
     Landmark, // built by its own code (Landmarks.cpp)
+    Corridor, // cleared for an expressway or highway (roads/): grass verges under the road
 };
 
 enum class RoadKind : uint8_t {
@@ -140,6 +145,9 @@ struct LandmarkPlacement {
 class World {
 public:
     explicit World(const WorldSettings& settings);
+    ~World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
 
     const WorldSettings& settings() const { return m_s; }
     float roadWidth() const { return m_s.laneWidth * 4.0f; }
@@ -176,6 +184,10 @@ public:
     bool elAt(int lineX, int lineZ) const; // over this intersection
 
     BlockPlan planBlock(int bx, int bz) const;
+
+    // The expressways, tollways and highways above the grid, and the grid's
+    // own street hierarchy and alleys (roads/RoadNetwork.h).
+    const roads::RoadNetwork& roads() const { return *m_roads; }
 
     const std::vector<County>& counties() const { return m_counties; }
     const std::vector<Settlement>& settlements() const { return m_settlements; }
@@ -241,6 +253,7 @@ private:
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;
+    std::unique_ptr<roads::RoadNetwork> m_roads;
 };
 
 } // namespace sandbox

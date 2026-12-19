@@ -724,7 +724,9 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
                 finish(true);
                 ++m_siteLifts;
             }
-            if (c.phaseTime > 260.0f)
+            // (Three lifts take ~2 min once it starts, and it can wait up to 2 min for its rigger:
+            // give up only well past both, or a late rigger means the lifts never land.)
+            if (c.phaseTime > 340.0f)
                 finish(false);
         } else {
             c.hookLoaded = false;

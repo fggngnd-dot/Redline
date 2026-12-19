@@ -4,6 +4,8 @@
 #include "ShyTown.h"
 #include "Signs.h"
 #include "Surfaces.h"
+#include "WorldMeshes.h"
+#include "destruction/HeroModels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,9 +72,11 @@ void coolingTower(MeshBuilder& mb, const PlantLayout& p, glm::vec2 c, bool far)
             const float a0 = 2.0f * kPi * float(i) / float(seg), a1 = 2.0f * kPi * float(i + 1) / float(seg);
             const glm::vec3 pa0{c.x + std::cos(a0) * ra, g + ya, c.y + std::sin(a0) * ra}, pa1{c.x + std::cos(a1) * ra, g + ya, c.y + std::sin(a1) * ra};
             const glm::vec3 pb0{c.x + std::cos(a0) * rb, g + yb, c.y + std::sin(a0) * rb}, pb1{c.x + std::cos(a1) * rb, g + yb, c.y + std::sin(a1) * rb};
-            mb.quad(pa1, pb1, pb0, pa0, kTowerConcrete * shade, Material::Concrete); // outside
+            // (Wound so the outside faces out: it used to be the other way round,
+            // which showed the dark inside skin from outside.)
+            mb.quad(pa0, pb0, pb1, pa1, kTowerConcrete * shade, Material::Concrete); // outside
             if (!far)
-                mb.quad(pa0, pb0, pb1, pa1, kTowerConcrete * 0.55f, Material::Concrete); // inside (seen from the top or the legs)
+                mb.quad(pa1, pb1, pb0, pa0, kTowerConcrete * 0.55f, Material::Concrete); // inside (seen from the top or the legs)
         }
     }
     // The rim's lip.
@@ -80,8 +84,8 @@ void coolingTower(MeshBuilder& mb, const PlantLayout& p, glm::vec2 c, bool far)
         for (int i = 0; i < seg; ++i) {
             const float a0 = 2.0f * kPi * float(i) / float(seg), a1 = 2.0f * kPi * float(i + 1) / float(seg);
             const float r0 = p.towerTopR, r1 = p.towerTopR + 0.6f;
-            mb.quad({c.x + std::cos(a0) * r0, g + H, c.y + std::sin(a0) * r0}, {c.x + std::cos(a0) * r1, g + H, c.y + std::sin(a0) * r1},
-                    {c.x + std::cos(a1) * r1, g + H, c.y + std::sin(a1) * r1}, {c.x + std::cos(a1) * r0, g + H, c.y + std::sin(a1) * r0},
+            mb.quad({c.x + std::cos(a0) * r0, g + H, c.y + std::sin(a0) * r0}, {c.x + std::cos(a1) * r0, g + H, c.y + std::sin(a1) * r0},
+                    {c.x + std::cos(a1) * r1, g + H, c.y + std::sin(a1) * r1}, {c.x + std::cos(a0) * r1, g + H, c.y + std::sin(a0) * r1},
                     kTowerConcrete * 0.8f, Material::Concrete);
         }
     mb.texture = -1;
@@ -242,7 +246,7 @@ void buildPlant(MeshBuilder& mb, const World& world, const LandmarkPlacement& l,
         mb.texture = -1;
     };
     for (int i = 0; i < 2; ++i)
-        if (owns(p.towers[i], lo, hi))
+        if (owns(p.towers[i], lo, hi) && !lotRemoved(destruction::kHeroIdBase | uint64_t(1 + i))) // brought down: destruction/HeroSystem draws it
             coolingTower(mb, p, p.towers[i], far);
     for (int i = 0; i < 2; ++i) {
         if (owns(p.units[i], lo, hi)) {
@@ -276,7 +280,7 @@ void buildPlant(MeshBuilder& mb, const World& world, const LandmarkPlacement& l,
                 wallSign(mb, {p.aux.x, g + p.auxH - 5.0f, z + 0.05f}, {0, 0, 1}, 3.0f, *s, 30.0f);
         }
     }
-    if (owns(p.stack, lo, hi)) {
+    if (owns(p.stack, lo, hi) && !lotRemoved(destruction::kHeroIdBase | 3u)) {
         // The vent stack: concrete, with the aviation bands near the top.
         const float bandFrom = p.stackH - 18.0f;
         mb.cylinder({p.stack.x, g, p.stack.y}, p.stackR, bandFrom, kConcrete, Material::Concrete, far ? 8 : 20, false, false);
