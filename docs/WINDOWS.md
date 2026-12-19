@@ -243,6 +243,12 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] In a storm, watch down a long road for 20 seconds: patches of heavier rain drift across with the wind.
 - [ ] Drive at 60+ km/h on a soaked road in a storm: spray plumes behind the wheels; none on a dry road.
 
+**Weather sounds (weather overhaul W4).** All real recordings (Freesound CC0): a gentle residential rain, a heavy city downpour, rain on the leaves among trees, rain drumming on the roof while you're in a car, rain at the window indoors, storm wind that rises with the wind speed, and thunder for every lightning flash, arriving late by the distance (a sharp crack close by, a long roll far off). Heavy rain quiets the birds.
+
+- [ ] *Thunderstorm on me*: count the seconds between a flash and its thunder; far flashes rumble low and late, close ones crack almost at once.
+- [ ] Get in a car in the rain: the rain becomes drumming on the roof. Walk into a building: rain at the window.
+- [ ] Rain, then fair weather: the rain sound fades out as the storm moves off.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on

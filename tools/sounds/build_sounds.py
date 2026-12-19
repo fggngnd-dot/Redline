@@ -35,6 +35,7 @@ class T:
 #       footsteps: each step is found and cut out, see slice_steps), conv (a real
 #       impulse response recorded in a space: a close pistol shot is played
 #       through it and only the reflections kept, the tail a shot has there),
+#       thunder (a crack or roll: kept whole, faded out slowly),
 #       calls (an animal recording: its loudest calls are found and cut out,
 #       see find_calls; up to 3 per take)
 SOUNDS = [
@@ -113,6 +114,19 @@ SOUNDS = [
     ('amb/woods', 'amb', [T(816601, 1.0, 32.0)]),
     ('amb/wind', 'amb', [T(165526, 150.0, 176.0)]),
     ('amb/lake', 'amb', [T(326097, 34.0, 60.0)]),
+    # Weather (weather overhaul W4): rain by how hard it falls, where you hear it from,
+    # storm wind, and thunder (field recordings of real storms: Stratford, Uspallata,
+    # the Gran Sabana)
+    ('weather/rain_light', 'amb', [T(149240, 40.0, 75.0)]),
+    ('weather/rain_heavy', 'amb', [T(171981, 25.0, 60.0)]),
+    ('weather/rain_leaves', 'amb', [T(671244, 1.0, 31.0)]),
+    ('weather/rain_roof', 'amb', [T(592996, 2.0, 34.0)]),
+    ('weather/rain_window', 'amb', [T(158689, 10.0, 42.0)]),
+    ('weather/wind_storm', 'amb', [T(656680, 60.0, 100.0)]),
+    ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
+                                         T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
+    ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),
+                                        T(376828, 3.0, 19.0), T(796529, 12.5, 30.0), T(796529, 110.5, 125.0)]),
     # How a gunshot rings in each kind of space: reflections from real impulse
     # responses (a clap between five-storey blocks, a clap in an alley, a
     # balloon in a big room, one in a concrete stairwell)
@@ -501,6 +515,9 @@ def build_sound(name, kind, takes, cache):
         if kind == 'pass':
             x = fade(highpass(x, 25.0), 1.5, 3.0)
             x = x * (10 ** (-1 / 20) / (np.abs(x).max() + 1e-12))
+        elif kind == 'thunder':  # a crack or roll over the storm's rain: sharp start, long fade
+            x = fade(highpass(x - np.mean(x), 20.0), 0.01, 3.0)
+            x = x * (10 ** (-1 / 20) / (np.abs(x).max() + 1e-12))
         elif kind in ('shot', 'hit'):
             x = x - np.mean(x[:min(len(x), 2400)])
             x = highpass(x, 25.0)
@@ -508,7 +525,7 @@ def build_sound(name, kind, takes, cache):
             x = fade(x, 0.001, 0.03 if kind == 'hit' else 0.08)
         else:
             x = make_loop(x, {'loop': 0.35, 'music': 2.5, 'amb': 1.0}[kind])
-        if kind != 'pass':
+        if kind not in ('pass', 'thunder'):
             x = level(x, kind)
         fname = name if len(takes) == 1 else f'{name}_{i + 1}'
         write(fname, x)
