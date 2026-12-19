@@ -51,6 +51,8 @@ struct HullShape {
     float transomBeam = 1.0f;     // the transom's width as a fraction of full beam (1 square stern)
     float flare = 1.0f;           // how the topsides flare outward above the chine (1 = to full beam)
     int stations = 22;            // lengthwise slices
+    int hulls = 1;                // 2 a catamaran, 3 a tritoon's pontoons (each `beam` wide)
+    float hullSpacing = 0.0f;     // centre to centre between hulls (m)
 };
 
 struct HullTriangle {
@@ -82,6 +84,8 @@ struct HullModel {
 };
 
 HullModel buildHull(const HullShape& shape);
+// Across the whole boat (all hulls).
+inline float overallBeam(const HullShape& s) { return s.beam + s.hullSpacing * float((s.hulls > 1 ? s.hulls : 1) - 1); }
 
 // How the water acts on a hull (tuning per boat; defaults suit a planing hull).
 struct HydroTuning {
@@ -98,6 +102,10 @@ struct HydroTuning {
     float slamPower = 2.0f;
     // Form factor (1 + k) on the ITTC friction line.
     float formFactor = 1.25f;
+    // Wave-making: resistance / displaced weight = waveMaking * Fn^4 * exp(-(Fn / 0.55)^4), Fn on the
+    // waterline length. The "hull speed" wall a displacement boat can't push past; planing hulls climb
+    // over its hump and leave it behind.
+    float waveMaking = 3.0f;
 };
 
 // Where the hull is and how it moves (world). `centreOfMass` is world too.

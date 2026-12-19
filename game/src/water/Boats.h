@@ -39,6 +39,13 @@ struct BoatDesign {
     float staticThrust = 9500.0f;             // N at full throttle, standing still
     float reverseShare = 0.4f;                // astern thrust as a share of ahead
     glm::vec3 propeller{0.0f, -0.12f, -4.3f}; // hull frame
+    // Inboards (cruisers, the taxi, tugs): the shaft pushes straight ahead and a
+    // rudder behind the prop steers in its wash. Others (outboards, jets, a paddle)
+    // swing the thrust itself.
+    bool inboard = false;
+    glm::vec3 rudder{0.0f};                   // hull frame, inboards
+    float propDisc = 0.12f;                   // m², the prop's swept area (wash over the rudder)
+    float topSpeed = 20.0f;                   // m/s it should make flat out on calm water (the checks hold it to this)
     float maxSteer = 0.52f;                   // rad the outboard swings each way
     float lockAtSpeed = 0.6f;                 // share of full lock left at 20 m/s
     float steerRate = 0.6f;                   // rad/s the outboard swings (hydraulic helm)
@@ -48,6 +55,9 @@ struct BoatDesign {
     float finArea = 0.13f;                    // m²
     // Roll damping from the chines and strakes (share of critical, while the hull is in the water).
     float rollDamping = 0.35f;
+    // Sit-on boats (a jet ski, a canoe): the rider shifts their weight to keep it upright while aboard.
+    // Righting moment per radian of heel, as a share of weight x 0.3 m.
+    float riderBalance = 0.0f;
     float appendageDrag = 0.010f;             // m² (Cd x frontal area): gearcase, skeg, trim tabs
     // Wind on the topsides.
     float windageFront = 3.2f, windageSide = 7.0f; // m²
@@ -64,7 +74,21 @@ struct BoatDesign {
     glm::vec3 deckColour{0.86f, 0.85f, 0.80f};
 };
 
-enum class BoatModel : int { BigShoulders25 = 0, Count };
+enum class BoatModel : int {
+    WaveWeasel = 0,   // jet ski
+    Muskrat14,        // aluminium jon boat, tiller outboard
+    PaddleDuck,       // canoe
+    Largemouth20,     // bass boat
+    LazySusan22,      // tritoon pontoon
+    BigShoulders25,   // centre console
+    MarineUnitRib,    // police RIB
+    Lightning39,      // offshore catamaran
+    GoldCoast42,      // express cruiser
+    WaterTaxi,        // Shy Town water taxi
+    OreDog,           // harbour tug
+    Brannigan,        // fireboat Cornelius Brannigan
+    Count
+};
 const std::vector<BoatDesign>& boatCatalogue();
 // The hull (water mesh of triangles) for each catalogue entry, built once.
 const HullModel& boatHull(int model);

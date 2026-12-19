@@ -81,8 +81,9 @@ float headingOf(const Boat& b)
 
 int main()
 {
-    const BoatDesign& d = boatCatalogue()[0];
-    const HullModel& hull = boatHull(0);
+    const int kBS = int(BoatModel::BigShoulders25);
+    const BoatDesign& d = boatCatalogue()[size_t(kBS)];
+    const HullModel& hull = boatHull(kBS);
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");
@@ -105,7 +106,7 @@ int main()
     std::printf("Floating at rest\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.3f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.3f);
         p.run(25.0f, b);
         const float weightShare = b->last.displaced * kWaterDensity / d.mass;
         check(std::abs(weightShare - 1.0f) < 0.03f, "displaces its own weight of water", weightShare);
@@ -121,7 +122,7 @@ int main()
     std::printf("Rolling back upright\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(10.0f, b);
         redline::physics::PhysicsWorld& w = p.physics;
         const glm::quat tilted = glm::angleAxis(glm::radians(20.0f), glm::vec3(0, 0, 1)) * b->current.rotation;
@@ -150,7 +151,7 @@ int main()
     std::printf("Full throttle\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(5.0f, b);
         p.boats.take(*b);
         b->controls.throttle = 1.0f;
@@ -200,7 +201,7 @@ int main()
     std::printf("Astern\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(5.0f, b);
         p.boats.take(*b);
         b->controls.throttle = -1.0f;
@@ -213,7 +214,7 @@ int main()
     {
         Pond p(22.0f);
         p.wind = {22.0f, 0.0f};
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 1.2f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 1.2f);
         p.boats.take(*b);
         float worstHeel = 0.0f, hardestSlam = 0.0f, maxGap = 0.0f;
         double wetSum = 0.0;
@@ -245,9 +246,9 @@ int main()
     {
         Pond p;
         p.wind = {15.0f, 0.0f};
-        Boat* drift = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
-        Boat* moored = p.boats.spawnMoored(0, {0.0f, -1.0f, 60.0f}, 0.0f);
-        Boat* anchored = p.boats.spawn(0, {0.0f, -1.0f, 120.0f}, 0.0f);
+        Boat* drift = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* moored = p.boats.spawnMoored(kBS, {0.0f, -1.0f, 60.0f}, 0.0f);
+        Boat* anchored = p.boats.spawn(kBS, {0.0f, -1.0f, 120.0f}, 0.0f);
         p.boats.leave(*anchored);
         p.run(40.0f, drift);
         const float drifted = drift->current.position.x;
@@ -262,13 +263,42 @@ int main()
         check(f.x < -0.5f, "weathervanes: bow into the wind", f.x);
     }
 
+
+    std::printf("The roster: every boat floats, stands up and makes its speed\n");
+    for (int m = 0; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& r = boatCatalogue()[size_t(m)];
+        Pond p;
+        Boat* b = p.boats.spawn(m, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(r.mass > 20000.0f ? 45.0f : 20.0f, b);
+        const float share = b->last.displaced * kWaterDensity / r.mass;
+        const float heelRest = std::abs(p.boats.heel(*b)), trimRest = p.boats.trim(*b);
+        const float deck = b->current.position.y + boatHull(m).sheerAft - (-1.0f);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        const float runFor = r.mass > 20000.0f ? 120.0f : 50.0f;
+        float worstHeel = 0.0f;
+        for (int i = 0; i < int(runFor * 60.0f); ++i) {
+            p.run(kDt, b);
+            if (i > 600)
+                worstHeel = std::max(worstHeel, std::abs(p.boats.heel(*b)));
+        }
+        const float top = p.boats.speed(*b);
+        std::printf("    %-30s %7.0f kg  rest trim %5.1f heel %4.1f freeboard %4.2f m | top %5.1f m/s (%3.0f mph, aim %3.0f) trim %4.1f heel %4.1f\n",
+                    r.name.c_str(), r.mass, trimRest, heelRest, deck, top, top * 2.237f, r.topSpeed * 2.237f, p.boats.trim(*b), worstHeel);
+        check(std::abs(share - 1.0f) < 0.04f, r.name + ": floats on its own weight", share);
+        check(heelRest < 3.0f && std::abs(trimRest) < 5.0f, r.name + ": sits upright and level at rest", heelRest + std::abs(trimRest));
+        check(deck > 0.15f, r.name + ": gunwale above the water at the transom, m", deck);
+        check(top > 0.8f * r.topSpeed && top < 1.25f * r.topSpeed, r.name + ": top speed against its aim (share)", top / r.topSpeed);
+        check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
+    }
+
     std::printf("Determinism\n");
     {
         glm::vec3 at[2];
         for (int k = 0; k < 2; ++k) {
             Pond p(12.0f);
             p.wind = {12.0f, 0.0f};
-            Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.5f);
+            Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.5f);
             p.boats.take(*b);
             b->controls.throttle = 1.0f;
             b->controls.steer = 0.3f;

@@ -641,7 +641,7 @@ void Simulation::placeMarina()
             x0 = x - 12.0f;
             break;
         }
-    const float z = pier->min.y + 2.0f - d.hull.beam * 0.5f - 0.7f; // the pier's south wall, plus fenders
+    const float z = pier->min.y + 2.0f - water::overallBeam(d.hull) * 0.5f - 0.7f; // the pier's south wall, plus fenders
     int placed = 0;
     for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && placed < 3; x += d.hull.length + 4.0f) {
         if (m_world->island().heightAt({x, z}) > kWaterLevel - 1.6f || m_world->island().heightAt({x + 4.0f, z}) > kWaterLevel - 1.6f)
@@ -659,10 +659,10 @@ bool Simulation::getOffBoat()
     const water::BoatDesign& d = m_boats->design(boat);
     const glm::quat rot = boat.current.rotation;
     const glm::vec3 helm = m_boats->helmPosition(boat);
-    const glm::vec3 tries[] = {{d.hull.beam * 0.5f + 0.6f, 0.0f, -0.5f}, {-(d.hull.beam * 0.5f + 0.6f), 0.0f, -0.5f},
-                               {d.hull.beam * 0.5f + 0.6f, 0.0f, 1.5f},  {-(d.hull.beam * 0.5f + 0.6f), 0.0f, 1.5f},
-                               {0.0f, 0.0f, d.hull.length * 0.5f + 0.8f}, {d.hull.beam * 0.5f + 1.1f, 0.0f, -2.0f},
-                               {-(d.hull.beam * 0.5f + 1.1f), 0.0f, -2.0f}};
+    const glm::vec3 tries[] = {{water::overallBeam(d.hull) * 0.5f + 0.6f, 0.0f, -0.5f}, {-(water::overallBeam(d.hull) * 0.5f + 0.6f), 0.0f, -0.5f},
+                               {water::overallBeam(d.hull) * 0.5f + 0.6f, 0.0f, 1.5f},  {-(water::overallBeam(d.hull) * 0.5f + 0.6f), 0.0f, 1.5f},
+                               {0.0f, 0.0f, d.hull.length * 0.5f + 0.8f}, {water::overallBeam(d.hull) * 0.5f + 1.1f, 0.0f, -2.0f},
+                               {-(water::overallBeam(d.hull) * 0.5f + 1.1f), 0.0f, -2.0f}};
     for (const glm::vec3& t : tries) {
         glm::vec3 at = boat.current.position + rot * (t + glm::vec3(0.0f, d.hull.depth, 0.0f));
         at.y = boat.current.position.y + d.hull.depth;
