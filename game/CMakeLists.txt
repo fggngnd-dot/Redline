@@ -311,6 +311,24 @@ add_library(RedlineGame STATIC
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
+    # Street dice: craps on the kerb with real thrown dice.
+    src/dice/Craps.cpp
+    src/dice/Craps.h
+    src/dice/DiceAudio.cpp
+    src/dice/DiceAudio.h
+    src/dice/DicePlayer.cpp
+    src/dice/DicePose.cpp
+    src/dice/DicePose.h
+    src/dice/DiceSim.cpp
+    src/dice/DiceSites.cpp
+    src/dice/DiceSystem.cpp
+    src/dice/DiceSystem.h
+    src/dice/DiceTable.h
+    src/dice/DiceTrouble.cpp
+    src/dice/DiceView.cpp
+    src/dice/DiceView.h
+    src/dice/DicePhysics.cpp
+    src/dice/DicePhysics.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h

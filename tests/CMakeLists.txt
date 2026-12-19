@@ -128,3 +128,9 @@ target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+
+# Street dice: the rules and the money, the odds of thrown dice over thousands of
+# real throws (fair and loaded), finding a spot, a whole game joined, shot and
+# left, and games going bad: sore losers, robbers, the police, caught cheats.
+add_executable(RedlineDiceChecks DiceChecks.cpp)
+target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)

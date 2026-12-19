@@ -658,13 +658,22 @@ def main():
         write_credits(used, meta)
 
 
+# The street dice sounds: cut by build_dice_sounds.py from packs that aren't on Freesound, so kept here.
+DICE_CREDITS = [
+    '| dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |',
+    '| dice/bills (playing cards sliding, standing in for banknotes) | [Casino Audio](https://kenney.nl/assets/casino-audio) | Kenney | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |',
+]
+
+
 def write_credits(used, meta):
     lines = ['# Sound credits', '',
              'Every sound in Redline is cut from a **real recording** (no synthesiser, no generated tones;',
              'only the police radio voices are text-to-speech). The recordings come from',
              '[Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for',
              'commercial use, with credit). Never NC. They were cut, levelled and looped by',
-             '`tools/sounds/build_sounds.py` from the Freesound high-quality previews.', '',
+             '`tools/sounds/build_sounds.py` from the Freesound high-quality previews.',
+             'The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are',
+             'cut by `tools/sounds/build_dice_sounds.py`.', '',
              '| Used for | Recording | By | Licence |', '|---|---|---|---|']
     for fs in sorted(used, key=lambda i: sorted(used[i])[0]):
         m = meta[str(fs)]
@@ -672,6 +681,7 @@ def write_credits(used, meta):
         lic = f"[{lic}]({m['license']})"
         name = m['name'].replace('|', '/')
         lines.append(f"| {', '.join(sorted(used[fs]))} | [{name}]({m['url']}) | {m['username']} | {lic} |")
+    lines += DICE_CREDITS
     open(os.path.join(OUT, 'CREDITS.md'), 'w').write('\n'.join(lines) + '\n')
 
 
