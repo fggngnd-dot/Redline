@@ -404,19 +404,17 @@ RiverInfo Island::river(glm::vec2 p) const
 
 float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTarns(p, baseHeight(p))); }
 
-float Island::baseHeight(glm::vec2 p) const
+float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
 {
-    const auto seed = uint32_t(m_seed);
-    const float ocean = mainlandDistance(p), lake = lakeDistance(p);
-    const float shore = std::min(ocean, lake); // islands come after
-    const float flat = flatness(p);
-    const float m = mountainAmount(p);
     // Rocky coasts: sea cliffs where the Ironbacks meet the ocean (coming and
     // going with the headlands, coves between), low clay bluffs along the
-    // north shore. Never on the lake's shore or in a town.
-    const bool oceanSide = ocean < lake;
+    // north shore. Never in a town. (Callers keep it off the lake's shore.)
+    const auto seed = uint32_t(m_seed);
+    const float ocean = mainlandDistance(p);
     float cliffTop = 0.0f, rocky = 0.0f;
-    if (oceanSide && std::abs(ocean) < 700.0f) {
+    if (std::abs(ocean) < 700.0f) {
+        const float flat = flatness(p);
+        const float m = mountainAmount(p);
         const float pick = fbm(p / 1300.0f, seed + 61, 3);
         rocky = smooth(0.06f, 0.25f, m) * smooth(0.38f, 0.55f, pick);
         const float bluff = smooth(-5600.0f, -6100.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
@@ -424,6 +422,21 @@ float Island::baseHeight(glm::vec2 p) const
                    (1.0f - flat);
         rocky = std::max(rocky, bluff * 0.5f) * (1.0f - flat);
     }
+    if (rockyOut)
+        *rockyOut = rocky;
+    return cliffTop;
+}
+
+float Island::baseHeight(glm::vec2 p) const
+{
+    const auto seed = uint32_t(m_seed);
+    const float ocean = mainlandDistance(p), lake = lakeDistance(p);
+    const float shore = std::min(ocean, lake); // islands come after
+    const float flat = flatness(p);
+    const float m = mountainAmount(p);
+    const bool oceanSide = ocean < lake;
+    float rocky = 0.0f;
+    const float cliffTop = oceanSide ? cliffHeight(p, &rocky) : 0.0f;
     float h;
     if (shore < 0.0f) {
         // Under water: shelving gently, then deep (fast off a rocky coast).

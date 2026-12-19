@@ -3,6 +3,7 @@
 #include "GroundMeshes.h"
 #include "Island.h"
 #include "Random.h"
+#include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
 #include "wild/WildCountry.h"
 
@@ -36,8 +37,8 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
             continue; // thin out toward the tree line
         if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
-            w.roads().onCorridor(p, 6.0f))
-            continue; // lakes, streams, trails, clearings and roads
+            w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
+            continue; // lakes, streams, trails, clearings, roads, lighthouses
         Random tr(hashOf(b.seed, 40, i));
         const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
         Random look(hashOf(b.seed, 43, i)); // which prepared tree, turned which way

@@ -24,6 +24,9 @@
 
 namespace sandbox {
 
+namespace coast {
+class Coast;
+}
 namespace roads {
 class RoadNetwork;
 }
@@ -190,6 +193,8 @@ public:
     // The expressways, tollways and highways above the grid, and the grid's
     // own street hierarchy and alleys (roads/RoadNetwork.h).
     const roads::RoadNetwork& roads() const { return *m_roads; }
+    // Sea cliffs, arches, the sea cave, lighthouses and piers (coast/CoastFeatures.h).
+    const coast::Coast& coast() const { return *m_coast; }
 
     const std::vector<County>& counties() const { return m_counties; }
     const std::vector<Settlement>& settlements() const { return m_settlements; }
@@ -257,6 +262,7 @@ private:
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;
     std::unique_ptr<roads::RoadNetwork> m_roads;
+    std::unique_ptr<coast::Coast> m_coast;
 };
 
 } // namespace sandbox
