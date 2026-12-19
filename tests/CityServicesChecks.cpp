@@ -245,6 +245,11 @@ int main()
     CityServices& city = sim.city();
     // No crew of its own between tests: only what each test sends.
     sim.cityEnabled = true;
+    // No school buses or landscapers turning up on their own in the other scenes: since they
+    // came in (PR 110) a bus or a trailer rig driving into a scene wrecked the tow truck and
+    // set off crashes on Windows (sweeper, tow, medical examiner checks failing there).
+    // Their own scenes send one.
+    city.scheduledRuns = false;
 
     std::printf("A garbage truck works a block:\n");
     {
