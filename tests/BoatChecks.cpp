@@ -8,11 +8,14 @@
 //
 // Run RedlineBoatChecks; non-zero exit if any check failed.
 
+#include "water/BoatAudio.h"
 #include "water/BoatHull.h"
 #include "water/Boats.h"
 #include "water/Swimmer.h"
 #include "water/WaterSystem.h"
 
+#include <redline/Audio.h>
+#include <redline/SoundBank.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <glm/glm.hpp>
@@ -511,10 +514,83 @@ void wakeChecks()
 
 }
 
+void audioChecks()
+{
+    std::printf("Boat and water sounds\n");
+    redline::audio::SoundBank& bank = redline::audio::SoundBank::shared();
+    for (const char* s : {"boats/outboard", "boats/outboard_onboard", "boats/idle", "boats/diesel", "boats/jetski",
+                          "boats/hull_slap", "boats/bow_rush", "water/swim", "water/underwater", "water/bubbles"}) {
+        const redline::audio::ClipPtr c = bank.get(s);
+        check(c && c->seconds() > 3.0f, std::string("a real recording: ") + s + " (s)", c ? double(c->seconds()) : 0.0);
+    }
+    for (const char* s : {"water/splash_big", "water/splash_small", "water/sink_gulp"})
+        check(!bank.takes(s).empty(), std::string("takes of ") + s, double(bank.takes(s).size()));
+    // Each boat sounds like what drives it.
+    check(BoatAudio::engineSound(int(BoatModel::PaddleDuck), false) == BoatEngineSound::None, "a canoe has no engine", 0.0);
+    check(BoatAudio::engineSound(int(BoatModel::WaveWeasel), false) == BoatEngineSound::JetSki, "the jet ski sounds like one", 0.0);
+    check(BoatAudio::engineSound(int(BoatModel::OreDog), false) == BoatEngineSound::Diesel, "the tug is a diesel", 0.0);
+    check(BoatAudio::engineSound(int(BoatModel::BigShoulders25), true) == BoatEngineSound::OutboardAboard,
+          "aboard the centre console you hear its outboard from the boat", 0.0);
+    const float lo = BoatAudio::enginePitch(BoatEngineSound::Outboard, 1500.0f, 5800.0f);
+    const float hi = BoatAudio::enginePitch(BoatEngineSound::Outboard, 5600.0f, 5800.0f);
+    check(hi > lo * 1.8f && hi < 1.6f, "the outboard's note climbs with the revs (pitch at full revs)", hi);
+
+    redline::audio::AudioDevice mixer(false);
+    BoatAudio audio(mixer);
+    Pond p;
+    Boat* b = p.boats.spawn(int(BoatModel::BigShoulders25), {0.0f, -1.0f, 0.0f}, 0.0f);
+    p.run(5.0f, b);
+    BoatAudio::InWater dry;
+    const glm::vec3 right(-1.0f, 0.0f, 0.0f);
+    audio.update(p.boats, b, dry, b->current.position + glm::vec3(0, 2, -6), right, false);
+    check(audio.enginesPlaying() == 1, "aboard at rest: the engine ticks over", audio.enginesPlaying());
+    check(audio.bowRushGain() < 0.05f, "and no rush of water past the bow", audio.bowRushGain());
+    p.boats.take(*b);
+    b->controls.throttle = 1.0f;
+    for (int i = 0; i < 20; ++i) {
+        p.run(1.0f, b);
+        audio.update(p.boats, b, dry, b->current.position + glm::vec3(0, 2, -6), right, false);
+    }
+    check(audio.bowRushGain() > 0.6f, "flat out the water rushes past the bow", audio.bowRushGain());
+    // Heard from far off, a boat fades away; the canoe makes no engine sound at all.
+    audio.update(p.boats, nullptr, dry, b->current.position + glm::vec3(400, 0, 0), right, false);
+    check(audio.enginesPlaying() == 0, "an engine 400 m off is lost in the distance", audio.enginesPlaying());
+    // Into the water with a splash; under the surface, the lake.
+    BoatAudio::InWater in;
+    in.swimming = true;
+    in.feet = b->current.position + glm::vec3(3, 0, 0);
+    const int before = audio.splashesPlayed();
+    audio.update(p.boats, nullptr, in, in.feet, right, false);
+    check(audio.splashesPlayed() == before + 1, "going into the water makes a splash", audio.splashesPlayed() - before);
+    in.under = true;
+    audio.update(p.boats, nullptr, in, in.feet, right, false);
+    check(audio.underwaterGain() > 0.5f, "under the surface you hear the lake", audio.underwaterGain());
+    // A boat torn open by a blast alongside: it goes under with a gulp.
+    Boat* s = p.boats.spawn(int(BoatModel::BigShoulders25), {40.0f, -1.0f, 0.0f}, 0.0f);
+    p.run(5.0f, s);
+    {
+        glm::vec3 dir;
+        const glm::vec3 side = portSide(*s, 0.5f, 0.3f, dir);
+        p.boats.blast(side - dir * 1.5f, 9.0f, 16.0f);
+    }
+    const int gulps = audio.gulpsPlayed();
+    for (int i = 0; i < 400 && !s->sunk; ++i) {
+        p.run(1.0f, s);
+        audio.update(p.boats, nullptr, dry, s->current.position + glm::vec3(0, 3, -8), right, false);
+    }
+    audio.update(p.boats, nullptr, dry, s->current.position + glm::vec3(0, 3, -8), right, false);
+    check(s->sunk && audio.gulpsPlayed() == gulps + 1, "a holed boat goes under with a gulp", audio.gulpsPlayed() - gulps);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (argc > 1 && std::string(argv[1]) == "audio") {
+        audioChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "swim") {
         swimChecks();
         std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
@@ -744,6 +820,7 @@ int main(int argc, char** argv)
     wakeChecks();
     damageChecks();
     swimChecks();
+    audioChecks();
 
     std::printf("Determinism\n");
     {

@@ -262,3 +262,18 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | weather/thunder_far, weather/thunder_near | [180727 Thunder, med rolling, rain, mono STRATFORD.flac](https://freesound.org/people/TRP/sounds/572432/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Dry storm thunders](https://freesound.org/people/fran_marenco/sounds/796529/) | fran_marenco | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/thunder_far, weather/thunder_near | [Thunder in the tropical forest of Gran Sabana (Venezuela).](https://freesound.org/people/felix.blume/sounds/376828/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/diesel | [Marine diesel engine](https://freesound.org/people/AugustSandberg/sounds/264864/) | AugustSandberg | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/jetski | [Jetski.wav](https://freesound.org/people/wjauch/sounds/212441/) | wjauch | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/hull_slap | [boat knocks fiberglass water laps on hull.flac](https://freesound.org/people/kyles/sounds/637206/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| boats/bow_rush | [Sailboat Bow](https://freesound.org/people/myLoop/sounds/852108/) | myLoop | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/splash_big | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | felix.blume | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/splash_big | [jump-into-water-02.flac](https://freesound.org/people/yurkobb/sounds/280220/) | yurkobb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/splash_small | [jump-into-water.flac](https://freesound.org/people/yurkobb/sounds/280219/) | yurkobb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/splash_small | [SPLASH.wav](https://freesound.org/people/petenice/sounds/9508/) | petenice | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/sink_gulp | [SFX_UnderWater](https://freesound.org/people/Perel/sounds/173439/) | Perel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/swim | [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/underwater | [underwater_ambience_lake_lbj_08232013_1.flac](https://freesound.org/people/wjoojoo/sounds/197751/) | wjoojoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| water/bubbles | [running water bubbles-02.aif](https://freesound.org/people/kijjaz/sounds/16740/) | kijjaz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
