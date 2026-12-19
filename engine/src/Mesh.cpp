@@ -12,7 +12,16 @@ namespace {
 MeshUploader* g_uploader = nullptr;
 }
 
+UploadCounters g_uploads; // main thread only, like every Mesh
+
 void setMeshUploader(MeshUploader* uploader) { g_uploader = uploader; }
+
+UploadCounters takeUploadCounters()
+{
+    const UploadCounters c = g_uploads;
+    g_uploads = {};
+    return c;
+}
 
 void packVertices(const Vertex* in, size_t count, GpuVertex* out)
 {
@@ -54,8 +63,11 @@ Mesh::Mesh(const MeshData& data, MeshUsage usage)
 {
     if (!g_uploader)
         throw std::logic_error("Create the renderer before making meshes");
-    if (!data.indices.empty())
+    if (!data.indices.empty()) {
         m_gpu = g_uploader->upload(data, usage);
+        ++g_uploads.meshes;
+        g_uploads.bytes += data.vertices.size() * sizeof(Vertex) + data.indices.size() * sizeof(uint32_t);
+    }
 }
 
 void Mesh::updateVertices(const std::vector<Vertex>& vertices, const Bounds& bounds)

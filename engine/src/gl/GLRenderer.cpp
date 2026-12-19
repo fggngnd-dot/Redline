@@ -12,6 +12,9 @@
 #include <stdexcept>
 #include <string>
 
+#include <chrono>
+
+#include "redline/DiskCache.h"
 #include "GLShaders.inl"
 
 namespace redline {
@@ -135,6 +138,7 @@ GLRenderer::GLRenderer(Window& window)
     if (!window.hasOpenGL())
         throw std::logic_error("GLRenderer needs a window made with WindowSettings::openGL = true");
     m_deviceName = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    const auto shaderStart = std::chrono::steady_clock::now();
     m_litShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "lit");
     m_probeShader = makeShader(shaders::kLitVertex, shaders::kLitFragment, "scene probe", "#define PROBE 1\n");
     m_depthShader = makeShader(shaders::kDepthVertex, shaders::kDepthFragment, "shadow depth");
@@ -154,6 +158,10 @@ GLRenderer::GLRenderer(Window& window)
     m_motionBlurShader = makeShader(shaders::kPostVertex, shaders::kMotionBlurFragment, "motion blur");
     glGenVertexArrays(1, &m_emptyVao);
     m_overlayShader = makeShader(shaders::kOverlayVertex, shaders::kOverlayFragment, "overlay");
+    {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shaderStart).count();
+        log::info("Shaders ready in " + std::to_string(int(ms)) + " ms; " + cache::summary());
+    }
     glGenVertexArrays(1, &m_overlayVao);
     glGenBuffers(1, &m_overlayVbo);
     glBindVertexArray(m_overlayVao);
