@@ -170,3 +170,6 @@ target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
 # left, and games going bad: sore losers, robbers, the police, caught cheats.
 add_executable(RedlineDiceChecks DiceChecks.cpp)
 target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)
+# The State of Kaskaw's shape: the coast, the keys, barrier islands and lake islands.
+add_executable(RedlineIslandChecks IslandChecks.cpp)
+target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)

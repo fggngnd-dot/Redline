@@ -128,6 +128,9 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
                         24.0f, false});
     m_rivers.push_back({{m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}, 26.0f, false});
 
+    // The coast and the islands (IslandShape.cpp), baked to a grid.
+    bakeShape();
+
     // The Ironback Mountains: a spine down the west of the island.
     m_ridge = {{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}};
 
@@ -151,15 +154,189 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
         t.join();
 }
 
-float Island::coastDistance(glm::vec2 p) const
+namespace {
+
+// Rounds a polygon's corners (Chaikin's corner cutting, closed).
+std::vector<glm::vec2> chaikin(std::vector<glm::vec2> poly, int passes)
 {
-    const float r = glm::length(p);
-    const float a = std::atan2(p.y, p.x);
+    for (int k = 0; k < passes; ++k) {
+        std::vector<glm::vec2> out;
+        out.reserve(poly.size() * 2);
+        for (size_t i = 0; i < poly.size(); ++i) {
+            const glm::vec2 a = poly[i], b = poly[(i + 1) % poly.size()];
+            out.push_back(a * 0.75f + b * 0.25f);
+            out.push_back(a * 0.25f + b * 0.75f);
+        }
+        poly = std::move(out);
+    }
+    return poly;
+}
+
+// How far an island's shore wanders from its spine (metres) and at what scale.
+float isleRagged(IsleKind k) { return k == IsleKind::Key ? 22.0f : k == IsleKind::Barrier ? 18.0f : k == IsleKind::Bluff ? 60.0f : 12.0f; }
+float isleRaggedScale(IsleKind k) { return k == IsleKind::Key ? 70.0f : k == IsleKind::Barrier ? 220.0f : k == IsleKind::Bluff ? 160.0f : 35.0f; }
+// How far out round an island its shallows reach (beyond it, the open seabed).
+constexpr float kIsleReach = 1400.0f;
+
+} // namespace
+
+void Island::bakeShape()
+{
+    std::vector<std::vector<glm::vec2>> polys;
+    for (const auto& poly : islandshape::mainland())
+        polys.push_back(chaikin(poly, 3));
+    const std::vector<IsleSpec>& isles = islandshape::isles();
+    m_shapeN = int(std::ceil(m_size / kShapeCell)) + 1;
+    m_landSdf.assign(size_t(m_shapeN) * size_t(m_shapeN), -1e4f);
+    m_isleId.assign(size_t(m_shapeN) * size_t(m_shapeN), int16_t(-1));
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
+    std::vector<std::thread> pool;
+    for (unsigned t = 0; t < threads; ++t)
+        pool.emplace_back([&, t] {
+            for (int z = int(t); z < m_shapeN; z += int(threads))
+                for (int x = 0; x < m_shapeN; ++x) {
+                    const glm::vec2 p = m_origin + glm::vec2(float(x), float(z)) * kShapeCell;
+                    float d = -1e9f;
+                    for (const auto& poly : polys)
+                        d = std::max(d, -polygonDistance(poly, p));
+                    const size_t at = size_t(z) * size_t(m_shapeN) + size_t(x);
+                    m_landSdf[at] = d;
+                    float best = -kIsleReach;
+                    for (size_t i = 0; i < isles.size(); ++i) {
+                        const IsleSpec& s = isles[i];
+                        float sd = -1e9f;
+                        for (size_t k = 0; k < s.spine.size(); ++k) {
+                            if (k + 1 == s.spine.size() && s.spine.size() > 1)
+                                break;
+                            float u = 0.0f;
+                            const glm::vec2 b = s.spine.size() > 1 ? s.spine[k + 1] : s.spine[k];
+                            const float dist = segmentDistance(p, s.spine[k], b, &u);
+                            const float hw = s.spine.size() > 1 ? glm::mix(s.halfWidth[k], s.halfWidth[k + 1], u) : s.halfWidth[k];
+                            sd = std::max(sd, hw - dist);
+                        }
+                        if (sd > best) {
+                            best = sd;
+                            m_isleId[at] = int16_t(i);
+                        }
+                    }
+                }
+        });
+    for (std::thread& t : pool)
+        t.join();
+}
+
+float Island::mainlandDistance(glm::vec2 p) const
+{
+    const glm::vec2 g = (p - m_origin) / kShapeCell;
+    float base;
+    if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_shapeN - 1) && g.y < float(m_shapeN - 1))) {
+        base = -1e4f;
+    } else {
+        const int x = int(g.x), z = int(g.y);
+        const float fx = g.x - float(x), fz = g.y - float(z);
+        const float* r0 = &m_landSdf[size_t(z) * size_t(m_shapeN) + size_t(x)];
+        const float* r1 = r0 + m_shapeN;
+        base = glm::mix(glm::mix(r0[0], r0[1], fx), glm::mix(r1[0], r1[1], fx), fz);
+    }
+    if (base < -1500.0f || base > 1500.0f)
+        return base;
+    // Bays and headlands, then coves and points on top.
     const auto s = uint32_t(m_seed);
-    float R = 6450.0f + 320.0f * std::sin(3.0f * a + 0.7f) + 200.0f * std::sin(5.0f * a + 2.1f) +
-              110.0f * std::sin(9.0f * a + 4.0f);
-    R += (fbm(p / 900.0f, s + 7, 4) - 0.5f) * 700.0f; // bays and headlands
-    return R - r;
+    return base + (fbm(p / 900.0f, s + 7, 4) - 0.5f) * 460.0f + (fbm(p / 170.0f, s + 11, 3) - 0.5f) * 70.0f;
+}
+
+Island::IsleField Island::isleField(glm::vec2 p) const
+{
+    IsleField f;
+    const glm::vec2 g = (p - m_origin) / kShapeCell + glm::vec2(0.5f);
+    if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_shapeN) && g.y < float(m_shapeN)))
+        return f;
+    const int id = m_isleId[size_t(int(g.y)) * size_t(m_shapeN) + size_t(int(g.x))];
+    if (id < 0)
+        return f;
+    const IsleSpec& s = islandshape::isles()[size_t(id)];
+    f.index = id;
+    glm::vec2 seaward = glm::length(s.seaward) > 0.0f ? glm::normalize(s.seaward) : glm::vec2(0.0f);
+    for (size_t k = 0; k < s.spine.size(); ++k) {
+        if (k + 1 == s.spine.size() && s.spine.size() > 1)
+            break;
+        float u = 0.0f;
+        const glm::vec2 a = s.spine[k], b = s.spine.size() > 1 ? s.spine[k + 1] : s.spine[k];
+        const float dist = segmentDistance(p, a, b, &u);
+        const float hw = s.spine.size() > 1 ? glm::mix(s.halfWidth[k], s.halfWidth[k + 1], u) : s.halfWidth[k];
+        if (hw - dist > f.d) {
+            f.d = hw - dist;
+            f.halfWidth = hw;
+            const glm::vec2 off = p - (a + (b - a) * u);
+            glm::vec2 n = s.spine.size() > 1 ? glm::vec2(-(b - a).y, (b - a).x) : seaward;
+            if (glm::length(n) > 0.0f)
+                n = glm::normalize(n);
+            if (glm::dot(n, seaward) < 0.0f)
+                n = -n;
+            f.lateral = glm::dot(off, n);
+        }
+    }
+    f.d += (fbm(p / isleRaggedScale(s.kind), uint32_t(m_seed) + 31u + uint32_t(id) * 7u, 3) - 0.5f) * 2.0f *
+           isleRagged(s.kind) * std::min(1.0f, f.halfWidth / 60.0f);
+    return f;
+}
+
+int Island::isleAt(glm::vec2 p, float margin) const
+{
+    const IsleField f = isleField(p);
+    return f.index >= 0 && f.d + margin >= 0.0f ? f.index : -1;
+}
+
+float Island::coastDistance(glm::vec2 p) const { return std::max(mainlandDistance(p), isleField(p).d); }
+
+float Island::isleHeight(const IsleField& f, glm::vec2 p) const
+{
+    const IsleSpec& s = islandshape::isles()[size_t(f.index)];
+    const auto seed = uint32_t(m_seed) + 50u + uint32_t(f.index) * 13u;
+    const float d = f.d;
+    if (d < 0.0f) {
+        // The shallows round it: keys sit on wide, knee-deep flats; sand
+        // barriers shelve faster; rock drops away.
+        const float out = -d;
+        float depth;
+        switch (s.kind) {
+        case IsleKind::Key: depth = std::min(out * 0.011f, 1.8f) + std::max(0.0f, out - 350.0f) * 0.042f; break;
+        case IsleKind::Barrier: depth = std::min(out * 0.03f, 4.0f) + std::max(0.0f, out - 250.0f) * 0.036f; break;
+        case IsleKind::Bluff: depth = out * 0.06f; break;
+        default: depth = out * 0.18f; break;
+        }
+        return kWaterLevel - 0.15f - std::min(depth, 45.0f);
+    }
+    const float water = kWaterLevel;
+    switch (s.kind) {
+    case IsleKind::Key: {
+        // Low coral rock, rising a metre or two; a mangrove fringe at the edge.
+        const float rise = smooth(0.0f, 45.0f + f.halfWidth * 0.3f, d);
+        return water + 0.25f + (s.top - 0.25f) * rise * (0.7f + 0.6f * fbm(p / 90.0f, seed, 3));
+    }
+    case IsleKind::Barrier: {
+        // Sea side: beach, then the dune ridge; land side: flats, then marsh.
+        const float fromSea = f.halfWidth - f.lateral, fromSound = f.halfWidth + f.lateral;
+        const float ends = smooth(0.0f, 40.0f, d);
+        const float beach = smooth(0.0f, 30.0f, fromSea);
+        const float duneAt = std::min(55.0f, f.halfWidth * 0.6f);
+        const float dune = std::exp(-((fromSea - duneAt) * (fromSea - duneAt)) / (2.0f * 22.0f * 22.0f)) *
+                           (0.45f + 0.9f * fbm(p / 110.0f, seed, 3));
+        const float back = 0.3f + 0.9f * smooth(0.0f, 45.0f, fromSound);
+        return water + 0.2f + ends * std::min(beach * 1.4f, back) + ends * beach * s.top * dune;
+    }
+    case IsleKind::Bluff: {
+        // Dolomite: a cliff on the escarpment side, a long slope the other way.
+        const float ramp = f.lateral > 0.0f ? 14.0f : 40.0f + f.halfWidth * 0.5f;
+        const float plateau = smooth(0.0f, ramp, d);
+        return water + 0.4f + s.top * plateau * (0.75f + 0.5f * fbm(p / 200.0f, seed, 3)) +
+               6.0f * fbm(p / 70.0f, seed + 1u, 3) * smooth(0.0f, 50.0f, d);
+    }
+    default: {
+        const float rise = smooth(0.0f, 6.0f + f.halfWidth * 0.2f, d);
+        return water + s.top * rise * (0.65f + 0.7f * ridged(p / 45.0f, seed, 3));
+    }
+    }
 }
 
 float Island::lakeDistance(glm::vec2 p) const
@@ -171,9 +348,12 @@ float Island::lakeDistance(glm::vec2 p) const
     return std::max(d, pen);
 }
 
-float Island::shoreDistance(glm::vec2 p) const { return std::min(coastDistance(p), lakeDistance(p)); }
+float Island::shoreDistance(glm::vec2 p) const
+{
+    return std::max(std::min(mainlandDistance(p), lakeDistance(p)), isleField(p).d);
+}
 
-bool Island::inLake(glm::vec2 p) const { return lakeDistance(p) < 0.0f; }
+bool Island::inLake(glm::vec2 p) const { return lakeDistance(p) < 0.0f && isleField(p).d < 0.0f; }
 
 float Island::flatness(glm::vec2 p) const
 {
@@ -211,7 +391,7 @@ float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTar
 float Island::baseHeight(glm::vec2 p) const
 {
     const auto seed = uint32_t(m_seed);
-    const float shore = shoreDistance(p);
+    const float shore = std::min(mainlandDistance(p), lakeDistance(p)); // islands come after
     float h;
     if (shore < 0.0f) {
         // Under water: shelving gently, then deep.
@@ -229,6 +409,10 @@ float Island::baseHeight(glm::vec2 p) const
         const float coastEase = smooth(30.0f, 500.0f + 500.0f * m, shore);
         h += (hills + peaks) * coastEase * (1.0f - flatness(p));
     }
+    // Islands: their own ground, and their shallows lift the seabed round them.
+    const IsleField isle = isleField(p);
+    if (isle.index >= 0)
+        h = std::max(h, isleHeight(isle, p));
     // Rivers cut through everything.
     for (const River& r : m_rivers) {
         const float d = polylineDistance(r.points, p);
