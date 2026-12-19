@@ -347,6 +347,10 @@ int main()
                 return in;
             },
             [&] { return services.wanted().stars() > 0; });
+        if (const auto* car = sim.playerCar())
+            std::printf("    (after %.1f s: %.1f km/h, gear %d, at %.0f %.0f)\n", double(took),
+                        double(car->vehicle->state().forwardSpeed * 3.6f), car->vehicle->state().gear,
+                        double(car->current.position.x), double(car->current.position.z));
         check(services.wanted().stars() > 0, "fleeing the stop: wanted", took);
         check(services.record().fledStops() == 1, "it's on the record", services.record().fledStops());
         check(sim.playerCar() && services.record().carWanted(sim.playerCar()->id), "the car's plate goes on the hot sheet", 0);

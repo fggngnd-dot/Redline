@@ -619,6 +619,9 @@ int main()
             Rig r(tm, trailerModel, slosh, settings);
             r.park(60);
             cruiseRig(r, 30.0f);
+            std::printf("    (rig after the run-up: %.1f km/h, gear %d, roll %.1f/%.1f deg, wheels %d+%d)\n", double(r.kmh()),
+                        r.tractor->state().gear, double(rollOfV(*r.tractor)), double(rollOfV(*r.trailer)),
+                        r.tractor->state().wheelsOnGround, r.trailer->state().wheelsOnGround);
             float target = 30.0f, liftG = -1.0f, maxG = 0.0f;
             glm::vec3 lastV = r.trailer->state().velocity;
             tippedRoll = 0.0f;
@@ -652,6 +655,7 @@ int main()
                 if (tippedRoll > 100.0f && i % 60 == 59)
                     break;
             }
+            std::printf("    (at the end: %.1f km/h, lifted at %.2f g, max %.2f g)\n", double(r.kmh()), double(liftG), double(maxG));
             return liftG > 0.0f ? liftG : maxG;
         };
         float vanRoll = 0.0f, vanTractorRoll = 0.0f;
