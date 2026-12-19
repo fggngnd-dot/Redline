@@ -362,15 +362,21 @@ int main()
     }
 
     // Flank one: walk round to the open side of someone's cover.
+    // At the moment the fight above ends everyone may happen to be between spots (timing differs
+    // between compilers), so wait up to 20 s for someone to settle behind cover.
     uint32_t target = 0;
     glm::vec2 coverAt{0.0f}, shield{0.0f};
-    for (const auto& [id, f] : brain->fighters())
-        if (f.hasCover && (f.phase == ai::FightPhase::Hide || f.phase == ai::FightPhase::Peek)) {
-            target = id;
-            coverAt = f.cover.at;
-            shield = f.cover.shield;
-            break;
-        }
+    for (float waited = 0.0f; target == 0 && waited <= 20.0f; waited += 0.25f) {
+        for (const auto& [id, f] : brain->fighters())
+            if (f.hasCover && (f.phase == ai::FightPhase::Hide || f.phase == ai::FightPhase::Peek)) {
+                target = id;
+                coverAt = f.cover.at;
+                shield = f.cover.shield;
+                break;
+            }
+        if (target == 0)
+            run(sim, idle, 0.25f);
+    }
     check(target != 0, "someone in cover to flank", target);
     if (target) {
         const int flankedBefore = stats.flanked;
