@@ -433,6 +433,10 @@ public:
 
     // Tuning.
     bool enabled = true;
+    // School buses and landscaping crews set off by themselves in their hours
+    // (busDirector, landscapeDirector). RedlineCityServicesChecks turns this off
+    // so they don't wander into other crews' scenes; those two scenes send their own.
+    bool scheduledRuns = true;
     float crewRange = 220.0f;   // crews are acted out within this of the player
     float noticeRange = 180.0f; // blocks this close count as "watched": their work waits for a real truck
     float ratRange = 50.0f;     // rats are out within this of the player
