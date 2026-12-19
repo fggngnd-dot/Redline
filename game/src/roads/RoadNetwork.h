@@ -68,6 +68,10 @@ struct RouteSpec {
     RouteForm cityForm = RouteForm::AtGrade; // how it runs through Shy Town
     std::string median;              // what runs in the median ("Blue Line", "reversible lanes", ...)
     std::vector<glm::vec2> map;      // control points, Shy Town map units
+    // Or: control points in world metres as the islands are authored (the
+    // state's layout before it grew; growState() moves them). For roads out
+    // on the keys and barrier islands, which sit off the map's grid.
+    std::vector<glm::vec2> isles;
 };
 
 struct RouteSample {
@@ -125,6 +129,18 @@ struct RailSpec {
     std::vector<std::pair<std::string, glm::vec2>> stations;    // name, near this map point
 };
 
+// A car ferry out to an island no road reaches (RoadPlan.cpp ferries()):
+// from a dock on the mainland, at the end of its ferry road, to the
+// island's pier (both piers are coast::Coast features). World metres as the
+// islands are authored (growState() moves them), like RouteSpec::isles.
+struct FerryLine {
+    std::string name;
+    std::string landing, pier;  // the docks' names, as coast::Coast has them
+    glm::vec2 from{0.0f}, to{0.0f};
+    float crossingMinutes = 0.0f;
+    bool carsAboard = true;     // Snack Island takes no cars: foot and bikes only
+};
+
 struct Station {
     std::string name;
     glm::vec2 at{0.0f};
@@ -164,6 +180,9 @@ public:
     const Route* find(const std::string& name) const;
     // The railways: Scamtrak's line round the island and the El's lines.
     const std::vector<RailLine>& rail() const { return m_rail; }
+    // The island ferries (plan data; boats run with the water's boats later).
+    // Ends in world metres, where the state lies now.
+    static const std::vector<FerryLine>& ferries();
 
     // The hierarchy of the grid's streets: the strip on the low-Z side of
     // block column bx at grid line lineZ (runs along X), and the strip on the

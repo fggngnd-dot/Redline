@@ -77,7 +77,60 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
         // Down the river valley from Cedar Falls to Pike's Landing.
         {"Pike Road", "Route 30", K::Highway, 1, 80.0f, F::AtGrade, "",
          V{{434, 1854}, {650, 1820}, {850, 1740}, {1070, 1659}}},
+
+        // ---- Out to the islands (points as the islands are authored) ----
+        // The Overseize Highway: off the Coast Highway at the toe, over the
+        // Toe Bridge and key to key down the Lost Keys, bridge after low
+        // bridge, to Deadbolt on Master Key. Between Skeleton Key and Passkey
+        // the chain breaks for 600 m of open water: the Seven-ish Mile Bridge,
+        // humped in the middle for the boats. Past it the keys lie across the
+        // chain and the road hops their middles.
+        {"Overseize Highway", "Route 101", K::Highway, 1, 80.0f, F::AtGrade, "", V{},
+         V{{472, 6450}, {640, 6740}, {860, 6890}, {1050, 6800}, {1300, 6670}, {1520, 6550}, {1680, 6470},
+           {1900, 6350}, {2100, 6230}, {2230, 6160}, {2360, 6090}, {2500, 6020}, {2720, 5900}, {2950, 5770},
+           {3150, 5650}, {3270, 5590}, {3370, 5530}, {4020, 5630}, {4290, 5450}, {4515, 5405}, {4880, 5360},
+           {5080, 5230}, {5350, 5020}, {5600, 4800}}},
+        // The Outer Blanks: one road down the length of Blank Island and over
+        // the little bridge to Hat-Trick Island, ending at Halcyon Inlet, which
+        // stays open water for the port's ships (no bridge over it).
+        {"Outer Blanks Road", "Route 13", K::Highway, 1, 70.0f, F::AtGrade, "", V{},
+         V{{6560, -3420}, {6800, -2900}, {6980, -2250}, {7080, -1550}, {7110, -900}, {7130, -700}, {7150, -250},
+           {7135, 90}}},
+        // Out to it over the salt marsh and the sound, from the Coast Highway.
+        {"Blank Island Causeway", "Route 13", K::Highway, 1, 80.0f, F::AtGrade, "", V{},
+         V{{6142, -1900}, {6600, -1900}, {7030, -1900}}},
+        // Okay-Coke Island, the other side of the inlet: its own causeway in
+        // from the south and a beach road up to the edge of Kitty Squawk,
+        // whose own streets carry on to the inlet.
+        {"Okay-Coke Road", "Route 14", K::Highway, 1, 70.0f, F::AtGrade, "", V{},
+         V{{6060, 3800}, {6430, 3300}, {6800, 2600}, {7040, 1850}, {7140, 1150}, {7138, 1100}}},
+        {"Okay-Coke Causeway", "Route 14", K::Highway, 1, 80.0f, F::AtGrade, "", V{},
+         V{{5904, 2000}, {6450, 2000}, {6990, 2000}}},
+        // Down to the ferry docks (ferries() below).
+        {"Snackinaw Ferry Road", "Route 41A", K::Highway, 1, 50.0f, F::AtGrade, "", V{},
+         V{{433, -6193}, {640, -6341}, {852, -6513}}},
+        {"Beaver Landing Road", "Route 1A", K::Highway, 1, 50.0f, F::AtGrade, "", V{},
+         V{{5975, -2780}, {5500, -2780}, {5056, -2783}}},
     };
+    return list;
+}
+
+// The island ferries. Snack Island keeps cars off (fudge shops, horse
+// carts, bicycles), so its boat carries people and bikes only; Eager Beaver
+// Island's takes cars over the lake to Dam Fine.
+const std::vector<FerryLine>& RoadNetwork::ferries()
+{
+    static const std::vector<FerryLine> list = [] {
+        std::vector<FerryLine> l = {
+            {"Fudge Run Ferry", "Snackinaw Landing Ferry Dock", "Snack Island Ferry Pier", {850, -6530}, {1240, -6950}, 5.0f, false},
+            {"Dam Fine Ferry", "Beaver Landing Ferry Dock", "Eager Beaver Harbor Pier", {5030, -2780}, {3700, -2800}, 8.0f, true},
+        };
+        for (FerryLine& f : l) {
+            f.from = shytown::growState(f.from);
+            f.to = shytown::growState(f.to);
+        }
+        return l;
+    }();
     return list;
 }
 

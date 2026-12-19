@@ -20,6 +20,7 @@
 
 #include "World.h"
 #include "roads/RoadNetwork.h"
+#include "coast/CoastFeatures.h"
 #include "GroundMeshes.h"
 #include "WorldMeshes.h"
 
@@ -172,6 +173,13 @@ void writeScript(const World& w, const RoadNetwork& net, const char* path)
         }
         std::fprintf(f, "]],\n");
     }
+    // const FERRY=[[name, cars aboard, minutes, x1, y1, x2, y2], ...]; mainland dock first.
+    std::fprintf(f, "];\nconst FERRY=[");
+    for (const FerryLine& fl : RoadNetwork::ferries()) {
+        const glm::vec2 a = shytown::toMap(fl.from, w.origin()), b = shytown::toMap(fl.to, w.origin());
+        std::fprintf(f, "['%s',%d,%.0f,%.0f,%.0f,%.0f,%.0f],", esc(fl.name).c_str(), fl.carsAboard ? 1 : 0, fl.crossingMinutes,
+                     a.x, a.y, b.x, b.y);
+    }
     std::fprintf(f, "];\n");
     std::fclose(f);
     std::printf("  wrote %s\n", path);
@@ -242,7 +250,8 @@ int main()
         std::printf("  %s (%s, %s): %.1f km, %zu samples, tightest curve %.0f m (min %.0f), steepest %.1f%%, bridges up to %.0f m\n",
                     n, r.spec.shortName.c_str(), toString(r.spec.kind), r.length / 1000.0f, r.samples.size(),
                     tightest > 1e8f ? 0.0f : tightest, r.minRadius, steepest * 100.0f, bridgeTop);
-        check(r.length > 1500.0f, std::string(n) + ": long enough (km)", r.length / 1000.0f);
+        // A causeway out to an island is a short road; anything else a long one.
+        check(r.length > (r.spec.isles.empty() ? 1500.0f : 500.0f), std::string(n) + ": long enough (km)", r.length / 1000.0f);
         check(a.ground > kWaterLevel && b.ground > kWaterLevel, std::string(n) + ": both ends on dry land (m)",
               std::min(a.ground, b.ground));
         check(steepest <= r.maxGrade + 0.001f, std::string(n) + ": within its maximum grade (%)", steepest * 100.0f);
@@ -421,6 +430,46 @@ int main()
     for (const Interchange& ic : net.interchanges())
         kennerlyExits += !ic.system && ic.routeA >= 0 && net.routes()[size_t(ic.routeA)].spec.name == "Kennerly Expressway";
     check(kennerlyExits >= 3, "the Kennerly has exits onto the mile arterials", kennerlyExits);
+    // Every road out to the islands joins the rest of the network: no
+    // island road you can't drive to.
+    for (int i = 0; i < int(net.routes().size()); ++i) {
+        const Route& r = net.routes()[size_t(i)];
+        if (r.spec.isles.empty())
+            continue;
+        int joins = 0;
+        float step = 0.0f;
+        for (const Interchange& ic : net.interchanges()) {
+            joins += ic.routeA == i || ic.routeB == i;
+            // Where it ends on another road, the two meet level (a junction
+            // at grade, not a bridge end hanging over the other road).
+            if (ic.routeA == i && ic.routeB >= 0)
+                step = std::max(step, std::abs(r.at(ic.sA).deck - net.routes()[size_t(ic.routeB)].at(ic.sB).deck));
+        }
+        check(joins > 0, r.spec.name + ": joined to the rest of the roads (junctions)", joins);
+        check(step < 1.0f, r.spec.name + ": meets the road it joins level (m)", step);
+    }
+
+    std::printf("Ferries\n");
+    for (const FerryLine& fl : RoadNetwork::ferries()) {
+        // Each end at its pier, and a road down to the mainland dock.
+        float landing = 1e9f, pier = 1e9f, road = 1e9f;
+        for (const coast::Feature& ft : world.coast().features()) {
+            if (ft.kind != coast::FeatureKind::Pier)
+                continue;
+            if (ft.name == fl.landing)
+                landing = glm::distance(ft.at, fl.from);
+            if (ft.name == fl.pier)
+                pier = glm::distance(ft.at, fl.to);
+        }
+        for (const Route& r : net.routes())
+            if (!r.samples.empty())
+                road = std::min({road, glm::distance(r.samples.front().p, fl.from), glm::distance(r.samples.back().p, fl.from)});
+        std::printf("  %s: %.1f km over the water, %.0f min%s\n", fl.name.c_str(), glm::distance(fl.from, fl.to) / 1000.0f,
+                    fl.crossingMinutes, fl.carsAboard ? ", cars aboard" : ", foot and bikes only");
+        check(landing < 150.0f, fl.name + ": leaves from its mainland dock (m)", landing);
+        check(pier < 150.0f, fl.name + ": lands at the island's pier (m)", pier);
+        check(road < 120.0f, fl.name + ": a road runs down to the dock (m)", road);
+    }
 
     std::printf("Drivable roads (first pass)\n");
     {

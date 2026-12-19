@@ -722,7 +722,7 @@ std::vector<glm::vec2> RoadNetwork::followLand(const std::vector<glm::vec2>& pts
         // (Only the coast road's points, worked out from the shore, may be
         // let go so; a planned route's points are its towns and stations.)
         size_t runEnd = i + 1;
-        if (route.spec.map.empty()) {
+        if (route.spec.map.empty() && route.spec.isles.empty()) {
             float along = glm::distance(pts[i], pts[i + 1]);
             while (runEnd + 1 < pts.size() && along + glm::distance(pts[runEnd], pts[runEnd + 1]) <= 7000.0f &&
                    slices(pts[runEnd], pts[runEnd + 1])) {
@@ -842,6 +842,8 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         pts = coastLine(m_world);
     for (const glm::vec2& m : spec.map)
         pts.push_back(shytown::toWorld(m, m_world.origin()));
+    for (const glm::vec2& q : spec.isles)
+        pts.push_back(shytown::growState(q));
     if (pts.size() < 2)
         return;
     // Out in the hills a two-lane highway or the railroad takes the land as
@@ -960,8 +962,19 @@ void RoadNetwork::buildRoute(const RouteSpec& spec, std::vector<Route>& into)
         }
         if (water[i]) {
             // Clearance over the water: a ship channel at the Narrows, river boats elsewhere.
+            // Out over open sea (a long span between keys, 200 m and more
+            // from any shore) the bridge humps up for the fishing boats and
+            // sailboats to pass under, as the old overseas spans do.
+            // Over the shallow sound behind a barrier island a low trestle
+            // does: only skiffs and kayaks pass under it.
             const bool open = island.inLake(out[i].p);
-            h = std::max(h, kWaterLevel + (open ? 42.0f : 10.0f));
+            const bool openSea = !open && island.shoreDistance(out[i].p) < -200.0f;
+            const int isle = open ? -1 : island.isleAt(out[i].p, 450.0f);
+            const bool sound = isle >= 0 && island.isles()[size_t(isle)].kind == IsleKind::Barrier;
+            // Between the keys the channels are shallow flats: the bridges
+            // ride low, a few metres up, and the road stays down on the keys.
+            const bool keys = isle >= 0 && island.isles()[size_t(isle)].kind == IsleKind::Key;
+            h = std::max(h, kWaterLevel + (open ? 42.0f : openSea ? 20.0f : sound ? 6.0f : keys ? 4.0f : 10.0f));
         }
         want[i] = h;
     }
