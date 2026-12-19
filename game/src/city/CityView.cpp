@@ -211,6 +211,46 @@ CityView::CityView()
         m_bait = upload(bait.data());
     }
     buildSiteMeshes();
+    {
+        // The removal cot: an alloy frame on scissor legs and four castors, a black vinyl mattress,
+        // along Z, 2 m long (origin: the middle of the mattress top).
+        MeshBuilder mb;
+        const glm::vec3 alloy{0.72f, 0.73f, 0.75f}, vinyl{0.035f, 0.035f, 0.04f}, rubber{0.02f, 0.02f, 0.02f};
+        mb.box({-0.29f, -0.08f, -1.0f}, {0.29f, 0.0f, 1.0f}, vinyl, Material::Plain);
+        for (float x : {-0.31f, 0.31f})
+            mb.box({x - 0.02f, -0.11f, -1.04f}, {x + 0.02f, -0.07f, 1.04f}, alloy, Material::Metal); // side rails
+        for (float z : {-0.75f, 0.75f})
+            for (float x : {-0.22f, 0.22f}) {
+                mb.box({x - 0.015f, -0.78f, z - 0.015f}, {x + 0.015f, -0.1f, z + 0.015f}, alloy, Material::Metal); // legs
+                mb.ellipsoid({x, -0.76f, z}, {0.03f, 0.05f, 0.05f}, rubber, Material::Plain, 8, 4);            // castor
+            }
+        for (float z : {-0.75f, 0.75f})
+            mb.box({-0.22f, -0.5f, z - 0.015f}, {0.22f, -0.47f, z + 0.015f}, alloy, Material::Metal); // cross braces
+        mb.box({-0.29f, -0.1f, 1.04f}, {0.29f, -0.07f, 1.1f}, alloy, Material::Metal);   // handle at the foot
+        mb.box({-0.29f, -0.1f, -1.1f}, {0.29f, -0.07f, -1.04f}, alloy, Material::Metal); // ... and the head
+        m_cot = upload(mb.data());
+    }
+    {
+        // A body bag: heavy black vinyl, the zip down the middle, two red straps over it.
+        MeshBuilder mb;
+        const glm::vec3 bag{0.03f, 0.03f, 0.033f}, zip{0.35f, 0.35f, 0.36f}, strap{0.55f, 0.06f, 0.05f};
+        mb.ellipsoid({0.0f, 0.1f, -0.05f}, {0.27f, 0.12f, 0.88f}, bag, Material::Plain, 14, 8);
+        mb.ellipsoid({0.0f, 0.13f, -0.78f}, {0.15f, 0.12f, 0.16f}, bag, Material::Plain, 10, 6); // the head end
+        mb.box({-0.01f, 0.215f, -0.85f}, {0.01f, 0.225f, 0.75f}, zip, Material::Metal);
+        for (float z : {-0.35f, 0.4f})
+            mb.box({-0.3f, 0.0f, z - 0.03f}, {0.3f, 0.235f, z + 0.03f}, strap, Material::Plain);
+        m_bodyBag = upload(mb.data());
+    }
+    {
+        // The carrier's satchel: a navy canvas bag on a shoulder strap (on the left hip; origin
+        // at the feet, +Z forward).
+        MeshBuilder mb;
+        const glm::vec3 canvas{0.10f, 0.13f, 0.24f}, flap{0.08f, 0.10f, 0.20f}, strap{0.05f, 0.06f, 0.10f};
+        mb.box({0.17f, 0.78f, -0.14f}, {0.3f, 1.08f, 0.2f}, canvas, Material::Plain);
+        mb.box({0.165f, 0.95f, -0.15f}, {0.305f, 1.1f, 0.21f}, flap, Material::Plain);
+        mb.box({-0.14f, 1.05f, -0.03f}, {0.2f, 1.08f, 0.03f}, strap, Material::Plain); // up across the chest
+        m_satchel = upload(mb.data());
+    }
 }
 
 // The building sites' machines (city/ConstructionCrews.cpp).
@@ -591,6 +631,20 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     }
 
     drawSites(sim, blend, viewPos, time, out);
+
+    // The medical examiner's cot (out of the van) with the body bag on it once it's bagged; the
+    // mail carrier's satchel.
+    for (const auto& c : cs.crews()) {
+        if (c->kind == CrewKind::Coroner && c->cotOut && glm::length(glm::vec2(c->cot.x, c->cot.z) - eye) < 150.0f) {
+            out.push_back({m_cot.get(), yawMat(c->cotYaw), c->cot});
+            if (c->bagged)
+                out.push_back({m_bodyBag.get(), yawMat(c->cotYaw), c->cot});
+        }
+        if (c->kind == CrewKind::Mail)
+            for (uint32_t id : c->people)
+                if (const Pedestrian* p = sim.pedestrians().find(id); p && !p->hidden && glm::length(glm::vec2(p->position.x, p->position.z) - eye) < 120.0f)
+                    out.push_back({m_satchel.get(), yawMat(p->yaw), p->position});
+    }
 
     // Rats, their burrows, and the baiter's bait.
     {

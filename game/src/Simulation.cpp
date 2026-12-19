@@ -1051,6 +1051,21 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
             }
         return best && m_city->sendAnimalControl(*m_world, *m_traffic, *m_peds, best);
     }
+    case city::CrewKind::Coroner: {
+        // The nearest body (not one a van's already coming for).
+        uint32_t best = 0;
+        float bestD = 250.0f;
+        for (const auto& p : m_peds->people())
+            if (p->wounds.dead && !p->hidden && !p->keep && !p->dog) {
+                const float d = glm::length(glm::vec2(p->position.x - near.x, p->position.z - near.y));
+                if (d < bestD) {
+                    bestD = d;
+                    best = p->id;
+                }
+            }
+        return best && m_city->sendCoroner(*m_world, *m_traffic, *m_peds, best);
+    }
+    case city::CrewKind::Mail: return m_city->sendMailCarrier(*m_world, *m_traffic, *m_peds, near);
     default: break;
     }
     return false;
