@@ -609,10 +609,10 @@ float boatWakes(float2 xz, out float2 slope, out float foam)
         slope += d / r * dr;
     }
     foam = min(foam, 1.0);
-    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
-    float t = tanh(h / 1.5);
+    // Soft limit, as Wakes.cpp (kWakeLimit): waves break before they stack higher than 0.6 m.
+    float t = tanh(h / 0.6);
     slope *= 1.0 - t * t;
-    return 1.5 * t;
+    return 0.6 * t;
 }
 
 float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest, out float wake)
@@ -1725,7 +1725,22 @@ LitOut LitPS(LitVSOut i)
     }
 
     bool haze = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 256u) != 0u;
-    if (pane && haze) {
+    bool flame = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) != 0u;
+    if (pane && flame) {
+        // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
+        // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
+        float nv = saturate(abs(dot(N, V)));
+        float heat = saturate(drawParams.y);
+        float2 q = float2(P.x + P.z * 0.7, P.y * 1.6 - gTime * 3.1);
+        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
+        float t = saturate(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35);
+        float3 ramp = t < 0.5 ? lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.04), t * 2.0)
+                              : lerp(float3(1.0, 0.36, 0.04), float3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
+        color = ramp * max(drawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        ambientPart = float3(0.0, 0.0, 0.0);
+        paneAlpha = saturate(drawParams.x) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+        reflectWeight = 0.0;
+    } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);

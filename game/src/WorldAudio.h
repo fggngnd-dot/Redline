@@ -95,7 +95,8 @@ public:
         glm::vec3 position{0.0f};
         float radius = 0.0f, strength = 0.0f;
     };
-    void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // Each blast's bang, then the clatter of the pieces coming down around it (`dt`: real seconds since the last call).
+    void explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& listenerRight, float dt);
 
     // Buildings coming apart (destruction/): one per DestructionEvent.
     // kind: 0 creak, 1 snap, 2 chunk knocked out, 3 piece landed (size = kg),
@@ -184,7 +185,12 @@ private:
     float m_nextClick = 0.0f;
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
-    std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
+    std::vector<redline::audio::ClipPtr> m_bang, m_bangFar, m_clatter;
+    struct Clatter {
+        glm::vec3 at{0.0f};
+        float in = 0.0f, gain = 1.0f;
+    };
+    std::vector<Clatter> m_clatters; // debris landing after a blast, waiting to be heard
     std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_waterDump, m_creak, m_snap, m_debrisBrick, m_debrisWood,
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans

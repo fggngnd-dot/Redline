@@ -48,6 +48,7 @@ enum class LandmarkId {
     WrigglyField,        // the ballpark: brick, ivy, the red marquee
     ShoulderField,       // football stadium: colonnades and a bowl
     KaskawPoint,         // the nuclear plant: twin cooling towers, two domes, and Unit 0 (nuclear/Plant.h)
+    MarinaPity,          // the Corncobs: two spiral parking towers on the river (buildings/MarinaPity.h)
     Count
 };
 

@@ -16,6 +16,14 @@
 #include "buildings/Elevator.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/WheeliesTower.h"
+#include "buildings/MarinaPity.h"
+#include "buildings/Collection.h"
+#include "buildings/CollectionView.h"
+#include "CarModels.h"
+#include "Cars.h"
+#include "story/StoryState.h"
+#include <set>
+#include <redline/physics/PhysicsWorld.h>
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +148,7 @@ int main()
     std::printf("Riding the Skydeck express:\n");
     Simulation::deterministic = true;
     Simulation sim(world);
-    TowerSystem tower(w, sim.physics());
+    TowerSystem tower(w, sim.physics(), &L);
     sim.beforePhysicsStep = [&tower](float s) { tower.step(s); };
     const int sky = tower.shaftOf(0, 0);
     check(sky >= 0, "the Skydeck express has its car", sky);
@@ -201,6 +209,192 @@ int main()
     run(sim, tower, idle, {}, 1.0f);
     check(std::abs(sim.player().feet().y - start.floor.y) < 0.4f, "holding E skips to the museum floor (m off)",
           sim.player().feet().y - start.floor.y);
+
+    // --- Marina Pity ---
+    std::printf("Marina Pity:\n");
+    const LandmarkPlacement* mp = marinaPlacement(w);
+    check(mp != nullptr, "Marina Pity has its site", mp ? 1 : 0);
+    if (mp) {
+        const TowerLayout& M = marinaLayout(w);
+        std::printf("  (site centre %.1f %.1f, %.0f x %.0f m)\n", M.frame.centre.x, M.frame.centre.y, mp->max.x - mp->min.x,
+                    mp->max.y - mp->min.y);
+        check(M.banks.size() == 2 && M.shafts.size() == 2, "a lift in each cob", double(M.shafts.size()));
+        const float tops[2] = {cobHeight(0, 0.0f, kCobTurns[0]), cobHeight(1, 0.0f, kCobTurns[1])};
+        check(tops[1] > tops[0] + 8.0f, "the east cob stands taller (m)", tops[1] - tops[0]);
+        const float bw = cobHeight(0, 0.0f, kBridgeTurn), be = cobHeight(1, 3.14159265f, kBridgeTurn);
+        check(std::abs(bw - be) < 0.4f && bw > 50.0f, "the skybridge meets both cobs at the same height (m apart)", bw - be);
+        // The spiral is solid where the cars park: a ray down onto every bay of a few turns lands on it.
+        Simulation::deterministic = true;
+        Simulation ms(world);
+        int hits = 0, tries = 0;
+        for (int cob = 0; cob < 2; ++cob) {
+            float yaw = 0.0f;
+            ms.spawnPlayer(cobBay(w, cob, 0, 0) + glm::vec3(0, 0.1f, 0), 0.0f);
+            for (int turn : {0, 7, 19, kCobTurns[cob] - 1})
+                for (int bay = 0; bay < kCobBays; ++bay) {
+                    const glm::vec3 p = cobBay(w, cob, turn, bay, &yaw);
+                    const auto hit = ms.physics().castRay(p + glm::vec3(0, 1.2f, 0), p - glm::vec3(0, 1.0f, 0));
+                    ++tries;
+                    hits += hit.hit && std::abs(hit.point.y - p.y) < 0.15f ? 1 : 0;
+                }
+        }
+        check(hits == tries, "every parking bay sampled has a floor under it", hits);
+        // Ride the west cob's lift to the bridge level and walk across to the east cob.
+        TowerSystem mt(w, ms.physics(), &M);
+        ms.beforePhysicsStep = [&mt](float s) { mt.step(s); };
+        const int ws = mt.shaftOf(0, 0);
+        const auto& stops = mt.bank(0).stops();
+        int bridgeStop = -1;
+        for (size_t i = 0; i < stops.size(); ++i)
+            if (stops[i].label == "Level " + std::to_string(kBridgeTurn + 1))
+                bridgeStop = int(i);
+        check(bridgeStop > 0, "the west lift stops at the bridge level", bridgeStop);
+        if (bridgeStop > 0) {
+            mt.placeCarAt(ws, 0);
+            ms.spawnPlayer(mt.cab(ws).floor + glm::vec3(0, 0.05f, -0.3f), 0.0f);
+            run(ms, mt, idle, {}, 0.5f);
+            for (int k = 0; k < 40 && mt.riding() == ws; ++k) {
+                TowerInput pick;
+                pick.browse = 1;
+                if (mt.prompt().find(stops[size_t(bridgeStop)].label) != std::string::npos)
+                    break;
+                run(ms, mt, idle, pick, Simulation::kStep);
+            }
+            run(ms, mt, idle, go, Simulation::kStep);
+            for (int k = 0; k < 60 * 60 && !(mt.cab(ws).door > 0.95f && k > 120); ++k)
+                run(ms, mt, idle, {}, Simulation::kStep);
+            check(std::abs(ms.player().feet().y - stops[size_t(bridgeStop)].y) < 0.3f, "rode up to the bridge level (m off)",
+                  ms.player().feet().y - stops[size_t(bridgeStop)].y);
+            const glm::vec3 cab = mt.cab(ws).floor;
+            walkTo(ms, mt, cab + glm::vec3(0.0f, 0.0f, 3.0f), 3.0f);
+            const glm::vec2 wc = M.frame.centre + cobCentre(0), ec = M.frame.centre + cobCentre(1);
+            auto at = [&](const char* w) { const glm::vec3 q = ms.player().feet(); std::printf("  (%s: %.1f %.1f %.1f)\n", w, q.x - wc.x, q.y, q.z - wc.y); };
+            at("out of the lift");
+            walkTo(ms, mt, {wc.x + 11.0f, 0.0f, wc.y}, 8.0f);
+            at("east side of the west cob");
+            walkTo(ms, mt, {ec.x - 11.0f, 0.0f, ec.y}, 20.0f);
+            at("after the bridge");
+            const glm::vec3 f = ms.player().feet();
+            check(f.x > ec.x - 16.0f && std::abs(f.y - be) < 1.0f, "walked across the skybridge into the east cob (m to go)",
+                  (ec.x - 11.0f) - f.x);
+        }
+    }
+
+
+    std::printf("The Collection:\n");
+    if (marinaPlacement(w)) {
+        const auto& list = collection();
+        std::set<std::string> ids, plaques;
+        std::set<std::pair<int, int>> bays;
+        int models = 0, hides = 0, onStreet = 0;
+        std::vector<glm::vec3> spots;
+        for (const OneOff& c : list) {
+            ids.insert(c.id);
+            plaques.insert(c.plaque);
+            bays.insert({c.turn, c.bay});
+            models += collectionModel(c) >= 0 ? 1 : 0;
+            glm::vec3 at;
+            float yaw = 0.0f;
+            if (collectionHideout(w, c, at, yaw)) {
+                ++hides;
+                onStreet += w.roadX(w.blockX(at.x), w.blockZ(at.z + w.roadWidth())) == RoadKind::Street ? 1 : 0;
+                spots.push_back(at);
+            }
+        }
+        check(list.size() == 24, "24 one-off cars", double(list.size()));
+        check(ids.size() == list.size() && plaques.size() == list.size(), "each its own name and plaque", double(ids.size()));
+        check(bays.size() == list.size(), "each its own bay", double(bays.size()));
+        check(models == int(list.size()), "every car's slug names a catalogue model", models);
+        check(slugOf("Hondon't", "Civic Duty") == "hondont-civic-duty" && slugOf("Porch", "912 Carrion") == "porch-912-carrion" &&
+                  slugOf("Fraud", "F-1500") == "fraud-f-1500",
+              "slugs follow the cars thread's rule", 1);
+        check(hides == int(list.size()) && onStreet == hides, "every car waits at a kerb on a street", onStreet);
+        int apart = 0;
+        for (size_t i = 0; i < spots.size(); ++i) {
+            bool ok = true;
+            for (size_t j = 0; j < spots.size(); ++j)
+                if (i != j && glm::length(spots[i] - spots[j]) < 40.0f)
+                    ok = false;
+            apart += ok ? 1 : 0;
+        }
+        check(apart == int(spots.size()), "no two wait on the same street", apart);
+        {
+            const auto& d = carCatalogue()[size_t(collectionModel(list[0]))];
+            const redline::MeshData m = coverMesh(d);
+            glm::vec3 lo(1e9f), hi(-1e9f);
+            for (const auto& v : m.vertices) {
+                lo = glm::min(lo, v.position);
+                hi = glm::max(hi, v.position);
+            }
+            check(!m.indices.empty() && hi.y > d.roofHeight && hi.y < d.roofHeight + 0.2f && lo.y > -0.05f &&
+                      hi.z - lo.z > d.length - 0.1f && hi.z - lo.z < d.length + 0.2f,
+                  "the dust cover is the car's shape, down to the ground (m tall)", hi.y);
+        }
+
+        // Find one: it's waiting at its kerb; drive it into Marina Pity.
+        Simulation::deterministic = true;
+        Simulation cs(world);
+        story::StoryState st;
+        CollectionSystem sys(w);
+        std::vector<std::string> said;
+        auto tick = [&](float secs) {
+            for (int i = 0; i < int(secs * 60.0f); ++i) {
+                cs.update(SimInput{}, Simulation::kStep);
+                sys.update(cs, st, said);
+            }
+        };
+        auto carById = [&](uint32_t id) -> Car* {
+            for (const auto& c : cs.cars().cars())
+                if (c->id == id)
+                    return c.get();
+            return nullptr;
+        };
+        const OneOff& first = list[0];
+        glm::vec3 at;
+        float yaw = 0.0f;
+        collectionHideout(w, first, at, yaw);
+        cs.dropPlayerAt(at.x + 6.0f, at.z - 9.0f, 0.0f);
+        tick(1.0f);
+        Car* wild = carById(sys.wildCar(0));
+        check(wild != nullptr && glm::length(glm::vec2(wild->current.position.x - at.x, wild->current.position.z - at.z)) < 1.0f,
+              "it's parked at its kerb when you come by", wild ? 1 : 0);
+        check(wild && std::abs(wild->paint.linear.x - std::pow(first.paint.x, 2.2f)) < 0.01f, "in its own paint", wild ? wild->paint.linear.x : 0.0);
+        check(collectionFoundCount(st) == 0, "not in The Collection yet", collectionFoundCount(st));
+        const uint32_t wildId = wild ? wild->id : 0;
+        if (wild) {
+            cs.putPlayerInCar(*wild);
+            tick(0.5f);
+            const glm::vec2 street = marinaLayout(w).frame.centre + glm::vec2(0.0f, -20.0f);
+            const glm::vec3 in(street.x, w.groundHeight(street) + 0.9f, street.y);
+            wild->vehicle->teleport(in, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            tick(1.5f);
+            check(collectionFound(st, first), "driven into Marina Pity: it's in The Collection", collectionFound(st, first) ? 1 : 0);
+            check(!said.empty() && said.back().find(first.name) != std::string::npos, "and you're told so", said.size());
+            if (!said.empty())
+                std::printf("    \"%s\"\n", said.back().c_str());
+            // Out of the car: it goes up to its bay.
+            float bayYaw = 0.0f;
+            const glm::vec3 bay = collectionBay(w, first, &bayYaw);
+            cs.dropPlayerAt(bay.x + 4.0f, bay.z + 4.0f, 0.0f, bay.y + 1.5f);
+            tick(2.0f);
+            const Car* parked = carById(sys.bayCar(0));
+            check(sys.wildCar(0) == 0 && carById(wildId) == nullptr, "the delivered car is taken up", sys.wildCar(0));
+            check(parked && glm::length(parked->current.position - bay) < 0.8f, "now it's parked in its bay (m off)",
+                  parked ? glm::length(parked->current.position - bay) : 99.0);
+            tick(5.0f);
+            const Car* later = carById(sys.bayCar(0));
+            check(later && glm::length(later->current.position - bay) < 0.8f, "and stays put on the ramp's slope (m off)",
+                  later ? glm::length(later->current.position - bay) : 99.0);
+            if (later)
+                std::printf("    (bay %.2f %.2f %.2f, car %.2f %.2f %.2f)\n", bay.x, bay.y, bay.z, later->current.position.x, later->current.position.y, later->current.position.z);
+            check(sys.nearBay(bay + glm::vec3(0.0f, 0.0f, 0.0f)) == 0, "standing by the bay brings up its plaque card", sys.nearBay(bay));
+        }
+        // The others: still under their covers, no car in their bays.
+        int empty = 0;
+        for (size_t i = 1; i < list.size(); ++i)
+            empty += sys.bayCar(i) == 0 && !collectionFound(st, list[i]) ? 1 : 0;
+        check(empty == int(list.size()) - 1, "the rest are still under covers", empty);
+    }
 
     std::printf("%s (%d failed)\n", g_failures == 0 ? "All tower checks passed" : "TOWER CHECKS FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;

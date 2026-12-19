@@ -52,6 +52,11 @@ const std::vector<Planned>& shyTownStations()
         {StationKind::Fire, "Shy Town Fire Dept. Engine 16", {400.0f, 1000.0f}},
         {StationKind::Fire, "Shy Town Fire Dept. Engine 62", {700.0f, 1120.0f}},
         {StationKind::Fire, "Shy Town Fire Dept. Engine 84", {540.0f, 1300.0f}},
+        // The Kaskaw National Guard: the base south of the city (by its main gate) and two armories
+        // in town, so the trucks don't take a quarter of an hour to arrive.
+        {StationKind::Army, "Fort Ironclad Main Gate", {690.0f, 1700.0f}},
+        {StationKind::Army, "Kaskaw National Guard Armory (North Side)", {520.0f, 400.0f}},
+        {StationKind::Army, "Kaskaw National Guard Armory (South Side)", {560.0f, 1150.0f}},
     };
     return list;
 }
@@ -67,7 +72,9 @@ const char* ordinal(int n)
 bool place(const World& w, StationKind kind, const std::string& name, glm::vec2 at, std::vector<Station>& out)
 {
     const int cbx = w.blockX(at.x), cbz = w.blockZ(at.y);
-    for (int ring = 0; ring <= 4; ++ring)
+    // The army's base is out past the edge of town: its gate goes on the nearest street, however far.
+    const int rings = kind == StationKind::Army ? 24 : 4;
+    for (int ring = 0; ring <= rings; ++ring)
         for (int dz = -ring; dz <= ring; ++dz)
             for (int dx = -ring; dx <= ring; ++dx) {
                 if (std::max(std::abs(dx), std::abs(dz)) != ring)
@@ -206,6 +213,7 @@ const char* kindName(StationKind kind)
     switch (kind) {
     case StationKind::Police: return "police station";
     case StationKind::Hospital: return "hospital";
+    case StationKind::Army: return "army post";
     default: return "firehouse";
     }
 }

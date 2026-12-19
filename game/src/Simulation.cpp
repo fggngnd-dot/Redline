@@ -367,6 +367,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.halfSize = w->sizeMetres() * 0.5f;
         geo.stillLevel = kWaterLevel;
         m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
+        m_sea = std::make_unique<water::SeaSampler>(*m_water);
     }
     m_boats = std::make_unique<water::BoatSystem>(*m_physics);
     placeMarina();
@@ -550,11 +551,31 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 
 void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
-    const float ground = m_world->groundHeight({x, z});
+    float ground = m_world->groundHeight({x, z});
+    // Out in the lake: onto the nearest dry land instead (on foot; swimming starts from the shore).
+    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->roads().dryBelowSea({x, z})) {
+        const glm::vec3 land = m_world->nearestDryLand({x, z});
+        x = land.x;
+        z = land.z;
+        ground = m_world->groundHeight({x, z});
+    }
     m_collision->preload({x, ground, z}, 40.0f);
     // Find the top surface under that spot (a roof, a kerb, the road, a hilltop...).
     const RayHit hit = m_physics->castRay({x, castFrom, z}, {x, -59.0f, z});
     spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : std::max(ground, 0.0f) + 0.5f, z}, yaw);
+}
+
+void Simulation::putPlayerInWater(float x, float z, float yaw)
+{
+    const float ground = m_world->groundHeight({x, z});
+    const float surface = m_water ? m_water->heightAt({x, z}) : kWaterLevel;
+    if (ground > surface - 1.45f) {
+        dropPlayerAt(x, z, yaw);
+        return;
+    }
+    m_collision->preload({x, surface, z}, 40.0f);
+    spawnPlayer({x, surface - 1.6f, z}, yaw);
+    m_player->startSwimming();
 }
 
 glm::vec3 Simulation::seatPosition(const Car& car) const
@@ -879,6 +900,17 @@ void Simulation::getInOrOut()
 {
     if (m_playerBoat) {
         getOffBoat();
+        return;
+    }
+    if (m_player->swimming()) {
+        // Alongside a boat in the water: climb aboard (over the stern, onto the swim platform).
+        if (water::Boat* boat = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f)) {
+            const glm::vec3 helm = m_boats->helmPosition(*boat);
+            if (helm.y > m_water->heightAt({helm.x, helm.z}) + 0.2f) {
+                m_player->stopSwimming(helm);
+                putPlayerInBoat(*boat);
+            }
+        }
         return;
     }
     if (m_player->state() == Player::State::OnFoot && !m_playerCar) {
@@ -1554,6 +1586,11 @@ void Simulation::step(const SimInput& rawInput)
         mods.frozen = fx.frozen;
         m_combat->bodySpread = fx.extraSpread;
     }
+    if (m_sea) {
+        m_player->water = m_sea.get();
+        const glm::vec3 f = m_player->feet();
+        m_player->swimBottom = m_world->groundHeight({f.x, f.z});
+    }
     m_combat->beforePlayer(input.combat, *m_player, m_playerCar, kStep, double(m_time));
     stepFight(input, m_fightGrab, false);
     if (fightEnabled && input.fight.guard && m_combat->current() == combat::WeaponId::Fists)
@@ -1571,7 +1608,7 @@ void Simulation::step(const SimInput& rawInput)
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
     if (input.blast)
-        blastAt(m_player->feet() + fwd * 3.5f + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+        blastAt(m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         playerSpeaks(input.antagonize);
 
@@ -1601,12 +1638,16 @@ void Simulation::step(const SimInput& rawInput)
     if (!m_playerCar && !m_playerBoat && m_player->state() == Player::State::OnFoot)
         if (const water::Boat* b = m_boats->nearest(m_player->feet(), 1.8f); b && !m_cars->nearest(m_player->feet(), 2.6f))
             m_boatPrompt = "F: take the " + m_boats->design(*b).name;
-    if (!m_playerCar && !m_playerBoat) {
-        // Fell through the world before its collision loaded, or waded out
-        // into deep water (no swimming yet): back to the nearest dry land.
+    if (m_player->swimming())
+        if (const water::Boat* b = m_boats->nearest(m_player->feet() + glm::vec3(0.0f, 1.35f, 0.0f), 1.6f))
+            m_boatPrompt = "F: climb aboard the " + m_boats->design(*b).name;
+    if (!m_playerCar && !m_playerBoat)
+        stepSwimming(input);
+    if (!m_playerCar && !m_playerBoat && !m_player->swimming()) {
+        // Fell through the world before its collision loaded: back to the nearest dry land.
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f || (f.y < kWaterLevel - 1.6f && !m_world->roads().dryBelowSea({f.x, f.z}))) {
+        if (f.y < ground - 4.0f) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -2100,6 +2141,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
+    // Soldiers' rifles: through combat/ so they sound like rifles and leave tracers and impacts.
+    for (const ServiceEvents::RifleShot& r : ev.rifleShots) {
+        combat::ShotEvent e;
+        e.weapon = combat::WeaponId::Rifle;
+        e.muzzle = r.muzzle;
+        e.end = r.end;
+        e.hit = true;
+        m_combat->pushShot(e);
+    }
     // A tyre that ran over spikes giving out: the pop and the puff of a tyre shot out.
     for (const ServiceEvents::TyreGone& t : ev.tyresGone) {
         combat::ImpactEvent e;
@@ -2836,6 +2886,68 @@ void Simulation::stepStealth(const SimInput& /*input*/)
     }
 }
 
+void Simulation::stepSwimming(const SimInput& input)
+{
+    if (!m_water)
+        return;
+    const glm::vec3 f = m_player->feet();
+    const glm::vec2 xz(f.x, f.z);
+    const float ground = m_world->groundHeight(xz);
+    const float surface = m_water->heightAt(xz);
+    // Lake or sea here (not a dry expressway trench below lake level).
+    const bool wet = ground < surface - 0.05f && !m_world->roads().dryBelowSea(xz);
+    const float deep = surface - ground;
+    using S = Player::State;
+    switch (m_player->state()) {
+    case S::OnFoot:
+        // Waded out past chest depth, or came down into it (off the pier, off a sinking boat).
+        if (wet && deep > 1.45f && f.y < surface - 1.05f) {
+            m_player->startSwimming();
+        }
+        break;
+    case S::Ragdoll:
+        // Knocked into the water: the body comes round and swims.
+        if (wet && deep > 1.3f && m_player->bones()[redline::physics::Chest].position.y < surface - 0.2f && !m_player->stayDown) {
+            m_player->startSwimming();
+        }
+        break;
+    case S::Swimming: {
+        const water::Swimmer& sw = m_player->swimmer();
+        if (!wet || (deep < 1.3f && !sw.under)) {
+            // Found their feet: walk out.
+            const RayHit hit = m_physics->castRay(f + glm::vec3(0.0f, 2.5f, 0.0f), f - glm::vec3(0.0f, 2.0f, 0.0f));
+            m_player->stopSwimming({f.x, (hit.hit ? hit.point.y : ground) + 0.05f, f.z});
+            m_toldBreath = false;
+            break;
+        }
+        // Swimming at a ledge (a dock, the pier steps, a boat ramp) low enough to haul out onto.
+        if (!sw.under && glm::length(input.move) > 0.5f) {
+            const glm::vec3 fwd(std::sin(sw.yaw), 0.0f, std::cos(sw.yaw));
+            const glm::vec3 ahead = sw.chest + fwd * 0.75f;
+            const RayHit hit = m_physics->castRay(glm::vec3(ahead.x, surface + 1.6f, ahead.z), glm::vec3(ahead.x, surface - 0.3f, ahead.z));
+            const bool boat = hit.hit && m_boats->find(hit.body) != nullptr;
+            if (hit.hit && !boat && hit.normal.y > 0.7f && hit.point.y > surface + 0.12f && hit.point.y < surface + 1.15f) {
+                m_player->stopSwimming(hit.point + glm::vec3(0.0f, 0.05f, 0.0f));
+                redline::log::info("Hauled out of the water");
+                m_toldBreath = false;
+                break;
+            }
+        }
+        if (!m_toldBreath && sw.under && sw.breath < water::Swimmer::kBreath * 0.3f) {
+            m_messages.push_back("Running out of air!");
+            m_toldBreath = true;
+        }
+        if (!sw.under)
+            m_toldBreath = false;
+        if (sw.drowning)
+            changeHealth(-14.0f * kStep);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 void Simulation::stepBoatDamage()
 {
     using combat::WeaponClass;
@@ -2878,7 +2990,7 @@ void Simulation::stepBoatDamage()
     }
     const glm::vec3 helm = m_boats->helmPosition(boat);
     if (helm.y < m_water->heightAt({helm.x, helm.z}) - 0.25f) {
-        // Under at the helm: off the boat and into the water (no swimming yet: the wading rule takes you ashore).
+        // Under at the helm: off the boat and into the water (swim for it).
         const glm::vec3 fwd = boat.current.rotation * glm::vec3(0, 0, 1);
         m_player->exitCar(helm, std::atan2(fwd.x, fwd.z), boat.velocity);
         m_boats->leave(boat);

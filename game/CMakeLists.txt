@@ -40,8 +40,10 @@ add_library(RedlineGame STATIC
     src/fight/FightView.h
     src/motion/Activities.cpp
     src/motion/Hands.cpp
+    src/motion/Emotes.cpp
     src/motion/Activities.h
     src/motion/Hands.h
+    src/motion/Emotes.h
     src/motion/ActiveRagdoll.cpp
     src/motion/ActiveRagdoll.h
     src/motion/GetUp.cpp
@@ -80,7 +82,15 @@ add_library(RedlineGame STATIC
     src/coast/CoastFeatures.cpp
     src/Island.h
     src/Landmarks.cpp
+    src/buildings/Buildings.cpp
+    src/buildings/Buildings.h
     src/buildings/Elevator.cpp
+    src/buildings/MarinaPity.cpp
+    src/buildings/Collection.cpp
+    src/buildings/CollectionView.cpp
+    src/buildings/MarinaPity.h
+    src/buildings/Collection.h
+    src/buildings/CollectionView.h
     src/buildings/Elevator.h
     src/buildings/TowerSystem.cpp
     src/buildings/TowerSystem.h
@@ -134,6 +144,8 @@ add_library(RedlineGame STATIC
     src/water/BoatMeshes.h
     src/water/Boats.cpp
     src/water/Boats.h
+    src/water/Swimmer.cpp
+    src/water/Swimmer.h
     src/water/WaterSystem.cpp
     src/water/WaterSystem.h
     src/water/Wakes.cpp
@@ -241,6 +253,8 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/fx/ExplosionFx.cpp
+    src/fx/ExplosionFx.h
     src/destruction/HeroBake.cpp
     src/destruction/HeroBake.h
     src/destruction/HeroModels.cpp
@@ -318,6 +332,7 @@ add_library(RedlineGame STATIC
     src/ui/Captions.cpp
     src/ui/Captions.h
     src/ui/Controls.cpp
+    src/ui/EmoteWheel.cpp
     src/ui/Controls.h
     src/ui/DevMenu.cpp
     src/ui/DevMenu.h

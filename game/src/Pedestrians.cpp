@@ -102,6 +102,11 @@ void addResponderLooks(std::vector<PedLook>& out)
         // A lawn crew: lime hi-vis tees, khaki work trousers or jeans, boots.
         {"caucasian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, lime, lime, khaki, boots, false, true},
         {"caucasian-male-old", false, srgb(0.62f, 0.45f, 0.32f), srgb(0.20f, 0.18f, 0.16f), 0.0f, 3, lime, lime, jeans, boots, false, true},
+        // The National Guard: a dark olive tee under a camouflage-tan blouse and trousers (one
+        // mottled colour from a distance), tan combat boots.
+        {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        {"african-male-young", false, srgb(0.40f, 0.27f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.30f, 0.20f, 0.11f), 0.3f, 1, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -1153,6 +1158,9 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     for (auto& pp : m_people) {
         Pedestrian& p = *pp;
         p.previousBones = p.bones;
+        p.hadShown = p.hasShown;
+        p.previousShown = p.shown;
+        p.hasShown = false; // set again by pose() if their feet are planted this step
         p.stateTime += dt;
         {
             const motion::GripPair g = motion::gripsFor(p);
@@ -1729,8 +1737,39 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
+        m_poseWorld = &w;
         pose(p, dt);
+        m_poseWorld = nullptr;
     }
+}
+
+bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
+{
+    // Foot IK: each foot onto the ground under it (a kerb's edge, a slope),
+    // the hips dropping so the lower foot still reaches.
+    const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
+    std::array<BoneTransform, BoneCount> world;
+    rig.poseToWorld(pose, p.position, facing, world);
+    const int feet[2] = {FootL, FootR};
+    float d[2];
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec3 a = world[size_t(feet[i])].position;
+        d[i] = std::clamp(groundY(w, {a.x, a.z}) - p.position.y, -0.35f, 0.35f);
+    }
+    if (std::abs(d[0]) < 0.01f && std::abs(d[1]) < 0.01f)
+        return false;
+    const float drop = std::min({0.0f, d[0], d[1]});
+    pose.pelvisOffset.y += drop;
+    rig.poseToWorld(pose, p.position, facing, world);
+    const glm::vec3 forward = facing * glm::vec3(0, 0, 1);
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec3 ankle = world[size_t(feet[i])].position;
+        const glm::vec3 target = ankle + glm::vec3(0.0f, d[i] - drop, 0.0f);
+        const glm::vec3 knee = world[size_t(i == 0 ? ShinL : ShinR)].position;
+        redline::anim::solveLegIK(rig, pose, p.position, facing, i == 0 ? redline::anim::Side::Left : redline::anim::Side::Right, target,
+                                  knee + forward * 0.6f, 1.0f);
+    }
+    return true;
 }
 
 void PedestrianSystem::pose(Pedestrian& p, float dt)
@@ -1839,8 +1878,41 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
+    // The simulation's bones: the pose as it is.
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
-    rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
+    const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
+    rig.poseToWorld(pose, p.position, facing, p.bones);
+
+    // What's drawn (looks only, so the simulation never depends on it):
+    //  * inertialization: when what drives the pose changes (state, orders, fight
+    //    stance, an activity starting), the last pose eases into the new one;
+    //  * foot IK: feet planted on kerbs and slopes.
+    {
+        bool near = true;
+        if (m_hasViewPoint) {
+            const glm::vec3 d = p.position - m_viewPoint;
+            near = glm::dot(d, d) < animationLodNear * animationLodNear;
+        }
+        const int source = int(p.state) * 4096 + int(p.orders.action) * 256 + int(p.stance.mode) * 16 +
+                           (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0);
+        HumanoidPose drawn = pose;
+        bool changed = false;
+        if (!near || p.recoverBlend < 1.0f) {
+            p.inertia.reset();
+        } else {
+            if (source != p.poseSource && p.poseSource >= 0)
+                p.inertia.transition();
+            p.inertia.update(drawn, dt);
+            changed = p.inertia.active();
+        }
+        p.poseSource = source;
+        if (footIK && near && m_poseWorld && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && p.recoverBlend >= 1.0f)
+            changed |= plantFeet(*m_poseWorld, p, rig, drawn);
+        if (changed) {
+            rig.poseToWorld(drawn, p.position, facing, p.shown);
+            p.hasShown = true;
+        }
+    }
     if (p.recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.
         p.recoverBlend = std::min(1.0f, p.recoverBlend + dt / 0.3f);

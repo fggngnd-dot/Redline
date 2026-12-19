@@ -198,10 +198,11 @@ int main()
                     partsIn(c, PartState::Gone), double(c.lastJobMs), c.lastSubsteps);
         const bool heavy = heavyLivery(cat[m].livery);
         if (heavy) {
-            check(crush > 0.1f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
+            check(crush > 0.06f && crush < 1.6f, name + ": 56 km/h into a wall folds the front (heavy truck)", crush);
             check(cabin < 0.3f, name + ": the cab mostly holds", cabin);
         } else {
-            check(crush > 0.3f && crush < 0.95f, name + ": 56 km/h into a wall folds the front 30-95 cm", crush);
+            // GTA-style, not a lab crash test: a deep dent where it hit, the car still reads as itself.
+            check(crush > 0.18f && crush < 0.7f, name + ": 56 km/h into a wall dents the front 18-70 cm", crush);
             check(cabin < 0.12f, name + ": the cabin holds its shape", cabin);
         }
         std::printf("    %-22s cabin intrusion %.0f cm, radiator leak %.2f, gearbox %.2f, shafts %s%s, steering %.2f\n", "",
@@ -281,7 +282,7 @@ int main()
             for (size_t p = 0; p < car->crash->view().parts.size(); ++p)
                 std::printf("    %s: %d\n", partName(car->crash->structure().parts[p].kind), int(car->crash->view().parts[p]));
         std::printf("  side pole: intrusion %.0f cm at the post, %.0f cm at the ends\n", double(intrusion * 100), double(far * 100));
-        check(intrusion > 0.15f && intrusion < 0.8f, "side pole at 32 km/h: 15-80 cm into the side", intrusion);
+        check(intrusion > 0.1f && intrusion < 0.6f, "side pole at 32 km/h: 10-60 cm into the side (a deep dent, the car still whole)", intrusion);
         check(far < intrusion * 0.7f, "side pole: deepest at the post (it wraps)", far);
     }
     // Car into car, head on, 50 km/h each.

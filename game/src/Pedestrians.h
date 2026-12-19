@@ -33,6 +33,7 @@
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -98,6 +99,7 @@ enum class ResponderLook {
     Coroner, CoronerFemale, // the medical examiner's removal crew: navy jackets, khaki trousers
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
+    Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -267,6 +269,19 @@ struct Pedestrian {
     float activityBlend = 0.0f;  // how far it's faded in (walking: the arms; standing: from the walk)
     motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
     redline::anim::HandGrips hands; // what each hand is closed round (motion/Hands.h), easing between grips
+    // Switching what drives the pose (a new state or order): the old pose
+    // fades out of the new one instead of snapping (anim::PoseInertializer; drawn only, via `shown`).
+    redline::anim::PoseInertializer inertia;
+    int poseSource = -1;
+    // What's drawn, when it differs from `bones` (feet planted on a kerb by
+    // foot IK: looks only, the simulation keeps using `bones`).
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> shown{}, previousShown{};
+    bool hasShown = false, hadShown = false;
+    const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawBones() const { return hasShown ? shown : bones; }
+    const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawPreviousBones() const
+    {
+        return hasShown && hadShown ? previousShown : previousBones;
+    }
     motion::Gait style = motion::Gait::Normal; // their walk when nothing's wrong (cool, relaxed, sad...)
     bool jogger = false;
     uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)
@@ -326,6 +341,7 @@ public:
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
     float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    bool footIK = true; // feet planted on kerbs and slopes (within animationLodNear): drawn only (Pedestrian::shown)
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
     // One step. `centre`: the player (people live around them). `cars`: the
@@ -471,6 +487,9 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
+                   redline::physics::HumanoidPose& pose) const;
+    const World* m_poseWorld = nullptr; // set while pose() runs inside step()
     glm::vec3 m_viewPoint{0.0f};
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;

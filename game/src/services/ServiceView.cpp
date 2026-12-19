@@ -3,6 +3,7 @@
 
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
+#include "../fx/ExplosionFx.h"
 
 #include <redline/MeshBuilder.h>
 
@@ -52,13 +53,14 @@ ServiceView::ServiceView()
 {
     {
         MeshBuilder mb;
-        // A tongue of flame: a stretched ellipsoid, glowing orange.
-        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.22f, 0.55f, 0.22f}, {1.0f, 0.42f, 0.08f}, Material::Emissive, 10, 8);
+        // A tongue of flame: a stretched ellipsoid, drawn with the fire flag (see-through,
+        // glowing, soft-edged, licking upward: fx::fireParams), not a solid yellow shape.
+        mb.ellipsoid({0.0f, 0.5f, 0.0f}, {0.22f, 0.55f, 0.22f}, {1.0f, 0.42f, 0.08f}, Material::Plain, 12, 8);
         m_flame = upload(mb.data());
     }
     {
         MeshBuilder mb;
-        mb.ellipsoid({0.0f, 0.3f, 0.0f}, {0.16f, 0.32f, 0.16f}, {1.0f, 0.78f, 0.35f}, Material::Emissive, 10, 8);
+        mb.ellipsoid({0.0f, 0.3f, 0.0f}, {0.16f, 0.32f, 0.16f}, {1.0f, 0.78f, 0.35f}, Material::Plain, 10, 8);
         m_flameCore = upload(mb.data());
     }
     {
@@ -125,6 +127,9 @@ ServiceView::ServiceView()
         const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
         m_pistol = upload(pistol.mesh);
         m_pistolMuzzle = pistol.muzzle;
+        const combat::WeaponModel rifle = combat::buildWeaponModel(combat::WeaponId::Rifle);
+        m_rifle = upload(rifle.mesh);
+        m_rifleMuzzle = rifle.muzzle;
         m_flash = upload(combat::buildMuzzleFlashMesh(false));
     }
 }
@@ -327,12 +332,22 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         }
     }
 
-    // Burning cars: flames from the engine bay, a column of smoke.
+    // Burning cars: flames from the engine bay, a column of smoke, a flickering glow on the street.
+    int fireLights = 0;
     for (const CarFire& f : sim.services().fires()) {
         if (glm::length(f.position - viewPos) > 500.0f)
             continue;
         const float burn = f.out ? 0.0f : (f.smoulder > 0.0f ? 0.0f : f.intensity);
         const float seed = float(f.carId) * 1.7f;
+        if (lights && burn > 0.02f && fireLights < 4 && glm::length(f.position - viewPos) < 150.0f) {
+            redline::LocalLight glow;
+            glow.position = f.position + glm::vec3(0.0f, 1.2f, 0.0f);
+            glow.radius = 9.0f + 7.0f * burn;
+            const float flick = 0.8f + 0.12f * std::sin(time * 17.0f + seed) + 0.08f * std::sin(time * 6.3f + seed * 2.0f);
+            glow.color = glm::vec3(1.0f, 0.45f, 0.13f) * (60.0f + 120.0f * burn) * flick;
+            lights->push_back(glow);
+            ++fireLights;
+        }
         if (burn > 0.02f) {
             const int tongues = 3 + int(burn * 7.0f);
             for (int i = 0; i < tongues; ++i) {
@@ -344,8 +359,9 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 const float h = (0.6f + 1.4f * burn) * flick * (0.6f + 0.5f * hash01(k * 3.1f + seed));
                 const float wdt = 0.7f + 0.8f * burn;
                 const glm::mat3 m = yawMat(time * 0.6f + k) * glm::mat3(glm::vec3(wdt, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, wdt));
-                out.push_back({m_flame.get(), m, at});
-                out.push_back({m_flameCore.get(), m * 0.8f, at});
+                // Outer flame: orange, licking; the core inside it hotter (yellow-white) and brighter.
+                out.push_back({m_flame.get(), m * 1.25f, at, fx::fireParams(0.85f, 0.45f + 0.3f * burn, 5.0f + 4.0f * burn)});
+                out.push_back({m_flameCore.get(), m * 0.8f, at, fx::fireParams(0.9f, 0.95f, 8.0f + 6.0f * burn)});
             }
         }
         // Smoke: puffs rising and spreading (thin smoke from a smoulder or once it's out).
@@ -386,9 +402,17 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             const glm::mat3 toGun(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
             const glm::mat3 r = glm::mat3_cast(fore.rotation) * toGun;
             const glm::vec3 grip = fore.position + fore.rotation * glm::vec3(0.0f, -len - 0.05f, 0.02f);
-            out.push_back({m_pistol.get(), r, grip});
+            // Soldiers (six stars) carry rifles.
+            bool soldier = false;
+            for (const auto& u : sim.services().units())
+                if (u->id == p.unit) {
+                    soldier = u->army;
+                    break;
+                }
+            const redline::Mesh* gun = soldier ? m_rifle.get() : m_pistol.get();
+            out.push_back({gun, r, grip});
             if (sim.time() - p.orders.lastShot < 0.06f)
-                out.push_back({m_flash.get(), r, grip + r * m_pistolMuzzle});
+                out.push_back({m_flash.get(), r, grip + r * (soldier ? m_rifleMuzzle : m_pistolMuzzle)});
         }
         if (p.role == Pedestrian::Role::Firefighter && p.orders.action == A::Hose && p.orders.hasFace) {
             // A stream of water from the nozzle at the hip, arcing onto the fire.
@@ -445,6 +469,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
         SirenSource s;
         s.position = a->car ? a->car->current.position : a->position;
         const Livery l = carCatalogue()[size_t(a->model)].livery;
+        if (armyLivery(l))
+            continue; // the National Guard's trucks run without sirens: just the engines
         s.kind = l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
         s.id = a->unit;
         out.push_back(s);

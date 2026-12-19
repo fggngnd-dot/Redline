@@ -133,6 +133,8 @@ struct MeshInstance {
     // 64: on the city's power grid (blackouts put its lights out; the static world has it).
     // 128: wild grass (thins out with distance, dithered, so its edge never shows).
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
+    // 512 with 32: fire, glowing and see-through, licking upward: x = opacity,
+    // y = heat (1 white-yellow .. 0 dull red), z = brightness.
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
