@@ -2,6 +2,7 @@
 add_library(RedlineEngine STATIC
     include/redline/FlyCamera.h
     include/redline/Font.h
+    include/redline/DiskCache.h
     include/redline/Frustum.h
     include/redline/Graphics.h
     include/redline/Log.h
@@ -22,6 +23,7 @@ add_library(RedlineEngine STATIC
     include/redline/WorldStreamer.h
     src/FlyCamera.cpp
     src/Font.cpp
+    src/DiskCache.cpp
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
@@ -71,6 +73,7 @@ add_library(Redline::Engine ALIAS RedlineEngine)
 # Direct3D 12 renderer (Windows). Everything it needs ships with Windows 10/11
 # and the Windows SDK that Visual Studio installs: nothing extra to download.
 option(REDLINE_D3D12 "Build the Direct3D 12 renderer (Windows only)" ON)
+set(REDLINE_SHADER_BAKE OFF CACHE INTERNAL "Bake D3D12 shaders after each build")
 if(WIN32 AND REDLINE_D3D12)
     target_sources(RedlineEngine PRIVATE
         src/d3d12/D3D12Renderer.cpp
@@ -81,6 +84,7 @@ if(WIN32 AND REDLINE_D3D12)
     target_link_libraries(RedlineEngine PRIVATE d3d12 dxgi d3dcompiler)
     # Shader Model 6: DXC fetched from NuGet (see cmake/Dxc.cmake); FXC / 5.0 without it.
     include(${CMAKE_SOURCE_DIR}/cmake/Dxc.cmake)
+    set(REDLINE_SHADER_BAKE ${REDLINE_DXC_FOUND} CACHE INTERNAL "Bake D3D12 shaders after each build")
     if(REDLINE_DXC_FOUND)
         target_sources(RedlineEngine PRIVATE src/d3d12/DxcCompiler.cpp src/d3d12/DxcCompiler.h)
         target_include_directories(RedlineEngine PRIVATE ${REDLINE_DXC_INCLUDE})

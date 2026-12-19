@@ -117,6 +117,10 @@ constexpr GLenum GL_HALF_FLOAT = 0x140B;
 constexpr GLenum GL_NEAREST = 0x2600;
 constexpr GLenum GL_COLOR_ATTACHMENT0 = 0x8CE0;
 constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
+// Program binaries (OpenGL 4.1 / ARB_get_program_binary): optional.
+constexpr GLenum GL_PROGRAM_BINARY_RETRIEVABLE_HINT = 0x8257;
+constexpr GLenum GL_PROGRAM_BINARY_LENGTH = 0x8741;
+constexpr GLenum GL_NUM_PROGRAM_BINARY_FORMATS = 0x87FE;
 
 // ---- Functions: X(return type, name without "gl", parameter list) -----------
 #define RL_GL_FUNCTIONS(X)                                                                          \
@@ -131,6 +135,7 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, PolygonMode, (GLenum face, GLenum mode))                                                \
     X(void, PolygonOffset, (GLfloat factor, GLfloat units))                                         \
     X(GLenum, GetError, (void))                                                                     \
+    X(void, GetIntegerv, (GLenum pname, GLint* data))                                               \
     X(const GLubyte*, GetString, (GLenum name))                                                     \
     X(void, DrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))            \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count))                                  \
@@ -202,14 +207,24 @@ constexpr GLenum GL_DEPTH_COMPONENT32F = 0x8CAC;
     X(void, FramebufferTextureLayer, (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer)) \
     X(void, GenerateMipmap, (GLenum target))
 
+// Functions the game can live without (null when the driver lacks them).
+#define RL_GL_OPTIONAL_FUNCTIONS(X)                                                                 \
+    X(void, GetProgramBinary, (GLuint program, GLsizei bufSize, GLsizei* length, GLenum* format, void* binary)) \
+    X(void, ProgramBinary, (GLuint program, GLenum format, const void* binary, GLsizei length))    \
+    X(void, ProgramParameteri, (GLuint program, GLenum pname, GLint value))
+
 // Declare one function pointer per entry, then map glFoo -> rlgl_Foo.
 #define RL_GL_DECLARE(ret, name, params)                    \
     using PFN_rlgl_##name = ret(RL_APIENTRY*) params;       \
     extern PFN_rlgl_##name rlgl_##name;
 RL_GL_FUNCTIONS(RL_GL_DECLARE)
+RL_GL_OPTIONAL_FUNCTIONS(RL_GL_DECLARE)
 #undef RL_GL_DECLARE
 
 #define glClear rlgl_Clear
+#define glGetProgramBinary rlgl_GetProgramBinary
+#define glProgramBinary rlgl_ProgramBinary
+#define glProgramParameteri rlgl_ProgramParameteri
 #define glClearColor rlgl_ClearColor
 #define glViewport rlgl_Viewport
 #define glEnable rlgl_Enable
@@ -220,6 +235,7 @@ RL_GL_FUNCTIONS(RL_GL_DECLARE)
 #define glPolygonMode rlgl_PolygonMode
 #define glPolygonOffset rlgl_PolygonOffset
 #define glGetError rlgl_GetError
+#define glGetIntegerv rlgl_GetIntegerv
 #define glGetString rlgl_GetString
 #define glDrawElements rlgl_DrawElements
 #define glDrawArrays rlgl_DrawArrays
