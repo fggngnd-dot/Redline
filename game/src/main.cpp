@@ -60,6 +60,7 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
@@ -1696,6 +1697,8 @@ int run(int argc, char** argv)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
+    // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
+    sandbox::water::BoatAudio boatAudio(*audio);
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
     sandbox::dice::DiceAudio diceAudio(*audio);
@@ -5444,6 +5447,7 @@ int run(int argc, char** argv)
             }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
+            boatAudio.update(sim, viewPos, right, paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
