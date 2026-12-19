@@ -471,6 +471,32 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
                     p.lineWorld(r.a, r.b, w, country ? kCountry : arterial ? kArterial : (s > 0.4f ? kStreetNear : kStreet));
             }
 
+    // Expressways, tollways, the parkway and the state highways, over everything.
+    {
+        const roads::RoadNetwork& net = m_world.roads();
+        std::vector<glm::vec2> pts;
+        for (int pass = 0; pass < 2; ++pass)
+            for (const roads::Route& r : net.routes()) {
+                if (r.max.x < mn.x - 50.0f || r.min.x > mx.x + 50.0f || r.max.y < mn.y - 50.0f || r.min.y > mx.y + 50.0f)
+                    continue;
+                const int step = s > 0.5f ? 1 : s > 0.15f ? 2 : 4;
+                pts.clear();
+                for (size_t i = 0; i < r.samples.size(); i += size_t(step))
+                    pts.push_back(r.samples[i].p);
+                pts.push_back(r.samples.back().p);
+                const bool big = r.spec.kind != roads::RouteKind::Highway;
+                const float w = std::max(big ? 2.6f : 1.8f, 2.0f * r.halfWidth * s);
+                Rgba col = r.spec.kind == roads::RouteKind::Expressway ? Rgba{0.949f, 0.722f, 0.294f, 1.0f}
+                         : r.spec.kind == roads::RouteKind::Tollway    ? Rgba{0.906f, 0.533f, 0.290f, 1.0f}
+                         : r.spec.kind == roads::RouteKind::Parkway    ? Rgba{0.498f, 0.812f, 0.561f, 1.0f}
+                                                                       : Rgba{0.914f, 0.886f, 0.812f, 1.0f};
+                if (pass == 0)
+                    p.polylineWorld(pts, w + 2.0f, kCasing);
+                else
+                    p.polylineWorld(pts, w, col);
+            }
+    }
+
     // The El, on the full map.
     if (full && s > 0.09f)
         for (const ElPath& e : g.el())

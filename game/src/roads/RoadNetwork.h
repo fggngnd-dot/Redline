@@ -76,6 +76,14 @@ struct RouteSample {
     float height = 0.0f;  // the road surface's height
     float curvature = 0.0f; // 1 / radius (0 on straights)
     RouteForm form = RouteForm::AtGrade;
+    // What you drive on (R2, first pass): the surface's height, never under
+    // the ground across the road's width (trenches and tunnels wait for a
+    // later pass, so they run at street level for now), and the lowest
+    // ground under the road's edges (for embankment sides and piers).
+    float deck = 0.0f;
+    float groundLo = 0.0f;
+    bool raised = false;  // on a viaduct or bridge: barriers, slab, piers
+    bool carved = false;  // in the country: the ground is cut and filled to meet it
 };
 
 struct Route {
@@ -124,6 +132,23 @@ public:
     };
     Hit nearest(glm::vec2 p, float maxDistance) const;
 
+    // Is p on a route's pavement, or within `margin` metres of its edge
+    // (margin up to kCorridorPad)? Trees, rocks and buildings keep off it.
+    static constexpr float kCorridorPad = 34.0f;
+    bool onCorridor(glm::vec2 p, float margin) const;
+    // Does any route's corridor (pavement + margin) reach into this block's
+    // ground (the block inside its roads)?
+    bool blockOnCorridor(int bx, int bz, float margin) const;
+    // The route segments (sample k to k + 1) that start inside block (bx, bz).
+    struct SegRef {
+        uint16_t route = 0;
+        uint32_t k = 0;
+    };
+    void segmentsStartingIn(int bx, int bz, std::vector<SegRef>& out) const;
+    // The ground's height at p once the roads' cuts and embankments are made
+    // (h = the height before). World applies it to the island's height grid.
+    float carve(glm::vec2 p, float h) const;
+
     // Shy Town's zero lines (Stake Street and Madcap Street in The Ring).
     static constexpr int kZeroLineX = shytown::kGridLineX + 43; // map x 688
     static constexpr int kZeroLineZ = shytown::kGridLineZ + 39; // map y 624
@@ -134,11 +159,16 @@ public:
 private:
     void buildRoute(const RouteSpec& spec);
     void findInterchanges();
+    void computeDecks(Route& route) const;
+    void buildIndex();
+    const std::vector<SegRef>* cell(int bx, int bz) const;
     StreetClass lineClass(int line, bool lineAlongX, int along) const;
 
     const World& m_world;
     std::vector<Route> m_routes;
     std::vector<Interchange> m_interchanges;
+    std::vector<std::vector<SegRef>> m_cells; // per block: segments whose corridor reaches it
+    int m_cellsPerSide = 0;
 };
 
 } // namespace sandbox::roads

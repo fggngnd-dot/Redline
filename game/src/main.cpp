@@ -88,6 +88,7 @@
 #include "Surfaces.h"
 #include "ThirdPersonCamera.h"
 #include "World.h"
+#include "roads/RoadNetwork.h"
 #include "WorldMeshes.h"
 #include "GroundMeshes.h"
 #include "Clutter.h"
@@ -2699,6 +2700,7 @@ int run(int argc, char** argv)
     int fpsFrames = 0;
     long frame = 0;
     size_t nextTown = 1;
+    size_t nextRoute = 0;
     float waveClock = 0.0f; // seconds, for the waves
     float aimFocus = 10.0f; // depth of field while aiming: the focus distance, eased
     float worstFrameMs = 0.0f;
@@ -2922,7 +2924,26 @@ int run(int argc, char** argv)
                 crowd.load(sim.pedestrians());
             redline::log::info(sim.trafficEnabled ? "Traffic and people on" : "Traffic and people off");
         }
-        if (window.wasKeyPressed(redline::Key::F5)) {
+        if (window.wasKeyPressed(redline::Key::F5) && window.isKeyDown(redline::Key::LeftShift)) {
+            // Shift+F5: the start of the next expressway, tollway or highway (roads/RoadNetwork.h), on its pavement.
+            const auto& routes = world.world->roads().routes();
+            if (!routes.empty()) {
+                const sandbox::roads::Route& r = routes[size_t(nextRoute++) % routes.size()];
+                const sandbox::roads::RouteSample& sm = r.samples[std::min<size_t>(r.samples.size() - 1, 8)];
+                const glm::vec2 right{-sm.dir.y, sm.dir.x};
+                const glm::vec2 at = sm.p + right * std::min(6.0f, r.halfWidth * 0.5f);
+                redline::log::info("Jumping to " + r.spec.name + " (" + r.spec.shortName + ")");
+                if (flying) {
+                    camera.position = {at.x - sm.dir.x * 40.0f, sm.deck + 25.0f, at.y - sm.dir.y * 40.0f};
+                    camera.lookAt({at.x + sm.dir.x * 60.0f, sm.deck, at.y + sm.dir.y * 60.0f});
+                    streamer.preload(camera.position, 400.0f);
+                } else {
+                    sim.dropPlayerAt(at.x, at.y, std::atan2(sm.dir.x, sm.dir.y));
+                    faceCameraBehindPlayer();
+                    streamer.preload(sim.player().focus(), 400.0f);
+                }
+            }
+        } else if (window.wasKeyPressed(redline::Key::F5)) {
             // Towns first, then Shy Town's landmarks.
             const auto& towns = world.world->settlements();
             const auto& sights = world.world->landmarks();

@@ -459,6 +459,19 @@ float Island::heightAt(glm::vec2 p) const
     return row1[1] + (row1[0] - row1[1]) * (1.0f - fx) + (row0[1] - row1[1]) * (1.0f - fz);
 }
 
+void Island::reshape(glm::vec2 lo, glm::vec2 hi, const std::function<float(glm::vec2, float)>& f)
+{
+    const int x0 = std::max(0, int(std::floor((lo.x - m_origin.x) / kCell)));
+    const int z0 = std::max(0, int(std::floor((lo.y - m_origin.y) / kCell)));
+    const int x1 = std::min(m_n - 1, int(std::ceil((hi.x - m_origin.x) / kCell)));
+    const int z1 = std::min(m_n - 1, int(std::ceil((hi.y - m_origin.y) / kCell)));
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            float& h = m_heights[size_t(z) * size_t(m_n) + size_t(x)];
+            h = f(m_origin + glm::vec2(float(x), float(z)) * kCell, h);
+        }
+}
+
 glm::vec2 Island::slopeAt(glm::vec2 p) const
 {
     const float e = kCell;

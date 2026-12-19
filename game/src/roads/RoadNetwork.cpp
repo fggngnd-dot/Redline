@@ -1,8 +1,10 @@
 #include "RoadNetwork.h"
 #include "../Random.h"
 #include "../Streets.h"
+#include "../GroundMeshes.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <glm/glm.hpp>
@@ -212,6 +214,190 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     for (const RouteSpec& spec : plan())
         buildRoute(spec);
     findInterchanges();
+    buildIndex();
+}
+
+void RoadNetwork::computeDecks(Route& route) const
+{
+    // First drivable pass: viaducts and bridges keep the planned height;
+    // everything else rides just above the ground across its whole width
+    // (or higher where the plan builds it up on an embankment). Trenches
+    // and tunnels are dug in a later pass.
+    std::vector<RouteSample>& out = route.samples;
+    const size_t n = out.size();
+    const float hw = route.halfWidth;
+    std::vector<float> floorH(n);
+    for (size_t i = 0; i < n; ++i) {
+        RouteSample& s = out[i];
+        const glm::vec2 side{-s.dir.y, s.dir.x};
+        float hi = -1e9f, lo = 1e9f;
+        // Across the road here and halfway to the next sample.
+        for (int half = 0; half < 2; ++half) {
+            if (half == 1 && i + 1 >= n)
+                break;
+            const glm::vec2 c = half == 0 ? s.p : (s.p + out[i + 1].p) * 0.5f;
+            for (int k = -4; k <= 4; ++k) {
+                const float g = groundAt(m_world, c + side * (hw * float(k) / 4.0f));
+                hi = std::max(hi, g);
+                if (std::abs(k) == 4)
+                    lo = std::min(lo, g);
+            }
+        }
+        if (i > 0) // halfway back to the previous one too
+            for (int k = -4; k <= 4; ++k)
+                hi = std::max(hi, groundAt(m_world, (s.p + out[i - 1].p) * 0.5f + side * (hw * float(k) / 4.0f)));
+        const bool flatCity = m_world.districtAt(s.p) != nullptr && std::abs(hi) < 0.6f;
+        floorH[i] = std::max(hi, kWaterLevel) + (flatCity ? 0.2f : 0.3f);
+        s.groundLo = lo;
+        s.raised = s.form == RouteForm::Bridge || s.form == RouteForm::Elevated;
+        s.carved = !s.raised && !flatCity;
+        // Viaducts and bridges keep the plan's height; in the flat city the
+        // road sits on the street (trenches come later); in the country the
+        // ground is cut and filled to the plan's smoothed height (carve()).
+        s.deck = s.raised ? std::max(s.height, floorH[i] + 0.3f) : flatCity ? floorH[i] : s.height;
+    }
+    // No sudden steps where those meet: ease the lower side up.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 1; i < n; ++i)
+            out[i].deck = std::max(out[i].deck, out[i - 1].deck - 0.08f * (out[i].s - out[i - 1].s));
+        for (size_t i = n - 1; i-- > 0;)
+            out[i].deck = std::max(out[i].deck, out[i + 1].deck - 0.08f * (out[i + 1].s - out[i].s));
+    }
+    for (size_t i = 0; i < n; ++i) {
+        RouteSample& s = out[i];
+        if (!s.carved && s.deck - std::max(s.groundLo, kWaterLevel) > 3.0f)
+            s.raised = true;
+    }
+}
+
+float RoadNetwork::carve(glm::vec2 p, float h) const
+{
+    const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
+    if (!c)
+        return h;
+    // The nearest point of each route near p.
+    struct Near {
+        float d = 1e9f, t = 0.0f;
+        size_t k = 0;
+    };
+    std::array<Near, 32> nearOf{};
+    for (const SegRef& sr : *c) {
+        const Route& r = m_routes[sr.route];
+        float t;
+        const float d = segmentDistance(p, r.samples[sr.k].p, r.samples[sr.k + 1].p, &t) - r.halfWidth;
+        if (sr.route >= nearOf.size())
+            continue;
+        Near& n = nearOf[sr.route];
+        if (d < n.d)
+            n = {d, t, sr.k};
+    }
+    const float core = 10.0f; // past the pavement's edge by more than a height-grid cell
+    float result = h, bestD = 1e9f, lowestCore = 1e9f;
+    for (size_t ir = 0; ir < std::min(m_routes.size(), nearOf.size()); ++ir) {
+        const Near& n = nearOf[ir];
+        if (n.d >= kCorridorPad)
+            continue;
+        const Route& r = m_routes[ir];
+        const RouteSample& s0 = r.samples[n.k];
+        const RouteSample& s1 = r.samples[n.k + 1];
+        const RouteSample& ns = n.t < 0.5f ? s0 : s1;
+        if (!ns.carved && !ns.raised)
+            continue; // the flat city: the street is the ground
+        const float deck = glm::mix(s0.deck, s1.deck, n.t);
+        // Cut and fill to just under the pavement; under a viaduct only clear the hills.
+        const float target = ns.carved ? deck - 0.25f : std::min(h, deck - 3.0f);
+        float v;
+        if (n.d <= core) {
+            v = target;
+            lowestCore = std::min(lowestCore, target);
+        } else {
+            const float spread = std::clamp(std::abs(h - target) * 1.5f + 2.0f, 2.0f, kCorridorPad - core - 1.0f);
+            float w = std::clamp((core + spread - n.d) / spread, 0.0f, 1.0f);
+            w = w * w * (3.0f - 2.0f * w);
+            v = glm::mix(h, target, w);
+        }
+        if (n.d < bestD) {
+            bestD = n.d;
+            result = v;
+        }
+    }
+    // Where two roads meet, the ground goes down to the lower one.
+    return std::min(result, lowestCore);
+}
+
+void RoadNetwork::buildIndex()
+{
+    const World& w = m_world;
+    m_cellsPerSide = w.blocksPerSide();
+    m_cells.assign(size_t(m_cellsPerSide) * size_t(m_cellsPerSide), {});
+    for (size_t ir = 0; ir < m_routes.size(); ++ir) {
+        const Route& r = m_routes[ir];
+        const float pad = r.halfWidth + kCorridorPad;
+        for (size_t k = 0; k + 1 < r.samples.size(); ++k) {
+            const glm::vec2 a = r.samples[k].p, b = r.samples[k + 1].p;
+            const int x0 = w.blockX(std::min(a.x, b.x) - pad), x1 = w.blockX(std::max(a.x, b.x) + pad);
+            const int z0 = w.blockZ(std::min(a.y, b.y) - pad), z1 = w.blockZ(std::max(a.y, b.y) + pad);
+            for (int bz = std::max(z0, 0); bz <= std::min(z1, m_cellsPerSide - 1); ++bz)
+                for (int bx = std::max(x0, 0); bx <= std::min(x1, m_cellsPerSide - 1); ++bx)
+                    m_cells[size_t(bz) * size_t(m_cellsPerSide) + size_t(bx)].push_back({uint16_t(ir), uint32_t(k)});
+        }
+    }
+}
+
+const std::vector<RoadNetwork::SegRef>* RoadNetwork::cell(int bx, int bz) const
+{
+    if (bx < 0 || bz < 0 || bx >= m_cellsPerSide || bz >= m_cellsPerSide)
+        return nullptr;
+    const auto& c = m_cells[size_t(bz) * size_t(m_cellsPerSide) + size_t(bx)];
+    return c.empty() ? nullptr : &c;
+}
+
+bool RoadNetwork::onCorridor(glm::vec2 p, float margin) const
+{
+    const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
+    if (!c)
+        return false;
+    margin = std::min(margin, kCorridorPad);
+    for (const SegRef& sr : *c) {
+        const Route& r = m_routes[sr.route];
+        float t;
+        if (segmentDistance(p, r.samples[sr.k].p, r.samples[sr.k + 1].p, &t) < r.halfWidth + margin)
+            return true;
+    }
+    return false;
+}
+
+bool RoadNetwork::blockOnCorridor(int bx, int bz, float margin) const
+{
+    const auto* c = cell(bx, bz);
+    if (!c)
+        return false;
+    margin = std::min(margin, kCorridorPad);
+    const glm::vec2 lo = m_world.blockMin(bx, bz), hi = lo + glm::vec2(m_world.settings().blockSize);
+    for (const SegRef& sr : *c) {
+        const Route& r = m_routes[sr.route];
+        const glm::vec2 a = r.samples[sr.k].p, b = r.samples[sr.k + 1].p;
+        // Distance from the segment to the rectangle: check a few points along it.
+        for (int i = 0; i <= 4; ++i) {
+            const glm::vec2 q = glm::mix(a, b, float(i) / 4.0f);
+            const glm::vec2 d = glm::max(glm::max(lo - q, q - hi), glm::vec2(0.0f));
+            if (glm::length(d) < r.halfWidth + margin)
+                return true;
+        }
+    }
+    return false;
+}
+
+void RoadNetwork::segmentsStartingIn(int bx, int bz, std::vector<SegRef>& out) const
+{
+    const auto* c = cell(bx, bz);
+    if (!c)
+        return;
+    for (const SegRef& sr : *c) {
+        const glm::vec2 p = m_routes[sr.route].samples[sr.k].p;
+        if (m_world.blockX(p.x) == bx && m_world.blockZ(p.y) == bz)
+            out.push_back(sr);
+    }
 }
 
 const Route* RoadNetwork::find(const std::string& name) const
@@ -381,6 +567,7 @@ void RoadNetwork::buildRoute(const RouteSpec& spec)
         route.min = glm::min(route.min, s.p - glm::vec2(route.halfWidth));
         route.max = glm::max(route.max, s.p + glm::vec2(route.halfWidth));
     }
+    computeDecks(route);
     m_routes.push_back(std::move(route));
 }
 

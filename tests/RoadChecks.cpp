@@ -20,6 +20,8 @@
 
 #include "World.h"
 #include "roads/RoadNetwork.h"
+#include "GroundMeshes.h"
+#include "WorldMeshes.h"
 
 #include <algorithm>
 #include <chrono>
@@ -249,6 +251,64 @@ int main()
     for (const Interchange& ic : net.interchanges())
         kennerlyExits += !ic.system && ic.routeA >= 0 && net.routes()[size_t(ic.routeA)].spec.name == "Kennerly Expressway";
     check(kennerlyExits >= 3, "the Kennerly has exits onto the mile arterials", kennerlyExits);
+
+    std::printf("Drivable roads (first pass)\n");
+    {
+        const int n = world.blocksPerSide();
+        int under = 0, steps = 0, corridor = 0, urbanOnRoad = 0;
+        float worstStep = 0.0f;
+        for (const Route& r : net.routes())
+            for (size_t i = 0; i < r.samples.size(); ++i) {
+                const RouteSample& s = r.samples[i];
+                const glm::vec2 side{-s.dir.y, s.dir.x};
+                for (float o : {-r.halfWidth, 0.0f, r.halfWidth}) {
+                    const float g = groundAt(world, s.p + side * o);
+                    under += s.deck < g - 0.05f;
+                    if (s.deck < g - 0.05f && std::getenv("REDLINE_ROADS_STEPS"))
+                        std::printf("    under: %s s=%.0f o=%.0f deck %.2f ground %.2f raised %d carved %d\n", r.spec.name.c_str(), s.s, o,
+                                    s.deck, g, int(s.raised), int(s.carved));
+                }
+                if (i > 0) {
+                    const float ds = s.s - r.samples[i - 1].s;
+                    const float grade = std::abs(s.deck - r.samples[i - 1].deck) / std::max(ds, 0.5f);
+                    worstStep = std::max(worstStep, grade);
+                    steps += grade > 0.16f;
+                    if (grade > 0.16f && std::getenv("REDLINE_ROADS_STEPS"))
+                        std::printf("    steep: %s s=%.0f deck %.1f -> %.1f ground %.1f form %d\n", r.spec.name.c_str(), s.s,
+                                    r.samples[i - 1].deck, s.deck, s.ground, int(s.form));
+                }
+            }
+        check(under == 0, "the pavement is never under the ground across the road (points)", under);
+        check(steps == 0, "no slope on a route steeper than 16% (worst %)", worstStep * 100.0f);
+        for (int bz = 0; bz < n; ++bz)
+            for (int bx = 0; bx < n; ++bx) {
+                corridor += world.blockKind(bx, bz) == BlockKind::Corridor;
+                urbanOnRoad += world.isUrban(bx, bz) && net.blockOnCorridor(bx, bz, 0.0f);
+            }
+        std::printf("  %d city and town blocks cleared for the routes\n", corridor);
+        check(corridor > 50, "blocks are cleared where the expressways cut through the city", corridor);
+        check(urbanOnRoad == 0, "no city block's buildings stand on a route", urbanOnRoad);
+        // The chunk under the middle of the Kennerly has pavement you can collide with.
+        if (const Route* k = net.find("Kennerly Expressway")) {
+            const RouteSample& m = k->samples[k->samples.size() / 2];
+            const int cx = int(std::floor((m.p.x - world.origin().x) / world.chunkSize()));
+            const int cz = int(std::floor((m.p.y - world.origin().y) / world.chunkSize()));
+            const redline::MeshData col = buildChunkCollision(world, cx, cz);
+            int hits = 0;
+            for (size_t i = 0; i + 2 < col.indices.size(); i += 3) {
+                glm::vec3 v[3];
+                for (int j = 0; j < 3; ++j)
+                    v[j] = col.vertices[col.indices[i + size_t(j)]].position + col.origin;
+                const glm::vec2 a{v[0].x, v[0].z}, b{v[1].x, v[1].z}, c{v[2].x, v[2].z};
+                auto cr = [](glm::vec2 p, glm::vec2 q, glm::vec2 r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
+                const float d0 = cr(a, b, m.p), d1 = cr(b, c, m.p), d2 = cr(c, a, m.p);
+                const bool inside = (d0 >= 0 && d1 >= 0 && d2 >= 0) || (d0 <= 0 && d1 <= 0 && d2 <= 0);
+                if (inside && std::abs(v[0].y - m.deck) < 0.3f)
+                    ++hits;
+            }
+            check(hits > 0, "the Kennerly's pavement is in its chunk's collision", hits);
+        }
+    }
 
     std::printf("Street hierarchy\n");
     const int n = world.blocksPerSide();

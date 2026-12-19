@@ -1,4 +1,5 @@
 #include "WildCountry.h"
+#include "../roads/RoadNetwork.h"
 #include "Foliage.h"
 
 #include "GroundMeshes.h"
@@ -929,7 +930,7 @@ void wildBlockDetails(MeshBuilder& mb, const World& w, const BlockPlan& b, bool 
         h = groundAt(w, p);
         if (h < 0.6f || h > 640.0f || glm::length(w.island().slopeAt(p)) > 1.1f || w.island().inlandWater(p))
             return false;
-        return wild.trailDistance(p) > 1.8f && !wild.nearPoi(p, 2.0f);
+        return wild.trailDistance(p) > 1.8f && !wild.nearPoi(p, 2.0f) && !w.roads().onCorridor(p, 2.0f);
     };
     glm::vec2 p;
     float h;

@@ -61,6 +61,7 @@ enum class BlockKind {
     River,    // the river and its banks
     Water,    // lake or sea
     Landmark, // built by its own code (Landmarks.cpp)
+    Corridor, // cleared for an expressway or highway (roads/): grass verges under the road
 };
 
 enum class RoadKind : uint8_t {
