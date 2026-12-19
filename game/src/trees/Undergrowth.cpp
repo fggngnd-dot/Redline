@@ -60,7 +60,7 @@ glm::vec3 shrubTint(Season s, int variant)
 glm::vec3 litterTint(Season s, bool needles, Random& rng)
 {
     if (needles) // pine and spruce needles: rusty brown, whatever the month
-        return glm::vec3(1.45f, 0.78f, 0.52f) * rng.range(0.5f, 0.72f); // dull duff, not a bright orange
+        return glm::vec3(1.15f, 0.66f, 0.46f) * rng.range(0.38f, 0.55f); // dull brown duff, not orange
     static const glm::vec3 bright[4] = {{3.4f, 0.55f, 0.35f}, {3.6f, 1.25f, 0.3f}, {3.6f, 1.75f, 0.35f}, {2.4f, 0.9f, 0.45f}};
     const glm::vec3 old = glm::vec3(1.9f, 0.95f, 0.6f) * rng.range(0.55f, 0.8f);
     switch (s) {
@@ -204,8 +204,11 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     std::vector<TreeSpot> trees;
     wildTreeSpots(w, b, trees);
     Random rng(hashOf(b.seed, 90));
+    // The block and the open lanes beside it (the woods carry on across them).
+    const glm::vec2 ground = wildGroundMin(w, b);
+    const float area = (b.x1 - ground.x) * (b.z1 - ground.y) / ((b.x1 - b.x0) * (b.z1 - b.z0));
     auto fits = [&](glm::vec2 p, float& h, float keepClear) {
-        if (p.x < b.x0 + 0.3f || p.y < b.z0 + 0.3f || p.x > b.x1 - 0.3f || p.y > b.z1 - 0.3f)
+        if (p.x < ground.x + 0.3f || p.y < ground.y + 0.3f || p.x > b.x1 - 0.3f || p.y > b.z1 - 0.3f)
             return false;
         h = groundAt(w, p);
         if (h < 0.6f || h > 640.0f || glm::length(w.island().slopeAt(p)) > 1.1f || w.island().inlandWater(p))
@@ -220,7 +223,7 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
         return true;
     };
     auto spot = [&](glm::vec2& p, float& h, float keepClear) {
-        p = {rng.range(b.x0 + 0.5f, b.x1 - 0.5f), rng.range(b.z0 + 0.5f, b.z1 - 0.5f)};
+        p = {rng.range(ground.x + 0.5f, b.x1 - 0.5f), rng.range(ground.y + 0.5f, b.z1 - 0.5f)};
         return fits(p, h, keepClear);
     };
     // The woods' own mix, for saplings and what lies under them.
@@ -255,11 +258,11 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     glm::vec2 p;
     float h;
     const float lowland = 1.0f - std::clamp((mountain - 0.2f) / 0.6f, 0.0f, 1.0f); // ferns thin out up high
-    const int ferns = cover > 0.2f ? int(cover * 175.0f * (0.35f + 0.65f * lowland)) : 0;
-    const int shrubs = int(cover * 55.0f) + rng.range(2, 6);
-    const int saplings = cover > 0.25f ? int(cover * 16.0f) : 0;
-    const int litter = cover > 0.2f ? int(cover * 110.0f) : 0;
-    const int tufts = int((1.0f - cover) * 90.0f) + 8;
+    const int ferns = cover > 0.2f ? int(cover * 175.0f * area * (0.35f + 0.65f * lowland)) : 0;
+    const int shrubs = int(cover * 55.0f * area) + rng.range(2, 6);
+    const int saplings = cover > 0.25f ? int(cover * 16.0f * area) : 0;
+    const int litter = cover > 0.2f ? int(cover * 110.0f * area) : 0;
+    const int tufts = int((1.0f - cover) * 90.0f * area) + 8;
     out.reserve(size_t(ferns + shrubs + saplings + litter + tufts));
     for (int i = 0; i < ferns; ++i)
         if (spot(p, h, 0.6f)) {

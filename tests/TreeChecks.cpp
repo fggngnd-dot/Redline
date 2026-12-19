@@ -63,7 +63,7 @@ int main()
 
     std::printf("Placement\n");
     const int side = world.blocksPerSide();
-    size_t blocks = 0, total = 0, badCorridor = 0, badWater = 0, badOutside = 0, badTrail = 0, badSlope = 0, differ = 0;
+    size_t blocks = 0, total = 0, badCorridor = 0, badWater = 0, badOutside = 0, badTrail = 0, badSlope = 0, differ = 0, inLane = 0;
     size_t mountainConifers = 0, mountainTrees = 0, lowConifers = 0, lowTrees = 0;
     size_t thickBlocks = 0, thickTrees = 0;
     double spotMs = 0.0;
@@ -95,7 +95,9 @@ int main()
                 const glm::vec2 p{s.base.x, s.base.z};
                 badCorridor += world.roads().onCorridor(p, 5.9f);
                 badWater += world.island().inlandWater(p) || groundAt(world, p) < 0.6f;
-                badOutside += p.x < plan.x0 || p.x > plan.x1 || p.y < plan.z0 || p.y > plan.z1;
+                const glm::vec2 ground = wildGroundMin(world, plan); // the block and its open lanes
+                badOutside += p.x < ground.x || p.x > plan.x1 || p.y < ground.y || p.y > plan.z1;
+                inLane += p.x < plan.x0 || p.y < plan.z0;
                 badTrail += wildPlaces.trailDistance(p) < 2.9f;
                 badSlope += glm::length(world.island().slopeAt(p)) > 1.25f;
                 if (mountain > 0.3f) {
@@ -114,7 +116,8 @@ int main()
     check(differ == 0, "every block's trees come out the same each time (mismatches)", double(differ));
     check(badCorridor == 0, "no tree on a road corridor", double(badCorridor));
     check(badWater == 0, "no tree in a lake, a stream or on a beach", double(badWater));
-    check(badOutside == 0, "every tree inside its block", double(badOutside));
+    check(badOutside == 0, "every tree inside its block (or the open lane beside it)", double(badOutside));
+    check(inLane > total / 20, "the woods carry on across the unused lanes between blocks (trees there)", double(inLane));
     check(badTrail == 0, "no tree on a trail", double(badTrail));
     check(badSlope == 0, "no tree on a cliff", double(badSlope));
     const double mountainShare = mountainTrees ? double(mountainConifers) / double(mountainTrees) : 0.0;
