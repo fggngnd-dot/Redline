@@ -45,6 +45,8 @@ struct WakeRing {
     float foamRadius = 0.0f; // m
 };
 
+// Total wake height is soft-limited to +-kWakeLimit (tanh): waves break before they stack higher.
+constexpr float kWakeLimit = 1.5f;
 // The wake water at xz from these rings: height (m above the sea's own surface),
 // and if asked its slope (d/dx, d/dz), how the water moves, and its foam (0..1).
 float wakeHeight(const WakeRing* rings, size_t count, glm::vec2 xz, glm::vec2* slope = nullptr, glm::vec3* velocity = nullptr,
@@ -86,6 +88,7 @@ private:
         float transverse = 1.0f, diverging = 1.0f; // each family's share of the height
         float foam = 0.0f;
         float foamRadius = 0.0f;
+        float length = 1.0f; // the hull's (the near field: waves only grow to full size out past it)
         uint32_t source = 0;
     };
     WakeRing ringAt(const Sample& s, double now) const;

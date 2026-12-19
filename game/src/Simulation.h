@@ -333,6 +333,12 @@ public:
     // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
     // or the marina's own if one of that model is tied up there. Null on a map without the pier.
     water::Boat* boatOffPier(int model);
+    // Boats out on the lake round the player (water milestone 3): fishermen, cruisers, a tug,
+    // the water taxi, now and then a police RIB, each with its own helmsman wandering between
+    // deep-water waypoints. Off by default (the checks); the game turns it on.
+    bool boatTrafficEnabled = false;
+    static constexpr int kMaxBoatTraffic = 4;
+    size_t boatTrafficCount() const { return m_boatTraffic.size(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
@@ -422,6 +428,18 @@ private:
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
     std::vector<water::Boat*> m_marina;
+    struct BoatTraffic {
+        water::Boat* boat = nullptr;
+        glm::vec2 target{0.0f};
+        float cruise = 0.5f;  // throttle it holds
+        float stuck = 0.0f;   // seconds making no way
+    };
+    std::vector<BoatTraffic> m_boatTraffic;
+    uint64_t m_boatTrafficSeed = 1;
+    float m_boatTrafficTimer = 0.0f;
+    void stepBoatTraffic(glm::vec3 me);
+    bool deepWater(glm::vec2 p, float depth) const;
+    bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();

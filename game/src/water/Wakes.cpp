@@ -68,6 +68,12 @@ float wakeHeight(const WakeRing* rings, size_t count, glm::vec2 xz, glm::vec2* s
         vel += glm::vec3(dir.x, 0.0f, dir.y) * (std::sqrt(kG * w.k) * hi + std::sqrt(kG * w.k2) * hd);
         vel.y += dt + ddt;
     }
+    // Soft limit (tanh): the shaders do the same.
+    const float t = std::tanh(h / kWakeLimit);
+    const float squash = 1.0f - t * t;
+    h = kWakeLimit * t;
+    grad *= squash;
+    vel *= squash;
     if (slope)
         *slope = grad;
     if (velocity)
@@ -110,6 +116,7 @@ void WakeField::emit(uint32_t source, glm::vec2 at, glm::vec2 velocity, float le
     // Churned water: a planing hull's prop wash and spray whiten a strip about its beam wide.
     s.foam = std::clamp((U - 1.5f) / 8.0f, 0.0f, 1.0f) * 0.8f;
     s.foamRadius = std::max(0.45f * beam, 0.6f * ds);
+    s.length = std::max(length, 1.0f);
     s.source = source;
     m_samples.push_back(s);
 }
@@ -137,8 +144,9 @@ WakeRing WakeField::ringAt(const Sample& s, double now) const
     auto height = [&](float k, float share) {
         const float R = 0.5f * std::sqrt(kG / k) * r.tau;
         const float width = kPi / k + 0.1f * R;
-        const float area = kPi * std::max(R, width) * 1.7725f * width;
-        return kCalibrate * std::sqrt(2.0f * s.energy * share / total / (kRho * kG * area)) * fade;
+        const float area = kPi * std::max({R, width, 0.75f * s.length}) * 1.7725f * width;
+        const float a = kCalibrate * std::sqrt(2.0f * s.energy * share / total / (kRho * kG * area)) * fade;
+        return std::min(a, 0.25f / k); // no steeper than a wave can stand (ak ~ 0.25)
     };
     r.k2 = s.k2;
     r.amp = height(s.k, s.transverse);

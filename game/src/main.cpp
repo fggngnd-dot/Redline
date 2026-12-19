@@ -287,6 +287,7 @@ bool writeRadioDemo(const std::string& path)
 //                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it.
 //                              MODEL = 0..11 or part of its name (e.g. tug, taxi, canoe): one not tied up
 //                              in the marina waits in open water off the end of the pier
+//   --no-boat-traffic          no boats out on the lake round the player
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -513,6 +514,7 @@ struct Options {
     float seaWind = -1.0f;             // --sea WIND [FROM]
     bool boat = false;                 // --boat
     std::string boatModel;             // --boat MODEL
+    bool boatTraffic = true;           // --no-boat-traffic
     float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
@@ -950,6 +952,8 @@ Options parseOptions(int argc, char** argv)
             o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
+            o.boatTraffic = false;
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -2888,6 +2892,7 @@ int run(int argc, char** argv)
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
     }
+    sim.boatTrafficEnabled = opt.boatTraffic;
     if (opt.boat) {
         int model = int(sandbox::water::BoatModel::BigShoulders25);
         if (!opt.boatModel.empty()) {

@@ -473,7 +473,10 @@ float boatWakes(vec2 xz, out vec2 slope, out float foam)
         slope += d / r * dr;
     }
     foam = min(foam, 1.0);
-    return h;
+    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
+    float t = tanh(h / 1.5);
+    slope *= 1.0 - t * t;
+    return 1.5 * t;
 }
 
 float waveExposure(vec2 xz)
