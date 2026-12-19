@@ -420,6 +420,7 @@ public:
         float lastSaw = -100.0f;  // game time this officer last saw the suspect
         int slot = 0;             // which side of the patient / which door
         bool inCover = false;     // (a wounded officer) already pulled behind the car
+        float doorFor = 0.0f;     // (boxed in) seconds spent getting to this door without reaching it
     };
 
 private:
