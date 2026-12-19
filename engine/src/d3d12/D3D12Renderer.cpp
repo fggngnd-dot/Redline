@@ -1,4 +1,5 @@
 #include "D3D12Renderer.h"
+#include "Streamline.h"
 #include "redline/DiskCache.h"
 #include "redline/Profiler.h"
 #include "redline/ShaderBake.h"
@@ -43,7 +44,10 @@ constexpr DXGI_FORMAT kLdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kLuminanceFormat = DXGI_FORMAT_R16_FLOAT;     // log2 brightness of 32x16 patches
 constexpr DXGI_FORMAT kExposureFormat = DXGI_FORMAT_R32G32_FLOAT;   // 1x1: exposure, scene log2 brightness
 constexpr DXGI_FORMAT kMotionFormat = DXGI_FORMAT_R16G16_FLOAT;     // screen motion since last frame (uv)
-constexpr size_t kConstantBufferBytes = 64 * 1024;
+constexpr size_t kConstantBufferBytes = 128 * 1024;
+// A second copy of the frame constants for the passes after DLSS (sizes of
+// the window, not the render size), at this offset in the same buffer.
+constexpr size_t kPostConstantsOffset = 64 * 1024;
 constexpr size_t kMaxPendingUploadBytes = 128u * 1024u * 1024u; // then wait for the GPU to take them
 
 // Descriptor slots.
@@ -52,7 +56,8 @@ enum RtvSlot : uint32_t {
     RTV_AMBIENT = 13, RTV_AO, RTV_AO_BLUR, RTV_TAA0, RTV_TAA1, RTV_LUMINANCE, RTV_EXPOSURE,
     RTV_MOTION, RTV_CAMERA_FX,
     RTV_PROBE0 = 22, // + face * kProbeMips + mip
-    RTV_COUNT = 22 + 6 * Renderer::kProbeMips
+    RTV_DLSS_COLOR = 22 + 6 * Renderer::kProbeMips, RTV_DLSS_MOTION,
+    RTV_COUNT
 };
 enum DsvSlot : uint32_t { DSV_DEPTH = 0, DSV_SHADOW0 = 1, DSV_PROBE = 5, DSV_COUNT = 8 };
 enum Table : uint32_t {
@@ -72,7 +77,9 @@ enum Table : uint32_t {
     T_DOF = 23,        // depth of field: composite, depth
     T_MOTION_BLUR = 24, // composite, depth, motion vectors
     T_PROBE_DOWN = 25, // + face * (kProbeMips - 1) + mip - 1: slot 9 = that face's level above (scene probe mips)
-    T_COUNT = 25 + 6 * (Renderer::kProbeMips - 1),
+    T_DLSS_MOTION = 25 + 6 * (Renderer::kProbeMips - 1), // DLSS motion vectors: slot 1 depth, slot 2 motion
+    T_DLSS_STRETCH,    // DLSS's stand-in: slot 0 the render-size composite
+    T_COUNT,
 };
 
 // Mirrors cbuffer FrameConstants in D3D12Shaders.inl, field for field.
@@ -125,10 +132,11 @@ struct FrameConstants {
     glm::vec4 waveLook;
     glm::vec4 wakes[120];      // water milestone 3: boats' wakes
     glm::vec4 wakeInfo;
+    glm::vec4 upscale; // x: texture mip bias (DLSS samples textures as if at the window's size), yzw spare
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
-static_assert(sizeof(FrameConstants) <= kConstantBufferBytes);
+static_assert(sizeof(FrameConstants) <= kPostConstantsOffset && kPostConstantsOffset + sizeof(FrameConstants) <= kConstantBufferBytes);
 
 // Mirrors cbuffer DrawConstants (root constants, b1).
 struct DrawConstants {
@@ -332,7 +340,7 @@ struct ShaderSources {
 struct SceneShaders {
     ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
         *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
-        *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS;
+        *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS, *dlssMotionPS, *stretchPS;
 };
 
 SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
@@ -362,6 +370,8 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.taaPS = &b.add(src.post, "TaaPS", "ps_5_0");
     s.ssaoPS = &b.add(src.post, "SsaoPS", "ps_5_0");
     s.ssaoBlurPS = &b.add(src.post, "SsaoBlurPS", "ps_5_0");
+    s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
+    s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     return s;
 }
 
@@ -730,6 +740,13 @@ D3D12Renderer::~D3D12Renderer()
         }
         signalAndWait();
     }
+    if (streamline::loaded()) {
+        // Streamline goes before the device; its swap chain proxy before it.
+        for (Texture& b : m_backBuffers)
+            b = {};
+        m_swapChain.Reset();
+        streamline::shutdown();
+    }
     m_retired.clear();
     if (m_fenceEvent)
         CloseHandle(m_fenceEvent);
@@ -800,6 +817,15 @@ void D3D12Renderer::createDevice()
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
 
+    // DLSS: on an NVIDIA card, load and start NVIDIA Streamline now (before
+    // the swap chain, which it has to see). A no-op anywhere else.
+    {
+        std::string status;
+        streamline::start(m_device.Get(), m_adapter.Get(), status);
+        dlssStatus = status;
+        log::info("DLSS: " + status);
+    }
+
     D3D12_COMMAND_QUEUE_DESC q{};
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     check(m_device->CreateCommandQueue(&q, IID_PPV_ARGS(&m_queue)), "CreateCommandQueue");
@@ -824,7 +850,19 @@ void D3D12Renderer::createSwapChain(Window& window)
     sd.Scaling = DXGI_SCALING_STRETCH;
     sd.Flags = m_tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     ComPtr<IDXGISwapChain1> sc1;
-    check(m_factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
+    ComPtr<IDXGIFactory2> factory;
+    check(m_factory.As(&factory), "IDXGIFactory2");
+    if (streamline::loaded()) {
+        // Through Streamline's proxy factory, so it sees the swap chain (and
+        // every Present): manual hooking needs that once per frame.
+        IDXGIFactory2* proxy = streamline::upgradeFactory(factory.Get());
+        if (proxy != factory.Get()) {
+            factory.Reset();
+            factory.Attach(proxy);
+        }
+    }
+    check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
+    dlssSupported = streamline::available();
     check(sc1.As(&m_swapChain), "IDXGISwapChain3");
     m_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -935,6 +973,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     const auto& taaPS = *sh.taaPS;
     const auto& ssaoPS = *sh.ssaoPS;
     const auto& ssaoBlurPS = *sh.ssaoBlurPS;
+    const auto& dlssMotionPS = *sh.dlssMotionPS;
+    const auto& stretchPS = *sh.stretchPS;
     const std::string& post = sources.post;
 
     const auto pipelineStart = std::chrono::steady_clock::now();
@@ -1048,6 +1088,8 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     fullscreen(probeDownPS, kHdrFormat, false, m_probeDownPso, "Scene probe mip pipeline");
     fullscreen(dofPS, kHdrFormat, false, m_dofPso, "Depth of field pipeline");
     fullscreen(motionBlurPS, kHdrFormat, false, m_motionBlurPso, "Motion blur pipeline");
+    fullscreen(dlssMotionPS, kMotionFormat, false, m_dlssMotionPso, "DLSS motion vectors pipeline");
+    fullscreen(stretchPS, kHdrFormat, false, m_stretchPso, "Stretch pipeline");
     {
         // Blended over last frame's exposure by the blend factor (set per frame: adaptation).
         D3D12_GRAPHICS_PIPELINE_STATE_DESC d = defaultPipeline(m_rootSignature.Get());
@@ -1303,7 +1345,7 @@ void D3D12Renderer::fillTablesWithNulls()
 }
 
 void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32_t w, uint32_t h, uint32_t arraySize,
-                                  bool depth, const float* clearColor)
+                                  bool depth, const float* clearColor, bool unorderedAccess)
 {
     D3D12_RESOURCE_DESC d{};
     d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -1315,6 +1357,8 @@ void D3D12Renderer::createTexture(Texture& t, DXGI_FORMAT resourceFormat, uint32
     d.SampleDesc.Count = 1;
     d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     d.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    if (unorderedAccess)
+        d.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS; // DLSS writes its output from a compute shader
 
     D3D12_CLEAR_VALUE clear{};
     if (depth) {
@@ -1422,6 +1466,9 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     m_displayH = std::max(height, 1u);
     m_width = std::clamp(renderWidth, 1u, m_displayW);
     m_height = std::clamp(renderHeight, 1u, m_displayH);
+    // With DLSS everything from the composite on is at the window's size.
+    m_postW = m_postAtDisplay ? m_displayW : m_width;
+    m_postH = m_postAtDisplay ? m_displayH : m_height;
 
     for (uint32_t i = 0; i < kFrames; ++i) {
         Texture& b = m_backBuffers[i];
@@ -1444,13 +1491,21 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
     colorTarget(m_ambient, kAmbientFormat, m_width, m_height, RTV_AMBIENT);
     colorTarget(m_ao, kAoFormat, m_width, m_height, RTV_AO);
     colorTarget(m_aoBlur, kAoFormat, m_width, m_height, RTV_AO_BLUR);
-    colorTarget(m_composite, kHdrFormat, m_width, m_height, RTV_COMPOSITE);
-    colorTarget(m_ldr, kLdrFormat, m_width, m_height, RTV_LDR);
+    if (m_postAtDisplay) {
+        createTexture(m_composite, kHdrFormat, m_postW, m_postH, 1, false, black, true); // DLSS's output
+        m_composite.rtv = rtvHandle(RTV_COMPOSITE);
+        m_device->CreateRenderTargetView(m_composite.resource.Get(), nullptr, m_composite.rtv);
+        colorTarget(m_dlssColor, kHdrFormat, m_width, m_height, RTV_DLSS_COLOR);
+        colorTarget(m_dlssMotion, kMotionFormat, m_width, m_height, RTV_DLSS_MOTION);
+    } else {
+        colorTarget(m_composite, kHdrFormat, m_width, m_height, RTV_COMPOSITE);
+    }
+    colorTarget(m_ldr, kLdrFormat, m_postW, m_postH, RTV_LDR);
     colorTarget(m_taaImages[0], kHdrFormat, m_width, m_height, RTV_TAA0);
     colorTarget(m_taaImages[1], kHdrFormat, m_width, m_height, RTV_TAA1);
     colorTarget(m_luminance, kLuminanceFormat, 32, 16, RTV_LUMINANCE);
     colorTarget(m_motion, kMotionFormat, m_width, m_height, RTV_MOTION);
-    colorTarget(m_cameraFx, kHdrFormat, m_width, m_height, RTV_CAMERA_FX);
+    colorTarget(m_cameraFx, kHdrFormat, m_postW, m_postH, RTV_CAMERA_FX);
     {
         const float one[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         createTexture(m_exposure, kExposureFormat, 1, 1, 1, false, one);
@@ -1469,7 +1524,7 @@ void D3D12Renderer::createSizeDependentTargets(uint32_t width, uint32_t height, 
 
     m_bloomCount = 0;
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
-        const uint32_t w = m_width >> (i + 1), h = m_height >> (i + 1);
+        const uint32_t w = m_postW >> (i + 1), h = m_postH >> (i + 1);
         if (w < 4 || h < 4)
             break;
         colorTarget(m_bloom[i], kBloomFormat, w, h, RTV_BLOOM0 + i);
@@ -1504,6 +1559,11 @@ void D3D12Renderer::writeSizeDependentViews()
     writeSrv(T_MOTION_BLUR, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
     writeSrv(T_MOTION_BLUR, 2, m_motion.resource.Get(), kMotionFormat);
     writeSrv(T_FXAA, 0, m_ldr.resource.Get(), kLdrFormat);
+    if (m_postAtDisplay) {
+        writeSrv(T_DLSS_MOTION, 1, m_depth.resource.Get(), DXGI_FORMAT_R32_FLOAT);
+        writeSrv(T_DLSS_MOTION, 2, m_motion.resource.Get(), kMotionFormat);
+        writeSrv(T_DLSS_STRETCH, 0, m_dlssColor.resource.Get(), kHdrFormat);
+    }
     writeTaaTables();
     writeProbeViews();
     for (uint32_t i = 0; i < m_bloomCount; ++i) {
@@ -1542,6 +1602,8 @@ void D3D12Renderer::releaseSizeDependentTargets()
     m_exposure = {};
     m_motion = {};
     m_cameraFx = {};
+    m_dlssColor = {};
+    m_dlssMotion = {};
     m_depth = {};
     for (Texture& b : m_bloom)
         b = {};
@@ -1764,13 +1826,39 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     m_stats = {};
     // Upscaling: the scene is drawn at the render size, then upscaled into the window's back buffer.
     const glm::ivec2 displaySize = viewportSize;
-    const float scale = std::clamp(renderScale, 0.5f, 1.0f);
-    if (scale < 0.999f)
-        viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
-    const bool upscale = viewportSize != displaySize && m_upscalePso;
-    if (!upscale)
-        viewportSize = displaySize;
+    // DLSS (NVIDIA RTX): its own render size for the mode; it replaces TAA,
+    // the resolution scale and the sharpening upscaler.
+    uint32_t dlssW = 0, dlssH = 0;
+    const bool dlss = dlssMode > 0 && dlssSupported && !m_dlssFailed && m_dlssMotionPso && displaySize.x > 0 &&
+                      displaySize.y > 0 &&
+                      streamline::renderSize(dlssMode, uint32_t(displaySize.x), uint32_t(displaySize.y), dlssW, dlssH);
+    bool upscale = false;
+    if (dlss) {
+        viewportSize = glm::ivec2(int(dlssW), int(dlssH));
+    } else {
+        const float scale = std::clamp(renderScale, 0.5f, 1.0f);
+        if (scale < 0.999f)
+            viewportSize = glm::max(glm::ivec2(glm::vec2(displaySize) * scale + 0.5f), glm::ivec2(1));
+        upscale = viewportSize != displaySize && m_upscalePso;
+        if (!upscale)
+            viewportSize = displaySize;
+    }
+    // DLSS needs the sub-pixel jitter even with TAA off, over more positions
+    // the more it upscales (NVIDIA: 8 x (output / render)^2 Halton phases).
+    m_jitterForUpscaler = dlss;
+    m_jitterPhases = 8;
+    if (dlss && viewportSize.x > 0) {
+        const float ratio = float(displaySize.x) / float(viewportSize.x);
+        m_jitterPhases = uint32_t(std::clamp(std::ceil(8.0f * ratio * ratio), 8.0f, 128.0f));
+    }
     const CameraView camera = jitterCamera(unjittered, viewportSize); // temporal AA's sub-pixel shift
+    static const char* const kDlssNames[] = {"DLSS off", "DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance",
+                                             "DLSS Ultra Performance"};
+    m_stats.upscaler = dlss ? kDlssNames[std::clamp(dlssMode, 0, 5)] : upscale ? "TAA + upscale" : m_taa.active ? "TAA" : antiAliasing ? "FXAA" : "none";
+    m_stats.renderWidth = viewportSize.x;
+    m_stats.renderHeight = viewportSize.y;
+    m_stats.outputWidth = displaySize.x;
+    m_stats.outputHeight = displaySize.y;
     stepClock(env.time);
     gatherDraws(meshes, instances);
     if (viewportSize.x <= 0 || viewportSize.y <= 0) {
@@ -1786,10 +1874,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         createShadowMaps();
     }
     if (uint32_t(viewportSize.x) != m_width || uint32_t(viewportSize.y) != m_height ||
-        uint32_t(displaySize.x) != m_displayW || uint32_t(displaySize.y) != m_displayH) {
+        uint32_t(displaySize.x) != m_displayW || uint32_t(displaySize.y) != m_displayH || dlss != m_postAtDisplay) {
         flushUploads();
         signalAndWait();
         releaseSizeDependentTargets();
+        m_postAtDisplay = dlss;
         check(m_swapChain->ResizeBuffers(kFrames, UINT(displaySize.x), UINT(displaySize.y), kBackBufferFormat,
                                          m_tearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0),
               "Resizing the swap chain");
@@ -1896,6 +1985,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         for (int w = 0; w < 120; ++w)
             fc.wakes[w] = env.water.wakes[w];
         fc.wakeInfo = env.water.wakeInfo;
+        // DLSS: sharper texture mips, as if drawn at the window's size (NVIDIA:
+        // log2(render / display width) - 1). REDLINE_DLSS_MIP_BIAS overrides.
+        float mipBias = 0.0f;
+        if (dlss) {
+            mipBias = std::log2(float(m_width) / float(std::max(m_displayW, 1u))) - 1.0f;
+            if (const char* mb = std::getenv("REDLINE_DLSS_MIP_BIAS"))
+                mipBias = std::strtof(mb, nullptr);
+        }
+        fc.upscale = {std::clamp(mipBias, -3.0f, 0.0f), 0.0f, 0.0f, 0.0f};
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.snow = env.snow;
@@ -1923,6 +2021,17 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             fc.layerParams[l] = m_layerParams[l];
     }
     std::memcpy(frame.constantsPtr, &fc, sizeof fc);
+    if (dlss) {
+        // The passes after DLSS see the window's size and an unjittered camera
+        // (DLSS's picture has no jitter left in it).
+        FrameConstants pc = fc;
+        pc.screenSize = {float(m_postW), float(m_postH)};
+        pc.invScreenSize = {1.0f / float(m_postW), 1.0f / float(m_postH)};
+        pc.viewProj = fc.viewProjNoJitter;
+        pc.invViewProj = glm::inverse(fc.viewProjNoJitter);
+        pc.cameraFx.y = 48.0f * float(m_postH) / 1080.0f;
+        std::memcpy(frame.constantsPtr + kPostConstantsOffset, &pc, sizeof pc);
+    }
 
     // --- Record ---
     check(frame.allocator->Reset(), "Resetting the frame allocator");
@@ -2264,11 +2373,70 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 
     stamp("ambient occl.");
     // 4) Sky + reflections.
-    drawFullscreen(cl, m_compositePso.Get(), m_composite, T_COMPOSITE);
-    transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    Texture& compositeTarget = dlss ? m_dlssColor : m_composite;
+    drawFullscreen(cl, m_compositePso.Get(), compositeTarget, T_COMPOSITE);
+    transition(cl, compositeTarget, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+    // 4b) DLSS: rebuild the full-size picture from this frame and the last ones.
+    if (dlss) {
+        // Its motion vectors: ours, plus the sky's (from the camera's turn), pointing at last frame.
+        drawFullscreen(cl, m_dlssMotionPso.Get(), m_dlssMotion, T_DLSS_MOTION);
+        transition(cl, m_dlssMotion, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        streamline::FrameInputs in;
+        in.commandList = cl;
+        in.mode = dlssMode;
+        in.color = {m_dlssColor.resource.Get(), m_dlssColor.state, m_width, m_height};
+        in.depth = {m_depth.resource.Get(), m_depth.state, m_width, m_height};
+        in.motion = {m_dlssMotion.resource.Get(), m_dlssMotion.state, m_width, m_height};
+        if (autoExposure)
+            in.exposure = {m_exposure.resource.Get(), m_exposure.state, 1, 1};
+        in.output = {m_composite.resource.Get(), m_composite.state, m_postW, m_postH};
+        // The jitter moved the picture by +x pixels right and +y pixels up
+        // (projection offset): DLSS wants it in its motion vectors' axes (y down).
+        glm::vec2 jitterSign{1.0f, -1.0f};
+        if (const char* js = std::getenv("REDLINE_DLSS_JITTER_SIGN")) { // "1,-1" (default), for checking on a real card
+            float x = 1.0f, y = -1.0f;
+            if (std::sscanf(js, "%f,%f", &x, &y) == 2)
+                jitterSign = {x, y};
+        }
+        in.jitterPixels = m_taa.jitter * jitterSign;
+        const glm::mat4 viewToClip = reversedInfiniteProjection(unjittered.projection, nearPlane);
+        in.viewToClip = viewToClip;
+        in.clipToPrevClip = fc.prevViewProj * glm::inverse(fc.viewProjNoJitter);
+        in.cameraPos = camPos;
+        in.cameraRight = glm::vec3(camera.view[0][0], camera.view[1][0], camera.view[2][0]);
+        in.cameraUp = glm::vec3(camera.view[0][1], camera.view[1][1], camera.view[2][1]);
+        in.cameraForward = forward;
+        in.nearPlane = nearPlane;
+        in.farPlane = 20000.0f; // infinite projection: anything beyond the world
+        in.fovY = 2.0f * std::atan(1.0f / unjittered.projection[1][1]);
+        in.aspect = unjittered.projection[1][1] / unjittered.projection[0][0];
+        in.reset = !m_taa.historyValid;
+        std::string error;
+        const bool ran = !streamline::emulated() && streamline::evaluate(in, error);
+        // Streamline left its own heaps, root signature and pipeline on the list: ours again,
+        // with the window-size constants for everything after this.
+        cl->SetDescriptorHeaps(1, heaps);
+        cl->SetGraphicsRootSignature(m_rootSignature.Get());
+        cl->SetGraphicsRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress() + kPostConstantsOffset);
+        cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (!ran) {
+            if (!streamline::emulated()) {
+                // Back to Redline's own TAA from the next frame on.
+                log::error("DLSS failed (" + error + "): using temporal AA instead");
+                dlssStatus = "failed: " + error;
+                m_dlssFailed = true;
+            }
+            // This frame: the render-size picture stretched to the window's size.
+            drawFullscreen(cl, m_stretchPso.Get(), m_composite, T_DLSS_STRETCH);
+        }
+        transition(cl, m_composite, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        stamp("DLSS");
+    }
 
     // 4b) Temporal AA: blend with last frame's result (moved to where it is now), then use it as the composite.
-    if (m_taa.active) {
+    if (m_taa.active && !dlss) {
         Texture& out = m_taaImages[m_taa.history ^ 1];
         const float p[4] = {m_taa.historyValid ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
         transition(cl, m_taaImages[m_taa.history], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

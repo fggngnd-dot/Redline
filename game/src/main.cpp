@@ -564,6 +564,7 @@ struct Options {
     float snow = -1.0f;                // --snow D (metres)
     float cold = 0.0f;                 // --cold C
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
@@ -832,6 +833,13 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
+            static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
+            const char* v = argv[++i];
+            o.dlss = std::clamp(int(std::strtol(v, nullptr, 10)), 0, 5);
+            for (int m = 0; m < 6; ++m)
+                if (!std::strcmp(v, names[m]))
+                    o.dlss = m;
         } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
             o.rain = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
             o.wet = o.rain > 0.0f;
@@ -2118,6 +2126,7 @@ int run(int argc, char** argv)
         renderer.motionBlur = renderer.motionBlurStrength > 0.0f;
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
+        renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -3053,6 +3062,15 @@ int run(int argc, char** argv)
                     gpu += v;
                 }
                 out.push_back(gpu);
+            }
+            // Which upscaler drew the picture, from what size to what size (and why not DLSS, if not).
+            if (rs.renderWidth > 0) {
+                char v[200];
+                std::snprintf(v, sizeof v, "Upscaler: %s, %dx%d -> %dx%d%s%s", rs.upscaler, rs.renderWidth,
+                              rs.renderHeight, rs.outputWidth, rs.outputHeight,
+                              renderer.dlssSupported ? "" : "  (DLSS: ",
+                              renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
+                out.push_back(v);
             }
             return out;
         };
