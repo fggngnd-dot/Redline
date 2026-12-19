@@ -404,6 +404,8 @@ bool writeRadioDemo(const std::string& path)
 //   --roadblock F N            at frame F, two police cars stand across the road N junctions ahead (drive first: --drive)
 //   --air F                    at frame F the police helicopter is overhead (with --wanted 3 or more it stays)
 //   --air-cam D A H            film it from D metres, A degrees off its nose, H metres above it
+//   --army-air F               at frame F the National Guard's gunship is overhead (--air-cam films it instead)
+//   --army-roadblock F N       at frame F a Guard roadblock stands N junctions ahead (--roadblock-cam films it)
 //   --speed-trap F N           at frame F, a patrol car sits with its radar on N junctions ahead
 //   --roadblock-spikes         with --roadblock: a spike strip already out in front of it
 //   --roadblock-cam D A H L    with --roadblock: film it from D metres, A degrees off the way you'd come,
@@ -635,6 +637,8 @@ struct Options {
     long trafficStopAt = -1;
     long roadblockAt = -1;
     long airAt = -1;
+    long armyAirAt = -1, armyBlockAt = -1; // six stars: Guard Six overhead / a Guard roadblock ahead, at that frame
+    int armyBlockBlocks = 3;
     bool airCam = false;
     float airCamAt[3] = {16.0f, 35.0f, -2.0f};
     long trapAt = -1;
@@ -894,6 +898,11 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--army-air") && i + 1 < argc) {
+            o.armyAirAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
+            o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
+            o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
         } else {
             matched = false;
         }
@@ -2488,6 +2497,10 @@ int run(int argc, char** argv)
                           [&] { sim.services().requestSpeedTrap(2); });
             dev.addButton("WORLD", "Roadblock ahead", "Two cruisers across the road three junctions ahead, with an officer ready to throw spikes.",
                           [&] { sim.services().requestRoadblock(3, 2); });
+            dev.addButton("WORLD", "Guard roadblock ahead", "Six stars: three National Guard trucks across the road three junctions ahead, rifles up.",
+                          [&] { sim.services().requestRoadblock(3, 3, true); });
+            dev.addButton("WORLD", "Guard gunship overhead", "Guard Six over you right now, door gunner and all (it goes home unless you're at six stars).",
+                          [&] { sim.services().requestArmyAir(); });
             dev.addToggle("WORLD", "Dash cam at stops", "Cut to the patrol car's dash cam when you're pulled over (C switches during a stop).",
                           [&] { return stopView.dashCamAuto; }, [&](bool v) { stopView.dashCamAuto = v; });
             dev.addButton("WORLD", "Clear my record", "No warrants, no fines owed, no stolen cars on the hot sheet, a clean slate.",
@@ -3622,9 +3635,9 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
-        if (opt.airCam && opt.airAt >= 0 && frame > opt.airAt) {
+        if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt))) {
             // Screenshot helper: the helicopter.
-            const sandbox::AirUnit& heli = sim.services().air();
+            const sandbox::AirUnit& heli = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
             const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
             flying = true;
             camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
@@ -3632,7 +3645,8 @@ int run(int argc, char** argv)
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
         }
-        if (opt.roadblockCam && opt.roadblockAt >= 0 && frame > opt.roadblockAt && sim.services().roadblock().active) {
+        if (opt.roadblockCam && std::max(opt.roadblockAt, opt.armyBlockAt) >= 0 && frame > std::max(opt.roadblockAt, opt.armyBlockAt) &&
+            sim.services().roadblock().active) {
             // Screenshot helper: the roadblock, from the side the suspect comes up.
             const auto& b = sim.services().roadblock().at;
             const glm::vec2 look = b.centre - b.travel * opt.roadblockCamAt[3];
@@ -3933,6 +3947,10 @@ int run(int argc, char** argv)
             sim.services().patrolCars = opt.noPatrols || !patrolsOn ? 0 : 3;
             if (frame == opt.airAt)
                 sim.services().requestAir();
+            if (frame == opt.armyAirAt)
+                sim.services().requestArmyAir();
+            if (frame == opt.armyBlockAt)
+                sim.services().requestRoadblock(opt.armyBlockBlocks, 3, true);
             if (frame == opt.trapAt)
                 sim.services().requestSpeedTrap(opt.trapBlocks);
             if (frame == opt.roadblockAt)
@@ -5314,8 +5332,9 @@ int run(int argc, char** argv)
                 live.hot = wl.hot(sim.time());
                 live.searchCentre = {wl.lastKnown().x, wl.lastKnown().z};
                 live.searchRadius = wl.searchRadius(sim.time());
-                if (const auto& air = sim.services().air(); air.phase != sandbox::AirUnit::Phase::Parked)
-                    live.police.push_back({air.position.x, air.position.z});
+                for (const sandbox::AirUnit* air : {&sim.services().air(), &sim.services().armyAir()})
+                    if (air->phase != sandbox::AirUnit::Phase::Parked)
+                        live.police.push_back({air->position.x, air->position.z});
                 for (const auto& u : sim.services().units()) {
                     if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
                         continue;
@@ -5467,7 +5486,11 @@ int run(int argc, char** argv)
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             {
-                const sandbox::AirUnit& air = sim.services().air();
+                // One rotor voice: whichever machine is flying nearer.
+                const sandbox::AirUnit& police = sim.services().air(), &guard = sim.services().armyAir();
+                const bool guardNearer = guard.rotor > 0.0f &&
+                                         (police.rotor <= 0.0f || glm::length(guard.position - viewPos) < glm::length(police.position - viewPos));
+                const sandbox::AirUnit& air = guardNearer ? guard : police;
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }

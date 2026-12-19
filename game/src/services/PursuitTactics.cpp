@@ -431,19 +431,40 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             if (int(able.size()) < want)
                 return;
             std::sort(able.begin(), able.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            // Six stars: the Guard closes the road itself if two of its trucks can make it, three
+            // across where it has them. Soldiers don't carry spikes: they shoot.
+            bool army = false;
+            int count = want;
+            if (stars >= WantedLevel::kArmyStars) {
+                std::vector<std::pair<float, ServiceUnit*>> guard;
+                for (const auto& c : able)
+                    if (c.second->army)
+                        guard.push_back(c);
+                if (guard.size() >= 2) {
+                    able = std::move(guard);
+                    army = true;
+                    count = std::min<int>(3, int(able.size()));
+                }
+            }
             m_block.lookAt = 0;
             m_block.lone = false;
             m_block.active = true;
             m_block.at = p;
             m_block.units.clear();
-            m_block.spikes = true;
+            m_block.spikes = !army;
+            m_block.army = army;
             m_block.orderedAt = time;
             m_block.awaySince = -1.0f;
             m_block.strip = 0;
             m_block.set = false;
-            for (int i = 0; i < want; ++i)
+            for (int i = 0; i < count; ++i)
                 assignToBlock(w, traffic, *able[size_t(i)].second);
             const std::string place = services::radioPlace(w, {p.centre.x, 0.0f, p.centre.y});
+            if (army) {
+                dispatchSays(time + 0.3f, radio::pick(m_radioSeed++, {"Guard units, close the road, ", "National Guard, block him off, "}) + place +
+                                              ". Weapons free.", true);
+                return;
+            }
             dispatchSays(time + 0.3f, callsign(*able[0].second) + (want > 1 ? " and " + callsign(*able[1].second) : std::string()) +
                                           radio::pick(m_radioSeed++, {", get ahead of him and set up a roadblock, ", ", I need a roadblock, "}) + place +
                                           ". Spikes are authorized.", true);
@@ -462,9 +483,11 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
     if (there > 0 && there == int(m_block.units.size()) && !m_block.set) {
         m_block.set = true;
         ++m_block.setUp;
+        m_block.armySetUp += m_block.army ? 1 : 0;
         for (const auto& u : m_units)
             if (u->id == m_block.units.front())
-                unitSays(time, *u, callsign(*u) + radio::pick(m_radioSeed++, {", roadblock's set.", ", we're in position, road is blocked."}));
+                unitSays(time, *u, callsign(*u) + (m_block.army ? radio::pick(m_radioSeed++, {", road's closed. We're set.", ", blocking position set, weapons up."})
+                                                                : radio::pick(m_radioSeed++, {", roadblock's set.", ", we're in position, road is blocked."})));
     }
     if (m_block.staged)
         return; // laid out by a check or the dev menu: it stays until it's cleared
@@ -494,8 +517,8 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
 }
 
 // A unit at the roadblock. Returns once everyone has their orders.
-void EmergencyServices::blockingUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
-                                     TrafficAgent& a, float time)
+void EmergencyServices::blockingUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PhysicsWorld& physics,
+                                     const PlayerStatus& player, ServiceUnit& u, TrafficAgent& a, float time, float dt, ServiceEvents& out)
 {
     using A = Pedestrian::Action;
     const glm::vec2 carAt = a.car ? xz(a.car->current.position) : glm::vec2(a.position.x, a.position.z);
@@ -562,13 +585,61 @@ void EmergencyServices::blockingUnit(const World& w, TrafficSystem& traffic, Ped
                 pullSpikes(m_block.strip, time);
             continue;
         }
-        const float away = i == 0 ? -1.1f : 1.1f;
-        o.goal = slot.position + travel * 2.9f + right * away;
+        // Spread out behind the car: two officers, or a squad of soldiers.
+        const float away = (float(i) - float(u.crew.size() - 1) * 0.5f) * (u.army ? 1.5f : 2.2f);
+        o.goal = slot.position + travel * (u.army ? 3.3f : 2.9f) + right * away;
         o.action = m_wanted.stars() >= 3 ? (glm::length(xz(p->position) - o.goal) < 1.0f ? A::AimPistol : A::PistolLow) : A::None;
+        if (u.army)
+            blockFire(physics, player, u, *p, time, dt, out);
     }
 }
 
-bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks, int cars, float time)
+// A soldier at a Guard roadblock: rifle bursts at the suspect coming up the road
+// (or on foot near it) once they're in range and in sight.
+void EmergencyServices::blockFire(const PhysicsWorld& physics, const PlayerStatus& player, ServiceUnit& u, Pedestrian& p, float time, float dt,
+                                  ServiceEvents& out)
+{
+    CrewState& cs = m_crew[p.id];
+    cs.task = Task::Shoot;
+    cs.shootIn -= dt;
+    const float dist = glm::length(xz(player.feet) - xz(p.position));
+    // (Only once in place behind the truck: nobody fires on the run here.)
+    if (cs.shootIn > 0.0f || dist > 110.0f || p.disarmed || player.down || !m_wanted.active() || m_wanted.stars() < WantedLevel::kArmyStars ||
+        glm::length(xz(p.position) - p.orders.goal) > 1.5f)
+        return;
+    const glm::vec3 eye = p.position + glm::vec3(0.0f, 1.6f, 0.0f);
+    if (const RayHit hit = physics.castRay(eye, player.chest); hit.hit && (1.0f - hit.fraction) * glm::length(player.chest - eye) > 1.2f) {
+        cs.shootIn = 0.3f; // something in the way: look again shortly
+        return;
+    }
+    Random rng(hashOf(p.id, uint64_t(time * 100.0f), 0xB10Cu));
+    cs.shootIn = (++cs.burst % 3 != 0) ? rng.range(0.09f, 0.13f) : rng.range(0.6f, 1.3f);
+    const glm::vec3 muzzle = p.bones[ForeArmR].position + p.bones[ForeArmR].rotation * glm::vec3(0.0f, -0.42f, 0.0f);
+    out.rifleShots.push_back({muzzle, player.chest + glm::vec3(rng.range(-0.6f, 0.6f), rng.range(-0.4f, 0.5f), rng.range(-0.6f, 0.6f))});
+    p.orders.lastShot = time;
+    ++m_block.roundsFired;
+    Disturbance g;
+    g.kind = Disturbance::Kind::Gunshot;
+    g.position = muzzle;
+    g.radius = 80.0f;
+    out.disturbances.push_back(g);
+    if (time - m_lastShotsOnAir > 15.0f) {
+        m_lastShotsOnAir = time;
+        unitSays(time, u, callsign(u) + radio::pick(m_radioSeed++, {", engaging at the roadblock!", ", contact! Firing on the vehicle!"}), true);
+    }
+    const float speed = glm::length(xz(player.velocity));
+    float hit = 0.5f - dist * 0.005f - speed * 0.035f;
+    if (player.car)
+        hit *= 0.35f;
+    if (rng.chance(std::clamp(hit, 0.05f, 0.6f))) {
+        const float dmg = rng.range(14.0f, 24.0f);
+        const float z = rng.range(0.0f, 1.0f);
+        out.playerDamage += dmg;
+        out.playerHits.push_back({dmg, z < 0.07f ? 0 : z < 0.55f ? 1 : z < 0.77f ? 2 : 3, muzzle, p.id});
+    }
+}
+
+bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks, int cars, float time, bool army)
 {
     const glm::vec2 fwd = player.car ? forwardOf(player.car->current.rotation) : glm::vec2(player.aimDirection.x, player.aimDirection.z);
     const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), fwd * 10.0f, blocks);
@@ -578,7 +649,8 @@ bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, c
     m_block.staged = true;
     m_block.at = p;
     m_block.units.clear();
-    m_block.spikes = true;
+    m_block.spikes = !army;
+    m_block.army = army;
     m_block.strip = 0;
     m_block.set = false;
     m_block.orderedAt = time;
@@ -587,9 +659,10 @@ bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, c
         u->id = m_nextUnit++;
         u->scene = p.centre;
         u->home = u->spawnAt = p.centre + p.travel * 200.0f;
-        u->homeName = "the 1st District";
-        u->lights = true;
-        TrafficAgent* a = traffic.spawnService(w, m_policeModel, u->id * 31u, p.centre, p.centre, u->id);
+        u->homeName = army ? "Fort Ironclad" : "the 1st District";
+        u->army = army;
+        u->lights = !army;
+        TrafficAgent* a = traffic.spawnService(w, modelOf(*u), u->id * 31u, p.centre, p.centre, u->id);
         if (!a)
             continue;
         u->agent = a->id;
@@ -604,7 +677,7 @@ bool EmergencyServices::stageRoadblock(const World& w, TrafficSystem& traffic, c
         a->yaw = a->previousYaw = s.yaw;
         a->speed = 0.0f;
         a->hold = true;
-        a->lightsOn = true;
+        a->lightsOn = !army;
     }
     return !m_block.units.empty();
 }
