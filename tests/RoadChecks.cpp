@@ -281,8 +281,8 @@ int main()
                         if (std::getenv("REDLINE_ROADS_STEPS"))
                             std::printf("    low under a street: %s s=%.0f deck %.2f\n", r.spec.name.c_str(), s.s, s.deck);
                     }
-        // How many street strips (2 m pieces) cross over a trench, and how many are closed off at it.
-        int bridged = 0, closed = 0;
+        // Streets crossing a trench on slabs (2 m pieces), and stretches closed off at one.
+        int bridged = 0, lids = 0;
         for (const Route& r : net.routes())
             for (const RouteSample& s : r.samples)
                 if (s.sunk) {
@@ -290,11 +290,20 @@ int main()
                     for (float o = -r.halfWidth; o <= r.halfWidth; o += 2.0f) {
                         const auto over = net.streetOverTrench(s.p + side * o);
                         bridged += over == RoadNetwork::Over::Bridge;
-                        closed += over == RoadNetwork::Over::Cut;
+                        lids += over == RoadNetwork::Over::Cut;
+                        if (over == RoadNetwork::Over::Cut && std::getenv("REDLINE_ROADS_STEPS")) {
+                            const glm::vec2 q = s.p + side * o, g = (q - world.origin()) / world.pitch();
+                            const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+                            std::printf("    lid: %s s=%.0f o=%.0f deck %.1f at %.1f %.1f kinds X %d Z %d I %d\n", r.spec.name.c_str(), s.s, o, s.deck,
+                                        (g.x - float(bx)) * world.pitch(), (g.y - float(bz)) * world.pitch(), int(world.roadX(bx, bz)),
+                                        int(world.roadZ(bx, bz)), int(world.intersectionKind(bx, bz)));
+                        }
                     }
                 }
-        std::printf("  street pieces over trenches: %d on slabs, %d closed off\n", bridged, closed);
-        check(bridged > closed, "most streets crossing a trench cross over it", bridged);
+        std::printf("  street pieces over trenches: %d on slabs; %d street stretches closed off\n", bridged, world.streetsClosed());
+        check(lids == 0, "no street left lying too low over a trench (pieces)", lids);
+        check(world.streetsClosed() > 0 && world.streetsClosed() < 200, "a few street stretches closed off at the trenches",
+              world.streetsClosed());
         if (const Route* k = net.find("Kennerly Expressway"); k && std::getenv("REDLINE_ROADS_STEPS"))
             for (size_t i = 0; i < k->samples.size(); i += 25)
                 std::printf("    kennerly s=%.0f at %.0f %.0f deck %.1f dir %.2f %.2f sunk %d\n", k->samples[i].s, k->samples[i].p.x,

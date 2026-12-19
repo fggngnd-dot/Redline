@@ -1005,6 +1005,16 @@ RoadNetwork::Over RoadNetwork::streetOverTrench(glm::vec2 p) const
     bool alongX = false, alongZ = false;
     if (!inStreetStrip(p, &alongX, &alongZ))
         return Over::None;
+    {
+        // Only city streets (a river bridge's deck stands clear of it anyway).
+        const glm::vec2 g = (p - m_world.origin()) / m_world.pitch();
+        const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+        const RoadKind kind = alongX && alongZ ? m_world.intersectionKind(bx, bz)
+                              : alongX       ? m_world.roadX(bx, bz)
+                                             : m_world.roadZ(bx, bz);
+        if (kind != RoadKind::Street)
+            return Over::None;
+    }
     const Edge e = nearestEdge(p);
     if (e.route < 0 || e.distance > 0.6f || !e.sunk)
         return Over::None;
