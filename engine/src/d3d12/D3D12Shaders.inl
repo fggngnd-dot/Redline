@@ -505,19 +505,61 @@ FullscreenOut FullscreenVS(uint id : SV_VertexID)
     return o;
 }
 
+// Trees and grass in their own wind (trees T2). params.w flag 1024: the
+// instance carries the wind where it stands (xy, m/s, x east, y south) and
+// how deep it is in a storm's gust front (z, 0..1); without it, the camera's
+// wind (gWind). Flag 2048 (with 1024): a tree, whose whole shape leans and
+// swings about the instance's origin (the foot of its trunk).
+uint drawFlags(float4 params) { return (uint)(max(params.w, 0.0) + 0.5); }
+float2 localWind(float4 params) { return (drawFlags(params) & 1024u) != 0u ? params.xy : gWind.xy; }
+
+// A tree bending in the wind, like Crysis's "main bend" plus branch bobbing
+// (GPU Gems 3, ch. 16): the trunk leans downwind more and more toward the
+// top, swings on its own slow beat, gusts roll through the wood as a wave
+// moving downwind, and branches bob more toward their tips. Each point is
+// pulled back to its distance from the foot of the trunk (bends, no stretch).
+float3 treeBend(float3 worldPos, float3 origin, float4 params, float time)
+{
+    if ((drawFlags(params) & 2048u) == 0u)
+        return worldPos;
+    float2 w = params.xy;
+    float s = length(w);
+    float3 rel = worldPos - origin;
+    float len = length(rel);
+    if (s < 0.05 || len < 1e-3)
+        return worldPos;
+    float2 dir = w / s;
+    float along = dot(origin.xz, dir) - s * time;
+    float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
+    gust *= 1.0 + 1.5 * saturate(params.z);
+    float phase = frac(dot(origin.xz, float2(0.137, 0.071))) * 6.2832;
+    float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
+    float h = max(rel.y, 0.0) * 0.1;
+    float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h;
+    float3 bent = rel + float3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
+    float reach = length(rel.xz);
+    float bp = dot(worldPos, float3(0.31, 0.17, 0.23)) + phase;
+    float4 waves = sin(float4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * float4(1.0, 1.3, 0.7, 1.9));
+    bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
+    return origin + bent * (len / max(length(bent), 1e-3));
+}
+
 // Leaves and grass move in the wind (look step 12): the whole card for tree
 // leaves, only the tips for grass (their roots stay put), a slow sway in the
 // gusts plus flutter. Works on world positions.
-float3 windSway(float3 worldPos, uint material, float layer, float2 uv, float time)
+float3 windSway(float3 worldPos, uint material, float layer, float2 uv, float time, float2 wind)
 {
-    float s = length(gWind.xy);
+    float s = length(wind);
     if (material != 18u || s < 0.05)
         return worldPos;
     bool grass = abs(layer - gWind.w) < 0.5;
     float bend = grass ? saturate(1.0 - frac(uv.y * 2.0) * 1.1) : 1.0;
     float ph = dot(worldPos.xz, float2(0.21, 0.17));
-    float gust = 0.55 + 0.45 * sin(time * 0.6 + dot(worldPos.xz, float2(0.031, 0.027)));
-    float2 dir = gWind.xy / s;
+    float2 dir = wind / s;
+    // Gusts roll across the grass as waves moving downwind.
+    float along = dot(worldPos.xz, dir) - s * time;
+    float gust = grass ? 0.5 + 0.5 * sin(along * 0.11) * (0.7 + 0.3 * sin(along * 0.037 + 0.9))
+                       : 0.55 + 0.45 * sin(time * 0.6 + dot(worldPos.xz, float2(0.031, 0.027)));
     float sway = (grass ? 0.025 : 0.012) * s * gust * (0.7 + 0.3 * sin(time * 2.1 + ph));
     float3 off = float3(dir.x, 0.0, dir.y) * sway;
     off += float3(sin(time * 7.3 + ph * 3.1), 0.5 * sin(time * 6.1 + ph * 2.3), cos(time * 8.1 + ph * 2.7)) *
@@ -659,7 +701,9 @@ ShadowVSOut ShadowVS(VSIn i)
     skinVertex(i);
 #endif
     uint m = (uint)(i.mat + 0.5);
-    float3 placed = windSway(instancePlace(i, i.pos) + gCameraPos, m, i.layer, i.uv, gTime) - gCameraPos;
+    float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
+    float3 placed = treeBend(instancePlace(i, i.pos) + gCameraPos, instOrigin, i.instParams, gTime);
+    placed = windSway(placed, m, i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
     o.pos = mul(gLightViewProj[gDrawIndex], float4(placed, 1.0));
     o.uv = i.uv;
     o.cutout = (m == 18u || m == 19u) ? (int)floor(i.layer + 0.5) : -1;
@@ -700,7 +744,9 @@ LitVSOut LitVS(VSIn i)
 #endif
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm);
-    o.rel = windSway(o.rel + gCameraPos, (uint)(i.mat + 0.5), i.layer, i.uv, gTime) - gCameraPos;
+    float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
+    float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
+    o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.

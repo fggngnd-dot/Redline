@@ -3,7 +3,9 @@
 #include "Foliage.h"
 #include "GroundMeshes.h"
 #include "Random.h"
+#include "Weather.h"
 #include "WorldMeshes.h"
+#include "weather/WeatherSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -135,6 +137,65 @@ redline::MeshData mergeFarShapes(const TreeLibrary& library, const std::vector<T
     return out;
 }
 
+glm::vec3 localWindAt(const glm::vec3& p, float time, const glm::vec3* forced)
+{
+    if (forced)
+        return {forced->x, 0.0f, forced->z};
+    if (const weather::WeatherSystem* w = activeWeather()) {
+        const weather::WeatherHere here = w->at(p);
+        return {here.wind.x, here.gustFront, here.wind.z};
+    }
+    const glm::vec3 wind = windAt(p, time);
+    return {wind.x, 0.0f, wind.z};
+}
+
+glm::vec2 shakeWind(glm::vec2 dir, float strength, float seconds)
+{
+    if (seconds < 0.0f || seconds > 4.0f || strength <= 0.0f)
+        return glm::vec2(0.0f);
+    // A damped spring, about 1.1 swings a second (a young trunk), settling
+    // in a few seconds; the first swing goes the way it was pushed.
+    const float swing = std::sin(6.2831853f * 1.1f * seconds + 0.6f) * std::exp(-1.4f * seconds);
+    return dir * std::min(strength * 2.2f, 34.0f) * swing;
+}
+
+void TreeField::bump(const World& world, const std::vector<Bumper>& movers, float time)
+{
+    for (auto& [k, b] : m_blocks) // finished shakes go
+        b.shakes.erase(std::remove_if(b.shakes.begin(), b.shakes.end(), [&](const Shake& s) { return time - s.start > 4.0f || time < s.start; }),
+                       b.shakes.end());
+    for (const Bumper& m : movers) {
+        const glm::vec2 v(m.velocity.x, m.velocity.z);
+        const float speed = glm::length(v);
+        if (speed < 1.0f)
+            continue;
+        const int bx = world.blockX(m.position.x), bz = world.blockZ(m.position.z);
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const auto it = m_blocks.find(key(bx + dx, bz + dz));
+                if (it == m_blocks.end())
+                    continue;
+                Block& b = it->second;
+                for (size_t i = 0; i < b.spots.size(); ++i) {
+                    const TreeSpot& s = b.spots[i];
+                    const glm::vec2 d(s.base.x - m.position.x, s.base.z - m.position.z);
+                    if (glm::length(d) > s.trunkRadius + m.radius + 0.35f || m.position.y > s.base.y + s.height * 0.6f ||
+                        m.position.y < s.base.y - 2.0f)
+                        continue;
+                    // A big tree takes a hard knock to stir; a sapling whips about.
+                    const float strength = speed * std::clamp(0.4f / std::max(s.trunkRadius, 0.05f), 0.4f, 2.5f);
+                    auto found = std::find_if(b.shakes.begin(), b.shakes.end(), [&](const Shake& sh) { return sh.spot == uint32_t(i); });
+                    if (found != b.shakes.end()) {
+                        if (time - found->start < 0.6f && found->strength >= strength)
+                            continue; // still swinging from the same knock
+                        b.shakes.erase(found);
+                    }
+                    b.shakes.push_back({uint32_t(i), v / speed, strength, time});
+                }
+            }
+    }
+}
+
 float TreeField::range(const redline::WorldStreamer& streamer) const
 {
     const auto& r = streamer.settings().lodRanges;
@@ -211,7 +272,7 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
 }
 
 void TreeField::draw(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view,
-                     std::vector<redline::MeshInstance>& instances) const
+                     std::vector<redline::MeshInstance>& instances, float time, const glm::vec3* forcedWind) const
 {
     m_stats = {};
     m_stats.blocks = m_blocks.size();
@@ -230,8 +291,13 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             continue; // the far chunk's own distant trees stand here
         const float chunkFade = share < 1.0f ? -(1.0f - share) : 0.0f;
         const float nearest = blockDistance(b.lo, b.hi, v);
+        // The wind where this block stands (one sample a block; the shaders
+        // roll gust waves through it). Flags: 1024 own wind, 2048 a tree bending about its foot.
+        const glm::vec2 c = (b.lo + b.hi) * 0.5f;
+        const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 8.0f, c.y}, time, forcedWind);
+        m_stats.shaking += b.shakes.size();
         if (nearest >= kMergedFrom && b.merged) {
-            redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f)};
+            redline::MeshInstance mi{b.merged.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(wind.x, wind.z, wind.y, 1024.0f)};
             mi.fade = chunkFade;
             instances.push_back(mi);
             ++m_stats.mergedBlocks;
@@ -243,11 +309,16 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
             if (chunkFade != 0.0f)
                 pick.fade = 0.0f; // handing over to the far chunks: that fade wins
             const glm::mat3 rot = spotRotation(s);
+            glm::vec2 w(wind.x, wind.z);
+            for (const Shake& sh : b.shakes)
+                if (&b.spots[sh.spot] == &s)
+                    w += shakeWind(sh.dir, sh.strength, time - sh.start);
+            const glm::vec4 params(w.x, w.y, wind.y, 1024.0f + 2048.0f);
             auto add = [&](int lod, float fade) {
                 const redline::Mesh* m = m_library.mesh(s.kind, s.variant, lod);
                 if (!m)
                     return;
-                redline::MeshInstance mi{m, rot, s.base};
+                redline::MeshInstance mi{m, rot, s.base, params};
                 mi.fade = chunkFade != 0.0f ? chunkFade : fade;
                 if (lod < 2)
                     mi.shadowMesh = m_library.mesh(s.kind, s.variant, 2); // far cascades: the distant shape

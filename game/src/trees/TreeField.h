@@ -77,27 +77,57 @@ private:
     bool m_built = false;
 };
 
+// Something moving through the woods that can knock into trees: the player,
+// a car, an animal. Speeds over about a metre a second shake what they hit.
+struct Bumper {
+    glm::vec3 position{0.0f};
+    glm::vec3 velocity{0.0f};
+    float radius = 0.4f; // metres, around its centre
+};
+
+// The wind a tree or a patch of grass at `p` feels: the weather's local wind
+// (storm gusts, gust fronts) or, with a forced wind, that. xz = m/s, y = how
+// deep in a gust front (0..1).
+glm::vec3 localWindAt(const glm::vec3& p, float time, const glm::vec3* forced);
+
+// A tree that was knocked shakes like a spring and settles in a few seconds:
+// the extra "wind" (m/s, xz) it bends by `seconds` after a knock of
+// `strength` (the knocker's speed, m/s) pushing along `dir`.
+glm::vec2 shakeWind(glm::vec2 dir, float strength, float seconds);
+
 class TreeField {
 public:
     // Works out the trees of blocks near `view` (up to `budget` new blocks a
     // frame, nearest first; merged meshes too) and forgets blocks left far behind.
     void update(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view, int budget);
-    // Adds this frame's trees.
+    // Trees touched by anything moving start to shake (call once a frame).
+    void bump(const World& world, const std::vector<Bumper>& movers, float time);
+    // Adds this frame's trees, each bending in the wind where it stands
+    // (`forcedWind`: the same wind everywhere instead, e.g. --wind).
     void draw(const World& world, const redline::WorldStreamer& streamer, const glm::vec3& view,
-              std::vector<redline::MeshInstance>& instances) const;
+              std::vector<redline::MeshInstance>& instances, float time = 0.0f,
+              const glm::vec3* forcedWind = nullptr) const;
     void clear() { m_blocks.clear(); }
 
     struct Stats {
         size_t blocks = 0, trees = 0;
         size_t copies[kTreeLods] = {0, 0, 0}; // drawn last frame, per level
         size_t mergedBlocks = 0;              // drawn last frame as one mesh
+        size_t shaking = 0;                   // trees still shaking from a knock
     };
     const Stats& stats() const { return m_stats; }
     const TreeLibrary& library() const { return m_library; }
 
 private:
+    struct Shake {
+        uint32_t spot = 0;
+        glm::vec2 dir{1.0f, 0.0f};
+        float strength = 0.0f;
+        float start = 0.0f;
+    };
     struct Block {
         std::vector<TreeSpot> spots;
+        std::vector<Shake> shakes;
         std::unique_ptr<redline::Mesh> merged; // level-2 shapes of every tree (built when first needed far off)
         bool mergedBuilt = false;
         glm::vec2 lo{0.0f}, hi{0.0f};

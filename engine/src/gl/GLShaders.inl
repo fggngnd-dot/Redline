@@ -360,18 +360,61 @@ vec3 toneMapAndGrade(vec3 c)
 // y south), z how hard it rains (0..1), w the wild grass cards' texture layer.
 uniform vec4 uWind;
 
+// Trees and grass in their own wind (trees T2). params.w flag 1024: the
+// instance carries the wind where it stands (xy, m/s, x east, y south) and
+// how deep it is in a storm's gust front (z, 0..1); without it, the camera's
+// wind (uWind). Flag 2048 (with 1024): a tree, whose whole shape leans and
+// swings about the instance's origin (the foot of its trunk).
+int drawFlags(vec4 params) { return int(max(params.w, 0.0) + 0.5); }
+vec2 localWind(vec4 params) { return (drawFlags(params) & 1024) != 0 ? params.xy : uWind.xy; }
+
+// A tree bending in the wind, like Crysis's "main bend" plus branch bobbing
+// (GPU Gems 3, ch. 16): the trunk leans downwind more and more toward the
+// top (the square of the height), swings on its own slow beat, and gusts roll
+// through the wood as a wave moving downwind; branches bob more toward their
+// tips. Each point is pulled back to its distance from the foot of the
+// trunk, so the tree bends instead of stretching.
+vec3 treeBend(vec3 worldPos, vec3 origin, vec4 params, float time)
+{
+    if ((drawFlags(params) & 2048) == 0)
+        return worldPos;
+    vec2 w = params.xy;
+    float s = length(w);
+    vec3 rel = worldPos - origin;
+    float len = length(rel);
+    if (s < 0.05 || len < 1e-3)
+        return worldPos;
+    vec2 dir = w / s;
+    float along = dot(origin.xz, dir) - s * time;
+    float gust = (0.62 + 0.38 * sin(along * 0.09)) * (0.75 + 0.25 * sin(along * 0.031 + 1.7));
+    gust *= 1.0 + 1.5 * clamp(params.z, 0.0, 1.0);
+    float phase = fract(dot(origin.xz, vec2(0.137, 0.071))) * 6.2832;
+    float swing = 0.8 + 0.2 * sin(time * 1.9 + phase);
+    float h = max(rel.y, 0.0) * 0.1;
+    float lean = (0.012 * s + 0.0022 * s * s) * gust * swing * h * h; // metres; 10 m up in a 10 m/s wind: ~0.3 m
+    vec3 bent = rel + vec3(dir.x, 0.0, dir.y) * min(lean, len * 0.35);
+    float reach = length(rel.xz);
+    float bp = dot(worldPos, vec3(0.31, 0.17, 0.23)) + phase;
+    vec4 waves = sin(vec4(1.975, 0.793, 0.375, 0.193) * time * (1.0 + 0.04 * s) + bp * vec4(1.0, 1.3, 0.7, 1.9));
+    bent.y += (waves.x + waves.y + 0.5 * (waves.z + waves.w)) * 0.03 * min(reach * 0.25, 1.0) * min(s / 6.0, 2.5) * gust;
+    return origin + bent * (len / max(length(bent), 1e-3));
+}
+
 // Leaves and grass move in the wind: the whole card for tree leaves, only the
 // tips for grass (their roots stay put), a slow sway in the gusts plus flutter.
-vec3 windSway(vec3 worldPos, int material, float layer, vec2 uv, float time)
+vec3 windSway(vec3 worldPos, int material, float layer, vec2 uv, float time, vec2 wind)
 {
-    float s = length(uWind.xy);
+    float s = length(wind);
     if (material != 18 || s < 0.05)
         return worldPos;
     bool grass = abs(layer - uWind.w) < 0.5;
     float bend = grass ? clamp(1.0 - fract(uv.y * 2.0) * 1.1, 0.0, 1.0) : 1.0;
     float ph = dot(worldPos.xz, vec2(0.21, 0.17));
-    float gust = 0.55 + 0.45 * sin(time * 0.6 + dot(worldPos.xz, vec2(0.031, 0.027)));
-    vec2 dir = uWind.xy / s;
+    vec2 dir = wind / s;
+    // Gusts roll across the grass as waves moving downwind.
+    float along = dot(worldPos.xz, dir) - s * time;
+    float gust = grass ? 0.5 + 0.5 * sin(along * 0.11) * (0.7 + 0.3 * sin(along * 0.037 + 0.9))
+                       : 0.55 + 0.45 * sin(time * 0.6 + dot(worldPos.xz, vec2(0.031, 0.027)));
     float sway = (grass ? 0.025 : 0.012) * s * gust * (0.7 + 0.3 * sin(time * 2.1 + ph));
     vec3 off = vec3(dir.x, 0.0, dir.y) * sway;
     off += vec3(sin(time * 7.3 + ph * 3.1), 0.5 * sin(time * 6.1 + ph * 2.3), cos(time * 8.1 + ph * 2.7)) *
@@ -525,9 +568,11 @@ void main()
     vec3 position = aPosition, modelNormal = aNormal;
     if (uSkinned != 0)
         skinVertex(position, modelNormal);
-    vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
+    vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
+    vec3 worldPos = rotation * position + instOrigin;
     vec3 normal = rotation * modelNormal;
-    worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime);
+    worldPos = treeBend(worldPos, instOrigin, aInstParams, uTime);
+    worldPos = windSway(worldPos, int(aMaterial + 0.5), aLayer, aUV, uTime, localWind(aInstParams));
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -1468,6 +1513,7 @@ layout(location = 5) in float aLayer;
 layout(location = 6) in vec4 aInst0; // per instance, as in the lit shader
 layout(location = 7) in vec4 aInst1;
 layout(location = 8) in vec4 aInst2;
+layout(location = 9) in vec4 aInstParams;
 layout(location = 10) in vec4 aInstExtra;
 // GPU skinning: which bones bend this vertex and how much, and this frame's
 // bones (three RGBA32F texels = the rows of a 3x4 matrix per bone).
@@ -1503,7 +1549,9 @@ void main()
     vec3 position = aPosition, unusedNormal = vec3(0.0, 1.0, 0.0);
     if (uSkinned != 0)
         skinVertex(position, unusedNormal);
-    vec3 worldPos = windSway(rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w), m, aLayer, aUV, uTime);
+    vec3 instOrigin = vec3(aInst0.w, aInst1.w, aInst2.w);
+    vec3 worldPos = treeBend(rotation * position + instOrigin, instOrigin, aInstParams, uTime);
+    worldPos = windSway(worldPos, m, aLayer, aUV, uTime, localWind(aInstParams));
     gl_Position = uLightViewProj * vec4(worldPos, 1.0);
     if (m == 22 || m == 23)
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // decals and rain cast no shadow
