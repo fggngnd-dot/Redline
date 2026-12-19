@@ -72,6 +72,10 @@ const std::vector<IsleSpec>& isles()
         {"Lint Key", "The Lost Keys", IsleKind::Key, V{{3330, 5330}, {3420, 5270}}, W{32, 26}, {0, 1}, 1.0f},
         {"Coin Key", "The Lost Keys", IsleKind::Key, V{{4900, 4700}}, W{45}, {1, 1}, 1.1f},
 
+        // Sandbars where the Cedar River's delta meets the sea.
+        {"Confluence Bar", "", IsleKind::Barrier, V{{180, 7230}, {420, 7260}, {620, 7200}}, W{25, 45, 25}, {0, 1}, 2.0f},
+        {"Silt Bar", "", IsleKind::Barrier, V{{-520, 7130}, {-360, 7230}}, W{22, 30}, {0, 1}, 1.6f},
+
         // ---- The Outer Blanks: barrier islands off Saltmarsh County ----
         {"Blank Island", "The Outer Blanks", IsleKind::Barrier,
          V{{6520, -3500}, {6800, -2900}, {6980, -2250}, {7080, -1550}, {7110, -900}}, W{55, 90, 110, 100, 70}, {1, 0},
