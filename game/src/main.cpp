@@ -4103,7 +4103,11 @@ int run(int argc, char** argv)
             const bool fighting = pl.fightStance.mode != sandbox::fight::Stance::Mode::Off;
             const bool inVehicle = !flying && (driving || boating);
             phoneCtx.time = sim.time();
-            phoneCtx.hour = peopleHour();
+            phoneCtx.hour = float(std::fmod(sim.body().clock(), 24.0)); // the same clock as the HUD
+            {
+                const sandbox::hunting::GameDate d = sim.hunting().date();
+                phoneCtx.date = std::string(d.monthName()) + " " + std::to_string(d.dayOfMonth());
+            }
             phoneCtx.onFoot = onFootNow;
             phoneCtx.driving = inVehicle;
             phoneCtx.canHold = (onFootNow || inVehicle) && !fighting && pl.emote.emote < 0 && !sim.dice().playerIn();

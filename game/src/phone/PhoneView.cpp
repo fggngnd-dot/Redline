@@ -374,7 +374,8 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
     case Screen::Home: {
         m_hud.text(clockText(ctx.hour).substr(0, clockText(ctx.hour).size() - 3), {at.x + body.x * 0.5f, y + 62.0f * s}, 92.0f * s, ink,
                    TextAlign::Center);
-        m_hud.text("PLUMM EGO", {at.x + body.x * 0.5f, y + 96.0f * s}, 20.0f * s, soft, TextAlign::Center);
+        m_hud.text(ctx.date.empty() ? std::string("PLUMM EGO") : ctx.date, {at.x + body.x * 0.5f, y + 96.0f * s}, 20.0f * s, soft,
+                   TextAlign::Center);
         const auto& list = apps();
         const float cell = width / 4.0f;
         const float gy = scrAt.y + scr.y - 170.0f * s;

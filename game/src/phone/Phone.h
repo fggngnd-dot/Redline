@@ -122,6 +122,7 @@ const std::vector<Wallpaper>& wallpapers();
 struct PhoneContext {
     float time = 0.0f;       // game seconds (any clock that only moves forward)
     float hour = 12.0f;      // time of day 0..24
+    std::string date;        // "Oct 17", for the lock screen (empty: not shown)
     bool onFoot = true;
     bool driving = false;
     bool canHold = true;     // false: sprinting, jumping, aiming, fighting, ragdoll, swimming...
