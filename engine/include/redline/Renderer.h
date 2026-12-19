@@ -86,6 +86,9 @@ struct Environment {
     float aurora = 0.0f;             // 0 .. 1: the northern lights, seen at night toward the north (-Z)
     float rain = 0.0f;               // 0 .. 1: how hard it's raining (drops falling round the camera, ripples)
     glm::vec2 wind{0.0f};            // wind over the ground (m/s, x east, y south): sways leaves and grass, slants rain
+    // Storms and rain where the camera is (the game's weather system sets these):
+    glm::vec4 storm{0.0f};           // x storm severity 0..1, y towering cloud 0..1, z stratus deck 0..1, w lightning flash 0..1
+    glm::vec4 rainFx{0.0f, 1500.0f, 0.0f, 0.0f}; // x rain rate (mm/h, murk), y cloud base (m), z puddles 0..1, w road water film (mm)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
 
     // Ready-made times of day.
@@ -252,6 +255,10 @@ public:
     bool wireframe = false;
     bool reflectionsEnabled = true; // reflections of the scene (probe below; plus screen-space ones on Direct3D 12)
     bool bloomEnabled = true;       // glow around bright lights
+    // How strongly glass, water, paint and wet streets mirror their
+    // surroundings: 1 = true to life (glass ~4% head-on, Fresnel to grazing),
+    // lower = softer, higher = glossier (Settings graphics.reflection_strength).
+    float reflectionStrength = 1.0f;
     bool antiAliasing = true;       // smooths jagged edges (FXAA)
     bool ambientOcclusion = true;   // darker corners and creases where less sky gets in (screen-space AO)
     // Upscaling (look step 1b): the world is drawn at renderScale x the

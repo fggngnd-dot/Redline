@@ -317,6 +317,25 @@ float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
     return field->at(fx, fz);
 }
 
+float TrafficSystem::driveTime(const World& w, const TrafficAgent& a, glm::vec2 to)
+{
+    const auto field = routeTo(w, to);
+    if (!field)
+        return 1e30f;
+    // The junction it comes to next (the one after, if it's already turning).
+    int nx = a.lx, nz = a.lz;
+    Heading h = a.heading;
+    step(nx, nz, h);
+    if (a.pathS.size() >= 2 && a.s > a.pathS[1] - 6.0f && !a.deadEnd) {
+        h = a.next;
+        step(nx, nz, h);
+    }
+    const float getThere = glm::length(streets::junctionCentre(w, nx, nz) - glm::vec2(a.position.x, a.position.z)) / 12.5f;
+    if (nx + nz * field->side == field->target)
+        return getThere;
+    return getThere + std::min({field->at(nx, nz, h), field->at(nx, nz, turnLeft(h)), field->at(nx, nz, turnRight(h))});
+}
+
 void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination, bool planned)
 {
     a.orders.active = true;
@@ -724,7 +743,7 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             for (TrafficObstacle& o : m_obstacles)
                 if (o.carId == a->car->id) {
                     o.siren = a->orders.siren && !a->hold;
-                    o.parkedService = a->hold || a->arrived;
+                    o.parkedService = (a->hold || a->arrived) && !a->stopArm;
                     o.serviceDriving = !o.parkedService && a->mode == TrafficAgent::Mode::Driving;
                 }
     for (const auto& a : m_agents)
@@ -737,8 +756,8 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
             o.halfWidth = a->halfWidth;
             o.carId = 0x80000000u | a->id;
             o.siren = a->unit && a->orders.siren && !a->hold;
-            o.parkedService = a->unit && (a->hold || a->arrived);
-            o.stalled = a->mode != TrafficAgent::Mode::Driving;
+            o.parkedService = a->unit && (a->hold || a->arrived) && !a->stopArm;
+            o.stalled = a->mode != TrafficAgent::Mode::Driving && !a->stopArm;
             m_obstacles.push_back(o);
         }
 
@@ -799,6 +818,27 @@ void TrafficSystem::beforePhysics(const World& w, const glm::vec3& centre, const
     }
 }
 
+namespace {
+
+// Pedals and wheel to take a physics car toward `aim` (`look` metres off) at `want` m/s.
+void steerCar(TrafficAgent& a, glm::vec2 pos, float speed, glm::vec2 aim, float look, float want)
+{
+    DriverInput& in = a.car->aiInput;
+    in = {};
+    const float e = want - speed;
+    if (e > 0.0f)
+        in.throttle = std::clamp(e * 0.3f + 0.2f, 0.0f, 1.0f);
+    else if (speed > 1.5f)
+        in.brake = std::clamp(-e * 0.25f, 0.0f, 1.0f);
+    const glm::vec3 local = glm::inverse(a.car->current.rotation) * glm::vec3(aim.x - pos.x, 0.0f, aim.y - pos.y);
+    const float alpha = std::atan2(local.x, std::max(local.z, 0.1f));
+    const VehicleSettings& s = a.car->vehicle->settings();
+    const float angle = std::atan(2.0f * s.wheelbase * std::sin(alpha) / look);
+    in.steer = std::clamp(-angle / (s.maxSteerDegrees * kPi / 180.0f) * (1.0f + std::abs(speed) / 28.0f), -1.0f, 1.0f);
+}
+
+} // namespace
+
 void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<TrafficObstacle>& obstacles, float time,
                           float dt)
 {
@@ -854,6 +894,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             a.car->aiInput = {};
             a.car->aiInput.handbrake = true;
             a.car->aiInput.brake = std::abs(speed) > 0.5f ? 1.0f : 0.0f;
+        } else if (a.orders.parkAcross) {
+            a.speed = 0.0f;
+            a.position = {a.orders.parkAt.x, streets::roadHeight(w, a.orders.parkAt), a.orders.parkAt.y};
+            a.yaw = a.orders.parkYaw;
         } else {
             a.speed = 0.0f;
             glm::vec2 tan{0.0f, 1.0f};
@@ -865,6 +909,30 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
                 std::printf("TRAFFIC: held agent %u (unit %d) has no path: s %.1f, %zu points\n", a.id, int(a.unit), a.s, a.pathS.size());
             }
         }
+        return;
+    }
+
+    // Pulling across the road for a roadblock.
+    if (a.orders.parkAcross && a.mode == TrafficAgent::Mode::Driving) {
+        const glm::vec2 to = a.orders.parkAt - pos;
+        const float dist = glm::length(to);
+        if (!a.car) {
+            const float go = std::min(dist, 5.0f * dt);
+            const float turn = wrapAngle(a.orders.parkYaw - a.yaw);
+            const glm::vec2 p = dist > 1e-3f ? pos + to / dist * go : pos;
+            a.position = {p.x, streets::roadHeight(w, p), p.y};
+            a.yaw += std::clamp(turn, -1.6f * dt, 1.6f * dt);
+            a.speed = dist > 0.1f ? 5.0f : 0.0f;
+            a.hold = dist < 0.1f && std::abs(turn) < 0.05f;
+            return;
+        }
+        a.wedgedTime = std::abs(speed) < 0.5f ? a.wedgedTime + dt : 0.0f;
+        if (dist < 1.6f || a.wedgedTime > 3.0f) {
+            a.wedgedTime = 0.0f;
+            a.hold = true;
+            return;
+        }
+        steerCar(a, pos, speed, a.orders.parkAt, std::max(dist, 3.0f), 4.5f);
         return;
     }
 
@@ -1229,6 +1297,10 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     glm::vec2 tan{0.0f, 1.0f};
     glm::vec2 aim = pointAt(a, a.s + look, &tan);
     aim += rightOf(tan) * a.swerve;
+    if (a.orders.chase && a.orders.steer) {
+        steerCar(a, pos, speed, a.orders.steerAt, std::max(glm::length(a.orders.steerAt - pos), 4.0f), a.orders.steerSpeed);
+        return;
+    }
     if (a.orders.chase) {
         // A chase, close up: straight at where the target is going, as fast as it takes.
         const glm::vec2 lead = a.orders.destination + a.orders.targetVelocity * 0.7f;
@@ -1254,6 +1326,24 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     const float maxSteer = vsSet.maxSteerDegrees * kPi / 180.0f;
     // The wheel turns less at speed (Vehicle::drive): ask for a bit more to get the angle we want.
     in.steer = std::clamp(-steerAngle / maxSteer * (1.0f + std::abs(speed) / 28.0f), -1.0f, 1.0f);
+    if (a.orders.chase) {
+        // Nose against a kerb, a wall or a wreck while the suspect gets away: back off with the
+        // wheel the other way (which swings the nose toward them), then go again.
+        a.noseIn = in.throttle > 0.3f && std::abs(speed) < 0.7f ? a.noseIn + dt : 0.0f;
+        if (a.noseIn > 0.8f) {
+            a.noseIn = 0.0f;
+            a.backUp = 1.9f;
+        }
+        if (a.backUp > 0.0f) {
+            a.backUp -= dt;
+            const float way = in.steer > 0.05f ? -1.0f : in.steer < -0.05f ? 1.0f : 0.0f;
+            in = {};
+            in.brake = 0.8f; // (held at a stop, the brake pedal backs the car up)
+            in.steer = way;
+        }
+    } else {
+        a.noseIn = a.backUp = 0.0f;
+    }
     (void)wrapAngle;
 }
 

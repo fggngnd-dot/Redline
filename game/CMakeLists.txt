@@ -107,6 +107,8 @@ add_library(RedlineGame STATIC
     src/PowerLines.cpp
     src/IndustrialYards.cpp
     src/HairSim.cpp
+    src/ClothSim.cpp
+    src/FaceSim.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
@@ -146,6 +148,12 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/AirSupport.cpp
+    src/services/AirSupport.h
+    src/services/HelicopterModel.cpp
+    src/services/HelicopterModel.h
+    src/services/PursuitTactics.cpp
+    src/services/PursuitTactics.h
     src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h
@@ -207,6 +215,14 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/destruction/HeroBake.cpp
+    src/destruction/HeroBake.h
+    src/destruction/HeroModels.cpp
+    src/destruction/HeroModels.h
+    src/destruction/HeroSystem.cpp
+    src/destruction/HeroSystem.h
+    src/destruction/HeroView.cpp
+    src/destruction/HeroView.h
     src/construction/Construction.cpp
     src/construction/Construction.h
     src/construction/ConstructionView.cpp
@@ -261,6 +277,11 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/RoadMeshes.cpp
+    src/roads/RoadMeshes.h
+    src/roads/RoadNetwork.cpp
+    src/roads/RoadNetwork.h
+    src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
     src/hud/Hud.cpp
     src/hud/Hud.h
@@ -308,9 +329,29 @@ add_library(RedlineGame STATIC
     src/city/ConstructionCrews.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
+    src/city/SchoolBuses.cpp
+    src/city/Landscapers.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
+    # Street dice: craps on the kerb with real thrown dice.
+    src/dice/Craps.cpp
+    src/dice/Craps.h
+    src/dice/DiceAudio.cpp
+    src/dice/DiceAudio.h
+    src/dice/DicePlayer.cpp
+    src/dice/DicePose.cpp
+    src/dice/DicePose.h
+    src/dice/DiceSim.cpp
+    src/dice/DiceSites.cpp
+    src/dice/DiceSystem.cpp
+    src/dice/DiceSystem.h
+    src/dice/DiceTable.h
+    src/dice/DiceTrouble.cpp
+    src/dice/DiceView.cpp
+    src/dice/DiceView.h
+    src/dice/DicePhysics.cpp
+    src/dice/DicePhysics.h
     # Power: substations, district blackouts, the Blackout Sequence.
     src/power/PowerGrid.cpp
     src/power/PowerGrid.h
@@ -350,3 +391,8 @@ endforeach()
 # The handling file is read from the repository while it exists (a build of a
 # local clone), so tuning a car there is live and kept by git.
 target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# Bakes the hero collapses (destruction/HeroModels.h) into assets/collapses/ (run by hand, results committed).
+add_executable(RedlineBakeHeroes ${CMAKE_SOURCE_DIR}/tools/bake/BakeHeroes.cpp)
+target_link_libraries(RedlineBakeHeroes PRIVATE RedlineGame)
+set_target_properties(RedlineBakeHeroes PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -1,4 +1,5 @@
 #include "ServiceView.h"
+#include "HelicopterModel.h"
 
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
@@ -29,6 +30,23 @@ float hash01(float x)
 glm::mat3 yawMat(float yaw) { return glm::mat3_cast(glm::angleAxis(yaw, glm::vec3(0, 1, 0))); }
 
 } // namespace
+
+glm::vec2 lightBarWash(float time, int unit, float darkness)
+{
+    // The same beat as the bar's lamps in ServiceView::draw: 1.6 cycles a
+    // second, left half then right half, two flashes in each half.
+    const float t = std::fmod(time * 1.6f + float(unit) * 0.37f, 1.0f);
+    const float half = std::fmod(t * 2.0f, 1.0f);        // 0..1 through this side's half-beat
+    // Rises and falls over the half-beat, peaking between its two flashes
+    // (the lamps flash over 0..0.28 and 0.5..0.78 of it).
+    const float swell = std::sin(3.14159265f * std::fmod(half + 0.1f, 1.0f));
+    const float flicker = 0.5f + 0.5f * std::cos(6.2831853f * (half * 2.0f - 0.25f)); // the double flash, softened
+    const float pulse = swell * swell * (0.8f + 0.2f * flicker);
+    // By day a light bar hardly shows on a sunlit wall; after dark it's the whole street.
+    const float strength = 0.1f + 0.9f * std::clamp(darkness, 0.0f, 1.0f);
+    const float w = pulse * strength;
+    return t < 0.5f ? glm::vec2(w, 0.0f) : glm::vec2(0.0f, w);
+}
 
 ServiceView::ServiceView()
 {
@@ -81,6 +99,29 @@ ServiceView::ServiceView()
         m_duffel = upload(mb.data());
     }
     {
+        // One metre of spike strip (along Z): a hinged lattice of black struts, steel quills standing on it.
+        MeshBuilder mb;
+        const glm::vec3 strut{0.035f, 0.035f, 0.04f}, hinge{0.45f, 0.4f, 0.1f}, steel{0.7f, 0.71f, 0.73f};
+        for (int cell = 0; cell < 4; ++cell) {
+            const float z0 = float(cell) * 0.25f;
+            for (float way : {-1.0f, 1.0f}) {
+                // Two struts crossing in an X, 25 cm a cell.
+                const glm::vec3 a{-0.14f * way, 0.012f, z0}, b{0.14f * way, 0.012f, z0 + 0.25f};
+                const glm::vec3 d = glm::normalize(b - a);
+                const glm::vec3 n = glm::vec3(d.z, 0.0f, -d.x) * 0.014f, up{0.0f, 0.012f, 0.0f};
+                mb.quad(a - n + up, b - n + up, b + n + up, a + n + up, strut, Material::Metal);
+                mb.quad(a + n + up, b + n + up, b + n - up, a + n - up, strut, Material::Metal);
+                mb.quad(b - n + up, a - n + up, a - n - up, b - n - up, strut, Material::Metal);
+            }
+            for (float x : {-0.14f, 0.0f, 0.14f}) {
+                const float z = x == 0.0f ? z0 + 0.125f : z0;
+                mb.cylinder({x, 0.0f, z}, 0.017f, 0.03f, hinge, Material::Metal, 8);
+                mb.loft({{{x, 0.03f, z}, 0.0055f, 0.0055f, steel}, {{x, 0.075f, z}, 0.0012f, 0.0012f, steel}}, {1, 0, 0}, {0, 0, 1}, 6, Material::Metal);
+            }
+        }
+        m_spikes = upload(mb.data());
+    }
+    {
         const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
         m_pistol = upload(pistol.mesh);
         m_pistolMuzzle = pistol.muzzle;
@@ -118,9 +159,68 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     return m_bars.emplace(model, std::move(bar)).first->second;
 }
 
+// Air One: the machine, its lights, and the searchlight.
+void ServiceView::drawAir(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out,
+                          std::vector<redline::LocalLight>* lights)
+{
+    const AirUnit& a = sim.services().air();
+    const glm::vec3 pos = glm::mix(a.previousPosition, a.position, blend);
+    if (!a.based || glm::length(pos - viewPos) > 1800.0f)
+        return;
+    if (!m_heli) {
+        m_heli = upload(heli::body());
+        m_heliRotor = upload(heli::mainRotor());
+        m_heliTail = upload(heli::tailRotor());
+        m_heliWhite = upload(heli::lamp({1.0f, 0.97f, 0.9f}));
+        m_heliRed = upload(heli::lamp({1.0f, 0.05f, 0.03f}));
+        m_heliGreen = upload(heli::lamp({0.05f, 1.0f, 0.2f}));
+    }
+    const float yaw = a.previousYaw + std::remainder(a.yaw - a.previousYaw, 2.0f * kPi) * blend;
+    const glm::mat3 r = yawMat(yaw) * glm::mat3_cast(glm::angleAxis(a.pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(a.roll, glm::vec3(0, 0, 1)));
+    out.push_back({m_heli.get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
+    // The blades: 390 turns a minute, the tail's about five times that.
+    const float spin = a.rotor * a.rotor;
+    const float turn = std::fmod(time * 40.8f * spin, 2.0f * kPi), tail = std::fmod(time * 210.0f * spin, 2.0f * kPi);
+    out.push_back({m_heliRotor.get(), r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
+    out.push_back({m_heliTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
+    if (a.rotor <= 0.0f)
+        return;
+    // Red left, green right (+X is the pilot's left), and a white strobe on the fin.
+    out.push_back({m_heliRed.get(), glm::mat3(0.045f), pos + r * glm::vec3(1.1f, 0.45f, -5.15f)});
+    out.push_back({m_heliGreen.get(), glm::mat3(0.045f), pos + r * glm::vec3(-1.1f, 0.45f, -5.15f)});
+    if (std::fmod(time, 1.1f) < 0.07f)
+        out.push_back({m_heliWhite.get(), glm::mat3(0.09f), pos + r * glm::vec3(0.0f, 1.58f, -7.35f)});
+    if (!a.lightOn)
+        return;
+    const glm::vec3 from = pos + r * heli::kSearchlight;
+    glm::vec3 aim = glm::mix(a.previousLightAim, a.lightAim, blend);
+    if (const redline::physics::RayHit hit = sim.physics().castRay(from, aim); hit.hit)
+        aim = hit.point; // a roof in the way
+    const float length = glm::length(aim - from);
+    if (length < 2.0f)
+        return;
+    const glm::vec3 d = (aim - from) / length;
+    out.push_back({m_heliWhite.get(), glm::mat3(0.13f), from});
+    if (lights) {
+        // The last stretch of the beam (lamps cast no shadows: from up there it would
+        // shine through whatever it passes), wide enough to leave the same pool.
+        const float back = std::min(length * 0.9f, 55.0f);
+        redline::LocalLight beam;
+        beam.position = aim - d * back;
+        beam.direction = d;
+        beam.radius = back + 25.0f;
+        beam.color = glm::vec3(0.95f, 0.98f, 1.0f) * 42000.0f;
+        const float half = std::atan(AirUnit::kLightRadius / back);
+        beam.cosOuter = std::cos(half * 1.12f);
+        beam.cosInner = std::cos(half * 0.8f);
+        lights->push_back(beam);
+    }
+}
+
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
                        std::vector<MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
+    drawAir(sim, blend, viewPos, time, out, lights);
     // Police dogs out of their cars.
     {
         using namespace wildlife;
@@ -201,16 +301,29 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
         }
         out.push_back({(left ? bar.leftOn : bar.leftOff).get(), r, pos});
         out.push_back({(right ? bar.rightOn : bar.rightOff).get(), r, pos});
-        if (lights && (left || right) && glm::length(pos - viewPos) < 260.0f) {
+        if (lights && a->lightsOn && glm::length(pos - viewPos) < 260.0f) {
             // The flash washes the street, the walls and the cars around it.
+            // vvslov 12-19: buildings "constantly flashing" and hard glare
+            // around police cars. It used to switch fully on and off with the
+            // lamps, at 60 (a street lamp is 26, steady), day and night, from
+            // just 0.25 m above the bar. Now: eased in and out (lightBarWash),
+            // so walls pulse red and blue instead of strobing; faint by day;
+            // about a third as bright; and lit from 0.7 m above the bar so the
+            // car's own roof, glass and bonnet aren't lit from a hand's width away.
             const CarModelData& md = sim.carModels()[size_t(a->model)];
             const bool police = carCatalogue()[size_t(a->model)].livery == Livery::Police;
             const glm::vec3 red{1.0f, 0.05f, 0.03f}, blue{0.06f, 0.22f, 1.0f};
-            redline::LocalLight glow;
-            glow.radius = 24.0f;
-            glow.position = pos + r * (md.lightBar + glm::vec3(left ? md.lightBarHalfWidth * 0.5f : -md.lightBarHalfWidth * 0.5f, 0.25f, 0.0f));
-            glow.color = (left ? red : (police ? blue : red)) * 60.0f;
-            lights->push_back(glow);
+            const glm::vec2 wash = lightBarWash(time, a->unit, darkness);
+            for (int side = 0; side < 2; ++side) {
+                const float w = side == 0 ? wash.x : wash.y;
+                if (w * policeLightStrength <= 0.01f)
+                    continue;
+                redline::LocalLight glow;
+                glow.radius = kLightBarWashRadius;
+                glow.position = pos + r * (md.lightBar + glm::vec3(side == 0 ? md.lightBarHalfWidth * 0.5f : -md.lightBarHalfWidth * 0.5f, 0.7f, 0.0f));
+                glow.color = (side == 0 ? red : (police ? blue : red)) * (kLightBarWashPower * w * policeLightStrength);
+                lights->push_back(glow);
+            }
         }
     }
 
@@ -295,6 +408,20 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 const glm::mat3 m(side, glm::cross(dir, side), dir * 2.2f);
                 out.push_back({m_drop.get(), m * (1.0f + t * 1.2f), at});
             }
+        }
+    }
+    // Spike strips: the lattice folds out across the road as it's thrown.
+    for (const pursuit::SpikeStrip& s : sim.services().spikeStrips()) {
+        const float length = glm::length(s.to - s.from), share = s.out(sim.time());
+        if (share < 0.02f || length < 0.1f || glm::length(glm::vec2(viewPos.x, viewPos.z) - s.from) > 220.0f)
+            continue;
+        const glm::vec2 d = (s.to - s.from) / length;
+        const int pieces = int(std::ceil(length));
+        const float each = length * share / float(pieces);
+        const glm::mat3 r = yawMat(std::atan2(d.x, d.y)) * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, each));
+        for (int i = 0; i < pieces; ++i) {
+            const glm::vec2 at = s.from + d * (each * float(i));
+            out.push_back({m_spikes.get(), r, {at.x, s.height + 0.01f, at.y}});
         }
     }
     for (const auto& u : sim.services().units())
@@ -415,7 +542,9 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
             }
             if (!row.empty())
                 rows.push_back(row);
-            float y = float(size.y) - 120.0f * s - float(rows.size()) * 32.0f * s;
+            // (Over the dice panel and what the players are saying, when Teo is in a game.)
+            const float clear = sim.dice().playerIn() ? 440.0f : 120.0f;
+            float y = float(size.y) - clear * s - float(rows.size()) * 32.0f * s;
             for (const std::string& r : rows) {
                 hud.shadowedText(r, {float(size.x) * 0.5f, y}, px, Rgba{0.85f, 0.95f, 1.0f, 1.0f}, TextAlign::Center);
                 y += 32.0f * s;

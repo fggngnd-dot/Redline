@@ -3,13 +3,14 @@
 <!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
 ## How it looks now
 
-Drawn on 2026-12-18 by the README shots job (Linux, software OpenGL), redrawn every day from the latest `main`.
+Drawn on 2026-12-19 by the README shots job (Linux, software OpenGL), redrawn every day from the latest `main`.
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-on-fire.jpg" alt="A walk-up on fire at night"><br><sub>A walk-up on fire at night</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/gas-station-fire.jpg" alt="A gas station fire at night"><br><sub>A gas station fire at night</sub></td><td width="50%"><img src="docs/screenshots/latest/kaskaw-point.jpg" alt="Kaskaw Point Nuclear Generating Station"><br><sub>Kaskaw Point Nuclear Generating Station</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: green-grey sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: green-grey sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 
@@ -66,6 +67,56 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Street dice: shooting craps on the curb
+
+![A dice game against a shuttered shop in the afternoon](docs/screenshots/dice-day.jpg)
+![The same corner at night, one of them sitting on the stoop](docs/screenshots/dice-night.jpg)
+![In the game: the point's on, money's down, the dice are out](docs/screenshots/dice-play.jpg)
+![Teo's dice: shaking them, about to throw](docs/screenshots/dice-throw.jpg)
+![Reading the dice where they stopped](docs/screenshots/dice-read.jpg)
+![Walked away a winner: two people want it back](docs/screenshots/dice-jumped.jpg)
+
+Little groups shoot dice against a wall or beside a stoop, squatting, kneeling
+or leaning in for a look. Neighbourhood games run from the afternoon into the small hours,
+industrial blocks also play over lunch, and downtown only late at night.
+Nobody plays in the rain. A game within 90 m shows on the map as DICE GAME.
+
+- **The rules are street craps.** On the come-out, 7 or 11 wins, 2, 3 or 12
+  loses, and anything else is the point, which has to come again before a 7.
+  There's no house: the others cover ("fade") the shooter's money one for one,
+  and what nobody covers goes back. Once there's a point you can bet on the side
+  that it hits or misses at true odds (2 to 1 on 4 and 10, 3 to 2 on 5 and 9,
+  6 to 5 on 6 and 8). The dice move on when somebody sevens out. Two house rules
+  are ours: the dice must hit the wall, and a leaning die or one off the
+  kerb doesn't count.
+- **The dice are real.** Each throw is simulated as two bouncing cubes and read
+  from the face that ends up on top. Nothing is decided beforehand. Over 24,000
+  test throws the faces and totals come out as fair dice should. Catch somebody
+  throwing loaded ones and you keep the pair; get caught using them and the game turns on you.
+- **The money is yours.** Stakes come out of your wallet and winnings go into it.
+- **It can go wrong.** A bad loser may swing at you. Passing patrols
+  mostly roll by, but now and then one stops and everybody runs, leaving the money
+  on the ground. If you walk off
+  well ahead somebody may follow you: pay up with **E**, or fight. Knock down
+  whoever took it and you get it back.
+
+| In a dice game | Action |
+| --- | --- |
+| E (RB) | Get in; do what's picked |
+| W / S, A / D (left stick) | Choose; change the amount |
+| Left mouse (RT): hold, let go | Shake the dice; throw them |
+| F (Y) | Walk away |
+| C | Dice camera on/off |
+
+Flags: `--dice N M` starts a game near you at frame N (M: 0 watch, 1 Teo plays
+by himself, 2 sore loser, 3 jumped, 4 police, 5 on a stoop) and `--dice-cam D A H`
+frames it. The dev menu has a STREET DICE tab. `RedlineDiceChecks` tests the rules,
+the payouts, the fairness of the dice, whole games and the trouble.
+
+Run and looked at on Windows with Direct3D 12. Not tried yet: a real gamepad, the
+OpenGL renderer, Linux, and the sounds by ear. The rustle of banknotes is a
+recording of playing cards sliding; a recording of real paper money would be better.
 
 ## The police station, the 911 room and decoy calls
 
@@ -297,7 +348,8 @@ Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mappi
 ![The northern lights over the north of Kaskaw](docs/screenshots/sky-aurora.jpg)
 
 - **Volumetric clouds**: a layer of cumulus 1.5-3.4 km up, ray-marched in the sky pass (36 steps, 4 toward the sun for self-shadowing, forward-scattering silver linings, fading into the haze), drifting with the wind. Both renderers.
-- **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Weather systems (fronts, storms, a hurricane hitting one side of the island) will plug in there later.
+- **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Kaskaw's own weather drives it now (see Weather below).
+- **Weather** (`game/src/weather/`, weather overhaul W1-W4): a seasonal day-by-day regime (fair, overcast, showers, fronts, thunderstorms, squall lines, fog, lake effect, tropical storms) plus storm cells that grow, pour, flash and drift east, so one side of the island can be stormy while the other is sunny. Under a storm the sky closes into a low green-grey dome; rain hides the distance by how hard it falls (Shipley's rain extinction) and sweeps past in sheets; roads run with water; cars throw up spray. Real recorded rain, storm wind and thunder that arrives at the speed of sound. Flags: `--weather NAME`, `--storm-here`, `--supercell-here`, `--weather-speed S`, `--month M`.
 - **Northern lights** over the far north of the island at night, stronger the further north you are, plus **stars** and a smaller moon glow.
 - Flags: `--clouds C` (0 clear .. 1 overcast), `--aurora A` (0..1) force them for screenshots.
 
@@ -428,11 +480,54 @@ comes is the nearest, from a real station, through real traffic.
   and siren only when it's serious). Firefighters put out burning cars with
   hoses before they explode.
 
+- **Chases that get ended.** Two stars in a car and a cruiser that has caught
+  up lines its front bumper up with your back wheel, matches your speed and
+  steers in: the PIT maneuver, and round you go. Officers keep it under 35 mph
+  (from five stars they stop caring) and won't try it with people close by. From
+  three stars, cars that are still on their way to you are sent to get ahead
+  instead: an officer waits with a spike strip and throws it across your lanes
+  as you come up. From four stars two cars close the whole road, just past a
+  junction, so the side street is your way out if you're quick (if only one
+  can get there before you, it takes your half). Quills let a
+  tyre down over several seconds, one by one, and they don't care whose tyre
+  it is: yours, a cruiser's, or some commuter's. Stop the car with officers
+  about and they box you in, walk up and pull you out of it. Every car in a
+  roadblock drove there from its station; if none can get ahead of you in time,
+  there's no roadblock.
+
+  ![Two cruisers across the road behind a spike strip](docs/screenshots/pursuit-roadblock.jpg)
+  ![The same trap at night](docs/screenshots/pursuit-roadblock-night.jpg)
+
+- **Air One.** Shy Town P.D. has one helicopter. From three stars it spools up
+  on its pad behind the 1st District and flies to you over the rooftops, so it
+  takes about a minute. Overhead it moves to wherever its crew can see down into
+  the street, and while they have you, so does every unit on the ground. Turning
+  a corner won't lose it. A roof will: the El's tracks, a garage, a shop. At
+  night it hunts with a searchlight, and outside the beam it's half blind,
+  more so if your headlights are off. It goes home when it's low on fuel, and
+  high winds keep it on the ground. The rotor is a real police helicopter.
+
+  ![Air One over the Ring](docs/screenshots/air-one.jpg)
+  ![Its searchlight on the car](docs/screenshots/air-one-searchlight.jpg)
+
+- **Speed traps.** Now and then a patrol car parks by a corner with its lights
+  off and its radar on. Go by at the limit and nothing happens; go by too fast
+  and it clocks you, pulls out and lights you up.
+
+  ![A patrol car waiting by the corner](docs/screenshots/speed-trap.jpg)
+
 New keys: **J** sets the nearest car on fire, **K** makes the nearest person
 collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
 `--injure-at N`, `--service-cam F W D A H` (W 6 = a police dog), `--no-patrols`, `--noservices`, `--noradio`,
-`--radio-demo FILE.wav`. Checks: `RedlineServicesChecks` runs a car fire, a
-collapse, a shooting and a getaway with no window.
+`--radio-demo FILE.wav`, `--roadblock F N` (one N junctions ahead at frame F,
+while driving), `--roadblock-spikes`, `--roadblock-cam D A H L`,
+`--air F` (the helicopter overhead at frame F), `--air-cam D A H`,
+`--speed-trap F N`. The dev menu's WORLD page can put a roadblock, a speed trap
+or the helicopter on you, or switch the chase tactics and helicopter off.
+Checks: `RedlineServicesChecks` runs a car fire, a collapse, a shooting and a
+getaway with no window; `RedlinePursuitChecks` runs a PIT, a spike strip, a
+roadblock, a long chase, an arrest at the wheel, a speed trap and the
+helicopter (give it a scene's name to run only that one).
 
 ## Visual pass 1: trees, towers, light and air
 
@@ -1023,12 +1118,15 @@ game/                Redline Sandbox, the test game built on the engine
   src/CarAudio.cpp       Engine, tyre, horn and crash sounds
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
   src/map/               The minimap and the full map, the GPS, every place's icon
+  src/dice/              Street dice: rules (Craps), dice physics, finding walls and stoops, the game, the
+                         trouble, poses, drawing and sound
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
                          cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
 tests/DrivingChecks.cpp  Headless driving checks for every car (RedlineDrivingChecks)
 tests/MapChecks.cpp      Headless map checks: places, land shapes, GPS routes (RedlineMapChecks)
 tests/CrashChecks.cpp    Headless soft-body crash checks (RedlineCrashChecks)
+tests/DiceChecks.cpp     Headless street dice checks (RedlineDiceChecks)
 cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physics and miniaudio
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md

@@ -24,6 +24,8 @@ needs Blender):
 | `face_*.jpg` | Face, forehead to under the chin, ear to ear: albedo, normal (OpenGL), ARM (AO, roughness, metal) |
 | `head0_*.jpg` | The rest of the head's UV island (scalp, ears, back of the neck) |
 | `body_*.jpg` | The body in the base mesh's own UVs (hands, arms, neck, legs) |
+| `<garment>.garment` | A garment mesh from `build_wardrobe.py` (see below) |
+| `wardrobe_*_*.jpg` | The garment atlases: albedo, normal, ARM |
 
 How it is made (see the character research doc for the why):
 
@@ -38,9 +40,67 @@ How it is made (see the character research doc for the why):
 4. Bake (Cycles, selected to active) onto the game mesh: albedo, normal, AO,
    roughness.
 
+## Wardrobe (real garments)
+
+`build_wardrobe.py` dresses a pack in real garment meshes (run after
+`build_character.py`; about 4 minutes):
+
+```
+python3 tools/characters/build_wardrobe.py --spec tools/characters/teo.json \
+    --mpfb /tmp/mpfb2/src/mpfb/data --textures out/build/<preset>/bin/assets/textures \
+    --weights out/build/<preset>/bin/assets/human/default_weights.mhw --out assets/characters/teo
+```
+
+Quick look: `--size 1024 --ao-samples 4 --no-sim`; `--render "eye;target..."`
+renders the textured outfit, `--preview` the untextured shapes.
+
+1. Panels cut from the shaped body by fields (hems, necklines, the jacket's
+   open front, sleeve and leg lengths); the panel's edge vertices slide onto
+   the field's zero line, so hems are clean curves. Each panel keeps the
+   body's UV layout, is subdivided and lifted off the skin by its ease (a
+   blouson above a rib hem band, straight-leg jeans loosening to the ankle),
+   with big folds (elbow and cuff rings, blouson gathers, ankle stacking,
+   knee and crotch creases).
+2. Draped with Blender cloth over the body and the garments under it,
+   pinned at the waistband / shoulders.
+3. Collars (a rib stand collar, a tee neckband), rib bands, thickness
+   (Solidify) with linings and rims.
+4. Trainers are modelled around each foot (lofted rings, toe box, collar
+   opening, cupsole), not cut from it.
+5. Painted in numpy over the CC0 Poly Haven fabric photos from baked
+   attribute maps (position, normal, distance to the hem, arc length along
+   it...): twin-needle hems, rib knit, a zip, slash pockets and an orange
+   lining for the bomber, denim fades, whiskers, honeycombs, topstitching,
+   pockets, fly, belt loops for the jeans, perforations, laces, a suede
+   stripe and a tread for the trainers. Two 2048 atlases (top, bottom);
+   normals and AO baked by Cycles.
+6. `<garment>.garment`: vertices (bind pose) with the body triangle each
+   rides on (the game blends its bone weights) and how loose it is, triangles
+   with the garments covering them, and the body faces the garment hides.
+
+In the game, `CharacterLook::outfit` lists the garments worn (the player's
+default: jeans, tee, bomber, trainers). Covered skin and covered garment
+triangles are not drawn, so nothing pokes through. Loose cloth (the
+jacket's fronts and back hem, the tee's hem, the jeans' ankles) swings,
+settles, sags and blows in the weather's wind (`ClothSim.h`).
+
 In the game, `CharacterLook::pack` names the pack (`"teo"` for the player);
 `--runtime-body` turns it off to compare with the body made at startup.
 `RedlineCharacterChecks` checks a pack loads and lands on the right layers.
 
 Only CC0 MakeHuman/MPFB data is used. The MPFB plugin code (GPL) is only read
 for its data files, never shipped.
+
+## Face (expression units)
+
+    python3 tools/characters/build_face.py --spec tools/characters/teo.json \
+        --mpfb /tmp/mpfb2/src/mpfb/data --out assets/characters/teo
+
+No Blender needed (a few seconds). Writes `<name>.expr`: MakeHuman's 34
+FACS-like expression units (CC0; eyelids, brows, lip corners, jaw, nostrils,
+neck), blended from the African/Asian/Caucasian variants by the spec's
+ethnicity mix so they fit the character's face. The game blends them every
+frame in `game/src/FaceSim.*`: blinks every 2-6 s, breathing (heavier after a
+sprint), a grimace when hit, a scowl with fists up or a gun out, wide eyes
+when wanted, eyes shut when knocked out, a jaw that moves when talking.
+`--face pain|anger|fear|effort|talk|out` holds a mood for screenshots.

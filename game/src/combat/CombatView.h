@@ -59,6 +59,11 @@ public:
     // (degrees: x up, y right).
     glm::vec2 update(Simulation& sim, float dt, const glm::vec3& viewPos, const glm::vec3& viewRight);
 
+    // Wet roads (weather W3): spray thrown up behind a tyre rolling through
+    // water. `water` 0..1 (a wet road .. a running film / puddles); call each
+    // frame per wheel on the ground. Leaves room in the particle budget for gunfights.
+    void tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt);
+
     // Adds everything to draw.
     void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, const glm::vec3& viewForward,
               std::vector<redline::MeshInstance>& out);

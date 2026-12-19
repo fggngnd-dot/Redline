@@ -17,6 +17,11 @@
 //   * people: a body hitting the ground, screams when someone runs for it, a
 //     whole crowd panicking; doors opening and shutting, a shop's door bell;
 //     sparks off broken power gear and the hum of a substation's transformers
+//   * the weather (weather overhaul W4): rain by how hard it falls (a gentle
+//     residential rain, a city downpour), rain on the leaves among trees, on
+//     the roof while you're in a car, at the window indoors; storm wind by the
+//     wind speed; thunder from each lightning flash, arriving at the speed of
+//     sound (a sharp crack close by, a long roll far off)
 //   * how a gunshot rings where it's fired: gunTailAt picks the recorded
 //     reflections of a street, an alley, a room or a stairwell
 // Traffic engines are CarAudio's (CarAudio::traffic).
@@ -133,6 +138,8 @@ public:
     int crowdPanics() const { return m_crowdPanics; }
     int doorSounds() const { return m_doorSounds; }
     int sparks() const { return m_sparks; }
+    int thunderPlayed() const { return m_thunderPlayed; }
+    float rainGain() const; // the loudest rain bed now (for the checks)
     float humGain() const;
 
 private:
@@ -144,6 +151,8 @@ private:
                   const glm::vec3& right);
     void people(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float dt);
     void powerGear(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right);
+    void weatherSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, const AmbienceMix& mix,
+                       bool indoors, bool inCar);
     void oneShot(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, float gain, float pitch,
                  const glm::vec3& listener, const glm::vec3& right, float reach);
 
@@ -176,11 +185,16 @@ private:
     std::shared_ptr<redline::audio::LoopVoice> m_smokeAlarm; // a house's detectors, heard from outside
     std::vector<redline::audio::ClipPtr> m_windowOut;
     std::vector<redline::audio::ClipPtr> m_bang, m_bangFar;
-    std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_creak, m_snap, m_debrisBrick, m_debrisWood,
+    std::vector<redline::audio::ClipPtr> m_collapseHouse, m_collapseMasonry, m_collapseFar, m_waterDump, m_creak, m_snap, m_debrisBrick, m_debrisWood,
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;
     std::shared_ptr<redline::audio::LoopVoice> m_hum;
+    // Weather: rain beds, rain on leaves / a car roof / a window, storm wind; thunder.
+    std::shared_ptr<redline::audio::LoopVoice> m_rainLight, m_rainHeavy, m_rainLeaves, m_rainRoof, m_rainWindow, m_stormWind;
+    std::vector<redline::audio::ClipPtr> m_thunderNear, m_thunderFar;
+    float m_thunderClock = -1.0f;
+    int m_thunderPlayed = 0;
     std::unordered_map<uint32_t, int> m_pedState;     // by person id (0: the player): last state
     struct Pending {
         glm::vec3 at{0.0f};

@@ -88,6 +88,14 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_stop = {};
     m_fledActive = false;
     m_plateChecked.clear();
+    m_pit = {};
+    m_air = {};
+    m_airRequest = false;
+    m_trapRequest = 0;
+    m_block = {};
+    m_strips.clear();
+    m_leaks.clear();
+    m_carStillFor = m_doorTimer = 0.0f;
 }
 
 void EmergencyServices::standDown()
@@ -96,7 +104,9 @@ void EmergencyServices::standDown()
     m_fledActive = false;
     if (m_stop.active())
         endStop(nullptr, m_time);
-    m_complyTimer = m_arrestTimer = 0.0f;
+    m_complyTimer = m_arrestTimer = m_doorTimer = 0.0f;
+    m_block.staged = false;
+    endRoadblock(m_time);
     for (Incident& i : m_incidents)
         if (i.type == Incident::Type::Crime)
             i.closed = true;
@@ -856,6 +866,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
+    stepAir(w, physics, player, time, dt);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;
@@ -1014,6 +1025,18 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         }
     }
 
+    // Ending a chase: the PIT, the roadblock and its spikes.
+    if (m_blockRequest > 0) {
+        stageRoadblock(w, traffic, player, m_blockRequest, std::max(m_blockRequestCars, 1), time);
+        m_blockRequest = 0;
+    }
+    m_carStillFor = player.car && glm::length(xz(player.velocity)) < 1.2f ? m_carStillFor + dt : 0.0f;
+    if (m_carStillFor <= 0.0f)
+        m_doorTimer = 0.0f;
+    stepPit(w, traffic, people, player, time, dt, out);
+    stepRoadblock(w, traffic, player, time, out);
+    stepSpikes(cars, player, time, out);
+
     // Each unit.
     for (auto& up : m_units) {
         ServiceUnit& u = *up;
@@ -1089,7 +1112,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
         }
         if (TrafficAgent* a = traffic.findAgent(u.agent)) {
             a->orders.siren = u.siren && u.phase != ServiceUnit::Phase::OnScene && u.phase != ServiceUnit::Phase::Staging &&
-                              u.phase != ServiceUnit::Phase::Returning;
+                              u.phase != ServiceUnit::Phase::Returning && !(u.phase == ServiceUnit::Phase::Blocking && a->hold);
             a->lightsOn = u.lights;
         }
     }
@@ -1150,7 +1173,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
 
     // The manhunt is over (or this was a report that's done): back to the car and away.
     const bool finished = rescuer == 0 &&
-                          (manhunt ? !m_wanted.active() : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene)));
+                          (manhunt ? !m_wanted.active() && !(u.phase == P::Blocking && m_block.staged) : (inc == nullptr || inc->closed || (u.phaseTime > 60.0f && u.phase == P::OnScene)));
     if (finished && u.phase != P::Returning) {
         if (!u.crewOut || crewAboard(traffic, people, u, false)) {
             if (inc && inc->type == Incident::Type::Hoax && !inc->closed)
@@ -1164,6 +1187,9 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
             u.lights = false;
             a->hold = false;
             a->orders.chase = false;
+            a->orders.parkAcross = false;
+            u.leavingBlock = false;
+            u.blockSlot = -1;
             traffic.setDestination(w, *a, u.home);
         }
         return;
@@ -1177,6 +1203,9 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         u.siren = true;
 
     switch (u.phase) {
+    case P::Blocking:
+        blockingUnit(w, traffic, people, player, u, *a, time);
+        return;
     case P::Driving: {
         // Where to: the suspect if they're in sight, otherwise where they were last placed.
         const glm::vec2 goal = manhunt ? (hot ? xz(player.feet) : xz(m_wanted.lastKnown())) : xz(inc->position);
@@ -1263,6 +1292,13 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
             traffic.setDestination(w, *a, xz(m_wanted.lastKnown()));
             u.phase = P::Driving;
             u.phaseTime = 0.0f;
+        } else if (player.car && m_carStillFor > 1.5f && toPlayer < 16.0f) {
+            // Stopped, with a cruiser on them: out, and up to the car.
+            a->orders.chase = false;
+            a->hold = true;
+            u.phase = P::OnScene;
+            u.phaseTime = 0.0f;
+            crewOut(w, traffic, people, u);
         } else if (!player.car && toPlayer < 35.0f) {
             // Out of the car and running: after them on foot.
             a->orders.chase = false;
@@ -1275,7 +1311,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
     }
     case P::OnScene: {
         // The suspect drove off while we were out: back in and after them.
-        if (manhunt && hot && player.car && toPlayer > 25.0f) {
+        if (manhunt && hot && player.car && (toPlayer > 25.0f || (toPlayer > 10.0f && glm::length(xz(player.velocity)) > 5.0f))) {
             if (crewAboard(traffic, people, u, true)) {
                 a->hold = false;
                 u.phase = P::Pursuit;
@@ -1308,6 +1344,11 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         const bool dangerous = m_wanted.stars() >= 3;
         o.hasFace = false;
 
+        if (manhunt && seesSuspect && player.car && glm::length(xz(player.velocity)) < 3.0f && dist < 30.0f) {
+            if (boxedIn(people, player, u, i, time, dt, out) && out.busted)
+                return; // in custody: the manhunt's over
+            continue;
+        }
         if (manhunt && seesSuspect && !player.car) {
             // On to the suspect, on foot.
             o.hasFace = true;

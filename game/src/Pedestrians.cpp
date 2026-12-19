@@ -99,6 +99,9 @@ void addResponderLooks(std::vector<PedLook>& out)
         // Mail carriers: the pale blue-grey uniform shirt, navy-grey trousers, black shoes.
         {"caucasian-male-young", false, srgb(0.68f, 0.50f, 0.36f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
         {"african-female-young", true, srgb(0.47f, 0.32f, 0.22f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
+        // A lawn crew: lime hi-vis tees, khaki work trousers or jeans, boots.
+        {"caucasian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, lime, lime, khaki, boots, false, true},
+        {"caucasian-male-old", false, srgb(0.62f, 0.45f, 0.32f), srgb(0.20f, 0.18f, 0.16f), 0.0f, 3, lime, lime, jeans, boots, false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
@@ -1627,12 +1630,23 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             for (const TrafficObstacle& car : cars) {
                 if (car.person || !car.serviceDriving)
                     continue;
+                // Partway over the road, a city truck with no siren waits like any car: they get
+                // across (stepping back for it, then out again, held it up for minutes).
+                if (p.state == S::Crossing && !car.siren)
+                    continue;
                 const glm::vec2 rel = pos - car.position;
                 if (glm::dot(rel, rel) > 100.0f)
                     continue;
                 const glm::vec2 fwd = glm::length(car.forward) > 1e-3f ? glm::normalize(car.forward) : glm::vec2(0.0f, 1.0f);
                 const glm::vec2 right(fwd.y, -fwd.x);
                 const float along = glm::dot(rel, fwd), across = glm::dot(rel, right);
+                // Clear of its path but heading back into it: let it by first.
+                if (p.state == S::Crossing && along > -car.halfLength && along < car.halfLength + 10.0f &&
+                    std::abs(across) >= car.halfWidth + 1.8f && std::abs(across) < car.halfWidth + 3.2f &&
+                    glm::dot(want, right) * across < 0.0f) {
+                    want = glm::vec2(0.0f);
+                    break;
+                }
                 // (Drivers stop for anyone within about 2 m of their path and 8 m ahead.)
                 if (along > car.halfLength - 0.6f && along < car.halfLength + 10.0f && std::abs(across) < car.halfWidth + 1.8f) {
                     want = right * ((across >= 0.0f ? 1.0f : -1.0f) * 2.4f);
@@ -1817,6 +1831,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;
         case A::Radio: shoulderRadio(pose); break;
+        case A::Dice: dice::applyDiceStance(pose, p.dice, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]); break;
         case A::Work:
             // A job done with motion capture (sweeping, hammering, waving traffic on): the
             // whole body standing still, just the arms on the move.
