@@ -121,6 +121,8 @@
 #include "buildings/Buildings.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
+#include "buildings/Collection.h"
+#include "buildings/CollectionView.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
@@ -451,6 +453,7 @@ bool writeRadioDemo(const std::string& path)
 //                              and a gun and a fist damage arrow (every 3 s)
 //   --minimap-3d               start with the minimap's 3D buildings on
 struct Options {
+    int collectionFound = 0; // --collection N: the first N of The Collection count as found (screenshots, testing)
     bool hudDemo = false;
     bool minimap3d = false;
     bool hasCamera = false;
@@ -1088,6 +1091,8 @@ Options parseOptions(int argc, char** argv)
             o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
+        } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
+            o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
             o.radio = false;
         } else if (!std::strcmp(argv[i], "--subtitles")) {
@@ -1707,6 +1712,10 @@ int run(int argc, char** argv)
     // (One TowerSystem + TowerView per building with lifts.)
     std::vector<std::unique_ptr<sandbox::buildings::TowerSystem>> towers;
     std::vector<std::unique_ptr<sandbox::buildings::TowerView>> towerViews;
+    // The Collection: one-off cars in Marina Pity's east cob, and where each waits to be found.
+    std::unique_ptr<sandbox::buildings::CollectionSystem> collection;
+    sandbox::buildings::CollectionView collectionView;
+    collectionView.loadHud();
     auto towerKeysTaken = [&towers] {
         for (const auto& t : towers)
             if (t->keysTaken())
@@ -1796,6 +1805,9 @@ int run(int argc, char** argv)
                 *towers.back(), [&placesView](int id) { return placesView ? placesView->furnitureMesh(id) : nullptr; }));
             towerViews.back()->loadHud();
         }
+        collection = std::make_unique<sandbox::buildings::CollectionSystem>(*world.world);
+        for (int i = 0; i < std::min(opt.collectionFound, int(sandbox::buildings::collection().size())); ++i)
+            story.set(sandbox::buildings::collectionKey(sandbox::buildings::collection()[size_t(i)]), 1);
         sim.beforePhysicsStep = [&towers](float s) {
             for (auto& t : towers)
                 t->step(s);
@@ -4111,6 +4123,12 @@ int run(int argc, char** argv)
             places->update(sim, placeIn, step);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
+            if (collection) {
+                std::vector<std::string> said;
+                collection->update(sim, story, said);
+                for (const std::string& line : said)
+                    frontEnd.toast(line);
+            }
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
             bodyShops->update(sim, *places, shopIn, step);
             bodyView.update(sim, pocketIn, dt * speed);
@@ -4806,6 +4824,7 @@ int run(int argc, char** argv)
         placesView->draw(*places, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
+        collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
@@ -5163,6 +5182,9 @@ int run(int argc, char** argv)
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
+        if (collection)
+            collectionView.drawHud(*collection, story, sim.player().feet(), renderer, size,
+                                   flying || warming || hideHud || dashNow || sim.playerCar() != nullptr);
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
