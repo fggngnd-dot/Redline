@@ -10,6 +10,7 @@
 //   4. Bloom: bright things glow.
 //   5. Tone mapping: HDR -> screen colours, with a filmic curve.
 //   6. FXAA anti-aliasing, straight into the window.
+#include "redline/DiskCache.h"
 #include "redline/Renderer.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -147,6 +148,19 @@ private:
     void createDevice();
     void createSwapChain(Window& window);
     void createRootSignatureAndPipelines();
+    // Pipelines go through the on-disk pipeline library (see openPipelineLibrary).
+    void openPipelineLibrary();
+    void savePipelineLibrary();
+    HRESULT createPipeline(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, ComPtr<ID3D12PipelineState>& pso, const char* name);
+    cache::Key pipelineKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d) const;
+    ComPtr<ID3D12Device1> m_device1;
+    ComPtr<ID3D12PipelineLibrary> m_pipelineLibrary;
+    std::vector<uint8_t> m_pipelineLibraryBlob; // must outlive m_pipelineLibrary
+    std::vector<std::pair<std::wstring, ComPtr<ID3D12PipelineState>>> m_pipelinesMade;
+    std::string m_pipelineLibraryPath;
+    bool m_pipelineLibraryDirty = false;
+    cache::Key m_rootSignatureKey;
+    double m_shaderMs = 0.0, m_pipelineMs = 0.0;
     // The window's size (back buffers) and the size the scene is drawn at (render scale < 1 = upscaled).
     void createSizeDependentTargets(uint32_t width, uint32_t height, uint32_t renderWidth, uint32_t renderHeight);
     void writeSizeDependentViews();

@@ -101,6 +101,7 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -1550,6 +1551,7 @@ int run(int argc, char** argv)
     sandbox::GrassField grass;
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
+    sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -3302,9 +3304,12 @@ int run(int argc, char** argv)
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
     }
 
-    // Frames slower than this are logged with their CPU breakdown (REDLINE_HITCH_MS overrides).
+    // Frames slower than this are logged with their CPU breakdown and any
+    // first-use work (REDLINE_HITCH_MS overrides; 50 ms = a frame at 20 FPS,
+    // which anyone notices at 60).
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
-                                                         : (testRun ? 1e9f : 150.0f);
+                                                         : (testRun ? 1e9f : 50.0f);
+    redline::UploadCounters secondUploads; // for live stats, summed over each second
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
             reloadHandlingNow();
@@ -3326,18 +3331,38 @@ int run(int argc, char** argv)
             benchPath.restart();
             flying = true;
         }
-        if (frame > 2 && rawDt > hitchMs * 0.001f) {
-            // A hitch: say what the frame was spent on (log + live stats), so a
-            // stutter on a real PC can be traced to its cause.
-            std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms:";
+        // Meshes put on the GPU during the frame just measured (first-use work).
+        const redline::UploadCounters frameUploads = redline::takeUploadCounters();
+        secondUploads.meshes += frameUploads.meshes;
+        secondUploads.bytes += frameUploads.bytes;
+        benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
+        const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
+        if (liveHitch || benchHitch) {
+            // A hitch: say what the frame was spent on (log + live stats +
+            // benchmark report), so a stutter on a real PC can be traced to its cause.
+            std::string cause;
             int listed = 0;
             for (const redline::profile::Section& s : redline::profile::lastFrame()) {
                 if (s.ms < 2.0f || listed == 6)
                     break;
-                what += std::string(listed++ ? ", " : " ") + s.name + " " + std::to_string(int(s.ms + 0.5f));
+                cause += std::string(listed++ ? ", " : "") + s.name + " " + std::to_string(int(s.ms + 0.5f));
             }
-            redline::log::info(what.c_str());
-            liveStats.mark(now, what);
+            if (frameUploads.meshes > 0) {
+                char up[96];
+                std::snprintf(up, sizeof up, "%s%u new meshes (%.1f MB)", cause.empty() ? "" : "; ", frameUploads.meshes,
+                              double(frameUploads.bytes) / (1024.0 * 1024.0));
+                cause += up;
+            }
+            if (cause.empty())
+                cause = "no CPU section over 2 ms (GPU, driver or the OS)";
+            if (benchHitch)
+                benchReport.hitch(rawDt * 1000.0f, cause);
+            if (liveHitch) {
+                const std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms: " + cause;
+                redline::log::info(what.c_str());
+                liveStats.mark(now, what);
+            }
         }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
@@ -3468,6 +3493,7 @@ int run(int argc, char** argv)
             streetPropCache.clear();
             grass.clear();
             trees.clear();
+            undergrowth.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -5271,12 +5297,17 @@ int run(int argc, char** argv)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
                 std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
                             frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
                             ts.farTriangles, ts.shaking);
+                const auto& us = undergrowth.stats();
+                std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
             }
         }
         if (opt.clutter) {
@@ -5839,6 +5870,9 @@ int run(int argc, char** argv)
                 w.headingDeg += 360.0f;
             w.stressTest = stressName;
             w.stressSeconds = stressName.empty() ? 0.0f : float(now - stressStart);
+            w.meshesUploaded = secondUploads.meshes;
+            w.uploadMegabytes = float(double(secondUploads.bytes) / (1024.0 * 1024.0));
+            secondUploads = {};
             liveStats.write(now, renderer.stats(), w);
         }
         // Frame rate limit (settings).

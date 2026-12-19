@@ -13,6 +13,20 @@
 
 namespace sandbox::trees {
 
+glm::vec2 wildGroundMin(const World& w, const BlockPlan& b)
+{
+    glm::vec2 lo{b.x0, b.z0};
+    if (b.kind != BlockKind::Rural)
+        return lo;
+    const bool openX = !w.roadAlongZ(b.bx, b.bz) && b.bx > 0 && w.blockKind(b.bx - 1, b.bz) == BlockKind::Rural;
+    const bool openZ = !w.roadAlongX(b.bx, b.bz) && b.bz > 0 && w.blockKind(b.bx, b.bz - 1) == BlockKind::Rural;
+    if (openX)
+        lo.x -= w.roadWidth();
+    if (openZ)
+        lo.y -= w.roadWidth();
+    return lo;
+}
+
 void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& out)
 {
     out.clear();
@@ -28,17 +42,17 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
     const float cover = wild::forestCover(w, mid);
     const int count = cover > 0.05f ? int(cover * 175.0f) : rng.range(0, 3);
     out.reserve(size_t(std::max(count, 0)));
-    for (int i = 0; i < count; ++i) {
-        const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
+    // One tree at p if the ground takes it (rng: the draws that decide; i: its own seed).
+    auto plant = [&](glm::vec2 p, Random& draws, int i) {
         const float h = groundAt(w, p);
         const float slope = glm::length(w.island().slopeAt(p));
-        if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
-            continue; // no trees on beaches, in water or on cliffs
-        if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
-            continue; // thin out toward the tree line
+        if (h < 0.6f || slope > 1.25f || (slope > 0.85f && draws.chance(0.6f)))
+            return; // no trees on beaches, in water or on cliffs
+        if (h > 470.0f && draws.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
+            return; // thin out toward the tree line
         if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
             w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
-            continue; // lakes, streams, trails, clearings, roads, lighthouses
+            return; // lakes, streams, trails, clearings, roads, lighthouses
         Random tr(hashOf(b.seed, 40, i));
         const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
         Random look(hashOf(b.seed, 43, i)); // which species and prepared tree, turned which way
@@ -56,6 +70,28 @@ void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& ou
         const float girth = form.trunkGirth;
         s.trunkRadius = (form.conifer ? 0.08f + form.height * 0.012f : 0.10f + 0.016f * form.height) * girth * relative;
         out.push_back(s);
+    };
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
+        plant(p, rng, i);
+    }
+    // The open lanes beside the block (wildGroundMin): the same woods carry on
+    // across them, with draws of their own so the block's trees stay put.
+    const glm::vec2 wlo = wildGroundMin(w, b);
+    if (count > 0 && cover > 0.05f && (wlo.x < b.x0 || wlo.y < b.z0)) {
+        Random lane(hashOf(b.seed, 47));
+        const float density = 0.8f * float(count) / ((b.x1 - b.x0 - 4.0f) * (b.z1 - b.z0 - 4.0f)); // a little thinner: lane edges
+        auto strip = [&](glm::vec2 slo, glm::vec2 shi, int first) {
+            const int n = int(density * (shi.x - slo.x) * (shi.y - slo.y) + lane.unit());
+            for (int k = 0; k < n; ++k) {
+                const glm::vec2 p{lane.range(slo.x, shi.x), lane.range(slo.y, shi.y)};
+                plant(p, lane, first + k);
+            }
+        };
+        if (wlo.x < b.x0)
+            strip({wlo.x + 1.0f, wlo.y + 1.0f}, {b.x0 + 1.0f, b.z1 - 2.0f}, 10000);
+        if (wlo.y < b.z0)
+            strip({b.x0 + 1.0f, wlo.y + 1.0f}, {b.x1 - 2.0f, b.z0 + 1.0f}, 20000);
     }
 }
 

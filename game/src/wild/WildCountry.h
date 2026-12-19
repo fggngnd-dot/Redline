@@ -88,4 +88,11 @@ float forestCover(const World& world, glm::vec2 p);
 // dirt, and any place of interest standing on it.
 void wildBlockDetails(redline::MeshBuilder& mb, const World& world, const BlockPlan& block, bool far, bool forCollision);
 
+// The undergrowth's prepared plants (trees/Undergrowth) are built from these,
+// standing at p: a fern's rosette of fronds, a shrub of leaf cards, a grass
+// tuft (lush 0 dry .. 1 green).
+void fernPlant(redline::MeshBuilder& mb, glm::vec3 p, uint64_t seed);
+void shrubPlant(redline::MeshBuilder& mb, glm::vec3 p, uint64_t seed);
+void tuftPlant(redline::MeshBuilder& mb, glm::vec3 p, uint64_t seed, float lush);
+
 } // namespace sandbox::wild

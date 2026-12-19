@@ -1323,10 +1323,13 @@ void main()
         mirror *= 1.0 - foam;
         textured = false;
     } else if (vMaterial == MAT_TERRAIN) {
-        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        // Grass (or paving), rock and sand, blended per vertex by height (the
+        // rock's high points break through the grass first, sand fills the
+        // hollows), a floor of leaves and moss under the woods, snow up high.
         float rockW = clamp(vUV.y, 0.0, 1.0);
         float sandW = clamp(vRawColor.r, 0.0, 1.0);
         float lush = clamp(vRawColor.g, 0.0, 1.0);
+        float floorW = clamp(vRawColor.b, 0.0, 1.0);
         int layerPair = int(vUV.x + 0.5);
         int rockL = layerPair - (layerPair / 256) * 256, sandL = layerPair / 256;
         vec2 guv = P.xz;
@@ -1338,18 +1341,57 @@ void main()
             sampleSet(vLayer, guv, gA, gN, gM);
             sampleSet(rockL, ruv, rA, rN, rM);
             sampleSet(sandL, guv, sA, sN, sM);
+            // Cliffs: blend all three projections of the rock, so faces that
+            // turn between them don't smear or seam.
+            if (N.y < 0.9 && rockW > 0.02) {
+                vec3 bw = pow(abs(N), vec3(4.0));
+                bw /= bw.x + bw.y + bw.z;
+                vec3 aX, aY, aZ, mX, mY, mZ;
+                vec2 nT;
+                sampleSet(rockL, P.zy, aX, nT, mX);
+                sampleSet(rockL, P.xz, aY, nT, mY);
+                sampleSet(rockL, P.xy, aZ, nT, mZ);
+                rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+                rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            }
             // A second, much larger repeat of the grass hides the tiling.
             vec3 big = texture(uAlbedoMaps, vec3(guv * uLayers[vLayer].x * 0.11, float(vLayer))).rgb;
             gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
         }
+        float gLum = luminance(gA);
         // Dry or lush grass, and big patches of light and shade.
         // The grass photo is a leafy, autumn brown: keep its detail, but
         // colour it summer green (yellower where it's dry).
-        gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // The forest floor: brown leaf litter with green moss in the damp,
+        // patchy at the wood's edge.
+        float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
+        if (fw > 0.0) {
+            float moss = smoothstep(0.45, 0.8, valueNoise(P.xz * 0.23) * 0.7 + valueNoise(P.xz * 1.7) * 0.3);
+            vec3 litter = mix(vec3(0.12, 0.085, 0.052), vec3(0.06, 0.08, 0.035), moss) * clamp(gLum / 0.2, 0.55, 1.5);
+            litter *= 0.85 + 0.3 * valueNoise(P.xz * 0.6);
+            // From far off the floor between the (thinned) distant trees would
+            // read as bare earth: there it takes the canopy's shaded green.
+            litter = mix(litter, vec3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - uCameraPos)));
+            gA = mix(gA, litter, fw);
+            gM.g = mix(gM.g, 0.95, fw);
+        }
+        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold.
+        rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
         float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
         rockW = clamp(rockW + edge * step(0.02, rockW), 0.0, 1.0);
         float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        // Height blend: the material standing proudest wins where they meet
+        // (the texture's ambient occlusion stands in for its height).
+        float hG = gM.r * 0.5 + 0.2, hR = rM.r * 0.7 + 0.25 * valueNoise(P.xz * 0.8), hS = sM.r * 0.35 + 0.1;
+        float bG = wG + hG * step(0.001, wG), bR = wR + hR * step(0.001, wR), bS = wS + hS * step(0.001, wS);
+        float top = max(bG, max(bR, bS)) - 0.22;
+        wG = max(bG - top, 0.0) * step(0.001, wG);
+        wR = max(bR - top, 0.0) * step(0.001, wR);
+        wS = max(bS - top, 0.0) * step(0.001, wS);
+        float wSum = max(wG + wR + wS, 1e-4);
+        wG /= wSum; wR /= wSum; wS /= wSum;
         albedo = gA * wG + rA * wR + sA * wS;
         vec2 nxy = gN * wG + rN * wR + sN * wS;
         vec3 arm = gM * wG + rM * wR + sM * wS;
