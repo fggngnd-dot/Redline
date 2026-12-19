@@ -99,6 +99,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
+#include "trees/Impostors.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -1452,6 +1453,7 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    sandbox::trees::registerImpostors(textureLibrary); // far trees: their pictures, one atlas a season
     // Weathering masks (look step 10): only if the file is there, since a
     // missing file's stand-in would read as dirt everywhere.
     renderer.grimeLayer = opt.grime && redline::fileExists(redline::assetPath("textures/grime/grime_masks.png"))
@@ -5055,8 +5057,9 @@ int run(int argc, char** argv)
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
-                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, shaking %zu\n", frame,
-                            ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.shaking);
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
+                            frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
+                            ts.farTriangles, ts.shaking);
             }
         }
         if (opt.clutter) {

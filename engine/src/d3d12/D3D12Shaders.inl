@@ -70,7 +70,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
-    TextureLayerParams gLayers[128];
+    TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
 cbuffer DrawConstants : register(b1)
