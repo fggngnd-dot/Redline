@@ -33,6 +33,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <redline/Mesh.h>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,7 @@ struct BankSpec {
     std::string name;
     std::vector<int> floors;          // the floors it stops at
     std::vector<std::string> labels;  // what the panel calls them
+    std::vector<float> heights;       // optional: each stop's floor height above the street (else the floor's)
     int cars = 1;
     ElevatorMotion motion;
 };
@@ -101,6 +103,9 @@ struct LedgeBox {
 
 struct TowerLayout {
     TowerFrame frame;
+    glm::vec2 halfExtent{kHalfBase, kHalfBase};
+    float floorHeight = kFloorHeight;           // for the lift display's floor count // the building's footprint round frame.centre (lifts work inside it)
+    std::function<redline::MeshData()> glass;   // its see-through glass (built when first drawn)
     std::vector<BankSpec> banks;
     std::vector<ShaftSpec> shafts;
     std::vector<TowerRoom> rooms;
