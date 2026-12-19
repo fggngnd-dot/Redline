@@ -623,7 +623,16 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     CrewState& cs = m_crew[p->id];
     const glm::vec3 carAt = player.car->current.position;
     const glm::quat rot = player.car->current.rotation;
-    const glm::vec3 door = carAt + rot * m_models[size_t(player.car->model)].driverDoor;
+    // (The lead officer goes for the driver's door; if the car has fetched up against a wall
+    // or another car and they can't get there, they try the other side, and back.)
+    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest) {
+        cs.timer = 0.0f;
+        cs.slot = 0;
+    }
+    glm::vec3 doorLocal = m_models[size_t(player.car->model)].driverDoor;
+    if (member == 0 && cs.slot == 1)
+        doorLocal.x = -doorLocal.x;
+    const glm::vec3 door = carAt + rot * doorLocal;
     o.hasFace = true;
     o.face = carAt + glm::vec3(0.0f, 1.0f, 0.0f);
     o.hasGoal = true;
@@ -644,6 +653,11 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     o.goal = xz(door);
     o.arriveWithin = 0.5f;
     const bool atDoor = glm::length(xz(p->position) - xz(door)) < 1.3f;
+    cs.timer = atDoor ? 0.0f : cs.timer + dt;
+    if (cs.timer > 10.0f) {
+        cs.timer = 0.0f;
+        cs.slot ^= 1;
+    }
     cs.task = atDoor ? Task::Arrest : Task::Chase;
     o.action = atDoor ? A::Cuff : A::PistolLow;
     if (atDoor && arrests && m_doorStep != time) {
