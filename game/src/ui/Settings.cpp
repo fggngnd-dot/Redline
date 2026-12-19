@@ -128,6 +128,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("audio.radio", &s.radioVolume);
     add("audio.interface", &s.interfaceVolume);
     add("audio.mono", &s.monoAudio);
+    add("audio.headphones", &s.headphones3D);
     add("controls.mouse_sensitivity", &s.mouseSensitivity);
     add("controls.invert_mouse_y", &s.invertMouseY);
     add("controls.pad_sensitivity", &s.padSensitivity);

@@ -57,6 +57,8 @@
 
 #include "CarAudio.h"
 #include "WorldAudio.h"
+#include "acoustics/SceneAcoustics.h"
+#include "weather/WeatherSystem.h"
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
@@ -384,6 +386,8 @@ bool writeRadioDemo(const std::string& path)
 //   --mute                     no sound
 //   --audio-demo FILE.wav      write every engine, a tyre slide and a crash to a WAV file, then quit
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
+//   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
+//   --acoustics-demo-phones FILE.wav  the same through the headphone head model
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -584,6 +588,8 @@ struct Options {
     bool mute = false;
     std::string audioDemo;
     std::string gunAudioDemo;
+    std::string acousticsDemo;
+    bool acousticsDemoPhones = false;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -892,6 +898,9 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
+            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+            o.acousticsDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1424,6 +1433,11 @@ int run(int argc, char** argv)
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
         return ok ? 0 : 1;
     }
+    if (!opt.acousticsDemo.empty()) {
+        const bool ok = sandbox::renderAcousticsDemo(opt.acousticsDemo, opt.acousticsDemoPhones);
+        redline::log::info(ok ? "Wrote " + opt.acousticsDemo : "Could not write " + opt.acousticsDemo);
+        return ok ? 0 : 1;
+    }
     if (!opt.gunAudioDemo.empty()) {
         const bool ok = sandbox::combat::renderGunAudioDemo(opt.gunAudioDemo);
         redline::log::info(ok ? "Wrote " + opt.gunAudioDemo : "Could not write " + opt.gunAudioDemo);
@@ -1778,6 +1792,9 @@ int run(int argc, char** argv)
         audio = std::make_unique<redline::audio::AudioDevice>(false);
     else
         audio = std::make_unique<redline::audio::AudioDevice>();
+    // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
+    sandbox::SceneAcoustics sceneAcoustics;
+    sceneAcoustics.makeCurrent();
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
@@ -4605,6 +4622,17 @@ int run(int argc, char** argv)
         const glm::vec3 viewFwd = cinematic ? cinema.forward() : playFwd;
         liveCamera = viewPos;
         liveForward = viewFwd;
+        // Where every sound this frame is heard from: the camera's ears, the air
+        // (temperature and how damp it is) and what stands in the way (acoustics/SceneAcoustics.h).
+        {
+            const sandbox::weather::WeatherHere air = sim.weather().at(viewPos);
+            // No humidity in the weather model yet: damp in rain and fog, drier in the cold.
+            const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
+                                                  std::max(0.0f, -air.temperature) * 1.0f,
+                                              20.0f, 100.0f);
+            sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
+                                  world.world.get(), paused ? 0.0f : dt);
+        }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
         std::vector<sandbox::CarTyreEvent> tyreEventsThisFrame; // bursts, shreds, kerb trips (seen here, heard below)

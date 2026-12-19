@@ -1210,7 +1210,7 @@ std::vector<WeatherSystem::Thunder> WeatherSystem::thunderBetween(glm::vec3 ear,
             continue;
         const float arrive = f.time + d / 343.0f;
         if (arrive > from && arrive <= to)
-            out.push_back({d, f.strength, f.ground});
+            out.push_back({d, f.strength, f.ground, f.pos});
     }
     return out;
 }

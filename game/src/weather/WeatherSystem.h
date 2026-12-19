@@ -184,7 +184,7 @@ public:
     float flashAt(glm::vec3 eye) const;
     // Thunder reaching `ear` since the last call with the same `since` time:
     // each flash's thunder arrives distance / 343 m/s later. W4's audio plays these.
-    struct Thunder { float distance; float strength; bool ground; };
+    struct Thunder { float distance; float strength; bool ground; glm::vec3 from{0.0f}; }; // from: the flash
     std::vector<Thunder> thunderBetween(glm::vec3 ear, float fromClock, float toClock) const;
 
     Regime regime() const { return m_regime; }
