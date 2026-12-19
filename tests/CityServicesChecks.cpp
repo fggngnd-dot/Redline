@@ -815,6 +815,11 @@ int main()
             const glm::vec2 at = watchSpot(*site);
             sim.dropPlayerAt(at.x, at.y, 0.0f);
         }
+        // The city hands out crews once a second: at this speed a site nobody has taken on yet would see to itself first.
+        run(sim, 5.0f, [&] {
+            const Site* s = siteOf(id);
+            return !s || s->crewed;
+        });
         sites.speed = 150.0f; // (the stages' own working hours go by fast; the crews don't)
         int maxStage = site ? int(site->stage) : 0;
         bool crewedSeen = false, hammering = false, atSpot = false, kneeling = false, dumpTruck = false, fillTipped = false;

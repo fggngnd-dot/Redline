@@ -7,6 +7,7 @@
 #include "../Streets.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
 
@@ -246,13 +247,31 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
         if (a.repositionIn <= 0.0f) {
             a.repositionIn = 0.7f;
             const glm::vec3 look{c.x, w.groundHeight({c.x, c.z}) + 1.2f, c.z};
+            // Nobody in sight: where the streets can be seen along too, as far out as they may have got by now.
+            const float lost = a.eyesOn ? 0.0f : m_wanted.sinceSeen(time);
+            const float out = std::clamp(lost * 14.0f, 0.0f, 150.0f);
+            std::array<glm::vec3, 4> along;
+            int streets = 0;
+            if (out > 20.0f) {
+                const float pitch = w.pitch();
+                const glm::vec2 rel = (glm::vec2(c.x, c.z) - w.origin() - glm::vec2(w.roadWidth() * 0.5f)) / pitch;
+                const glm::vec2 at = streets::junctionCentre(w, int(std::round(rel.x)), int(std::round(rel.y)));
+                for (const glm::vec2 d : {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)}) {
+                    // (Down the street itself, level with the spot they were seen at.)
+                    const glm::vec2 p = (d.x != 0.0f ? glm::vec2(c.x, at.y) : glm::vec2(at.x, c.z)) + d * out;
+                    along[size_t(streets++)] = {p.x, w.groundHeight(p) + 1.2f, p.y};
+                }
+            }
             float best = -1e9f, bestAngle = a.orbit, bestRadius = a.orbitRadius;
             for (float radius : {65.0f, 40.0f, 18.0f})
                 for (int i = 0; i < 12; ++i) {
                     const float angle = a.orbit + float(i) * kPi / 6.0f;
                     const glm::vec2 p = spot(angle, radius);
-                    const bool open = sees(physics, {p.x, std::max(a.position.y, look.y + 75.0f), p.y}, look);
-                    const float score = (open ? 100.0f : 0.0f) - glm::length(p - xz(a.position)) * 0.4f + radius * 0.15f;
+                    const glm::vec3 eye{p.x, std::max(a.position.y, look.y + 75.0f), p.y};
+                    float open = sees(physics, eye, look) ? 100.0f : 0.0f;
+                    for (int k = 0; k < streets; ++k)
+                        open += sees(physics, eye, along[size_t(k)]) ? 60.0f : 0.0f;
+                    const float score = open - glm::length(p - xz(a.position)) * 0.4f + radius * 0.15f;
                     if (score > best) {
                         best = score;
                         bestAngle = angle;

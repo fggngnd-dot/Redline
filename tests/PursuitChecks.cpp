@@ -215,16 +215,16 @@ int main(int argc, char** argv)
     const float yaw = std::atan2(dir.x, dir.y);
     const int usualCars = sim.traffic().maxCars;
     auto startAt = [&](float along, bool quiet = true) {
-        sim.traffic().clear();
+        sim.resetAfterStressTest(); // (the last scene's wrecks, arrest and crowds would bleed into this one)
         sim.traffic().maxCars = quiet ? 0 : usualCars; // an empty street: only the chase
+        const glm::vec2 p = lane + dir * along;
+        sim.dropPlayerAt(p.x, p.y, 0.0f);
+        run(sim, 1.0f, idleInput);
         services.standDown();
         services.wanted().clear();
         services.record().clear();
         services.clear(sim.traffic(), const_cast<PedestrianSystem&>(sim.pedestrians()));
         g_heard.clear();
-        const glm::vec2 p = lane + dir * along;
-        sim.dropPlayerAt(p.x, p.y, 0.0f);
-        run(sim, 1.0f, idleInput);
         sim.spawnPlayerInCar(0, {p.x, world->groundHeight(p) + 0.6f, p.y}, yaw);
         run(sim, 1.0f, brakeInput);
     };
@@ -339,6 +339,7 @@ int main(int argc, char** argv)
 
     if (scene("Boxed in")) {
         startAt(45.0f);
+        sim.godMode = true; // (a hard knock on the way mustn't send him to hospital before the arrest)
         services.requestTrafficStop(false);
         run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
         sim.reportPlayer(2);
@@ -346,6 +347,8 @@ int main(int argc, char** argv)
         const float took = run(sim, 60.0f, brakeInput, [&] { return sim.busted(); });
         check(heard("Out of the car"), "the officers got out and came up to the car", took);
         check(sim.busted(), "and pulled the driver out: busted at the wheel", took);
+        sim.godMode = false;
+        run(sim, 10.0f, idleInput, [&] { return !sim.busted(); }); // let go at the station now, not partway into the next scene
     }
 
     if (scene("A speed trap")) {
