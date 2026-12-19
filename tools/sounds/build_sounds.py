@@ -74,6 +74,8 @@ SOUNDS = [
     ('cars/crash_glass', 'hit', [T(592388, 0.0, 2.2)]),
     ('cars/crash_light', 'hit', [T(329516, 0.12, 1.70), T(321482, 0.08, 1.30)]),
     ('cars/tyre_squeal', 'loop', [T(71739, 5.0, 8.0)]),
+    # A bare rim grinding on the road once the tyre has shredded away (vehicle V1): a car body sliding on concrete
+    ('cars/rim_scrape', 'loop', [T(675481, 3.0, 11.0)]),
     ('cars/road', 'loop', [T(591079, 30.0, 38.0)]),
     ('cars/horn_hold', 'loop', [T(217138, 0.40, 1.20)]),
     ('cars/horn_start', 'hit', [T(217138, 0.02, 0.42)]),
@@ -128,6 +130,23 @@ SOUNDS = [
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),
                                         T(376828, 3.0, 19.0), T(796529, 12.5, 30.0), T(796529, 110.5, 125.0)]),
+    # Boats and water (water milestone 6): engines recorded on real boats (a river boat's
+    # outboard heard from the bank, one aboard at full chat, a fishing boat ticking over,
+    # a marine diesel, a jet ski), the water against the hull, splashes, a swimmer,
+    # a lake heard from under the surface
+    ('boats/outboard', 'loop', [T(690161, 60.0, 100.0)]),
+    ('boats/outboard_onboard', 'loop', [T(637744, 10.0, 50.0)]),
+    ('boats/idle', 'loop', [T(451396, 3.0, 33.0)]),
+    ('boats/diesel', 'loop', [T(264864, 2.0, 32.0)]),
+    ('boats/jetski', 'loop', [T(212441, 4.6, 8.6)]),
+    ('boats/hull_slap', 'amb', [T(637206, 4.0, 36.0)]),
+    ('boats/bow_rush', 'amb', [T(852108, 3.0, 45.0)]),
+    ('water/splash_big', 'hit', [T(434978, 0.0, 3.5), T(280220, 0.25, 2.2)]),
+    ('water/splash_small', 'hit', [T(280219, 0.0, 1.6), T(9508, 0.0, 2.0)]),
+    ('water/sink_gulp', 'hit', [T(173439, 0.0, 5.6)]),
+    ('water/swim', 'amb', [T(438845, 2.0, 40.0)]),
+    ('water/underwater', 'amb', [T(197751, 14.0, 56.0)]),
+    ('water/bubbles', 'amb', [T(16740, 0.0, 12.0)]),
     # How a gunshot rings in each kind of space: reflections from real impulse
     # responses (a clap between five-storey blocks, a clap in an alley, a
     # balloon in a big room, one in a concrete stairwell)

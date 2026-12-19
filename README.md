@@ -10,7 +10,9 @@ Drawn on 2026-12-19 by the README shots job (Linux, software OpenGL), redrawn ev
 <tr><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-on-fire.jpg" alt="A walk-up on fire at night"><br><sub>A walk-up on fire at night</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/gas-station-fire.jpg" alt="A gas station fire at night"><br><sub>A gas station fire at night</sub></td><td width="50%"><img src="docs/screenshots/latest/kaskaw-point.jpg" alt="Kaskaw Point Nuclear Generating Station"><br><sub>Kaskaw Point Nuclear Generating Station</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: green-grey sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: green-grey sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/cooling-tower-collapse.jpg" alt="A Kaskaw Point cooling tower coming down, three seconds in"><br><sub>A Kaskaw Point cooling tower coming down, three seconds in</sub></td><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/ironback-forest.jpg" alt="Pine woods in the Ironback foothills, drawn from the shared tree library"><br><sub>Pine woods in the Ironback foothills, drawn from the shared tree library</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 
@@ -67,6 +69,17 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Water and boats
+
+Lake Kaskaw is one shared sea: the waves the boats ride are the waves you see, built from the wind
+blowing across the lake (choppier the further it blows and the harder a storm pushes it). Twelve boats,
+from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes, plane, slam, roll
+in each other's wakes, take holes from gunfire and blasts, flood and sink. You can swim, dive and run out
+of breath. Every engine, splash and slap of water on a hull is a real recording.
+
+![The Lakefront Lightning 39 flat out: spray off the bow, the wake breaking up behind](docs/screenshots/water-lightning-spray.jpg)
+![A Big Shoulders 25 shot through the bottom, settling at the dock as the cockpit fills](docs/screenshots/water-sinking.jpg)
 
 ## Street dice: shooting craps on the curb
 
@@ -348,7 +361,7 @@ Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mappi
 
 - **Volumetric clouds**: a layer of cumulus 1.5-3.4 km up, ray-marched in the sky pass (36 steps, 4 toward the sun for self-shadowing, forward-scattering silver linings, fading into the haze), drifting with the wind. Both renderers.
 - **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Kaskaw's own weather drives it now (see Weather below).
-- **Weather** (`game/src/weather/`, weather overhaul W1-W4): a seasonal day-by-day regime (fair, overcast, showers, fronts, thunderstorms, squall lines, fog, lake effect, tropical storms) plus storm cells that grow, pour, flash and drift east, so one side of the island can be stormy while the other is sunny. Under a storm the sky closes into a low green-grey dome; rain hides the distance by how hard it falls (Shipley's rain extinction) and sweeps past in sheets; roads run with water; cars throw up spray. Real recorded rain, storm wind and thunder that arrives at the speed of sound. Flags: `--weather NAME`, `--storm-here`, `--supercell-here`, `--weather-speed S`, `--month M`.
+- **Weather** (`game/src/weather/`, weather overhaul W1-W4): a seasonal day-by-day regime (fair, overcast, showers, fronts, thunderstorms, squall lines, fog, lake effect, tropical storms) plus storm cells that grow, pour, flash and drift east, so one side of the island can be stormy while the other is sunny. Under a storm the sky closes into a low, dark blue-grey dome (green only before a tornado, under a strong supercell); rain hides the distance by how hard it falls (Shipley's rain extinction) and sweeps past in sheets; roads run with water; cars throw up spray. Real recorded rain, storm wind and thunder that arrives at the speed of sound. Flags: `--weather NAME`, `--storm-here`, `--supercell-here`, `--weather-speed S`, `--month M`.
 - **Northern lights** over the far north of the island at night, stronger the further north you are, plus **stars** and a smaller moon glow.
 - Flags: `--clouds C` (0 clear .. 1 overcast), `--aurora A` (0..1) force them for screenshots.
 

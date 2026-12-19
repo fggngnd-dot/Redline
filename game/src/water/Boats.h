@@ -16,6 +16,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -24,6 +25,14 @@
 namespace sandbox::water {
 
 class WaterSystem;
+
+// What the hull is built of: how a bullet goes through it (water milestone 4).
+enum class HullMaterial : int {
+    Fibreglass, // shatters: a small hole going in, a ragged one coming out
+    Aluminium,  // clean holes the size of the round
+    Polyethylene, // rotomoulded plastic (a jet ski's hull): the hole half closes behind the round
+    Steel,      // a tug's plate: small arms just spark off it
+};
 
 struct BoatDesign {
     std::string name;   // "Big Shoulders 25"
@@ -67,6 +76,14 @@ struct BoatDesign {
     glm::vec3 helmSeat{0.0f, 1.25f, -0.35f};  // the helmsman's hips, hull frame
     float deckY = 0.62f;                      // cockpit sole above the keel
     float maxRpm = 5800.0f;
+    // Damage (water milestone 4).
+    HullMaterial material = HullMaterial::Fibreglass;
+    float flotation = 0.0f;   // m³ of closed-cell foam / sealed air chambers inside the hull (level flotation):
+                              // swamped, it still floats
+    float collar = 0.0f;      // m³ of air in a RIB's inflatable collar (five chambers; shot, a chamber goes soft)
+    bool sealed = false;      // a closed hull (jet ski, pontoon tubes, catamaran sponsons): no open cockpit for
+                              // a sea to pour over the gunwale; it floods only through holes
+    float bilgePump = 0.0f;   // m³/s the bilge pumps move (1100 gph = 0.0012)
     // Looks (BoatMeshes).
     glm::vec3 hullColour{0.93f, 0.93f, 0.91f};
     glm::vec3 stripeColour{0.06f, 0.16f, 0.32f};
@@ -98,6 +115,15 @@ struct BoatControls {
     float steer = 0.0f;    // -1 full left .. +1 full right
 };
 
+// A hole in the hull (hull frame), and how big it is.
+struct BoatHole {
+    glm::vec3 at{0.0f};
+    float area = 0.0f; // m²
+};
+
+// What a round is, for the hole it leaves in a hull.
+enum class BoatRound : int { Handgun, Smg, Rifle, Shotgun, Arrow };
+
 struct Boat {
     uint32_t id = 0;
     int model = 0;
@@ -119,6 +145,16 @@ struct Boat {
     float propDepth = 0.0f;    // m below the surface (negative: out of the water, ventilating)
     float slamShake = 0.0f;    // decays: camera kick and the thump
     bool asleep = false;       // tied up far from anyone: held still, no water forces worked out
+    // Damage (water milestone 4).
+    std::vector<BoatHole> holes;
+    float flood = 0.0f;        // m³ of water aboard
+    float floodLevel = 0.0f;   // its surface (world y), while there is any
+    float capacity = 0.0f;     // m³ it could hold before it pours over the side (last worked out)
+    float inflow = 0.0f;       // m³/s coming in right now (holes, over the gunwale, less the pumps)
+    float collarLeft = 1.0f;   // share of a RIB's collar still holding air
+    int collarChambers = 0x1f; // the five chambers, bit set = still up
+    bool engineDrowned = false; // water over the engine: it stops and won't start again
+    bool sunk = false;         // gone under: the whole gunwale below the surface
 };
 
 class BoatSystem {
@@ -157,12 +193,31 @@ public:
     void leave(Boat& b);
     void take(Boat& b); // someone at the helm: lines off, anchor up
 
+    // --- Damage (water milestone 4) ---
+    // A round that struck the boat at `point` (world) flying along `dir`: a hole where it went into
+    // the hull and, if it carried on through, a bigger one where it came out (a shot down into the
+    // cockpit goes out through the bottom). Below the waterline the water stops a round within a
+    // foot or so. Steel takes no holes from small arms. Returns how many holes it made.
+    int shoot(Boat& b, const glm::vec3& point, const glm::vec3& dir, BoatRound round, WaterSystem& water);
+    // A blast (Simulation::blastAt: radius m, strength as there): holes torn in hulls near it and a shove.
+    void blast(const glm::vec3& centre, float radius, float strength);
+    // The boat whose hull a point (a bullet's hit) is on, within `reach`.
+    Boat* struck(const glm::vec3& point, float reach = 0.25f);
+    // Share of the water it can hold that is aboard (0 dry .. 1 full).
+    float floodShare(const Boat& b) const { return b.capacity > 0.0f ? std::min(b.flood / b.capacity, 1.0f) : 0.0f; }
+
 private:
     redline::physics::PhysicsWorld& m_physics;
     std::vector<std::unique_ptr<Boat>> m_boats;
     std::vector<JPH::RefConst<JPH::Shape>> m_shapes; // per model
     uint32_t m_nextId = 1;
     std::vector<WakeRing> m_wakeRings; // scratch: the rings reaching the boat being worked out
+    HydroMemory m_floodScratch;        // scratch for the water inside
+    // The water inside: how much comes in this step, where its surface lies, and the push of
+    // its weight on the hull (world force, at a point in the hull frame) for the substeps.
+    void flooding(Boat& b, const BoatDesign& d, const HullModel& hull, SeaSampler& sea, float dt, glm::vec3& force,
+                  glm::vec3& forceAt);
+    void addHole(Boat& b, const glm::vec3& at, float area);
 };
 
 } // namespace sandbox::water

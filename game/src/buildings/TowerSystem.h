@@ -45,7 +45,8 @@ struct CabPose {
 
 class TowerSystem {
 public:
-    TowerSystem(const World& world, redline::physics::PhysicsWorld& physics);
+    // `layout`: the building's lifts and rooms (e.g. &wheeliesLayout(world)); null or no lifts = inactive.
+    TowerSystem(const World& world, redline::physics::PhysicsWorld& physics, const TowerLayout* layout);
     ~TowerSystem();
     TowerSystem(const TowerSystem&) = delete;
     TowerSystem& operator=(const TowerSystem&) = delete;

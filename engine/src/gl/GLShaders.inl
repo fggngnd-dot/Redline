@@ -326,9 +326,9 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
         sunT *= 1.0 - 0.9 * uStorm.x * (1.0 - h * h); // a storm's base sits under kilometres of cloud
         float powder = 1.0 - 0.65 * exp(-d * 5.0);
         vec3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
-        // Storm cloud: deep and full of water, it soaks up the light (the red most, so
-        // what gets through is the storm's green-grey); lightning lights it from inside.
-        scatter *= mix(vec3(1.0), vec3(0.45, 0.58, 0.5), uStorm.x * (1.0 - 0.5 * h));
+        // Storm cloud: deep and full of water, it soaks up the light (a dull blue-grey;
+        // the game tints the sky green only under a tornadic supercell); lightning lights it from inside.
+        scatter *= mix(vec3(1.0), vec3(0.5, 0.54, 0.6), uStorm.x * (1.0 - 0.5 * h));
         scatter += vec3(0.75, 0.8, 1.0) * uStorm.w * 4.0 * (0.4 + 0.6 * valueNoise(p.xz * 0.0004 + vec2(uStorm.w * 3.0)));
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
@@ -519,10 +519,10 @@ float boatWakes(vec2 xz, out vec2 slope, out float foam)
         slope += d / r * dr;
     }
     foam = min(foam, 1.0);
-    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
-    float t = tanh(h / 1.5);
+    // Soft limit, as Wakes.cpp (kWakeLimit): waves break before they stack higher than 0.6 m.
+    float t = tanh(h / 0.6);
     slope *= 1.0 - t * t;
-    return 1.5 * t;
+    return 0.6 * t;
 }
 
 float waveExposure(vec2 xz)
@@ -1285,7 +1285,12 @@ void main()
         float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + vec2(uTime * 0.2, -uTime * 0.15)));
         // A boat's wake: white churned water along its track, breaking up as it spreads.
-        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + vec2(uTime * 0.3, -uTime * 0.2)))) * waveFade);
+        // Dense white right behind the hull; further back it thins to a lace of streaks and
+        // patches (two scales of noise, stretched a little along the drift) before it's gone.
+        float lace = 0.6 * valueNoise(P.xz * 0.55 + vec2(uTime * 0.3, -uTime * 0.2)) +
+                     0.4 * valueNoise(P.xz * vec2(2.1, 1.6) + vec2(-uTime * 0.25, uTime * 0.35));
+        float churn = clamp(wake, 0.0, 1.0);
+        foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
         albedo = mix(albedo, vec3(0.75, 0.78, 0.78), foam);
         roughness = mix(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
@@ -1598,7 +1603,21 @@ void main()
     }
 
     bool haze = (int(max(vDrawParams.w, 0.0) + 0.5) & 256) != 0;
-    if (pane && haze) {
+    bool flame = (int(max(vDrawParams.w, 0.0) + 0.5) & 512) != 0;
+    if (pane && flame) {
+        // Fire (flags 32 + 512): glowing, see-through, soft at the edges, licking
+        // upward. x = opacity, y = heat (1 white-yellow core .. 0 dull red), z = brightness.
+        float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float heat = clamp(vDrawParams.y, 0.0, 1.0);
+        vec2 q = vec2(P.x + P.z * 0.7, P.y * 1.6 - uTime * 3.1);
+        float licks = valueNoise(q * 2.3) * 0.6 + valueNoise(q * 5.1 + 7.3) * 0.4;
+        float t = clamp(heat * (0.55 + 0.6 * nv) + (licks - 0.5) * 0.35, 0.0, 1.0);
+        vec3 ramp = t < 0.5 ? mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.04), t * 2.0)
+                            : mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.86, 0.55), (t - 0.5) * 2.0);
+        color = ramp * max(vDrawParams.z, 0.0) * (0.7 + 0.6 * licks);
+        ambientPart = vec3(0.0);
+        paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.05, 0.75, nv) * smoothstep(0.15, 0.55, licks + nv * 0.4);
+    } else if (pane && haze) {
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);

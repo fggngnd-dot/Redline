@@ -56,6 +56,16 @@ bool canSee(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& 
 EmergencyServices::EmergencyServices(const std::vector<CarModelData>& models, int policeModel, int ambulanceModel, int engineModel)
     : m_models(models), m_policeModel(policeModel), m_ambulanceModel(ambulanceModel), m_engineModel(engineModel)
 {
+    const int truck = carModelWithLivery(Livery::Army), apc = carModelWithLivery(Livery::ArmyApc);
+    m_armyTruckModel = truck >= 0 && truck < int(models.size()) ? truck : policeModel;
+    m_armyApcModel = apc >= 0 && apc < int(models.size()) ? apc : m_armyTruckModel;
+}
+
+int EmergencyServices::modelOf(const ServiceUnit& u) const
+{
+    if (u.army)
+        return u.id % 3 == 0 ? m_armyApcModel : m_armyTruckModel; // one armoured car to two trucks
+    return u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
 }
 
 void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
@@ -141,7 +151,7 @@ void EmergencyServices::say(ServiceEvents& out, const std::string& text) { out.m
 std::string EmergencyServices::callsign(const ServiceUnit& u)
 {
     switch (u.kind) {
-    case UnitKind::Police: return (u.k9 ? "K9 " : "Squad ") + std::to_string(10 + u.id);
+    case UnitKind::Police: return (u.army ? "Guard " : u.k9 ? "K9 " : "Squad ") + std::to_string(10 + u.id);
     case UnitKind::Ambulance: return "Medic " + std::to_string(u.id);
     case UnitKind::FireEngine: return "Engine " + std::to_string(u.id);
     }
@@ -450,15 +460,21 @@ std::string EmergencyServices::hoaxCall(const World& w, const glm::vec3& phone, 
            " on the way: get clear before they arrive.";
 }
 
-int EmergencyServices::roster(const Station& s, UnitKind kind, bool k9)
+int EmergencyServices::roster(const Station& s, UnitKind kind, bool k9, bool army)
 {
     const bool sheriff = s.name.find("Sheriff") != std::string::npos;
+    // The National Guard: the base has a motor pool, each armory a few trucks. Nobody else has soldiers.
+    if (army)
+        return s.kind == StationKind::Army && kind == UnitKind::Police && !k9 ? (s.name.find("Fort") != std::string::npos ? 6 : 3) : 0;
+    if (s.kind == StationKind::Army)
+        return 0;
     if (k9) // one dog team at each police station
         return s.kind == StationKind::Police && kind == UnitKind::Police ? 1 : 0;
     switch (s.kind) {
     case StationKind::Police: return kind == UnitKind::Police ? (sheriff ? 2 : 3) : 0;
     case StationKind::Fire: return kind == UnitKind::FireEngine || kind == UnitKind::Ambulance ? 1 : 0;
     case StationKind::Hospital: return kind == UnitKind::Ambulance ? 2 : 0;
+    case StationKind::Army: return 0;
     }
     return 0;
 }
@@ -477,7 +493,8 @@ int EmergencyServices::freeUnits(const World& w, UnitKind kind) const
     return free;
 }
 
-ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time, bool k9)
+ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec2 scene, uint32_t incidentId, bool siren, float time, bool k9,
+                                         bool army)
 {
     // Every unit drives there for real: out of a station with a vehicle free, or
     // a crew already on the road heading home from another call. Nothing appears
@@ -490,12 +507,12 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         }
         return glm::length(from - scene) * 1.35f / 12.5f; // city blocks, at city speed
     };
-    const float prepare = kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the vehicle
+    const float prepare = army ? 6.0f : kind == UnitKind::Police ? 2.0f : 5.0f; // getting to the vehicle (soldiers mount up)
     const auto& all = services::stations(w);
     int bestStation = -1;
     float best = 1e30f;
     for (size_t i = 0; i < all.size(); ++i) {
-        const int cap = roster(all[i], kind, k9);
+        const int cap = roster(all[i], kind, k9, army);
         if (cap == 0)
             continue;
         // Cheap first: much further in a straight line than the best so far can't win.
@@ -504,7 +521,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
             continue;
         int out = 0;
         for (const auto& u : m_units)
-            if (u->station == int(i) && u->kind == kind && u->k9 == k9)
+            if (u->station == int(i) && u->kind == kind && u->k9 == k9 && u->army == army)
                 ++out;
         if (out >= cap)
             continue;
@@ -519,7 +536,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
     if (m_traffic)
         for (auto& up : m_units) {
             ServiceUnit& o = *up;
-            if (o.kind != kind || o.k9 != k9 || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
+            if (o.kind != kind || o.k9 != k9 || o.army != army || o.phase != ServiceUnit::Phase::Returning || o.crewOut || o.patient)
                 continue;
             const TrafficAgent* a = m_traffic->findAgent(o.agent);
             if (!a || a->mode != TrafficAgent::Mode::Driving)
@@ -540,6 +557,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
         fresh->kind = kind;
         fresh->station = bestStation;
         fresh->k9 = k9;
+        fresh->army = army;
         const Station& home = all[size_t(bestStation)];
         fresh->home = home.bay;
         fresh->homeName = home.name;
@@ -578,7 +596,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
 
 void EmergencyServices::spawnVehicle(const World& w, TrafficSystem& traffic, ServiceUnit& u)
 {
-    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const int model = modelOf(u);
     const glm::vec2 dest = u.staged || !u.staging.x ? drawUpAt(w, u.kind, u.scene) : u.staging;
     TrafficAgent* a = traffic.spawnService(w, model, u.id * 31u, u.spawnAt, dest, u.id);
     if (!a)
@@ -653,16 +671,19 @@ void EmergencyServices::crewOut(const World& w, TrafficSystem& traffic, Pedestri
     u.boardingSince = -1.0f;
     if (!vehiclePose(traffic, u, pos, rot))
         return;
-    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const int model = modelOf(u);
     const CarModelData& md = m_models[size_t(model)];
     const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
     const float yaw = std::atan2(fwd.x, fwd.z);
-    const int count = u.kind == UnitKind::FireEngine ? 3 : u.k9 ? 1 : 2;
+    const int count = u.army ? (modelOf(u) == m_armyApcModel ? 3 : 4) : u.kind == UnitKind::FireEngine ? 3 : u.k9 ? 1 : 2;
     if (u.crew.empty()) {
         for (int i = 0; i < count; ++i) {
             Pedestrian::Role role = Pedestrian::Role::Officer;
             int look = responderLook(ResponderLook::OfficerMale);
-            if (u.kind == UnitKind::Police) {
+            if (u.army) {
+                const ResponderLook l[3] = {ResponderLook::Soldier, ResponderLook::Soldier2, ResponderLook::SoldierFemale};
+                look = responderLook(l[(u.id + uint32_t(i)) % 3]);
+            } else if (u.kind == UnitKind::Police) {
                 const ResponderLook l[3] = {ResponderLook::OfficerMale, ResponderLook::OfficerFemale, ResponderLook::OfficerMale2};
                 look = responderLook(l[(u.id + uint32_t(i)) % 3]);
             } else if (u.kind == UnitKind::Ambulance) {
@@ -709,7 +730,7 @@ bool EmergencyServices::crewAboard(TrafficSystem& traffic, PedestrianSystem& peo
     glm::quat rot;
     if (!vehiclePose(traffic, u, pos, rot))
         return true;
-    const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
+    const int model = modelOf(u);
     const CarModelData& md = m_models[size_t(model)];
     if (u.boardingSince < 0.0f)
         u.boardingSince = m_time;
@@ -812,7 +833,7 @@ void EmergencyServices::watch(const PhysicsWorld& physics, TrafficSystem& traffi
             const bool heard = d.kind == Disturbance::Kind::Gunshot && dist < 60.0f;
             if (!heard && (glm::dot(to, e.facing) < -0.2f || !canSee(physics, e.at, d.position + glm::vec3(0, 0.5f, 0))))
                 continue;
-            const int stars = d.kind == Disturbance::Kind::Gunshot ? 3 : d.kind == Disturbance::Kind::WeaponShown ? 2 : 2;
+            const int stars = d.stars != 0 ? int(d.stars) : d.kind == Disturbance::Kind::Gunshot ? 3 : 2;
             crime(stars, player.feet, time, player.description, !heard || canSee(physics, e.at, player.chest));
             break;
         }
@@ -911,7 +932,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     if (m_wanted.stars() > starsBefore && wasActive)
         say(out, "Wanted level up: " + std::to_string(m_wanted.stars()) + (m_wanted.stars() == 1 ? " star" : " stars"));
     if (m_wanted.stars() > m_starsOnAir && m_wanted.active()) {
-        const int s = std::clamp(m_wanted.stars(), 0, 5);
+        const int s = std::clamp(m_wanted.stars(), 0, WantedLevel::kMaxStars);
         const uint32_t seed = m_radioSeed++;
         const char* ramp = s == 2 ? radio::pick(seed, {"All units, suspect is now wanted on multiple counts. Additional units, respond.",
                                                        "Be advised, suspect is wanted in connection with several incidents. Additional units responding."})
@@ -919,10 +940,16 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
                                                        "Priority traffic. Suspect is armed and dangerous. All units, use caution."})
                          : s == 4 ? radio::pick(seed, {"All available units respond. Officers are requesting backup.",
                                                        "Priority traffic. All available units, officers need assistance."})
-                                  : radio::pick(seed, {"All units, all units. Maximum response. Tactical teams are rolling.",
-                                                       "Priority traffic, all units. Air support and tactical are en route."});
-        if (s >= 2 && m_starsOnAir > 0)
+                         : s == 5 ? radio::pick(seed, {"All units, all units. Maximum response. Tactical teams are rolling.",
+                                                       "Priority traffic, all units. Air support and tactical are en route."})
+                                  : radio::pick(seed, {"All units, be advised: the Governor has activated the Kaskaw National Guard. "
+                                                       "Military units are rolling out of Fort Ironclad. Keep the channel clear.",
+                                                       "Priority traffic. The National Guard is deploying from Fort Ironclad and the armories. "
+                                                       "All units, hold the perimeter and give them room."});
+        if (s >= 2 && (m_starsOnAir > 0 || s >= WantedLevel::kArmyStars))
             dispatchSays(time + 1.0f, ramp, s >= 4);
+        if (s >= WantedLevel::kArmyStars)
+            say(out, "SIX STARS: the National Guard is coming for you");
         m_starsOnAir = s;
     }
     if (!m_wanted.active() && wasActive) {
@@ -992,12 +1019,22 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     // Enough police for the wanted level, sent to where the suspect was last placed.
     if (m_wanted.active() && time >= m_nextPoliceAt && m_mode != DispatchMode::Down) {
         int hunting = 0;
+        int soldiers = 0;
         for (const auto& u : m_units)
             if (u->kind == UnitKind::Police && !u->k9 && u->incident == 0 && u->phase != ServiceUnit::Phase::Returning)
-                ++hunting;
+                ++(u->army ? soldiers : hunting);
+        // Six stars: the National Guard as well, a truck or armoured car at a time (on top of the police).
+        if (m_wanted.stars() >= WantedLevel::kArmyStars && soldiers < kArmyUnits) {
+            if (ServiceUnit* g = dispatch(w, UnitKind::Police, xz(m_wanted.lastKnown()), 0, true, time, false, true)) {
+                if (time - m_armyOnAirAt > 45.0f) {
+                    m_armyOnAirAt = time;
+                    say(out, "The National Guard is rolling out of " + g->homeName + ", ETA " + seconds(g->eta));
+                }
+            }
+        }
         // More stars, more cars: 1, 2, 3, 5, then everything they've got.
-        static const int kUnits[6] = {0, 1, 2, 3, 5, 7};
-        const int want = std::min(maxPolice, kUnits[std::clamp(m_wanted.stars(), 0, 5)]);
+        static const int kUnits[WantedLevel::kMaxStars + 1] = {0, 1, 2, 3, 5, 7, 8};
+        const int want = std::min(maxPolice, kUnits[std::clamp(m_wanted.stars(), 0, WantedLevel::kMaxStars)]);
         if (hunting < want) {
             ServiceUnit* u = dispatch(w, UnitKind::Police, xz(m_wanted.lastKnown()), 0, true, time);
             if (!u) {
@@ -1388,22 +1425,31 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 crime(3, player.feet, time, player.description, true);
                 say(out, "Officer: \"Drop the weapon!\" (you aimed at police: 3 stars)");
             }
-            if ((dangerous && (armed || m_wanted.stars() >= 4)) || aimedAt) {
+            if ((dangerous && (armed || m_wanted.stars() >= 4)) || aimedAt || u.army) {
                 // Armed and dangerous: take cover behind distance and shoot.
-                // (Unarmed, even after a shooting, they try to take you in alive.)
+                // (Unarmed, even after a shooting, they try to take you in alive. Soldiers at six
+                // stars don't: they shoot, in short rifle bursts, from further off.)
                 cs.task = Task::Shoot;
                 o.action = A::AimPistol;
-                o.hasGoal = dist > 22.0f;
+                o.hasGoal = dist > (u.army ? 35.0f : 22.0f);
                 o.goal = xz(player.feet);
-                o.speed = 3.2f;
-                o.arriveWithin = 18.0f;
+                o.speed = u.army ? 3.6f : 3.2f;
+                o.arriveWithin = u.army ? 28.0f : 18.0f;
                 cs.shootIn -= dt;
-                if (cs.shootIn <= 0.0f && dist < 45.0f && !p->disarmed && canSee(physics, eye, player.chest)) {
+                const float reach = u.army ? 85.0f : 45.0f;
+                if (cs.shootIn <= 0.0f && dist < reach && !p->disarmed && canSee(physics, eye, player.chest)) {
                     Random rng(hashOf(p->id, uint64_t(time * 100.0f)));
-                    cs.shootIn = rng.range(0.55f, 1.3f);
+                    // A rifle burst: three rounds close together, then a pause to re-aim.
+                    if (u.army)
+                        cs.shootIn = (++cs.burst % 3 != 0) ? rng.range(0.09f, 0.13f) : rng.range(0.7f, 1.4f);
+                    else
+                        cs.shootIn = rng.range(0.55f, 1.3f);
                     const glm::vec3 muzzle = p->bones[ForeArmR].position +
                                              p->bones[ForeArmR].rotation * glm::vec3(0.0f, -0.42f, 0.0f);
-                    out.shots.push_back(muzzle);
+                    if (u.army)
+                        out.rifleShots.push_back({muzzle, player.chest + glm::vec3(rng.range(-0.6f, 0.6f), rng.range(-0.4f, 0.5f), rng.range(-0.6f, 0.6f))});
+                    else
+                        out.shots.push_back(muzzle);
                     o.lastShot = time;
                     if (time - m_lastShotsOnAir > 15.0f) {
                         m_lastShotsOnAir = time;
@@ -1418,13 +1464,13 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     g.radius = 80.0f;
                     out.disturbances.push_back(g);
                     const float speed = glm::length(xz(player.velocity));
-                    float hit = 0.62f - dist * 0.011f - speed * 0.045f;
+                    float hit = (u.army ? 0.5f : 0.62f) - dist * (u.army ? 0.005f : 0.011f) - speed * 0.045f;
                     if (player.car)
                         hit *= 0.35f;
                     if (player.down)
                         hit *= 0.6f;
                     if (rng.chance(std::clamp(hit, 0.06f, 0.7f))) {
-                        const float dmg = rng.range(9.0f, 17.0f);
+                        const float dmg = u.army ? rng.range(14.0f, 24.0f) : rng.range(9.0f, 17.0f); // 5.56 rifle vs 9 mm
                         // Where it lands: mostly centre mass, sometimes a limb, now and then the head.
                         const float z = rng.range(0.0f, 1.0f);
                         out.playerDamage += dmg;

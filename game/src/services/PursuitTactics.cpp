@@ -9,6 +9,8 @@
 #include "../CarModels.h"
 #include "../Random.h"
 
+#include <redline/Log.h>
+
 #include <algorithm>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -336,7 +338,7 @@ void EmergencyServices::stepSpikes(CarSystem& cars, const PlayerStatus& player, 
         }
         for (const auto& c : cars.cars())
             if (c->id == m_leaks[i].carId && !c->vehicle->flat(m_leaks[i].wheel)) {
-                c->vehicle->puncture(m_leaks[i].wheel);
+                c->vehicle->deflate(m_leaks[i].wheel); // the quills have let it all out: flat, no bang
                 out.tyresGone.push_back({c->id, c->wheels[size_t(m_leaks[i].wheel)].position});
             }
         m_leaks.erase(m_leaks.begin() + std::ptrdiff_t(i));
@@ -623,7 +625,16 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     CrewState& cs = m_crew[p->id];
     const glm::vec3 carAt = player.car->current.position;
     const glm::quat rot = player.car->current.rotation;
-    const glm::vec3 door = carAt + rot * m_models[size_t(player.car->model)].driverDoor;
+    if (member == 0 && cs.task != Task::Chase && cs.task != Task::Arrest) { // (newly sent to the door)
+        cs.doorFor = 0.0f;
+        cs.slot = 0;
+    }
+    // The driver's door, or the passenger's if the driver's side can't be reached (the
+    // car spun up against a wall, a parked car or a squad car).
+    glm::vec3 doorAt = m_models[size_t(player.car->model)].driverDoor;
+    if (cs.slot == 1)
+        doorAt.x = -doorAt.x;
+    const glm::vec3 door = carAt + rot * doorAt;
     o.hasFace = true;
     o.face = carAt + glm::vec3(0.0f, 1.0f, 0.0f);
     o.hasGoal = true;
@@ -643,7 +654,18 @@ bool EmergencyServices::boxedIn(PedestrianSystem& people, const PlayerStatus& pl
     }
     o.goal = xz(door);
     o.arriveWithin = 0.5f;
-    const bool atDoor = glm::length(xz(p->position) - xz(door)) < 1.3f;
+    const float fromDoor = glm::length(xz(p->position) - xz(door));
+    // Held up close to the car for a while (the door's against something, or the car's
+    // in the way of the walk round): reaching in from a little further off will do.
+    const float reach = 1.3f + std::clamp((cs.doorFor - 20.0f) * 0.1f, 0.0f, 1.2f);
+    const bool atDoor = fromDoor < reach;
+    if (atDoor) {
+        cs.doorFor = 0.0f;
+    } else if ((cs.doorFor += dt) > 10.0f && cs.doorFor - dt <= 10.0f) {
+        cs.slot = cs.slot == 1 ? 0 : 1; // try the other side
+        redline::log::info(std::string("Police: can't get to the ") + (cs.slot == 1 ? "driver's" : "passenger's") + " door (" +
+                           std::to_string(int(fromDoor * 10.0f) / 10.0f).substr(0, 4) + " m off), trying the other side");
+    }
     cs.task = atDoor ? Task::Arrest : Task::Chase;
     o.action = atDoor ? A::Cuff : A::PistolLow;
     if (atDoor && arrests && m_doorStep != time) {

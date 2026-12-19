@@ -68,6 +68,7 @@ struct Watcher {
     bool fired = false;         // the alert was sent (until it drains again)
     bool officer = false;
     bool camera = false;
+    bool weapon = false;        // what they saw was a weapon (they keep their distance: no walking over)
     uint32_t bodySeen = 0;      // a body they found (no second report)
     float bodyMeter = 0.0f;
     float touched = 0.0f;       // game time last updated (stale entries are dropped)

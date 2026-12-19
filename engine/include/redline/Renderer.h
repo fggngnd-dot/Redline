@@ -133,7 +133,9 @@ struct MeshInstance {
     // 64: on the city's power grid (blackouts put its lights out; the static world has it).
     // 128: wild grass (thins out with distance, dithered, so its edge never shows).
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
-    // 512 on water: the moving wave patch round the camera.
+    // 512 with 32: fire, glowing and see-through, licking upward: x = opacity,
+    // y = heat (1 white-yellow .. 0 dull red), z = brightness.
+    // 512 without 32, on water: the moving wave patch round the camera.
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).

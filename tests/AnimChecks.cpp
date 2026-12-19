@@ -6,6 +6,7 @@
 #include "HairSim.h"
 #include "HumanBody.h"
 #include "combat/Weapons.h"
+#include "motion/Emotes.h"
 #include "motion/Hands.h"
 
 #include <redline/Skinning.h>
@@ -261,6 +262,69 @@ int main()
         check(angleBetween(partial.local[UpperArmL], glm::quat(1, 0, 0, 0)) > 0.05f &&
                   angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]) > 0.05f,
               "half-weight IK goes part way", angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]));
+    }
+
+    // --- Emotes: gestures from the emote wheel ---
+    {
+        using namespace sandbox::motion;
+        auto handsFor = [&](Emote e, float t) {
+            EmotePlay play;
+            play.start(e);
+            for (float x = 0.0f; x < t; x += 1.0f / 60.0f)
+                play.step(1.0f / 60.0f);
+            HumanoidPose pose;
+            applyEmote(play, rig, pose, feet, facing);
+            std::array<BoneTransform, BoneCount> core;
+            rig.poseToWorld(pose, feet, facing, core);
+            std::array<BoneTransform, DetailCount> detail;
+            detailTransforms(core, DetailPose{}, defaultDetailRig(), detail);
+            return std::make_pair(core, detail);
+        };
+        const glm::vec3 fwd = facing * glm::vec3(0, 0, 1);
+        int named = 0;
+        for (int e = 0; e < kEmoteCount; ++e)
+            named += emoteInfo(Emote(e)).name && *emoteInfo(Emote(e)).name ? 1 : 0;
+        check(named == kEmoteCount, "every emote has a name on the wheel", named);
+
+        auto [restCore, restDetail] = handsFor(Emote::Wave, 0.0f);
+        const float restHand = restDetail[HandR].position.y;
+        auto [waveCore, waveDetail] = handsFor(Emote::Wave, 1.0f);
+        check(waveDetail[HandR].position.y > waveCore[UpperArmR].position.y + 0.15f, "a wave lifts the right hand over the shoulder (m)",
+              waveDetail[HandR].position.y - waveCore[UpperArmR].position.y);
+        check(std::abs(waveDetail[HandL].position.y - restDetail[HandL].position.y) < 0.02f, "and leaves the left hand down",
+              waveDetail[HandL].position.y - restDetail[HandL].position.y);
+        check(restHand < waveCore[Pelvis].position.y + 0.1f, "before it fades in the hand still hangs", restHand);
+
+        auto [hipCore, hipDetail] = handsFor(Emote::HandsOnHips, 1.0f);
+        const float hipGap = std::abs(hipDetail[HandL].position.y - hipCore[Pelvis].position.y);
+        check(hipGap < 0.2f, "hands on hips: the hands sit at the hips (m)", hipGap);
+
+        auto [salCore, salDetail] = handsFor(Emote::Salute, 1.0f);
+        check(glm::length(salDetail[HandR].position - salCore[Head].position) < 0.3f, "a salute brings the hand to the brow (m)",
+              glm::length(salDetail[HandR].position - salCore[Head].position));
+
+        auto [ptCore, ptDetail] = handsFor(Emote::Point, 1.2f);
+        check(glm::dot(ptDetail[HandR].position - ptCore[UpperArmR].position, fwd) > 0.4f, "pointing reaches out in front (m)",
+              glm::dot(ptDetail[HandR].position - ptCore[UpperArmR].position, fwd));
+
+        EmotePlay once;
+        once.start(Emote::ThumbsUp);
+        int frames = 0;
+        while (once.active() && frames < 600) {
+            once.step(1.0f / 60.0f);
+            ++frames;
+        }
+        check(!once.active() && frames > 100, "a short emote plays once and ends (frames)", frames);
+        EmotePlay held;
+        held.start(Emote::CrossArms);
+        for (int i = 0; i < 600; ++i)
+            held.step(1.0f / 60.0f);
+        check(held.active() && held.blend > 0.99f, "arms crossed holds until you move", held.blend);
+        held.stop();
+        for (int i = 0; i < 120; ++i)
+            held.step(1.0f / 60.0f);
+        check(!held.active(), "and lets go when stopped", held.blend);
+        check(emoteGrips(Emote::ThumbsUp, 0.5f).right == Grip::ThumbsUp, "thumbs up: the thumb is up", 0.0);
     }
 
     // --- The real body: hands and fingers skinned onto it ---

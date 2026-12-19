@@ -600,6 +600,55 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+    // ---- The Kaskaw National Guard (six stars only; after everything else so no model id moves) ----
+    { // A troop truck: the medium-duty chassis, olive drab, a canvas-covered cargo body over
+      // benches (the kit, below), big off-road tyres and a lot of torque.
+        CarDesign d = rollback;
+        d.make = "Am-General-ly";
+        d.model = "Hum-Drum Troop Carrier";
+        d.livery = Livery::Army;
+        d.chromeTrim = false;
+        d.blackCladding = true;
+        d.clearance = 0.42f;
+        d.wheelRadius = 0.56f; d.rimRadius = 0.30f; d.tyreWidth = 0.36f;
+        d.spokes = 6;
+        d.rimColor = {0.16f, 0.18f, 0.12f};
+        d.rimRoughness = 0.8f;
+        d.physics.mass = 10400.0f;
+        d.physics.engineTorque = 1900.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.sound = EngineSound::V8;
+        list.push_back(d);
+    }
+    { // An armoured car: a short, tall, slab-sided box on a heavy 4x4 chassis, slit windows,
+      // a turret with a heavy machine gun on the roof (the kit).
+        CarDesign d = rollback;
+        d.make = "Lenco-Motive";
+        d.model = "BareCat Armoured Car";
+        d.style = BodyStyle::SUV;
+        d.livery = Livery::ArmyApc;
+        d.twoDoors = false;
+        d.bed = false;
+        d.chromeTrim = false;
+        d.blackCladding = true;
+        d.length = 6.10f; d.width = 2.50f; d.frontOverhang = 1.00f; d.wheelbase = 3.70f;
+        d.wheelRadius = 0.55f; d.rimRadius = 0.30f; d.tyreWidth = 0.36f; d.frontTrack = 2.06f; d.rearTrack = 2.06f;
+        d.clearance = 0.40f; d.bumperFront = 0.58f; d.bumperRear = 0.62f;
+        d.beltFront = 1.92f; d.beltRear = 1.98f; d.noseHeight = 1.55f; d.cowlHeight = 1.80f;
+        d.deckHeight = 2.50f; d.tailHeight = 2.45f; d.roofHeight = 2.62f;
+        d.windshieldBase = 1.35f; d.roofFront = 1.75f; d.roofBack = 5.95f; d.backlightBase = 6.02f;
+        d.tumblehome = 0.96f; d.planRoundness = 16.0f; d.noseRake = 0.18f; d.tailRake = 0.02f;
+        d.spokes = 6;
+        d.rimColor = {0.16f, 0.18f, 0.12f};
+        d.rimRoughness = 0.8f;
+        d.physics.mass = 8800.0f;
+        d.physics.engineTorque = 1700.0f;
+        d.physics.drive = DriveLayout::AllWheel;
+        d.physics.centerOfMassHeight = 0.85f;
+        d.physics.frontalArea = 6.2f;
+        d.physics.dragCoefficient = 0.8f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1387,6 +1436,54 @@ MeshData buildWheel(const CarDesign& d, bool far)
     return std::move(mb.data());
 }
 
+// Splits a wheel into its rim (everything metal) and its tyre, and folds the
+// tyre into a flat: below the axle the carcass sags most of the way down to
+// the rim and bulges out sideways, the way a flat looks parked or rolling.
+void splitTyre(const MeshData& wheel, const CarDesign& d, MeshData& rimOnly, MeshData& flat)
+{
+    rimOnly = {};
+    flat = {};
+    rimOnly.origin = flat.origin = wheel.origin;
+    const float R = d.wheelRadius, rr = d.rimRadius;
+    const float keep = 0.25f; // how much of the sidewall's height is left at the bottom
+    auto isTyre = [&](const Vertex& v) {
+        return redline::Material(int(v.material + 0.5f)) == Material::Plain &&
+               glm::length(glm::vec2(v.position.y, v.position.z)) > rr + 0.004f;
+    };
+    std::vector<int32_t> mapRim(wheel.vertices.size(), -1), mapFlat(wheel.vertices.size(), -1);
+    for (size_t i = 0; i + 2 < wheel.indices.size(); i += 3) {
+        const uint32_t a = wheel.indices[i], b = wheel.indices[i + 1], c = wheel.indices[i + 2];
+        const bool tyre = isTyre(wheel.vertices[a]) && isTyre(wheel.vertices[b]) && isTyre(wheel.vertices[c]);
+        MeshData& out = tyre ? flat : rimOnly;
+        std::vector<int32_t>& map = tyre ? mapFlat : mapRim;
+        for (uint32_t o : {a, b, c}) {
+            if (map[o] < 0) {
+                map[o] = int32_t(out.vertices.size());
+                Vertex v = wheel.vertices[o];
+                if (tyre) {
+                    const float r = glm::length(glm::vec2(v.position.y, v.position.z));
+                    const float down = r > 1e-4f ? std::max(0.0f, -v.position.y / r) : 0.0f;
+                    const float sag = down * down;
+                    const float nr = rr + (r - rr) * (1.0f - sag * (1.0f - keep));
+                    const float s = r > 1e-4f ? nr / r : 1.0f;
+                    v.position.y *= s;
+                    v.position.z *= s;
+                    v.position.x *= 1.0f + 0.3f * sag * std::clamp((r - rr) / std::max(R - rr, 1e-3f), 0.0f, 1.0f);
+                    v.color *= 0.9f;
+                }
+                out.vertices.push_back(v);
+            }
+            out.indices.push_back(uint32_t(map[o]));
+        }
+    }
+    for (MeshData* m : {&rimOnly, &flat}) {
+        m->bounds = {};
+        for (const Vertex& v : m->vertices)
+            m->bounds.include(v.position + m->origin);
+    }
+}
+
+
 MeshData buildCaliper(const CarDesign& d)
 {
     redline::MeshBuilder mb;
@@ -2018,6 +2115,8 @@ glm::vec3 liveryBase(Livery l)
         return {0.95f, 0.58f, 0.02f}; // National School Bus Glossy Yellow
     if (l == Livery::Coroner)
         return {0.035f, 0.045f, 0.075f}; // near-black navy
+    if (armyLivery(l))
+        return {0.135f, 0.15f, 0.085f}; // olive drab, flat
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
 }
 
@@ -2045,9 +2144,11 @@ void paintLivery(MeshData& m, const CarDesign& d)
     for (Vertex& v : m.vertices) {
         const glm::vec3 p = v.position;
         Material mat = Material(uint32_t(v.material + 0.5f));
-        if ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
+        const bool apcBox = d.livery == Livery::ArmyApc && mat == Material::CarGlass &&
+                            (p.z < half - 2.2f || p.y > d.beltFront + 0.38f); // armour: slit windows up front only
+        if (apcBox || ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
              d.livery == Livery::Mail) &&
-            mat == Material::CarGlass && p.z < half - 2.75f) {
+            mat == Material::CarGlass && p.z < half - 2.75f)) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
             v.color = glm::vec3(1.0f);
@@ -2141,6 +2242,71 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
         return;
     const float half = d.length * 0.5f, hw = d.width * 0.5f;
     const glm::vec3 black{0.03f, 0.03f, 0.035f}, alloy{0.7f, 0.71f, 0.73f};
+    if (armyLivery(d.livery)) {
+        // The National Guard: no light bar. A troop truck's canvas-covered cargo body; an
+        // armoured car's turret and heavy machine gun.
+        const glm::vec3 olive = liveryBase(d.livery), canvas{0.20f, 0.21f, 0.13f}, gunmetal{0.08f, 0.085f, 0.08f};
+        // A heavy brush guard on the nose either way.
+        mb.box({-hw + 0.25f, 0.45f, half - 0.02f}, {hw - 0.25f, 0.62f, half + 0.16f}, black, Material::Plain);
+        mb.box({-hw + 0.25f, 0.95f, half - 0.02f}, {hw - 0.25f, 1.05f, half + 0.12f}, black, Material::Plain);
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx * (hw - 0.35f) - 0.05f, 0.45f, half}, {sx * (hw - 0.35f) + 0.05f, 1.05f, half + 0.16f}, black, Material::Plain);
+        if (d.livery == Livery::Army) {
+            const float zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.05f;
+            const float floorY = 1.40f, sideY = 1.95f, topY = 3.15f;
+            mb.box({-hw + 0.03f, floorY - 0.14f, zBack}, {hw - 0.03f, floorY, zFront}, olive * 0.8f, Material::Paint);
+            for (float sx : {-1.0f, 1.0f}) // drop sides
+                mb.box({sx > 0 ? hw - 0.08f : -hw + 0.03f, floorY, zBack}, {sx > 0 ? hw - 0.03f : -hw + 0.08f, sideY, zFront}, olive,
+                       Material::Paint);
+            mb.box({-hw + 0.03f, floorY, zFront - 0.08f}, {hw - 0.03f, sideY, zFront}, olive, Material::Paint);
+            // The canvas: sides and roof over five bows, open at the back.
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx > 0 ? hw - 0.07f : -hw + 0.03f, sideY, zBack + 0.05f}, {sx > 0 ? hw - 0.03f : -hw + 0.07f, topY - 0.1f, zFront},
+                       canvas, Material::Plain);
+            mb.box({-hw + 0.03f, topY - 0.12f, zBack + 0.05f}, {hw - 0.03f, topY, zFront}, canvas, Material::Plain);
+            mb.box({-hw + 0.03f, sideY, zFront - 0.06f}, {hw - 0.03f, topY - 0.1f, zFront}, canvas, Material::Plain);
+            if (!far) {
+                for (int i = 0; i < 5; ++i) {
+                    const float z = zBack + 0.1f + float(i) * (zFront - zBack - 0.2f) / 4.0f;
+                    mb.box({-hw + 0.01f, topY - 0.02f, z - 0.03f}, {hw - 0.01f, topY + 0.02f, z + 0.03f}, canvas * 0.7f, Material::Plain);
+                }
+                // Benches down both sides inside, seen through the open back; the tailgate.
+                for (float sx : {-1.0f, 1.0f})
+                    mb.box({sx > 0 ? hw - 0.5f : -hw + 0.1f, floorY + 0.42f, zBack + 0.2f}, {sx > 0 ? hw - 0.1f : -hw + 0.5f, floorY + 0.48f, zFront - 0.2f},
+                           olive * 0.6f, Material::Plain);
+                mb.box({-hw + 0.03f, floorY - 0.2f, zBack - 0.06f}, {hw - 0.03f, floorY + 0.45f, zBack}, olive, Material::Paint);
+                // Spare wheel behind the cab, jerry cans.
+                mb.box({-0.5f, floorY + 0.1f, zFront + 0.02f}, {0.5f, floorY + 1.1f, zFront + 0.3f}, black, Material::Plain);
+            }
+            for (float x : {-hw, hw})
+                for (float z : {zBack, zFront})
+                    out.physics.hullPoints.push_back({x, topY, z});
+        } else {
+            // The turret ring on the roof, the turret, the gun pointing forward and its shield.
+            const float roofZ = half - 0.5f * (d.roofFront + d.roofBack) + 0.4f;
+            const float y = d.roofHeight;
+            mb.cylinder({0.0f, y, roofZ}, 0.62f, 0.14f, olive * 0.85f, Material::Paint, 16);
+            mb.box({-0.48f, y + 0.14f, roofZ - 0.45f}, {0.48f, y + 0.55f, roofZ + 0.40f}, olive, Material::Paint);
+            mb.box({-0.55f, y + 0.14f, roofZ + 0.40f}, {0.55f, y + 0.75f, roofZ + 0.48f}, olive * 0.9f, Material::Paint); // shield
+            mb.box({-0.05f, y + 0.40f, roofZ + 0.48f}, {0.05f, y + 0.50f, roofZ + 1.65f}, gunmetal, Material::Metal);     // barrel
+            mb.box({-0.10f, y + 0.36f, roofZ + 0.30f}, {0.10f, y + 0.56f, roofZ + 0.70f}, gunmetal, Material::Metal);     // receiver
+            if (!far) {
+                // Armour plates bolted down the sides, the rear door, the antenna.
+                for (float sx : {-1.0f, 1.0f})
+                    for (int i = 0; i < 3; ++i) {
+                        const float z0 = -half + 0.6f + float(i) * 1.5f;
+                        mb.box({sx > 0 ? hw - 0.01f : -hw - 0.02f, 0.85f, z0}, {sx > 0 ? hw + 0.02f : -hw + 0.01f, 1.75f, z0 + 1.3f},
+                               olive * 0.92f, Material::Paint);
+                    }
+                mb.box({-0.55f, 0.75f, -half - 0.03f}, {0.55f, 2.15f, -half + 0.01f}, olive * 0.9f, Material::Paint);
+                mb.box({hw - 0.25f, y, -half + 0.4f}, {hw - 0.22f, y + 1.6f, -half + 0.43f}, black, Material::Plain);
+            }
+            for (float x : {-0.55f, 0.55f})
+                for (float z : {roofZ - 0.45f, roofZ + 0.48f})
+                    out.physics.hullPoints.push_back({x, y + 0.75f, z});
+        }
+        return; // (no light bar: hasLightBar stays false)
+    }
     // Light bar on the roof (its lenses are drawn by the game, flashing).
     glm::vec3 bar{0.0f, d.roofHeight + 0.015f, 0.0f};
     float barHalf = hw * 0.62f;
@@ -2614,6 +2780,8 @@ CarModelData buildCarModel(const CarDesign& d)
     }
     out.wheel = buildWheel(d, false);
     out.wheelFar = buildWheel(d, true);
+    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
     out.caliper = buildCaliper(d);
 
     // Physics: the design's engine and handling, with wheels where the body puts them.
@@ -2627,6 +2795,7 @@ CarModelData buildCarModel(const CarDesign& d)
     ps.rearTrack = d.rearTrack;
     ps.wheelRadius = d.wheelRadius;
     ps.wheelWidth = d.tyreWidth;
+    ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};

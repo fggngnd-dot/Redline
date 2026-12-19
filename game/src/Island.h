@@ -8,8 +8,11 @@
 // world is made (a few hundred milliseconds on several threads), then read
 // from anywhere with heightAt(), which is cheap and thread-safe.
 
+#include "IslandShape.h"
+
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
 #include <string>
 #include <functional>
 #include <vector>
@@ -42,7 +45,17 @@ public:
     glm::vec2 slopeAt(glm::vec2 p) const;
     // Signed distance to the nearest shore (positive on land, negative in the water).
     float shoreDistance(glm::vec2 p) const;
+    // In Lake Kaskaw's water (not on one of its islands).
     bool inLake(glm::vec2 p) const;
+
+    // The islands off the coasts and in the lake (IslandShape.h).
+    const std::vector<IsleSpec>& isles() const { return islandshape::isles(); }
+    // Which island this point is on (its index in isles()), or -1: the
+    // mainland or the water. `margin` metres of its shore count too.
+    int isleAt(glm::vec2 p, float margin = 0.0f) const;
+    // Signed distance to the mainland's ocean coast alone (no islands, no
+    // lake): positive inside the mainland's outline.
+    float mainlandDistance(glm::vec2 p) const;
     RiverInfo river(glm::vec2 p) const;
     // 0 in the lowlands, 1 high in the mountains (for rock and snow).
     float mountainAmount(glm::vec2 p) const;
@@ -89,7 +102,17 @@ public:
     float computeHeight(glm::vec2 p) const;
 
 private:
-    float coastDistance(glm::vec2 p) const; // positive inside the island's outline
+    float coastDistance(glm::vec2 p) const; // positive inside the island's outline (islands too)
+    struct IsleField {
+        int index = -1;
+        float d = -1e9f;       // signed distance to its shore (+ on the island)
+        float lateral = 0.0f;  // across the spine, + toward its seaward side
+        float halfWidth = 0.0f;
+    };
+    IsleField isleField(glm::vec2 p) const;         // the nearest island's
+    IsleField isleFieldOf(int index, glm::vec2 p) const;
+    float isleHeight(const IsleField& f, glm::vec2 p) const;
+    void bakeShape();
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
     float flatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
     float baseHeight(glm::vec2 p) const;    // the land before lakes and streams are cut
@@ -106,6 +129,13 @@ private:
     std::vector<glm::vec2> m_lake;      // polygon, world metres
     std::vector<glm::vec2> m_peninsula; // museum campus: land reaching into the lake
     std::vector<glm::vec2> m_ridge;     // the mountains' spine
+    // The mainland's outline as a signed-distance grid (no noise) and, per
+    // cell, the island nearest it (-1: none within reach).
+    static constexpr float kShapeCell = 24.0f;
+    int m_shapeN = 0;
+    std::vector<float> m_landSdf;
+    std::vector<int16_t> m_isleId;
+    std::vector<glm::vec4> m_isleBoxes; // each island's reach: min x, min y, max x, max y
     std::vector<Tarn> m_tarns;
     std::vector<Stream> m_streams;
     int m_n = 0;                        // grid points per side

@@ -80,6 +80,8 @@ public:
     // the left, a caller to your right, a gunshot and a punch.
     void addDemo(const HudFrame& f, float now);
     bool demo = false; // keep the demo's threats up
+    // 0..1: a blast close by tints the whole screen red-pink for a moment (fx::ExplosionFx::screenFlash).
+    float blastFlash = 0.0f;
 
     // Adds the HUD to renderer.overlay. `realTime` drives the flashing
     // (seconds, runs while paused too); `gameTime` ages the damage arrows.

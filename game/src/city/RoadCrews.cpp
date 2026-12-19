@@ -374,6 +374,12 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
     for (size_t i = 0; i < c.people.size(); ++i)
         if ((c.jobs[i].stage == SetCones || c.jobs[i].stage == Flag || c.jobs[i].stage == PickUp) && working(people.find(c.people[i])))
             coneWorker = true;
+    // The flagger at their post, slowing traffic past the taper.
+    bool flagReady = false;
+    for (size_t i = 0; i < c.people.size(); ++i)
+        if (c.jobs[i].stage == Flag)
+            if (const Pedestrian* f = people.find(c.people[i]); f && working(f) && (glm::length(flat(f->position) - c.flagSpot) < 3.0f || c.jobs[i].time > 30.0f))
+                flagReady = true;
     bool allAboard = true;
     for (size_t i = 0; i < c.people.size(); ++i) {
         Pedestrian* p = people.find(c.people[i]);
@@ -417,7 +423,8 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, c.flagSpot, 1.5f, 0.4f);
             faceTo(*p, c.flagFace);
             {
-                const bool there = near(*p, c.flagSpot, 0.6f) || (j.time > 20.0f && near(*p, c.flagSpot, 3.0f));
+                // (Boxed in on the way, a car stuck beside the truck: they flag from where they are.)
+                const bool there = near(*p, c.flagSpot, 0.6f) || (j.time > 20.0f && near(*p, c.flagSpot, 3.0f)) || j.time > 30.0f;
                 doing(*p, there ? Pedestrian::Action::Work : Pedestrian::Action::None,
                       there ? motion::Activity::DirectTraffic : motion::Activity::None);
             }
@@ -457,7 +464,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, hotBox - g.out * 1.0f, 1.4f, 0.5f);
             faceTo(*p, c.holeAt);
             doing(*p, Pedestrian::Action::None);
-            if (c.conesOut >= 2 || (j.time > 30.0f && !coneWorker)) {
+            // Nobody works in the lane until it's coned off and traffic is being flagged past
+            // (or the flagger can't get there: not for ever).
+            if ((c.conesOut >= int(c.coneSpots.size()) && flagReady) || j.time > 60.0f || (j.time > 30.0f && !coneWorker)) {
                 j.stage = ToHotBox;
                 j.time = 0.0f;
             }
@@ -466,7 +475,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, hotBox, 1.5f, 0.45f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::None);
-            if (near(*p, hotBox, 0.6f)) {
+            // (A car parked tight behind the truck: shovel from as close as they can get,
+            // the way the cone worker sets a cone down near a spot they can't reach.)
+            if (near(*p, hotBox, 0.6f) || (j.time > 15.0f && near(*p, hotBox, 3.5f))) {
                 j.stage = Load;
                 j.time = 0.0f;
             }

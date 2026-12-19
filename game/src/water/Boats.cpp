@@ -406,6 +406,30 @@ const std::vector<BoatDesign>& boatCatalogue()
             d.stripeColour = {0.92f, 0.92f, 0.9f};
             d.bottomColour = {0.06f, 0.06f, 0.06f};
         }
+        // What each is built of and what keeps it up once holed (water milestone 4). US rules have
+        // boats under 20 ft carry enough foam to float swamped; a jet ski is foam-filled; a canoe has
+        // air tanks in its ends; a RIB's collar holds it up full of water; the tug and the fireboat are
+        // steel, and only a blast opens them up.
+        auto damage = [&](BoatModel m, HullMaterial mat, float flotation, bool sealed, float pump, float collar = 0.0f) {
+            BoatDesign& d = v[size_t(m)];
+            d.material = mat;
+            d.flotation = flotation;
+            d.sealed = sealed;
+            d.bilgePump = pump;
+            d.collar = collar;
+        };
+        damage(BoatModel::WaveWeasel, HullMaterial::Polyethylene, 0.55f, true, 0.0f);
+        damage(BoatModel::Muskrat14, HullMaterial::Aluminium, 0.45f, false, 0.0f);
+        damage(BoatModel::PaddleDuck, HullMaterial::Aluminium, 0.16f, false, 0.0f);
+        damage(BoatModel::Largemouth20, HullMaterial::Fibreglass, 1.6f, false, 0.0012f);
+        damage(BoatModel::LazySusan22, HullMaterial::Aluminium, 0.0f, true, 0.0f);
+        damage(BoatModel::BigShoulders25, HullMaterial::Fibreglass, 0.0f, false, 0.0024f);
+        damage(BoatModel::MarineUnitRib, HullMaterial::Fibreglass, 0.0f, false, 0.0024f, 3.2f);
+        damage(BoatModel::Lightning39, HullMaterial::Fibreglass, 0.0f, true, 0.0036f);
+        damage(BoatModel::GoldCoast42, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
+        damage(BoatModel::WaterTaxi, HullMaterial::Fibreglass, 0.0f, false, 0.0063f);
+        damage(BoatModel::OreDog, HullMaterial::Steel, 0.0f, false, 0.025f);
+        damage(BoatModel::Brannigan, HullMaterial::Steel, 0.0f, false, 0.05f);
         return v;
     }();
     return list;
@@ -637,9 +661,12 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const BoatDesign& d = design(b);
         const HullModel& hull = boatHull(b.model);
 
-        // Tied up or anchored far from the player: hold it still and skip the water's sums.
+        // Tied up or anchored far from the player: hold it still and skip the water's sums
+        // (not while it is taking on water, or settling to the bottom).
         const glm::vec2 off(b.current.position.x - focus.x, b.current.position.z - focus.z);
-        const bool sleep = useFocus && !b.driven && (b.moored || b.anchored) && glm::dot(off, off) > kAwakeRange * kAwakeRange;
+        const bool quiet = (b.holes.empty() && b.flood <= 0.0f) || (b.sunk && glm::length(b.velocity) < 0.05f);
+        const bool sleep =
+            useFocus && quiet && !b.driven && (b.moored || b.anchored) && glm::dot(off, off) > kAwakeRange * kAwakeRange;
         if (sleep != b.asleep) {
             b.asleep = sleep;
             bi.SetGravityFactor(b.body, sleep ? 0.0f : 1.0f);
@@ -657,7 +684,13 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         if (!b.driven)
             b.controls = {};
         b.throttle = approach(b.throttle, std::clamp(b.controls.throttle, -1.0f, 1.0f), d.throttleRate * dt);
-        b.engine += (b.throttle - b.engine) * (1.0f - std::exp(-dt / std::max(d.spoolTime, 0.05f)));
+        b.engine += ((b.engineDrowned ? 0.0f : b.throttle) - b.engine) * (1.0f - std::exp(-dt / std::max(d.spoolTime, 0.05f)));
+
+        // Water aboard: what comes in this step and the push of its weight (fixed to the hull for the substeps).
+        glm::vec3 floodForce(0.0f), floodAt(0.0f);
+        flooding(b, d, hull, sea, dt, floodForce, floodAt);
+        const glm::quat floodRot = glm::normalize(toGlm(bi.GetRotation(b.body)));
+        const glm::vec3 floodLocal = glm::inverse(floodRot) * floodForce;
         // At speed the water's load on the lower unit limits how far the helm will swing it.
         const float fast = std::clamp((glm::length(b.velocity) - 6.0f) / 14.0f, 0.0f, 1.0f);
         const float lock = d.maxSteer * (1.0f - (1.0f - d.lockAtSpeed) * fast);
@@ -690,6 +723,11 @@ void BoatSystem::beforePhysics(WaterSystem& water, glm::vec2 wind, float dt, glm
         const float rollCritical = 2.0f * std::sqrt(d.mass * 9.81f * 0.3f * overallBeam(d.hull) * rollInertia);
         for (int k = 0; k < kSubsteps; ++k) {
             Loads l = boatLoads(b, d, hull, pose, sea, wind, h, k == 0);
+            if (b.flood > 0.0f) {
+                const glm::vec3 f = pose.rotation * floodLocal;
+                l.force += f;
+                l.torque += glm::cross(pose.position + pose.rotation * floodAt - pose.centreOfMass, f);
+            }
             {
                 const glm::vec3 keel = pose.rotation * glm::vec3(0, 0, 1);
                 const float rollRate = glm::dot(pose.angularVelocity, keel);
@@ -743,6 +781,375 @@ void BoatSystem::afterPhysics(float dt)
         b.angularVelocity = toGlm(bi.GetAngularVelocity(b.body));
         const float kick = b.last.slam / (design(b).mass * 9.81f);
         b.slamShake = std::max(b.slamShake * std::exp(-dt * 6.0f), kick);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Damage (water milestone 4): holes, water coming aboard, sinking.
+//
+// Water through a hole follows the orifice law, Q = Cd A sqrt(2 g dh), Cd 0.6,
+// dh the sea's head over the hole less the water's head inside. A sea higher
+// than the gunwale pours over it like a weir (Q = 1.7 w H^1.5). The water
+// aboard lies level (world) inside the hull; its weight presses on the hull
+// shell where it lies, so it runs to the low side as the boat heels or trims
+// (the free-surface effect that rolls swamped boats over). Once the sea is
+// in over the gunwale, or through a hole into a full hull, the inside and the
+// outside are one body of water: their pressures cancel and nothing but the
+// boat's foam and air chambers holds it up. Research doc part 5.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr float kOrifice = 0.6f; // discharge coefficient of a ragged hole
+
+// Is a point (hull frame) inside the hull's shell, below the gunwale? How far inside (m) it is, if so.
+float insideHull(const HullModel& hull, const glm::vec3& p)
+{
+    const HullShape& s = hull.shape;
+    const float t = (p.z + s.length * 0.5f) / s.length;
+    if (t < 0.0f || t > 1.0f)
+        return -1.0f;
+    const HullModel::Station st = hull.station(t);
+    if (p.y < st.keelY || p.y > st.sheerY)
+        return -1.0f;
+    const int n = std::max(s.hulls, 1);
+    float best = -1.0f;
+    for (int k = 0; k < n; ++k) {
+        const float cx = (float(k) - float(n - 1) * 0.5f) * s.hullSpacing;
+        const float hw = HullModel::halfWidthAt(st, p.y);
+        const float in = hw - std::abs(p.x - cx);
+        if (in >= 0.0f)
+            best = std::max(best, std::min({in, p.y - st.keelY, st.sheerY - p.y}));
+    }
+    return best;
+}
+
+// How much of a round's hole: entry radius (m) and the exit's as a multiple of it, by material.
+float roundRadius(BoatRound r)
+{
+    switch (r) {
+    case BoatRound::Handgun: return 0.0055f; // 9 mm and .45 with the gelcoat cracked round it
+    case BoatRound::Smg: return 0.005f;
+    case BoatRound::Rifle: return 0.0045f;
+    case BoatRound::Shotgun: return 0.012f;  // nine buckshot pellets punched close together (the area of all nine)
+    case BoatRound::Arrow: return 0.004f;    // the shaft plugs most of its own hole
+    }
+    return 0.005f;
+}
+
+float exitScale(HullMaterial m, BoatRound r)
+{
+    // A round leaving a fibreglass skin blows out a crater of shattered laminate several times its own
+    // width (spalling); aluminium tears a little; polyethylene closes up behind it.
+    const float fast = r == BoatRound::Rifle ? 1.4f : 1.0f;
+    switch (m) {
+    case HullMaterial::Fibreglass: return 3.2f * fast;
+    case HullMaterial::Aluminium: return 1.4f * fast;
+    case HullMaterial::Polyethylene: return 0.9f;
+    case HullMaterial::Steel: return 0.0f;
+    }
+    return 1.0f;
+}
+
+} // namespace
+
+void BoatSystem::addHole(Boat& b, const glm::vec3& at, float area)
+{
+    if (area <= 0.0f)
+        return;
+    for (BoatHole& h : b.holes)
+        if (glm::length(h.at - at) < 0.08f) {
+            h.area += area;
+            return;
+        }
+    if (b.holes.size() >= 96) {
+        // Riddled: fold it into the nearest one.
+        auto it = std::min_element(b.holes.begin(), b.holes.end(),
+                                   [&](const BoatHole& x, const BoatHole& y) { return glm::length(x.at - at) < glm::length(y.at - at); });
+        it->area += area;
+        return;
+    }
+    b.holes.push_back({at, area});
+}
+
+Boat* BoatSystem::struck(const glm::vec3& point, float reach) { return nearest(point, reach); }
+
+int BoatSystem::shoot(Boat& b, const glm::vec3& point, const glm::vec3& dir, BoatRound round, WaterSystem& water)
+{
+    const BoatDesign& d = design(b);
+    const HullModel& hull = boatHull(b.model);
+    if (d.material == HullMaterial::Steel)
+        return 0; // sparks
+    const glm::quat inv = glm::inverse(b.current.rotation);
+    const glm::vec3 local = inv * (point - b.current.position);
+    const glm::vec3 ldir = glm::normalize(inv * dir);
+    // Water stops a round fast: below a foot or so it no longer goes through a hull.
+    auto depth = [&](const glm::vec3& l) {
+        const glm::vec3 w = b.current.position + b.current.rotation * l;
+        return water.heightAt({w.x, w.z}) - w.y;
+    };
+    const float r = roundRadius(round);
+    const float entryArea = glm::pi<float>() * r * r * (d.material == HullMaterial::Fibreglass ? 1.3f : 1.0f);
+    int made = 0;
+
+    // A RIB's collar: a round in the upper side lets one chamber down.
+    if (d.collar > 0.0f) {
+        const float t = std::clamp((local.z + d.hull.length * 0.5f) / d.hull.length, 0.0f, 1.0f);
+        const HullModel::Station st = hull.station(t);
+        if (local.y > st.sheerY - 0.55f && std::abs(local.x) > st.sheer - 0.45f) {
+            const int chamber = std::clamp(int(t * 2.5f) + (local.x > 0.0f ? 0 : 2), 0, 4); // two a side, one round the bow
+            const int bit = t > 0.8f ? 4 : chamber;
+            if (b.collarChambers & (1 << bit)) {
+                b.collarChambers &= ~(1 << bit);
+                b.collarLeft = std::max(b.collarLeft - 0.2f, 0.0f);
+                ++made;
+            }
+            return made; // the tube takes it; the hull inside is untouched
+        }
+    }
+
+    // In through the skin, if that's where it struck (and not the deck, a seat, the console).
+    const float onShell = insideHull(hull, local - ldir * 0.02f);
+    const bool hitShell = onShell < 0.0f && insideHull(hull, local + ldir * 0.06f) >= 0.0f;
+    if (hitShell && depth(local) < 0.3f) {
+        addHole(b, local, entryArea);
+        ++made;
+    }
+    // Shot and arrows stay inside; a bullet carries on until it leaves the hull again.
+    if (round == BoatRound::Shotgun || round == BoatRound::Arrow)
+        return made;
+    bool entered = false;
+    glm::vec3 last = local;
+    for (float s = 0.0f; s < 2.0f * d.hull.depth + overallBeam(d.hull); s += 0.03f) {
+        const glm::vec3 p = local + ldir * s;
+        const bool in = insideHull(hull, p) >= 0.0f;
+        if (in) {
+            entered = true;
+            last = p;
+        } else if (entered) {
+            // Out: through the shell (not up out of the open cockpit).
+            const float t = std::clamp((last.z + d.hull.length * 0.5f) / d.hull.length, 0.0f, 1.0f);
+            if (last.y < hull.station(t).sheerY - 0.06f) { // (the water behind the skin doesn't stop it going out)
+                const float rx = r * exitScale(d.material, round);
+                addHole(b, last, glm::pi<float>() * rx * rx);
+                ++made;
+            }
+            break;
+        }
+    }
+    return made;
+}
+
+void BoatSystem::blast(const glm::vec3& centre, float radius, float strength)
+{
+    JPH::BodyInterface& bi = m_physics.bodies();
+    for (auto& bp : m_boats) {
+        Boat& b = *bp;
+        const BoatDesign& d = design(b);
+        const HullModel& hull = boatHull(b.model);
+        const glm::vec3 local = glm::inverse(b.current.rotation) * (centre - b.current.position);
+        const float half = overallBeam(d.hull) * 0.5f;
+        const glm::vec3 lo(-half, 0.0f, -d.hull.length * 0.5f), hi(half, d.hull.depth, d.hull.length * 0.5f);
+        const glm::vec3 near = glm::clamp(local, lo, hi);
+        const float dist = glm::length(local - near);
+        if (dist > radius)
+            continue;
+        const float close = 1.0f - dist / radius;
+        // The shove (the same scale the blasts give everything else).
+        const glm::vec3 nearWorld = b.current.position + b.current.rotation * near;
+        glm::vec3 away = nearWorld - centre;
+        away = glm::length(away) > 1e-3f ? glm::normalize(away + glm::vec3(0.0f, 0.4f, 0.0f)) : glm::vec3(0, 1, 0);
+        // A blast pushes on what faces it: the hull's side area, not its weight (a canoe flies, a tug rocks).
+        const float face = d.hull.length * (d.hull.depth + 0.5f);
+        bi.AddImpulse(b.body, toJolt(away * (strength * 40.0f * face * close)), toJolt(nearWorld));
+        b.asleep = false;
+        bi.SetGravityFactor(b.body, 1.0f);
+        // The hole: torn where the hull is nearest the blast, if it is close enough to tear it.
+        const float tear = 0.6f * radius;
+        if (dist > tear)
+            continue;
+        const float k = 1.0f - dist / tear;
+        float area = std::min(0.6f, 0.03f * strength * k * k);
+        if (d.material == HullMaterial::Steel)
+            area *= 0.25f;
+        else if (d.material == HullMaterial::Aluminium)
+            area *= 0.8f;
+        const float t = std::clamp((near.z + d.hull.length * 0.5f) / d.hull.length, 0.0f, 1.0f);
+        const HullModel::Station st = hull.station(t);
+        const float y = std::clamp(local.y, st.keelY + 0.05f, st.sheerY - 0.1f);
+        const int n = std::max(d.hull.hulls, 1);
+        int nearestHull = 0;
+        for (int kk = 0; kk < n; ++kk)
+            if (std::abs(local.x - (float(kk) - float(n - 1) * 0.5f) * d.hull.hullSpacing) <
+                std::abs(local.x - (float(nearestHull) - float(n - 1) * 0.5f) * d.hull.hullSpacing))
+                nearestHull = kk;
+        const float cx = (float(nearestHull) - float(n - 1) * 0.5f) * d.hull.hullSpacing;
+        const float x = cx + (local.x >= cx ? 1.0f : -1.0f) * HullModel::halfWidthAt(st, y) * 0.98f;
+        addHole(b, {x, y, st.z}, area);
+        if (d.collar > 0.0f && dist < 3.0f) {
+            const int gone = 1 + int(k * 2.5f);
+            for (int g = 0; g < gone && b.collarChambers; ++g)
+                for (int bit = 0; bit < 5; ++bit)
+                    if (b.collarChambers & (1 << bit)) {
+                        b.collarChambers &= ~(1 << bit);
+                        b.collarLeft = std::max(b.collarLeft - 0.2f, 0.0f);
+                        break;
+                    }
+        }
+    }
+}
+
+void BoatSystem::flooding(Boat& b, const BoatDesign& d, const HullModel& hull, SeaSampler& sea, float dt, glm::vec3& force,
+                          glm::vec3& forceAt)
+{
+    force = glm::vec3(0.0f);
+    forceAt = glm::vec3(0.0f);
+    JPH::BodyInterface& bi = m_physics.bodies();
+    const glm::vec3 pos = toGlm(bi.GetPosition(b.body));
+    const glm::quat rot = glm::normalize(toGlm(bi.GetRotation(b.body)));
+    const glm::quat inv = glm::inverse(rot);
+    auto world = [&](const glm::vec3& l) { return pos + rot * l; };
+    const HullShape& s = d.hull;
+    const int n = std::max(s.hulls, 1);
+
+    // The gunwale, all round: the lowest point of it is as high as the water inside can stand.
+    constexpr int kGunwale = 9;
+    float lowest = 1e9f, highestOver = -1e9f, weir = 0.0f;
+    glm::vec3 lowPoint(0.0f);
+    for (int i = 0; i < kGunwale; ++i) {
+        const float t = 0.04f + 0.92f * float(i) / float(kGunwale - 1);
+        const HullModel::Station st = hull.station(t);
+        for (int k = 0; k < n; ++k) {
+            const float cx = (float(k) - float(n - 1) * 0.5f) * s.hullSpacing;
+            for (int side = -1; side <= 1; side += 2) {
+                const glm::vec3 w = world({cx + float(side) * st.sheer, st.sheerY, st.z});
+                const float sea_h = sea.height({w.x, w.z});
+                if (w.y < lowest) {
+                    lowest = w.y;
+                    lowPoint = w;
+                }
+                highestOver = std::max(highestOver, w.y - sea_h);
+                // A sea over the gunwale pours in; water aboard higher than the sea at the rail pours out.
+                if (!d.sealed) {
+                    const float seg = s.length / float(kGunwale);
+                    const float in = sea_h - w.y;
+                    if (in > 0.0f)
+                        weir += 1.7f * seg * in * std::sqrt(in);
+                    const float out = (b.flood > 0.0f ? b.floodLevel : -1e9f) - w.y;
+                    if (out > 0.0f && in < 0.0f)
+                        weir -= 1.7f * seg * out * std::sqrt(out);
+                }
+            }
+        }
+    }
+    b.sunk = highestOver < -0.4f;
+    const float upright = (rot * glm::vec3(0, 1, 0)).y;
+    if (b.holes.empty() && b.flood <= 0.0f && (d.sealed || weir <= 0.0f)) {
+        b.inflow = 0.0f;
+        b.capacity = 0.0f;
+        return;
+    }
+
+    // The water inside at a level (world y): its volume, and the push of its weight on the shell.
+    FlatWater flat;
+    HullPose still;
+    still.position = pos;
+    still.rotation = rot;
+    still.centreOfMass = toGlm(bi.GetCenterOfMassPosition(b.body));
+    HydroTuning calm = d.tuning;
+    if (m_floodScratch.wetArea.size() != hull.triangles.size())
+        m_floodScratch.wetArea.assign(hull.triangles.size(), 0.0f);
+    auto inside = [&](float level) {
+        flat.level = level;
+        std::fill(m_floodScratch.wetArea.begin(), m_floodScratch.wetArea.end(), 0.0f);
+        return hullForces(hull, still, flat, calm, m_floodScratch, dt);
+    };
+    float bottom = 1e9f;
+    for (const glm::vec3& v : hull.vertices)
+        bottom = std::min(bottom, world(v).y);
+    const float seaHere = sea.height({pos.x, pos.z});
+    // Under, or over on its side with the sea in over the gunwale: the inside is the lake (no air pocket kept).
+    const bool swamped = highestOver < 0.0f || (!d.sealed && weir > 0.0f && upright < 0.3f);
+    const HydroForces full = inside(swamped ? std::max(seaHere, lowest) : lowest);
+    b.capacity = std::max(full.displaced - d.flotation, 0.01f);
+    auto levelFor = [&](float volume) {
+        // The volume grows with the level: halve the bracket a dozen times (to a few mm).
+        float lo = bottom, hi = lowest;
+        for (int i = 0; i < 12; ++i) {
+            const float mid = 0.5f * (lo + hi);
+            (inside(mid).displaced < volume ? lo : hi) = mid;
+        }
+        return 0.5f * (lo + hi);
+    };
+    if (b.flood > 0.0f && b.floodLevel <= bottom)
+        b.floodLevel = levelFor(b.flood);
+
+    // In (and out) through the holes: the sea's head over each against the water's head inside.
+    float q = weir;
+    bool holeUnder = false;
+    for (const BoatHole& h : b.holes) {
+        const glm::vec3 w = world(h.at);
+        const float outside = std::max(sea.height({w.x, w.z}) - w.y, 0.0f);
+        const float in = b.flood > 0.0f ? std::max(b.floodLevel - w.y, 0.0f) : 0.0f;
+        holeUnder = holeUnder || outside > 0.0f;
+        const float dh = outside - in;
+        q += (dh >= 0.0f ? 1.0f : -1.0f) * kOrifice * h.area * std::sqrt(2.0f * 9.81f * std::abs(dh));
+    }
+    // The bilge pumps, while the batteries are still dry.
+    const float share = b.flood / b.capacity;
+    if (d.bilgePump > 0.0f && b.flood > 0.002f && share < 0.6f)
+        q -= d.bilgePump;
+    b.inflow = q;
+    b.flood = std::clamp(b.flood + q * dt, 0.0f, b.capacity);
+    if (b.flood <= 1e-5f) {
+        b.flood = 0.0f;
+        return;
+    }
+
+    // Where its surface lies now. Full, with the sea over the gunwale or in through a hole: one
+    // with the lake outside, standing at the sea's own level.
+    const bool connected = swamped || (b.flood >= b.capacity * 0.98f && ((!d.sealed && weir > 0.0f) || holeUnder));
+    float level = 0.0f;
+    if (connected) {
+        b.flood = b.capacity;
+        level = std::max(seaHere, lowest);
+    } else {
+        level = levelFor(b.flood);
+    }
+    b.floodLevel = level;
+    const HydroForces w = inside(level);
+    force = -w.buoyancy;
+    forceAt = inv * (w.buoyancyCentre - pos);
+
+    // The foam and air chambers inside, buoyed by the water around them (inside the hull).
+    float lift = d.flotation;
+    float liftY = 0.3f * s.depth;
+    if (d.collar > 0.0f) {
+        lift += d.collar * b.collarLeft;
+        liftY = 0.8f * s.depth;
+    }
+    if (lift > 0.0f) {
+        const glm::vec3 c = world({0.0f, liftY, 0.0f});
+        const float span = 0.5f * s.depth;
+        const float sub = std::clamp((level - (c.y - 0.5f * span)) / span, 0.0f, 1.0f);
+        const glm::vec3 up(0.0f, kWaterDensity * 9.81f * lift * sub, 0.0f);
+        // Combine with the water's push into one force at one point (same total moment about the origin).
+        const glm::vec3 total = force + up;
+        if (std::abs(total.y) > 1e-3f) {
+            const glm::vec3 m = glm::cross(rot * forceAt, force) + glm::cross(c - pos, up);
+            // A point on the line of action of `total` (moment m about the boat's origin).
+            const glm::vec3 p = glm::cross(total, m) / glm::dot(total, total);
+            forceAt = inv * p;
+        }
+        force = total;
+    }
+
+    // Water over the engine drowns it.
+    if (!b.engineDrowned && (d.power > 0.0f)) {
+        const glm::vec3 engineAt = d.inboard ? d.centreOfMass + glm::vec3(0.0f, 0.15f, 0.0f) : d.propeller + glm::vec3(0.0f, 0.95f, -0.2f);
+        const glm::vec3 e = world(engineAt);
+        if (e.y < level - 0.05f || e.y < sea.height({e.x, e.z}) - 0.1f)
+            b.engineDrowned = true;
     }
 }
 

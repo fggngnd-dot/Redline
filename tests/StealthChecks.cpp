@@ -307,6 +307,54 @@ int main()
         st.clear(sim.physics());
     }
 
+    // Running past behind someone (no weapon, nothing odd): they hear it and glance, but
+    // never get suspicious (playtest: crowds stopped to stare whenever Teo jogged by).
+    if (used) {
+        Pedestrian& p = *sim.pedestrians().find(used->id);
+        stealth::Stealth st;
+        stealth::StealthInputs in;
+        in.feet = p.position - facing(p.yaw) * 3.0f;
+        in.chest = in.feet + glm::vec3(0.0f, 1.35f, 0.0f);
+        in.velocity = facing(p.yaw + 1.57f) * 6.0f;
+        in.daylight = 1.0f;
+        float t = sim.time(), peak = 0.0f;
+        for (int i = 0; i < 60 * 5; ++i) {
+            t += Simulation::kStep;
+            st.step(w, &sim.grid(), sim.pedestrians(), sim.player(), nullptr, sim.physics(), in, t, Simulation::kStep);
+            st.takeAlerts();
+            if (auto it = st.watchers().find(p.id); it != st.watchers().end())
+                peak = std::max(peak, it->second.meter);
+        }
+        check(peak > 0.0f && peak < 0.2f, "running past behind someone: they hear it and glance, no more", peak);
+        check(p.state != Pedestrian::State::Investigating, "...and don't stop to stare", double(int(p.state)));
+        st.clear(sim.physics());
+    }
+
+    // A gun seen, then out of sight: they never walk over to where it was (they keep away).
+    if (used) {
+        Pedestrian& p = *sim.pedestrians().find(used->id);
+        stealth::Stealth st;
+        stealth::StealthInputs in;
+        in.feet = p.position + facing(p.yaw) * 16.0f;
+        in.chest = in.feet + glm::vec3(0.0f, 1.35f, 0.0f);
+        in.drawn = combat::WeaponClass::Handgun;
+        in.daylight = 1.0f;
+        float t = sim.time();
+        bool walkedOver = false, reached = false;
+        for (int i = 0; i < 60 * 4; ++i) {
+            t += Simulation::kStep;
+            if (i == 14) // a glimpse (a quarter second), then hidden
+                in.hidden = true;
+            st.step(w, &sim.grid(), sim.pedestrians(), sim.player(), nullptr, sim.physics(), in, t, Simulation::kStep);
+            st.takeAlerts();
+            if (auto it = st.watchers().find(p.id); it != st.watchers().end())
+                reached = reached || it->second.state >= stealth::Alert::Suspicious;
+            walkedOver = walkedOver || (p.state == Pedestrian::State::Investigating && p.orders.hasGoal);
+        }
+        check(!walkedOver, "a glimpse of a gun: nobody walks over to look for it", double(reached));
+        st.clear(sim.physics());
+    }
+
     if (g_failures == 0)
         std::printf("\nAll stealth checks passed\n");
     else

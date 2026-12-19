@@ -232,9 +232,9 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Leave the game running on *Thunderstorms* for 10 minutes: storms come and go by themselves.
 - [ ] Save in a storm, load: still storming in the same place.
 
-**Storm sky and rain murk (weather overhaul W2).** Under a storm the sky closes into one low, dark green-grey dome (deep, water-laden cloud soaks up the red), the cloud base drops to a few hundred metres and storm towers reach 7+ km. Rain now hides the distance by how hard it falls (about 800 m of sight at 50 mm/h, like the storm reference; things 150 m off are half gone), in grey, so you can still see the road ahead. In a downpour the road runs with a sheen of water and puddles; wet grass and trees only darken (no more frosty white leaves). Steady rain gets a milder grey deck. Lightning lights the cloud from inside. Rain streaks are fainter: in heavy rain you see murk and colour more than drops.
+**Storm sky and rain murk (weather overhaul W2).** Under a storm the sky closes into one low, dark blue-grey dome like a real thunderstorm (green only under a strong supercell, the sky before a tornado: `--supercell-here`), the cloud base drops to a few hundred metres and storm towers reach 7+ km. Rain now hides the distance by how hard it falls (about 800 m of sight at 50 mm/h, like the storm reference; things 150 m off are half gone), in grey, so you can still see the road ahead. In a downpour the road runs with a sheen of water and puddles; wet grass and trees only darken (no more frosty white leaves). Steady rain gets a milder grey deck. Lightning lights the cloud from inside. Rain streaks are fainter: in heavy rain you see murk and colour more than drops.
 
-- [ ] *Thunderstorm on me* on a country road: dark green-grey, utility poles fading out by ~150-300 m, road shiny with water, no white leaves, no shadows.
+- [ ] *Thunderstorm on me* on a country road: dark blue-grey (green only with *Supercell on me*), utility poles fading out by ~150-300 m, road shiny with water, no white leaves, no shadows.
 - [ ] *Weather: Rainy*: a grey deck, wet road with puddles, distance a bit soft but clear.
 - [ ] Look up in a storm: a low, dark, lumpy cloud base (Direct3D 12 shaders are only checked by the WARP CI frames so far).
 
