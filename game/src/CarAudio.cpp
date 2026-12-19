@@ -550,19 +550,27 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
 
         float skid = 0.0f;
         const float speed = glm::length(s.velocity);
-        for (const auto& w : car->wheels) {
+        float hush = 0.0f; // winter S2: snow under the tyres muffles the road roar
+        for (size_t i = 0; i < car->wheels.size(); ++i) {
+            const auto& w = car->wheels[i];
             if (!w.onGround)
                 continue;
             const float lateral = std::max(0.0f, glm::degrees(w.lateralSlip) - 7.0f) / 18.0f;
             const float longitudinal = std::max(0.0f, w.longitudinalSlip - 0.18f) * 1.6f;
-            skid = std::max(skid, std::min(lateral, 1.0f) * std::min(speed / 4.0f, 1.0f) + std::min(longitudinal, 1.0f));
+            // Rubber only squeals on a surface it grips hard: on wet roads it
+            // hisses, on snow and ice it slides almost silently.
+            const WheelRoad& road = car->road[i];
+            const float t = std::clamp((road.grip - 0.35f) / 0.6f, 0.0f, 1.0f);
+            const float squealy = t * t * (3.0f - 2.0f * t) * (1.0f - 0.5f * road.wet);
+            skid = std::max(skid, (std::min(lateral, 1.0f) * std::min(speed / 4.0f, 1.0f) + std::min(longitudinal, 1.0f)) * squealy);
+            hush = std::max(hush, std::max(road.snow, road.ice ? 0.3f : 0.0f));
         }
         skid = std::min(skid, 1.0f);
         const float rolling = s.wheelsOnGround > 0 ? speed : 0.0f;
         const float v = std::clamp(rolling / 30.0f, 0.0f, 1.6f);
-        m_road->gain = 0.55f * std::min(v * 1.4f, 1.3f);
+        m_road->gain = 0.55f * std::min(v * 1.4f, 1.3f) * (1.0f - 0.35f * hush);
         m_road->pitch = 0.75f + 0.45f * std::min(v, 1.2f);
-        m_road->cutoffHz = 2500.0f + 9000.0f * std::min(v, 1.0f);
+        m_road->cutoffHz = (2500.0f + 9000.0f * std::min(v, 1.0f)) * (1.0f - 0.55f * hush);
         m_squeal->gain = 0.5f * std::pow(skid, 1.3f);
         m_squeal->pitch = 0.94f + 0.1f * skid;
     } else {

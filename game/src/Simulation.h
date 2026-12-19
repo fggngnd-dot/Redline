@@ -403,6 +403,10 @@ private:
     void stepPower(const SimInput& input);
     // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
     void stepBoatDamage();
+    // Winter S2: the road under every car's tyres (wet, snow, slush, black
+    // ice) as grip and drag for the physics, before each step.
+    void stepRoadGrip();
+    bool pavedAt(glm::vec2 p) const;
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;

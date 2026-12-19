@@ -12,6 +12,7 @@
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
 #include "water/BoatMeshes.h"
+#include "weather/RoadGrip.h"
 
 #include <redline/Log.h>
 
@@ -355,6 +356,9 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
         geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
+        // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
+        const weather::WeatherSystem* wx = m_weather.get();
+        m_traffic->gripAt = [wx](glm::vec2 p) { return weather::expectedGrip(wx->groundAt({p.x, 0.0f, p.y})); };
     }
     {
         // The water knows where the lake, the sea and the rivers are.
@@ -1563,6 +1567,7 @@ void Simulation::step(const SimInput& rawInput)
     stepPower(input);
     stepBoatDamage();
     stepWildlife(input);
+    stepRoadGrip();
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     if (m_playerBoat) {
         // W/S: throttle ahead and astern; A/D: the wheel.
@@ -2946,6 +2951,58 @@ void Simulation::stepSwimming(const SimInput& input)
     }
     default:
         break;
+    }
+}
+
+bool Simulation::pavedAt(glm::vec2 p) const
+{
+    const World& w = *m_world;
+    const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
+    const float pitch = w.pitch(), road = w.roadWidth();
+    const glm::vec2 o = w.origin();
+    const float lx = p.x - o.x - float(bx) * pitch, lz = p.y - o.y - float(bz) * pitch;
+    const bool inX = lx < road, inZ = lz < road; // in the strip on the block's low-X / low-Z side
+    if (inX && inZ)
+        return w.intersection(bx, bz);
+    if (inX && w.roadAlongZ(bx, bz))
+        return true;
+    if (inZ && w.roadAlongX(bx, bz))
+        return true;
+    // Inside a block: the city's are paved (lots, plazas, drives); the
+    // countryside's are fields and woods, unless an expressway runs through.
+    if (!inX && !inZ && w.isUrban(bx, bz))
+        return true;
+    return w.roads().onCorridor(p, 0.5f);
+}
+
+void Simulation::stepRoadGrip()
+{
+    if (!m_weather)
+        return;
+    const weather::WeatherSystem& wx = *m_weather;
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle)
+            continue;
+        const float speed = glm::length(c->vehicle->state().velocity);
+        for (int i = 0; i < 4; ++i) {
+            const redline::physics::WheelState& ws = c->wheels[size_t(i)];
+            const glm::vec3 at = ws.onGround ? ws.contactPoint : (ws.position == glm::vec3(0.0f) ? c->vehicle->state().position : ws.position);
+            weather::RoadGripInput in;
+            in.ground = wx.groundAt(at);
+            in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            in.position = {at.x, at.z};
+            in.speed = speed;
+            const weather::RoadGrip g = weather::roadGrip(in);
+            c->vehicle->setWheelSurface(i, g.surface);
+            WheelRoad& r = c->road[size_t(i)];
+            r.wet = g.wet;
+            r.snow = g.snow;
+            r.depth = in.kind == weather::Ground::OffRoad ? in.ground.snowDepth : 0.0f;
+            r.slush = g.slush;
+            r.ice = g.onIce;
+            r.offRoad = in.kind == weather::Ground::OffRoad;
+            r.grip = g.surface.grip;
+        }
     }
 }
 

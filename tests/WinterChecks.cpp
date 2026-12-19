@@ -10,12 +10,25 @@
 //   * lake-effect snow downwind of the lake, a blizzard's gale;
 //   * the season clock (real date, fast seasons, fixed month), date parsing,
 //     typical snow on a new game, the snow line;
-//   * the same seed gives the same snow, and saves bring it back.
+//   * the same seed gives the same snow, and saves bring it back;
+//   * winter S2, driving: grip and drag on wet, snowy, slushy and icy roads
+//     and in deep snow off the road, black ice in patches, hydroplaning; a
+//     real car on a test pad brakes, corners and coasts the way it should on
+//     each; traffic drivers slow down and leave more room.
 //
 // Run RedlineWinterChecks; non-zero exit if any check failed.
 
+#include "CarModels.h"
+#include "weather/RoadGrip.h"
 #include "weather/Seasons.h"
 #include "weather/WeatherSystem.h"
+
+#include <redline/physics/PhysicsWorld.h>
+#include <redline/physics/Vehicle.h>
+
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
 
 #include <cmath>
 #include <cstdio>
@@ -61,6 +74,219 @@ Geography geo()
     g.urban = [](glm::vec2 p) { return glm::length(p - glm::vec2(900.0f, -500.0f)) < 2500.0f ? 1.0f : 0.0f; };
     g.groundHeight = [](glm::vec2 p) { return p.x < -4500.0f ? 700.0f : 10.0f; };
     return g;
+}
+
+// ---- Winter S2: driving -------------------------------------------------------
+
+constexpr float kStep = 1.0f / 60.0f;
+
+// A flat test pad with one car on it, every wheel on the same surface.
+struct Pad {
+    redline::physics::PhysicsWorld world;
+    std::unique_ptr<redline::physics::Vehicle> car;
+    explicit Pad(const redline::physics::VehicleSettings& s)
+    {
+        JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(3000, 1, 3000));
+        world.addStatic(floor.GetPtr(), {0, -1, 0});
+        car = std::make_unique<redline::physics::Vehicle>(world, s, glm::vec3(0, 0.05f, 0), glm::quat(1, 0, 0, 0));
+        for (int i = 0; i < 60; ++i)
+            step({}, true);
+    }
+    void surface(const redline::physics::WheelSurface& left, const redline::physics::WheelSurface& right)
+    {
+        // Wheels: front left, front right, rear left, rear right.
+        car->setWheelSurface(0, left);
+        car->setWheelSurface(2, left);
+        car->setWheelSurface(1, right);
+        car->setWheelSurface(3, right);
+    }
+    void step(const redline::physics::DriverInput& in, bool park = false)
+    {
+        if (park)
+            car->park();
+        else
+            car->drive(in, kStep);
+        world.step(kStep);
+        car->afterPhysics();
+    }
+    // Up to speed (km/h) on dry road, straight down +Z, then the surface goes on.
+    void runUp(float kmh)
+    {
+        redline::physics::DriverInput in;
+        in.throttle = 1.0f;
+        for (int i = 0; i < 60 * 30 && car->state().forwardSpeed * 3.6f < kmh; ++i)
+            step(in);
+    }
+};
+
+redline::physics::WheelSurface surfaceOf(const GroundWater& g, Ground kind = Ground::Road, float speed = 0.0f,
+                                         glm::vec2 at = {0.0f, 0.0f})
+{
+    RoadGripInput in;
+    in.ground = g;
+    in.kind = kind;
+    in.speed = speed;
+    in.position = at;
+    return roadGrip(in).surface;
+}
+
+// Stopping distance (m) from `kmh`, foot hard on the brake (anti-lock), on this surface.
+float stoppingDistance(const redline::physics::VehicleSettings& s, const redline::physics::WheelSurface& w, float kmh)
+{
+    Pad pad(s);
+    pad.runUp(kmh);
+    pad.surface(w, w);
+    const glm::vec3 from = pad.car->state().position;
+    redline::physics::DriverInput in;
+    in.brake = 1.0f;
+    for (int i = 0; i < 60 * 40 && pad.car->state().forwardSpeed > 0.3f; ++i)
+        pad.step(in);
+    return glm::length(pad.car->state().position - from);
+}
+
+void drivingChecks()
+{
+    std::printf("Winter S2: grip on the road\n");
+    GroundWater dry;
+    dry.air = 5.0f;
+    check(std::abs(surfaceOf(dry).grip - 1.0f) < 1e-4f && surfaceOf(dry).rolling == 0.0f, "dry road: full grip, no drag",
+          surfaceOf(dry).grip);
+    GroundWater wet = dry;
+    wet.wet = 1.0f;
+    wet.film = 0.5f;
+    const float wetGrip = surfaceOf(wet).grip;
+    check(wetGrip > 0.65f && wetGrip < 0.8f, "wet road: about 70% of dry", wetGrip);
+    GroundWater flood = wet;
+    flood.film = 6.0f;
+    const float planing = surfaceOf(flood, Ground::Road, 30.0f).grip;
+    check(planing < 0.3f, "standing water at 110 km/h: the tyres lift off (hydroplaning)", planing);
+    check(surfaceOf(flood, Ground::Road, 10.0f).grip > 0.65f, "... but not at town speeds", surfaceOf(flood, Ground::Road, 10.0f).grip);
+    GroundWater packed = dry;
+    packed.air = -5.0f;
+    packed.roadSnow = 4.0f;
+    const float snowGrip = surfaceOf(packed).grip;
+    check(snowGrip > 0.22f && snowGrip < 0.38f, "packed snow: about a quarter to a third of dry", snowGrip);
+    GroundWater colder = packed;
+    colder.air = -18.0f;
+    check(surfaceOf(colder).grip > snowGrip, "packed snow grips better in hard cold", surfaceOf(colder).grip);
+    GroundWater slush = dry;
+    slush.air = 0.5f;
+    slush.slush = 3.0f;
+    slush.wet = 1.0f;
+    const auto slushSurface = surfaceOf(slush);
+    check(slushSurface.grip > 0.38f && slushSurface.grip < 0.55f, "slush: about half", slushSurface.grip);
+    check(slushSurface.rolling > 0.015f, "slush drags at the tyres", slushSurface.rolling);
+    check(surfaceOf(slush, Ground::Road, 25.0f).grip < 0.3f, "slush at 90 km/h: slush planing", surfaceOf(slush, Ground::Road, 25.0f).grip);
+    check(iceFriction(0.0f) < 0.09f && iceFriction(-20.0f) > 0.18f, "ice: slickest at the melting point (0.07), ~0.2 at -20 C",
+          iceFriction(0.0f));
+    {
+        // Black ice comes in patches covering about the share of the road the weather says.
+        int on = 0, n = 0, flips = 0;
+        bool last = false;
+        for (float x = 0.0f; x < 2000.0f; x += 0.5f, ++n) {
+            const bool ice = blackIcePatch({x, 137.0f}, 0.3f);
+            on += ice ? 1 : 0;
+            flips += (n > 0 && ice != last) ? 1 : 0;
+            last = ice;
+        }
+        const float share = float(on) / float(n);
+        check(share > 0.18f && share < 0.42f, "black ice covers about the glazed share of the road", share);
+        const float patch = float(on) * 0.5f / std::max(float(flips) * 0.5f, 1.0f);
+        check(patch > 3.0f && patch < 15.0f, "in patches metres across (m, average patch)", patch);
+        check(blackIcePatch({50.0f, 9.0f}, 0.3f) == blackIcePatch({50.0f, 9.0f}, 0.3f), "a patch stays where it is", 1.0);
+        check(!blackIcePatch({50.0f, 9.0f}, 0.0f) && blackIcePatch({50.0f, 9.0f}, 1.0f), "none bare, all glazed", 1.0);
+        GroundWater glazed = dry;
+        glazed.air = -1.0f;
+        glazed.ice = 1.0f;
+        check(surfaceOf(glazed).grip < 0.1f, "on a black ice patch: almost nothing", surfaceOf(glazed).grip);
+    }
+    GroundWater field = dry;
+    field.air = -6.0f;
+    field.snowDepth = 0.30f;
+    field.fresh = 1.0f;
+    const auto deep = surfaceOf(field, Ground::OffRoad);
+    check(deep.grip > 0.28f && deep.grip < 0.42f, "deep loose snow off the road: some grip", deep.grip);
+    check(deep.rolling > 0.1f, "... and a lot of drag (the tyres sink and push it)", deep.rolling);
+    field.snowDepth = 0.0f;
+    check(std::abs(surfaceOf(field, Ground::OffRoad).grip - 1.0f) < 1e-4f, "bare dry field: as before", surfaceOf(field, Ground::OffRoad).grip);
+
+    std::printf("Winter S2: a real car on a test pad\n");
+    const redline::physics::VehicleSettings sedan = sandbox::buildCarModel(sandbox::carCatalogue()[0]).physics;
+    redline::physics::WheelSurface dryW, iceW;
+    iceW.grip = iceFriction(-1.0f);
+    const float dDry = stoppingDistance(sedan, dryW, 50.0f);
+    const float dWet = stoppingDistance(sedan, surfaceOf(wet), 50.0f);
+    const float dSnow = stoppingDistance(sedan, surfaceOf(packed), 50.0f);
+    const float dIce = stoppingDistance(sedan, iceW, 50.0f);
+    std::printf("    50-0 km/h: dry %.1f m, wet %.1f m, packed snow %.1f m, black ice %.1f m\n", dDry, dWet, dSnow, dIce);
+    check(dDry > 9.0f && dDry < 18.0f, "dry: stops from 50 km/h in ~11-14 m", dDry);
+    check(dWet > dDry * 1.2f && dWet < dDry * 1.7f, "wet: ~1.4x as far", dWet / dDry);
+    check(dSnow > dDry * 2.4f && dSnow < dDry * 4.5f, "packed snow: ~3x as far (NHTSA/ADAC tests)", dSnow / dDry);
+    check(dIce > dDry * 6.0f && dIce < dDry * 16.0f, "black ice: ~10x as far", dIce / dDry);
+    {
+        // Left wheels on ice, right ones dry, hard braking: the car pulls toward the grip.
+        Pad pad(sedan);
+        pad.runUp(60.0f);
+        pad.surface(iceW, dryW);
+        redline::physics::DriverInput in;
+        in.brake = 1.0f;
+        const glm::vec3 f0 = pad.car->state().rotation * glm::vec3(0, 0, 1);
+        for (int i = 0; i < 60; ++i)
+            pad.step(in);
+        const glm::vec3 f1 = pad.car->state().rotation * glm::vec3(0, 0, 1);
+        const float yaw = std::atan2(glm::cross(f0, f1).y, glm::dot(f0, f1)) * 57.2958f;
+        check(std::abs(yaw) > 1.5f, "split grip (left on ice) under braking: the car slews round (deg)", yaw);
+    }
+    {
+        // Coasting in neutral from 40 km/h: deep snow stops the car far sooner than a dry road.
+        auto coast = [&](const redline::physics::WheelSurface& w) {
+            Pad pad(sedan);
+            pad.runUp(40.0f);
+            pad.surface(w, w);
+            const glm::vec3 from = pad.car->state().position;
+            for (int i = 0; i < 60 * 30 && pad.car->state().forwardSpeed > 0.5f; ++i)
+                pad.step({});
+            return glm::length(pad.car->state().position - from);
+        };
+        field.snowDepth = 0.3f;
+        const float cDry = coast(dryW), cDeep = coast(surfaceOf(field, Ground::OffRoad));
+        check(cDeep < cDry * 0.6f, "coasting into 30 cm of snow stops the car far sooner", cDeep / std::max(cDry, 0.01f));
+    }
+    {
+        // Cornering on a skidpad: lateral grip scales with the road (a steady circle at full lock).
+        auto cornerG = [&](const redline::physics::WheelSurface& w) {
+            Pad pad(sedan);
+            pad.surface(w, w);
+            redline::physics::DriverInput in;
+            in.steer = 1.0f;
+            in.throttle = 0.35f;
+            float best = 0.0f;
+            for (int i = 0; i < 60 * 25; ++i) {
+                pad.step(in);
+                const auto& st = pad.car->state();
+                if (i > 60 * 10) {
+                    const float v = glm::length(st.velocity);
+                    best = std::max(best, v);
+                }
+            }
+            return best;
+        };
+        const float vDry = cornerG(dryW), vSnow = cornerG(surfaceOf(packed));
+        check(vSnow < vDry * 0.85f, "round a tight circle on full throttle-ish: slower on snow (speed ratio)", vSnow / std::max(vDry, 0.01f));
+    }
+
+    std::printf("Winter S2: drivers\n");
+    const WinterCaution dryC = winterCaution(1.0f), wetC = winterCaution(expectedGrip(wet)),
+                        snowC = winterCaution(expectedGrip(packed));
+    check(dryC.speed == 1.0f && dryC.braking == 1.0f, "dry: drivers as usual", dryC.speed);
+    check(wetC.speed > 0.8f && wetC.speed < 1.0f, "wet: a little slower", wetC.speed);
+    check(snowC.speed > 0.5f && snowC.speed < 0.7f, "snow: ~60% of the limit", snowC.speed);
+    check(snowC.braking < 0.45f && snowC.gap > 1.8f, "snow: brake gently and leave room", snowC.gap);
+    GroundWater icy = dry;
+    icy.air = -2.0f;
+    icy.ice = 0.5f;
+    check(expectedGrip(icy) < 0.8f && expectedGrip(icy) > iceFriction(-2.0f), "icy patches: drivers allow for some of it",
+          expectedGrip(icy));
 }
 
 } // namespace
@@ -297,6 +523,8 @@ int main()
         s.settleSnow(0.15f);
         check(s.groundAt(kCountry).snowDepth == 0.0f, "no snow put down in July", s.groundAt(kCountry).snowDepth);
     }
+
+    drivingChecks();
 
     if (g_failures == 0)
         std::printf("All winter checks passed\n");

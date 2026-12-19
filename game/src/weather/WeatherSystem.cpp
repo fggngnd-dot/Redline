@@ -765,6 +765,7 @@ void WeatherSystem::stepGround(float dtw, float hour)
             if (m_geo.groundHeight)
                 p.y = m_geo.groundHeight({p.x, p.z});
             const WeatherHere w = at(p);
+            g.air = w.temperature;
             const float mm = w.rainRate / 3600.0f * dtw; // mm fallen this step
             // Drying: about 40 minutes in sun and a breeze, hours under cloud, slowest at night.
             const float sun = sunUp * (1.0f - 0.8f * w.cloudCover);
@@ -927,6 +928,7 @@ void WeatherSystem::settleSnow(float depth)
             if (m_geo.groundHeight)
                 p.y = m_geo.groundHeight({p.x, p.z});
             const WeatherHere w = at(p);
+            g.air = w.temperature;
             if (depth <= 0.0f || (w.temperature > 3.0f && p.y < snowLine())) {
                 g.snowWater = g.snowDepth = g.fresh = g.roadSnow = g.slush = g.ice = g.salt = g.berm = 0.0f;
                 continue;
@@ -959,7 +961,9 @@ void WeatherSystem::settleGround()
         for (int x = 0; x < kTiles; ++x) {
             GroundWater& g = m_ground[z * kTiles + x];
             const glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
-            const float r = at(p).rainRate;
+            const WeatherHere w = at(p);
+            g.air = w.temperature;
+            const float r = w.rainRate;
             g.wet = std::max(g.wet, smooth(0.1f, 1.0f, r));
             g.puddles = std::max(g.puddles, smooth(1.0f, 20.0f, r));
             g.film = roadFilmDepth(r);

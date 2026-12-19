@@ -124,6 +124,7 @@ struct GroundWater {
     float ice = 0.0f;         // 0..1 of the road glazed with ice (melt and slush that froze again: black ice)
     float salt = 0.0f;        // 0..1 salt on the road (spreaders; washes off over a day)
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
+    float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
 };
 
 // What the snow and the roads are like at one place (from its tile), for the

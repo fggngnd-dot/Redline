@@ -4468,6 +4468,25 @@ int run(int argc, char** argv)
                             combatView.tyreSpray(ws.contactPoint, vs.velocity, water * (w < 2 ? 0.6f : 1.0f), dt);
                     }
                 }
+                // Winter (S2): slush spatter and snow powder off the tyres, rooster
+                // tails behind a wheel spinning on snow.
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    if (glm::distance(vs.position, viewPos) > 70.0f)
+                        continue;
+                    for (int w = 0; w < 4; ++w) {
+                        const redline::physics::WheelState& ws = c->vehicle->wheels()[size_t(w)];
+                        const sandbox::WheelRoad& road = c->road[size_t(w)];
+                        if (!ws.onGround || ws.detached || (road.slush <= 0.02f && road.snow <= 0.02f))
+                            continue;
+                        // Packed snow on a road gives up little; loose snow off it a lot.
+                        const float snow = road.offRoad ? road.snow * std::clamp(road.depth / 0.1f, 0.3f, 1.5f) : road.snow * 0.25f;
+                        // Tread slip in m/s: slip ratio times the speed over the road.
+                        const float spin = ws.longitudinalSlip * std::max(std::abs(vs.forwardSpeed), 1.0f);
+                        combatView.wheelThrow(ws.contactPoint, vs.velocity, ws.steering * glm::vec3(0, 0, 1), road.slush, snow,
+                                              spin, dt);
+                    }
+                }
                 // Boats (water M6): spray off the bow, splashes off slams and people going in.
                 boatSpray.update(sim, combatView, viewPos, dt);
                 // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
