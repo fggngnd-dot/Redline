@@ -844,6 +844,31 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
             }
             if (!g.vertices.empty() && !g.triangles.empty())
                 pack.garments.push_back(std::move(g));
+        } else if (key == "expressions") {
+            std::string file, etext;
+            ls >> file;
+            if (!readText(dir + file, etext))
+                continue;
+            std::istringstream es(etext);
+            std::string row;
+            while (std::getline(es, row)) {
+                if (row.empty() || row[0] == '#')
+                    continue;
+                if (row.rfind("unit ", 0) == 0) {
+                    std::istringstream rs(row.substr(5));
+                    ExpressionUnit u;
+                    rs >> u.name;
+                    pack.expressions.push_back(std::move(u));
+                    continue;
+                }
+                if (pack.expressions.empty())
+                    continue;
+                std::istringstream rs(row);
+                int v = -1;
+                glm::vec3 d(0.0f);
+                if (rs >> v >> d.x >> d.y >> d.z)
+                    pack.expressions.back().offsets.emplace_back(v, d);
+            }
         } else if (key == "wardrobe") {
             std::string atlas, albedo, normal, arm;
             ls >> atlas >> albedo >> normal >> arm;
@@ -897,7 +922,8 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
     }
     redline::log::info("Character pack " + name + ": " + std::to_string(1 + pack.headLayers.size() + (pack.faceLayer >= 0)) +
                        " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer, " +
-                       std::to_string(pack.garments.size()) + " garments");
+                       std::to_string(pack.garments.size()) + " garments, " + std::to_string(pack.expressions.size()) +
+                       " expression units");
     g_packs.push_back(std::move(pack));
 }
 

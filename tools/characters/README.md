@@ -90,3 +90,17 @@ In the game, `CharacterLook::pack` names the pack (`"teo"` for the player);
 
 Only CC0 MakeHuman/MPFB data is used. The MPFB plugin code (GPL) is only read
 for its data files, never shipped.
+
+## Face (expression units)
+
+    python3 tools/characters/build_face.py --spec tools/characters/teo.json \
+        --mpfb /tmp/mpfb2/src/mpfb/data --out assets/characters/teo
+
+No Blender needed (a few seconds). Writes `<name>.expr`: MakeHuman's 34
+FACS-like expression units (CC0; eyelids, brows, lip corners, jaw, nostrils,
+neck), blended from the African/Asian/Caucasian variants by the spec's
+ethnicity mix so they fit the character's face. The game blends them every
+frame in `game/src/FaceSim.*`: blinks every 2-6 s, breathing (heavier after a
+sprint), a grimace when hit, a scowl with fists up or a gun out, wide eyes
+when wanted, eyes shut when knocked out, a jaw that moves when talking.
+`--face pain|anger|fear|effort|talk|out` holds a mood for screenshots.

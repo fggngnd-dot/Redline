@@ -173,10 +173,12 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig, FaceRig* faceRig)
 {
     if (clothRig)
         *clothRig = {};
+    if (faceRig)
+        *faceRig = {};
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
         return false;
@@ -582,6 +584,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     std::unordered_map<uint64_t, uint32_t> index;
     // tile: the pack's skin layer for this face (-1 body, 0.. head tiles,
     // kFaceTile the face layer, whose UVs come per face corner: faceCorner).
+    std::vector<std::vector<uint32_t>> outputsOf(faceRig ? pos.size() : 0); // base vertex -> its copies in the mesh
     auto vertexFor = [&](const Corner& c, Cloth cloth, int tile, const glm::vec2* faceCorner = nullptr) {
         const bool packSkin = pack && cloth == Cloth::Skin;
         if (!packSkin) tile = -1;
@@ -623,6 +626,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             v.uv = {t.x, 1.0f - t.y};
         }
         const auto id = uint32_t(out.bindPose.vertices.size());
+        if (faceRig)
+            outputsOf[size_t(c.v)].push_back(id); // for the face's blendshapes
         out.bindPose.vertices.push_back(v);
         out.bindPose.bounds.include(v.position);
         // Up to four strongest bones.
@@ -830,6 +835,17 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         }
     }
 
+    if (faceRig && pack)
+        for (const ExpressionUnit& e : pack->expressions) {
+            FaceRig::Unit u;
+            u.name = e.name;
+            for (const auto& [bv, d] : e.offsets)
+                if (bv >= 0 && size_t(bv) < outputsOf.size())
+                    for (uint32_t id : outputsOf[size_t(bv)])
+                        u.offsets.emplace_back(id, d);
+            if (!u.offsets.empty())
+                faceRig->units.push_back(std::move(u));
+        }
     if (clothRig) {
         // The biggest clusters get guides (a few stray loose vertices don't).
         std::sort(guideAcc.begin(), guideAcc.end(), [](const GuideAcc& a, const GuideAcc& b) { return a.tipW > b.tipW; });

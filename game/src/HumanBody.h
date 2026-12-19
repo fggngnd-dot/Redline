@@ -52,9 +52,27 @@ struct ClothRig {
     bool valid() const { return guides > 0 && !vertices.empty(); }
 };
 
+// The face's blendshapes (FaceSim.h): each expression unit of the pack as
+// offsets of this skin's own vertices (bind pose, model units).
+struct FaceRig {
+    struct Unit {
+        std::string name;
+        std::vector<std::pair<uint32_t, glm::vec3>> offsets;
+    };
+    std::vector<Unit> units;
+    int find(const char* name) const
+    {
+        for (size_t i = 0; i < units.size(); ++i)
+            if (units[i].name == name)
+                return int(i);
+        return -1;
+    }
+    bool valid() const { return !units.empty(); }
+};
+
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
                    std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
-                   ClothRig* clothRig = nullptr);
+                   ClothRig* clothRig = nullptr, FaceRig* faceRig = nullptr);
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);
