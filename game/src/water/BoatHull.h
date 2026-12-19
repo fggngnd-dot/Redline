@@ -62,9 +62,12 @@ struct HullTriangle {
     float area = 0.0f;
     glm::vec3 normal{0.0f}; // outward
     bool transom = false;   // the flat stern: at speed the water breaks clean away from it (dry transom)
+    // Across the top, gunwale to gunwale: closes the shell so its sums hold with the boat on its side,
+    // upside down or under (water milestone 4). Feels only the water's weight, never its drag.
+    bool lid = false;
 };
 
-// The hull as the water sees it: an open shell (no deck) plus the transom.
+// The hull as the water sees it: the shell, the transom, and a lid across the gunwales.
 struct HullModel {
     std::vector<glm::vec3> vertices;
     std::vector<HullTriangle> triangles;

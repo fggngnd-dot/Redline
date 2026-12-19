@@ -398,6 +398,8 @@ private:
     bool m_payphoneNear = false;
     float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
+    // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
+    void stepBoatDamage();
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;
@@ -476,6 +478,8 @@ private:
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;
+    double m_boatShotsUpTo = -1.0;
+    bool m_toldLeak = false, m_toldEngine = false;
     uint32_t m_prowlIncident = 0;
     float m_prowlTime = -100.0f;
     bool m_stealthAct = false; // F went to stealth this step
