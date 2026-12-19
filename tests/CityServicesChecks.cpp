@@ -560,6 +560,9 @@ int main()
                 owner->dogPos = owner->position + glm::vec3(0.8f, 0.0f, 0.0f);
             }
             const uint32_t ownerId = owner->id;
+            // Strangers squaring up nearby would scare the crew off the job: not what this checks.
+            const bool fightsWere = sim.fight().ambient;
+            sim.fight().ambient = false;
             sim.pedestrians().injure(*owner, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f);
             const int taken = city.dogsTaken();
             bool vanCame = false, onPole = false;
@@ -587,6 +590,7 @@ int main()
                         std::printf("    owner at %.1f %.1f %.1f dog %.1f %.1f %.1f\n", o->position.x, o->position.y, o->position.z, o->dogPos.x, o->dogPos.y, o->dogPos.z);
                 }
             check(city.dogsTaken() > taken, "the dog went to the shelter", took);
+            sim.fight().ambient = fightsWere;
             check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
         }
     }
