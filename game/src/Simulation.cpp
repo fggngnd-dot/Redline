@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
 #include "vehicles/Handling.h"
@@ -1410,7 +1411,7 @@ void Simulation::step(const SimInput& rawInput)
         // into deep water (no swimming yet): back to the nearest dry land.
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f || f.y < kWaterLevel - 1.6f) {
+        if (f.y < ground - 4.0f || (f.y < kWaterLevel - 1.6f && !m_world->roads().dryBelowSea({f.x, f.z}))) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -1844,7 +1845,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         float level = kWaterLevel;
         const bool inland = m_world->island().inlandWater(at, &level);
         ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
-                     (inland || m_world->groundHeight(at) < kWaterLevel);
+                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->roads().dryBelowSea(at)));
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;
