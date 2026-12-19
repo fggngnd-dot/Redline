@@ -21,7 +21,7 @@ constexpr const char* kHeader =
     "gpu_ms,gpu_passes,draw_calls,instanced_batches,triangles,shadow_triangles,meshes_drawn,meshes_culled,"
     "meshes_occluded,probe_triangles,vram_mb,vram_budget_mb,chunks,chunk_mb,people,cars,cars_physics,"
     "physics_bodies,physics_active,player_x,player_y,player_z,camera_x,camera_y,camera_z,heading_deg,in_car,"
-    "stress_test,stress_s";
+    "stress_test,stress_s,hitches_33ms,hitches_50ms,hitches_100ms,meshes_uploaded,upload_mb";
 
 // Text in a CSV cell: quoted, inner quotes doubled.
 std::string csvText(const std::string& s)
@@ -135,6 +135,8 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
         sum += v;
     const float avg = f.empty() ? 0.0f : float(sum / double(f.size()));
     const float fps = span > 0.0 ? float(double(f.size()) / span) : 0.0f;
+    // Hitches: frames this second over 33, 50 and 100 ms (a 30, 20 and 10 FPS frame).
+    auto over = [&](float ms) { return int(f.end() - std::upper_bound(f.begin(), f.end(), ms)); };
 
     // CPU: the usual sections in their own columns, every section in one cell too.
     float sim = 0.0f, stream = 0.0f, drawList = 0.0f, render = 0.0f, present = 0.0f, gpuWait = 0.0f;
@@ -164,7 +166,7 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  "%.2f,%s,%zu,%zu,%zu,%zu,%zu,%zu,"
                  "%zu,%zu,%.0f,%.0f,%zu,%.0f,%d,%d,%d,"
                  "%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.0f,%d,"
-                 "%s,%.1f\n",
+                 "%s,%.1f,%d,%d,%d,%u,%.1f\n",
                  t, wallClock().c_str(), double(fps), double(avg), double(percentile(f, 0.5f)),
                  double(percentile(f, 0.95f)), double(percentile(f, 0.99f)), double(f.empty() ? 0.0f : f.back()), f.size(),
                  double(sim), double(stream), double(drawList), double(render), double(present), double(gpuWait), csvText(sections).c_str(),
@@ -173,7 +175,8 @@ void LiveStats::write(double now, const redline::RenderStats& rs, const LiveWorl
                  double(rs.gpuBudgetMB), w.chunks, double(w.chunkMegabytes), w.people, w.cars, w.carsPhysics, w.bodies,
                  w.activeBodies, double(w.player.x), double(w.player.y), double(w.player.z), double(w.camera.x),
                  double(w.camera.y), double(w.camera.z), double(w.headingDeg), w.inCar ? 1 : 0,
-                 csvText(w.stressTest).c_str(), double(w.stressSeconds));
+                 csvText(w.stressTest).c_str(), double(w.stressSeconds), over(33.4f), over(50.0f), over(100.0f),
+                 w.meshesUploaded, double(w.uploadMegabytes));
     std::fflush(m_file);
 }
 

@@ -138,6 +138,15 @@ public:
 // on the main thread, while the renderer exists.
 void setMeshUploader(MeshUploader* uploader);
 
+// Meshes put on the graphics card since the last call, and how big they were:
+// the hitch detector names first-use work with it (a mesh built and uploaded
+// in the middle of play is a common cause of a stutter).
+struct UploadCounters {
+    uint32_t meshes = 0;
+    uint64_t bytes = 0;
+};
+UploadCounters takeUploadCounters();
+
 // Geometry stored on the GPU, ready to draw.
 class Mesh {
 public:

@@ -18,6 +18,13 @@ public:
     // Call once per frame after rendering. `measuring` = past the warm-up.
     void frame(const redline::RenderStats& stats, size_t submitted);
     void frameTime(float ms, bool measuring);
+    // Hitch detector: true if a frame this long (ms) stands out from the run
+    // so far (over 33 ms, or 2.5x the recent median); then call hitch() with
+    // what the frame was spent on.
+    bool isHitch(float ms) const;
+    void hitch(float ms, const std::string& cause);
+    // Meshes uploaded to the GPU during a measured frame (first-use work).
+    void uploads(uint32_t meshes, uint64_t bytes);
     // Writes the report (also to the log). Safe to call when not active.
     void finish(const std::string& apiName, const std::string& gpuName);
 
@@ -25,6 +32,14 @@ private:
     std::string m_path, m_label;
     bool m_measuring = false;
     std::vector<float> m_frameMs;
+    struct Hitch {
+        float atSeconds = 0.0f; // into the measured run
+        float ms = 0.0f;
+        std::string cause;
+    };
+    std::vector<Hitch> m_hitches;
+    double m_elapsedMs = 0.0;
+    uint64_t m_uploadedMeshes = 0, m_uploadedBytes = 0;
     double m_draws = 0, m_triangles = 0, m_shadowTriangles = 0, m_culled = 0, m_submitted = 0, m_drawn = 0, m_batches = 0, m_occluded = 0, m_occludedTriangles = 0, m_occluders = 0, m_probeTriangles = 0, m_probeFaces = 0;
     size_t m_samples = 0;
     float m_vram = 0.0f;

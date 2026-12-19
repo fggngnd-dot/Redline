@@ -77,7 +77,7 @@ File Explorer and double-click one of these:
 | `13-act-two.bat` | Act 2 "The Climb" (as if Act 1 were done): "The Regulars" starts at Gus Varrano's club; then "Paper Trail", "Lantern Night", "Fallout" and "Tank Farm" follow from their blips |
 | `12-act-one.bat` | Act 1 after "Out" (as if you ran from the bank): the "Calle 26" mission starts at Pop's taco truck |
 | `11-side-jobs.bat` | Side jobs unlocked (as if "Out" were done): Esc → **JOBS** for DoorDosh and Lyfted gigs, the "A" blip by the jail for Augie Brandt's bail bonds, the "M" blip downtown for Mabel |
-| `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section): paste it into the chat |
+| `9-benchmark.bat` | 40-second fly-through of Shy Town, then a speed report (`benchmark.txt`, with CPU and GPU time per section, a stutter line and the worst 10 hitches with their causes; `benchmark.txt.json` for scripts): paste it into the chat |
 
 `run.bat` takes any flags, e.g. `run.bat --skip-menu --time 1`. The full list
 of flags is at the top of `game/src/main.cpp`.
@@ -125,7 +125,8 @@ and copy the console text into the chat.
 - [ ] FPS in the title bar while walking and driving downtown. Note the number.
 - [ ] STRESS TESTS → *Fly-through benchmark*: note the FPS it reports.
 - [ ] While playing, `out\build\x64-release\bin\logs\live-stats.csv` gets one line a second (FPS, frame-time percentiles, CPU and GPU ms per pass, draws, triangles, VRAM, people, cars, physics bodies, position, heading, stress test). Last session's copy: `live-stats-previous.csv`. Turn off with `--no-live-stats` or the dev menu.
-- [ ] Any frame slower than 150 ms writes a `hitch N ms: ...` line to the log and to `live-stats.csv` (event column) naming what the frame was spent on (simulation, streaming, draw list: people / cars / combat / gore / debris, render, present, gpu wait). `REDLINE_HITCH_MS=50` lowers the bar.
+- [ ] Any frame slower than 50 ms writes a `hitch N ms: ...` line to the log and to `live-stats.csv` (event column) naming what the frame was spent on (simulation, streaming, draw list: people / cars / combat / gore / debris, render, present, gpu wait, area preload) and any meshes built for the first time that frame. `live-stats.csv` also counts frames over 33 / 50 / 100 ms each second and the meshes uploaded. `REDLINE_HITCH_MS=30` lowers the bar.
+- [ ] Shader + pipeline cache: building in Visual Studio ends with a `Redline shader bake: 28 shaders baked ...` line (every Direct3D 12 shader compiled into `bin\cache\d3d12-shaders`). The first launch then logs `Shaders + pipelines ready in N ms` with the shader cache all hits; the second launch also has the pipeline library as hits and should be much faster. After an NVIDIA driver update it rebuilds the pipeline library by itself once. Delete `bin\cache` any time to start fresh; `REDLINE_NO_CACHE=1` turns the caches off.
 - [ ] `9-benchmark.bat`: paste the report it prints (FPS, draw calls, CPU time per section).
 - [ ] ~ → DEBUG → *Performance stats*: the corner shows draw calls, how many are instanced, and CPU ms per section.
 - [ ] Same corner: a **GPU ms** line (time per pass on the graphics card: shadows, scene, ambient occl., ...) and an **Occlusion** line (meshes hidden behind buildings). Both new; if either is missing, say so.
