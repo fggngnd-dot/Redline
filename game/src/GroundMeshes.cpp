@@ -757,8 +757,8 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             else {
                 // A station every so often, where the line runs straight.
                 const bool straight = p.axis == 0 ? (w.elX(bx - 1, bz) && w.elX(bx + 1, bz)) : (w.elZ(bx, bz - 1) && w.elZ(bx, bz + 1));
-                const bool station = straight && p.kind == RoadKind::Street && hashOf(s.seed, 909, bx, bz, p.axis) % 5 == 0;
-                elStrip(mb, w, p.lo, p.hi, p.axis, far, station, hashOf(s.seed, 910, bx, bz));
+                const bool station = straight && p.kind == RoadKind::Street && hashOf(s.seed, 909, legacyBlock(bx), legacyBlock(bz), p.axis) % 5 == 0;
+                elStrip(mb, w, p.lo, p.hi, p.axis, far, station, hashOf(s.seed, 910, legacyBlock(bx), legacyBlock(bz)));
             }
         }
     }
