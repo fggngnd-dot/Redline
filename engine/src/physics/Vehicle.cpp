@@ -150,7 +150,12 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mMaxSteerAngle = front && !s.trailer ? s.maxSteerDegrees * kPi / 180.0f : 0.0f;
         w->mMaxBrakeTorque = s.brakeTorque * (front ? 1.2f : 0.8f); // more braking up front, like real cars
         w->mMaxHandBrakeTorque = front && !s.trailer ? 0.0f : s.handbrakeTorque; // a trailer's spring brakes hold every axle
-        w->mInertia = 0.5f * s.wheelMass * s.wheelRadius * s.wheelRadius; // a ~20 kg wheel and tyre on a car
+        // A ~20 kg wheel and tyre on a car; a heavy truck's are far heavier (a 22.5 in steel wheel and
+        // tyre ~90 kg) whether or not its design says so: a car's light wheel under a 1,600 Nm diesel
+        // spins up faster than the 60 Hz solver can grip it back, and a 9.6 t plow sat in first,
+        // its rear wheels a blur, crawling (found by the winter thread).
+        const float wheelMass = std::max(s.wheelMass, s.mass / 120.0f);
+        w->mInertia = 0.5f * wheelMass * s.wheelRadius * s.wheelRadius;
         m_wheelSettings[size_t(i)] = w.GetPtr();
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
         m_fullRadius[size_t(i)] = s.wheelRadius;
