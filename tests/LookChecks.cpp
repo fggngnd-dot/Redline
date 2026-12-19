@@ -9,6 +9,10 @@
 //     picture, haze warms it, and nothing drifts far from the time of day's.
 //   * the clustered light grid: looking a point up the way the shaders do
 //     finds every light that reaches it, among thousands.
+//   * police light bars' wash on the walls: pulses instead of strobing
+//     (no big jump from one frame to the next), one side at a time, and by
+//     day it's faint next to the sun (vvslov 12-19: buildings "constantly
+//     flashing" around police cars).
 //
 // Run RedlineLookChecks; non-zero exit if any check failed.
 
@@ -17,6 +21,7 @@
 #include "Weather.h"
 #include "World.h"
 #include "redline/Renderer.h"
+#include "services/ServiceView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -306,6 +311,38 @@ int main()
         check(field.cellCount() > 40, "cells built all round the camera", double(field.cellCount()));
         check(field.looseTravel() > 2.0f, "the wind blows loose paper and cups along", field.looseTravel());
         check(worstY < 3.0f, "loose pieces stay at street level", worstY);
+    }
+
+    std::printf("Light bar wash\n");
+    {
+        float worstStep = 0.0f, nightPeak = 0.0f, dayPeak = 0.0f;
+        bool oneSide = true;
+        for (int unit = 0; unit < 6; ++unit) {
+            glm::vec2 prev = sandbox::lightBarWash(0.0f, unit, 1.0f);
+            for (int f = 1; f < 60 * 10; ++f) {
+                const float t = float(f) / 60.0f;
+                const glm::vec2 w = sandbox::lightBarWash(t, unit, 1.0f);
+                worstStep = std::max({worstStep, std::abs(w.x - prev.x), std::abs(w.y - prev.y)});
+                nightPeak = std::max({nightPeak, w.x, w.y});
+                const glm::vec2 d = sandbox::lightBarWash(t, unit, 0.0f);
+                dayPeak = std::max({dayPeak, d.x, d.y});
+                oneSide = oneSide && (w.x <= 0.0f || w.y <= 0.0f);
+                prev = w;
+            }
+        }
+        check(worstStep < 0.25f, "the wash eases in and out (largest change between frames at 60 fps)", worstStep);
+        check(nightPeak > 0.75f, "at night it reaches full strength", nightPeak);
+        check(oneSide, "red and blue take turns (one side at a time)", oneSide ? 1.0 : 0.0);
+        // A wall 5 m from the bar, the way the shaders fall a light off (lightAt).
+        auto at = [](float d) {
+            const float r2 = sandbox::kLightBarWashRadius * sandbox::kLightBarWashRadius, fall = 1.0f - d * d / r2;
+            return fall * fall / (d * d + 0.5f);
+        };
+        const float noonSun = Environment::preset(Environment::TimeOfDay::Noon).sunIntensity;
+        const float dayWall = sandbox::kLightBarWashPower * dayPeak * at(5.0f);
+        check(dayWall < 0.1f * noonSun, "by day a wall 5 m away gets under a tenth of the sun's light", dayWall / noonSun);
+        const float nightWall = sandbox::kLightBarWashPower * nightPeak * at(2.0f);
+        check(nightWall < 6.0f, "at night even a wall 2 m away isn't blown out", nightWall);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll checks passed\n", g_failures);
