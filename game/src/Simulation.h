@@ -433,6 +433,7 @@ private:
     CharacterLook m_playerLook = [] {
         CharacterLook l;
         l.pack = "teo";
+        l.outfit = {"jeans", "tee", "bomber", "trainers"};
         return l;
     }();
     std::string m_carrying;

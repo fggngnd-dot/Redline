@@ -111,6 +111,7 @@ checked against SHA-256 sums. Poly Haven files come from the
 | Font | Atkinson Hyperlegible by Braille Institute | [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1 |
 | Character body | MakeHuman base mesh hm08, default skeleton and weights, male and female targets | [MakeHuman](http://www.makehumancommunity.org) | CC0 (assets released Sept 2020) |
 | Character packs (assets/characters) | Shape targets (face, body, ears), region masks and the unwrapped-face UV layout used to build Teo in Blender (tools/characters) | [MPFB 2 / MakeHuman](https://github.com/makehumancommunity/mpfb2) | CC0 (assets; the plugin code is GPL and is not shipped) |
+| Character wardrobe atlases (assets/characters/*/wardrobe_*) | Fabric photos (cotton_jersey, denim_fabric, brown_leather) painted into Teo's garment textures (tools/characters/build_wardrobe.py) | [Poly Haven](https://polyhaven.com) | CC0 |
 
 ## Police radio voices
 

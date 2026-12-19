@@ -94,6 +94,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "Grass.h"
+#include "ClothSim.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -1467,6 +1468,8 @@ int run(int argc, char** argv)
     redline::SkinnedMeshData humanSkin;
     sandbox::HairRig playerHairRig;  // the player's hair guides (HairSim.h)
     sandbox::HairState playerHair;
+    sandbox::ClothRig playerClothRig; // the loose parts of his garments (ClothSim.h)
+    sandbox::ClothState playerCloth;
     redline::anim::HandGrips playerGrips;
     std::unique_ptr<redline::Mesh> humanMesh;
     if (opt.runtimeBody) {
@@ -1476,12 +1479,16 @@ int run(int argc, char** argv)
     }
     {
         std::string error;
-        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig)) {
+        if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
+                                   &playerClothRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
             redline::log::info(msg);
+            if (playerClothRig.valid())
+                redline::log::info("Player clothes: " + std::to_string(playerClothRig.guides) + " cloth guides, " +
+                                   std::to_string(playerClothRig.vertices.size()) + " loose vertices");
         } else {
             redline::log::warn("Realistic body not loaded, using simple shapes: " + error);
         }
@@ -4010,6 +4017,10 @@ int run(int argc, char** argv)
                                 &playerHands);
             redline::Bounds bounds;
             redline::skinVertices(humanSkin, boneMatrices, skinnedVertices, bounds);
+            // His clothes swing, settle and blow about (jacket fronts, hems).
+            sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
+                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
+                                 skinnedVertices);
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
         } else {

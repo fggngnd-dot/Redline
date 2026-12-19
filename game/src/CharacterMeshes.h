@@ -38,6 +38,10 @@ struct CharacterLook {
     // HumanDetail.h): when found, its shape and skin maps replace `body`,
     // `skin`, `female` and `stubble`. Empty: built from the fields above.
     std::string pack;
+    // Real garments from the pack's wardrobe (by name, e.g. "jeans", "tee",
+    // "bomber", "trainers"), worn instead of the painted-on clothes above.
+    // Empty, or no wardrobe in the pack: the painted clothes.
+    std::vector<std::string> outfit;
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,
