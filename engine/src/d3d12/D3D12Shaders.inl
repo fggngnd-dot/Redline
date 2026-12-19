@@ -1638,7 +1638,7 @@ LitOut LitPS(LitVSOut i)
         if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
             cover = min(cover, gWinter.x * smoothstep(0.25, 0.75, n1 * 0.7 + n3 * 0.3 + gWinter.x * 0.5));
         float fresh = clamp(gSnow.z, 0.0, 1.0);
-        vec3 snowCol = lerp(float3(0.62, 0.63, 0.66), float3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
+        float3 snowCol = lerp(float3(0.62, 0.63, 0.66), float3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
         if (road) snowCol = lerp(float3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
         // Trees: snow sits on the tops of the boughs, the dark needles and
         // leaves show beneath (the trees' own snow-laden look comes with them).
