@@ -182,9 +182,13 @@ int main()
     check(buildMs < 1500.0, "road network builds quickly (ms)", buildMs);
 
     std::printf("Routes\n");
-    check(net.routes().size() == RoadNetwork::plan().size(), "every route in the plan is built", double(net.routes().size()));
+    const size_t mains = size_t(std::count_if(net.routes().begin(), net.routes().end(),
+                                              [](const Route& r) { return r.spec.kind != RouteKind::Ramp; }));
+    check(mains == RoadNetwork::plan().size(), "every route in the plan is built", double(mains));
     float total = 0.0f;
     for (const Route& r : net.routes()) {
+        if (r.spec.kind == RouteKind::Ramp)
+            continue; // checked below
         total += r.length;
         const RouteSample& a = r.samples.front();
         const RouteSample& b = r.samples.back();
@@ -225,6 +229,90 @@ int main()
         check(bridgeDry == 0, std::string(n) + ": bridges only over water", bridgeDry);
     }
     std::printf("  %.0f km of expressway, tollway, parkway and highway in all\n", total / 1000.0f);
+
+    std::printf("Ramps and trenches (R2)\n");
+    {
+        int ramps = 0, kennerlyRamps = 0, badGore = 0, badEnd = 0, steep = 0, gapsUnder = 0;
+        float worst = 0.0f;
+        for (const Route& r : net.routes()) {
+            if (r.spec.kind != RouteKind::Ramp)
+                continue;
+            ++ramps;
+            if (std::getenv("REDLINE_ROADS_STEPS"))
+                std::printf("    ramp: %s from %.0f %.0f (deck %.1f) to %.0f %.0f (deck %.1f)\n", r.spec.name.c_str(), r.samples.front().p.x,
+                            r.samples.front().p.y, r.samples.front().deck, r.samples.back().p.x, r.samples.back().p.y, r.samples.back().deck);
+            const Route& parent = net.routes()[size_t(r.parent)];
+            kennerlyRamps += parent.spec.name == "Kennerly Expressway";
+            // One end level with its route, the other at the street (or the ground in the country).
+            const RouteSample& f = r.samples.front();
+            const RouteSample& b = r.samples.back();
+            auto mainDeck = [&](glm::vec2 q) {
+                float best = 1e9f, deck = 0.0f;
+                for (size_t k = 0; k + 1 < parent.samples.size(); ++k) {
+                    const glm::vec2 a = parent.samples[k].p, c = parent.samples[k + 1].p;
+                    const glm::vec2 ab = c - a;
+                    const float t = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                    const float d = glm::length(q - (a + ab * t));
+                    if (d < best) {
+                        best = d;
+                        deck = glm::mix(parent.samples[k].deck, parent.samples[k + 1].deck, t);
+                    }
+                }
+                return deck;
+            };
+            const float gf = std::abs(f.deck - mainDeck(f.p)), gb = std::abs(b.deck - mainDeck(b.p));
+            const float level = world.districtAt(f.p) ? 0.0f : groundAt(world, (f.p + b.p) * 0.5f);
+            const RouteSample& street = gf < gb ? b : f;
+            badGore += std::min(gf, gb) > 0.05f;
+            badEnd += std::abs(street.deck - level) > 1.0f && world.districtAt(f.p) != nullptr;
+            for (size_t i = 1; i < r.samples.size(); ++i) {
+                const float g = std::abs(r.samples[i].deck - r.samples[i - 1].deck) / std::max(r.samples[i].s - r.samples[i - 1].s, 0.5f);
+                worst = std::max(worst, g);
+                steep += g > 0.095f;
+                if (g > 0.095f && std::getenv("REDLINE_ROADS_STEPS"))
+                    std::printf("    steep ramp: %s s=%.0f %.2f -> %.2f\n", r.spec.name.c_str(), r.samples[i].s, r.samples[i - 1].deck, r.samples[i].deck);
+            }
+        }
+        // Under a street that crosses a trench there's room for a truck.
+        for (const Route& r : net.routes())
+            for (const RouteSample& s : r.samples)
+                if (s.sunk && net.streetOverTrench(s.p) == RoadNetwork::Over::Bridge && s.deck > std::min(s.street, 0.0f) - 5.2f) {
+                        ++gapsUnder;
+                        if (std::getenv("REDLINE_ROADS_STEPS"))
+                            std::printf("    low under a street: %s s=%.0f deck %.2f\n", r.spec.name.c_str(), s.s, s.deck);
+                    }
+        // How many street strips (2 m pieces) cross over a trench, and how many are closed off at it.
+        int bridged = 0, closed = 0;
+        for (const Route& r : net.routes())
+            for (const RouteSample& s : r.samples)
+                if (s.sunk) {
+                    const glm::vec2 side{-s.dir.y, s.dir.x};
+                    for (float o = -r.halfWidth; o <= r.halfWidth; o += 2.0f) {
+                        const auto over = net.streetOverTrench(s.p + side * o);
+                        bridged += over == RoadNetwork::Over::Bridge;
+                        closed += over == RoadNetwork::Over::Cut;
+                    }
+                }
+        std::printf("  street pieces over trenches: %d on slabs, %d closed off\n", bridged, closed);
+        check(bridged > closed, "most streets crossing a trench cross over it", bridged);
+        if (const Route* k = net.find("Kennerly Expressway"); k && std::getenv("REDLINE_ROADS_STEPS"))
+            for (size_t i = 0; i < k->samples.size(); i += 25)
+                std::printf("    kennerly s=%.0f at %.0f %.0f deck %.1f dir %.2f %.2f sunk %d\n", k->samples[i].s, k->samples[i].p.x,
+                            k->samples[i].p.y, k->samples[i].deck, k->samples[i].dir.x, k->samples[i].dir.y, int(k->samples[i].sunk));
+        int sunk = 0;
+        if (const Route* k = net.find("Kennerly Expressway"))
+            for (const RouteSample& s : k->samples)
+                sunk += s.sunk;
+        std::printf("  %d ramps (%d on the Kennerly), steepest %.1f%%, %d Kennerly samples below the streets\n", ramps,
+                    kennerlyRamps, worst * 100.0f, sunk);
+        check(ramps >= 16, "diamond ramps at the service interchanges", ramps);
+        check(kennerlyRamps >= 8, "the Kennerly's trench has ramps up to its exits", kennerlyRamps);
+        check(badGore == 0, "every ramp leaves or joins its route level with it", badGore);
+        check(badEnd == 0, "every city ramp meets its street at street level", badEnd);
+        check(steep == 0, "no ramp steeper than 9.5% (worst %)", worst * 100.0f);
+        check(sunk > 100, "the Kennerly runs below the city streets in a real trench", sunk);
+        check(gapsUnder == 0, "4.4 m of clearance under every street left crossing a trench (low samples)", gapsUnder);
+    }
     check(total > 80000.0f, "a whole island's worth of main roads (km)", total / 1000.0f);
 
     if (const Route* coast = net.find("Kaskaw Coast Highway"))
@@ -352,7 +440,10 @@ int main()
                 check(steepest <= t.maxGrade + 0.001f, line.name + ": no grade a train can't climb (%)", steepest * 100.0f);
                 int wet = 0;
                 for (const Station& st : line.stations)
-                    wet += world.groundHeight(st.at) < kWaterLevel + 0.5f;
+                    if (world.groundHeight(st.at) < kWaterLevel + 0.5f) {
+                        ++wet;
+                        std::printf("    wet station: %s %.2f at %.0f %.0f near %s\n", st.name.c_str(), world.groundHeight(st.at), st.at.x, st.at.y, net.nearest(st.at, 200.0f).route >= 0 ? net.routes()[size_t(net.nearest(st.at, 200.0f).route)].spec.name.c_str() : "-");
+                    }
                 check(wet == 0, line.name + ": every station on dry land", wet);
                 for (const RailSpec& spec : RoadNetwork::railPlan())
                     if (spec.name == line.name)

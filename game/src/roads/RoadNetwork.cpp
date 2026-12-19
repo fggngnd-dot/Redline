@@ -19,6 +19,7 @@ const char* toString(RouteKind k)
     case RouteKind::Expressway: return "expressway";
     case RouteKind::Tollway: return "tollway";
     case RouteKind::Parkway: return "parkway";
+    case RouteKind::Ramp: return "ramp";
     case RouteKind::Rail: return "rail";
     default: return "highway";
     }
@@ -53,6 +54,8 @@ constexpr float kStep = 8.0f;           // sample spacing along a route (metres)
 constexpr float kLane = 3.7f;           // expressway lane (12 ft)
 constexpr float kTrenchDepth = -6.5f;   // trench floor below the city streets
 constexpr float kViaductHeight = 10.0f; // elevated deck above the city streets
+constexpr float kTrenchCore = 12.0f;    // a trench's dig past its pavement edge (walls + a height cell's diagonal)
+constexpr float kRampHalf = 4.6f;       // a one-lane ramp: 3.7 m lane, shoulders
 
 // AASHTO minimum curve radius at 6% superelevation (TxDOT Table 4-6), mph -> ft.
 float minRadiusFor(float kmh)
@@ -212,6 +215,9 @@ RouteSample Route::at(float s) const
     r.ground = glm::mix(a.ground, b.ground, t);
     r.height = glm::mix(a.height, b.height, t);
     r.curvature = glm::mix(a.curvature, b.curvature, t);
+    r.deck = glm::mix(a.deck, b.deck, t);
+    r.groundLo = glm::mix(a.groundLo, b.groundLo, t);
+    r.street = glm::mix(a.street, b.street, t);
     return r;
 }
 
@@ -220,7 +226,12 @@ RoadNetwork::RoadNetwork(const World& world) : m_world(world)
     for (const RouteSpec& spec : plan())
         buildRoute(spec, m_routes);
     findInterchanges();
+    buildRamps();
     buildIndex();
+    for (const Route& r : m_routes)
+        for (size_t i = 0; i < r.samples.size(); i += 3)
+            if (r.samples[i].sunk || (i + 1 < r.samples.size() && r.samples[i + 1].sunk))
+                m_sunkPoints.push_back(r.samples[i].p);
     buildRail();
 }
 
@@ -322,6 +333,7 @@ void RoadNetwork::computeDecks(Route& route) const
     const size_t n = out.size();
     const float hw = route.halfWidth;
     std::vector<float> floorH(n);
+    std::vector<uint8_t> flat(n);
     for (size_t i = 0; i < n; ++i) {
         RouteSample& s = out[i];
         const glm::vec2 side{-s.dir.y, s.dir.x};
@@ -344,12 +356,23 @@ void RoadNetwork::computeDecks(Route& route) const
         const bool flatCity = m_world.districtAt(s.p) != nullptr && std::abs(hi) < 0.6f;
         floorH[i] = std::max(hi, kWaterLevel) + (flatCity ? 0.2f : 0.3f);
         s.groundLo = lo;
+        s.street = std::max(hi, 0.0f);
         s.raised = s.form == RouteForm::Bridge || s.form == RouteForm::Elevated;
         s.carved = !s.raised && !flatCity;
         // Viaducts and bridges keep the plan's height; in the flat city the
-        // road sits on the street (trenches come later); in the country the
-        // ground is cut and filled to the plan's smoothed height (carve()).
-        s.deck = s.raised ? std::max(s.height, floorH[i] + 0.3f) : flatCity ? floorH[i] : s.height;
+        // road sits on the street, or down in its trench where the plan sinks
+        // it; in the country the ground is cut and filled to the plan's
+        // smoothed height (carve()).
+        // Not beside the river's walls (the bank is made ground at street level there).
+        bool riverside = false;
+        for (int k = -1; k <= 1 && !riverside; ++k) {
+            const RiverInfo rv = m_world.island().river(s.p + side * ((hw + kTrenchCore) * float(k)));
+            riverside = rv.walled && rv.distance < rv.halfWidth + 14.0f;
+        }
+        const bool trench = flatCity && !s.raised && !riverside && route.spec.cityForm == RouteForm::Trench &&
+                            s.height < floorH[i];
+        s.deck = s.raised ? std::max(s.height, floorH[i] + 0.3f) : trench ? s.height : flatCity ? floorH[i] : s.height;
+        flat[i] = flatCity;
     }
     // No sudden steps where those meet: ease the lower side up.
     for (int pass = 0; pass < 2; ++pass) {
@@ -362,6 +385,11 @@ void RoadNetwork::computeDecks(Route& route) const
         RouteSample& s = out[i];
         if (!s.carved && s.deck - std::max(s.groundLo, kWaterLevel) > 3.0f)
             s.raised = true;
+        // Down in the trench: below the street by more than a kerb.
+        s.sunk = flat[i] && !s.raised && s.deck < s.street - 0.3f;
+        // Easing down into it: cut the ground to meet the pavement.
+        if (flat[i] && !s.raised && !s.sunk && s.deck < floorH[i] - 0.05f)
+            s.carved = true;
     }
 }
 
@@ -375,30 +403,50 @@ float RoadNetwork::carve(glm::vec2 p, float h) const
         float d = 1e9f, t = 0.0f;
         size_t k = 0;
     };
-    std::array<Near, 32> nearOf{};
+    std::vector<std::pair<uint16_t, Near>> nearOf;
+    nearOf.reserve(8);
     for (const SegRef& sr : *c) {
         const Route& r = m_routes[sr.route];
         float t;
         const float d = segmentDistance(p, r.samples[sr.k].p, r.samples[sr.k + 1].p, &t) - r.halfWidth;
-        if (sr.route >= nearOf.size())
-            continue;
-        Near& n = nearOf[sr.route];
-        if (d < n.d)
-            n = {d, t, sr.k};
+        auto it = std::find_if(nearOf.begin(), nearOf.end(), [&](const auto& e) { return e.first == sr.route; });
+        if (it == nearOf.end()) {
+            nearOf.push_back({sr.route, Near{}});
+            it = nearOf.end() - 1;
+        }
+        if (d < it->second.d)
+            it->second = {d, t, sr.k};
     }
     const float core = 10.0f; // past the pavement's edge by more than a height-grid cell
     float result = h, bestD = 1e9f, lowestCore = 1e9f;
-    for (size_t ir = 0; ir < std::min(m_routes.size(), nearOf.size()); ++ir) {
-        const Near& n = nearOf[ir];
+    for (const auto& [ir, n] : nearOf) {
         if (n.d >= kCorridorPad)
             continue;
         const Route& r = m_routes[ir];
         const RouteSample& s0 = r.samples[n.k];
         const RouteSample& s1 = r.samples[n.k + 1];
         const RouteSample& ns = n.t < 0.5f ? s0 : s1;
+        const float deck = glm::mix(s0.deck, s1.deck, n.t);
+        if (ns.sunk) {
+            // A city trench: dug out to the walls and a cell past them (so the
+            // 8 m height grid never rises through the pavement), then a ring
+            // just under the street level, hidden by the caps beside the walls
+            // (RoadMeshes); past that the ground is left alone.
+            float v = h;
+            if (n.d <= kTrenchCore) {
+                v = deck - 0.25f;
+                lowestCore = std::min(lowestCore, v);
+            } else if (n.d <= kTrenchCore + 9.0f) {
+                v = std::min(h, std::min(ns.street, 0.0f) - 0.3f);
+            }
+            if (n.d < bestD) {
+                bestD = n.d;
+                result = v;
+            }
+            continue;
+        }
         if (!ns.carved && !ns.raised)
             continue; // the flat city: the street is the ground
-        const float deck = glm::mix(s0.deck, s1.deck, n.t);
         // Cut and fill to just under the pavement; under a viaduct only clear the hills.
         const float target = ns.carved ? deck - 0.25f : std::min(h, deck - 3.0f);
         float v;
@@ -801,6 +849,8 @@ void RoadNetwork::findInterchanges()
                 ic.system = false;
                 ic.routeA = ir;
                 ic.sA = s0.s;
+                ic.streetAxis = axis;
+                ic.streetAt = (axis == 0 ? m_world.origin().x : m_world.origin().y) + float(line) * p + rw * 0.5f;
                 ic.name = r.spec.shortName + " exit " + std::to_string(int(s0.s / 1609.344f) + 1);
                 m_interchanges.push_back(ic);
                 last = s0.s;
@@ -874,6 +924,216 @@ bool RoadNetwork::alley(int bx, int bz, bool* alongX) const
         *alongX = (hashOf(m_world.settings().seed, areaHash) & 1u) != 0;
     }
     return true;
+}
+
+RoadNetwork::Edge RoadNetwork::nearestEdge(glm::vec2 p, int exclude) const
+{
+    Edge best;
+    const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
+    if (!c)
+        return best;
+    for (const SegRef& sr : *c) {
+        if (int(sr.route) == exclude)
+            continue;
+        const Route& r = m_routes[sr.route];
+        float t;
+        const float d = segmentDistance(p, r.samples[sr.k].p, r.samples[sr.k + 1].p, &t) - r.halfWidth;
+        if (d < best.distance) {
+            best.distance = d;
+            best.route = sr.route;
+            const RouteSample& s0 = r.samples[sr.k];
+            const RouteSample& s1 = r.samples[sr.k + 1];
+            best.deck = glm::mix(s0.deck, s1.deck, t);
+            best.street = glm::mix(s0.street, s1.street, t);
+            best.sunk = t < 0.5f ? s0.sunk : s1.sunk;
+            best.dir = s0.dir;
+        }
+    }
+    return best;
+}
+
+bool RoadNetwork::inStreetStrip(glm::vec2 p, bool* alongXOut, bool* alongZOut) const
+{
+    const float pitch = m_world.pitch(), rw = m_world.roadWidth();
+    const glm::vec2 g = (p - m_world.origin()) / pitch;
+    const int bx = int(std::floor(g.x)), bz = int(std::floor(g.y));
+    const glm::vec2 local = (g - glm::vec2(float(bx), float(bz))) * pitch;
+    const bool alongX = local.y < rw, alongZ = local.x < rw;
+    if (alongXOut)
+        *alongXOut = alongX;
+    if (alongZOut)
+        *alongZOut = alongZ;
+    if (alongX && alongZ)
+        return m_world.intersectionKind(bx, bz) != RoadKind::None;
+    if (alongX)
+        return m_world.roadX(bx, bz) != RoadKind::None;
+    if (alongZ)
+        return m_world.roadZ(bx, bz) != RoadKind::None;
+    return false;
+}
+
+bool RoadNetwork::dryBelowSea(glm::vec2 p) const
+{
+    // Any trench near enough: the dig, the ring under the caps, and the slope back up.
+    const auto* c = cell(m_world.blockX(p.x), m_world.blockZ(p.y));
+    if (!c)
+        return false;
+    for (const SegRef& sr : *c) {
+        const Route& r = m_routes[sr.route];
+        const RouteSample& s0 = r.samples[sr.k];
+        const RouteSample& s1 = r.samples[sr.k + 1];
+        if (!s0.sunk && !s1.sunk)
+            continue;
+        float t;
+        if (segmentDistance(p, s0.p, s1.p, &t) - r.halfWidth < kTrenchCore + 21.0f)
+            return true;
+    }
+    return false;
+}
+
+bool RoadNetwork::trenchNear(glm::vec2 p, float radius) const
+{
+    const float r2 = (radius + 60.0f) * (radius + 60.0f);
+    for (const glm::vec2& q : m_sunkPoints)
+        if (glm::dot(q - p, q - p) < r2)
+            return true;
+    return false;
+}
+
+RoadNetwork::Over RoadNetwork::streetOverTrench(glm::vec2 p) const
+{
+    bool alongX = false, alongZ = false;
+    if (!inStreetStrip(p, &alongX, &alongZ))
+        return Over::None;
+    const Edge e = nearestEdge(p);
+    if (e.route < 0 || e.distance > 0.6f || !e.sunk)
+        return Over::None;
+    const bool parallel = alongX != alongZ && (alongX ? std::abs(e.dir.x) : std::abs(e.dir.y)) > 0.9f;
+    return parallel || e.deck > std::min(e.street, 0.0f) - 5.2f ? Over::Cut : Over::Bridge;
+}
+
+void RoadNetwork::buildRamps()
+{
+    // A diamond at each service interchange where the route runs well above
+    // or below the street (a city trench, a viaduct, a deep cut or a high
+    // fill): four one-lane ramps running alongside the route's outer edges,
+    // leaving it (or joining it) level with its pavement and climbing (or
+    // dropping) to the street over the last stretch, at most 9%, so a ramp
+    // in a trench is still deep under the side street a block back. Traffic
+    // keeps right: on the right of increasing s, exits come before the
+    // street and entrances after it; the other carriageway the other way round.
+    const float rw = m_world.roadWidth();
+    const size_t mainCount = m_routes.size();
+    for (const Interchange& ic : m_interchanges) {
+        if (ic.system || ic.streetAxis < 0 || ic.routeA < 0 || size_t(ic.routeA) >= mainCount)
+            continue;
+        const Route main = m_routes[size_t(ic.routeA)]; // copy: m_routes grows below
+        if (main.spec.kind == RouteKind::Highway)
+            continue;
+        auto across = [&](glm::vec2 q) { return ic.streetAxis == 0 ? q.x : q.y; };
+        // Where the centre line crosses the street's centre line.
+        float sc = ic.sA;
+        for (float s = std::max(0.0f, ic.sA - 24.0f); s < std::min(main.length, ic.sA + 24.0f); s += 0.5f) {
+            const float v0 = across(main.at(s).p) - ic.streetAt, v1 = across(main.at(s + 0.5f).p) - ic.streetAt;
+            if ((v0 <= 0.0f) != (v1 <= 0.0f)) {
+                sc = s + 0.25f;
+                break;
+            }
+        }
+        const RouteSample mid = main.at(sc);
+        const bool city = m_world.districtAt(mid.p) != nullptr;
+        const float level = city ? 0.0f : groundAt(m_world, mid.p);
+        const float rise = mid.deck - level;
+        if (std::abs(rise) < 2.5f)
+            continue; // the street meets it about level: a plain junction
+        const float run = 60.0f; // alongside at the route's own level first
+        for (int side = -1; side <= 1; side += 2)
+            for (int before = 0; before < 2; ++before)
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                // Longer each try, where the route's own slope adds to the ramp's.
+                const float climb = std::abs(rise) / 0.09f * std::pow(1.35f, float(attempt));
+                const float o = float(side) * (main.halfWidth + kRampHalf);
+                const float dirS = before ? -1.0f : 1.0f; // walking away from the street
+                auto pointAt = [&](float s) {
+                    const RouteSample m = main.at(s);
+                    return m.p + glm::vec2(-m.dir.y, m.dir.x) * o;
+                };
+                // Where the ramp's centre line leaves the street strip.
+                float sEdge = sc;
+                bool found = false;
+                for (float d = 0.0f; d < 80.0f; d += 0.5f) {
+                    const float s = sc + dirS * d;
+                    if (std::abs(across(pointAt(s)) - ic.streetAt) >= rw * 0.5f - 0.5f) {
+                        sEdge = s;
+                        found = true;
+                        break;
+                    }
+                }
+                const float sFar = sEdge + dirS * (climb + run);
+                if (!found || sFar < 16.0f || sFar > main.length - 16.0f)
+                    break;
+                const bool exit = (side > 0) == (before == 1);
+                Route ramp;
+                ramp.spec.kind = RouteKind::Ramp;
+                ramp.spec.name = main.spec.name + " " + (exit ? "exit" : "entrance") + " ramp at " + ic.name;
+                ramp.spec.shortName = main.spec.shortName;
+                ramp.spec.lanesEachWay = 1;
+                ramp.spec.designSpeedKmh = 50.0f;
+                ramp.spec.cityForm = main.spec.cityForm;
+                ramp.halfWidth = kRampHalf;
+                ramp.maxGrade = 0.09f;
+                ramp.minRadius = main.minRadius;
+                ramp.parent = ic.routeA;
+                // Samples in the route's own direction, so the ramp's sides match it.
+                const float s0 = std::min(sEdge, sFar), s1 = std::max(sEdge, sFar);
+                const int steps = std::max(2, int(std::ceil((s1 - s0) / kStep)));
+                for (int j = 0; j <= steps; ++j) {
+                    const float s = glm::mix(s0, s1, float(j) / float(steps));
+                    const RouteSample m = main.at(s);
+                    RouteSample q;
+                    q.p = pointAt(s);
+                    q.dir = m.dir;
+                    q.s = s - s0;
+                    q.curvature = m.curvature;
+                    q.ground = groundAt(m_world, q.p);
+                    // 0 at the street end, 1 where the climb starts.
+                    const float fromStreet = std::abs(s - sEdge);
+                    const float u = std::clamp(1.0f - fromStreet / climb, 0.0f, 1.0f);
+                    q.deck = glm::mix(level + (city ? 0.02f : 0.25f), m.deck, u); // a steady climb
+                    q.height = q.deck;
+                    const glm::vec2 sideV{-q.dir.y, q.dir.x};
+                    float hi = -1e9f, lo = 1e9f;
+                    for (int k = -2; k <= 2; ++k) {
+                        const float g = groundAt(m_world, q.p + sideV * (kRampHalf * float(k) / 2.0f));
+                        hi = std::max(hi, g);
+                        lo = std::min(lo, g);
+                    }
+                    q.groundLo = lo;
+                    q.street = city ? std::max(hi, 0.0f) : hi;
+                    q.raised = (m.raised && q.deck > hi + 1.5f) || q.deck - std::max(lo, kWaterLevel) > 3.0f;
+                    q.sunk = city && !q.raised && q.deck < q.street - 0.3f;
+                    q.carved = !q.raised && !q.sunk;
+                    q.form = q.raised ? RouteForm::Elevated : q.sunk ? RouteForm::Trench : RouteForm::AtGrade;
+                    ramp.samples.push_back(q);
+                }
+                // Steeper than a ramp should be (the route itself climbing too): try a longer one.
+                float worst = 0.0f;
+                for (size_t j = 1; j < ramp.samples.size(); ++j)
+                    worst = std::max(worst, std::abs(ramp.samples[j].deck - ramp.samples[j - 1].deck) /
+                                                std::max(ramp.samples[j].s - ramp.samples[j - 1].s, 0.5f));
+                if (worst > 0.095f)
+                    continue;
+                ramp.length = ramp.samples.back().s;
+                ramp.min = glm::vec2(1e9f);
+                ramp.max = glm::vec2(-1e9f);
+                for (const RouteSample& q : ramp.samples) {
+                    ramp.min = glm::min(ramp.min, q.p - glm::vec2(ramp.halfWidth));
+                    ramp.max = glm::max(ramp.max, q.p + glm::vec2(ramp.halfWidth));
+                }
+                m_routes.push_back(std::move(ramp));
+                break;
+            }
+    }
 }
 
 RoadNetwork::Hit RoadNetwork::nearest(glm::vec2 p, float maxDistance) const

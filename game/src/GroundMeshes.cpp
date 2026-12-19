@@ -2,9 +2,11 @@
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <glm/glm.hpp>
 #include <vector>
 
@@ -707,11 +709,81 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             continue;
         switch (p.kind) {
         case RoadKind::Street: {
+            // Over an expressway's trench a street crosses on a slab, or is
+            // closed off where it would be too low over it or runs along it
+            // (RoadNetwork::streetOverTrench): drawn in 2 m pieces there.
+            {
+                const roads::RoadNetwork& net = w.roads();
+                bool near = false;
+                for (int q = 0; q <= 8 && !near; ++q) {
+                    const float t = float(q) / 8.0f;
+                    near = net.onCorridor(p.axis == 0 ? glm::vec2(glm::mix(p.lo.x, p.hi.x, t), mid.y)
+                                          : p.axis == 1 ? glm::vec2(mid.x, glm::mix(p.lo.y, p.hi.y, t))
+                                                        : glm::mix(p.lo, p.hi, t),
+                                          4.0f);
+                }
+                bool cut = false;
+                const glm::vec2 size = p.hi - p.lo;
+                const int nx = std::max(1, int(std::ceil(size.x / 2.0f))), nz = std::max(1, int(std::ceil(size.y / 2.0f)));
+                std::vector<uint8_t> keep;
+                if (near) {
+                    keep.assign(size_t(nx * nz), 1);
+                    for (int iz = 0; iz < nz; ++iz)
+                        for (int ix = 0; ix < nx; ++ix) {
+                            const glm::vec2 c = p.lo + size * glm::vec2((float(ix) + 0.5f) / float(nx), (float(iz) + 0.5f) / float(nz));
+                            if (net.streetOverTrench(c) == roads::RoadNetwork::Over::Cut) {
+                                keep[size_t(iz * nx + ix)] = 0;
+                                cut = true;
+                            }
+                        }
+                }
+                if (cut) {
+                    for (int iz = 0; iz < nz; ++iz)
+                        for (int ix = 0; ix < nx; ++ix) {
+                            if (!keep[size_t(iz * nx + ix)])
+                                continue;
+                            const glm::vec2 a = p.lo + size * glm::vec2(float(ix) / float(nx), float(iz) / float(nz));
+                            const glm::vec2 b = p.lo + size * glm::vec2(float(ix + 1) / float(nx), float(iz + 1) / float(nz));
+                            mb.texture = sf.asphalt;
+                            mb.quadXZ(a.x, a.y, b.x, b.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
+                            // A barrier where the street stops at the trench.
+                            mb.texture = sf.concrete;
+                            const int nb[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                            for (const auto& d : nb) {
+                                const int jx = ix + d[0], jz = iz + d[1];
+                                if (jx < 0 || jz < 0 || jx >= nx || jz >= nz || keep[size_t(jz * nx + jx)])
+                                    continue;
+                                const float t = 0.3f;
+                                glm::vec2 lo2 = a, hi2 = b;
+                                if (d[0] < 0) hi2.x = a.x + t;
+                                if (d[0] > 0) lo2.x = b.x - t;
+                                if (d[1] < 0) hi2.y = a.y + t;
+                                if (d[1] > 0) lo2.y = b.y - t;
+                                mb.box({lo2.x, 0.0f, lo2.y}, {hi2.x, 1.05f, hi2.y}, glm::vec3(0.75f), Material::Concrete);
+                            }
+                            if (groundAt(w, (a + b) * 0.5f) < -0.3f) {
+                                mb.texture = sf.concrete;
+                                mb.box({a.x, -0.8f, a.y}, {b.x, -0.02f, b.y}, glm::vec3(0.85f), Material::Concrete, false);
+                            }
+                        }
+                    mb.texture = -1;
+                    break;
+                }
+            }
             mb.texture = sf.asphalt;
             mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
             mb.texture = -1;
-            // Over water (where a street crosses a river bend): a slab underneath.
-            if (groundAt(w, mid) < -0.3f) {
+            // Over water (where a street crosses a river bend) or over an
+            // expressway's trench: a slab underneath.
+            bool overHole = groundAt(w, mid) < -0.3f;
+            for (int q = 0; q <= 6 && !overHole; ++q) {
+                const float t = float(q) / 6.0f;
+                const glm::vec2 at = p.axis == 0 ? glm::vec2(glm::mix(p.lo.x, p.hi.x, t), mid.y)
+                                     : p.axis == 1 ? glm::vec2(mid.x, glm::mix(p.lo.y, p.hi.y, t))
+                                                   : glm::mix(p.lo, p.hi, t);
+                overHole = groundAt(w, at) < -1.0f;
+            }
+            if (overHole) {
                 mb.texture = sf.concrete;
                 mb.box({p.lo.x, -0.8f, p.lo.y}, {p.hi.x, -0.02f, p.hi.y}, glm::vec3(0.85f), Material::Concrete, false);
                 mb.texture = -1;
@@ -857,13 +929,34 @@ redline::MeshData buildWaterPlane(const World& w)
     MeshBuilder mb;
     const glm::vec2 c = w.origin() + glm::vec2(w.sizeMetres() * 0.5f);
     const float r = 60000.0f;
-    // A grid rather than one quad, so the far edge isn't one enormous triangle.
+    // A grid rather than one quad, so the far edge isn't one enormous triangle,
+    // split finer round the city's trenches, which are dug below the lake's
+    // level and get holes (roads::RoadNetwork::dryBelowSea).
+    const roads::RoadNetwork& net = w.roads();
+    std::function<void(float, float, float, float)> cell = [&](float x0, float z0, float x1, float z1) {
+        const glm::vec2 lo{x0, z0}, hi{x1, z1}, mid = (lo + hi) * 0.5f;
+        if (!net.trenchNear(mid, glm::length(hi - lo) * 0.5f)) {
+            mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            return;
+        }
+        if (x1 - x0 <= 8.5f) {
+            if (!net.dryBelowSea(mid) && !net.dryBelowSea(lo) && !net.dryBelowSea(hi) && !net.dryBelowSea({x0, z1}) &&
+                !net.dryBelowSea({x1, z0}))
+                mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            return;
+        }
+        const float hx = (x0 + x1) * 0.5f, hz = (z0 + z1) * 0.5f;
+        cell(x0, z0, hx, hz);
+        cell(hx, z0, x1, hz);
+        cell(x0, hz, hx, z1);
+        cell(hx, hz, x1, z1);
+    };
     const int n = 12;
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i) {
             const float x0 = c.x - r + 2.0f * r * float(i) / float(n), x1 = c.x - r + 2.0f * r * float(i + 1) / float(n);
             const float z0 = c.y - r + 2.0f * r * float(j) / float(n), z1 = c.y - r + 2.0f * r * float(j + 1) / float(n);
-            mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            cell(x0, z0, x1, z1);
         }
     // Mountain lakes, each at its own level, and the streams running out of them.
     const Island& island = w.island();

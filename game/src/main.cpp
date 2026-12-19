@@ -1265,7 +1265,7 @@ std::string placeName(const sandbox::World& w, glm::vec3 p)
         name += " - " + s->name;
         if (const sandbox::District* d = w.districtAt(xz))
             name += std::string(" - ") + d->name;
-    } else if (w.groundHeight(xz) < sandbox::kWaterLevel) {
+    } else if (w.groundHeight(xz) < sandbox::kWaterLevel && !w.roads().dryBelowSea(xz)) {
         name += w.island().inLake(xz) ? " - Lake Kaskaw" : " - open water";
     } else {
         name += " - countryside";
@@ -3193,7 +3193,11 @@ int run(int argc, char** argv)
             // Shift+F5: the start of the next expressway, tollway or highway (roads/RoadNetwork.h), on its pavement.
             const auto& routes = world.world->roads().routes();
             if (!routes.empty()) {
-                const sandbox::roads::Route& r = routes[size_t(nextRoute++) % routes.size()];
+                // The ramps come after the routes themselves: skip them.
+                size_t mains = 0;
+                while (mains < routes.size() && routes[mains].spec.kind != sandbox::roads::RouteKind::Ramp)
+                    ++mains;
+                const sandbox::roads::Route& r = routes[size_t(nextRoute++) % std::max<size_t>(mains, 1)];
                 const sandbox::roads::RouteSample& sm = r.samples[std::min<size_t>(r.samples.size() - 1, 8)];
                 const glm::vec2 right{-sm.dir.y, sm.dir.x};
                 const glm::vec2 at = sm.p + right * std::min(6.0f, r.halfWidth * 0.5f);
@@ -4185,7 +4189,8 @@ int run(int argc, char** argv)
         instances.push_back({world.horizon.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(kFarDetailRange - 150.0f, 0.0f, 0.0f, 16.0f)});
         instances.push_back({world.water.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 16.0f)});
         // The moving lake round the camera (look step 13), snapped to a 4 m grid so it doesn't swim.
-        if (viewPos.y < sandbox::kWaterLevel + 400.0f)
+        // (Not near a city trench: it's dug below the lake's level, and the patch has no holes.)
+        if (viewPos.y < sandbox::kWaterLevel + 400.0f && !world.world->roads().trenchNear({viewPos.x, viewPos.z}, 300.0f))
             instances.push_back({wavePatch.get(), glm::mat3(1.0f),
                                  glm::vec3(std::round(viewPos.x / 4.0f) * 4.0f, sandbox::kWaterLevel, std::round(viewPos.z / 4.0f) * 4.0f),
                                  glm::vec4(0.0f, 0.0f, 0.0f, 16.0f + 512.0f)});
