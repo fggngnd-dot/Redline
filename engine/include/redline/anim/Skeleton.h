@@ -83,6 +83,8 @@ struct DetailRig {
 
     // From a skin whose bone b (b >= firstDetail) has inverse bind matrix
     // inverseBind[firstDetail + d] = translate(-offset[d]) * inverseBind[parent].
+    // The same hand for a bigger or smaller person (offsets times s).
+    DetailRig scaled(float s) const;
     static DetailRig fromInverseBind(const std::vector<glm::mat4>& inverseBind, int firstDetail, float scale);
 };
 const DetailRig& defaultDetailRig();
