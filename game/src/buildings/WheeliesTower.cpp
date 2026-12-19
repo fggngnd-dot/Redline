@@ -281,6 +281,7 @@ void addFitting(TowerLayout& L, FurnitureId id, float x, float y, float z, float
 TowerLayout makeLayout(const World& world)
 {
     TowerLayout L;
+    L.glass = [&world] { return wheeliesGlass(world); };
     const LandmarkPlacement* site = wheeliesPlacement(world);
     if (!site)
         return L;

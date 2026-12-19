@@ -273,8 +273,10 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
         if (!view.intersects(bb))
             continue;
         auto bone = [&](int b) {
-            return BoneTransform{glm::mix(p.previousBones[size_t(b)].position, p.bones[size_t(b)].position, blend),
-                                 glm::slerp(p.previousBones[size_t(b)].rotation, p.bones[size_t(b)].rotation, blend)};
+            const auto& prev = p.drawPreviousBones();
+            const auto& now = p.drawBones();
+            return BoneTransform{glm::mix(prev[size_t(b)].position, now[size_t(b)].position, blend),
+                                 glm::slerp(prev[size_t(b)].rotation, now[size_t(b)].rotation, blend)};
         };
         const HumanoidRig& rig = people.rigOf(p);
         // The middle of each closed hand (anim::gripSocket), turned as the hand is.

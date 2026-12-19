@@ -79,6 +79,8 @@ const std::vector<LandmarkSite>& landmarks()
         {LandmarkId::WrigglyField, "Wriggly Field", {601, 257}, {130, 130}},
         {LandmarkId::ShoulderField, "Shoulder Field", {785, 769}, {130, 130}},
         // Out on the shore east of the city: ~650 x 520 m inside its fence, like Byron or Braidwood.
+        // North bank of the Kessick, one block east of the Crimson Line subway (x 704): two blocks.
+        {LandmarkId::MarinaPity, "Marina Pity", {721, 553}, {130, 60}},
         {LandmarkId::KaskawPoint, "Kaskaw Point Nuclear Generating Station", {1790, 880}, {650, 520}},
     };
     return list;

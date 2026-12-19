@@ -1,0 +1,317 @@
+#include "fx/ExplosionFx.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <redline/MeshBuilder.h>
+
+namespace sandbox::fx {
+
+using redline::LocalLight;
+using redline::Material;
+using redline::MeshBuilder;
+using redline::MeshInstance;
+
+namespace {
+
+float hash01(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return float(x & 0xffffffu) / float(0x1000000u);
+}
+
+float smooth01(float x)
+{
+    x = std::clamp(x, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
+
+// A rotation whose z axis points along `dir`.
+glm::mat3 alongZ(const glm::vec3& dir)
+{
+    const glm::vec3 z = glm::normalize(dir);
+    const glm::vec3 helper = std::abs(z.y) < 0.95f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    const glm::vec3 x = glm::normalize(glm::cross(helper, z));
+    return glm::mat3(x, glm::cross(z, x), z);
+}
+
+glm::mat3 yawMat(float a) { return glm::mat3_cast(glm::angleAxis(a, glm::vec3(0, 1, 0))); }
+
+constexpr float kGravity = 9.81f;
+
+} // namespace
+
+ExplosionFx::ExplosionFx()
+{
+    {
+        MeshBuilder mb; // fire: colour comes from the shader (fire flag), so the albedo doesn't matter
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 0.5f, 0.1f}, Material::Plain, 14, 10);
+        m_puff = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // burning fuel and rubber: black smoke
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.85f, 1.0f}, {0.03f, 0.03f, 0.032f}, Material::Plain, 12, 8);
+        m_smoke = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // a spark streak, along +z, 1 m long
+        mb.ellipsoid({0.0f, 0.0f, 0.5f}, {0.025f, 0.025f, 0.5f}, {1.0f, 0.78f, 0.42f}, Material::Emissive, 6, 4);
+        m_spark = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // a torn piece of car: charred plate
+        mb.box({-0.5f, -0.12f, -0.5f}, {0.5f, 0.12f, 0.5f}, {0.05f, 0.045f, 0.04f}, Material::Plain);
+        m_chunk = std::make_unique<redline::Mesh>(mb.data());
+    }
+    {
+        MeshBuilder mb; // scorch: a flat black disc, a little ragged (two overlapping)
+        mb.ellipsoid({0.0f, 0.0f, 0.0f}, {1.0f, 0.02f, 1.0f}, {0.018f, 0.016f, 0.014f}, Material::Plain, 20, 4);
+        mb.ellipsoid({0.35f, 0.004f, 0.2f}, {0.7f, 0.02f, 0.85f}, {0.03f, 0.026f, 0.022f}, Material::Plain, 16, 4);
+        mb.ellipsoid({-0.4f, 0.006f, -0.3f}, {0.6f, 0.02f, 0.5f}, {0.012f, 0.011f, 0.01f}, Material::Plain, 14, 4);
+        m_scorch = std::make_unique<redline::Mesh>(mb.data());
+    }
+}
+
+ExplosionFx::~ExplosionFx() = default;
+
+void ExplosionFx::clear()
+{
+    m_blasts.clear();
+    m_scorches.clear();
+}
+
+void ExplosionFx::add(const glm::vec3& centre, float radius, float strength, float groundY, float time)
+{
+    Blast b;
+    b.centre = centre;
+    b.radius = std::max(radius, 1.0f);
+    b.strength = std::max(strength, 0.1f);
+    b.groundY = std::min(groundY, centre.y);
+    b.born = time;
+    b.seed = 0x9E3779B9u * ++m_count;
+    const int sparks = 18;
+    for (int i = 0; i < sparks; ++i) {
+        // A star, mostly sideways and up (the ground stops the rest).
+        const float a = 6.2831853f * (float(i) + hash01(b.seed + uint32_t(i) * 7u)) / float(sparks);
+        const float up = -0.15f + 0.95f * hash01(b.seed + uint32_t(i) * 13u + 1u);
+        b.sparks.push_back(glm::normalize(glm::vec3(std::cos(a), up, std::sin(a))));
+    }
+    const int pieces = 7 + int(std::min(b.radius, 8.0f) * 0.5f);
+    for (int i = 0; i < pieces; ++i) {
+        Debris d;
+        const float a = 6.2831853f * hash01(b.seed + uint32_t(i) * 31u + 5u);
+        const float out = (4.0f + 7.0f * hash01(b.seed + uint32_t(i) * 17u + 3u)) * std::sqrt(std::min(b.strength, 3.0f));
+        d.velocity = glm::vec3(std::cos(a) * out, 6.0f + 9.0f * hash01(b.seed + uint32_t(i) * 23u + 9u), std::sin(a) * out);
+        d.spin = (hash01(b.seed + uint32_t(i) * 41u) - 0.5f) * 14.0f;
+        d.size = 0.25f + 0.45f * hash01(b.seed + uint32_t(i) * 43u + 2u);
+        d.burning = hash01(b.seed + uint32_t(i) * 47u + 11u) < 0.7f;
+        b.debris.push_back(d);
+    }
+    m_blasts.push_back(std::move(b));
+    if (m_blasts.size() > kMaxBlasts)
+        m_blasts.erase(m_blasts.begin());
+
+    Scorch s;
+    s.at = glm::vec3(centre.x, b.groundY + 0.025f, centre.z);
+    s.radius = std::clamp(2.2f + radius * 0.3f, 2.0f, 6.5f);
+    s.born = time;
+    s.yaw = 6.2831853f * hash01(m_count * 97u);
+    // A new mark on an old one replaces it.
+    m_scorches.erase(std::remove_if(m_scorches.begin(), m_scorches.end(),
+                                    [&](const Scorch& o) { return glm::length(o.at - s.at) < s.radius * 0.6f; }),
+                     m_scorches.end());
+    m_scorches.push_back(s);
+    if (m_scorches.size() > kMaxScorches)
+        m_scorches.erase(m_scorches.begin());
+}
+
+void ExplosionFx::step(float time)
+{
+    m_blasts.erase(std::remove_if(m_blasts.begin(), m_blasts.end(),
+                                  [&](const Blast& b) { return time - b.born > kLife || time < b.born - 1.0f; }),
+                   m_blasts.end());
+    m_scorches.erase(std::remove_if(m_scorches.begin(), m_scorches.end(),
+                                    [&](const Scorch& s) { return time - s.born > kScorchLife || time < s.born - 1.0f; }),
+                     m_scorches.end());
+}
+
+glm::vec3 ExplosionFx::debrisAt(const Blast& b, const Debris& d, float t)
+{
+    const glm::vec3 start = b.centre + glm::vec3(0.0f, 0.3f, 0.0f);
+    const float floor = b.groundY + d.size * 0.15f;
+    // Lands when start.y + vy t - g t^2 / 2 = floor.
+    const float A = 0.5f * kGravity, B = -d.velocity.y, C = floor - start.y;
+    const float land = (-B + std::sqrt(std::max(B * B - 4.0f * A * C, 0.0f))) / (2.0f * A);
+    const float tt = std::min(t, land);
+    glm::vec3 p = start + d.velocity * tt + glm::vec3(0.0f, -0.5f * kGravity * tt * tt, 0.0f);
+    if (t >= land)
+        p.y = floor;
+    return p;
+}
+
+void ExplosionFx::draw(const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out, std::vector<LocalLight>* lights) const
+{
+    // Scorch marks: they sink out of sight over their last half minute.
+    for (const Scorch& s : m_scorches) {
+        if (glm::length(s.at - viewPos) > 300.0f)
+            continue;
+        const float age = time - s.born;
+        const float sink = std::max(0.0f, age - (kScorchLife - 30.0f)) / 30.0f * 0.08f;
+        out.push_back({m_scorch.get(), yawMat(s.yaw) * glm::mat3(glm::vec3(s.radius, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, s.radius)),
+                       s.at - glm::vec3(0.0f, sink, 0.0f)});
+    }
+
+    int lit = 0;
+    for (auto it = m_blasts.rbegin(); it != m_blasts.rend(); ++it) {
+        const Blast& b = *it;
+        const float t = time - b.born;
+        if (t < 0.0f || glm::length(b.centre - viewPos) > 900.0f)
+            continue;
+        const float R = std::clamp(b.radius * 0.45f, 1.6f, 6.0f);
+        const glm::vec3 c = b.centre + glm::vec3(0.0f, 0.4f, 0.0f);
+
+        // Light: a white-orange flash over the whole street, then the fireball's glow.
+        if (lights && lit < 4) {
+            if (t < 2.4f) {
+                LocalLight l;
+                l.position = c + glm::vec3(0.0f, 1.5f, 0.0f);
+                const float flash = t < 0.25f ? (1.0f - t / 0.25f) : 0.0f;
+                const float glow = 1.0f - smooth01(t / 2.4f);
+                l.radius = 18.0f + b.radius * 4.0f + 25.0f * flash;
+                l.color = glm::vec3(1.0f, 0.72f, 0.42f) * (260.0f * flash * flash) + glm::vec3(1.0f, 0.45f, 0.12f) * (60.0f * glow);
+                lights->push_back(l);
+                ++lit;
+            }
+        }
+
+        // The flash: a white-hot core for a couple of frames.
+        if (t < 0.18f) {
+            const float k = 1.0f - t / 0.18f;
+            out.push_back({m_puff.get(), glm::mat3(R * (0.45f + 0.4f * t / 0.18f)), c, fireParams(1.0f, 1.0f, 6.0f * k + 3.0f)});
+        }
+        // Sparks: a star of streaks shooting out, gone in under half a second.
+        if (t < 0.45f) {
+            const float k = 1.0f - t / 0.45f;
+            for (size_t i = 0; i < b.sparks.size(); ++i) {
+                const float speed = 28.0f + 18.0f * hash01(b.seed + uint32_t(i) * 3u + 77u);
+                const glm::vec3 dir = b.sparks[i];
+                const float len = (1.2f + speed * 0.05f) * k;
+                const glm::vec3 head = c + dir * (speed * t * (1.0f - 0.35f * t));
+                out.push_back({m_spark.get(), alongZ(dir) * glm::mat3(glm::vec3(k, 0, 0), glm::vec3(0, k, 0), glm::vec3(0, 0, len)),
+                               head - dir * len});
+            }
+        }
+        // The fireball: rolling puffs that swell, then rise into a mushroom, going red then black.
+        if (t < 2.2f) {
+            const float grow = smooth01(t / 0.35f);
+            const float late = std::max(0.0f, t - 0.6f);
+            const float rise = t < 0.5f ? 0.6f * t : 0.3f + late * 2.4f + late * late * 0.9f;
+            const float heatBase = std::clamp(0.95f - t / 0.9f, 0.0f, 1.0f);
+            const float opacity = t < 1.1f ? 0.95f : std::max(0.0f, 0.95f - (t - 1.1f) / 1.0f);
+            const float bright = 1.4f + 4.0f * std::max(0.0f, 1.0f - t / 1.0f);
+            const int puffs = 11;
+            for (int i = 0; i < puffs; ++i) {
+                const uint32_t s = b.seed + uint32_t(i) * 101u;
+                const float a = 6.2831853f * hash01(s);
+                const float r = 0.55f * R * std::sqrt(hash01(s + 1u));
+                glm::vec3 o(std::cos(a) * r, (hash01(s + 2u) - 0.25f) * R * 0.6f, std::sin(a) * r);
+                // The cap spreads as it climbs (the mushroom), the stem pinches in.
+                const float spread = 1.0f + 0.55f * late;
+                o.x *= spread;
+                o.z *= spread;
+                const glm::vec3 at = c + o + glm::vec3(0.0f, R * 0.35f + rise * (0.8f + 0.4f * hash01(s + 3u)), 0.0f);
+                const float size = R * (0.42f + 0.28f * hash01(s + 4u)) * (0.35f + 0.65f * grow) * (1.0f + 0.4f * late);
+                const float heat = std::clamp(heatBase * (1.1f - 0.5f * r / std::max(R, 0.1f)), 0.0f, 1.0f);
+                if (opacity > 0.01f)
+                    out.push_back({m_puff.get(), yawMat(a + t * 0.8f) * glm::mat3(size), at, fireParams(opacity, heat, bright)});
+                // The black cap rolls up over the fire as it dies.
+                const float soot = smooth01((t - 0.45f) / 0.7f);
+                if (soot > 0.01f)
+                    out.push_back({m_smoke.get(), glm::mat3(size * 1.15f), at + glm::vec3(0.0f, size * 0.25f, 0.0f),
+                                   glm::vec4(0.85f * soot, 0.0f, 0.0f, kSmokeFlags)});
+            }
+        }
+        // Smoke: a black column rising and drifting off, thinning out.
+        if (t > 0.5f) {
+            const int puffs = 12;
+            const float last = std::min(t - 0.5f, kLife - 1.0f);
+            for (int i = 0; i < puffs; ++i) {
+                const float life = 7.0f;
+                const float bornAt = float(i) * 0.45f; // a puff every half second for ~5 s
+                const float age = last - bornAt;
+                if (age < 0.0f || age > life)
+                    continue;
+                const float k = age / life;
+                const uint32_t s = b.seed + uint32_t(i) * 53u;
+                const glm::vec3 at = c + glm::vec3(std::sin(float(i) * 1.9f) * k * 2.5f + k * k * 6.0f,
+                                                   R * 1.4f + age * 2.6f,
+                                                   std::cos(float(i) * 2.7f) * k * 2.5f + k * k * 2.0f);
+                const float size = R * (0.6f + 1.6f * k) * (0.8f + 0.4f * hash01(s));
+                const float op = 0.8f * (1.0f - k * k) * std::min(1.0f, age * 3.0f);
+                out.push_back({m_smoke.get(), glm::mat3(size), at, glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+            }
+        }
+        // Fire left on the ground where it went up (spilt fuel), dying down.
+        if (t > 0.15f && t < 6.0f) {
+            const float k = 1.0f - smooth01((t - 1.5f) / 4.5f);
+            for (int i = 0; i < 5; ++i) {
+                const uint32_t s = b.seed + uint32_t(i) * 211u;
+                const float a = 6.2831853f * hash01(s);
+                const float r = R * 0.8f * hash01(s + 1u);
+                const float h = (0.7f + 0.6f * hash01(s + 2u)) * k * (0.85f + 0.15f * std::sin(time * 11.0f + float(i)));
+                const glm::vec3 at(b.centre.x + std::cos(a) * r, b.groundY + h * 0.7f, b.centre.z + std::sin(a) * r);
+                out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.6f * k + 0.1f, 0, 0), glm::vec3(0, h, 0), glm::vec3(0, 0, 0.6f * k + 0.1f)),
+                               at, fireParams(0.9f, 0.7f, 6.0f)});
+            }
+        }
+        // Debris: torn, burning pieces arcing out on smoke trails, smouldering where they land.
+        for (size_t i = 0; i < b.debris.size(); ++i) {
+            const Debris& d = b.debris[i];
+            const glm::vec3 p = debrisAt(b, d, t);
+            const glm::mat3 spin = glm::mat3_cast(glm::angleAxis(d.spin * std::min(t, 2.0f), glm::normalize(glm::vec3(0.3f, 1.0f, 0.5f))));
+            out.push_back({m_chunk.get(), spin * glm::mat3(d.size), p});
+            if (!d.burning)
+                continue;
+            const float burn = 1.0f - smooth01((t - 2.0f) / 4.0f);
+            if (burn > 0.02f) {
+                const float flick = 0.8f + 0.2f * std::sin(time * 13.0f + float(i) * 2.0f);
+                const float fs = d.size * 1.6f * burn + 0.08f;
+                out.push_back({m_puff.get(), glm::mat3(glm::vec3(0.35f * fs, 0, 0), glm::vec3(0, 0.6f * flick * fs, 0), glm::vec3(0, 0, 0.35f * fs)),
+                               p + glm::vec3(0.0f, d.size * 0.4f, 0.0f), fireParams(0.95f, 0.8f, 7.0f)});
+            }
+            // The trail: where it was a moment ago, in thinning smoke.
+            for (int k = 1; k <= 4; ++k) {
+                const float back = float(k) * 0.12f;
+                if (t - back < 0.05f)
+                    break;
+                const glm::vec3 q = debrisAt(b, d, t - back);
+                if (glm::length(q - p) < 0.05f)
+                    break; // landed: no trail
+                const float op = 0.55f * (1.0f - float(k) / 5.0f) * burn;
+                out.push_back({m_smoke.get(), glm::mat3(0.25f + 0.12f * float(k)), q + glm::vec3(0.0f, 0.15f * float(k), 0.0f),
+                               glm::vec4(op, 0.0f, 0.0f, kSmokeFlags)});
+            }
+        }
+    }
+}
+
+float ExplosionFx::screenFlash(const glm::vec3& viewPos, float time) const
+{
+    float best = 0.0f;
+    for (const Blast& b : m_blasts) {
+        const float t = time - b.born;
+        if (t < 0.0f || t > 0.4f)
+            continue;
+        const float reach = b.radius * 4.0f + 12.0f;
+        const float near = 1.0f - std::clamp(glm::length(b.centre - viewPos) / reach, 0.0f, 1.0f);
+        best = std::max(best, near * (1.0f - t / 0.4f));
+    }
+    return best;
+}
+
+} // namespace sandbox::fx

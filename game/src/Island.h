@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
 #include <string>
 #include <functional>
 #include <vector>
@@ -52,6 +53,9 @@ public:
     // Which island this point is on (its index in isles()), or -1: the
     // mainland or the water. `margin` metres of its shore count too.
     int isleAt(glm::vec2 p, float margin = 0.0f) const;
+    // How tall a sea cliff or bluff stands on the ocean coast here (0: none),
+    // and how rocky that shore is (0 sand .. 1 rock).
+    float cliffHeight(glm::vec2 p, float* rocky = nullptr) const;
     // Signed distance to the mainland's ocean coast alone (no islands, no
     // lake): positive inside the mainland's outline.
     float mainlandDistance(glm::vec2 p) const;
@@ -108,7 +112,8 @@ private:
         float lateral = 0.0f;  // across the spine, + toward its seaward side
         float halfWidth = 0.0f;
     };
-    IsleField isleField(glm::vec2 p) const;
+    IsleField isleField(glm::vec2 p) const;         // the nearest island's
+    IsleField isleFieldOf(int index, glm::vec2 p) const;
     float isleHeight(const IsleField& f, glm::vec2 p) const;
     void bakeShape();
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
@@ -133,6 +138,7 @@ private:
     int m_shapeN = 0;
     std::vector<float> m_landSdf;
     std::vector<int16_t> m_isleId;
+    std::vector<glm::vec4> m_isleBoxes; // each island's reach: min x, min y, max x, max y
     std::vector<Tarn> m_tarns;
     std::vector<Stream> m_streams;
     int m_n = 0;                        // grid points per side

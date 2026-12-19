@@ -24,6 +24,7 @@ const std::vector<ActionInfo>& actions()
         {"fire", "Fire / Attack", in::mouse(MouseButton::Left), in::kNone, in::padAxis(in::RightTrigger, true), "Weapons"},
         {"reload", "Reload / Go limp", in::key(Key::R), in::kNone, in::pad(in::PadX), "Weapons"},
         {"wheel", "Weapon wheel (hold)", in::key(Key::Tab), in::kNone, in::pad(in::PadLB), "Weapons"},
+        {"emote_wheel", "Emote wheel (hold)", in::mouse(MouseButton::Middle), in::kNone, in::kNone, "On foot and driving"},
         {"prev_weapon", "Previous weapon", in::key(Key::Q), in::kNone, in::pad(in::PadLeft), "Weapons"},
         {"next_weapon", "Next weapon / Interact", in::key(Key::E), in::kNone, in::pad(in::PadRB), "Weapons"},
         {"kick", "Kick / throw (hand to hand)", in::key(Key::Z), in::kNone, in::kNone, "Weapons"},

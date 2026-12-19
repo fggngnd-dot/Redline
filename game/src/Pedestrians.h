@@ -33,6 +33,7 @@
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -65,6 +66,7 @@ struct Disturbance {
     std::string what;       // for the police report, e.g. "a man waving a gun"
     uint8_t hops = 0;       // panic passed on from runner to runner: how many times (it dies out after 2)
     uint32_t onlyFor = 0;   // non-zero: only this person noticed it (stealth/: their detection meter filled)
+    uint8_t stars = 0;      // wanted stars an officer who sees it gives (0: by kind)
 };
 
 // A call to the police: what a witness reported, where and when.
@@ -97,6 +99,7 @@ enum class ResponderLook {
     Coroner, CoronerFemale, // the medical examiner's removal crew: navy jackets, khaki trousers
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
+    Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -173,6 +176,8 @@ struct Pedestrian {
     glm::vec3 position{0.0f};  // feet
     float yaw = 0.0f;          // facing (0 = +Z)
     glm::vec2 velocity{0.0f};
+    glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
+    float avoidFor = 0.0f;       // seconds the sidestep holds
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
@@ -266,6 +271,19 @@ struct Pedestrian {
     float activityBlend = 0.0f;  // how far it's faded in (walking: the arms; standing: from the walk)
     motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
     redline::anim::HandGrips hands; // what each hand is closed round (motion/Hands.h), easing between grips
+    // Switching what drives the pose (a new state or order): the old pose
+    // fades out of the new one instead of snapping (anim::PoseInertializer; drawn only, via `shown`).
+    redline::anim::PoseInertializer inertia;
+    int poseSource = -1;
+    // What's drawn, when it differs from `bones` (feet planted on a kerb by
+    // foot IK: looks only, the simulation keeps using `bones`).
+    std::array<redline::physics::BoneTransform, redline::physics::BoneCount> shown{}, previousShown{};
+    bool hasShown = false, hadShown = false;
+    const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawBones() const { return hasShown ? shown : bones; }
+    const std::array<redline::physics::BoneTransform, redline::physics::BoneCount>& drawPreviousBones() const
+    {
+        return hasShown && hadShown ? previousShown : previousBones;
+    }
     motion::Gait style = motion::Gait::Normal; // their walk when nothing's wrong (cool, relaxed, sad...)
     bool jogger = false;
     uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)
@@ -321,10 +339,12 @@ public:
 
     void clear();
     // Animation LOD: people far from the camera have their pose worked out
+    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead
     // less often (every 2nd step beyond animationLodNear metres, every 4th
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
     float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    bool footIK = true; // feet planted on kerbs and slopes (within animationLodNear): drawn only (Pedestrian::shown)
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
     // One step. `centre`: the player (people live around them). `cars`: the
@@ -470,6 +490,9 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
+                   redline::physics::HumanoidPose& pose) const;
+    const World* m_poseWorld = nullptr; // set while pose() runs inside step()
     glm::vec3 m_viewPoint{0.0f};
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;

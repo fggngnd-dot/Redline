@@ -41,12 +41,16 @@ enum class Livery {
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
     Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
+    // The Kaskaw National Guard (six stars): olive drab, no light bars.
+    Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
+    ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
     // Semis (Cars.h CarSystem::spawnRig): a tractor and the trailers it pulls on its fifth wheel.
     SemiTractor, // a long-nose sleeper tractor: chrome stacks, saddle tanks, the fifth wheel on the deck
     DryVan,      // a 53 ft box trailer (general freight)
     Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
     Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
 };
+inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
 {
@@ -59,7 +63,8 @@ inline bool cityLivery(Livery l)
 inline bool trailerLivery(Livery l) { return l == Livery::DryVan || l == Livery::Tanker || l == Livery::Flatbed; }
 inline bool heavyLivery(Livery l)
 {
-    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || l == Livery::SemiTractor || trailerLivery(l);
+    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) ||
+           l == Livery::SemiTractor || trailerLivery(l);
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
