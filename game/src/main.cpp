@@ -353,6 +353,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
 //   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
+//   --no-gpu-culling           Direct3D 12: cull clusters on the CPU (G1) instead of the GPU (G2, two-pass Hi-Z)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -542,6 +543,7 @@ struct Options {
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
     bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
+    bool gpuCulling = true;            // --no-gpu-culling: clusters culled on the CPU even on Direct3D 12
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
@@ -814,6 +816,8 @@ Options parseOptions(int argc, char** argv)
             o.occlusion = false;
         } else if (!std::strcmp(argv[i], "--no-clusters")) {
             o.clusters = false;
+        } else if (!std::strcmp(argv[i], "--no-gpu-culling")) {
+            o.gpuCulling = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -1841,6 +1845,7 @@ int run(int argc, char** argv)
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
     renderer.clusterCulling = opt.clusters;
+    renderer.gpuCulling = opt.gpuCulling;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
@@ -2951,6 +2956,8 @@ int run(int argc, char** argv)
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
             dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
                           [&] { return renderer.clusterCulling; }, [&](bool v) { renderer.clusterCulling = v; });
+            dev.addToggle("STRESS TESTS", "GPU cluster culling", "Direct3D 12: the graphics card tests the clusters itself, against the real depth of the frame (two passes), and draws the kept ones without asking the CPU. Off = the CPU tests them.",
+                          [&] { return renderer.gpuCulling; }, [&](bool v) { renderer.gpuCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
             dev.addToggle("STRESS TESTS", "Live stats file", "A line of stats a second (frame times, GPU passes, draws, people, cars, where you are) to bin/logs/live-stats.csv, readable while the game runs.",
@@ -3034,6 +3041,14 @@ int run(int argc, char** argv)
                               rs.clustersDrawn, rs.clustersTested, rs.clusterRanges, rs.clustersOffScreen, rs.clustersBackface,
                               rs.clustersOccluded, double(rs.clusterTrianglesCulled) / 1000.0,
                               double(rs.clusterShadowTrianglesCulled) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.gpuClusterMeshes > 0) {
+                char v[200];
+                std::snprintf(v, sizeof v, "GPU clusters: %zu meshes, %zu of %zu drawn (%zu early + %zu late; off screen %zu, facing away %zu, hidden %zu), %.0fk tris",
+                              rs.gpuClusterMeshes, rs.gpuClustersEarly + rs.gpuClustersLate, rs.gpuClustersTested, rs.gpuClustersEarly,
+                              rs.gpuClustersLate, rs.gpuClustersOffScreen, rs.gpuClustersBackface, rs.gpuClustersOccluded,
+                              double(rs.gpuClusterTriangles) / 1000.0);
                 out.push_back(v);
             }
             if (rs.probeFaces > 0) {
@@ -5932,6 +5947,10 @@ int run(int argc, char** argv)
                         long(frame), rs.drawCalls, rs.triangles / 1000, rs.shadowTriangles / 1000,
                         rs.cascadeTriangles[0] / 1000, rs.cascadeTriangles[1] / 1000, rs.cascadeTriangles[2] / 1000,
                         rs.cascadeTriangles[3] / 1000, rs.probeTriangles / 1000);
+            if (rs.gpuClusterMeshes > 0) // virtual geometry G2 (counted by the GPU, a few frames late)
+                std::printf("[frame] %ld: GPU clusters: %zu meshes, %zu tested, %zu early + %zu late drawn, %zu off screen, %zu facing away, %zu hidden, %zuk tris\n",
+                            long(frame), rs.gpuClusterMeshes, rs.gpuClustersTested, rs.gpuClustersEarly, rs.gpuClustersLate,
+                            rs.gpuClustersOffScreen, rs.gpuClustersBackface, rs.gpuClustersOccluded, rs.gpuClusterTriangles / 1000);
             std::fflush(stdout);
         }
         if (opt.frames >= 0 && frame % 60 == 0)
