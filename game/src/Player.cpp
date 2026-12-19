@@ -480,6 +480,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         st.moving = speed > 0.5f && nowGrounded;
         fight::applyStance(pose, st, m_rig);
     }
+    if (diceStance.mode != dice::DiceStance::Mode::Off) {
+        dice::applyDiceStance(pose, diceStance, m_rig);
+        if (speed < 0.3f)
+            m_yaw = wrapAngle(m_yaw + wrapAngle(diceYaw - m_yaw) * std::min(1.0f, 7.0f * dt * diceStance.blend));
+    }
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.

@@ -2029,10 +2029,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(0);
         drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
-        // See-through glass last, farthest first.
-        if (glassBegin < m_batches.size() && m_glassPso && !wireframe) {
+        // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
+        if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(glassBegin, m_batches.size(), nullptr);
+            drawBatches(glassBegin, probeBegin, nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

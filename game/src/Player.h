@@ -7,6 +7,7 @@
 
 #include "Animation.h"
 #include "combat/WeaponPose.h"
+#include "dice/DicePose.h"
 #include "fight/FightPose.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
@@ -110,6 +111,10 @@ public:
     fight::Stance fightStance;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
+    // Round a dice game (set before each step by dice/DiceSystem.h): how he's
+    // crouched, and which way he faces while he is.
+    dice::DiceStance diceStance;
+    float diceYaw = 0.0f;
 
     // How the body is doing (set before each step from body/Body.h's effects).
     struct BodyMods {
