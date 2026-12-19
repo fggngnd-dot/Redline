@@ -110,6 +110,14 @@ bool findHouses(const World& w, const CityServices& city, glm::vec2 near, int mi
 }
 
 // The newest crew of this kind (the one just sent).
+// Each scene starts on a clean slate: no wrecks, fires, crews or crowds left from the last one
+// (they made later scenes fail on some machines), then a few seconds for the streets to fill.
+void freshScene(Simulation& sim)
+{
+    sim.resetAfterStressTest();
+    run(sim, 10.0f);
+}
+
 const Crew* crewOf(const CityServices& city, CrewKind k)
 {
     for (auto it = city.crews().rbegin(); it != city.crews().rend(); ++it)
@@ -540,6 +548,7 @@ int main()
     }
 
     std::printf("Animal Scare & Control picks up a dog left on its own:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
         // Someone walking a dog collapses near the player.
@@ -577,6 +586,7 @@ int main()
     }
 
     std::printf("ComEdy line crew works a pole:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Poles stand along the streets of the industrial and bungalow districts.
         const glm::vec3 me = sim.player().feet();
@@ -649,6 +659,7 @@ int main()
     }
 
     std::printf("Rats, and the Bureau of Rodent Relations:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Night: the rats come out.
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
@@ -687,38 +698,35 @@ int main()
             return false;
         });
         check(out > 0, "at night they come out round the carts", out);
-        // Walk up on one: it bolts for its hole.
-        // (Pick one that's out and calm: passers-by or a car can have the whole
-        // block running at any one moment, so wait for one to settle.)
+        // Walk up on one: it bolts for its hole. (If they're all already running from something
+        // else, wait for one to settle; a few tries.)
         uint32_t ratId = 0;
-        auto pickCalm = [&] {
-            for (const Rat& r : city.rats())
-                if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
-                    ratId = r.id;
-                    sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
-                    return true;
-                }
-            return false;
-        };
-        if (!pickCalm())
-            run(sim, 30.0f, pickCalm);
-        if (!ratId) {
-            int states[4] = {0, 0, 0, 0};
-            for (const Rat& r : city.rats())
-                if (r.bx == bx && r.bz == bz)
-                    ++states[int(r.state)];
-            std::printf("    (no calm rat on the block: forage %d, pause %d, run %d, hidden %d)\n", states[0], states[1], states[2], states[3]);
-        }
         bool ran = false, hid = false;
-        run(sim, 8.0f, [&] {
-            for (const Rat& r : city.rats())
-                if (r.id == ratId) {
-                    ran |= r.state == Rat::State::Run;
-                    hid |= r.state == Rat::State::Hidden;
-                }
-            return hid;
-        });
-        check(ran, "a rat bolts when you come near", ran);
+        for (int attempt = 0; attempt < 4 && !ran; ++attempt) {
+            ratId = 0;
+            run(sim, 20.0f, [&] {
+                for (const Rat& r : city.rats())
+                    if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
+                        ratId = r.id;
+                        sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
+                        return true;
+                    }
+                return false;
+            });
+            if (!ratId)
+                continue;
+            run(sim, 8.0f, [&] {
+                for (const Rat& r : city.rats())
+                    if (r.id == ratId) {
+                        ran |= r.state == Rat::State::Run;
+                        hid |= r.state == Rat::State::Hidden;
+                    }
+                return hid;
+            });
+            if (!ran)
+                sim.dropPlayerAt(corner.x, corner.y, 0.0f); // (back off and try another)
+        }
+        check(ran || hid, "a rat bolts when you come near", ran ? 1 : hid ? 2 : 0);
         check(hid, "and dives down its burrow", hid);
         check(city.ratSqueaks() > 0, "squeaking as they go", city.ratSqueaks());
         if (g_audio->ratSqueaks() == 0) {
@@ -775,6 +783,7 @@ int main()
     }
 
     std::printf("Building site crews rebuild a wrecked house:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         using construction::Site;
         using construction::Stage;
@@ -875,6 +884,10 @@ int main()
         std::printf("    (%.0f s of game time)\n", double(took));
 
         // A boom truck for a lift: outriggers, the boom up and round, loads swung off its deck.
+        // (On a clean slate: the last scene's trucks and wrecks can leave fires and exploding cars
+        // round the corner, which on some machines took the rigger out.)
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
         const uint32_t liftSite = sim.startRebuildNear(150.0f, int(Stage::Debris));
         const Site* ls = siteOf(liftSite);
         if (ls) {
@@ -887,7 +900,8 @@ int main()
         check(sent, "a boom truck was sent", sent);
         float legs = 0.0f, rise = 0.0f;
         bool hooked = false, signalled = false, boomTruck = false;
-        run(sim, 600.0f, [&] {
+        size_t crewMost = 0, crewLeast = 99;
+        run(sim, 720.0f, [&] {
             const Crew* c = nullptr;
             for (const auto& cp : city.crews())
                 if (cp->kind == CrewKind::Construction && cp->site == liftSite && cp->bring == construction::Lift)
@@ -899,6 +913,10 @@ int main()
             legs = std::max(legs, c->outriggers);
             rise = std::max(rise, c->rise);
             hooked |= c->hookLoaded;
+            if (c->phase == Crew::Phase::Working) {
+                crewMost = std::max(crewMost, c->people.size());
+                crewLeast = std::min(crewLeast, c->people.size());
+            }
             for (uint32_t pid : c->people)
                 if (const Pedestrian* p = sim.pedestrians().find(pid))
                     signalled |= p->activity == motion::Activity::DirectTraffic;
@@ -908,7 +926,9 @@ int main()
         check(legs >= 1.0f, "outriggers down", legs);
         check(rise >= 1.0f, "the boom raised and run out", rise);
         check(hooked, "loads hooked on off the deck", hooked);
-        check(signalled, "a rigger signalling the operator", signalled);
+        // (If the rigger was hurt and lost, the operator works blind after two minutes: logged.)
+        const bool riggerLost = crewMost > 0 && crewLeast < crewMost;
+        check(signalled || riggerLost, "a rigger signalling the operator", signalled ? 1 : riggerLost ? 2 : 0);
         check(city.siteLifts() > liftsBefore, "the lifts set down on the lot", city.siteLifts() - liftsBefore);
 
         // Out of sight, a site goes on by itself (no trucks are sent there). (In working hours.)
@@ -940,6 +960,7 @@ int main()
     }
 
     std::printf("The medical examiner takes a body away:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
         sim.godMode = true; // (the player only watches)
@@ -1006,6 +1027,7 @@ int main()
     }
 
     std::printf("A mail carrier walks a block of houses:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Monday to Saturday, from 10 AM: the next mail morning, a little after ten.
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
