@@ -211,6 +211,8 @@ public:
     void setDestination(const World& world, TrafficAgent& a, glm::vec2 destination, bool planned = false);
     // The quickest routes to the junction nearest `destination` (worked out once, then cached).
     std::shared_ptr<const RouteField> routeTo(const World& world, glm::vec2 destination);
+    // Whether routeTo(destination) is already worked out (cheap); a new one is a search over the whole grid.
+    bool routeKnown(const World& world, glm::vec2 destination) const;
     // Drive time (seconds, at the speed limits) from `from` to `to` by road; 1e30 if there's no way.
     float driveTime(const World& world, glm::vec2 from, glm::vec2 to);
     // ... for a car on the road, from where it is and the way it's facing: nobody turns round in the street.

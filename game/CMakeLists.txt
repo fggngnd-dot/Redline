@@ -220,6 +220,7 @@ add_library(RedlineGame STATIC
     src/services/AirSupport.h
     src/services/HelicopterModel.cpp
     src/services/HelicopterModel.h
+    src/services/PursuitRoles.cpp
     src/services/PursuitTactics.cpp
     src/services/PursuitTactics.h
     src/services/K9.h

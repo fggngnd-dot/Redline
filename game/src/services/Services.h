@@ -164,6 +164,20 @@ struct ServiceUnit {
     float boardingSince = -1.0f; // when the crew were called back aboard (-1: not yet)
     int blockSlot = -1;          // Blocking: which place in the roadblock
     bool leavingBlock = false;   // Blocking: the block is over, crew getting back in
+    // In a car chase (PursuitRoles.cpp): what this car is doing in it. Lead and
+    // Follow chase the suspect's car; Intercept races (by its own route) to a
+    // junction ahead of the suspect and waits in the side street; Parallel keeps
+    // level one street over, ready for a turn.
+    enum class ChaseRole : uint8_t { Lead, Follow, Intercept, Parallel };
+    ChaseRole chaseRole = ChaseRole::Lead;
+    float roleSince = 0.0f;
+    glm::vec2 roleAt{0.0f};      // Intercept: the junction
+    glm::vec2 roleWait{0.0f};    // Intercept: where it waits, nose to the junction
+    float roleWaitYaw = 0.0f;
+    float roleEta = 0.0f;        // Intercept: its drive time there when picked (s)
+    int roleSide = 0;            // Parallel: +1 the suspect's right, -1 its left
+    bool roleInPlace = false;    // Intercept: waiting there
+    float roleReplan = -1e9f;    // when its route was last set
 };
 
 struct Incident {
@@ -416,6 +430,20 @@ public:
         m_blockRequestCars = cars;
         m_blockRequestArmy = army;
     }
+    // Car chases with roles (PursuitRoles.cpp, AI5): a lead and a follow car behind
+    // the suspect, cars racing ahead by their own routes to cut them off at a
+    // junction, cars keeping level a street over. Off: everyone just follows.
+    bool chaseRoles = true;
+    struct ChaseStats {
+        int intercepts = 0;   // cars sent to cut the suspect off
+        int inPlace = 0;      // ... that got there and waited
+        int joined = 0;       // ... and pulled out after the suspect as they came through
+        int called = 0;       // ... called off (the suspect turned away, or it took too long)
+        int parallels = 0;    // cars sent to keep level a street over
+        int plans = 0;
+        float worstPlanMs = 0.0f; // the slowest plan (route fields included)
+    };
+    const ChaseStats& chaseStats() const { return m_chaseStats; }
     // The police helicopter (AirSupport.h), from 3 stars.
     bool airSupport = true;
     // Officers and soldiers in a gunfight on foot fight from cover (ai/CombatBrain.h);
@@ -488,6 +516,13 @@ private:
     void stepPit(const World& w, TrafficSystem& traffic, const PedestrianSystem& people, const PlayerStatus& player, float time, float dt,
                  ServiceEvents& out);
     void stepSpikes(CarSystem& cars, const PlayerStatus& player, float time, ServiceEvents& out);
+    // Car chase roles (PursuitRoles.cpp): who leads, who cuts off, who runs parallel.
+    void stepChaseRoles(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time);
+    // A unit with an Intercept or Parallel role drives it (false: it has none, or just gave it up).
+    bool chaseRoleDrives(const World& w, TrafficSystem& traffic, const PlayerStatus& player, ServiceUnit& u, TrafficAgent& a, float time);
+    void dropChaseRole(ServiceUnit& u, TrafficAgent* a, float time);
+    float m_chaseRolesAt = 0.0f;
+    ChaseStats m_chaseStats;
     void stepRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time, ServiceEvents& out);
     void assignToBlock(const World& w, TrafficSystem& traffic, ServiceUnit& u);
     void endRoadblock(float time);

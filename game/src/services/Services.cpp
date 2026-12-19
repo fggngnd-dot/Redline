@@ -1214,6 +1214,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     if (m_carStillFor <= 0.0f)
         m_doorTimer = 0.0f;
     stepPit(w, traffic, people, player, time, dt, out);
+    stepChaseRoles(w, traffic, player, time);
     stepRoadblock(w, traffic, player, time, out);
     stepSpikes(cars, player, time, out);
     stepFighters(w, cars, player, time);
@@ -1390,6 +1391,9 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         blockingUnit(w, traffic, people, physics, player, u, *a, time, dt, out);
         return;
     case P::Driving: {
+        // Racing ahead to cut the suspect off, or keeping level a street over (PursuitRoles.cpp).
+        if (manhunt && chaseRoleDrives(w, traffic, player, u, *a, time))
+            break;
         // Where to: the suspect if they're in sight, otherwise where they were last placed.
         const glm::vec2 goal = manhunt ? (hot ? xz(player.feet) : xz(m_wanted.lastKnown())) : xz(inc->position);
         if (glm::length(goal - a->orders.destination) > 25.0f || time - a->lastReplan > 3.0f) {
@@ -1448,7 +1452,10 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         break;
     }
     case P::Pursuit: {
+        if (chaseRoleDrives(w, traffic, player, u, *a, time))
+            break;
         a->hold = false;
+        a->orders.parkAcross = false;
         a->orders.chase = true;
         a->orders.destination = xz(player.feet);
         a->orders.targetVelocity = xz(player.velocity);

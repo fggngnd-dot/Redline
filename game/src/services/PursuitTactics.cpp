@@ -202,6 +202,7 @@ void EmergencyServices::stepPit(const World& w, TrafficSystem& traffic, const Pe
         for (const auto& u : m_units) {
             const TrafficAgent* a = traffic.findAgent(u->agent);
             if (u->kind != UnitKind::Police || u->k9 || u->phase != ServiceUnit::Phase::Pursuit || u->incident != 0 || u->patrol || !a || !a->car ||
+                u->chaseRole == ServiceUnit::ChaseRole::Intercept || u->chaseRole == ServiceUnit::ChaseRole::Parallel ||
                 a->mode != TrafficAgent::Mode::Driving)
                 continue;
             const glm::vec2 rel = xz(a->car->current.position) - target.position;
@@ -356,8 +357,11 @@ void EmergencyServices::assignToBlock(const World& w, TrafficSystem& traffic, Se
     u.phaseTime = 0.0f;
     u.blockSlot = int(m_block.units.size());
     m_block.units.push_back(u.id);
+    u.chaseRole = ServiceUnit::ChaseRole::Lead; // (a roadblock beats cutting them off)
+    u.roleInPlace = false;
     if (TrafficAgent* a = traffic.findAgent(u.agent)) {
         a->hold = false;
+        a->orders.parkAcross = false;
         a->orders.chase = false;
         traffic.setDestination(w, *a, m_block.at.centre, true);
     }

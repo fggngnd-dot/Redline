@@ -433,6 +433,7 @@ bool writeRadioDemo(const std::string& path)
 //   --noservices               no police, ambulances or fire engines
 //   --no-cover-ai              police on foot stand and shoot instead of using cover
 //   --no-search-ai             police search random spots round the last sighting (no search map)
+//   --no-chase-roles           every police car in a car chase just follows (nobody cuts you off or runs parallel)
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
@@ -679,6 +680,7 @@ struct Options {
     bool services = true;
     bool coverAi = true; // police on foot fight from cover (ai::CombatBrain)
     bool searchAi = true; // police search a lost suspect with the search map (ai::SearchMap)
+    bool chaseRoles = true; // police cars in a chase take roles: cut off ahead, parallel (services/PursuitRoles.cpp)
     bool wildlife = true;
     int poi = -1;
     float poiDistance = 20.0f;
@@ -1160,6 +1162,8 @@ Options parseOptions(int argc, char** argv)
             o.coverAi = false;
         } else if (!std::strcmp(argv[i], "--no-search-ai")) {
             o.searchAi = false;
+        } else if (!std::strcmp(argv[i], "--no-chase-roles")) {
+            o.chaseRoles = false;
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -2012,6 +2016,7 @@ int run(int argc, char** argv)
     sim.servicesEnabled = opt.services;
     sim.services().coverAi = opt.coverAi;
     sim.services().searchAi = opt.searchAi;
+    sim.services().chaseRoles = opt.chaseRoles;
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
         if (!sim.combat().owned(id))
@@ -2605,6 +2610,8 @@ int run(int argc, char** argv)
                           [&] { return sim.services().coverAi; }, [&](bool v) { sim.services().coverAi = v; });
             dev.addToggle("WORLD", "Police search map", "Lose them and officers fan out to where you could be by now, sweep with flashlights at night, and call areas clear. Off: random spots round the last sighting.",
                           [&] { return sim.services().searchAi; }, [&](bool v) { sim.services().searchAi = v; });
+            dev.addToggle("WORLD", "Police chase roles", "In a car chase two or three cars stay on your tail, others race ahead by their own routes to cut you off at a junction and pull out after you, and one keeps level a street over. Off: they all just follow.",
+                          [&] { return sim.services().chaseRoles; }, [&](bool v) { sim.services().chaseRoles = v; });
             dev.addButton("WORLD", "Helicopter overhead", "Air One over you right now (it goes home unless you're wanted).",
                           [&] { sim.services().requestAir(); });
             dev.addButton("WORLD", "Speed trap ahead", "A patrol car with its radar on, two junctions ahead.",

@@ -310,6 +310,19 @@ std::shared_ptr<const RouteField> TrafficSystem::routeTo(const World& w, glm::ve
     return field;
 }
 
+bool TrafficSystem::routeKnown(const World& w, glm::vec2 destination) const
+{
+    int tx = 0, tz = 0;
+    if (junctionNear(w, destination, tx, tz) < 0)
+        return true; // (nothing to work out)
+    const int side = w.blocksPerSide() + 1;
+    const int target = tx + tz * side;
+    for (const auto& r : m_routes)
+        if (r->target == target && r->side == side)
+            return true;
+    return false;
+}
+
 float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
 {
     const auto field = routeTo(w, to);
