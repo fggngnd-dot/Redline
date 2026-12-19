@@ -503,6 +503,8 @@ private:
                const PlayerStatus& player, const std::vector<Disturbance>& disturbances, float time, float dt);
     bool vehiclePose(TrafficSystem& traffic, const ServiceUnit& u, glm::vec3& pos, glm::quat& rot) const;
     glm::vec2 stagingPoint(const World& world, glm::vec2 scene, glm::vec2 from) const;
+    // Where a unit draws up for `scene`: an engine at a fire set well back from the road, in the street out front.
+    glm::vec2 drawUpAt(const World& world, UnitKind kind, glm::vec2 scene) const;
     Incident* incident(uint32_t id);
     void say(ServiceEvents& out, const std::string& text);
     // The dispatcher, and a unit, on the radio (`when`: game time it's said).

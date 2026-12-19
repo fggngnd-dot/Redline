@@ -137,6 +137,56 @@ World::World(const WorldSettings& s) : m_s(s)
                 if (cityLike(b.kind) && m_roads->blockOnCorridor(bx, bz, 2.0f))
                     b.kind = BlockKind::Corridor;
             }
+        // Streets that would sit too low over a trench, or run along one, are
+        // closed: the whole stretch between two crossings, so traffic, parked
+        // cars and crews all see a dead end (RoadNetwork::streetOverTrench).
+        const float rw = roadWidth(), pitch = this->pitch();
+        std::vector<size_t> closeX, closeZ;
+        for (int line = 1; line < n; ++line)
+            for (int k = 0; k < n; ++k)
+                for (int axis = 0; axis < 2; ++axis) {
+                    const Strip& s = axis == 0 ? m_stripsX[size_t(line) * size_t(n) + size_t(k)] : m_stripsZ[size_t(line) * size_t(n) + size_t(k)];
+                    if (s.kind != RoadKind::Street)
+                        continue;
+                    // axis 0: along X at line z, block column k; axis 1: along Z at line x, block row k.
+                    const glm::vec2 c = m_origin + (axis == 0 ? glm::vec2(float(k), float(line)) : glm::vec2(float(line), float(k))) * pitch;
+                    bool cut = false;
+                    for (float a = rw + 1.0f; a < pitch - 1.0f && !cut; a += 2.0f)
+                        for (float across : {1.0f, rw * 0.5f, rw - 1.0f}) {
+                            const glm::vec2 p = c + (axis == 0 ? glm::vec2(a, across) : glm::vec2(across, a));
+                            if (m_roads->streetOverTrench(p) == roads::RoadNetwork::Over::Cut) {
+                                cut = true;
+                                break;
+                            }
+                        }
+                    if (cut)
+                        (axis == 0 ? closeX : closeZ).push_back(size_t(line) * size_t(n) + size_t(k));
+                }
+        // A crossing over a shallow trench: close every stretch into it.
+        for (int lz = 1; lz < n; ++lz)
+            for (int lx = 1; lx < n; ++lx) {
+                const glm::vec2 c = m_origin + glm::vec2(float(lx), float(lz)) * pitch;
+                bool cut = false;
+                for (float u : {1.0f, rw * 0.5f, rw - 1.0f})
+                    for (float v : {1.0f, rw * 0.5f, rw - 1.0f})
+                        cut = cut || (intersectionKind(lx, lz) == RoadKind::Street &&
+                                      m_roads->streetOverTrench(c + glm::vec2(u, v)) == roads::RoadNetwork::Over::Cut);
+                if (!cut)
+                    continue;
+                if (lx - 1 >= 0) closeX.push_back(size_t(lz) * size_t(n) + size_t(lx - 1));
+                closeX.push_back(size_t(lz) * size_t(n) + size_t(lx));
+                if (lz - 1 >= 0) closeZ.push_back(size_t(lx) * size_t(n) + size_t(lz - 1));
+                closeZ.push_back(size_t(lx) * size_t(n) + size_t(lz));
+            }
+        std::sort(closeX.begin(), closeX.end());
+        closeX.erase(std::unique(closeX.begin(), closeX.end()), closeX.end());
+        std::sort(closeZ.begin(), closeZ.end());
+        closeZ.erase(std::unique(closeZ.begin(), closeZ.end()), closeZ.end());
+        for (size_t i : closeX)
+            m_stripsX[i].kind = RoadKind::None;
+        for (size_t i : closeZ)
+            m_stripsZ[i].kind = RoadKind::None;
+        m_streetsClosed = int(closeX.size() + closeZ.size());
     }
     findPlaceSites();
 }

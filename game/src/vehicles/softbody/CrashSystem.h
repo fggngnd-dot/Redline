@@ -66,6 +66,14 @@ public:
     std::array<bool, 2> axleBroken{}; // front, rear drive shafts
     float steering = 1.0f;       // steering lock left (bent rack)
     static constexpr float kSeizeHeat = 1.35f;
+    // How far metal can ever fold from where it was built (m): panels (hood,
+    // doors, bumpers, trunk) and the body shell. GTA-style: deep dents, never spikes.
+    static constexpr float kMaxPanelFold = 0.9f;
+    static constexpr float kMaxBodyFold = 0.75f;
+    // The last crash solved for this car (CrashSystem time) and how hard it was:
+    // a heap of cars grinding on each other doesn't re-crush them every step.
+    float lastHitAt = -1e9f;
+    float lastHitSpeed = 0.0f;
     // The engine's power fraction for the vehicle (crash, bullets and heat together).
     float enginePower() const;
 
@@ -120,6 +128,7 @@ private:
     void solveHit(const Hit& hit, Result& out);
     void swing(const Motion& motion);
     void align();
+    void clampFolds(); // no node further from where it was built than kMax*Fold
     void publish(Result& out, bool shapeChanged);
     void updateParts(Result& out);
 
@@ -212,6 +221,10 @@ public:
     static constexpr float kSwingRange = 70.0f;     // loose panels swing within this distance
     static constexpr int kMaxSwinging = 12;
     static constexpr int kMaxDebris = 48;
+    // After a crash is solved, the same car ignores contacts for this long unless
+    // they're clearly harder (a second, bigger crash), so cars resting on each
+    // other in a pile-up don't fold a little more every step.
+    static constexpr float kHitGap = 0.6f;
 
 private:
     void apply(Car& car, CarCrash& crash);
@@ -232,6 +245,7 @@ private:
     int m_crashesSolved = 0;
     int m_swinging = 0;
     uint32_t m_nextDebris = 1;
+    float m_time = 0.0f;
 };
 
 } // namespace sandbox::softbody

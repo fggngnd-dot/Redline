@@ -142,6 +142,24 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 
+# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
+add_executable(RedlineTowerChecks TowerChecks.cpp)
+target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
+
+# Kaskaw's water (water milestone 1): the wind-wave growth law, the sea state
+# the waves hold, the height solve and the shaders' copy of the wave formula,
+# crests that never loop, sheltered rivers and shores, gales that build over
+# minutes, determinism, Lake Kaskaw in a west wind.
+add_executable(RedlineWaterChecks WaterChecks.cpp)
+target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
+
+# Boats (water milestone 2): floats at its draft, rights itself, planes at a
+# real centre console's speed and trim, turns and banks the right way, backs
+# up, rides a gale, slams, drifts, holds to dock lines and anchor, determinism.
+add_executable(RedlineBoatChecks BoatChecks.cpp)
+target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)

@@ -203,6 +203,30 @@ void CarCrash::solveHit(const Hit& hit, Result& out)
         out.shift += -hit.normal * std::min(crush * 0.85f, 0.6f);
 }
 
+void CarCrash::clampFolds()
+{
+    Lattice& L = m_lattice;
+    // However hard and however often it's hit, metal only folds so far: no node
+    // goes further from where it was built than a real crumple zone can push
+    // it, and the cabin least of all. (Without this, a car hit over and over in
+    // a pile-up kept folding until its nodes flew out into long spikes.)
+    // Panels hanging loose or gone are left alone: they swing on their hinges.
+    for (Node& n : L.nodes) {
+        if (n.gone)
+            continue;
+        if (n.part >= 0 && size_t(n.part) < m_parts.size() && m_parts[size_t(n.part)] != PartState::Shut)
+            continue;
+        const float reach = n.part >= 0 ? kMaxPanelFold : kMaxBodyFold;
+        const glm::vec3 d = n.pos - n.rest;
+        const float len = glm::length(d);
+        if (len > reach) {
+            n.pos = n.rest + d * (reach / len);
+            n.prev = n.pos;
+            n.vel = glm::vec3(0.0f);
+        }
+    }
+}
+
 void CarCrash::align()
 {
     Lattice& L = m_lattice;
@@ -215,6 +239,7 @@ void CarCrash::align()
         n.vel = inv * n.vel;
         n.prev = n.pos;
     }
+    clampFolds();
     // Crushed metal stacks up from where it is now.
     for (Beam& b : L.beams) {
         if (!b.solid || b.broken)
@@ -412,9 +437,11 @@ void CarCrash::updateParts(Result& out)
 
 void CarCrash::publish(Result& out, bool shapeChanged)
 {
-    const Lattice& L = m_lattice;
+    Lattice& L = m_lattice;
     const CarStructure& st = *m_structure;
     DamageSnapshot& s = m_work;
+    if (shapeChanged)
+        clampFolds();
     const size_t n = L.nodes.size();
     s.pos.resize(n);
     s.grad.resize(n);
@@ -514,6 +541,8 @@ void CrashSystem::impact(Car& car, const glm::vec3& point, const glm::vec3& norm
         return;
     if (!car.crash)
         car.crash = std::make_shared<CarCrash>(m_structures[size_t(car.model)]);
+    if (m_time - car.crash->lastHitAt < kHitGap && speed < car.crash->lastHitSpeed * 1.5f + 2.0f)
+        return; // still settling from the last crash: resting contact, not a new one
     const glm::quat inv = glm::inverse(car.current.rotation);
     CarCrash::Hit hit;
     hit.point = inv * (point - car.current.position);
@@ -668,6 +697,7 @@ void CrashSystem::finish(std::vector<std::unique_ptr<Car>>& cars)
 
 void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec3& focus, float dt)
 {
+    m_time += dt;
     // 1. Last step's jobs.
     finish(cars);
     m_lastStepWorkMs = float(m_workMicros.exchange(0)) / 1000.0f;
@@ -763,8 +793,14 @@ void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec
                 c.m_leakClock = 0.0f;
                 const CarStructure& st = c.structure();
                 glm::vec3 drop = car.current.position + car.current.rotation * st.lattice.nodes[st.tank].rest;
-                drop.y = car.current.position.y + 0.015f;
-                if (c.puddles.empty() || glm::length(c.puddles.back() - drop) > 0.25f) {
+                // Fuel runs down to the road (or whatever's under the tank): find
+                // the ground below the tank, never the car's own height. Nothing
+                // under it within a few metres (on a heap of wrecks): no puddle.
+                const redline::physics::RayHit ground =
+                    m_physics.castRay(drop + glm::vec3(0.0f, 0.3f, 0.0f), drop - glm::vec3(0.0f, 4.0f, 0.0f), true);
+                const bool onGround = ground.hit && ground.normal.y > 0.6f;
+                drop.y = ground.point.y + 0.015f;
+                if (onGround && (c.puddles.empty() || glm::length(c.puddles.back() - drop) > 0.25f)) {
                     c.puddles.push_back(drop);
                     if (c.puddles.size() > 40)
                         c.puddles.erase(c.puddles.begin());
@@ -776,6 +812,11 @@ void CrashSystem::update(std::vector<std::unique_ptr<Car>>& cars, const glm::vec
         if (!c.m_pending.empty() && crashJobs < 6) {
             hits.swap(c.m_pending);
             ++crashJobs;
+            c.lastHitAt = m_time;
+            c.lastHitSpeed = 0.0f;
+            for (const CarCrash::Hit& h : hits)
+                if (!h.blast)
+                    c.lastHitSpeed = std::max(c.lastHitSpeed, h.speed);
         }
         if (hits.empty() && !motion.swing)
             continue;

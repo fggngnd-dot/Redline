@@ -171,6 +171,8 @@ public:
     RoadKind roadX(int bx, int lineZ) const;
     RoadKind roadZ(int lineX, int bz) const;
     RoadKind intersectionKind(int lineX, int lineZ) const;
+    // Street stretches closed off where an expressway trench runs (roads R2).
+    int streetsClosed() const { return m_streetsClosed; }
     bool roadAlongX(int bx, int lineZ) const { return roadX(bx, lineZ) != RoadKind::None; }
     bool roadAlongZ(int lineX, int bz) const { return roadZ(lineX, bz) != RoadKind::None; }
     bool intersection(int lineX, int lineZ) const { return intersectionKind(lineX, lineZ) != RoadKind::None; }
@@ -250,6 +252,7 @@ private:
     std::vector<BlockInfo> m_blocks;  // n x n
     std::vector<Strip> m_stripsX;     // (n + 1) lines x n segments
     std::vector<Strip> m_stripsZ;
+    int m_streetsClosed = 0;          // street stretches closed off at a trench
     std::vector<PlaceSite> m_sites;   // one per PlaceId
     std::vector<UtilitySite> m_utility;
     std::vector<FuelSite> m_fuel;

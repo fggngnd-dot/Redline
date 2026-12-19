@@ -291,6 +291,33 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
         }
         ++i;
     }
+    // Like GTA, only a handful of wrecks stay around: past kMaxWrecks, the
+    // wreck furthest from the player is tidied away (never a car someone is
+    // in, a traffic or mission car, or your own last car). Without this a
+    // pile-up heap kept growing until the game ran at 2 fps.
+    for (;;) {
+        size_t worst = m_cars.size();
+        float worstD = -1.0f;
+        int wrecks = 0;
+        for (size_t i = 0; i < m_cars.size(); ++i) {
+            const Car& c = *m_cars[i];
+            if (!c.crash || c.damage < kWreckDamage || c.driven || c.traffic || c.keep || c.id == playerCarId ||
+                c.id == lastCarId)
+                continue;
+            ++wrecks;
+            const float d = glm::length(c.current.position - centre);
+            if (d > worstD) {
+                worstD = d;
+                worst = i;
+            }
+        }
+        if (wrecks <= kMaxWrecks || worst >= m_cars.size())
+            break;
+        Car& c = *m_cars[worst];
+        if (c.slot)
+            m_slotCar.erase(c.slot);
+        m_cars.erase(m_cars.begin() + std::ptrdiff_t(worst));
+    }
     if (m_slots.size() > 6000) { // wandered a long way: forget old empty spots
         std::unordered_set<uint64_t> keep;
         for (const auto& kv : m_slotCar)

@@ -80,6 +80,14 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/Island.h
     src/Landmarks.cpp
+    src/buildings/Elevator.cpp
+    src/buildings/Elevator.h
+    src/buildings/TowerSystem.cpp
+    src/buildings/TowerSystem.h
+    src/buildings/TowerView.cpp
+    src/buildings/TowerView.h
+    src/buildings/WheeliesTower.cpp
+    src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
     src/ShyTown.h
@@ -116,6 +124,16 @@ add_library(RedlineGame STATIC
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
     src/weather/WeatherSystem.cpp
     src/weather/WeatherSystem.h
+    src/water/BoatHull.cpp
+    src/water/BoatHull.h
+    src/water/BoatMeshes.cpp
+    src/water/BoatMeshes.h
+    src/water/Boats.cpp
+    src/water/Boats.h
+    src/water/WaterSystem.cpp
+    src/water/WaterSystem.h
+    src/water/Waves.cpp
+    src/water/Waves.h
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h

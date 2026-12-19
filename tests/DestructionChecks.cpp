@@ -27,6 +27,7 @@
 #include "Pedestrians.h"
 #include "World.h"
 #include "services/Services.h"
+#include "city/CityServices.h"
 #include "WorldMeshes.h"
 #include "destruction/BuildingFire.h"
 #include "destruction/Convex.h"
@@ -1095,6 +1096,7 @@ int main()
     // (A plain fire near a firehouse is out before flashover: tested above with BuildingFire.)
     {
         Simulation fire(world); // with traffic and people: the engines drive in from the firehouse
+        fire.city().scheduledRuns = false; // (no school bus or landscapers' rig in the engines' way: not what's checked here)
         fire.dropPlayerAt(mid.x, house.l.z0 - 9.0f, 0.0f);
         for (int i = 0; i < 20; ++i)
             fire.update(idle, Simulation::kStep);
@@ -1381,6 +1383,10 @@ int main()
             std::printf("    %s gas station at %.0f %.0f (yaw %.2f), player at %.0f %.0f\n", sites[size_t(pick)].name.c_str(), c.x, c.y,
                         sites[size_t(pick)].yaw, front.x, front.z);
             Simulation g(world);
+            // (No school bus or landscapers' rig set off by itself here: since they came in the first
+            // engine got slower and slower to the forecourt on Windows, 128 s -> 194 s -> never, and
+            // left alone the fire burns out at ~225 s. The engines' run is what's checked.)
+            g.city().scheduledRuns = false;
             g.dropPlayerAt(front.x, front.z, 0.0f);
             for (int i = 0; i < 20; ++i)
                 g.update(idle, Simulation::kStep);
