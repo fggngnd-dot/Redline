@@ -93,12 +93,13 @@ void TowerView::draw(const TowerSystem& tower, const glm::vec3& viewPos, std::ve
     const TowerLayout& L = tower.layout();
     const glm::vec2 c = L.frame.centre;
     const float flat = glm::length(glm::vec2(viewPos.x, viewPos.z) - c);
-    if (flat > 900.0f)
+    if (flat > 900.0f + std::max(L.halfExtent.x, L.halfExtent.y))
         return;
     // The glass: built the first time anyone comes near (it is big).
-    if (!m_glass)
-        m_glass = std::make_unique<redline::Mesh>(wheeliesGlass(tower.world()));
-    out.push_back({m_glass.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0, 0, 0, kGlassFlag)});
+    if (!m_glass && L.glass)
+        m_glass = std::make_unique<redline::Mesh>(L.glass());
+    if (m_glass)
+        out.push_back({m_glass.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(0, 0, 0, kGlassFlag)});
     if (flat > 160.0f)
         return;
     const glm::mat3 I(1.0f);
