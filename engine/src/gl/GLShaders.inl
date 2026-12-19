@@ -602,6 +602,7 @@ const float PI = 3.14159265;
 // Face f looks along kProbeFwd[f] with kProbeUp[f] up (Renderer::kProbeFaces).
 uniform sampler2DArray uProbe;
 uniform int uProbeOn;
+uniform float uReflect; // reflection strength (Renderer::reflectionStrength): 1 = true to life
 const vec3 kProbeFwd[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
 const vec3 kProbeUp[6] = vec3[6](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), vec3(0, 1, 0));
 vec3 probeLookup(vec3 d, float lod)
@@ -646,6 +647,13 @@ vec3 fresnel3(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.
 // clustered light grid (Renderer::LightGrid): this pixel's cluster lists the
 // lights that can reach it.
 
+// Lamps are not points: a bulb behind a lens is ~20 cm across, so a mirror-
+// smooth surface shows a small disc, not a needle-bright dot. Widening the
+// highlight by the lamp's size over its distance (Karis 2013, "representative
+// point" sphere lights: alpha' = alpha + radius / (3 * distance)) keeps the
+// energy but lowers the peak, which is what made glass and wet streets glare.
+const float kLampRadius = 0.2;
+
 vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, float NdotV)
 {
     vec3 sum = vec3(0.0);
@@ -662,7 +670,8 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
             continue;
         vec3 H = normalize(L + V);
         vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
-        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F;
+        float aL = min(a + kLampRadius / (3.0 * sqrt(max(d2, 1e-4))), 1.0);
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), aL) * V_SmithGGX(NdotV, NdotL, a) * F;
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
@@ -1242,6 +1251,16 @@ void main()
     float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(P, N);
     ao *= contact;
+    // Specular anti-aliasing (Tokuyoshi & Kaplanyan 2019): where the normal
+    // swings within a pixel (ripples, rain rings, window reveals, far-off
+    // bumps) the highlight is spread over the pixel instead of flashing as one
+    // over-bright dot. Widens alpha^2 by the normal's screen-space variance.
+    {
+        vec3 dNx = dFdx(N), dNy = dFdy(N);
+        float kernel = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.18);
+        float a2 = roughness * roughness * roughness * roughness;
+        roughness = sqrt(sqrt(clamp(a2 + kernel, 0.0, 1.0)));
+    }
     float NdotV = max(dot(N, V), 1e-4);
     float a = max(roughness * roughness, 0.002);
     vec3 f0 = mix(vec3(f0s), albedo, metal);
@@ -1294,7 +1313,8 @@ void main()
             float through = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * 0.6 + 0.25;
             diffuse = diffuseColor / PI * (wrap * 0.8 + through * clamp(-NdotLraw + 0.3, 0.0, 1.0) * vec3(0.9, 1.0, 0.55));
         }
-        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), a) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
+        vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1335,9 +1355,13 @@ void main()
             if (vMaterial == MAT_CARGLASS)
                 refl *= 0.55; // the street and buildings reflected in it are darker than open sky
         }
-        float F = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
-        float mirrorWeight = clamp(mirror * F + 0.12 * mirror, 0.0, 1.0);
-        color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6;
+        // Fresnel with roughness (Fdez-Aguera 2019): glass reflects ~4% of
+        // what is in front of it looking straight on (water 2%), nearly all of
+        // it at a grazing angle, and a rough surface never becomes a full
+        // mirror. No flat floor on top: that made every window glare head-on.
+        float F = f0s + (max(1.0 - roughness, f0s) - f0s) * pow(1.0 - NdotV, 5.0);
+        float mirrorWeight = clamp(mirror * F * uReflect, 0.0, 1.0);
+        color = mix(color, refl, mirrorWeight) + refl * envSpec * ao * (1.0 - mirrorWeight) * 0.6 * uReflect;
         ambientPart *= 1.0 - mirrorWeight;
     }
 
@@ -1355,11 +1379,11 @@ void main()
         if (!indoors && uProbeOn != 0)
             refl = probeLookup(reflect(-V, N), 0.0);
 #endif
-        color = mix(color * 0.35, refl, clamp(Fp * 1.5 + 0.25, 0.0, 1.0));
+        color = mix(color * 0.35, refl, clamp((Fp * 1.2 + 0.2) * uReflect, 0.0, 1.0));
         paneAlpha = clamp(0.12 + 0.8 * Fp, 0.0, 0.92);
         if (vMaterial == MAT_CARGLASS) {
             // Tinted car glass: the cabin shows through, darkened.
-            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp(Fp * 1.4 + 0.15, 0.0, 1.0)) + color * 0.2;
+            color = mix(vec3(0.004, 0.0045, 0.005), refl * 0.22, clamp((Fp * 1.2 + 0.12) * uReflect, 0.0, 1.0)) + color * 0.2;
             paneAlpha = clamp(0.66 + 0.34 * Fp, 0.0, 0.98);
         }
     }

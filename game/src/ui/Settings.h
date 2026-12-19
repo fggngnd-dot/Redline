@@ -29,6 +29,7 @@ struct GameSettings {
     int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
     bool ambientOcclusion = true;
     bool reflections = true;
+    float reflectionStrength = 1.0f; // 0.25 .. 1.5: how strongly glass, water, paint and wet streets mirror (1 = true to life)
     bool bloom = true;
     bool antiAliasing = true;
     bool temporalAA = true; // replaces FXAA while on
