@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -196,6 +197,10 @@ public:
     // ... for a car on the road, from where it is and the way it's facing: nobody turns round in the street.
     float driveTime(const World& world, const TrafficAgent& a, glm::vec2 to);
     TrafficStats stats() const { return m_stats; }
+
+    // How much grip the road has at a place (1 dry, ~0.3 packed snow, ~0.1 ice):
+    // drivers slow down and brake gently on a slippery road. Empty: always dry.
+    std::function<float(glm::vec2)> gripAt;
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
     int maxCars = 110;

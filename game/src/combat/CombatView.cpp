@@ -268,6 +268,67 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
     }
 }
 
+void CombatView::wheelThrow(const glm::vec3& contact, const glm::vec3& carVelocity, const glm::vec3& wheelForward,
+                            float slush, float snow, float spin, float dt)
+{
+    const float speed = glm::length(carVelocity);
+    const float slip = std::abs(spin);
+    if ((slush <= 0.02f && snow <= 0.02f) || (speed < 2.0f && slip < 2.0f) || dt <= 0.0f)
+        return;
+    // Where the tread throws it: the tyre's surface speed comes off the back of
+    // the contact patch, plus the car's own motion. Driving along, the tread
+    // moves back at the road's speed relative to the car: stuff sticks and
+    // lifts off the top of the patch at a fraction of that.
+    glm::vec3 fwd = wheelForward;
+    fwd.y = 0.0f;
+    fwd = glm::length(fwd) > 0.1f ? glm::normalize(fwd) : glm::vec3(0, 0, 1);
+    const float along = glm::dot(carVelocity, fwd);
+    const glm::vec3 back = along >= 0.0f ? -fwd : fwd;
+    // Spinning (positive slip = tread faster than the road) flings it hard back.
+    const float fling = 0.18f * std::abs(along) + 0.8f * slip;
+    // Slush: heavy wet clumps and brown spatter in a short ballistic arc.
+    float n = slush * (std::abs(along) * 3.0f + slip * 6.0f) * dt;
+    while (n > 0.0f && m_particles.size() + 450 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = contact + back * 0.3f + glm::vec3(0.0f, 0.08f, 0.0f) + randomDir() * 0.08f;
+        q.velocity = carVelocity * 0.55f + back * fling * (0.6f + 0.6f * random()) +
+                     glm::vec3(0.0f, 1.2f + 2.2f * random() + 0.25f * slip, 0.0f) + randomDir() * 0.6f;
+        const float grime = random();
+        q.color = glm::mix(glm::vec3(0.70f, 0.70f, 0.68f), glm::vec3(0.52f, 0.48f, 0.42f), grime) * (0.9f + 0.2f * random());
+        q.size = 0.012f + 0.028f * random() * random(); // mostly spatter, the odd clump
+        q.grow = 0.0f;
+        q.maxLife = 0.5f + 0.5f * random();
+        q.gravity = 9.81f; // water and ice: it falls like it weighs something
+        q.drag = 0.6f;
+        q.bounce = false;
+        q.floor = contact.y + 0.02f;
+        m_particles.push_back(q);
+    }
+    // Loose snow: a fine powder off the tread that hangs in the air behind,
+    // more from a spinning wheel; fresh cold snow is light and drifts.
+    n = snow * (std::abs(along) * 2.5f + slip * 10.0f) * dt;
+    while (n > 0.0f && m_particles.size() + 450 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = contact + back * 0.35f + glm::vec3(0.0f, 0.12f, 0.0f) + randomDir() * 0.12f;
+        q.velocity = carVelocity * 0.4f + back * fling * (0.4f + 0.5f * random()) +
+                     glm::vec3(0.0f, 0.6f + 1.4f * random(), 0.0f) + randomDir() * 0.8f;
+        q.color = glm::vec3(0.93f, 0.95f, 0.98f) * (0.9f + 0.1f * random());
+        // (Drawn as small solid specks until the renderer has soft sprites.)
+        q.size = 0.01f + 0.022f * random();
+        q.grow = 0.01f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 1.6f; // powder: falls slowly, mostly blown along
+        q.drag = 2.6f;
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength,
                           float dt)
 {

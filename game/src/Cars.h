@@ -59,6 +59,18 @@ struct Dent {
     float shatter = 0.0f; // glass and lights within this distance break, however shallow the dent (a bullet)
 };
 
+// What one tyre is running on (winter S2, filled in by the simulation before
+// each step from the weather): for spray, tracks and sounds.
+struct WheelRoad {
+    float wet = 0.0f;    // 0..1
+    float snow = 0.0f;   // 0..1 packed snow on the road, or loose snow over open ground
+    float depth = 0.0f;  // m of loose snow (off the road)
+    float slush = 0.0f;  // 0..1
+    bool ice = false;    // on a black ice patch
+    bool offRoad = false;
+    float grip = 1.0f;   // what the physics was given (1 = dry asphalt)
+};
+
 struct Car {
     uint32_t id = 0;
     int model = 0;
@@ -69,6 +81,7 @@ struct Car {
     // Where it was at the last two steps (for smooth drawing between them).
     redline::physics::BoneTransform previous, current;
     std::array<redline::physics::WheelState, 4> previousWheels{}, wheels{};
+    std::array<WheelRoad, 4> road{};
     std::vector<Dent> dents;
     uint32_t damageVersion = 0; // goes up whenever dents change
     float damage = 0.0f;        // 0 = new, 1 = wrecked

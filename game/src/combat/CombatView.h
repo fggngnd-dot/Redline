@@ -64,6 +64,13 @@ public:
     // water. `water` 0..1 (a wet road .. a running film / puddles); call each
     // frame per wheel on the ground. Leaves room in the particle budget for gunfights.
     void tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt);
+    // Winter (S2): what a tyre throws up off a snowy road. Slush: heavy grey-brown
+    // clumps and spatter that fly in an arc and land; loose snow: a fine white
+    // powder that hangs and drifts. `spin` = m/s the tread is slipping (a
+    // spinning wheel throws a rooster tail back, a locked one plows a little
+    // ahead). Call each frame per wheel on the ground.
+    void wheelThrow(const glm::vec3& contact, const glm::vec3& carVelocity, const glm::vec3& wheelForward, float slush,
+                    float snow, float spin, float dt);
     // Boats (water milestone 6): the sheet of spray a hull throws off where it meets the water,
     // flung out and back to one side (`outward`, world, flat) at `speed` m/s; call each frame per side.
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);

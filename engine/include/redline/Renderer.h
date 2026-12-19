@@ -89,6 +89,9 @@ struct Environment {
     // Storms and rain where the camera is (the game's weather system sets these):
     glm::vec4 storm{0.0f};           // x storm severity 0..1, y towering cloud 0..1, z stratus deck 0..1, w lightning flash 0..1
     glm::vec4 rainFx{0.0f, 1500.0f, 0.0f, 0.0f}; // x rain rate (mm/h, murk), y cloud base (m), z puddles 0..1, w road water film (mm)
+    // Winter (S1) where the camera is (the game's weather sets these):
+    glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
+    glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
