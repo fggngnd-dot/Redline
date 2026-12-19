@@ -633,7 +633,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
@@ -716,6 +716,41 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
+}
+
+// An eyeball's colour at e (across, up; in eyeball radii, seen from the
+// front): pupil, a fibrous iris with a lighter ring round the pupil and a
+// dark limbal ring at its edge, then the white, pinker toward the corners.
+// occ: how much light the lids and the socket let reach it.
+vec3 eyeAlbedo(vec2 e, vec3 irisColor, out float occ)
+{
+    float r = length(e) * 1.15; // iris radius 0.43 of the eyeball's (6 of 14 mm with the cornea)
+    float ang = atan(e.y, e.x);
+    float fib = valueNoise(vec2(ang * 9.0, r * 5.0)) * 0.55 + valueNoise(vec2(ang * 31.0, r * 14.0)) * 0.45;
+    vec3 iris = irisColor * (0.55 + 0.9 * fib);
+    iris *= mix(1.45, 1.0, smoothstep(0.17, 0.3, r));                            // the lighter ring round the pupil
+    iris *= mix(1.0, 0.35, smoothstep(0.36, 0.48, r));                           // the limbal ring
+    iris = mix(vec3(0.008), iris, smoothstep(0.14, 0.165, r));                   // the pupil
+    float corner = smoothstep(0.45, 0.95, abs(e.x));
+    float veins = smoothstep(0.62, 0.8, valueNoise(e * 23.0)) * corner;
+    vec3 white = mix(vec3(0.80, 0.77, 0.73), vec3(0.78, 0.58, 0.55), corner * 0.45 + veins * 0.4);
+    occ = (1.0 - 0.6 * smoothstep(-0.05, 0.55, e.y)) * (1.0 - 0.3 * smoothstep(0.45, 0.85, abs(e.x))) *
+          (1.0 - 0.15 * smoothstep(-0.2, -0.6, e.y));
+    return mix(iris, white, smoothstep(0.47, 0.51, r)) * occ;
+}
+
+// Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
+// scattering): each colour wraps past the shadow line by how far it travels
+// in skin, and red and green see a smoother normal (the bumps blur in them).
+vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
+{
+    float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
+    vec3 nl = vec3(mix(nlGeo, nlBump, 0.35), mix(nlGeo, nlBump, 0.75), nlBump);
+    vec3 w = vec3(0.55, 0.3, 0.22);
+    vec3 d = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+    d *= d * (vec3(1.0) + w) / (vec3(1.0) + w * 0.5); // squared wrap, roughly energy-kept
+    float edge = clamp(1.0 - abs(nlGeo) * 2.2, 0.0, 1.0);
+    return d + vec3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
 }
 
 vec2 envBRDF(float NdotV, float roughness)
@@ -980,6 +1015,7 @@ void main()
     float wet = uWetness * (wall ? 0.35 : 1.0);
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
+    vec3 Ngeo = N; // before the normal map: skin's red light scatters past the fine bumps
     bool leaves = vMaterial == MAT_LEAVES;
     bool strands = vMaterial == MAT_STRANDS;
     if (textured) {
@@ -1221,6 +1257,18 @@ void main()
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
         if (!textured) roughness = 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (vMaterial == MAT_EYE) {
+        // An eyeball, painted from where the pixel sits on it (uv: across and
+        // up, in eyeball radii) under a wet, mirror-smooth cornea that
+        // catches the sky and the lights. The vertex colour is the iris's.
+        float occ;
+        albedo = eyeAlbedo(vUV, vAlbedo, occ);
+        texAO = occ;
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.025;
+        mirror = 0.6 * occ;
+        textured = false;
     } else if (vMaterial == MAT_HAIR) {
         float strands = valueNoise(vec2(vUV.x * 900.0, vUV.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1349,8 +1397,12 @@ void main()
         vec3 radiance = uSunColor * uSunIntensity * PI;
         vec3 diffuse = diffuseColor / PI * (1.0 - F) * NdotL;
         if (vMaterial == MAT_SKIN) {
-            float wrap = clamp((NdotLraw + 0.45) / 1.45, 0.0, 1.0);
-            diffuse = diffuseColor / PI * (wrap * vec3(1.0, 0.92, 0.88) + vec3(0.10, 0.02, 0.0) * clamp(1.0 - abs(NdotLraw) * 2.0, 0.0, 1.0));
+            // Subsurface scattering: light enters the skin and comes out a
+            // little further on, red travelling furthest (blood), so the
+            // shadow line is soft and warm and the fine bumps soften in red.
+            diffuse = diffuseColor / PI * skinScatter(Ngeo, N, L);
+        } else if (vMaterial == MAT_EYE) {
+            diffuse = diffuseColor / PI * clamp((NdotLraw + 0.2) / 1.2, 0.0, 1.0);
         }
         if (leaves) {
             // Light passes through thin leaves: a soft glow on the shaded
@@ -1361,6 +1413,12 @@ void main()
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (vMaterial == MAT_SKIN) {
+            // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
+            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.45) * F * NdotL;
+        }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1378,8 +1436,10 @@ void main()
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // Skin's creases stay warm (light bounces around inside them: red survives).
+        vec3 ao3 = vMaterial == MAT_SKIN ? pow(vec3(ao), vec3(0.5, 0.85, 1.0)) : vec3(ao);
+        vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }
 
