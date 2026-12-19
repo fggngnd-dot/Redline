@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "Props.h"
 #include "Traffic.h"
+#include "vehicles/Occupants.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
 #include "dice/DiceSystem.h"
@@ -153,9 +154,11 @@ public:
     TrafficSystem& traffic() { return *m_traffic; }
     const TrafficSystem& traffic() const { return *m_traffic; }
     PedestrianSystem& pedestrians() { return *m_peds; }
+    const Occupants& occupants() const { return m_occupants; }
     const PedestrianSystem& pedestrians() const { return *m_peds; }
     bool trafficEnabled = true;
     bool pedestriansEnabled = true;
+    bool occupantsEnabled = true;   // people drawn sitting in the traffic (vehicles/Occupants.h)
     // Animals in the wild country, and the hunting that goes with them.
     wildlife::WildlifeSystem& wildlife() { return *m_wildlife; }
     const wildlife::WildlifeSystem& wildlife() const { return *m_wildlife; }
@@ -494,6 +497,7 @@ private:
     std::unique_ptr<CarSystem> m_cars;
     std::unique_ptr<TrafficSystem> m_traffic;
     std::unique_ptr<PedestrianSystem> m_peds;
+    Occupants m_occupants;
     std::vector<Disturbance> m_disturbances; // seen next step
     std::vector<TrafficObstacle> m_scratchObstacles, m_scratchCars;
     std::vector<PoliceCall> m_newCalls, m_policeLog;

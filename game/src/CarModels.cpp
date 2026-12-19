@@ -2087,8 +2087,9 @@ void addInterior(redline::MeshBuilder& mb, const CarDesign& d, const BodyBuilder
     const float W = d.width * 0.5f;
     const float zWB = b.zOf(dress.tWB());
     const float seatZ = zWB - 0.75f;
-    const float hipY = d.clearance + 0.38f;
-    const float floorY = d.clearance + 0.08f;
+    // (A big rig's cab floor is up over the engine: the H-point ~1.75 m, as CarModelData::seats.)
+    const float hipY = d.livery == Livery::SemiTractor ? 1.75f : d.clearance + 0.38f;
+    const float floorY = hipY - 0.30f;
 
     // Seats: a cushion, a reclined back with side bolsters, a headrest.
     auto seat = [&](float x, float z, float halfW, bool headrest) {
@@ -3388,8 +3389,19 @@ CarModelData buildCarModel(const CarDesign& d)
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;
-    out.driverSeat = {0.37f, d.clearance + 0.38f, seatZ};
+    // A big rig's driver sits high: the cab floor is up over the engine (H-point ~1.75 m).
+    const float seatY = d.livery == Livery::SemiTractor ? 1.75f : d.clearance + 0.38f;
+    const float seatX = 0.37f; // (the interior's seats: CarModels interior)
+    out.driverSeat = {seatX, seatY, seatZ - 0.06f}; // hips a hand's width in front of the seat back's crease
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
+    out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
+    // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
+    // (Where the cabin's back row is: CarModels' interior, the same test.)
+    const bool backSeat = seatZ - 0.88f - 0.25f > b.zOf(dress.tBB()) && !(d.style == BodyStyle::Pickup && d.twoDoors) &&
+                          d.livery == Livery::None;
+    if (backSeat)
+        for (float x : {0.38f, -0.38f})
+            out.seats.push_back({x, seatY, seatZ - 0.88f - 0.06f});
     return out;
 }
 

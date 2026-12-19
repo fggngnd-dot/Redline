@@ -158,6 +158,7 @@ struct CarModelData {
     float crumpleStrength = 1.0f;
     float cabinStrength = 1.0f;
     glm::vec3 driverSeat{0.0f};          // car frame: where the driver's hips are
+    std::vector<glm::vec3> seats;        // car frame: every seat's hips (0 = the driver's, 1 front passenger, then the back)
     glm::vec3 driverDoor{0.0f};          // car frame: where to stand to get in (outside the door)
     glm::vec3 halfExtents{0.0f};         // of the body box (car frame, around its centre)
     glm::vec3 center{0.0f};

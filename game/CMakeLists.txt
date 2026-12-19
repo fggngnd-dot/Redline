@@ -153,6 +153,8 @@ add_library(RedlineGame STATIC
     # The handling file: every car's tuning and tyre curves as text, hot-reloaded.
     src/vehicles/Handling.cpp
     src/vehicles/Handling.h
+    src/vehicles/Occupants.cpp
+    src/vehicles/Occupants.h
     # Soft-body crash damage: node-and-beam car structures, crumpling, loose panels.
     src/vehicles/softbody/NodeBeam.cpp
     src/vehicles/softbody/NodeBeam.h
