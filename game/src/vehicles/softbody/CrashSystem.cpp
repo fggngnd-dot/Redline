@@ -17,6 +17,13 @@
 
 namespace sandbox::softbody {
 
+namespace {
+constexpr int kDentSmoothPasses = 2;   // rounding off dents for the mesh (see publish)
+constexpr float kDentSmooth = 0.45f;   // how far toward the neighbours' dent each pass goes
+constexpr float kDentKeep = 0.9f;      // ...but each keeps at least this much of its depth
+constexpr float kMaxShear = 0.55f;     // how far a node's bend may stray from a plain turn (no shards)
+} // namespace
+
 using namespace redline::physics;
 
 namespace {
@@ -459,12 +466,49 @@ void CarCrash::publish(Result& out, bool shapeChanged)
         anyLoose |= ps == PartState::Loose;
     if (!shapeChanged && !anyLoose && s.shapeVersion != 0)
         return; // nothing moved
-    // Each node's deformation, from its beams: F = (sum d r^T)(sum r r^T)^-1, nudged
-    // toward its part's rotation so flat panels keep a sensible normal.
     std::vector<int> partOfNode(n, -1);
     for (size_t p = 0; p < st.parts.size(); ++p)
         for (uint16_t id : st.parts[p].nodes)
             partOfNode[id] = int(p);
+    // GTA-style dents, not foil: the shell's dents are rounded off for the mesh
+    // (each body node's dent is eased toward its neighbours' a little), so the
+    // skin shows smooth hollows instead of sharp creases and shards. Only the
+    // look: the lattice keeps its real shape.
+    {
+        std::vector<glm::vec3> dent(n), eased(n);
+        for (size_t i = 0; i < n; ++i)
+            dent[i] = L.nodes[i].pos - L.nodes[i].rest;
+        for (int pass = 0; pass < kDentSmoothPasses; ++pass) {
+            for (size_t i = 0; i < n; ++i) {
+                eased[i] = dent[i];
+                if (partOfNode[i] >= 0 || L.nodes[i].gone || st.neighbours[i].empty())
+                    continue;
+                glm::vec3 sum(0.0f);
+                int count = 0;
+                for (uint16_t j : st.neighbours[i])
+                    if (partOfNode[j] < 0 && !L.nodes[j].gone) {
+                        sum += dent[j];
+                        ++count;
+                    }
+                if (count > 0)
+                    eased[i] = glm::mix(dent[i], sum / float(count), kDentSmooth);
+            }
+            dent.swap(eased);
+        }
+        // Rounded, but just as deep: a dent keeps (nearly) its depth, only its edges soften.
+        for (size_t i = 0; i < n; ++i) {
+            const float was = glm::length(L.nodes[i].pos - L.nodes[i].rest), now = glm::length(dent[i]);
+            if (now > 1e-5f && now < was * kDentKeep)
+                dent[i] *= was * kDentKeep / now;
+        }
+        // (Dents are in the car frame, like the rest; a body that has moved as a whole
+        // keeps that move, since every node shares it.)
+        for (size_t i = 0; i < n; ++i)
+            if (partOfNode[i] < 0 && !L.nodes[i].gone)
+                s.pos[i] = L.nodes[i].rest + dent[i];
+    }
+    // Each node's deformation, from its beams: F = (sum d r^T)(sum r r^T)^-1, nudged
+    // toward its part's rotation so flat panels keep a sensible normal.
     const float eps = 0.02f;
     for (size_t i = 0; i < n; ++i) {
         const glm::mat3 r = partOfNode[i] >= 0 ? s.partRot[size_t(partOfNode[i])] : glm::mat3(1.0f);
@@ -476,10 +520,15 @@ void CarCrash::publish(Result& out, bool shapeChanged)
             b += glm::outerProduct(X, X);
         }
         glm::mat3 f = a * glm::inverse(b);
-        // Keep it sane however mangled the metal is.
+        // Keep it sane however mangled the metal is: a badly sheared node would stretch
+        // its vertices into long shards, so how far it may stray from a plain turn is capped.
         const float det = glm::determinant(f);
         if (!(det > 0.05f && det < 8.0f))
             f = r;
+        const glm::mat3 off = f - r;
+        const float stray = std::sqrt(glm::dot(off[0], off[0]) + glm::dot(off[1], off[1]) + glm::dot(off[2], off[2]));
+        if (stray > kMaxShear)
+            f = r + off * (kMaxShear / stray);
         s.grad[i] = f;
         s.crumple[i] = 0.0f;
     }
