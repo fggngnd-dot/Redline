@@ -52,6 +52,18 @@ void run(Simulation& sim, const SimInput& in, float seconds)
 // Someone standing `dist` metres in front of the player, facing them.
 // With `fighter`, only someone with the temper to fight (a hothead or trained), so the
 // checks don't hang on who happens to walk by (it differs between builds).
+// Ends every fight and clears guns lying about, so one scene can't spill into the next.
+void calmFights(Simulation& sim)
+{
+    sim.fight().clear();
+    for (auto& pp : sim.pedestrians().people())
+        if (pp->inFight) {
+            pp->inFight = false;
+            pp->state = Pedestrian::State::Walking;
+            pp->stateTime = 0.0f;
+        }
+}
+
 Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fighter = false)
 {
     const glm::vec3 feet = sim.player().feet();
@@ -271,13 +283,7 @@ int main()
         // Bare hands (if the gun was kept, F would not grab), and well away from the last fight.
         // The brawler who took the pistol is let go and guns lying about are picked up, so
         // a dropped pistol going off (an 18% chance) can't break up the grab.
-        sim.fight().clear();
-        for (auto& pp : sim.pedestrians().people())
-            if (pp->inFight) {
-                pp->inFight = false;
-                pp->state = Pedestrian::State::Walking;
-                pp->stateTime = 0.0f;
-            }
+        calmFights(sim);
         sim.combat().select(combat::WeaponId::Fists);
         sim.combat().take(combat::WeaponId::Pistol);
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 40.0f, sim.player().yaw());
@@ -410,6 +416,7 @@ int main()
 
     // --- Dropped guns go off now and then ---
     {
+        calmFights(sim); // (the tough guy who went for the gun above would pick them up)
         int misfires = 0;
         const glm::vec3 at = sim.player().feet() + glm::vec3(3.0f, 1.6f, 0.0f);
         for (int i = 0; i < 40; ++i) {
