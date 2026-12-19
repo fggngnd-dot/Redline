@@ -1078,14 +1078,14 @@ void Simulation::update(const SimInput& input, float frameSeconds)
         m_accumulator = std::min(m_accumulator, kStep); // running slow: don't spiral
 }
 
-void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
+void Simulation::blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     if (m_explosions.size() < 64)
         m_explosions.push_back({centre, radius, strength});
     if (m_grid)
         m_grid->blast(centre, radius, strength, m_time);
     if (m_destruction) {
-        m_destruction->blast(centre, radius, strength);
+        m_destruction->blast(centre, radius, strength, highExplosive);
         if (m_heroes)
             m_heroes->blast(centre, radius, strength);
         forwardChunkRebuilds();
@@ -1608,8 +1608,13 @@ void Simulation::step(const SimInput& rawInput)
         spawnProp(kind, m_player->feet() + fwd * 2.0f + glm::vec3(0.0f, 2.2f, 0.0f), m_player->yaw(),
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
-    if (input.blast)
-        blastAt(m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f), 9.0f, 14.0f);
+    if (input.blast) {
+        const glm::vec3 at = m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f);
+        if (blastChargeKg > 0.0f)
+            blastAt(at, destruction::blastRadius(blastChargeKg), destruction::blastStrength(blastChargeKg), true);
+        else
+            blastAt(at, 9.0f, 14.0f);
+    }
     if ((input.greet || input.antagonize) && !m_playerCar && m_player->state() == Player::State::OnFoot)
         playerSpeaks(input.antagonize);
 
@@ -1634,7 +1639,7 @@ void Simulation::step(const SimInput& rawInput)
     // Grenades, charges and rockets that went off: a blast sized by the charge
     // (destruction/Blast.h), through the one path every explosion takes.
     for (const combat::Detonation& d : m_combat->takeDetonations())
-        blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg));
+        blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg), true);
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)

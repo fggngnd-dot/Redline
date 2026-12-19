@@ -1441,6 +1441,39 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     }
 }
 
+void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    out.clear();
+    if (lot.place != PlaceId::None || lot.utility || lotRemoved(lot.seed) || isYardLot(b, lot))
+        return;
+    // Build it as the near city does (window geometry on), then keep the panes.
+    const bool mid = g_midDetail;
+    g_midDetail = false;
+    MeshBuilder mb;
+    if (lot.house)
+        house(mb, lot, baseY, false);
+    else
+        building(mb, lot, b, baseY, b.density, false);
+    g_midDetail = mid;
+    const auto& v = mb.data().vertices;
+    const float win = float(Material::Window);
+    for (size_t i = 0; i + 3 < v.size();) {
+        if (v[i].material != win || v[i + 1].material != win || v[i + 2].material != win || v[i + 3].material != win) {
+            ++i;
+            continue;
+        }
+        WindowPane p;
+        for (int k = 0; k < 4; ++k)
+            p.corner[k] = v[i + size_t(k)].position;
+        const glm::vec3 n = glm::cross(p.corner[1] - p.corner[0], p.corner[3] - p.corner[0]);
+        if (glm::length(n) > 1e-4f) {
+            p.normal = glm::normalize(n);
+            out.push_back(p);
+        }
+        i += 4;
+    }
+}
+
 // Fields, woods and farms draped over the hills; pines up the mountains.
 void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
@@ -2083,6 +2116,11 @@ void clearRemovedLots()
 {
     std::unique_lock lock(g_removedMutex);
     g_removed.clear();
+}
+
+void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out)
+{
+    windowPanesImpl(block, lot, baseY, out);
 }
 
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out)

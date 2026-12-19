@@ -2,6 +2,7 @@
 #include "Grass.h"
 #include "Foliage.h"
 #include "Decals.h"
+#include "destruction/BlastMarks.h"
 
 namespace sandbox {
 
@@ -59,6 +60,7 @@ void registerSurfaces(redline::TextureLibrary& lib)
     s.leaves = lib.add(leafAtlas());
     s.grassCards = lib.add(grassAtlas());
     s.decals = lib.add(decalAtlas());
+    s.blastMarks = lib.add(destruction::blastMarksAtlas());
     {
         // Weathering masks (look step 10), kept in the repository rather than
         // downloaded: R rain streaks, G stains, B grit. Only the ARM slot is read.

@@ -1160,6 +1160,14 @@ int main()
             const float after = xd.structures().empty() ? 1.0f : xd.structures()[0].structure->standingFraction();
             std::printf("    sticky on the house wall: %zu woken, standing %.3f\n", xd.structures().size(), after);
             check(xd.structures().size() == 1 && after < 0.99f, "a charge on the wall blows a hole in the house", after);
+            size_t scorch = 0, pocks = 0;
+            for (const BlastMark& m : xd.marks().marks()) {
+                scorch += m.kind == MarkKind::Scorch ? 1 : 0;
+                pocks += m.kind == MarkKind::Pocks ? 1 : 0;
+            }
+            std::printf("    marks round it: %zu (%zu soot, %zu fragment pocks)\n", xd.marks().marks().size(), scorch, pocks);
+            check(scorch > 0, "the blast leaves soot on the ground and walls round it", double(scorch));
+            check(pocks > 0, "and fragment pocks", double(pocks));
         } else {
             check(false, "a clear line to the house's wall", 0.0);
         }
@@ -1185,6 +1193,106 @@ int main()
             std::printf("    rocket into the walk-up: %zu -> %zu woken, standing %.3f\n", before, xd.structures().size(), after);
             check(xd.structures().size() > before && after < 0.995f, "a rocket blows a hole in a walk-up", after);
             check(after > 0.6f, "one rocket doesn't bring a walk-up down", after);
+        }
+    }
+
+    // Windows on every building (GlassSystem).
+    {
+        std::printf("Glass:\n");
+        // A shop or office building near the middle of town (not one of the breakable ones the tests above blew up).
+        std::vector<WindowPane> panes;
+        Found gl;
+        const int nb = w.blocksPerSide();
+        for (int r = 0; r < nb && gl.lot < 0; ++r)
+            for (int bz = nb / 2 - r; bz <= nb / 2 + r && gl.lot < 0; ++bz)
+                for (int bx = nb / 2 - r; bx <= nb / 2 + r && gl.lot < 0; ++bx) {
+                    if (std::max(std::abs(bx - nb / 2), std::abs(bz - nb / 2)) != r || bx < 0 || bz < 0 || bx >= nb || bz >= nb ||
+                        w.blockKind(bx, bz) != BlockKind::Urban)
+                        continue;
+                    const BlockPlan plan = w.planBlock(bx, bz);
+                    for (size_t i = 0; i < plan.lots.size() && gl.lot < 0; ++i) {
+                        if (plan.lots[i].house || breakableBuilding(plan, plan.lots[i], kerb, nullptr))
+                            continue;
+                        windowPanes(plan, plan.lots[i], kerb, panes);
+                        if (panes.size() > 20) {
+                            gl.bx = bx;
+                            gl.bz = bz;
+                            gl.lot = int(i);
+                            gl.l = plan.lots[i];
+                            gl.plan = plan;
+                        }
+                    }
+                }
+        check(panes.size() > 20, "a city building's windows are found as panes", double(panes.size()));
+        if (!panes.empty()) {
+            const WindowPane& p = panes[0];
+            const glm::vec3 c = (p.corner[0] + p.corner[2]) * 0.5f;
+            const float front = GlassSystem::loadOn(p, c + p.normal * 10.0f, 1.0f);
+            const float back = GlassSystem::loadOn(p, c - p.normal * 10.0f, 1.0f);
+            check(front > back * 3.0f, "a pane facing the blast takes far more than one behind its building", front / std::max(back, 1e-3f));
+            float lo = 99.0f, hi = 0.0f;
+            for (size_t i = 0; i < panes.size(); ++i) {
+                lo = std::min(lo, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+                hi = std::max(hi, GlassSystem::strengthOf(panes[i], gl.l.seed, i));
+            }
+            std::printf("    %zu panes, they fail between %.1f and %.1f kPa\n", panes.size(), lo, hi);
+            check(lo >= 1.5f && hi <= 11.0f && hi > lo + 1.0f, "window glass fails at a spread of a few kPa", hi - lo);
+            GlassSystem gs(world);
+            // A 2.5 kg charge going off 12 m out from the facade.
+            gs.blast(c + p.normal * 12.0f + glm::vec3(0.0f, -c.y + kerb + 0.5f, 0.0f), chargeForRadius(9.0f));
+            int steps = 0;
+            double worst = 0.0;
+            while (gs.busy() && steps < 600) {
+                const auto t0 = std::chrono::steady_clock::now();
+                gs.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            const int broken = gs.brokenPanes();
+            std::printf("    a 2.5 kg charge 12 m out: %d panes broken around it in %d steps, worst step %.2f ms\n", broken, steps, worst);
+            check(broken > 3, "a charge across the street blows windows in", double(broken));
+            check(gs.takeBreaks().size() >= 1, "...and says where (sound, falling glass)", 1.0);
+            std::ostringstream out;
+            gs.save(out);
+            GlassSystem loaded(world);
+            std::istringstream in(out.str());
+            std::string line;
+            while (std::getline(in, line))
+                loaded.loadLine(line);
+            check(loaded.brokenPanes() == broken, "broken windows are saved and loaded", double(loaded.brokenPanes()));
+            const glm::vec3 far = c + glm::vec3(500.0f, 0.0f, 0.0f);
+            gs.step(GlassSystem::kBoardAfter + 5.0f, c); // watched: nothing changes close by
+            auto boardedNear = [&](bool nearOnly) {
+                int b = 0;
+                for (const auto& kv : gs.lots()) {
+                    const glm::vec3 d = kv.second->centre - c;
+                    if (nearOnly && glm::length(glm::vec2(d.x, d.z)) >= GlassSystem::kOutOfSight)
+                        continue;
+                    for (PaneState st : kv.second->state)
+                        b += st == PaneState::Boarded ? 1 : 0;
+                }
+                return b;
+            };
+            check(boardedNear(true) == 0, "nobody boards up windows while you watch", double(boardedNear(true)));
+            gs.step(1.0f, far);
+            check(boardedNear(false) == broken, "out of sight, the holes are boarded up", double(boardedNear(false)));
+            gs.step(GlassSystem::kGlazeAfter, far);
+            check(gs.brokenPanes() == 0, "and later the glass is put back", double(gs.brokenPanes()));
+            // A car bomb downtown-size charge: lots of glass, still within the frame budget.
+            GlassSystem big(world);
+            big.blast(c + p.normal * 20.0f + glm::vec3(0.0f, -c.y + kerb + 0.8f, 0.0f), 200.0f);
+            steps = 0;
+            worst = 0.0;
+            while (big.busy() && steps < 1200) {
+                const auto t0 = std::chrono::steady_clock::now();
+                big.step(1.0f / 60.0f, c);
+                worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                ++steps;
+            }
+            std::printf("    a 200 kg car bomb: %d panes on %zu lots in %.1f s, worst step %.2f ms\n", big.brokenPanes(), big.lots().size(),
+                        float(steps) / 60.0f, worst);
+            check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
+            check(worst < 12.0, "without a hitch (worst step under 12 ms on the cloud CPU)", worst);
         }
     }
 

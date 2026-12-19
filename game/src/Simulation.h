@@ -107,7 +107,10 @@ public:
     // cars fill back in on their own.
     void resetAfterStressTest();
     // A shock wave: knocks people, props and cars away from `centre` (the B key; the dev menu's explosion tests).
-    void blastAt(const glm::vec3& centre, float radius, float strength);
+    // highExplosive: a real detonation (grenades, charges, rockets). Otherwise
+    // a fuel or gas explosion: a deflagration, as hard up close, but the
+    // pressure falls off much sooner (far fewer windows broken down the street).
+    void blastAt(const glm::vec3& centre, float radius, float strength, bool highExplosive = false);
 
     // A payphone in reach: its prompt ("E: call 911..."), or empty.
     const std::string& payphonePrompt() const { return m_payphonePrompt; }
@@ -253,6 +256,7 @@ public:
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
+    float blastChargeKg = 0.0f; // > 0: that blast is a high-explosive charge of this many kg TNT (--charge KG)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.

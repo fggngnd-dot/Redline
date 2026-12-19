@@ -41,7 +41,7 @@ glm::vec3 referenceOf(const StructureSpec& s) { return {s.lo.x, s.baseY, s.lo.y}
 } // namespace
 
 DestructionSystem::DestructionSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world)
-    : m_physics(physics), m_world(std::move(world))
+    : m_physics(physics), m_world(std::move(world)), m_glass(std::make_unique<GlassSystem>(m_world))
 {
     m_physics.allowContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& point) { return allowContact(a, b, point); };
 }
@@ -120,8 +120,11 @@ void DestructionSystem::clear(bool rebuild)
             requestRebuild(s);
         }
     }
-    if (rebuild)
+    if (rebuild) {
         m_live.clear(), m_fireSince.clear();
+        m_glass->clear();
+        m_marks.clear();
+    }
     refreshZones();
 }
 
@@ -304,12 +307,15 @@ int DestructionSystem::wakeNear(const glm::vec3& point, float reach)
     return wake(bestBx, bestBz, bestLot, best);
 }
 
-void DestructionSystem::blast(const glm::vec3& centre, float radius, float strength)
+void DestructionSystem::blast(const glm::vec3& centre, float radius, float strength, bool highExplosive)
 {
     (void)strength;
     // Callers speak in the old radius/strength; the damage goes by the charge
     // that radius stands for (a car's fuel ~2.5 kg TNT at the default 9 m).
-    blastCharge(centre, chargeForRadius(radius));
+    // A fuel-air deflagration has a slow pressure rise and a short reach: its
+    // TNT equivalence far out is a small fraction of what it does close in.
+    const float kg = chargeForRadius(radius);
+    blastCharge(centre, kg, highExplosive ? kg : kg * kDeflagrationGlass);
 }
 
 int DestructionSystem::wakeByBlast(const glm::vec3& centre, float tntKg, int maxWakes)
@@ -361,12 +367,27 @@ int DestructionSystem::wakeByBlast(const glm::vec3& centre, float tntKg, int max
     return woke;
 }
 
-void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg)
+void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg, float glassKg)
 {
     if (tntKg <= 0.0f)
         return;
     const glm::vec2 p{centre.x, centre.z};
+    m_glass->blast(centre, glassKg < 0.0f ? tntKg : glassKg);
+    // Marks on whatever's round it, cast before anything wakes (waking takes
+    // the chunk's collision away until it's rebuilt), then cleared off the
+    // buildings now coming apart.
+    m_marks.onLiveBuilding = [this](const glm::vec3& q) {
+        for (const LiveStructure& s : m_live) {
+            const StructureSpec& sp = s.structure->spec();
+            if (q.x > sp.lo.x - 0.6f && q.x < sp.hi.x + 0.6f && q.z > sp.lo.y - 0.6f && q.z < sp.hi.y + 0.6f && q.y > sp.baseY - 0.2f)
+                return true;
+        }
+        return false;
+    };
+    m_marks.blast(centre, tntKg, glassKg < 0.0f || glassKg >= tntKg,
+                  [this](const glm::vec3& a, const glm::vec3& b) { return m_physics.castRay(a, b, true); });
     wakeByBlast(centre, tntKg);
+    m_marks.prune();
     const float reach = rangeForKpa(tntKg, kPlasterCracks);
     // Close enough to a charge of some size, the fireball gets inside.
     const float igniteReach = tntKg >= 0.5f ? rangeForKpa(tntKg, kIgniteKpa) : 0.0f;
@@ -699,6 +720,10 @@ void DestructionSystem::handleEvents(int index)
 void DestructionSystem::step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage,
                              glm::vec3& playerPush)
 {
+    m_glass->step(dt, playerPos);
+    m_marks.step(dt, playerPos);
+    for (const GlassBreak& b : m_glass->takeBreaks())
+        m_events.push_back({DestructionEvent::Kind::GlassBreak, b.position, float(b.panes), StructMat::Concrete});
     const auto start = std::chrono::steady_clock::now();
     m_stats.bodiesAddedThisStep = 0;
     for (size_t i = 0; i < m_live.size(); ++i) {
@@ -877,10 +902,13 @@ void DestructionSystem::save(std::ostream& f) const
         if (s.fire)
             f << "burn " << s.bx << " " << s.bz << " " << s.lot << " " << s.fire->save() << "\n";
     }
+    m_glass->save(f);
 }
 
 bool DestructionSystem::loadLine(const std::string& line)
 {
+    if (m_glass->loadLine(line))
+        return true;
     if (line.rfind("burn ", 0) == 0) {
         std::istringstream in(line.substr(5));
         int bx = 0, bz = 0, lot = 0;
