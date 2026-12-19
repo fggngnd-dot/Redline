@@ -48,7 +48,13 @@ void ThirdPersonCamera::update(const redline::Window& window, float dt, const gl
     const glm::vec3 pivot = m_target + right * shoulderNow;
     // Pull in if a wall is in the way; ease back out when it's clear.
     const float wanted = distance + (std::min(distance, 1.55f) - distance) * zoom;
-    const float fraction = physics.sphereCast(m_target, pivot - f * wanted, 0.22f);
+    float fraction = physics.sphereCast(m_target, pivot - f * wanted, 0.22f);
+    // Cars and wrecks too (a heap of crashed cars is not static), unless the
+    // sweep starts inside one (Teo leaning on a car): then it would pin the
+    // camera to his head.
+    const float solid = physics.sphereCast(m_target, pivot - f * wanted, 0.22f, false);
+    if (solid > 0.02f)
+        fraction = std::min(fraction, solid);
     const float allowed = std::max(fraction * (wanted + shoulderNow) - 0.05f, 0.3f);
     const float target = std::min(wanted, allowed);
     if (target < m_currentDistance)

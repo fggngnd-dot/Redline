@@ -114,8 +114,8 @@ public:
     RayHit castBullet(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore = {}) const;
     // Sweeps a sphere from `from` to `to` against the static world. Returns
     // how far it got (0..1) before touching something. Used to keep the
-    // camera out of walls.
-    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const;
+    // camera out of walls. `staticOnly` false: cars, wrecks and props count too.
+    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true) const;
 
     // Collisions since the last call where something heavier than
     // `impactMinMass` (a car) hit anything at more than impactMinSpeed.
