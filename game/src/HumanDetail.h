@@ -70,6 +70,13 @@ struct Garment {
     std::vector<int> hides;          // base.obj face indices (every group counted) it covers
 };
 
+// A facial expression unit (tools/characters/build_face.py): a FACS-like
+// blendshape, as offsets of base.obj vertices in base-mesh units.
+struct ExpressionUnit {
+    std::string name;
+    std::vector<std::pair<int, glm::vec3>> offsets;
+};
+
 struct CharacterPack {
     std::string name;
     std::string target;           // path under assets/, for the body's shape
@@ -83,6 +90,7 @@ struct CharacterPack {
     // The face layer's UVs: base.obj face index (every group counted) -> u, v per corner.
     std::unordered_map<int, std::array<glm::vec2, 4>> faceUV;
     std::vector<Garment> garments; // the wardrobe, if built
+    std::vector<ExpressionUnit> expressions; // the face's blendshapes, if built
     const Garment* garment(const std::string& n) const
     {
         for (const Garment& g : garments)

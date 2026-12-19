@@ -95,6 +95,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "ClothSim.h"
+#include "FaceSim.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -296,6 +297,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
+//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
@@ -546,6 +548,7 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    std::string faceMood;       // --face: hold this expression
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -937,6 +940,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
+            o.faceMood = argv[++i];
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -1474,6 +1479,8 @@ int run(int argc, char** argv)
     sandbox::HairState playerHair;
     sandbox::ClothRig playerClothRig; // the loose parts of his garments (ClothSim.h)
     sandbox::ClothState playerCloth;
+    sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
+    sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
     std::unique_ptr<redline::Mesh> humanMesh;
     if (opt.runtimeBody) {
@@ -1484,12 +1491,14 @@ int run(int argc, char** argv)
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig)) {
+                                   &playerClothRig, &playerFaceRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
             redline::log::info(msg);
+            if (playerFaceRig.valid())
+                redline::log::info("Player face: " + std::to_string(playerFaceRig.units.size()) + " expression units");
             if (playerClothRig.valid())
                 redline::log::info("Player clothes: " + std::to_string(playerClothRig.guides) + " cloth guides, " +
                                    std::to_string(playerClothRig.vertices.size()) + " loose vertices");
@@ -4043,6 +4052,32 @@ int run(int argc, char** argv)
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            // His face: blinks, breath, effort, pain, anger, fear.
+            if (playerFaceRig.valid()) {
+                const sandbox::Player& pl = sim.player();
+                sandbox::FaceInputs face;
+                const glm::vec3 vel = pl.velocity();
+                face.effort = std::clamp((glm::length(glm::vec2(vel.x, vel.z)) - 3.5f) / 3.0f, 0.0f, 1.0f);
+                face.pain = std::clamp(pl.flinch() / 0.35f, 0.0f, 1.0f);
+                if (pl.state() == sandbox::Player::State::Ragdoll)
+                    face.pain = std::max(face.pain, 0.6f);
+                face.anger = (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off ||
+                              sim.combat().current() != sandbox::combat::WeaponId::Fists) ? 1.0f : 0.0f;
+                face.fear = std::clamp(float(sim.services().wanted().stars()) / 3.0f, 0.0f, 1.0f);
+                face.out = pl.stayDown;
+                if (!opt.faceMood.empty()) {
+                    const std::string& m = opt.faceMood;
+                    face.pain = m == "pain" ? 1.0f : face.pain;
+                    face.anger = m == "anger" ? 1.0f : 0.0f;
+                    face.fear = m == "fear" ? 1.0f : 0.0f;
+                    face.effort = m == "effort" ? 1.0f : face.effort;
+                    face.talk = m == "talk" ? 1.0f : 0.0f;
+                    face.out = m == "out" || face.out;
+                    face.noBlink = true;
+                }
+                sandbox::updateFace(playerFace, playerFaceRig, face, dt);
+                sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
+            }
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
         } else {
