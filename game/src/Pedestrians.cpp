@@ -1627,12 +1627,23 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
             for (const TrafficObstacle& car : cars) {
                 if (car.person || !car.serviceDriving)
                     continue;
+                // Partway over the road, a city truck with no siren waits like any car: they get
+                // across (stepping back for it, then out again, held it up for minutes).
+                if (p.state == S::Crossing && !car.siren)
+                    continue;
                 const glm::vec2 rel = pos - car.position;
                 if (glm::dot(rel, rel) > 100.0f)
                     continue;
                 const glm::vec2 fwd = glm::length(car.forward) > 1e-3f ? glm::normalize(car.forward) : glm::vec2(0.0f, 1.0f);
                 const glm::vec2 right(fwd.y, -fwd.x);
                 const float along = glm::dot(rel, fwd), across = glm::dot(rel, right);
+                // Clear of its path but heading back into it: let it by first.
+                if (p.state == S::Crossing && along > -car.halfLength && along < car.halfLength + 10.0f &&
+                    std::abs(across) >= car.halfWidth + 1.8f && std::abs(across) < car.halfWidth + 3.2f &&
+                    glm::dot(want, right) * across < 0.0f) {
+                    want = glm::vec2(0.0f);
+                    break;
+                }
                 // (Drivers stop for anyone within about 2 m of their path and 8 m ahead.)
                 if (along > car.halfLength - 0.6f && along < car.halfLength + 10.0f && std::abs(across) < car.halfWidth + 1.8f) {
                     want = right * ((across >= 0.0f ? 1.0f : -1.0f) * 2.4f);
