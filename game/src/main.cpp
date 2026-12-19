@@ -3989,6 +3989,7 @@ int run(int argc, char** argv)
                     face.effort = m == "effort" ? 1.0f : face.effort;
                     face.talk = m == "talk" ? 1.0f : 0.0f;
                     face.out = m == "out" || face.out;
+                    face.noBlink = true;
                 }
                 sandbox::updateFace(playerFace, playerFaceRig, face, dt);
                 sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);

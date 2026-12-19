@@ -96,7 +96,7 @@ void updateFace(FaceState& s, const FaceRig& rig, const FaceInputs& in, float dt
 
     // Blinks: 2-6 s apart (quicker when stressed), sometimes doubled.
     const float stress = std::max({a, f, p, s.puff});
-    if (s.blinkT < 0.0f) {
+    if (s.blinkT < 0.0f && !in.noBlink) {
         s.nextBlink -= dt * (1.0f + stress);
         if (s.nextBlink <= 0.0f) {
             s.blinkT = 0.0f;
