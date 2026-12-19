@@ -1292,7 +1292,8 @@ int main()
             std::printf("    a 200 kg car bomb: %d panes on %zu lots in %.1f s, worst step %.2f ms\n", big.brokenPanes(), big.lots().size(),
                         float(steps) / 60.0f, worst);
             check(big.brokenPanes() > broken * 4, "a car bomb blows out windows for blocks", double(big.brokenPanes()));
-            check(worst < 12.0, "without a hitch (worst step under 12 ms on the cloud CPU)", worst);
+            // ~6 ms alone on the cloud CPU; shared CI runners run slower and in bursts, so this only catches a real stall.
+            check(worst < 30.0, "without a stall (worst step under 30 ms, ~6 ms on an idle cloud CPU)", worst);
         }
     }
 

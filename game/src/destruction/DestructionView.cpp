@@ -371,10 +371,6 @@ void DestructionView::draw(const DestructionSystem& system, float blend, const g
             if (std::getenv("REDLINE_MARKS_LOG"))
                 std::fprintf(stderr, "[marks] %zu cards on layer %d at %.1f %.1f %.1f\n", system.marks().marks().size(), layer,
                              m_marksOrigin.x, m_marksOrigin.y, m_marksOrigin.z);
-            if (std::getenv("REDLINE_MARKS_LOG"))
-                for (const BlastMark& m : system.marks().marks())
-                    std::fprintf(stderr, "[marks]   kind %d size %.2f at %.2f %.2f %.2f n %.2f %.2f %.2f\n", int(m.kind), m.size, m.position.x,
-                                 m.position.y, m.position.z, m.normal.x, m.normal.y, m.normal.z);
         }
     }
     if (m_marks)
