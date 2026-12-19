@@ -1,5 +1,7 @@
 #include "trees/TreeField.h"
 
+#include "trees/Impostors.h"
+
 #include "Foliage.h"
 #include "Random.h"
 #include "Weather.h"
@@ -42,6 +44,10 @@ LodPick pickLod(float d)
 redline::MeshData buildTree(Species species, int variant, int lod, Season season)
 {
     redline::MeshBuilder mb;
+    if (lod == 2 && impostorsReady()) { // far off: the tree's picture on three crossed cards
+        impostorCards(mb, species, variant, impostorLayer(), season);
+        return std::move(mb.data());
+    }
     const SpeciesLook look = speciesLook(species, season);
     const uint64_t seed = hashOf(0x7EE5ULL, int(species), variant);
     speciesTree(mb, glm::vec3(0.0f), look, seed, isConifer(species) ? lod : std::min(lod, 1));
@@ -57,7 +63,7 @@ void TreeLibrary::build(Season season)
         for (int v = 0; v < kVariants; ++v) {
             const size_t i = size_t(k * kVariants + v);
             const auto species = Species(k);
-            const bool broad = !isConifer(species);
+            const bool broad = !isConifer(species) && !impostorsReady();
             for (int l = 0; l < kTreeLods; ++l) {
                 if (broad && l == 2) {
                     m_meshes[i][2] = m_meshes[i][1]; // its light version is already the distant shape
@@ -128,6 +134,38 @@ redline::MeshData mergeFarShapes(const TreeLibrary& library, const std::vector<T
     return out;
 }
 
+// The far woods: every other tree (picked by where it stands, so the same
+// ones each time), 15% bigger so the canopy stays as closed.
+bool keptFar(const TreeSpot& s)
+{
+    const uint32_t h = uint32_t(int32_t(std::floor(s.base.x * 7.0f))) * 73856093u ^ uint32_t(int32_t(std::floor(s.base.z * 7.0f))) * 19349663u;
+    return (h >> 7) % 100u < 50u;
+}
+
+void appendThinned(const TreeLibrary& library, const std::vector<TreeSpot>& spots, redline::MeshData& out)
+{
+    for (const TreeSpot& s : spots) {
+        if (!keptFar(s))
+            continue;
+        const redline::MeshData& d = library.farShape(s.species, s.variant);
+        TreeSpot big = s;
+        big.scale *= 1.15f;
+        const glm::mat3 rot = spotRotation(big);
+        const auto first = uint32_t(out.vertices.size());
+        for (const redline::Vertex& v : d.vertices) {
+            redline::Vertex w = v;
+            w.position = rot * v.position + s.base;
+            const glm::vec3 n = rot * v.normal;
+            const float len = glm::length(n);
+            w.normal = len > 1e-6f ? n / len : glm::vec3(0, 1, 0);
+            out.vertices.push_back(w);
+            out.bounds.include(w.position);
+        }
+        for (uint32_t i : d.indices)
+            out.indices.push_back(first + i);
+    }
+}
+
 glm::vec3 localWindAt(const glm::vec3& p, float time, const glm::vec3* forced)
 {
     if (forced)
@@ -196,6 +234,7 @@ void TreeField::setSeason(Season season)
         b.merged.reset();
         b.mergedBuilt = false;
     }
+    m_farChunks.clear();
 }
 
 float TreeField::range(const redline::WorldStreamer& streamer) const
@@ -204,6 +243,12 @@ float TreeField::range(const redline::WorldStreamer& streamer) const
     const float mid = r.size() > size_t(LayerMid) ? r[size_t(LayerMid)] : 450.0f;
     // A chunk is picked by its nearest point, so its far blocks reach a chunk's width further.
     return mid + streamer.settings().chunkSize * 1.5f;
+}
+
+float TreeField::farRange(const redline::WorldStreamer& streamer) const
+{
+    const auto& r = streamer.settings().lodRanges;
+    return (r.empty() ? 2000.0f : r.back()) + streamer.settings().unloadMargin + streamer.settings().chunkSize * 1.5f;
 }
 
 namespace {
@@ -221,7 +266,8 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
     if (!m_library.built() || m_library.season() != m_season)
         m_library.build(m_season);
     const glm::vec2 v(view.x, view.z);
-    const float reach = range(streamer);
+    const float nearReach = range(streamer);
+    const float reach = farRange(streamer);
     const float pitch = world.pitch();
     const int bx0 = world.blockX(v.x - reach), bx1 = world.blockX(v.x + reach);
     const int bz0 = world.blockZ(v.y - reach), bz1 = world.blockZ(v.y + reach);
@@ -256,7 +302,8 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
             break;
         if (b.mergedBuilt || b.spots.empty())
             continue;
-        if (blockDistance(b.lo, b.hi, v) < kMergedFrom - 25.0f)
+        const float d = blockDistance(b.lo, b.hi, v);
+        if (d < kMergedFrom - 25.0f || d > nearReach)
             continue;
         const redline::MeshData data = mergeFarShapes(m_library, b.spots);
         if (!data.indices.empty())
@@ -264,10 +311,62 @@ void TreeField::update(const World& world, const redline::WorldStreamer& streame
         b.mergedBuilt = true;
         ++work;
     }
-    // Forget blocks well behind us.
+    // The far chunks' woods, once their blocks are all worked out.
+    const int per = world.settings().blocksPerChunk;
+    const float farFrom = streamer.settings().lodRanges.size() > 1 ? streamer.settings().lodRanges[1] * 0.75f : 300.0f;
+    const int cx0 = (std::max(bx0, 0)) / per, cx1 = std::min(bx1, last) / per;
+    const int cz0 = (std::max(bz0, 0)) / per, cz1 = std::min(bz1, last) / per;
+    for (int cz = cz0; cz <= cz1 && work < budget; ++cz)
+        for (int cx = cx0; cx <= cx1 && work < budget; ++cx) {
+            const uint64_t ck = key(cx, cz);
+            auto found = m_farChunks.find(ck);
+            if (found != m_farChunks.end() && found->second.built)
+                continue;
+            const glm::vec2 lo = world.blockMin(cx * per, cz * per);
+            const glm::vec2 hi = world.blockMin(std::min(cx * per + per - 1, last), std::min(cz * per + per - 1, last)) + glm::vec2(pitch);
+            const float d = blockDistance(lo, hi, v);
+            if (d < farFrom || d > reach)
+                continue;
+            bool ready = true;
+            for (int z = cz * per; z < cz * per + per && ready; ++z)
+                for (int x = cx * per; x < cx * per + per && ready; ++x)
+                    if (x <= last && z <= last && !m_blocks.count(key(x, z)))
+                        ready = false;
+            if (!ready)
+                continue;
+            redline::MeshData data;
+            float groundY = 0.0f;
+            size_t n = 0;
+            for (int z = cz * per; z < cz * per + per; ++z)
+                for (int x = cx * per; x < cx * per + per; ++x) {
+                    const auto it = m_blocks.find(key(x, z));
+                    if (it == m_blocks.end())
+                        continue;
+                    appendThinned(m_library, it->second.spots, data);
+                    for (const TreeSpot& t : it->second.spots) {
+                        groundY += t.base.y;
+                        ++n;
+                    }
+                }
+            FarChunk& fc = m_farChunks[ck];
+            fc.lo = lo;
+            fc.hi = hi;
+            fc.groundY = n ? groundY / float(n) : 0.0f;
+            if (!data.indices.empty())
+                fc.mesh = std::make_unique<redline::Mesh>(data);
+            fc.built = true;
+            ++work;
+        }
+    // Forget what is well behind us.
     for (auto it = m_blocks.begin(); it != m_blocks.end();) {
         if (blockDistance(it->second.lo, it->second.hi, v) > reach + 250.0f)
             it = m_blocks.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = m_farChunks.begin(); it != m_farChunks.end();) {
+        if (blockDistance(it->second.lo, it->second.hi, v) > reach + 250.0f)
+            it = m_farChunks.erase(it);
         else
             ++it;
     }
@@ -334,6 +433,24 @@ void TreeField::draw(const World& world, const redline::WorldStreamer& streamer,
                 add(pick.lod, 0.0f);
             }
         }
+    }
+    // The far chunks' woods: where a chunk is drawn at its far level, its
+    // thinned woods; while it hands over from the middle level they fade in
+    // as the blocks' own trees fade out.
+    for (const auto& [k, fc] : m_farChunks) {
+        if (!fc.mesh)
+            continue;
+        const redline::ChunkCoord chunk{int(int32_t(uint32_t(k >> 32))), int(int32_t(uint32_t(k & 0xffffffffu)))};
+        const float share = streamer.shareAtOrFiner(chunk, view, LayerFar) - streamer.shareAtOrFiner(chunk, view, LayerMid);
+        if (share <= 0.0f)
+            continue;
+        const glm::vec2 c = (fc.lo + fc.hi) * 0.5f;
+        const glm::vec3 wind = localWindAt({c.x, fc.groundY + 8.0f, c.y}, time, forcedWind);
+        redline::MeshInstance mi{fc.mesh.get(), glm::mat3(1.0f), glm::vec3(0.0f), glm::vec4(wind.x, wind.z, wind.y, 1024.0f)};
+        mi.fade = share < 0.999f ? share : 0.0f;
+        instances.push_back(mi);
+        ++m_stats.farChunks;
+        m_stats.farTriangles += fc.mesh->triangleCount();
     }
 }
 
