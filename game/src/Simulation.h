@@ -261,6 +261,7 @@ public:
     bool godMode = false;
     float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
     float blastChargeKg = 0.0f; // > 0: that blast is a high-explosive charge of this many kg TNT (--charge KG)
+    std::optional<glm::vec2> blastSpot; // set: the B-key / --blast-at blast goes off here (x, z on the ground), not in front of Teo (--blast-spot X Z)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.

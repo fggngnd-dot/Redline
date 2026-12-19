@@ -92,16 +92,17 @@ void GlassView::paneMesh(MeshBuilder& mb, const WindowPane& p, PaneState state, 
         for (int k = 0; k < teeth; ++k) {
             const uint64_t hk = hashOf(seed, 20 + e * 8 + k);
             const float t1 = k + 1 == teeth ? 1.0f : std::min(1.0f, t0 + (0.6f + 0.8f * unitOf(hk)) / float(teeth));
-            if (unitOf(hk >> 16) < 0.25f) { // a gap: that bit came out clean
+            if (unitOf(hk >> 16) < 0.45f) { // a gap: that bit came out clean (most of a blown pane goes)
                 t0 = t1;
                 continue;
             }
             const glm::vec3 p0 = glm::mix(a, b, t0), p1 = glm::mix(a, b, t1);
             const glm::vec3 mid = (p0 + p1) * 0.5f;
             const glm::vec3 in = glm::normalize(centre - mid);
-            const float depth = reach * (0.08f + 0.3f * unitOf(hk >> 32));
+            const float depth = reach * (0.05f + 0.17f * unitOf(hk >> 32));
             const glm::vec3 tip = glm::mix(p0, p1, 0.2f + 0.6f * unitOf(hk >> 24)) + in * depth;
-            mb.triangle(p0 + g, p1 + g, tip + g, kShardGlass * (0.9f + 0.2f * unitOf(hk >> 40)), Material::Glass);
+            // Seen face-on from outside a stub of glass is dark with the room behind it, only its edge catches light.
+            mb.triangle(p0 + g, p1 + g, tip + g, kShardGlass * (0.35f + 0.15f * unitOf(hk >> 40)), Material::Glass);
             t0 = t1;
         }
     }
@@ -110,7 +111,7 @@ void GlassView::paneMesh(MeshBuilder& mb, const WindowPane& p, PaneState state, 
 void GlassView::spawn(const WindowPane& p, float ground, uint32_t seed)
 {
     const float w = glm::length(p.corner[1] - p.corner[0]), h = glm::length(p.corner[3] - p.corner[0]);
-    const int n = std::clamp(int(w * h * 2.5f), 2, 8);
+    const int n = std::clamp(int(w * h * 1.2f), 1, 5);
     for (int i = 0; i < n && m_shards.size() < kMaxShards; ++i) {
         Shard s;
         const float u = unit(seed), v = unit(seed);

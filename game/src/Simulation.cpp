@@ -1615,7 +1615,12 @@ void Simulation::step(const SimInput& rawInput)
                   glm::vec3(0.0f, -1.0f, 0.0f));
     }
     if (input.blast) {
-        const glm::vec3 at = m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f);
+        glm::vec3 at = m_player->feet() + fwd * blastAhead + glm::vec3(0.0f, 0.3f, 0.0f);
+        if (blastSpot)
+        {
+            const RayHit g = m_physics->castRay({blastSpot->x, 80.0f, blastSpot->y}, {blastSpot->x, -59.0f, blastSpot->y});
+            at = {blastSpot->x, (g.hit ? g.point.y : 0.0f) + 0.3f, blastSpot->y};
+        }
         if (blastChargeKg > 0.0f)
             blastAt(at, destruction::blastRadius(blastChargeKg), destruction::blastStrength(blastChargeKg), true);
         else
