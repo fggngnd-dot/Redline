@@ -33,6 +33,11 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
 
+# Animation foundation: the 52-bone skeleton, hand grips, layers and masks,
+# additive poses, inertialization and two-bone IK.
+add_executable(RedlineAnimChecks AnimChecks.cpp)
+target_link_libraries(RedlineAnimChecks PRIVATE RedlineGame)
+
 # Motion capture and active ragdolls: the clips load and loop, locomotion
 # blends, and a body shoved, shot or killed staggers, steps, falls and lies right.
 add_executable(RedlineMotionChecks MotionChecks.cpp)
@@ -116,3 +121,10 @@ target_link_libraries(RedlineDestructionChecks PRIVATE RedlineGame)
 # cuts and blends, the 180-degree line, riding on fast cars, walls, `shot` steps.
 add_executable(RedlineCameraChecks CameraChecks.cpp)
 target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
+
+# Kaskaw's weather: the same seed gives the same weather, a month of July
+# rains believably, storms live and die with lightning and gust fronts,
+# squall lines cross the island, lake effect lies downwind, the ground soaks
+# and dries, the rain-visibility and road-film physics, saving.
+add_executable(RedlineWeatherChecks WeatherChecks.cpp)
+target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)

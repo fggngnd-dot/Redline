@@ -1,6 +1,7 @@
 #include "damage/Wounds.h"
 
 #include <algorithm>
+#include <redline/anim/Skeleton.h>
 #include <cmath>
 #include <glm/geometric.hpp>
 
@@ -154,7 +155,8 @@ int parentBone(int bone) { return bone < 0 || bone >= BoneCount ? -1 : humanoidB
 
 bool isBelow(int bone, int ancestor)
 {
-    for (int b = bone; b >= 0; b = parentBone(b))
+    // Skin bones past the 14 (hands, fingers, toes, helpers, hair) go with their physics bone.
+    for (int b = bone >= BoneCount ? redline::anim::coreBoneOf(bone) : bone; b >= 0; b = parentBone(b))
         if (b == ancestor)
             return true;
     return false;

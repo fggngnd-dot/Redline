@@ -226,6 +226,12 @@ Every car's engine, gears, brakes, springs, grip, drag and tyres are in `assets\
 - [ ] Walk up to someone and press H: they answer (subtitle at the bottom).
 - [ ] Press Shift+H at the same person twice: they insult Teo back, back off, or start a fight.
 
+**Weather (weather overhaul W1).** Kaskaw now has weather of its own. Each day has a kind of weather for the whole island (fair, overcast, showers, a rainy front, thunderstorms, a squall line, fog, lake effect in the cold months, a tropical storm in late summer), changing every so often and always easing through cloud before rain. Storms are places: a thunderstorm is a few kilometres across, grows, pours with lightning and a gust front ahead of it, drifts east with the wind and dies away, so one side of the island can be stormy while the other is sunny. Storms like to start over the Ironbacks in the afternoon. The streets soak in rain and dry out afterwards. The weather clock runs 8x game time (a storm lasts 4-8 minutes of play). Dev menu WORLD: *Weather* (pick one), *Thunderstorm on me*, *Supercell on me*, *Skip an hour of weather*, *Hold the weather still*; *Rain* now forces rain on top of the weather. Flags: `--weather thunderstorms` (or fair, rainy, squall, fog, lake, tropical...), `--storm-here`, `--supercell-here`, `--weather-speed S`, `--weather-freeze`, `--weather-skip S`, `--month M`. The sky and rain don't look like vvslov's storm reference yet: that's the next milestones.
+
+- [ ] Dev menu WORLD > *Thunderstorm on me*: it gets dark and pours within seconds, lightning flickers, the trees thrash, and over a few minutes the storm drifts off east and the sun comes back while the road stays wet.
+- [ ] Leave the game running on *Thunderstorms* for 10 minutes: storms come and go by themselves.
+- [ ] Save in a storm, load: still storming in the same place.
+
 ## 6. The automatic Windows check
 
 Every pull request and every change to `main` runs **Build and test** on

@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "Random.h"
 #include "Weather.h"
 #include "vehicles/Handling.h"
 #include "StreetProps.h"
@@ -339,6 +340,17 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_hunting = std::make_unique<hunting::Hunting>();
     m_body = std::make_unique<body::Body>();
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
+    {
+        // The weather knows the island's shape: the lake (lake effect, lake
+        // breeze, lake fog), the coast and the Ironbacks.
+        weather::Geography geo;
+        const World* w = m_world.get();
+        geo.inLake = [w](glm::vec2 p) { return w->island().inLake(p); };
+        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
+        geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
+        geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
+        m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
+    }
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     setParkingFilter(&city::CityServices::parkingFilter, m_city.get());
@@ -950,6 +962,7 @@ void Simulation::stepCity(const SimInput& input)
     in.playerCar = m_playerCar;
     in.interact = input.cityAct;
     in.cash = input.cash;
+    in.construction = m_construction.get();
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
@@ -1008,6 +1021,26 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::LineCrew: return m_city->sendLineCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Rodent: return m_city->sendRodentCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::Construction: {
+        // Everything the nearest building site's stage still needs, now.
+        const construction::Site* best = nullptr;
+        float bestD = 400.0f;
+        for (const construction::Site& s : m_construction->sites()) {
+            const float d = glm::length(glm::max(glm::abs(near - s.centre) - s.halfSize, glm::vec2(0.0f)));
+            if (s.stage != construction::Stage::Done && d < bestD)
+                bestD = d, best = &s;
+        }
+        if (!best)
+            return false;
+        const uint32_t id = best->id;
+        const uint8_t missing = uint8_t(best->needs & ~best->worked);
+        bool any = false;
+        for (uint8_t bit : {uint8_t(construction::Dig), uint8_t(construction::Haul), uint8_t(construction::Pour),
+                            uint8_t(construction::Lift), uint8_t(construction::Crew)})
+            if (missing & bit)
+                any |= m_city->sendSiteCrew(*m_world, *m_traffic, *m_peds, *m_construction, id, bit);
+        return any;
+    }
     case city::CrewKind::AnimalControl: {
         // The nearest dog whose owner is dead or down.
         uint32_t best = 0;
@@ -1117,6 +1150,7 @@ void Simulation::step(const SimInput& rawInput)
     // Busted or wasted: no say in what happens for a few seconds.
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
+    m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
     if (m_bustedTimer > 0.0f || m_wastedTimer > 0.0f) {
         input = SimInput{};
         input.cameraYaw = rawInput.cameraYaw;

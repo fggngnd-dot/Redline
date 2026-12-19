@@ -20,6 +20,7 @@ using redline::MeshInstance;
 namespace {
 
 constexpr float kPi = 3.14159265f;
+const glm::vec3 kBuildYellowView{0.93f, 0.68f, 0.05f}; // (the boom truck's band, CarModels.cpp)
 
 std::unique_ptr<Mesh> upload(const MeshData& d) { return std::make_unique<Mesh>(d); }
 
@@ -208,6 +209,156 @@ CityView::CityView()
                      {0.15f, 0.45f, 0.42f}, Material::Plain);
         }
         m_bait = upload(bait.data());
+    }
+    buildSiteMeshes();
+}
+
+// The building sites' machines (city/ConstructionCrews.cpp).
+void CityView::buildSiteMeshes()
+{
+    const glm::vec3 catYellow{0.92f, 0.66f, 0.06f}, steel{0.20f, 0.20f, 0.21f}, black{0.035f, 0.035f, 0.04f};
+    const glm::vec3 glass{0.10f, 0.13f, 0.15f}, white{0.94f, 0.94f, 0.93f};
+    {
+        // A Cattypillar 320 excavator's undercarriage: two track frames 4.45 m long on a 2.38 m
+        // gauge, steel shoes, sprocket at the back and idler at the front; the slewing ring on top.
+        MeshBuilder mb;
+        for (float sx : {-1.19f, 1.19f}) {
+            mb.box({sx - 0.4f, 0.08f, -2.0f}, {sx + 0.4f, 0.86f, 2.0f}, black, Material::Plain);         // shoes all round
+            mb.box({sx - 0.28f, 0.22f, -1.9f}, {sx + 0.28f, 0.74f, 1.9f}, catYellow, Material::Paint);   // track frame
+            for (float z : {-1.9f, 1.9f})
+                mb.ellipsoid({sx, 0.45f, z}, {0.42f, 0.4f, 0.4f}, black, Material::Plain, 12, 6);           // sprocket / idler
+            for (int r = 0; r < 7; ++r) // track grousers along the top
+                mb.box({sx - 0.4f, 0.86f, -1.75f + float(r) * 0.58f}, {sx + 0.4f, 0.9f, -1.68f + float(r) * 0.58f}, steel, Material::Metal);
+        }
+        mb.box({-0.9f, 0.55f, -0.9f}, {0.9f, 0.95f, 0.9f}, black, Material::Plain); // car body between the frames
+        mb.cylinder({0.0f, 0.95f, 0.0f}, 0.95f, 0.1f, steel, Material::Metal, 16);    // the slewing ring
+        m_exTracks = upload(mb.data());
+    }
+    {
+        // The house (origin on the ground under the slewing ring, +Z the way the arm reaches):
+        // the cab front left, the engine hood and counterweight at the back, the boom foot front middle.
+        MeshBuilder mb;
+        mb.box({-1.25f, 1.05f, -1.9f}, {1.25f, 1.95f, 1.25f}, catYellow, Material::Paint);             // deck and engine
+        mb.box({-1.25f, 1.05f, -2.65f}, {1.25f, 2.25f, -1.9f}, {0.82f, 0.58f, 0.05f}, Material::Paint); // counterweight
+        mb.box({-1.15f, 1.95f, 0.05f}, {-0.2f, 3.0f, 1.2f}, catYellow, Material::Paint);                // cab
+        mb.box({-1.13f, 2.15f, 1.2f}, {-0.22f, 2.9f, 1.22f}, glass, Material::CarGlass);                 // windscreen
+        mb.box({-1.17f, 2.15f, 0.15f}, {-1.15f, 2.9f, 1.1f}, glass, Material::CarGlass);                 // door glass
+        mb.box({0.2f, 1.95f, -1.6f}, {1.15f, 2.3f, -0.4f}, catYellow, Material::Paint);                  // engine hood
+        mb.cylinder({0.85f, 2.3f, -1.2f}, 0.07f, 0.5f, black, Material::Plain, 8);                     // exhaust stack
+        mb.box({-0.35f, 1.6f, 0.6f}, {0.35f, 2.15f, 1.35f}, catYellow, Material::Paint);                 // boom foot
+        mb.box({-1.25f, 1.9f, -2.66f}, {1.25f, 1.96f, -2.64f}, black, Material::Plain);                  // the stripe on the counterweight
+        m_exHouse = upload(mb.data());
+    }
+    {
+        // The boom and stick: unit length along +Z (scaled), box sections; the stick's hydraulic
+        // cylinder along its back.
+        MeshBuilder boom;
+        boom.box({-0.28f, -0.32f, 0.0f}, {0.28f, 0.32f, 1.0f}, catYellow, Material::Paint);
+        boom.box({-0.1f, 0.32f, 0.1f}, {0.1f, 0.42f, 0.85f}, {0.75f, 0.76f, 0.78f}, Material::Metal); // the cylinder rod
+        m_exBoom = upload(boom.data());
+        MeshBuilder stick;
+        stick.box({-0.2f, -0.24f, 0.0f}, {0.2f, 0.24f, 1.0f}, catYellow, Material::Paint);
+        stick.box({-0.08f, 0.24f, 0.0f}, {0.08f, 0.32f, 0.7f}, {0.75f, 0.76f, 0.78f}, Material::Metal);
+        m_exStick = upload(stick.data());
+        // The bucket: from its pivot (z 0) to the teeth (z 1), a 1.2 m wide scoop: back plate, sides, teeth.
+        MeshBuilder bucket;
+        bucket.box({-0.6f, -0.05f, 0.0f}, {0.6f, 0.05f, 1.0f}, steel, Material::Metal);       // the curved back (flat here)
+        for (float sx : {-0.6f, 0.55f})
+            bucket.box({sx, -0.05f, 0.05f}, {sx + 0.05f, 0.55f, 0.95f}, steel, Material::Metal); // side plates
+        bucket.box({-0.6f, 0.0f, 0.0f}, {0.6f, 0.55f, 0.1f}, steel, Material::Metal);         // top, by the pivot
+        for (int t = 0; t < 5; ++t) {
+            const float x = -0.5f + float(t) * 0.25f;
+            bucket.box({x - 0.05f, -0.04f, 0.98f}, {x + 0.05f, 0.04f, 1.1f}, {0.55f, 0.55f, 0.57f}, Material::Metal);
+        }
+        m_exBucket = upload(bucket.data());
+        // Earth or broken-up building in a bucket (and the spoil heap), unit size.
+        MeshBuilder dirt;
+        const glm::vec3 soil{0.33f, 0.26f, 0.19f}, rubble{0.48f, 0.45f, 0.42f};
+        dirt.ellipsoid({0.0f, 0.0f, 0.0f}, {0.5f, 0.35f, 0.5f}, soil, Material::Plain, 9, 5);
+        dirt.box({-0.2f, 0.1f, -0.15f}, {0.05f, 0.32f, 0.12f}, rubble, Material::Plain);
+        dirt.box({0.08f, 0.05f, 0.0f}, {0.3f, 0.25f, 0.25f}, {0.55f, 0.3f, 0.22f}, Material::Plain); // a lump of brick
+        m_dirt = upload(dirt.data());
+    }
+    {
+        // A dump body: origin at its hinge (rear, bottom), reaching forward along +Z 5.0 m; 2.3 m wide,
+        // steel sides, a headboard with a cab shield over the cab, the tailgate at the back.
+        MeshBuilder mb;
+        const glm::vec3 body{0.62f, 0.62f, 0.64f}, dark{0.38f, 0.38f, 0.40f};
+        const float L = 5.0f, hw = 1.15f, h = 1.25f;
+        mb.box({-hw, 0.0f, 0.0f}, {hw, 0.1f, L}, dark, Material::Metal);                 // floor
+        for (float sx : {-1.0f, 1.0f})
+            mb.box({sx > 0 ? hw - 0.06f : -hw, 0.1f, 0.0f}, {sx > 0 ? hw : -hw + 0.06f, h, L}, body, Material::Metal);
+        mb.box({-hw, 0.1f, L - 0.08f}, {hw, h + 0.3f, L}, body, Material::Metal);         // headboard
+        mb.box({-hw, h + 0.25f, L - 0.08f}, {hw, h + 0.3f, L + 0.9f}, body, Material::Metal); // cab shield
+        mb.box({-hw, 0.1f, -0.04f}, {hw, h, 0.04f}, dark, Material::Metal);               // tailgate
+        for (int r = 0; r < 4; ++r) // side ribs
+            for (float sx : {-1.0f, 1.0f})
+                mb.box({sx * hw - 0.03f, 0.1f, 0.6f + float(r) * 1.2f}, {sx * hw + 0.03f, h, 0.7f + float(r) * 1.2f}, dark, Material::Metal);
+        m_dumpBody = upload(mb.data());
+        // Its load: rubble heaped in the body (unit height, scaled).
+        MeshBuilder load;
+        load.box({-hw + 0.08f, 0.0f, 0.15f}, {hw - 0.08f, 0.7f, L - 0.2f}, {0.42f, 0.38f, 0.34f}, Material::Plain);
+        load.ellipsoid({0.0f, 0.7f, L * 0.5f}, {hw - 0.15f, 0.3f, L * 0.42f}, {0.45f, 0.40f, 0.36f}, Material::Plain, 10, 5);
+        load.box({-0.4f, 0.75f, 1.2f}, {0.2f, 1.0f, 1.9f}, {0.55f, 0.30f, 0.22f}, Material::Plain); // broken brick
+        load.box({0.3f, 0.7f, 3.0f}, {0.9f, 0.95f, 3.4f}, {0.30f, 0.22f, 0.15f}, Material::Plain);  // a splintered joist
+        m_dumpLoad = upload(load.data());
+    }
+    {
+        // A ready-mix drum (along +Y from its front, low end at 0 to its rear opening at 4.6 m; widest
+        // in the middle), with white fins painted red down its length so you see it turn.
+        MeshBuilder mb;
+        const float radii[] = {0.70f, 0.95f, 1.10f, 1.15f, 1.10f, 0.95f, 0.72f, 0.48f};
+        const int n = int(sizeof(radii) / sizeof(radii[0]));
+        for (int i = 0; i < n; ++i)
+            mb.cylinder({0.0f, float(i) * 4.6f / float(n), 0.0f}, radii[i], 4.6f / float(n), white, Material::Paint, 20);
+        for (int k = 0; k < 4; ++k) {
+            const float a = float(k) * kPi * 0.5f;
+            for (int i = 1; i < n - 1; ++i) {
+                const float r = radii[i] + 0.01f;
+                const glm::vec3 c(std::cos(a + float(i) * 0.35f) * r, (float(i) + 0.5f) * 4.6f / float(n), std::sin(a + float(i) * 0.35f) * r);
+                mb.box(c - glm::vec3(0.12f, 0.3f, 0.12f), c + glm::vec3(0.12f, 0.3f, 0.12f), {0.72f, 0.06f, 0.05f}, Material::Paint);
+            }
+        }
+        m_drum = upload(mb.data());
+        // The discharge chute: a steel trough from its pivot (z 0) out 2.6 m along +Z.
+        MeshBuilder chute;
+        chute.box({-0.25f, 0.0f, 0.0f}, {0.25f, 0.05f, 2.6f}, steel, Material::Metal);
+        for (float sx : {-0.25f, 0.2f})
+            chute.box({sx, 0.05f, 0.0f}, {sx + 0.05f, 0.25f, 2.6f}, steel, Material::Metal);
+        m_chute = upload(chute.data());
+    }
+    {
+        // The boom truck's crane: the turret (operator's seat and controls on it), a yellow
+        // telescopic boom (unit length along +Z), the hook block, the wire rope (unit along +Y),
+        // and a lift: a bundle of roof trusses strapped together.
+        MeshBuilder t;
+        t.cylinder({0.0f, 0.0f, 0.0f}, 0.6f, 0.25f, kBuildYellowView, Material::Paint, 14);
+        t.box({-0.45f, 0.25f, -0.45f}, {0.45f, 0.9f, 0.45f}, kBuildYellowView, Material::Paint);
+        t.box({0.5f, 0.25f, -0.3f}, {0.95f, 0.75f, 0.3f}, black, Material::Plain); // the seat and controls
+        m_craneTurret = upload(t.data());
+        MeshBuilder b;
+        b.box({-0.24f, -0.3f, 0.0f}, {0.24f, 0.3f, 1.0f}, kBuildYellowView, Material::Paint);
+        b.box({-0.25f, -0.31f, 0.96f}, {0.25f, 0.31f, 1.0f}, black, Material::Plain); // the sheave head
+        m_craneBoom = upload(b.data());
+        MeshBuilder h;
+        h.box({-0.16f, -0.35f, -0.12f}, {0.16f, 0.0f, 0.12f}, kBuildYellowView, Material::Paint);
+        h.box({-0.03f, -0.6f, -0.03f}, {0.03f, -0.35f, 0.03f}, steel, Material::Metal);
+        m_hook = upload(h.data());
+        MeshBuilder rope;
+        rope.box({-0.012f, 0.0f, -0.012f}, {0.012f, 1.0f, 0.012f}, black, Material::Plain);
+        m_rope = upload(rope.data());
+        MeshBuilder lift;
+        const glm::vec3 pine{0.72f, 0.58f, 0.38f};
+        for (int i = 0; i < 6; ++i) { // trusses on edge, side by side
+            const float x = -0.5f + float(i) * 0.2f;
+            lift.box({x, -1.4f, -3.0f}, {x + 0.05f, -1.25f, 3.0f}, pine, Material::Plain); // bottom chord
+            lift.box({x, -1.25f, -0.06f}, {x + 0.05f, -0.4f, 0.06f}, pine, Material::Plain); // king post
+            lift.box({x, -1.25f, -3.0f}, {x + 0.05f, -1.1f, 0.0f}, pine, Material::Plain);
+            lift.box({x, -1.25f, 0.0f}, {x + 0.05f, -1.1f, 3.0f}, pine, Material::Plain);
+        }
+        for (float z : {-1.5f, 1.5f})
+            lift.box({-0.55f, -1.42f, z - 0.03f}, {0.75f, -1.08f, z + 0.03f}, {0.9f, 0.45f, 0.05f}, Material::Plain); // straps
+        m_liftLoad = upload(lift.data());
     }
 }
 
@@ -439,6 +590,8 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
                 }
     }
 
+    drawSites(sim, blend, viewPos, time, out);
+
     // Rats, their burrows, and the baiter's bait.
     {
         const float burrowDistance = 45.0f;
@@ -538,6 +691,155 @@ std::vector<CityView::Towed> CityView::towedCars(const Simulation& sim, float bl
 } // namespace sandbox::city
 
 namespace sandbox::city {
+
+void CityView::drawSites(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out)
+{
+    const World& w = sim.world();
+    const CityServices& cs = sim.city();
+    const glm::vec2 eye{viewPos.x, viewPos.z};
+    const float dt = std::clamp(time - m_lastTime, 0.0f, 0.1f);
+    m_lastTime = time;
+    // A part from a to b, drawn with a unit-length (+Z) mesh.
+    auto segment = [&](const Mesh* m, glm::vec3 a, glm::vec3 b, glm::vec3 upHint) {
+        const glm::vec3 d = b - a;
+        const float len = glm::length(d);
+        if (len < 1e-3f)
+            return;
+        const glm::vec3 dir = d / len;
+        glm::vec3 side = glm::cross(upHint, dir);
+        side = glm::length(side) < 1e-3f ? glm::vec3(1, 0, 0) : glm::normalize(side);
+        const glm::vec3 up = glm::cross(dir, side);
+        out.push_back({m, glm::mat3(side, up, dir * len), a});
+    };
+
+    // Excavators on the lots.
+    const ExcavatorShape shape;
+    for (const Excavator& e : cs.excavators()) {
+        if (glm::length(e.position - eye) > 260.0f)
+            continue;
+        const float y = std::max(0.0f, w.groundHeight(e.position));
+        const glm::vec3 pos(e.position.x, y, e.position.y);
+        const glm::quat tracks = glm::angleAxis(e.yaw, glm::vec3(0, 1, 0));
+        const glm::quat house = glm::angleAxis(e.yaw + e.swing, glm::vec3(0, 1, 0));
+        out.push_back({m_exTracks.get(), glm::mat3_cast(tracks), pos});
+        out.push_back({m_exHouse.get(), glm::mat3_cast(house), pos});
+        glm::vec3 foot, boomTip, stickTip, teeth;
+        excavatorJoints(shape, e, foot, boomTip, stickTip, teeth);
+        const glm::vec3 side = glm::mat3_cast(house) * glm::vec3(1, 0, 0);
+        const glm::vec3 up = glm::cross(glm::mat3_cast(house) * glm::vec3(0, 0, 1), side);
+        auto W = [&](const glm::vec3& local) { return pos + tracks * local; };
+        segment(m_exBoom.get(), W(foot), W(boomTip), up);
+        segment(m_exStick.get(), W(boomTip), W(stickTip), up);
+        segment(m_exBucket.get(), W(stickTip), W(teeth), up);
+        // A bucket of spoil from the scoop until it's tipped out.
+        if (e.phase == Excavator::Phase::Lift || e.phase == Excavator::Phase::Swing ||
+            (e.phase == Excavator::Phase::Scoop && e.timer > 1.2f)) {
+            const glm::vec3 mid = glm::mix(W(stickTip), W(teeth), 0.5f) + glm::vec3(0.0f, 0.2f, 0.0f);
+            out.push_back({m_dirt.get(), glm::mat3(1.1f), mid});
+        }
+        // The spoil heap beside it grows a little with each bucket (until the stage moves on).
+        const float heap = std::min(1.0f, 0.35f + 0.08f * float(e.cycles));
+        out.push_back({m_dirt.get(), glm::mat3(glm::vec3(3.2f * heap, 0, 0), glm::vec3(0, 2.4f * heap, 0), glm::vec3(0, 0, 3.0f * heap)),
+                       glm::vec3(e.dumpAt.x, y, e.dumpAt.y)});
+    }
+
+    // The contractors' trucks: dump bodies (tipping, loaded), mixer drums (turning), boom truck cranes.
+    for (const auto& ag : sim.traffic().agents()) {
+        if (ag->model < 0)
+            continue;
+        const Livery livery = carCatalogue()[size_t(ag->model)].livery;
+        if (livery != Livery::DumpTruck && livery != Livery::Mixer && livery != Livery::BoomTruck)
+            continue;
+        glm::vec3 pos = glm::mix(ag->previousPosition, ag->position, blend);
+        glm::quat rot = glm::angleAxis(ag->yaw, glm::vec3(0, 1, 0));
+        if (ag->car) {
+            pos = glm::mix(ag->car->previous.position, ag->car->current.position, blend);
+            rot = glm::slerp(ag->car->previous.rotation, ag->car->current.rotation, blend);
+        }
+        if (glm::length(pos - viewPos) > 240.0f)
+            continue;
+        const Crew* crew = nullptr;
+        for (const auto& c : cs.crews())
+            if (c->kind == CrewKind::Construction && c->agent == ag->id)
+                crew = c.get();
+        const CarDesign& d = carCatalogue()[size_t(ag->model)];
+        const float half = d.length * 0.5f, zFront = half - d.backlightBase - 0.2f, zBack = -half + 0.05f;
+        const glm::mat3 r = glm::mat3_cast(rot);
+        auto at = [&](const glm::vec3& local) { return pos + rot * local; };
+        if (livery == Livery::DumpTruck) {
+            const float tip = crew ? crew->tip : 0.0f;
+            const glm::mat3 body = r * pitchMat(-tip * 0.85f);
+            const glm::vec3 hinge = at({0.0f, 1.22f, zBack + 0.2f});
+            out.push_back({m_dumpBody.get(), body, hinge});
+            const int loads = crew ? crew->loads : 0;
+            if (loads > 0) {
+                const float fill = std::min(1.0f, float(loads) / float(CityServices::kTruckLoads));
+                // (Tipping: the load slides out of the back.)
+                const float slide = std::clamp((tip - 0.35f) / 0.5f, 0.0f, 1.0f);
+                if (slide < 1.0f)
+                    out.push_back({m_dumpLoad.get(), body * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, fill * (1.0f - slide), 0), glm::vec3(0, 0, 1)),
+                                   hinge + body * glm::vec3(0.0f, 0.1f, -slide * 3.0f)});
+            }
+            // The hoist's ram, from its foot to under the body's front.
+            if (tip > 0.01f)
+                segment(m_rope.get(), at({0.0f, 1.0f, zFront - 0.35f}), hinge + body * glm::vec3(0.0f, 0.0f, 4.7f), glm::vec3(1, 0, 0));
+        } else if (livery == Livery::Mixer) {
+            // Turning slowly on the road, fast backwards while it discharges.
+            const bool pouring = crew && crew->chute > 0.9f && !crew->marked;
+            float& angle = m_drumAngle[ag->id];
+            angle += dt * (pouring ? -2.2f : 0.9f);
+            const glm::vec3 front = at({0.0f, 1.95f, zFront - 0.3f}), rear = at({0.0f, 2.95f, zBack + 0.6f});
+            const glm::vec3 axis = glm::normalize(rear - front);
+            glm::vec3 side = glm::normalize(glm::cross(axis, r * glm::vec3(0, 1, 0)));
+            const glm::vec3 up = glm::cross(side, axis);
+            const glm::mat3 spin = glm::mat3_cast(glm::angleAxis(angle, axis));
+            out.push_back({m_drum.get(), spin * glm::mat3(side, axis, up), front});
+            // The chute: folded up behind, or swung out to the kerb side and down over the forms.
+            const float out01 = crew ? crew->chute : 0.0f;
+            glm::vec3 dirOut = r * glm::normalize(glm::vec3(0.0f, 0.75f, -0.4f));
+            if (crew) {
+                const FaceGeometry g = faceGeometry(w, crew->face);
+                const glm::vec3 kerb = glm::normalize(glm::vec3(-g.out.x, 0.0f, -g.out.y) * 0.85f + r * glm::vec3(0.0f, 0.0f, -0.5f));
+                dirOut = glm::normalize(glm::mix(dirOut, kerb + glm::vec3(0.0f, -0.3f, 0.0f), out01));
+            }
+            segment(m_chute.get(), at({0.0f, 2.2f, zBack - 0.35f}), at({0.0f, 2.2f, zBack - 0.35f}) + dirOut, glm::vec3(0, 1, 0));
+        } else {
+            // Boom truck: turret behind the cab, the telescoping boom (5 m in, 12 m out), the hook.
+            const float slew = crew ? crew->slew : kPi, rise = crew ? crew->rise : 0.0f;
+            const glm::vec3 turret = at({0.0f, 1.75f, zFront - 0.52f});
+            out.push_back({m_craneTurret.get(), r * yawMat(slew), turret});
+            const float elev = rise * 0.95f;
+            const float len = 5.0f + 7.0f * std::clamp((rise - 0.3f) / 0.7f, 0.0f, 1.0f);
+            const glm::vec3 local(std::sin(slew) * std::cos(elev), std::sin(elev), std::cos(slew) * std::cos(elev));
+            const glm::vec3 pivot = turret + glm::vec3(0.0f, 0.65f, 0.0f);
+            const glm::vec3 tip = pivot + r * local * len;
+            segment(m_craneBoom.get(), pivot, tip, glm::vec3(0, 1, 0));
+            if (rise > 0.3f) {
+                // The hook hangs on its rope: over the deck to hook on, over the lot to land it.
+                const float groundY = std::max(0.0f, w.groundHeight({tip.x, tip.z}));
+                const float hookY = std::max(groundY + (crew && crew->hookLoaded ? 2.9f : 1.6f), tip.y - 8.0f);
+                const glm::vec3 hook(tip.x, hookY, tip.z);
+                segment(m_rope.get(), hook, tip, glm::vec3(1, 0, 0));
+                out.push_back({m_hook.get(), r * yawMat(slew), hook});
+                if (crew && crew->hookLoaded)
+                    out.push_back({m_liftLoad.get(), r * yawMat(slew + kPi * 0.5f), hook - glm::vec3(0.0f, 0.6f, 0.0f)});
+            } else {
+                out.push_back({m_hook.get(), r * yawMat(slew), tip - glm::vec3(0.0f, 0.2f, 0.0f)});
+            }
+            // Outriggers out of the box behind the cab, down on pads.
+            const float legs = crew ? crew->outriggers : 0.0f;
+            if (legs > 0.0f) {
+                const float hw = d.width * 0.5f;
+                for (float sx : {-1.0f, 1.0f}) {
+                    const float x = sx * (hw + 0.25f + 0.55f * legs);
+                    const float top = 0.6f, bottom = 0.6f - 0.6f * legs + 0.02f;
+                    out.push_back({m_outrigger.get(), r * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, top - bottom, 0), glm::vec3(0, 0, 1)),
+                                   at({x, bottom, zFront - 0.6f})});
+                }
+            }
+        }
+    }
+}
 
 void CityView::drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, float time, bool hidden) const
 {

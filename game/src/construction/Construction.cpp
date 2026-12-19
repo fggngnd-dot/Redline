@@ -375,6 +375,13 @@ void ConstructionSystem::markWorkDone(uint32_t site, Need need)
             s.worked |= uint8_t(need) & s.needs;
 }
 
+void ConstructionSystem::setCrewed(uint32_t site, bool crewed)
+{
+    for (Site& s : m_sites)
+        if (s.id == site)
+            s.crewed = crewed;
+}
+
 bool ConstructionSystem::advance(uint32_t site)
 {
     for (Site& s : m_sites)
@@ -412,7 +419,7 @@ void ConstructionSystem::step(double clockHours)
             continue;
         float left = work;
         for (int guard = 0; guard < 10 && left > 0.0f && s.stage != Stage::Done; ++guard) {
-            if (selfServe && (s.worked & s.needs) != s.needs) {
+            if (selfServe && !s.crewed && (s.worked & s.needs) != s.needs) {
                 // Nobody sends crews yet: they turn up about an hour into the working day.
                 const float wait = std::min(left, std::max(0.0f, 1.0f - s.waiting));
                 s.waiting += wait;

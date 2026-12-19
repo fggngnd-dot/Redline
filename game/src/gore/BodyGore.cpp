@@ -36,12 +36,12 @@ bool isHair(float material)
     return m == redline::Material::Hair || m == redline::Material::Strands || m == redline::Material::Leaves;
 }
 
-// The bone of a skinned vertex with the most say.
+// How much a physics bone (with its hands, fingers, neck... but not hair guides) moves a skinned vertex.
 float weightOn(const redline::SkinWeights& w, int bone)
 {
     float s = 0.0f;
     for (int k = 0; k < 4; ++k)
-        if (w.bone[size_t(k)] == bone)
+        if (w.bone[size_t(k)] < redline::anim::kSkeletonBones && redline::anim::coreBoneOf(w.bone[size_t(k)]) == bone)
             s += w.weight[size_t(k)];
     return s;
 }

@@ -50,14 +50,18 @@ public:
     int nearBodies = 8;            // the detailed body for at most this many
     float nearDistance = 16.0f;    // metres
     float drawDistance = 140.0f;
+    float handDistance = 30.0f;    // fingers posed (grips) this close; further out, hands at rest
 
     size_t triangles(bool detailed) const;
 
     // Screenshot helper (--lineup): the given looks standing in a row in
     // their rest pose, `spacing` metres apart along +X (turned by `yaw`),
     // detailed bodies, built once.
+    // lineupGrips >= 0 (--lineup-grips G): their forearms raised in front of
+    // them showing hand shapes, person i grip G + i (anim::Grip).
     void drawLineup(const PedestrianSystem& people, const std::vector<int>& looks, const glm::vec3& start, float yaw,
                     float spacing, std::vector<redline::MeshInstance>& out);
+    int lineupGrips = -1;
 
 private:
     struct Look {

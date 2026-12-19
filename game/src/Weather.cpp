@@ -1,4 +1,5 @@
 #include "Weather.h"
+#include "weather/WeatherSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,42 @@ float smooth(float a, float b, float x)
     return t * t * (3.0f - 2.0f * t);
 }
 
+const weather::WeatherSystem* g_active = nullptr;
+
 } // namespace
+
+void setActiveWeather(const weather::WeatherSystem* system) { g_active = system; }
+const weather::WeatherSystem* activeWeather() { return g_active; }
+
+float rainAmount(float rainRate)
+{
+    return std::clamp(std::log(1.0f + std::max(rainRate, 0.0f)) / std::log(61.0f), 0.0f, 1.0f);
+}
+
+void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& ground, float lightning, redline::Environment& env)
+{
+    env.rain = std::max(env.rain, rainAmount(here.rainRate));
+    env.wetness = std::max(env.wetness, ground.wet);
+    // Storms are dark: the cloud overhead takes most of the sun and some of the sky.
+    const float sev = std::clamp(here.severity, 0.0f, 1.0f);
+    const float overcast = smooth(0.6f, 1.0f, here.cloudCover);
+    env.sunIntensity *= 1.0f - 0.85f * overcast * std::max(sev, 0.4f * here.stratus);
+    env.ambientIntensity *= 1.0f - 0.45f * sev;
+    // True fog (lake fog, valley fog): ~150 m of sight at its thickest.
+    if (here.fog > 0.0f) {
+        env.fogDensity = glm::mix(env.fogDensity, 0.02f, here.fog * here.fog);
+        env.fogHeightFalloff = glm::mix(env.fogHeightFalloff, 0.012f, here.fog);
+        const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
+        env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum * 1.05f), 0.6f * here.fog);
+        env.sunIntensity *= 1.0f - 0.6f * here.fog;
+    }
+    // Lightning: a flicker of hard white light over everything.
+    if (lightning > 0.0f) {
+        env.ambientIntensity += 1.6f * lightning;
+        env.skyHorizon += glm::vec3(0.55f, 0.58f, 0.7f) * lightning;
+        env.skyZenith += glm::vec3(0.45f, 0.48f, 0.6f) * lightning;
+    }
+}
 
 SkyHere skyAt(const glm::vec3& p, float time, float baseCloudCover)
 {
@@ -59,6 +95,8 @@ SkyHere skyAt(const glm::vec3& p, float time, float baseCloudCover)
 
 glm::vec3 windAt(const glm::vec3& p, float time)
 {
+    if (g_active)
+        return g_active->windAt(p);
     // The prevailing wind turns slowly over the hours and from place to place.
     const glm::vec2 q = glm::vec2(p.x, p.z) / 12000.0f + glm::vec2(time, -time * 0.6f) / 9000.0f;
     const float heading = 6.2832f * (noise2(q + glm::vec2(3.7f, 9.1f)) * 1.3f);
@@ -74,9 +112,11 @@ glm::vec3 windAt(const glm::vec3& p, float time)
     return glm::vec3(std::cos(heading + wobble), 0.0f, std::sin(heading + wobble)) * speed;
 }
 
-void applyRegionalSky(const glm::vec3& camera, redline::Environment& env)
+void applyRegionalSky(const glm::vec3& camera, redline::Environment& env, const weather::WeatherHere* here)
 {
-    const SkyHere s = skyAt(camera, env.time, env.cloudCover);
+    SkyHere s = skyAt(camera, env.time, env.cloudCover);
+    if (here)
+        s.cloudCover = std::clamp(here->cloudCover + 0.3f * (s.cloudCover - env.cloudCover), 0.0f, 1.0f);
     env.cloudCover = s.cloudCover;
     env.cloudDensity = s.cloudDensity;
     env.aurora = s.aurora;

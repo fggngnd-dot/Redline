@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 #include <redline/Textures.h>
+#include <redline/anim/Skeleton.h>
 
 namespace sandbox {
 
@@ -113,6 +114,29 @@ int physicsBoneFor(const std::string& name)
     if (starts("lowerleg")) return side(ShinL, ShinR);
     if (starts("foot") || starts("toe")) return side(FootL, FootR);
     return Head; // neck, head, face, eyes, tongue...
+}
+
+// Which bone of the full 52-bone skeleton (anim/Skeleton.h) a MakeHuman bone
+// moves with: the physics bone, or a hand, finger, toe or helper bone.
+int skeletonBoneFor(const std::string& name)
+{
+    namespace A = redline::anim;
+    const bool left = name.size() > 2 && name.compare(name.size() - 2, 2, ".L") == 0;
+    const A::Side s = left ? A::Side::Left : A::Side::Right;
+    auto starts = [&](const char* p) { return name.rfind(p, 0) == 0; };
+    auto detail = [](int d) { return BoneCount + d; };
+    if (starts("spine03") || starts("spine02")) return detail(A::Spine1);
+    if (starts("neck")) return detail(A::Neck);
+    if (starts("clavicle") || starts("shoulder")) return detail(left ? A::ClavicleL : A::ClavicleR);
+    if (starts("wrist") || starts("metacarpal")) return detail(A::handBone(s));
+    if (starts("finger") && name.size() > 8) {
+        // finger1-1 .. finger5-3: 1 = thumb .. 5 = little; joint 1 = knuckle .. 3 = tip.
+        const int f = name[6] - '1', j = name[8] - '1';
+        if (f >= 0 && f < A::kFingers && j >= 0 && j < A::kFingerJoints)
+            return detail(A::fingerBone(s, f, j));
+    }
+    if (starts("toe")) return detail(left ? A::ToeL : A::ToeR);
+    return physicsBoneFor(name);
 }
 
 struct Corner { int v, vt; };
@@ -270,18 +294,74 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                                      glm::translate(glm::mat4(1.0f), -j);
     }
 
-    // --- Weights: MakeHuman's 160-odd bones folded onto the 14 physics bones ---
+    // --- Detail bones (hands, fingers, toes, helpers), after the 14 physics bones ---
+    // Each sits on its parent at the offset between their MakeHuman joints, in
+    // the frame of the physics bone it hangs from (the detail bones keep that
+    // bone's orientation at rest), so at rest the skin is exactly where it was.
+    {
+        namespace A = redline::anim;
+        auto detailJoint = [&](int d, glm::vec3& p) -> bool {
+            const char* side = (d == A::ClavicleL || (d >= A::HandL && d <= A::PinkyL3) || d == A::ToeL) ? ".L" : ".R";
+            if (d == A::ClavicleL || d == A::ClavicleR)
+                return joint(std::string("clavicle") + side + "____head", p);
+            if (d == A::HandL || d == A::HandR)
+                return joint(std::string("wrist") + side + "____head", p);
+            if (d == A::ToeL || d == A::ToeR) {
+                glm::vec3 sum(0.0f), q;
+                int n = 0;
+                for (int t = 1; t <= 5; ++t)
+                    if (joint("toe" + std::to_string(t) + "-1" + side + "____head", q)) {
+                        sum += q;
+                        ++n;
+                    }
+                p = n ? sum / float(n) : glm::vec3(0.0f);
+                return n > 0;
+            }
+            const int first = (d <= A::PinkyL3) ? A::ThumbL1 : A::ThumbR1;
+            const int f = (d - first) / A::kFingerJoints, j = (d - first) % A::kFingerJoints;
+            return joint("finger" + std::to_string(f + 1) + "-" + std::to_string(j + 1) + side + "____head", p);
+        };
+        // A joint's position in its physics bone's frame (metres, from that bone's joint).
+        std::array<glm::vec3, A::DetailCount> local{};
+        auto localOf = [&](int skeletonBone) {
+            return skeletonBone < BoneCount ? glm::vec3(0.0f) : local[size_t(skeletonBone - BoneCount)];
+        };
+        out.inverseBind.resize(size_t(A::kSkeletonBones), glm::mat4(1.0f));
+        for (int d = 0; d < A::DetailCount; ++d) {
+            const int parent = A::detailBone(d).parent;
+            const int core = A::coreBoneOf(BoneCount + d);
+            glm::vec3 j;
+            if (d == A::Spine1 || d == A::Neck || !detailJoint(d, j))
+                local[size_t(d)] = localOf(parent); // a helper turning about its parent's joint
+            else
+                local[size_t(d)] = glm::vec3(out.inverseBind[size_t(core)] * glm::vec4(j, 1.0f));
+            const glm::vec3 offset = local[size_t(d)] - localOf(parent);
+            out.inverseBind[size_t(BoneCount + d)] =
+                glm::translate(glm::mat4(1.0f), -offset) * out.inverseBind[size_t(parent)];
+        }
+        out.firstDetailBone = BoneCount;
+        out.detailRig = std::make_shared<const A::DetailRig>(A::DetailRig::fromInverseBind(out.inverseBind, BoneCount, rig.scale()));
+    }
+    constexpr int kSkinBones = redline::anim::kSkeletonBones;
+
+    // --- Weights: MakeHuman's 160-odd bones on the 52-bone skeleton (vs), and
+    // folded onto the 14 physics bones (vw: what the clothes are decided by) ---
     std::vector<std::array<float, BoneCount>> vw(pos.size());
+    std::vector<std::array<float, kSkinBones>> vs(pos.size());
     for (auto& w : vw) w.fill(0.0f);
+    for (auto& w : vs) w.fill(0.0f);
     {
         const size_t at = weightText.find("\"weights\"");
         const auto lists = namedNumberArrays(weightText.substr(at == std::string::npos ? 0 : at + 9));
         for (const auto& [name, nums] : lists) {
             const int pb = physicsBoneFor(name);
+            const int sb = skeletonBoneFor(name);
             for (size_t k = 0; k + 1 < nums.size(); k += 2) {
                 const size_t vi = size_t(nums[k]);
-                if (vi < vw.size())
+                if (vi < vw.size()) {
                     vw[vi][size_t(pb)] += float(nums[k + 1]);
+                    vs[vi][size_t(sb)] += float(nums[k + 1]);
+                }
             }
         }
     }
@@ -456,8 +536,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         out.bindPose.vertices.push_back(v);
         out.bindPose.bounds.include(v.position);
         // Up to four strongest bones.
-        std::array<std::pair<float, int>, BoneCount> order;
-        for (int b = 0; b < BoneCount; ++b) order[size_t(b)] = {vw[size_t(c.v)][size_t(b)], b};
+        std::array<std::pair<float, int>, kSkinBones> order;
+        for (int b = 0; b < kSkinBones; ++b) order[size_t(b)] = {vs[size_t(c.v)][size_t(b)], b};
         std::partial_sort(order.begin(), order.begin() + 4, order.end(), std::greater<>());
         redline::SkinWeights sw;
         float total = 0.0f;
@@ -701,6 +781,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         addHair(hairFull, out);
         if (lightHair) {
             lightHair->inverseBind = out.inverseBind;
+            lightHair->firstDetailBone = out.firstDetailBone;
+            lightHair->detailRig = out.detailRig;
             lightHair->bindPose = {};
             lightHair->weights.clear();
             addHair(growHair(scalp, look, 0.16f, seed), *lightHair);
@@ -735,6 +817,8 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
     const redline::MeshData& src = body.bindPose;
     redline::SkinnedMeshData out;
     out.inverseBind = body.inverseBind;
+    out.firstDetailBone = body.firstDetailBone;
+    out.detailRig = body.detailRig;
     if (src.vertices.empty())
         return out;
     // The bind pose is in the model's own units: work the cell size out from its height.
@@ -761,7 +845,7 @@ redline::SkinnedMeshData simplifyBody(const redline::SkinnedMeshData& body, floa
         uint64_t key = uint64_t(q.x & 0x3FF) | (uint64_t(q.y & 0x3FF) << 10) | (uint64_t(q.z & 0x3FF) << 20);
         key |= uint64_t(int(v.material + 0.5f) & 0x1F) << 30;
         key |= uint64_t(int(v.layer + 1.5f) & 0xFF) << 35;
-        key |= uint64_t(w.bone[0] & 0x1F) << 43;
+        key |= uint64_t(redline::anim::coreBoneOf(w.bone[0]) & 0x1F) << 43; // fingers may merge into the hand
         key |= (uint64_t(v.color.r * 255.0f) & 0xFF) << 48;
         key |= (uint64_t(v.color.b * 255.0f) & 0xFF) << 56;
         auto it = clusterOf.find(key);

@@ -32,6 +32,7 @@
 #include "damage/Wounds.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -91,6 +92,7 @@ enum class ResponderLook {
     Lineworker,      // ComEdy Electric: yellow hi-vis, denim
     AnimalControl,   // Animal Scare & Control: khaki
     PestControl,     // Bureau of Rodent Relations: dark green
+    Builder, Builder2, BuilderFemale, // building trades: hi-vis vests over work shirts, jeans, boots
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
@@ -257,6 +259,7 @@ struct Pedestrian {
     float activityFor = 0.0f;    // Idle: seconds until they finish and move on (0: a short pause)
     float activityBlend = 0.0f;  // how far it's faded in (walking: the arms; standing: from the walk)
     motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
+    redline::anim::HandGrips hands; // what each hand is closed round (motion/Hands.h), easing between grips
     motion::Gait style = motion::Gait::Normal; // their walk when nothing's wrong (cool, relaxed, sad...)
     bool jogger = false;
     uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)
