@@ -10,7 +10,11 @@
 //     within their triangle budgets;
 //   * the level-of-detail picks run on without gaps: at every distance the
 //     levels drawn add up to one whole tree (no flicker, no doubled trees);
-//   * a block's merged far mesh holds every tree's distant shape.
+//   * a block's merged far mesh holds every tree's distant shape;
+//   * the wind trees and grass bend in is the weather's own, where they
+//     stand: a storm's gust front far off doesn't touch a calm wood, and
+//     a forced wind (--wind) overrides it;
+//   * a knocked tree swings the way it was pushed and settles within seconds.
 //
 // Run RedlineTreeChecks; it prints what happened and returns non-zero if any check failed.
 
@@ -21,6 +25,8 @@
 #include "trees/TreeField.h"
 #include "trees/TreeSpots.h"
 #include "wild/WildCountry.h"
+#include "Weather.h"
+#include "weather/WeatherSystem.h"
 
 #include <chrono>
 #include <cmath>
@@ -80,7 +86,7 @@ int main()
             }
             for (size_t i = 0; i < a.size(); ++i) {
                 const TreeSpot& s = a[i];
-                if (i < b.size() && (glm::distance(s.base, b[i].base) > 1e-4f || s.kind != b[i].kind || s.variant != b[i].variant))
+                if (i < b.size() && (glm::distance(s.base, b[i].base) > 1e-4f || s.species != b[i].species || s.variant != b[i].variant))
                     ++differ;
                 const glm::vec2 p{s.base.x, s.base.z};
                 badCorridor += world.roads().onCorridor(p, 5.9f);
@@ -90,10 +96,10 @@ int main()
                 badSlope += glm::length(world.island().slopeAt(p)) > 1.25f;
                 if (mountain > 0.3f) {
                     ++mountainTrees;
-                    mountainConifers += s.kind == TreeKind::Conifer;
+                    mountainConifers += isConifer(s.species);
                 } else if (s.base.y < 60.0f) {
                     ++lowTrees;
-                    lowConifers += s.kind == TreeKind::Conifer;
+                    lowConifers += isConifer(s.species);
                 }
                 if (s.variant >= kVariants || s.scale <= 0.3f || s.scale > 2.0f)
                     ++differ;
@@ -116,14 +122,14 @@ int main()
     check(spotMs / double(std::max<size_t>(blocks, 1)) < 5.0, "working out a block's trees is quick (ms)", spotMs / double(std::max<size_t>(blocks, 1)));
 
     std::printf("Levels of detail\n");
-    for (int k = 0; k < kTreeKinds; ++k) {
+    for (int k = 0; k < kSpecies; ++k) {
         size_t tris[kTreeLods] = {0, 0, 0};
         for (int v = 0; v < kVariants; ++v)
             for (int l = 0; l < kTreeLods; ++l)
-                tris[l] += buildTree(TreeKind(k), v, l).indices.size() / 3;
+                tris[l] += buildTree(Species(k), v, l).indices.size() / 3;
         for (int l = 0; l < kTreeLods; ++l)
             tris[l] /= kVariants;
-        const char* name = k == 0 ? "conifer" : "broadleaf";
+        const char* name = speciesName(Species(k));
         std::printf("  %s: %zu / %zu / %zu triangles per tree\n", name, tris[0], tris[1], tris[2]);
         check(tris[0] > tris[1] * 3, std::string(name) + ": level 1 under a third of the full tree (level 0 tris)", double(tris[0]));
         check(tris[1] >= tris[2] && tris[2] < 200, std::string(name) + ": the distant shape is light (tris)", double(tris[2]));
@@ -157,11 +163,11 @@ int main()
             wildTreeSpots(world, plan, a);
             size_t expect = 0;
             for (const TreeSpot& s : a)
-                expect += buildTree(s.kind, s.variant, 2).indices.size();
+                expect += buildTree(s.species, s.variant, 2).indices.size();
             // Merge by hand from buildTree (TreeLibrary::build needs a renderer).
             redline::MeshData merged;
             for (const TreeSpot& s : a) {
-                const redline::MeshData d = buildTree(s.kind, s.variant, 2);
+                const redline::MeshData d = buildTree(s.species, s.variant, 2);
                 const auto first = uint32_t(merged.vertices.size());
                 const glm::mat3 r = spotRotation(s);
                 for (redline::Vertex v : d.vertices) {
@@ -185,6 +191,54 @@ int main()
         }
         if (done)
             break;
+    }
+
+    std::printf("Wind\n");
+    {
+        const glm::vec3 forced{4.0f, 0.0f, -2.0f};
+        const glm::vec3 f = localWindAt({100.0f, 10.0f, 100.0f}, 50.0f, &forced);
+        check(f.x == 4.0f && f.z == -2.0f && f.y == 0.0f, "a forced wind is used as given", 0.0);
+        const glm::vec3 p{-5024.0f, 370.0f, -2450.0f};
+        const glm::vec3 old = windAt(p, 50.0f), here = localWindAt(p, 50.0f, nullptr);
+        check(glm::distance(glm::vec2(old.x, old.z), glm::vec2(here.x, here.z)) < 1e-4f,
+              "without the weather engine: the old regional wind", 0.0);
+        weather::WeatherSystem w(11);
+        w.setRegime(weather::Regime::Fair, true);
+        w.spawnStorm({0.0f, 0.0f}, weather::CellKind::Thunderstorm, 0.9f);
+        setActiveWeather(&w);
+        const weather::Cell c = w.cells().front();
+        float strongest = 0.0f, deepest = 0.0f;
+        for (float r = 0.0f; r < 6000.0f; r += 100.0f)
+            for (float a = 0.0f; a < 6.28f; a += 0.4f) {
+                const glm::vec3 q{c.pos.x + std::cos(a) * r, 5.0f, c.pos.y + std::sin(a) * r};
+                const glm::vec3 lw = localWindAt(q, 50.0f, nullptr);
+                if (r < 4000.0f) {
+                    strongest = std::max(strongest, glm::length(glm::vec2(lw.x, lw.z)));
+                    deepest = std::max(deepest, lw.y);
+                }
+            }
+        const glm::vec3 far = localWindAt({c.pos.x + 9000.0f, 5.0f, c.pos.y + 9000.0f}, 50.0f, nullptr);
+        setActiveWeather(nullptr);
+        std::printf("  storm: strongest %.1f m/s, gust front %.2f; 12.7 km away %.1f m/s, gust front %.2f\n", strongest, deepest,
+                    glm::length(glm::vec2(far.x, far.z)), far.y);
+        check(strongest > glm::length(glm::vec2(far.x, far.z)) + 3.0f, "trees by a storm feel its winds, a far wood doesn't (m/s more)",
+              strongest - glm::length(glm::vec2(far.x, far.z)));
+        check(far.y < 0.05f, "no gust front far from the storm", far.y);
+    }
+    {
+        const glm::vec2 dir{1.0f, 0.0f};
+        const glm::vec2 first = shakeWind(dir, 8.0f, 0.1f);
+        float peak = 0.0f, late = 0.0f;
+        for (float t = 0.0f; t < 4.0f; t += 0.02f) {
+            const float m = glm::length(shakeWind(dir, 8.0f, t));
+            peak = std::max(peak, m);
+            if (t > 3.0f)
+                late = std::max(late, m);
+        }
+        check(first.x > 0.0f, "a knocked tree first swings the way it was pushed", first.x);
+        check(late < peak * 0.05f, "and settles within 3 s (share of the first swing)", peak > 0.0f ? late / peak : 1.0);
+        check(glm::length(shakeWind(dir, 8.0f, 4.5f)) == 0.0f, "and is still after 4 s", 0.0);
+        check(glm::length(shakeWind(dir, 2.0f, 0.2f)) < glm::length(shakeWind(dir, 12.0f, 0.2f)), "a harder knock, a bigger swing", 0.0);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll tree checks passed\n", g_failures);

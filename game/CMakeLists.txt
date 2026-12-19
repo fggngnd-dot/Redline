@@ -112,6 +112,8 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/trees/Species.cpp
+    src/trees/Species.h
     src/trees/TreeSpots.cpp
     src/trees/TreeSpots.h
     src/trees/TreeField.cpp

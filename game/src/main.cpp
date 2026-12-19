@@ -5020,16 +5020,25 @@ int run(int argc, char** argv)
             }
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
-        grass.draw(instances, viewPos);
+        const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
+        grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
+            trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
-            trees.draw(*world.world, streamer, viewPos, instances);
+            // Anything pushing through the woods shakes the trees it touches.
+            std::vector<sandbox::trees::Bumper> movers;
+            movers.push_back({sim.player().feet() + glm::vec3(0.0f, 0.9f, 0.0f), sim.player().velocity(), 0.35f});
+            for (const auto& car : sim.cars().cars())
+                if (car && car->vehicle && glm::distance(car->vehicle->state().position, viewPos) < 200.0f)
+                    movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
+            trees.bump(*world.world, movers, environment.time);
+            trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
-                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu\n", frame, ts.blocks,
-                            ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks);
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, shaking %zu\n", frame,
+                            ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.shaking);
             }
         }
         if (opt.clutter) {
