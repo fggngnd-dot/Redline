@@ -160,6 +160,10 @@ public:
     bool pickFightWithPlayer(PedestrianSystem& peds, const glm::vec3& near, uint8_t weapon, float radius = 30.0f);
     // A pedestrian starts fighting `target` (0 = the player).
     void engage(Pedestrian& p, uint32_t target, bool targetIsPlayer, bool argueFirst);
+    // Someone who just saw Teo's weapon: a tough guy close by (trained, or a hothead
+    // half the time) who isn't being aimed at goes for it instead of running. True if
+    // they did (they're now in the fight; the gun grab happens at arm's length).
+    bool tryDisarm(Pedestrian& p, const glm::vec3& playerFeet, bool aimedAt, bool gun);
 
     bool enabled = true;
     bool ambient = true;       // strangers fight on the street now and then

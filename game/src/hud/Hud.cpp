@@ -108,7 +108,7 @@ void gatherThreats(const Simulation& sim, glm::vec2 me, std::vector<Threat>& out
     // Anyone whose detection meter is filling for you (stealth): suspicious, so yellow.
     if (sim.stealthEnabled)
         for (const auto& [id, w] : sim.stealth().watchers()) {
-            if (w.camera || w.officer || w.state == stealth::Alert::Unaware || w.meter < 0.12f)
+            if (w.camera || w.officer || w.state == stealth::Alert::Unaware || w.meter < 0.3f)
                 continue;
             for (const auto& pp : sim.pedestrians().people())
                 if (pp->id == id) {

@@ -54,6 +54,9 @@ struct Act {
     std::string what;
 };
 
+constexpr float kGlanceMeter = 0.15f; // what hearing someone alone can do (below Suspicious)
+constexpr float kWeaponFill = 2.2f;   // weapons register this much faster than odd behaviour
+
 Act actOf(const StealthInputs& in, float nearest)
 {
     Act a;
@@ -510,10 +513,13 @@ void Stealth::stepWatchers(const World& world, const power::PowerGrid* grid, Ped
     auto update = [&](Watcher& w, float sight, float rateScale) {
         w.touched = time;
         w.seeing = sight;
-        const float gain = hidden ? 0.0f : sight * act.level * fillRate * rateScale;
+        // A weapon is not a puzzle: it takes a moment to register, not a long stare.
+        const float weaponRate = act.kind == StealthAlert::Kind::SawWeapon && act.level >= 0.5f ? kWeaponFill : 1.0f;
+        const float gain = hidden ? 0.0f : sight * act.level * fillRate * rateScale * weaponRate;
         if (gain > 1e-4f) {
             // What they're seeing sets how far it can go ("creeping about" only makes them wonder).
             w.cap = act.cap;
+            w.weapon = act.kind == StealthAlert::Kind::SawWeapon;
             if (w.meter < act.cap)
                 w.meter = std::min(act.cap, w.meter + gain * dt);
             w.lastKnown = in.feet;
@@ -534,7 +540,9 @@ void Stealth::stepWatchers(const World& world, const power::PowerGrid* grid, Ped
         if (!hidden && m_noise > 0.0f && sight < 0.05f) {
             const float range = m_noise * (w.officer ? 1.25f : 1.0f);
             if (Pedestrian* p = people.find(w.id); p && glm::length(xz(p->position - in.feet)) < range) {
-                w.meter = std::max(w.meter, std::min(0.3f, w.meter + 0.6f * dt));
+                // A glance, nothing more: footsteps alone never make anyone suspicious (playtest:
+                // everyone stopping to stare whenever Teo jogged past).
+                w.meter = std::max(w.meter, std::min(kGlanceMeter, w.meter + 0.6f * dt));
                 w.lastKnown = in.feet;
             }
         }
@@ -644,7 +652,7 @@ void Stealth::stepWatchers(const World& world, const power::PowerGrid* grid, Ped
                     p.orders = {};
                 }
                 p.orders.hasFace = true;
-                if (w.state == Alert::Investigating && sight < 0.05f) {
+                if (w.state == Alert::Investigating && sight < 0.05f && !w.weapon) {
                     // Lost sight of you: go and look where you were.
                     p.orders.hasGoal = true;
                     p.orders.goal = xz(w.lastKnown);
