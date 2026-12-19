@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <functional>
 #include <glm/geometric.hpp>
@@ -188,8 +189,15 @@ void geometry(const World& w, const Run& road)
 
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    // All of it, or just the scenes with this in their name: RedlinePursuitChecks helicopter
+    auto scene = [&](const char* name) {
+        if (argc > 1 && !std::strstr(name, argv[1]))
+            return false;
+        std::printf("%s:\n", name);
+        return true;
+    };
     WorldSettings settings;
     auto world = std::make_shared<const World>(settings);
     Simulation::deterministic = true; // same game every run
@@ -227,8 +235,7 @@ int main()
         return n;
     };
 
-    std::printf("A PIT:\n");
-    {
+    if (scene("A PIT")) {
         startAt(45.0f);
         services.requestTrafficStop(false); // a patrol car right behind
         run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
@@ -241,8 +248,7 @@ int main()
         check(services.pit().lastSpun, "the car was spun round", services.pit().spun);
     }
 
-    std::printf("Over a spike strip:\n");
-    {
+    if (scene("Over a spike strip")) {
         startAt(45.0f);
         const glm::vec2 line = streets::junctionCentre(*world, road.lx, road.lz) + dir * 80.0f, across = rightOf(dir) * 6.5f;
         const uint32_t strip = services.throwSpikes(*world, line + across, line - across, sim.time());
@@ -255,8 +261,7 @@ int main()
         check(services.spikeStrips().empty(), "and the strip is off the road", double(services.spikeStrips().size()));
     }
 
-    std::printf("Into a roadblock:\n");
-    {
+    if (scene("Into a roadblock")) {
         startAt(45.0f);
         const int spikedBefore = services.timesSpiked();
         services.requestRoadblock(4, 2);
@@ -277,8 +282,7 @@ int main()
         check(services.timesSpiked() > spikedBefore, "and it went over them", services.timesSpiked() - spikedBefore);
     }
 
-    std::printf("A long chase (cars on their way get ahead of it):\n");
-    {
+    if (scene("A long chase (cars on their way get ahead of it)")) {
         startAt(14.0f, false);
         sim.reportPlayer(4);
         const int before = services.roadblock().setUp;
@@ -313,8 +317,7 @@ int main()
         check(heard("roadblock"), "it went out on the radio", 0);
     }
 
-    std::printf("Boxed in:\n");
-    {
+    if (scene("Boxed in")) {
         startAt(45.0f);
         services.requestTrafficStop(false);
         run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
@@ -323,6 +326,79 @@ int main()
         const float took = run(sim, 60.0f, brakeInput, [&] { return sim.busted(); });
         check(heard("Out of the car"), "the officers got out and came up to the car", took);
         check(sim.busted(), "and pulled the driver out: busted at the wheel", took);
+    }
+
+    if (scene("A speed trap")) {
+        startAt(14.0f);
+        services.requestSpeedTrap(2);
+        run(sim, 1.0f, brakeInput);
+        bool parked = false;
+        for (const auto& u : services.units())
+            for (const auto& a : sim.traffic().agents())
+                if (u->trap && a->id == u->agent)
+                    parked = a->hold && !a->lightsOn;
+        check(parked, "a patrol car sits at the kerb with its lights off", parked);
+        run(sim, 12.0f, Driver{sim, lane, dir, 10.0f}, [&] { return services.trafficStop().active(); });
+        check(!services.trafficStop().active(), "driving by at the limit: nothing", 0);
+        startAt(14.0f);
+        services.requestSpeedTrap(2);
+        const float took = run(sim, 14.0f, Driver{sim, lane, dir, 22.0f}, [&] { return services.trafficStop().active(); });
+        check(heard("Speed trap! Clocked at"), "speeding by: clocked", took);
+        check(services.trafficStop().active(), "and lit up", took);
+    }
+
+    if (scene("The helicopter")) {
+        startAt(14.0f);
+        sim.reportPlayer(3);
+        sim.godMode = true;
+        services.arrests = false;
+        const auto& air = services.air();
+        const int before = air.sorties;
+        const glm::vec3 pad = air.position;
+        float took = run(sim, 240.0f, brakeInput, [&] {
+            services.wanted().sighting(sim.playerCar() ? sim.playerCar()->current.position : home, sim.time(), {});
+            return air.phase == AirUnit::Phase::OnStation;
+        });
+        check(air.phase == AirUnit::Phase::OnStation && air.sorties == before + 1, "it took off from its pad and flew in (seconds)", took);
+        check(took > 20.0f && glm::length(pad - air.position) > 50.0f, "the whole way (metres)", glm::length(pad - air.position));
+        // Along a long stretch at speed: it keeps up, and never goes through anything.
+        startAt(14.0f);
+        sim.reportPlayer(3);
+        services.requestAir();
+        float lowest = 1e9f, furthest = 0.0f;
+        int seen = 0, steps = 0;
+        run(sim, 25.0f, Driver{sim, lane, dir, 16.0f}, [&] {
+            const glm::vec3 p = air.position, q = air.previousPosition;
+            if (steps > 2 && sim.physics().castRay(q, p).hit)
+                lowest = -1.0f;
+            if (const auto down = sim.physics().castRay(p, p - glm::vec3(0, 400, 0)); down.hit)
+                lowest = std::min(lowest, down.fraction * 400.0f);
+            if (sim.playerCar())
+                furthest = std::max(furthest, glm::length(glm::vec2(p.x - sim.playerCar()->current.position.x, p.z - sim.playerCar()->current.position.z)));
+            seen += air.eyesOn;
+            ++steps;
+            return false;
+        });
+        check(lowest > 8.0f, "flying clear of every roof (metres)", lowest);
+        check(furthest < 220.0f, "it stays with the chase (metres)", furthest);
+        check(seen > steps / 3, "with eyes on the car much of the time (%)", 100.0 * seen / std::max(steps, 1));
+        check(heard("Air One"), "and the dispatcher passes it on", 0);
+        // Night: the searchlight finds you, and goes with you.
+        sim.setDaylight(0.0f);
+        float off = 1e9f;
+        run(sim, 12.0f, brakeInput, [&] {
+            if (air.eyesOn && sim.playerCar())
+                off = std::min(off, glm::length(glm::vec2(air.lightAim.x - sim.playerCar()->current.position.x,
+                                                          air.lightAim.z - sim.playerCar()->current.position.z)));
+            return false;
+        });
+        check(air.lightOn && off < AirUnit::kLightRadius, "at night its searchlight is on the car (metres off)", off);
+        sim.setDaylight(1.0f);
+        services.standDown();
+        took = run(sim, 300.0f, idleInput, [&] { return air.phase == AirUnit::Phase::Parked; });
+        check(air.phase == AirUnit::Phase::Parked, "called off, it flies home and lands (seconds)", took);
+        services.arrests = true;
+        sim.godMode = false;
     }
 
     std::printf("\n%s (%d failed)\n", g_failures ? "SOME CHECKS FAILED" : "all pursuit checks passed", g_failures);

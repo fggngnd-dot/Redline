@@ -331,6 +331,7 @@ public:
     const std::vector<std::pair<glm::vec3, float>>& powerSparks() const { return m_powerSparks; }
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
+    const redline::physics::PhysicsWorld& physics() const { return *m_physics; }
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }

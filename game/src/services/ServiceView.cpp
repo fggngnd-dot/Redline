@@ -1,4 +1,5 @@
 #include "ServiceView.h"
+#include "HelicopterModel.h"
 
 #include "../Simulation.h"
 #include "../combat/WeaponMeshes.h"
@@ -141,9 +142,68 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     return m_bars.emplace(model, std::move(bar)).first->second;
 }
 
+// Air One: the machine, its lights, and the searchlight.
+void ServiceView::drawAir(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out,
+                          std::vector<redline::LocalLight>* lights)
+{
+    const AirUnit& a = sim.services().air();
+    const glm::vec3 pos = glm::mix(a.previousPosition, a.position, blend);
+    if (!a.based || glm::length(pos - viewPos) > 1800.0f)
+        return;
+    if (!m_heli) {
+        m_heli = upload(heli::body());
+        m_heliRotor = upload(heli::mainRotor());
+        m_heliTail = upload(heli::tailRotor());
+        m_heliWhite = upload(heli::lamp({1.0f, 0.97f, 0.9f}));
+        m_heliRed = upload(heli::lamp({1.0f, 0.05f, 0.03f}));
+        m_heliGreen = upload(heli::lamp({0.05f, 1.0f, 0.2f}));
+    }
+    const float yaw = a.previousYaw + std::remainder(a.yaw - a.previousYaw, 2.0f * kPi) * blend;
+    const glm::mat3 r = yawMat(yaw) * glm::mat3_cast(glm::angleAxis(a.pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(a.roll, glm::vec3(0, 0, 1)));
+    out.push_back({m_heli.get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
+    // The blades: 390 turns a minute, the tail's about five times that.
+    const float spin = a.rotor * a.rotor;
+    const float turn = std::fmod(time * 40.8f * spin, 2.0f * kPi), tail = std::fmod(time * 210.0f * spin, 2.0f * kPi);
+    out.push_back({m_heliRotor.get(), r * glm::mat3_cast(glm::angleAxis(-turn, glm::vec3(0, 1, 0))), pos + r * heli::kHub});
+    out.push_back({m_heliTail.get(), r * glm::mat3_cast(glm::angleAxis(tail, glm::vec3(1, 0, 0))), pos + r * heli::kTail});
+    if (a.rotor <= 0.0f)
+        return;
+    // Red left, green right (+X is the pilot's left), and a white strobe on the fin.
+    out.push_back({m_heliRed.get(), glm::mat3(0.045f), pos + r * glm::vec3(1.1f, 0.45f, -5.15f)});
+    out.push_back({m_heliGreen.get(), glm::mat3(0.045f), pos + r * glm::vec3(-1.1f, 0.45f, -5.15f)});
+    if (std::fmod(time, 1.1f) < 0.07f)
+        out.push_back({m_heliWhite.get(), glm::mat3(0.09f), pos + r * glm::vec3(0.0f, 1.58f, -7.35f)});
+    if (!a.lightOn)
+        return;
+    const glm::vec3 from = pos + r * heli::kSearchlight;
+    glm::vec3 aim = glm::mix(a.previousLightAim, a.lightAim, blend);
+    if (const redline::physics::RayHit hit = sim.physics().castRay(from, aim); hit.hit)
+        aim = hit.point; // a roof in the way
+    const float length = glm::length(aim - from);
+    if (length < 2.0f)
+        return;
+    const glm::vec3 d = (aim - from) / length;
+    out.push_back({m_heliWhite.get(), glm::mat3(0.13f), from});
+    if (lights) {
+        // The last stretch of the beam (lamps cast no shadows: from up there it would
+        // shine through whatever it passes), wide enough to leave the same pool.
+        const float back = std::min(length * 0.9f, 55.0f);
+        redline::LocalLight beam;
+        beam.position = aim - d * back;
+        beam.direction = d;
+        beam.radius = back + 25.0f;
+        beam.color = glm::vec3(0.95f, 0.98f, 1.0f) * 42000.0f;
+        const float half = std::atan(AirUnit::kLightRadius / back);
+        beam.cosOuter = std::cos(half * 1.12f);
+        beam.cosInner = std::cos(half * 0.8f);
+        lights->push_back(beam);
+    }
+}
+
 void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos, float time,
                        std::vector<MeshInstance>& out, std::vector<redline::LocalLight>* lights)
 {
+    drawAir(sim, blend, viewPos, time, out, lights);
     // Police dogs out of their cars.
     {
         using namespace wildlife;

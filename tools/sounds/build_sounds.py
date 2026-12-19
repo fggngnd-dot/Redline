@@ -78,6 +78,7 @@ SOUNDS = [
     ('cars/horn_start', 'hit', [T(217138, 0.02, 0.42)]),
     ('cars/honk', 'hit', [T(719428, 0.98, 1.30), T(719428, 1.98, 2.48), T(217138, 0.02, 1.50), T(553150, 0.0, 4.4), T(553149, 0.0, 3.0)]),
     ('cars/siren_police', 'loop', [T(159753, 1.0, 13.0)]),
+    ('cars/helicopter', 'loop', [T(181071, 1.0, 21.0)]),  # a real police helicopter, hovering
     ('cars/siren_ambulance', 'loop', [T(445344, 14.0, 26.0)]),
     ('cars/siren_fire', 'loop', [T(619087, 13.0, 21.0)]),
     # Front end

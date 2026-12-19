@@ -1680,6 +1680,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     // Traffic law: what the driving broke, and what an officer at the window would find.
     ps.offences = std::move(m_offences);
     m_offences.clear();
+    ps.daylight = m_daylight;
     if (inCar) {
         ps.carOwned = m_playerCar->slot == 0 && !m_playerCar->keep && !m_services->record().stolen(m_playerCar->id, 1e30f);
         ps.darkCar = m_daylight < 0.25f && !m_playerCar->headlights;

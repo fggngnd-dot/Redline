@@ -85,6 +85,7 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Metal Hit 2 ](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/helicopter | [helicopter1.wav](https://freesound.org/people/dwareing/sounds/181071/) | dwareing | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | cars/honk | [CarHorn_Takes](https://freesound.org/people/BaggoNotes/sounds/719428/) | BaggoNotes | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk | [Car Horn Honk 01- Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553150/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
