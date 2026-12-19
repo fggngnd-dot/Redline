@@ -456,13 +456,14 @@ int main()
             return car->vehicle->state().forwardSpeed;
         };
         Car* fresh = site.cars->spawn(0, 1, {-200.0f, 0.05f, -300.0f}, 1.5707963f);
-        const float freshSpeed = drive(fresh, 12.0f);
+        // 20 s: long enough that the fresh car is well past what second gear can reach.
+        const float freshSpeed = drive(fresh, 20.0f);
         Car* shaft = site.cars->spawn(0, 1, {-200.0f, 0.05f, -250.0f}, 1.5707963f);
         DrivetrainDamage d;
         d.axleBroken[0] = true; // a front-driver's half-shafts
         shaft->vehicle->setDrivetrainDamage(d);
         const float shaftSpeed = drive(shaft, 3.0f);
-        std::printf("  full throttle: fresh %.0f km/h after 12 s; front shafts snapped %.1f km/h after 3 s at %.0f rpm\n",
+        std::printf("  full throttle: fresh %.0f km/h after 20 s; front shafts snapped %.1f km/h after 3 s at %.0f rpm\n",
                     double(freshSpeed * 3.6f), double(shaftSpeed * 3.6f), double(shaft->vehicle->state().rpm));
         check(std::abs(shaftSpeed) < 1.0f && shaft->vehicle->driveLost(), "snapped drive shafts: the engine revs, the car doesn't go",
               shaftSpeed);
@@ -478,8 +479,8 @@ int main()
         gears.topGear = 2;
         box->vehicle->setDrivetrainDamage(gears);
         box->vehicle->retune(models()[0].physics); // a handling reload mid-drive keeps the damage
-        const float boxSpeed = drive(box, 12.0f);
-        std::printf("  gearbox stuck in the low two: %.0f km/h after 12 s, gear %d, %.0f rpm\n", double(boxSpeed * 3.6f),
+        const float boxSpeed = drive(box, 20.0f);
+        std::printf("  gearbox stuck in the low two: %.0f km/h after 20 s, gear %d, %.0f rpm\n", double(boxSpeed * 3.6f),
                     box->vehicle->state().gear, double(box->vehicle->state().rpm));
         check(box->vehicle->state().gear <= 2 && boxSpeed < freshSpeed * 0.9f,
               "stripped gears: it tops out in 2nd, slower (kept through a handling reload)", boxSpeed);

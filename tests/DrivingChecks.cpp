@@ -626,7 +626,9 @@ int main()
             for (int i = 0; i < 60 * 120; ++i) {
                 if (i % 60 == 0)
                     target += 1.5f;
-                holdRig(r, target, -0.45f);
+                // Steer in over two seconds: a step at the wheel throws the load across in one jolt,
+                // and the test is after the steady turn's tipping point, not the turn-in's.
+                holdRig(r, target, -0.45f * std::min(1.0f, float(i) / 120.0f));
                 const glm::vec3 v = r.trailer->state().velocity;
                 const glm::vec3 flatV{v.x, 0.0f, v.z}, flatL{lastV.x, 0.0f, lastV.z};
                 float g = 0.0f;
