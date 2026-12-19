@@ -165,6 +165,14 @@ int main()
         }
     check(calling >= 20 && birdsCalling >= 12, "most of the roster has real calls", double(calling + birdsCalling));
     check(!bank.takes("snakes/rattle").empty() && !bank.takes("snakes/hiss").empty(), "rattlesnakes rattle, snakes hiss");
+    // Weather (W4): rain beds for each place you hear it from, storm wind, thunder near and far.
+    for (const char* bed : {"weather/rain_light", "weather/rain_heavy", "weather/rain_leaves", "weather/rain_roof", "weather/rain_window",
+                            "weather/wind_storm"}) {
+        const ClipPtr c = bank.get(bed);
+        check(c && c->channels == 2 && c->seconds() > 20.0f, std::string(bed) + " is a stereo bed", c ? double(c->seconds()) : 0.0);
+    }
+    check(bank.takes("weather/thunder_near").size() >= 4 && bank.takes("weather/thunder_far").size() >= 4,
+          "real thunder, cracks close by and rolls far off");
     for (const char* a : {"animals/wolf_howl", "animals/coyote", "animals/elk_bugle", "animals/boar_grunt", "animals/bear_growl", "animals/fox_scream"})
         check(!bank.takes(a).empty(), std::string(a) + " recorded");
 
