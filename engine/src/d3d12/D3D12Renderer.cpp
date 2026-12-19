@@ -99,6 +99,8 @@ struct FrameConstants {
     glm::vec4 bounce;          // x: bounce light strength, y: grime mask layer (-1 = off), z: grime strength
     glm::vec4 volume;          // volumetric light: sun strength, lamp strength, reach (m), haze forward scatter
     glm::vec4 wind;            // xy wind over the ground (m/s), z rain 0..1, w the grass cards' texture layer
+    glm::vec4 storm;           // storm severity, towering, stratus deck, lightning flash
+    glm::vec4 rainFx;          // rain rate (mm/h), cloud base (m), puddles, road water film (mm)
     glm::vec4 indoorMin[Renderer::kMaxIndoorVolumes]; // xyz: box corner (camera-relative)
     glm::vec4 indoorMax[Renderer::kMaxIndoorVolumes]; // xyz: other corner
     glm::vec4 indoorLight[Renderer::kMaxIndoorVolumes]; // rgb: the room's light
@@ -1690,6 +1692,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
+        fc.storm = env.storm;
+        fc.rainFx = env.rainFx;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
     }
     {

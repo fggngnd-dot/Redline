@@ -4644,7 +4644,7 @@ int run(int argc, char** argv)
                 if (frameEnv.rain > 0.0f) {
                     frameEnv.cloudCover = std::max(frameEnv.cloudCover, 0.55f + 0.25f * frameEnv.rain);
                     instances.push_back({rainDrops.get(), glm::mat3(1.0f), viewPos,
-                                         glm::vec4(0.22f + 0.2f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
+                                         glm::vec4(0.10f + 0.14f * frameEnv.rain, 0.0f, 0.0f, 32.0f + 256.0f)});
                 }
             }
             if (opt.aurora >= 0.0f) frameEnv.aurora = opt.aurora;

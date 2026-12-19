@@ -19,6 +19,14 @@ uniform vec4 uGradeHighlights; // rgb tint at white
 uniform float uCloudCover;   // 0 clear .. 1 overcast
 uniform float uCloudDensity; // how thick the clouds are (1 = fair-weather cumulus)
 uniform float uAurora;       // 0 .. 1: the northern lights (at night)
+uniform vec4 uStorm;   // weather here: x storm severity, y towering (cumulonimbus), z stratus deck, w lightning flash
+uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w water film on the road (mm)
+
+// Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
+// the mist and spray a downpour throws up (a 50 mm/h storm hides things past
+// ~800 m, like the storm reference). Grey: drops are far bigger than light's
+// wavelengths, so every colour fades alike.
+float rainSigma() { return uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0; }
 
 // The clustered light grid (Renderer::LightGrid): street lamps, headlights,
 // signs... Each cluster lists the lights that can reach it.
@@ -205,8 +213,10 @@ vec3 displayAdjust(vec3 c, vec4 settings, vec2 pixel, float seed)
 // uCloudCover (0 clear .. 1 overcast) and uCloudDensity come from the game,
 // which sets them for wherever the camera is (so weather can differ across
 // the island).
-const float kCloudBottom = 1500.0;
-const float kCloudTop = 3400.0;
+// The cloud base comes down in wet weather (uRainFx.y, ~300 m under a storm) and
+// storm towers reach 7+ km (uStorm.y).
+float cloudBottom() { return clamp(uRainFx.y, 250.0, 1500.0); }
+float cloudTop() { return cloudBottom() + mix(1900.0, 7000.0, clamp(uStorm.y, 0.0, 1.0)); }
 
 float hash13(vec3 p)
 {
@@ -228,7 +238,8 @@ float valueNoise3(vec3 p)
 
 float cloudDensity(vec3 p, float time, bool detail)
 {
-    float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
+    float bottom = cloudBottom();
+    float h = (p.y - bottom) / (cloudTop() - bottom);
     if (h < 0.0 || h > 1.0) return 0.0;
     vec2 wind = vec2(time * 7.0, time * 2.5);
     vec2 q = (p.xz + wind) * 0.00022;
@@ -237,12 +248,15 @@ float cloudDensity(vec3 p, float time, bool detail)
     float shape = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.25, min(1.0, 0.35 + weather * 0.8), h));
     float cover = max(uCloudCover, 0.0);
     float d = clamp((weather * shape - (1.0 - cover) * 0.85) / max(cover * 0.85, 0.05), 0.0, 1.0);
+    // A stratus deck (nimbostratus in rain): one low, lumpy sheet over everything.
+    float deck = uStorm.z * smoothstep(0.0, 0.03, h) * (1.0 - smoothstep(0.1, 0.25 + 0.5 * uStorm.y, h));
+    d = max(d, deck * (0.6 + 0.4 * weather));
     if (detail && d > 0.0) {
         vec3 w3 = vec3(wind.x, 0.0, wind.y);
         float n = valueNoise3((p + w3) * 0.0011) * 0.65 + valueNoise3((p + w3 * 1.3) * 0.0042) * 0.35;
         d = clamp(d * 1.5 - (1.0 - n) * 0.75, 0.0, 1.0);
     }
-    return d * uCloudDensity;
+    return d * uCloudDensity * (1.0 + 1.5 * uStorm.x); // rain-laden storm cloud is far denser
 }
 
 float phaseHG(float c, float g)
@@ -286,8 +300,9 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
 {
     vec3 sky = skyColor(dir) + starsAndAurora(dir, time);
     if (dir.y < 0.01 || uCloudCover <= 0.001 || uCloudDensity <= 0.0) return sky;
-    float t0 = max((kCloudBottom - cam.y) / dir.y, 0.0);
-    float t1 = (kCloudTop - cam.y) / dir.y;
+    float bottom = cloudBottom(), top = cloudTop();
+    float t0 = max((bottom - cam.y) / dir.y, 0.0);
+    float t1 = (top - cam.y) / dir.y;
     if (t1 <= 0.0 || t0 > 60000.0) return sky;
     t1 = min(t1, t0 + 14000.0);
     const int kSteps = 36;
@@ -306,10 +321,15 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
         float toward = 0.0;
         for (int j = 1; j <= 4; ++j)
             toward += cloudDensity(p + uSunDir * (float(j * j) * 70.0), time, false) * float(2 * j - 1) * 70.0;
+        float h = (p.y - bottom) / (top - bottom);
         float sunT = exp(-0.012 * toward);
+        sunT *= 1.0 - 0.9 * uStorm.x * (1.0 - h * h); // a storm's base sits under kilometres of cloud
         float powder = 1.0 - 0.65 * exp(-d * 5.0);
-        float h = (p.y - kCloudBottom) / (kCloudTop - kCloudBottom);
         vec3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
+        // Storm cloud: deep and full of water, it soaks up the light (the red most, so
+        // what gets through is the storm's green-grey); lightning lights it from inside.
+        scatter *= mix(vec3(1.0), vec3(0.45, 0.58, 0.5), uStorm.x * (1.0 - 0.5 * h));
+        scatter += vec3(0.75, 0.8, 1.0) * uStorm.w * 4.0 * (0.4 + 0.6 * valueNoise(p.xz * 0.0004 + vec2(uStorm.w * 3.0)));
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
         T *= stepT;
@@ -317,7 +337,7 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
     }
     vec3 c = sky * T + light;
     // Far-off clouds fade into the haze toward the horizon.
-    float haze = exp(-t0 * 0.000032);
+    float haze = exp(-t0 * (0.000032 + rainSigma()));
     return mix(skyColor(dir), c, haze);
 }
 
@@ -1126,7 +1146,10 @@ void main()
         } else {
             albedo *= 0.88 + 0.24 * valueNoise(P.xz * 0.08);
         }
-        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + uWetness * 0.25) * uWetness;
+        float puddle = smoothstep(0.55, 0.62, valueNoise(P.xz * 0.22) * 0.7 + n * 0.3 + uWetness * 0.25 + uRainFx.z * 0.08) * uWetness;
+        // In a downpour the whole road runs with a film of water (Gallaway: ~0.8 mm at 50 mm/h).
+        float film = smoothstep(0.08, 0.9, uRainFx.w) * uWetness;
+        puddle = max(puddle, film * (0.25 + 0.3 * valueNoise(P.xz * 0.6)));
         mirror = max(mirror, puddle * 0.9);
         roughness = mix(roughness, 0.02, puddle);
         N = normalize(mix(N, vec3(0, 1, 0), puddle));
@@ -1235,9 +1258,11 @@ void main()
         vec2 rg = rainRipples(P.xz, uTime) * uWind.z * wet * (1.0 - smoothstep(10.0, 25.0, d));
         N = normalize(N + vec3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
-    albedo *= mix(1.0, 0.55, wet);
-    roughness = mix(roughness, min(roughness, 0.12), wet);
-    mirror = max(mirror, wet * (wall ? 0.0 : 0.25));
+    // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
+    bool plant = vMaterial == MAT_FOLIAGE || leaves || vMaterial == MAT_TERRAIN;
+    albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
+    roughness = mix(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+    mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
 
     float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(P, N);
@@ -1374,6 +1399,8 @@ void main()
     // goes blue-grey and the far haze takes the sky's colour toward the sun.
     vec3 fog3 = 1.0 - exp(-amount * vec3(0.78, 0.95, 1.25));
     if (uFogEnd > 0.0 && !horizon) fog3 = max(fog3, vec3(smoothstep(uFogEnd * 0.72, uFogEnd, dist)));
+    float murk = 1.0 - exp(-rainSigma() * dist);
+    fog3 = 1.0 - (1.0 - fog3) * (1.0 - murk);
     float fog = dot(fog3, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, skyColor(-V) * 0.95, fog3);
 
