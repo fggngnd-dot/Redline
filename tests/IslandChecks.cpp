@@ -51,6 +51,30 @@ int main()
 
     std::printf("Towns and sites on the mainland\n");
     for (const Settlement& t : world.settlements()) {
+        if (const int isle = is.isleAt(t.centre); isle >= 0) {
+            // An island town: its middle on its island, graded to street
+            // level, with town blocks (not the mainland's).
+            int blocks = 0, wet = 0;
+            const int n = world.blocksPerSide();
+            for (int bz = 0; bz < n; ++bz)
+                for (int bx = 0; bx < n; ++bx) {
+                    const glm::vec2 c = world.blockMin(bx, bz) + glm::vec2(32.0f);
+                    if (glm::distance(c, t.centre) > t.radius || is.isleAt(c) != isle)
+                        continue;
+                    const BlockPlan plan = world.planBlock(bx, bz);
+                    if (plan.kind == BlockKind::Urban || plan.kind == BlockKind::Park) {
+                        ++blocks;
+                        for (const glm::vec2 k : {glm::vec2(plan.x0, plan.z0), glm::vec2(plan.x1, plan.z1),
+                                                  glm::vec2(plan.x0, plan.z1), glm::vec2(plan.x1, plan.z0)})
+                            wet += is.heightAt(k) < kWaterLevel + 0.3f ? 1 : 0;
+                    }
+                }
+            std::printf("  %s (island town on %s): %d town blocks\n", t.name.c_str(), is.isles()[size_t(isle)].name.c_str(), blocks);
+            check(std::abs(is.heightAt(t.centre)) < 0.3f, t.name + ": graded to street level in the middle, height", is.heightAt(t.centre));
+            check(blocks >= 4, t.name + ": has town blocks on its island", blocks);
+            check(wet == 0, t.name + ": no town block stands in the water (corners wet)", wet);
+            continue;
+        }
         float worst = 1e9f;
         const float r = t.isCity ? 0.0f : t.radius;
         for (int k = 0; k <= 16; ++k) {
@@ -271,6 +295,26 @@ int main()
         check(piers >= 3, "piers at the island harbours", piers);
         check(arches >= 2, "sea arches", arches);
         check(caves == 1, "the sea cave", caves);
+        int stands = 0, walkovers = 0, fences = 0, umbrellas = 0, wetProps = 0;
+        for (const coast::Feature& f : c.features()) {
+            switch (f.kind) {
+            case coast::FeatureKind::LifeguardStand: ++stands; break;
+            case coast::FeatureKind::DuneWalkover: ++walkovers; break;
+            case coast::FeatureKind::SandFence: ++fences; break;
+            case coast::FeatureKind::BeachUmbrellas: ++umbrellas; break;
+            default: continue;
+            }
+            wetProps += is.heightAt(f.at) < kWaterLevel + 0.2f ? 1 : 0;
+            if (f.kind == coast::FeatureKind::DuneWalkover)
+                wetProps += is.heightAt(f.at + f.seaward * f.size) < kWaterLevel + 0.2f ? 1 : 0;
+        }
+        std::printf("  beaches: %d lifeguard stands, %d dune walkovers, %d sand fences, %d umbrella groups\n", stands, walkovers,
+                    fences, umbrellas);
+        check(stands >= 6 && walkovers >= 10 && fences >= 10 && umbrellas >= 6, "beach furniture on the Outer Blanks and at Deadbolt",
+              stands + walkovers + fences + umbrellas);
+        check(wetProps == 0, "no beach furniture stands in the water", wetProps);
+        check(c.clearing(c.features().back().at) || c.features().back().kind == coast::FeatureKind::SandFence,
+              "trees keep clear of the beach furniture", 0.0);
         size_t columns = 0;
         float tallest = 0.0f;
         for (const coast::CliffWall& w : c.walls()) {

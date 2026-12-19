@@ -387,6 +387,20 @@ float Island::flatness(glm::vec2 p) const
 {
     float f = 0.0f;
     for (const FlatArea& a : m_flat) {
+        if (a.isleOnly)
+            continue;
+        const glm::vec2 d = glm::max(glm::max(a.min - p, p - a.max), glm::vec2(0.0f));
+        f = std::max(f, 1.0f - smooth(0.0f, a.margin, glm::length(d)));
+    }
+    return f;
+}
+
+float Island::isleFlatness(glm::vec2 p) const
+{
+    float f = 0.0f;
+    for (const FlatArea& a : m_flat) {
+        if (!a.isleOnly)
+            continue;
         const glm::vec2 d = glm::max(glm::max(a.min - p, p - a.max), glm::vec2(0.0f));
         f = std::max(f, 1.0f - smooth(0.0f, a.margin, glm::length(d)));
     }
@@ -491,6 +505,13 @@ float Island::baseHeight(glm::vec2 p) const
         const IsleField f = int(i) == isle.index ? isle : isleFieldOf(int(i), p);
         if (f.d > -kIsleReach)
             h = std::max(h, isleHeight(f, p));
+    }
+    // Island towns: the town's ground graded to street level, the shore
+    // round it left as it was (beach, mangrove or bluff foot).
+    if (isle.index >= 0 && isle.d > 0.0f) {
+        const float town = isleFlatness(p);
+        if (town > 0.0f)
+            h = glm::mix(h, 0.0f, town * smooth(14.0f, 60.0f, isle.d));
     }
     // Rivers cut through everything.
     for (const River& r : m_rivers) {

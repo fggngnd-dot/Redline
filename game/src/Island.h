@@ -34,6 +34,7 @@ public:
     struct FlatArea {
         glm::vec2 min, max; // a rectangle kept flat at street level (a town or city)
         float margin;       // over how many metres the hills ease back in
+        bool isleOnly = false; // an island town: levels that island's own ground, nothing else
     };
 
     // `origin` is the world's low corner, `size` its width (metres).
@@ -117,7 +118,9 @@ private:
     float isleHeight(const IsleField& f, glm::vec2 p) const;
     void bakeShape();
     float lakeDistance(glm::vec2 p) const;  // positive outside the lake
-    float flatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
+    float flatness(glm::vec2 p) const;
+    // How much an island town levels the island's ground here (0..1).
+    float isleFlatness(glm::vec2 p) const;      // 1 = keep flat (towns), 0 = hills allowed
     float baseHeight(glm::vec2 p) const;    // the land before lakes and streams are cut
     float carveTarns(glm::vec2 p, float h) const;
     float carveStreams(glm::vec2 p, float h) const;

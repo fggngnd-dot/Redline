@@ -6,6 +6,7 @@
 #include "roads/RoadNetwork.h"
 
 #include "IslandShape.h"
+#include "Random.h"
 #include "ShyTown.h"
 
 #include <algorithm>
@@ -103,6 +104,7 @@ Coast::Coast(const World& world)
 {
     traceWalls(world);
     placeFeatures(world);
+    placeBeaches(world);
     // No rock face across a pier's landing: split the walls there.
     std::vector<CliffWall> kept;
     for (const CliffWall& w : m_walls) {
@@ -134,9 +136,15 @@ Coast::Coast(const World& world)
 
 bool Coast::clearing(glm::vec2 p) const
 {
-    for (const Feature& f : m_features) {
-        const float r = f.kind == FeatureKind::Lighthouse ? 24.0f : f.kind == FeatureKind::Pier ? 12.0f : 0.0f;
-        if (r > 0.0f && glm::distance(p, f.at) < r)
+    const int bx = int(std::floor((p.x - m_origin.x) / m_pitch)), bz = int(std::floor((p.y - m_origin.y) / m_pitch));
+    const auto it = m_clearByBlock.find(bz * m_n + bx);
+    if (it == m_clearByBlock.end())
+        return false;
+    for (int i : it->second) {
+        const Clear& c = m_clear[size_t(i)];
+        const glm::vec2 ab = c.b - c.a;
+        const float t = glm::dot(ab, ab) > 0.0f ? std::clamp(glm::dot(p - c.a, ab) / glm::dot(ab, ab), 0.0f, 1.0f) : 0.0f;
+        if (glm::distance(p, c.a + ab * t) < c.r)
             return true;
     }
     return false;
@@ -501,6 +509,121 @@ void Coast::placeFeatures(const World& world)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Beaches
+
+void Coast::placeBeaches(const World& world)
+{
+    const Island& isl = world.island();
+    // Is p inside a town block (where the houses stand)?
+    auto inTownBlock = [&](glm::vec2 p) {
+        const int n = world.blocksPerSide();
+        const int bx = world.blockX(p.x), bz = world.blockZ(p.y);
+        if (bx < 0 || bz < 0 || bx >= n || bz >= n || !world.settlementAt(p))
+            return false;
+        const BlockPlan b = world.planBlock(bx, bz);
+        return (b.kind == BlockKind::Urban || b.kind == BlockKind::Park) && p.x > b.x0 - 8.0f && p.x < b.x1 + 8.0f &&
+               p.y > b.z0 - 8.0f && p.y < b.z1 + 8.0f;
+    };
+    // From a point inland, walk out to the waterline.
+    auto waterline = [&](glm::vec2 from, glm::vec2 sea, float reach, glm::vec2* out) {
+        for (float d = 0.0f; d < reach; d += 2.0f)
+            if (isl.heightAt(from + sea * d) < kWaterLevel + 0.15f) {
+                *out = from + sea * d;
+                return true;
+            }
+        return false;
+    };
+    auto add = [&](FeatureKind k, std::string name, glm::vec2 at, glm::vec2 sea, float size) {
+        Feature f;
+        f.kind = k;
+        f.name = std::move(name);
+        f.at = at;
+        f.seaward = sea;
+        f.ground = isl.heightAt(at);
+        f.size = size;
+        m_features.push_back(f);
+    };
+
+    const auto& isles = isl.isles();
+    for (size_t id = 0; id < isles.size(); ++id) {
+        const IsleSpec& sp = isles[id];
+        if (sp.kind != IsleKind::Barrier || sp.spine.size() < 2 || sp.group != "The Outer Blanks")
+            continue;
+        // Walk the spine, every 160 m.
+        float along = 0.0f;
+        int k = 0;
+        for (size_t i = 0; i + 1 < sp.spine.size(); ++i) {
+            const glm::vec2 a = sp.spine[i], b = sp.spine[i + 1];
+            const float len = glm::distance(a, b);
+            const glm::vec2 t = (b - a) / len;
+            glm::vec2 sea(-t.y, t.x);
+            if (glm::dot(sea, sp.seaward) < 0.0f)
+                sea = -sea;
+            for (float u = std::fmod(along, 160.0f); u < len; u += 160.0f, ++k) {
+                const glm::vec2 spine = a + t * u;
+                glm::vec2 w;
+                if (isl.isleAt(spine) != int(id) || !waterline(spine, sea, 400.0f, &w))
+                    continue;
+                const float width = glm::distance(spine, w);
+                if (width < 50.0f)
+                    continue; // too thin for a dune line
+                const uint32_t h = uint32_t(hashOf(0xBEAC4u, int(id), k));
+                const std::string where = sp.name + " " + std::to_string(k);
+                const bool town = world.settlementAt(spine) != nullptr;
+                // Sand fence along the dune foot, every stretch but where a walkover crosses.
+                const bool walkover = k % 3 == 1 || (town && k % 3 != 0);
+                if (!walkover && !inTownBlock(w - sea * 42.0f))
+                    add(FeatureKind::SandFence, "sand fence, " + where, w - sea * 42.0f, sea, 120.0f);
+                if (walkover) {
+                    // From behind the dunes out to the top of the beach.
+                    glm::vec2 from = w - sea * std::min(width - 10.0f, 95.0f);
+                    for (int j = 0; j < 12 && inTownBlock(from); ++j)
+                        from += sea * 4.0f;
+                    const float length = glm::distance(from, w) - 22.0f;
+                    if (length > 25.0f)
+                        add(FeatureKind::DuneWalkover, "dune walkover, " + where, from, sea, length);
+                }
+                // Lifeguard stands on the town beaches and every 1.3 km or so elsewhere.
+                if ((town && k % 2 == 0) || (!town && h % 8u == 0u)) {
+                    const glm::vec2 at = w - sea * 16.0f;
+                    if (!inTownBlock(at))
+                        add(FeatureKind::LifeguardStand, "lifeguard stand, " + where, at, sea, 0.0f);
+                }
+                // Umbrellas: busy in front of a town, a family here and there elsewhere.
+                if (town || h % 5u == 1u) {
+                    const glm::vec2 at = w - sea * 26.0f + glm::vec2(-sea.y, sea.x) * 40.0f;
+                    if (!inTownBlock(at))
+                        add(FeatureKind::BeachUmbrellas, "umbrellas, " + where, at, sea, town ? 14.0f : 3.0f);
+                }
+            }
+            along += len;
+        }
+    }
+
+    // Deadbolt's beach on Master Key: the town's sandy south shore.
+    if (const Settlement* town = [&]() -> const Settlement* {
+            for (const Settlement& st : world.settlements())
+                if (st.name == "Deadbolt")
+                    return &st;
+            return nullptr;
+        }()) {
+        for (int k = 0; k < 6; ++k) {
+            const float a = 0.35f + 0.22f * float(k); // round the south-east side, facing the open sea
+            const glm::vec2 dir(std::cos(a), std::sin(a));
+            glm::vec2 w;
+            if (!waterline(town->centre, dir, 900.0f, &w))
+                continue;
+            if (isl.isleAt(w - dir * 30.0f) < 0)
+                continue;
+            if (k % 2 == 0 && !inTownBlock(w - dir * 14.0f))
+                add(FeatureKind::LifeguardStand, "lifeguard stand, Deadbolt " + std::to_string(k), w - dir * 14.0f, dir, 0.0f);
+            if (!inTownBlock(w - dir * 24.0f))
+                add(FeatureKind::BeachUmbrellas, "umbrellas, Deadbolt " + std::to_string(k), w - dir * 24.0f, dir, 10.0f);
+        }
+    }
+}
+
 void Coast::index(const World& world)
 {
     const int n = world.blocksPerSide();
@@ -511,8 +634,30 @@ void Coast::index(const World& world)
     for (size_t w = 0; w < m_walls.size(); ++w)
         for (size_t i = 0; i + 1 < m_walls[w].points.size(); ++i)
             add((m_walls[w].points[i] + m_walls[w].points[i + 1]) * 0.5f, int(w), int(i));
+    // Each feature is built whole by the block it starts in (a walkover or a
+    // fence may reach into the next: its triangles are in world space).
     for (size_t f = 0; f < m_features.size(); ++f)
         add(m_features[f].at, -1, int(f));
+    m_origin = world.origin();
+    m_pitch = world.pitch();
+    m_n = n;
+    for (const Feature& ft : m_features) {
+        Clear c{ft.at, ft.at, 0.0f};
+        switch (ft.kind) {
+        case FeatureKind::Lighthouse: c.r = 24.0f; break;
+        case FeatureKind::Pier: c.r = 12.0f; break;
+        case FeatureKind::LifeguardStand: c.r = 6.0f; break;
+        case FeatureKind::BeachUmbrellas: c.r = 14.0f; break;
+        case FeatureKind::DuneWalkover: c.b = ft.at + ft.seaward * ft.size; c.r = 3.0f; break;
+        default: continue;
+        }
+        const int id = int(m_clear.size());
+        m_clear.push_back(c);
+        const glm::vec2 lo = glm::min(c.a, c.b) - glm::vec2(c.r), hi = glm::max(c.a, c.b) + glm::vec2(c.r);
+        for (int bz = world.blockZ(lo.y); bz <= world.blockZ(hi.y); ++bz)
+            for (int bx = world.blockX(lo.x); bx <= world.blockX(hi.x); ++bx)
+                m_clearByBlock[bz * n + bx].push_back(id);
+    }
 }
 
 namespace {
@@ -921,6 +1066,275 @@ void buildCave(MeshBuilder& mb, const World& world, const Feature& f, bool far)
     }
 }
 
+
+// A quad whose front faces `want` (whichever way round its corners came).
+void face(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 want, glm::vec3 color, Material m)
+{
+    if (glm::dot(glm::cross(b - a, c - a), want) >= 0.0f)
+        mb.quad(a, b, c, d, color, m);
+    else
+        mb.quad(a, d, c, b, color, m);
+}
+
+// The beach props are built in a frame of their own: x across the beach,
+// y up, z out to sea (right-handed, so nothing is mirrored).
+glm::mat3 beachFrame(glm::vec2 sea)
+{
+    const glm::vec2 side(sea.y, -sea.x);
+    return glm::mat3(glm::vec3(side.x, 0, side.y), glm::vec3(0, 1, 0), glm::vec3(sea.x, 0, sea.y));
+}
+
+// A lifeguard stand: a hut on four posts, a ramp down the back, the
+// rescue can on its hook and a flag flying.
+void buildLifeguardStand(MeshBuilder& mb, const World& world, const Feature& f, bool far)
+{
+    const Surfaces& sf = surfaces();
+    const float g = world.island().heightAt(f.at) - 0.3f;
+    const glm::vec3 white(0.92f, 0.9f, 0.84f), red(0.78f, 0.12f, 0.1f), wood(0.56f, 0.44f, 0.31f), teal(0.2f, 0.55f, 0.58f);
+    const size_t first = mb.vertexCount();
+    const float deck = 2.3f;
+    if (far) {
+        mb.box({-1.2f, deck, -1.2f}, {1.2f, deck + 2.1f, 1.2f}, white, Material::Plain);
+        mb.box({-1.3f, deck + 2.1f, -1.3f}, {1.3f, deck + 2.3f, 1.3f}, red, Material::Plain);
+    } else {
+        for (float x : {-1.05f, 1.05f})
+            for (float z : {-1.05f, 1.05f})
+                mb.box({x - 0.08f, 0.0f, z - 0.08f}, {x + 0.08f, deck, z + 0.08f}, white, Material::Plain);
+        // Cross braces.
+        mb.box({-1.05f, 0.9f, -1.1f}, {1.05f, 1.0f, -1.0f}, white, Material::Plain);
+        mb.box({-1.05f, 0.9f, 1.0f}, {1.05f, 1.0f, 1.1f}, white, Material::Plain);
+        // The deck, with a lip out front to stand on.
+        mb.box({-1.3f, deck - 0.12f, -1.3f}, {1.3f, deck, 1.9f}, wood, Material::Plain);
+        mb.box({-1.3f, deck, 1.8f}, {1.3f, deck + 0.9f, 1.9f}, white, Material::Plain); // front rail
+        // The hut: back and side walls, a half wall at the front, windows in the sides.
+        mb.box({-1.2f, deck, -1.2f}, {1.2f, deck + 2.0f, -1.1f}, teal, Material::Plain);
+        for (float x : {-1.2f, 1.1f}) {
+            mb.box({x, deck, -1.2f}, {x + 0.1f, deck + 0.9f, 1.2f}, teal, Material::Plain);
+            mb.box({x, deck + 1.6f, -1.2f}, {x + 0.1f, deck + 2.0f, 1.2f}, teal, Material::Plain);
+            mb.box({x, deck + 0.9f, -1.2f}, {x + 0.1f, deck + 1.6f, -0.9f}, teal, Material::Plain);
+            mb.box({x, deck + 0.9f, 0.9f}, {x + 0.1f, deck + 1.6f, 1.2f}, teal, Material::Plain);
+        }
+        mb.box({-1.2f, deck, 1.1f}, {1.2f, deck + 0.9f, 1.2f}, teal, Material::Plain);
+        // The roof: a shallow pitch, red, overhanging the front.
+        const float r0 = deck + 2.0f;
+        face(mb, {-1.45f, r0 + 0.35f, 0.0f}, {1.45f, r0 + 0.35f, 0.0f}, {1.45f, r0, 1.65f}, {-1.45f, r0, 1.65f}, {0, 1, 0.2f}, red,
+             Material::Plain);
+        face(mb, {-1.45f, r0 + 0.35f, 0.0f}, {1.45f, r0 + 0.35f, 0.0f}, {1.45f, r0, -1.5f}, {-1.45f, r0, -1.5f}, {0, 1, -0.2f}, red,
+             Material::Plain);
+        face(mb, {-1.45f, r0 + 0.25f, 0.0f}, {1.45f, r0 + 0.25f, 0.0f}, {1.45f, r0 - 0.1f, 1.65f}, {-1.45f, r0 - 0.1f, 1.65f},
+             {0, -1, 0}, white, Material::Plain);
+        face(mb, {-1.45f, r0 + 0.25f, 0.0f}, {1.45f, r0 + 0.25f, 0.0f}, {1.45f, r0 - 0.1f, -1.5f}, {-1.45f, r0 - 0.1f, -1.5f},
+             {0, -1, 0}, white, Material::Plain);
+        // A big red cross on the back wall, facing the beach behind.
+        mb.box({-0.5f, deck + 0.9f, -1.27f}, {0.5f, deck + 1.15f, -1.2f}, red, Material::Plain);
+        mb.box({-0.125f, deck + 0.53f, -1.27f}, {0.125f, deck + 1.52f, -1.2f}, red, Material::Plain);
+        // The ramp down the back, with cleats.
+        const glm::vec3 r1(-0.45f, deck - 0.05f, -1.3f), r2(0.45f, deck - 0.05f, -1.3f), r3(0.45f, 0.05f, -5.2f), r4(-0.45f, 0.05f, -5.2f);
+        face(mb, r1, r2, r3, r4, {0, 1, 0}, wood, Material::Plain);
+        face(mb, r1, r2, r3, r4, {0, -1, 0}, wood, Material::Plain);
+        for (int k = 1; k < 9; ++k) {
+            const float t = float(k) / 9.0f;
+            const glm::vec3 c = glm::mix(glm::vec3(0.0f, deck - 0.05f, -1.3f), glm::vec3(0.0f, 0.05f, -5.2f), t);
+            mb.box({-0.42f, c.y, c.z - 0.03f}, {0.42f, c.y + 0.04f, c.z + 0.03f}, wood, Material::Plain);
+        }
+        // The rescue can on its hook by the door, and the flag.
+        mb.box({1.3f, deck + 0.55f, 1.45f}, {1.38f, deck + 1.35f, 1.7f}, {0.95f, 0.3f, 0.05f}, Material::Plain);
+        mb.cylinder({-1.25f, deck, 1.75f}, 0.035f, 4.2f, white, Material::Metal, 6);
+        mb.box({-1.25f, deck + 3.45f, 1.74f}, {-0.35f, deck + 4.05f, 1.76f}, red, Material::Plain);
+    }
+    paintLayer(mb, first, sf.plaster); // painted boards
+    mb.transformFrom(first, beachFrame(f.seaward), glm::vec3(f.at.x, g, f.at.y));
+}
+
+// A boardwalk over the dunes on posts, following the sand a little above it,
+// with handrails and steps down onto the beach.
+void buildWalkover(MeshBuilder& mb, const World& world, const Feature& f, bool far)
+{
+    const Surfaces& sf = surfaces();
+    const Island& isl = world.island();
+    const glm::vec2 side(f.seaward.y, -f.seaward.x);
+    const glm::vec3 deckCol(0.62f, 0.52f, 0.4f), post(0.45f, 0.36f, 0.27f);
+    const float hw = 0.8f, step = 3.0f;
+    const int n = std::max(2, int(f.size / step));
+    std::vector<float> y(size_t(n) + 1);
+    for (int i = 0; i <= n; ++i) {
+        const glm::vec2 p = f.at + f.seaward * (f.size * float(i) / float(n));
+        float h = -1e9f;
+        for (float o : {-2.0f, 0.0f, 2.0f})
+            h = std::max({h, isl.heightAt(p + f.seaward * o), isl.heightAt(p + side * (hw + 0.5f) + f.seaward * o),
+                          isl.heightAt(p - side * (hw + 0.5f) + f.seaward * o)});
+        y[size_t(i)] = h + 0.75f;
+    }
+    // No steeper than 1 in 8 (a ramp you can push a buggy up).
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 1; i <= n; ++i) {
+            const float lim = f.size / float(n) * 0.125f;
+            y[size_t(i)] = std::max(y[size_t(i)], y[size_t(i - 1)] - lim);
+            y[size_t(n - i)] = std::max(y[size_t(n - i)], y[size_t(n - i + 1)] - lim);
+        }
+    const size_t first = mb.vertexCount();
+    auto Z = [&](int i) { return f.size * float(i) / float(n); };
+    for (int i = 0; i < n; ++i) {
+        const float z0 = Z(i), z1 = Z(i + 1), y0 = y[size_t(i)], y1 = y[size_t(i + 1)];
+        face(mb, {-hw, y0, z0}, {hw, y0, z0}, {hw, y1, z1}, {-hw, y1, z1}, {0, 1, 0}, deckCol, Material::Plain);
+        face(mb, {-hw, y0 - 0.15f, z0}, {hw, y0 - 0.15f, z0}, {hw, y1 - 0.15f, z1}, {-hw, y1 - 0.15f, z1}, {0, -1, 0}, deckCol,
+             Material::Plain);
+        for (float x : {-hw, hw}) {
+            face(mb, {x, y0 - 0.15f, z0}, {x, y0, z0}, {x, y1, z1}, {x, y1 - 0.15f, z1}, {x, 0, 0}, deckCol, Material::Plain);
+            if (far)
+                continue;
+            // Handrail and posts.
+            face(mb, {x, y0 + 0.95f, z0}, {x, y0 + 1.03f, z0}, {x, y1 + 1.03f, z1}, {x, y1 + 0.95f, z1}, {x, 0, 0}, post,
+                 Material::Plain);
+            face(mb, {x, y0 + 0.95f, z0}, {x, y0 + 1.03f, z0}, {x, y1 + 1.03f, z1}, {x, y1 + 0.95f, z1}, {-x, 0, 0}, post,
+                 Material::Plain);
+            const glm::vec2 q = f.at + f.seaward * z0 + side * x;
+            const float ground = isl.heightAt(q) - 0.4f;
+            mb.box({x - 0.06f, ground, z0 - 0.06f}, {x + 0.06f, y0 + 1.03f, z0 + 0.06f}, post, Material::Plain);
+        }
+        // Plank seams across the deck.
+        if (!far)
+            for (int k = 1; k < 10; ++k) {
+                const float t = float(k) / 10.0f, z = glm::mix(z0, z1, t), yy = glm::mix(y0, y1, t) + 0.004f;
+                face(mb, {-hw, yy, z - 0.012f}, {hw, yy, z - 0.012f}, {hw, yy, z + 0.012f}, {-hw, yy, z + 0.012f}, {0, 1, 0},
+                     deckCol * 0.6f, Material::Plain);
+            }
+    }
+    // Steps down at both ends.
+    if (!far)
+        for (int end = 0; end < 2; ++end) {
+            const float z = end == 0 ? 0.0f : f.size, dir = end == 0 ? -1.0f : 1.0f, top = y[size_t(end == 0 ? 0 : n)];
+            const float ground = isl.heightAt(f.at + f.seaward * (z + dir * 1.5f));
+            const int steps = std::clamp(int((top - ground) / 0.18f), 0, 8);
+            for (int k = 0; k < steps; ++k) {
+                const float sy = top - 0.18f * float(k + 1), z0 = z + dir * 0.3f * float(k), z1 = z0 + dir * 0.3f;
+                mb.box({-hw, sy - 0.05f, std::min(z0, z1)}, {hw, sy, std::max(z0, z1)}, deckCol, Material::Plain);
+            }
+        }
+    paintLayer(mb, first, sf.wood);
+    mb.transformFrom(first, beachFrame(f.seaward), glm::vec3(f.at.x, 0.0f, f.at.y));
+}
+
+// Slatted sand fence along the dune foot (half buried here and there).
+void buildSandFence(MeshBuilder& mb, const World& world, const Feature& f, bool far)
+{
+    if (far)
+        return;
+    const Surfaces& sf = surfaces();
+    const Island& isl = world.island();
+    const glm::vec2 side(f.seaward.y, -f.seaward.x);
+    const glm::vec3 slat(0.58f, 0.47f, 0.36f), wire(0.3f, 0.3f, 0.3f);
+    const size_t first = mb.vertexCount();
+    const float half = f.size * 0.5f;
+    for (float x = -half; x < half; x += 0.3f) {
+        // Slats lean a little and stand proud by different amounts.
+        const glm::vec2 q = f.at + side * x + f.seaward * (std::sin(x * 0.07f) * 1.2f);
+        const float g = isl.heightAt(q);
+        const float buried = 0.25f + 0.35f * noise(x / 9.0f, 0.5f, 95);
+        const float h = 1.2f - buried;
+        const float z = std::sin(x * 0.07f) * 1.2f;
+        const bool postHere = std::fmod(x + half, 3.0f) < 0.3f;
+        const float w = postHere ? 0.06f : 0.02f;
+        mb.box({x - w, g - 0.1f, z - (postHere ? 0.06f : 0.012f)}, {x + w, g + h + (postHere ? 0.15f : 0.0f), z + (postHere ? 0.06f : 0.012f)},
+               postHere ? slat * 0.8f : slat * (0.85f + 0.3f * hash1(x * 10.0f, 1.0f, 96)), Material::Plain);
+    }
+    paintLayer(mb, first, sf.wood);
+    // Built with heights in world terms already: only turn and place it.
+    for (size_t i = first; i < mb.data().vertices.size(); ++i) {
+        redline::Vertex& v = mb.data().vertices[i];
+        const float yy = v.position.y;
+        v.position = beachFrame(f.seaward) * glm::vec3(v.position.x, 0.0f, v.position.z) + glm::vec3(f.at.x, yy, f.at.y);
+        v.normal = beachFrame(f.seaward) * v.normal;
+    }
+    (void)wire;
+}
+
+// Beach umbrellas in bright stripes, towels, folding chairs and coolers.
+void buildUmbrellas(MeshBuilder& mb, const World& world, const Feature& f, bool far)
+{
+    const Surfaces& sf = surfaces();
+    const Island& isl = world.island();
+    const glm::vec2 side(f.seaward.y, -f.seaward.x);
+    static const glm::vec3 kCloth[] = {{0.9f, 0.15f, 0.12f}, {0.1f, 0.35f, 0.75f}, {0.98f, 0.78f, 0.1f}, {0.1f, 0.6f, 0.45f},
+                                       {0.95f, 0.45f, 0.65f}, {0.95f, 0.5f, 0.1f}, {0.35f, 0.2f, 0.6f}};
+    const int count = int(f.size);
+    uint32_t seed = uint32_t(hashOf(0x0BEAu, int(f.at.x), int(f.at.y)));
+    auto rnd = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return float(seed >> 8) / 16777216.0f;
+    };
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 p = f.at + side * ((rnd() - 0.5f) * (count > 6 ? 90.0f : 20.0f)) + f.seaward * ((rnd() - 0.5f) * 14.0f);
+        const float g = isl.heightAt(p);
+        if (g < kWaterLevel + 0.4f)
+            continue;
+        const glm::vec3 base(p.x, g - 0.25f, p.y);
+        const glm::vec3 a = kCloth[size_t(rnd() * 7.0f) % 7], b(0.97f, 0.96f, 0.92f);
+        const float tilt = (rnd() - 0.5f) * 0.25f;
+        const glm::vec3 up = glm::normalize(glm::vec3(f.seaward.x * tilt, 1.0f, f.seaward.y * tilt));
+        const glm::vec3 top = base + up * 2.35f;
+        size_t first = mb.vertexCount();
+        // Canopy: eight panels, alternating colours, seen from above and below.
+        const int segs = 8;
+        const glm::vec3 ax = glm::normalize(glm::cross(up, glm::vec3(0, 0, 1))), az = glm::cross(ax, up);
+        for (int k = 0; k < segs; ++k) {
+            const float t0 = 6.2831853f * float(k) / float(segs), t1 = 6.2831853f * float(k + 1) / float(segs);
+            const glm::vec3 e0 = top - up * 0.38f + (ax * std::cos(t0) + az * std::sin(t0)) * 1.15f;
+            const glm::vec3 e1 = top - up * 0.38f + (ax * std::cos(t1) + az * std::sin(t1)) * 1.15f;
+            const glm::vec3 c = (k % 2 == 0) ? a : b;
+            const glm::vec3 n = glm::cross(e0 - top, e1 - top);
+            if (glm::dot(n, up) >= 0.0f) {
+                mb.triangle(top, e0, e1, c, Material::Plain);
+                mb.triangle(top, e1, e0, c * 0.7f, Material::Plain);
+            } else {
+                mb.triangle(top, e1, e0, c, Material::Plain);
+                mb.triangle(top, e0, e1, c * 0.7f, Material::Plain);
+            }
+        }
+        paintLayer(mb, first, sf.cotton);
+        if (far)
+            continue;
+        mb.cylinder(base, 0.022f, 2.35f, {0.85f, 0.85f, 0.85f}, Material::Metal, 6);
+        // A towel or two in the shade, a chair, sometimes a cooler.
+        first = mb.vertexCount();
+        const float ang = rnd() * 6.28f;
+        const glm::vec2 d(std::cos(ang), std::sin(ang)), dn(-d.y, d.x);
+        for (int t = 0; t < 1 + int(rnd() * 2.0f); ++t) {
+            const glm::vec2 c = p + d * (1.2f + 1.0f * float(t)) + dn * 0.4f;
+            const float gy = isl.heightAt(c) + 0.015f;
+            const glm::vec3 col = kCloth[size_t(rnd() * 7.0f) % 7];
+            const glm::vec2 hx = d * 0.45f, hz = dn * 0.9f;
+            face(mb, {c.x - hx.x - hz.x, gy, c.y - hx.y - hz.y}, {c.x + hx.x - hz.x, gy, c.y + hx.y - hz.y},
+                 {c.x + hx.x + hz.x, gy, c.y + hx.y + hz.y}, {c.x - hx.x + hz.x, gy, c.y - hx.y + hz.y}, {0, 1, 0}, col, Material::Plain);
+        }
+        paintLayer(mb, first, sf.cotton);
+        if (rnd() < 0.6f) { // a low beach chair facing the sea
+            first = mb.vertexCount();
+            const glm::vec3 col = kCloth[size_t(rnd() * 7.0f) % 7];
+            const glm::vec2 c = p - d * 1.1f;
+            const float gy = isl.heightAt(c);
+            const size_t f0 = mb.vertexCount();
+            face(mb, {-0.3f, 0.3f, 0.0f}, {0.3f, 0.3f, 0.0f}, {0.3f, 0.25f, 0.5f}, {-0.3f, 0.25f, 0.5f}, {0, 1, 0}, col, Material::Plain);
+            face(mb, {-0.3f, 0.3f, 0.0f}, {0.3f, 0.3f, 0.0f}, {0.3f, 0.85f, -0.3f}, {-0.3f, 0.85f, -0.3f}, {0, 0.5f, 1}, col,
+                 Material::Plain);
+            for (float x : {-0.3f, 0.3f}) {
+                mb.box({x - 0.015f, 0.0f, 0.42f}, {x + 0.015f, 0.27f, 0.46f}, {0.8f, 0.8f, 0.8f}, Material::Metal);
+                mb.box({x - 0.015f, 0.0f, -0.32f}, {x + 0.015f, 0.85f, -0.28f}, {0.8f, 0.8f, 0.8f}, Material::Metal);
+            }
+            mb.transformFrom(f0, beachFrame(f.seaward), glm::vec3(c.x, gy - 0.05f, c.y));
+            paintLayer(mb, first, sf.cotton);
+        }
+        if (rnd() < 0.35f) {
+            const glm::vec2 c = p + dn * 1.3f;
+            const float gy = isl.heightAt(c);
+            mb.box({c.x - 0.3f, gy - 0.05f, c.y - 0.2f}, {c.x + 0.3f, gy + 0.32f, c.y + 0.2f}, rnd() < 0.5f ? glm::vec3(0.15f, 0.35f, 0.8f)
+                                                                                                          : glm::vec3(0.85f, 0.1f, 0.1f),
+                   Material::Plain);
+            mb.box({c.x - 0.31f, gy + 0.32f, c.y - 0.21f}, {c.x + 0.31f, gy + 0.4f, c.y + 0.21f}, {0.95f, 0.95f, 0.95f}, Material::Plain);
+        }
+    }
+}
+
 } // namespace
 
 void Coast::buildForBlock(MeshBuilder& mb, const World& world, int bx, int bz, bool far) const
@@ -939,6 +1353,10 @@ void Coast::buildForBlock(MeshBuilder& mb, const World& world, int bx, int bz, b
         case FeatureKind::Pier: buildPier(mb, world, f, far); break;
         case FeatureKind::SeaArch: buildArch(mb, f, far); break;
         case FeatureKind::SeaCave: buildCave(mb, world, f, far); break;
+        case FeatureKind::LifeguardStand: buildLifeguardStand(mb, world, f, far); break;
+        case FeatureKind::DuneWalkover: buildWalkover(mb, world, f, far); break;
+        case FeatureKind::SandFence: buildSandFence(mb, world, f, far); break;
+        case FeatureKind::BeachUmbrellas: buildUmbrellas(mb, world, f, far); break;
         }
     }
 }
