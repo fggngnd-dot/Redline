@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "destruction/Blast.h"
 #include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
@@ -1112,7 +1113,7 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
         const float dist = glm::length(d);
         // The blast bends the bodywork (and a car blowing up blows itself apart).
         if (dist < radius * 1.5f)
-            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 6.0f);
+            m_cars->crashes().blast(*car, centre, radius, strength, dist < 1.2f && radius >= 5.5f); // (a rocket strike counts)
         if (dist < radius * 0.55f && car.get() != m_playerCar)
             m_services->igniteCar(*car, 1.5f); // a blast this close sets the car alight
         if (dist > radius * 1.5f)
@@ -1630,6 +1631,10 @@ void Simulation::step(const SimInput& rawInput)
     m_peds->afterPhysics();
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
+    // Grenades, charges and rockets that went off: a blast sized by the charge
+    // (destruction/Blast.h), through the one path every explosion takes.
+    for (const combat::Detonation& d : m_combat->takeDetonations())
+        blastAt(d.position, destruction::blastRadius(d.tntKg), destruction::blastStrength(d.tntKg));
     stepFight(input, false, true);
     m_boats->afterPhysics(kStep);
     if (m_playerBoat)

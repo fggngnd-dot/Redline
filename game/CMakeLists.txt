@@ -246,6 +246,7 @@ add_library(RedlineGame STATIC
     src/destruction/Convex.cpp
     src/destruction/Convex.h
     src/destruction/Structure.cpp
+    src/destruction/Blast.cpp
     src/destruction/Structure.h
     src/destruction/DestructionSystem.cpp
     src/destruction/DestructionSystem.h

@@ -4050,7 +4050,7 @@ int run(int argc, char** argv)
                 in.crouch = true;
             in.jump = window.wasKeyPressed(redline::Key::Space);
             in.toggleRagdoll = window.wasKeyPressed(redline::Key::R) && !sandbox::combat::CombatView::reloadKeyTaken(sim.combat());
-            in.dropProp = window.wasKeyPressed(redline::Key::G);
+            in.dropProp = window.wasKeyPressed(redline::Key::G) && !sandbox::combat::CombatView::detonateKeyTaken(sim.combat());
             if (opt.walk > 0) {
                 in.move.y = 1.0f;
                 in.walk = opt.walk == 1;

@@ -1,4 +1,5 @@
 #include "destruction/DestructionSystem.h"
+#include "destruction/Blast.h"
 
 #include "Pedestrians.h"
 #include "Random.h"
@@ -305,16 +306,77 @@ int DestructionSystem::wakeNear(const glm::vec3& point, float reach)
 
 void DestructionSystem::blast(const glm::vec3& centre, float radius, float strength)
 {
+    (void)strength;
+    // Callers speak in the old radius/strength; the damage goes by the charge
+    // that radius stands for (a car's fuel ~2.5 kg TNT at the default 9 m).
+    blastCharge(centre, chargeForRadius(radius));
+}
+
+int DestructionSystem::wakeByBlast(const glm::vec3& centre, float tntKg, int maxWakes)
+{
+    if (tntKg <= 0.0f || maxWakes <= 0)
+        return 0;
+    const World& w = *m_world;
     const glm::vec2 p{centre.x, centre.z};
-    // Wake whatever breakable building is right next to the blast.
-    wakeNear(centre, radius * 0.45f);
+    // Further than this the walls of a house shrug it off (glass is another matter).
+    const float reach = rangeForKpa(tntKg, kWakeKpa);
+    struct Candidate {
+        float d;
+        int bx, bz, lot;
+        Lot l;
+    };
+    std::vector<Candidate> found;
+    const int bx0 = w.blockX(p.x - reach - 2.0f), bx1 = w.blockX(p.x + reach + 2.0f);
+    const int bz0 = w.blockZ(p.y - reach - 2.0f), bz1 = w.blockZ(p.y + reach + 2.0f);
+    for (int bz = bz0; bz <= bz1; ++bz)
+        for (int bx = bx0; bx <= bx1; ++bx) {
+            if (bx < 0 || bz < 0 || bx >= w.blocksPerSide() || bz >= w.blocksPerSide() || w.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const BlockPlan plan = w.planBlock(bx, bz);
+            for (size_t i = 0; i < plan.lots.size(); ++i) {
+                const Lot& lot = plan.lots[i];
+                if (rectDistance(p, {lot.x0, lot.z0}, {lot.x1, lot.z1}) > reach || lotRemoved(lot.seed))
+                    continue;
+                StructureSpec spec;
+                if (!breakableBuilding(plan, lot, w.settings().kerbHeight, &spec))
+                    continue;
+                // The walls themselves, and the height: a charge on a roof
+                // three storeys up reaches the ground-floor walls less.
+                const float dxz = rectDistance(p, spec.lo, spec.hi);
+                const float top = spec.baseY + float(std::max(spec.floors, 1)) * (spec.house ? 2.8f : 3.4f);
+                const float dy = centre.y < spec.baseY ? spec.baseY - centre.y : (centre.y > top ? centre.y - top : 0.0f);
+                const float d = std::sqrt(dxz * dxz + dy * dy);
+                if (d <= reach)
+                    found.push_back({d, bx, bz, int(i), lot});
+            }
+        }
+    std::sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.d < b.d; });
+    int woke = 0;
+    for (const Candidate& c : found) {
+        if (woke >= maxWakes)
+            break;
+        if (wake(c.bx, c.bz, c.lot, c.l) >= 0)
+            ++woke;
+    }
+    return woke;
+}
+
+void DestructionSystem::blastCharge(const glm::vec3& centre, float tntKg)
+{
+    if (tntKg <= 0.0f)
+        return;
+    const glm::vec2 p{centre.x, centre.z};
+    wakeByBlast(centre, tntKg);
+    const float reach = rangeForKpa(tntKg, kPlasterCracks);
+    // Close enough to a charge of some size, the fireball gets inside.
+    const float igniteReach = tntKg >= 0.5f ? rangeForKpa(tntKg, kIgniteKpa) : 0.0f;
     for (LiveStructure& s : m_live) {
         const StructureSpec& sp = s.structure->spec();
-        if (rectDistance(p, sp.lo, sp.hi) > radius)
+        const float d = rectDistance(p, sp.lo, sp.hi);
+        if (d > reach)
             continue;
-        s.structure->blast(centre, radius, strength);
-        // A big blast right against it sets the rooms it reaches alight.
-        if (strength >= 0.6f && rectDistance(p, sp.lo, sp.hi) < radius * 0.35f) {
+        s.structure->blastCharge(centre, tntKg);
+        if (d < igniteReach) {
             if (!s.fire)
                 s.fire = std::make_unique<BuildingFire>(*s.structure);
             s.fire->timeScale = fireTimeScale;

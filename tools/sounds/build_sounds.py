@@ -45,6 +45,17 @@ SOUNDS = [
     ('guns/rifle', 'shot', [T(427596, 0.04), T(378204, 0.0), T(702225, 0.0, 1.55)]),
     ('guns/shotgun', 'shot', [T(427595, 0.03), T(159710, 0.04, 1.18)]),
     # Far-off gunfire (heard across the city)
+    # Explosives (destruction D8): an RPG firing (three real launches), a grenade's pin and spoon, a
+    # grenade landing on cement, a radio detonator's button, a charge slapped onto a wall.
+    ('guns/rocket_launch', 'shot', [T(249298, 0.0, 3.8), T(249298, 3.85, 7.75), T(249298, 7.75, 11.3)]),
+    ('guns/pin_pull', 'hit', [T(93837, 0.35, 1.2)]),
+    ('guns/spoon', 'hit', [T(93837, 1.35, 2.0)]),
+    ('guns/grenade_bounce', 'hit', [T(93839, 0.5, 1.0), T(93839, 1.0, 1.3), T(93839, 3.0, 3.6), T(93839, 4.65, 5.1), T(93839, 8.3, 8.7)]),
+    ('guns/detonator', 'hit', [T(615059), T(841491)]),
+    ('guns/sticky_slap', 'hit', [T(696020, 0.2, 1.2), T(696020, 2.5, 3.4), T(696020, 5.45, 6.2), T(696020, 9.0, 9.7)]),
+    # Windows blown in by a blast, and the glass coming down after.
+    ('city/glass_break', 'hit', [T(613879), T(221528), T(444134), T(452667, 0.2, 1.6), T(452666, 0.1, 1.3), T(452666, 7.7, 9.0)]),
+    ('city/glass_shards', 'hit', [T(883996), T(336425, 1.0, 3.7)]),
     ('guns/distant', 'shot', [T(435407, 0.0, 3.0), T(435407, 5.5, 7.6), T(435407, 7.65, 10.6), T(417345, 0.2, 4.7)]),
     # Handling
     ('guns/dry_click', 'hit', [T(674568), T(467183)]),

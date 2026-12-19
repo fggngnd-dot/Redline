@@ -146,6 +146,11 @@ public:
 
     // Damage from the rest of the game.
     void blast(const glm::vec3& centre, float radius, float strength);
+    // Overpressure (kPa) at a building's walls that wakes it to break: about
+    // where a wood-frame wall section gives (destruction/Blast.h).
+    static constexpr float kWakeKpa = 60.0f;
+    // ...and close enough to set it alight (a fireball reaches ~this far).
+    static constexpr float kIgniteKpa = 200.0f;
     void carImpact(const glm::vec3& point, float speed, float mass, const glm::vec3& direction);
     // A bullet: chips at whatever it hits (only on buildings already awake).
     void bulletHit(const glm::vec3& point, const glm::vec3& direction, float damage);
@@ -155,6 +160,13 @@ public:
     int demolishNear(const glm::vec3& point, float reach, float fraction = 1.0f);
     // Wakes the breakable building whose footprint is within `reach` of `point`. Index or -1.
     int wakeNear(const glm::vec3& point, float reach);
+    // Wakes the breakable buildings a charge (kg TNT equivalent) at centre
+    // loads past what their walls stand (overpressure at the building's own
+    // footprint, not its yard), nearest first, at most maxWakes. Returns how
+    // many it woke.
+    int wakeByBlast(const glm::vec3& centre, float tntKg, int maxWakes = 4);
+    // The blast itself, by charge: wakes, damages, starts fires.
+    void blastCharge(const glm::vec3& centre, float tntKg);
 
     // Fire: sets the breakable building nearest `point` (within `reach`) alight
     // in the room nearest `point`. accelerant: petrol / a blast / a car fire

@@ -39,6 +39,24 @@ glm::vec3 inCone(const glm::vec3& dir, float degrees, float u1, float u2)
 
 bool isMelee(WeaponId id) { return id == WeaponId::Fists || id == WeaponId::Knife || id == WeaponId::Bat; }
 
+// Charges (kg of TNT equivalent) by what went off: destruction/Blast.h.
+float chargeOf(WeaponId id)
+{
+    switch (id) {
+    case WeaponId::Grenade: return 0.25f; // M67: 185 g Comp B
+    case WeaponId::Sticky: return 1.3f;   // two blocks of plastic explosive
+    case WeaponId::Rocket: return 0.7f;   // PG-7-style HE-frag warhead
+    default: return 0.0f;
+    }
+}
+
+constexpr float kThrowSpeed = 17.0f;      // m/s: a good overhand throw of a 400 g grenade
+constexpr float kRocketLaunch = 117.0f;   // m/s off the tube (the booster)
+constexpr float kRocketTop = 290.0f;      // m/s once the sustainer has burned
+constexpr float kRocketBoostAfter = 0.09f; // s: the sustainer lights ~11 m out
+constexpr float kRocketBurn = 0.5f;       // s of sustainer burn
+constexpr float kRocketLife = 4.4f;       // s: self-destructs around 920 m
+
 } // namespace
 
 Combat::Combat(PhysicsWorld& physics, const HumanoidRig& rig, CarSystem& cars, const std::vector<CarModelData>& carModels)
@@ -61,6 +79,8 @@ void Combat::clear()
     m_shots.clear();
     m_impacts.clear();
     m_arrows.clear();
+    m_ordnance.clear();
+    m_detonations.clear();
     m_noise.recent.clear();
     m_reload = -1.0f;
     m_swing = -1.0f;
@@ -157,7 +177,7 @@ float Combat::reloadProgress() const
 float Combat::spreadDegrees() const
 {
     const WeaponInfo& w = weaponInfo(m_current);
-    if (!isFirearm(m_current))
+    if (!usesAmmo(m_current) || isThrown(m_current))
         return 0.0f;
     float s = (m_aimHeld ? w.spreadAimed : w.spreadHip) + m_bloom + bodySpread;
     s += std::min(m_moving * 0.45f, 2.5f);
@@ -187,7 +207,7 @@ void Combat::startReload()
 {
     const WeaponInfo& w = weaponInfo(m_current);
     Slot& s = m_slots[size_t(m_current)];
-    if (!isFirearm(m_current) || m_reload >= 0.0f || s.spare <= 0 || s.magazine >= w.magazine)
+    if (!usesAmmo(m_current) || m_reload >= 0.0f || s.spare <= 0 || s.magazine >= w.magazine)
         return;
     m_reload = 0.0f;
 }
@@ -202,6 +222,7 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     m_aimHeld = input.aim;
     m_fireHeld = input.fire;
     m_firePressed = m_firePressed || input.firePressed;
+    m_detonate = m_detonate || input.detonate;
     m_inCar = playerCar != nullptr;
     m_sinceHit += dt;
 
@@ -296,13 +317,16 @@ void Combat::beforePlayer(const CombatInput& input, Player& player, const Car* p
     const glm::vec3 start = m_cameraPos + m_cameraDir * skip;
     const Hit aimHit = traceBullet(start, m_cameraDir, kAimTraceRange);
     m_aimPoint = aimHit.hit ? aimHit.point : start + m_cameraDir * kAimTraceRange;
-    m_aimOnPerson = aimHit.hit && (aimHit.dummy != SIZE_MAX || aimHit.person != 0) && isFirearm(m_current);
+    m_aimOnPerson = aimHit.hit && (aimHit.dummy != SIZE_MAX || aimHit.person != 0) &&
+                    usesAmmo(m_current) && !isThrown(m_current);
 
     // The arms and the body's facing.
-    const bool firearm = isFirearm(m_current);
+    // (a rocket launcher shoulders like a gun; a grenade winds up like a swing)
+    const bool firearm = usesAmmo(m_current) && !isThrown(m_current);
     m_hold.style = w.hold;
     m_hold.muzzle = w.muzzle;
-    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f) : (m_aimHeld && m_current == WeaponId::Fists);
+    m_hold.aiming = firearm ? (m_aimHeld || m_fireHeld || m_raisedFor > 0.0f)
+                            : (m_aimHeld && (m_current == WeaponId::Fists || isThrown(m_current)));
     if (m_switch > 0.0f)
         m_hold.aiming = false;
     m_hold.swing = m_swing >= 0.0f ? m_swing / std::max(w.swingSeconds, 1e-3f) : -1.0f;
@@ -537,6 +561,18 @@ void Combat::fire(Player& player, const Car* playerCar)
     glm::vec3 firstEnd = muzzle + aimDir * w.range;
     for (int p = 0; p < w.pellets; ++p) {
         const glm::vec3 d = inCone(aimDir, spread, randomUnit(), randomUnit());
+        if (m_current == WeaponId::Rocket) {
+            // The rocket leaves the tube on its booster; the sustainer lights a little way out.
+            launch(WeaponId::Rocket, muzzle + d * 0.15f, d * kRocketLaunch);
+            ShotEvent shot;
+            shot.weapon = m_current;
+            shot.muzzle = muzzle;
+            shot.end = muzzle - d * 1.2f; // the back-blast comes out behind
+            shot.fromCar = playerCar != nullptr;
+            m_shots.push_back(shot);
+            firstEnd = muzzle + d * 60.0f;
+            continue;
+        }
         if (isProjectile(m_current)) {
             // An arrow: it flies (and drops) and lands a moment later (stepArrows).
             Arrow a;
@@ -640,6 +676,29 @@ void Combat::afterPlayer(Player& player, const Car* playerCar)
     const WeaponInfo& w = weaponInfo(m_current);
     Slot& slot = m_slots[size_t(m_current)];
 
+    if (isThrown(m_current)) {
+        // A throw: wind up and let go part way through the swing.
+        if (playerCar)
+            return;
+        if (firePressed && m_swing < 0.0f && slot.magazine > 0 && m_reload < 0.0f) {
+            m_swing = 0.0f;
+            m_swingHit = false;
+            ShotEvent s;
+            s.weapon = m_current;
+            s.swing = true;
+            s.muzzle = s.end = player.bones()[ForeArmR].position;
+            m_shots.push_back(s);
+        } else if (firePressed && slot.magazine <= 0 && slot.spare <= 0) {
+            ShotEvent s;
+            s.weapon = m_current;
+            s.dry = true;
+            s.muzzle = s.end = player.bones()[ForeArmR].position;
+            m_shots.push_back(s);
+        }
+        if (m_swing >= 0.0f && !m_swingHit && m_swing / w.swingSeconds >= w.hitAt)
+            throwHeld(player);
+        return;
+    }
     if (isMelee(m_current)) {
         if (playerCar || externalMelee)
             return;
@@ -690,6 +749,191 @@ void Combat::afterPhysics(const Player& player)
 {
     m_dummies->afterPhysics(player.feet());
     stepArrows(1.0f / 60.0f);
+    stepOrdnance(1.0f / 60.0f);
+}
+
+std::vector<Detonation> Combat::takeDetonations() { return std::exchange(m_detonations, {}); }
+
+int Combat::stickiesPlaced() const
+{
+    int n = 0;
+    for (const Ordnance& o : m_ordnance)
+        n += o.kind == WeaponId::Sticky ? 1 : 0;
+    return n;
+}
+
+void Combat::launch(WeaponId kind, const glm::vec3& from, const glm::vec3& velocity)
+{
+    Ordnance o;
+    o.kind = kind;
+    o.position = o.previous = from;
+    o.velocity = velocity;
+    const glm::vec3 side = glm::cross(velocity, glm::vec3(0.0f, 1.0f, 0.0f));
+    o.spinAxis = glm::length(side) > 1e-3f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
+    // An M67's fuse: 4 to 5.5 s after the lever flies off.
+    o.fuse = 4.0f + 0.8f * randomUnit();
+    m_ordnance.push_back(o);
+    // Too many charges about (a sandbox spree): the oldest goes off.
+    if (m_ordnance.size() > 48)
+        detonate(m_ordnance.front(), m_ordnance.front().position);
+}
+
+void Combat::throwHeld(Player& player)
+{
+    m_swingHit = true;
+    Slot& slot = m_slots[size_t(m_current)];
+    if (slot.magazine <= 0)
+        return;
+    const auto& bones = player.bones();
+    const glm::vec3 hand = bones[ForeArmR].position + bones[ForeArmR].rotation * glm::vec3(0.0f, -kPalmAlongForearm * m_rig.scale(), 0.0f);
+    // Toward the aim point, lobbed: aiming flattens the arc a little (a
+    // harder, straighter throw), hip-throws go up more.
+    glm::vec3 dir = m_aimPoint - hand;
+    dir = glm::length(dir) > 0.5f ? glm::normalize(dir) : m_cameraDir;
+    const float lift = m_aimHeld ? 0.18f : 0.32f;
+    dir = glm::normalize(dir + glm::vec3(0.0f, lift, 0.0f));
+    // The aim point is close: throw softer so it lands near it rather than sailing past.
+    const float dist = glm::length(m_aimPoint - hand);
+    const float speed = std::clamp(std::sqrt(9.81f * std::max(dist, 4.0f) * 1.15f), 7.0f, kThrowSpeed);
+    launch(m_current, hand + dir * 0.15f, dir * speed + player.velocity() * 0.8f);
+    --slot.magazine;
+    m_raisedFor = 1.0f;
+    Gunshot g;
+    g.position = hand;
+    g.direction = dir;
+    g.hitPoint = hand + dir * dist;
+    g.loudness = 12.0f; // the pin, the lever: only close by
+    g.time = m_noise.now;
+    g.weapon = WeaponClass::Explosive;
+    bump(g);
+    if (slot.magazine == 0 && slot.spare > 0)
+        startReload();
+}
+
+void Combat::detonate(Ordnance& o, const glm::vec3& at)
+{
+    Detonation d;
+    d.kind = o.kind;
+    d.position = at;
+    d.tntKg = chargeOf(o.kind);
+    m_detonations.push_back(d);
+    Gunshot g;
+    g.position = g.hitPoint = at;
+    g.direction = glm::vec3(0.0f, 1.0f, 0.0f);
+    g.loudness = weaponInfo(o.kind).loudness;
+    g.time = m_noise.now;
+    g.weapon = WeaponClass::Explosive;
+    bump(g);
+    o.age = -1.0f; // gone (stepOrdnance drops it)
+}
+
+void Combat::stepOrdnance(float dt)
+{
+    const bool detonateAll = m_detonate && stickiesPlaced() > 0;
+    m_detonate = false;
+    m_ordnanceSounds.clear();
+    if (detonateAll)
+        m_ordnanceSounds.push_back({OrdnanceSound::Kind::Detonator, m_cameraPos, 1.0f});
+    for (Ordnance& o : m_ordnance) {
+        if (o.age < 0.0f)
+            continue;
+        o.age += dt;
+        o.previous = o.position;
+        if (o.kind == WeaponId::Sticky && detonateAll) {
+            detonate(o, o.position + o.stuckNormal * 0.05f);
+            continue;
+        }
+        if (o.kind == WeaponId::Grenade && o.age >= o.fuse) {
+            detonate(o, o.position + glm::vec3(0.0f, 0.08f, 0.0f));
+            continue;
+        }
+        if (o.kind == WeaponId::Rocket && o.age >= kRocketLife) {
+            detonate(o, o.position); // the self-destruct
+            continue;
+        }
+        if (o.stuck) {
+            if (o.stuckCar != 0) {
+                const Car* car = nullptr;
+                for (const auto& c : m_cars.cars())
+                    if (c->id == o.stuckCar) {
+                        car = c.get();
+                        break;
+                    }
+                if (!car) {
+                    o.stuck = false; // the car's gone (despawned): it falls
+                    o.stuckCar = 0;
+                    o.velocity = glm::vec3(0.0f);
+                } else {
+                    o.position = car->current.position + car->current.rotation * o.carLocal;
+                    o.stuckNormal = car->current.rotation * o.carLocalNormal;
+                    o.velocity = glm::vec3(0.0f);
+                }
+            }
+            continue;
+        }
+        if (o.resting)
+            continue;
+        // Flight.
+        if (o.kind == WeaponId::Rocket) {
+            if (o.age > kRocketBoostAfter && o.motor < kRocketBurn) {
+                o.motor += dt;
+                const float speed = glm::length(o.velocity);
+                if (speed < kRocketTop)
+                    o.velocity *= std::min(kRocketTop, speed + (kRocketTop - kRocketLaunch) / kRocketBurn * dt) / std::max(speed, 1e-3f);
+            }
+            o.velocity.y -= 9.81f * dt;
+        } else {
+            o.velocity.y -= 9.81f * dt;
+            o.velocity *= 1.0f - 0.01f * dt; // air drag on a fist-sized lump: barely anything
+            o.spin += dt * (o.kind == WeaponId::Grenade ? 14.0f : 9.0f);
+        }
+        const glm::vec3 step = o.velocity * dt;
+        const float len = glm::length(step);
+        if (len < 1e-5f)
+            continue;
+        const glm::vec3 dir = step / len;
+        const Hit h = traceBullet(o.position, dir, len + 0.05f);
+        if (!h.hit) {
+            o.position += step;
+            continue;
+        }
+        if (o.kind == WeaponId::Rocket) {
+            // Contact fuse: goes off against whatever it meets (a person, a car, a wall).
+            detonate(o, h.point - dir * 0.15f);
+            continue;
+        }
+        const bool person = h.dummy != SIZE_MAX || h.person != 0;
+        if (o.kind == WeaponId::Sticky && !person) {
+            o.stuck = true;
+            m_ordnanceSounds.push_back({OrdnanceSound::Kind::Stick, h.point, len / dt});
+            o.position = h.point + h.normal * 0.03f;
+            o.stuckNormal = h.normal;
+            o.velocity = glm::vec3(0.0f);
+            if (h.car) {
+                o.stuckCar = h.car->id;
+                const glm::quat inv = glm::inverse(h.car->current.rotation);
+                o.carLocal = inv * (o.position - h.car->current.position);
+                o.carLocalNormal = inv * h.normal;
+            }
+            continue;
+        }
+        // A bounce: most of the speed into the surface is lost, some along it.
+        o.position = h.point + h.normal * 0.05f;
+        const float into = glm::dot(o.velocity, h.normal);
+        if (-into > 1.2f)
+            m_ordnanceSounds.push_back({OrdnanceSound::Kind::Bounce, h.point, -into});
+        glm::vec3 along = o.velocity - h.normal * into;
+        const float restitution = person ? 0.1f : 0.32f;
+        along *= person ? 0.3f : 0.62f;
+        o.velocity = along - h.normal * into * restitution;
+        if (h.normal.y > 0.6f && glm::length(o.velocity) < 1.0f) {
+            o.resting = true;
+            o.velocity = glm::vec3(0.0f);
+            o.stuckNormal = h.normal;
+        }
+    }
+    m_ordnance.erase(std::remove_if(m_ordnance.begin(), m_ordnance.end(), [](const Ordnance& o) { return o.age < 0.0f; }),
+                     m_ordnance.end());
 }
 
 void Combat::stepArrows(float dt)
