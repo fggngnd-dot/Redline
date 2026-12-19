@@ -1,4 +1,5 @@
 #include "Signs.h"
+#include "buildings/Collection.h"
 
 #include <algorithm>
 #include <array>
@@ -122,13 +123,26 @@ const Brand kBrands[] = {
     {"Purr-gatory Cat Cafe", SignKind::Landmark, 0xFBE3E8, 0x5B2A86, Face::Script},
     {"NO QUESTIONS ASKED", SignKind::Landmark, 0x2B2B2B, 0xC9C2B0, Face::Tall},
 };
-constexpr int kBrandCount = int(sizeof(kBrands) / sizeof(kBrands[0]));
+constexpr int kFixedBrands = int(sizeof(kBrands) / sizeof(kBrands[0]));
+
+// The fixed brands, then a plaque for every car in The Collection (buildings/Collection).
+const std::vector<Brand>& allBrands()
+{
+    static const std::vector<Brand> all = [] {
+        std::vector<Brand> v(kBrands, kBrands + kFixedBrands);
+        for (const buildings::OneOff& c : buildings::collection())
+            v.push_back({c.plaque, SignKind::Landmark, 0x2A2118, 0xE2B13C, Face::Serif});
+        return v;
+    }();
+    return all;
+}
+const int kBrandCount = int(allBrands().size());
 
 constexpr int kSheet = 2048;            // pixels per side of a sheet
 constexpr int kCellW = 1024, kCellH = 128; // one sign: 8:1
 constexpr int kPerSheet = (kSheet / kCellW) * (kSheet / kCellH); // 32
 
-std::vector<SignRef> g_signs(static_cast<size_t>(kBrandCount));
+std::vector<SignRef> g_signs(allBrands().size());
 std::array<std::vector<int>, 5> g_byKind;
 
 void fill(std::vector<uint8_t>& img, int x0, int y0, int x1, int y1, uint32_t rgb)
@@ -167,7 +181,7 @@ void registerSigns(redline::TextureLibrary& library)
             const int index = sheet * kPerSheet + slot;
             if (index >= kBrandCount)
                 break;
-            const Brand& b = kBrands[index];
+            const Brand& b = allBrands()[index];
             const int cx = (slot % (kSheet / kCellW)) * kCellW, cy = (slot / (kSheet / kCellW)) * kCellH;
             fill(img, cx, cy, cx + kCellW, cy + kCellH, b.bg);
             if (b.stripe)
@@ -214,13 +228,13 @@ void registerSigns(redline::TextureLibrary& library)
             r.uv0 = {(float(cx) + inset) / kSheet, (float(cy) + inset) / kSheet};
             r.uv1 = {(float(cx + kCellW) - inset) / kSheet, (float(cy + kCellH) - inset) / kSheet};
             r.aspect = float(kCellW) / float(kCellH);
-            r.name = kBrands[index].name;
+            r.name = allBrands()[index].name;
         }
     }
     for (auto& v : g_byKind)
         v.clear();
     for (int i = 0; i < kBrandCount; ++i)
-        g_byKind[size_t(kBrands[i].kind)].push_back(i);
+        g_byKind[size_t(allBrands()[i].kind)].push_back(i);
 }
 
 const SignRef& signFor(SignKind kind, uint64_t seed)
@@ -235,7 +249,7 @@ const SignRef& signFor(SignKind kind, uint64_t seed)
 const SignRef* signNamed(const std::string& name)
 {
     for (int i = 0; i < kBrandCount; ++i)
-        if (name == kBrands[i].name)
+        if (name == allBrands()[i].name)
             return g_signs[size_t(i)].layer >= 0 ? &g_signs[size_t(i)] : nullptr;
     return nullptr;
 }

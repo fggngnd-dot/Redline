@@ -284,8 +284,10 @@ void CityServices::stepLine(const World& w, Crew& c, TrafficSystem& traffic, Ped
     }
 
     c.phaseTime += dt;
-    if (!c.boomSet) {
-        // Where the booms have to go, from where the truck actually stopped.
+    {
+        // Where the booms have to go, from where the truck actually is: worked out every
+        // step, so the operator keeps the bucket on the crossarm if the truck settles or
+        // creeps after parking (it can roll a metre or so on its springs and the camber).
         const glm::vec3 local = glm::inverse(tRot) * (c.bucketAt - tPos);
         c.boomUp = boomReach(BoomShape{}, local);
         c.boomSet = true;

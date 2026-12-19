@@ -70,6 +70,17 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Water and boats
+
+Lake Kaskaw is one shared sea: the waves the boats ride are the waves you see, built from the wind
+blowing across the lake (choppier the further it blows and the harder a storm pushes it). Twelve boats,
+from a jet ski and a canoe to a tug and a fireboat, float on their real hull shapes, plane, slam, roll
+in each other's wakes, take holes from gunfire and blasts, flood and sink. You can swim, dive and run out
+of breath. Every engine, splash and slap of water on a hull is a real recording.
+
+![The Lakefront Lightning 39 flat out: spray off the bow, the wake breaking up behind](docs/screenshots/water-lightning-spray.jpg)
+![A Big Shoulders 25 shot through the bottom, settling at the dock as the cockpit fills](docs/screenshots/water-sinking.jpg)
+
 ## Street dice: shooting craps on the curb
 
 ![A dice game against a shuttered shop in the afternoon](docs/screenshots/dice-day.jpg)

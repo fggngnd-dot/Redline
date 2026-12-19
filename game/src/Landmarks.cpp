@@ -5,6 +5,7 @@
 #include "Random.h"
 #include "Surfaces.h"
 #include "buildings/WheeliesTower.h"
+#include "buildings/MarinaPity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -728,6 +729,7 @@ void buildLandmark(MeshBuilder& mb, const World& w, const LandmarkPlacement& l, 
     const float k = w.settings().kerbHeight;
     switch (l.id) {
     case LandmarkId::WheeliesTower: buildings::buildWheeliesTower(mb, w, l, far); break;
+    case LandmarkId::MarinaPity: buildings::buildMarinaPity(mb, w, l, far); break;
     case LandmarkId::HandcuffTower: handcuffTower(mb, l, k, far); break;
     case LandmarkId::WrigglyBuilding: wrigglyBuilding(mb, l, k, far); break;
     case LandmarkId::TribulationTower: tribulationTower(mb, l, k, far); break;

@@ -17,7 +17,7 @@ constexpr float kPi = 3.14159265f;
 constexpr float kDivCos = 0.574f;
 constexpr float kDivK = 1.0f / (kDivCos * kDivCos); // 3.04: shorter waves
 // Tuning against the checks (a 25 ft boat at hull speed: ~0.3-0.5 m waves 30 m off).
-constexpr float kCalibrate = 8.0f;
+constexpr float kCalibrate = 4.0f;
 constexpr float kViscousLife = 40.0f;
 
 // One family: a ring at radius R of width w, crests k r - phase.
@@ -166,13 +166,19 @@ WakeRing WakeField::ringAt(const Sample& s, double now) const
     // Each family's share of the energy, spread round the half ring carrying it and
     // across its (Gaussian) width: height falls as 1 / sqrt(distance).
     const float fade = std::exp(-r.tau / kViscousLife);
+    // The spacing the samples were dropped at (WakeField::emit).
+    const float spacing = std::clamp(0.2f * (2.0f * kPi / s.k), 1.5f, 12.0f);
     const float total = s.transverse + s.diverging;
     auto height = [&](float k, float share) {
         const float R = 0.5f * std::sqrt(kG / k) * r.tau;
         const float width = kPi / k + 0.1f * R;
         const float area = kPi * std::max({R, width, 1.5f * s.length}) * 1.7725f * width;
         const float a = kCalibrate * std::sqrt(2.0f * s.energy * share / total / (kRho * kG * area)) * fade;
-        return std::min(a, 0.12f / k); // no steeper than a wake wave runs (ak ~ 0.12, well short of breaking)
+        // No steeper than a wake wave runs (ak ~ 0.12, well short of breaking) once the neighbouring
+        // rings that crest with this one (a ring's half-wavelength width over the sample spacing) add in.
+        const float lambda = 2.0f * kPi / k;
+        const float overlap = std::max(0.5f * lambda / spacing, 1.0f);
+        return std::min(a, 0.12f / k / overlap);
     };
     r.k2 = s.k2;
     r.amp = height(s.k, s.transverse);

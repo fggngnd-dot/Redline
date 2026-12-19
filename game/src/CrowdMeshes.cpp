@@ -174,8 +174,8 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
         const bool lyingStill = p.state == Pedestrian::State::Down && !p.crawling;
         const uint64_t goreStamp = wounded ? gore->stamp(p) : 0;
         auto at = [&](int b) {
-            const BoneTransform& a = p.previousBones[size_t(b)];
-            const BoneTransform& c = p.bones[size_t(b)];
+            const BoneTransform& a = p.drawPreviousBones()[size_t(b)];
+            const BoneTransform& c = p.drawBones()[size_t(b)];
             return BoneTransform{glm::mix(a.position, c.position, blend), glm::slerp(a.rotation, c.rotation, blend)};
         };
         if (!wounded && bonePalette && gpuSkinning) {

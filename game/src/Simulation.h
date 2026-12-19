@@ -93,9 +93,11 @@ public:
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
     void spawnPlayer(const glm::vec3& feet, float yaw);
-    // Puts the player on the ground under (x, z), loading collision first.
-    // `castFrom`: look for the floor below this height (indoors: under the roof).
+    // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
+    // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
+    // In the lake at (x, z), swimming (if there's water there; else on the ground).
+    void putPlayerInWater(float x, float z, float yaw);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
     // Dev menu "Stop and reset stress test": clears what stress tests (and
@@ -256,6 +258,7 @@ public:
     bool bodyEnabled = true;
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
+    float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.
@@ -404,6 +407,8 @@ private:
     bool m_payphoneNear = false;
     float m_payphoneScan = 0.0f, m_payphoneBusyUntil = 0.0f;
     void stepPower(const SimInput& input);
+    // Rounds that hit boats (holes), and what the player's boat is doing about it (water milestone 4).
+    void stepBoatDamage();
     void stepFight(const SimInput& input, bool grab, bool afterPhysics);
     void applyFight(const fight::FightEvents& ev);
     std::unique_ptr<fight::FightSystem> m_fight;
@@ -435,6 +440,10 @@ private:
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
     std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<water::SeaSampler> m_sea; // the sea as the swimmer feels it
+    // Into and out of the water (water milestone 5): after the physics step.
+    void stepSwimming(const SimInput& input);
+    bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
     water::Boat* m_playerBoat = nullptr;
     std::vector<water::Boat*> m_marina;
@@ -482,6 +491,8 @@ private:
     std::unique_ptr<stealth::Stealth> m_stealth;
     float m_daylight = 1.0f;
     double m_powerShotsUpTo = -1.0;
+    double m_boatShotsUpTo = -1.0;
+    bool m_toldLeak = false, m_toldEngine = false;
     uint32_t m_prowlIncident = 0;
     float m_prowlTime = -100.0f;
     bool m_stealthAct = false; // F went to stealth this step

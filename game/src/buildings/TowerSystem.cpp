@@ -52,17 +52,18 @@ float landingPlane(const TowerLayout& L) { return L.cabDepth * 0.5f + 0.12f + kL
 
 } // namespace
 
-TowerSystem::TowerSystem(const World& world, redline::physics::PhysicsWorld& physics) : m_world(world), m_physics(physics)
+TowerSystem::TowerSystem(const World& world, redline::physics::PhysicsWorld& physics, const TowerLayout* layout)
+    : m_world(world), m_physics(physics)
 {
-    if (!wheeliesPlacement(world))
+    if (!layout || layout->banks.empty())
         return;
-    m_layout = &wheeliesLayout(world);
+    m_layout = layout;
     const TowerLayout& L = *m_layout;
     for (const BankSpec& b : L.banks) {
         std::vector<ElevatorStop> stops;
         for (size_t i = 0; i < b.floors.size(); ++i) {
             ElevatorStop st;
-            st.y = L.frame.floorY(b.floors[i]);
+            st.y = i < b.heights.size() ? L.frame.base + b.heights[i] : L.frame.floorY(b.floors[i]);
             st.label = i < b.labels.size() ? b.labels[i] : std::to_string(b.floors[i]);
             st.floor = b.floors[i] == 1 ? "L" : std::to_string(b.floors[i]);
             stops.push_back(st);
@@ -198,7 +199,7 @@ void TowerSystem::update(Player& player, const TowerInput& in, float dt)
     const glm::vec3 feet = player.feet();
     const glm::vec2 d2{feet.x - L.frame.centre.x, feet.z - L.frame.centre.y};
     const bool onFoot = player.state() == Player::State::OnFoot;
-    if (!onFoot || std::abs(d2.x) > kHalfBase + 4.0f || std::abs(d2.y) > kHalfBase + 4.0f || feet.y < L.frame.base - 2.0f) {
+    if (!onFoot || std::abs(d2.x) > L.halfExtent.x + 4.0f || std::abs(d2.y) > L.halfExtent.y + 4.0f || feet.y < L.frame.base - 2.0f) {
         m_riding = -1;
         return;
     }
@@ -229,7 +230,7 @@ void TowerSystem::update(Player& player, const TowerInput& in, float dt)
         b.holdDoors(s.spec.car, c.state != CarState::Moving && r.z * s.spec.doorSide > L.cabDepth * 0.5f - 0.45f);
         // The display: where it is, which way, how fast.
         const int near = b.stopNear(c.y);
-        const int floorNow = std::max(1, int(std::lround((c.y - L.frame.base) / kFloorHeight)) + 1);
+        const int floorNow = std::max(1, int(std::lround((c.y - L.frame.base) / L.floorHeight)) + 1);
         char line[160];
         if (c.state == CarState::Moving) {
             const char* arrow = c.v > 0.0f ? "UP" : "DOWN";

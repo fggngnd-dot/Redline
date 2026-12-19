@@ -30,10 +30,13 @@ struct Material {
 Material materialOf(BeamKind kind)
 {
     switch (kind) {
-    case BeamKind::Crumple: return {5.2e6f, 0.016f, 0.55f};
-    case BeamKind::Cabin: return {9.0e6f, 0.045f, 0.75f};
-    case BeamKind::Side: return {2.6e6f, 0.022f, 0.6f};
-    case BeamKind::Roof: return {2.2e6f, 0.02f, 0.65f};
+    // Tuned toward GTA 6 rather than a lab crash test: a car dents where it's hit
+    // and keeps its silhouette (stiffer shell, roof and sides; the crumple zones a
+    // little stiffer too), so wrecks read as the car they were.
+    case BeamKind::Crumple: return {6.2e6f, 0.018f, 0.55f};
+    case BeamKind::Cabin: return {1.4e7f, 0.05f, 0.75f};
+    case BeamKind::Side: return {3.0e6f, 0.024f, 0.6f};
+    case BeamKind::Roof: return {3.6e6f, 0.024f, 0.65f};
     case BeamKind::Skin: return {1.5e5f, 0.03f, 0.12f};
     case BeamKind::Mount: return {3.0e6f, 0.03f, 0.22f};
     case BeamKind::Axle: return {2.0e7f, 0.0f, 0.0f};

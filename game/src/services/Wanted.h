@@ -97,8 +97,11 @@ public:
     // The heat behind the stars, and how many crimes this manhunt is for.
     float heat() const { return m_heat; }
     int crimes() const { return m_crimes; }
-    // Heat needed for each star (1..5).
+    // Heat needed for each star (1..kMaxStars).
     static float heatFor(int stars);
+    // Six stars: the army is called out (Fort Ironclad), on top of every police car there is.
+    static constexpr int kMaxStars = 6;
+    static constexpr int kArmyStars = 6;
     // Police know roughly where you are right now (an officer saw you a moment ago).
     bool hot(float time) const { return active() && time - m_lastSeen < 6.0f; }
     // Lost sight: searching around the last known position.

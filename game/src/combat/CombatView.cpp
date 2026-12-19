@@ -30,7 +30,7 @@ using redline::TextAlign;
 namespace {
 
 constexpr float kPi = 3.14159265f;
-constexpr size_t kMaxParticles = 1400;
+constexpr size_t kMaxParticles = 2400; // boat spray (water M6) takes up to ~1000 near the camera
 constexpr size_t kMaxDecals = 260;
 constexpr size_t kMaxCarHoles = 40;
 constexpr size_t kMaxCasings = 48;
@@ -264,6 +264,63 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
         q.maxLife = 0.6f + 0.7f * random();
         q.gravity = 2.5f; // fine droplets: fall slowly, hang as mist
         q.drag = 2.2f;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength,
+                          float dt)
+{
+    const glm::vec2 flat(boatVelocity.x, boatVelocity.z);
+    const float speed = glm::length(flat);
+    if (strength <= 0.01f || speed < 3.0f || dt <= 0.0f)
+        return;
+    // The spray sheet of a planing hull leaves the waterline at about the boat's own speed
+    // relative to the hull, thrown out ~40 degrees and up ~20; seen from the water it is the
+    // boat's speed plus that, so it trails off behind. Rate ~ how much water the bow parts.
+    const glm::vec3 ahead = glm::vec3(flat.x, 0.0f, flat.y) / speed;
+    float n = strength * speed * 40.0f * dt;
+    while (n > 0.0f && m_particles.size() + 350 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        const float throwSpeed = speed * (0.12f + 0.22f * random());
+        const float up = 0.6f + 0.6f * random();
+        Particle q;
+        q.position = root + randomDir() * 0.1f - ahead * (0.8f * random());
+        q.velocity = boatVelocity * (0.55f + 0.3f * random()) + outward * throwSpeed
+                   + glm::vec3(0.0f, up * throwSpeed, 0.0f) + randomDir() * 0.5f;
+        q.color = glm::vec3(0.86f, 0.89f, 0.91f) * (0.9f + 0.12f * random());
+        // Clumps of drops, drawn as the streak each makes as it flies; the fine spray billows out.
+        q.size = 0.022f + 0.03f * random();
+        q.grow = 0.08f;
+        q.stretch = 0.02f;
+        q.maxLife = 0.45f + 0.45f * random();
+        q.gravity = 9.81f; // flung water: real drops fall
+        q.drag = 2.5f;    // and fine ones are soon slowed by the air
+        q.floor = root.y - 0.4f;
+        m_particles.push_back(q);
+    }
+}
+
+void CombatView::waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength)
+{
+    const int n = int(std::clamp(strength, 0.1f, 4.0f) * 90.0f);
+    for (int i = 0; i < n && m_particles.size() + 200 < kMaxParticles; ++i) {
+        const float a = random() * 6.2831853f;
+        const float out = (0.8f + 2.2f * random()) * std::sqrt(strength);
+        Particle q;
+        q.position = at + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * (0.2f + 0.4f * random() * std::sqrt(strength));
+        q.velocity = velocity * 0.3f + glm::vec3(std::cos(a) * out, (2.0f + 3.5f * random()) * std::sqrt(strength),
+                                                 std::sin(a) * out);
+        q.color = glm::vec3(0.86f, 0.9f, 0.92f) * (0.9f + 0.15f * random());
+        q.size = 0.025f + 0.035f * random();
+        q.grow = 0.06f;
+        q.stretch = 0.02f;
+        q.maxLife = 0.6f + 0.8f * random();
+        q.gravity = 9.81f;
+        q.drag = 0.9f;
+        q.floor = at.y - 0.3f;
         m_particles.push_back(q);
     }
 }
@@ -543,6 +600,8 @@ glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos
             p.velocity.y = std::abs(p.velocity.y) * 0.35f;
             p.velocity.x *= 0.7f;
             p.velocity.z *= 0.7f;
+        } else if (!p.bounce && p.position.y < p.floor && p.velocity.y < 0.0f) {
+            p.life = std::max(p.life, p.maxLife - 0.05f); // a drop falling back into the water: gone
         }
         p.size += p.grow * dt;
         ++i;
@@ -760,7 +819,8 @@ void CombatView::draw(const Simulation& sim, float blend, const glm::vec3& viewP
             if (p.stretch > 0.0f && speed > 0.5f) {
                 // A streak along its path.
                 const glm::vec3 axis = p.velocity / speed;
-                glm::vec3 side = glm::cross(axis, glm::normalize(c + fwd * 0.001f));
+                // Wound to face the camera (a x b toward it), or back-face culling hides every streak.
+                glm::vec3 side = glm::cross(glm::normalize(c + fwd * 0.001f), axis);
                 side = glm::length(side) > 1e-4f ? glm::normalize(side) : right;
                 a = side * p.size;
                 b = axis * (std::max(speed * p.stretch, p.size) * 0.5f);

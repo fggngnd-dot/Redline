@@ -47,7 +47,7 @@ struct WakeRing {
 };
 
 // Total wake height is soft-limited to +-kWakeLimit (tanh): waves break before they stack higher.
-constexpr float kWakeLimit = 1.5f;
+constexpr float kWakeLimit = 0.6f; // (a 42 ft cruiser at hump speed: ~1 m crest to trough close by)
 // The wake water at xz from these rings: height (m above the sea's own surface),
 // and if asked its slope (d/dx, d/dz), how the water moves, and its foam (0..1).
 float wakeHeight(const WakeRing* rings, size_t count, glm::vec2 xz, glm::vec2* slope = nullptr, glm::vec3* velocity = nullptr,
