@@ -1574,7 +1574,7 @@ LitOut LitPS(LitVSOut i)
         float3 bw = pow(abs(N), 4.0);
         bw /= bw.x + bw.y + bw.z;
         float3 rA = float3(0.32, 0.31, 0.29), rM = float3(1.0, 0.85, 0.0);
-        float2 rN = float2(0.0);
+        float2 rN = float2(0.0, 0.0);
         bool topFace = abs(N.y) > max(abs(N.x), abs(N.z));
         float2 ruv = topFace ? P.xz : (abs(N.x) > abs(N.z) ? P.zy : P.xy);
         if (gIndoorInfo.y > 0.5 && i.layer >= 0) {
@@ -1587,10 +1587,10 @@ LitOut LitPS(LitVSOut i)
             rM = mX * bw.x + mY * bw.y + mZ * bw.z;
             rN = topFace ? nY : (abs(N.x) > abs(N.z) ? nX : nZ);
         }
-        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + float2(P.y * 0.5));
+        rA *= 0.8 + 0.4 * valueNoise(P.xz * 0.35 + (P.y * 0.5).xx);
         float lichen = smoothstep(0.64, 0.72, valueNoise(P.xz * 2.7 + float2(P.y * 1.9, -P.y * 1.3)));
         rA = lerp(rA, float3(0.46, 0.45, 0.36), lichen * 0.55);
-        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + float2(P.y)) - 0.5) * 0.6) * saturate(drawParams.x);
+        float moss = smoothstep(0.35, 0.8, N.y + (valueNoise(P.xz * 0.9 + P.yy) - 0.5) * 0.6) * saturate(drawParams.x);
         float3 mossA = lerp(float3(0.05, 0.075, 0.025), float3(0.1, 0.12, 0.04), valueNoise(P.xz * 3.1));
         albedo = i.albedo * lerp(rA, mossA, moss);
         texAO = lerp(1.0, rM.r, 0.85);
