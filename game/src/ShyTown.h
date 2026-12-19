@@ -104,19 +104,32 @@ inline float growEase(float t)
     return t * t * (3.0f - 2.0f * t);
 }
 constexpr float kGrowNorth = 2250.0f, kGrowSouth = 1500.0f;
+// West of the city the state widens too (12-19, so the Ironback Mountains
+// have room for their valley towns): from x -2700 out over 4 km, up to
+// 1.6 km further west. Shy Town's rectangle ends at x -2515: untouched.
+constexpr float kGrowWest = 1600.0f, kGrowWestFrom = -2700.0f, kGrowWestEase = 4000.0f;
 inline glm::vec2 growState(glm::vec2 p)
 {
-    return {p.x, p.y - kGrowNorth * growEase((-4200.0f - p.y) / 2300.0f) + kGrowSouth * growEase((p.y - 5000.0f) / 1970.0f)};
+    return {p.x - kGrowWest * growEase((kGrowWestFrom - p.x) / kGrowWestEase),
+            p.y - kGrowNorth * growEase((-4200.0f - p.y) / 2300.0f) + kGrowSouth * growEase((p.y - 5000.0f) / 1970.0f)};
 }
 inline glm::vec2 shrinkState(glm::vec2 q)
 {
-    // The stretch is monotonic in y: find the old y by bisection.
+    // The stretch is monotonic in x and in y, each on its own: find the old
+    // coordinates by bisection.
     float lo = q.y - kGrowSouth - 1.0f, hi = q.y + kGrowNorth + 1.0f;
     for (int i = 0; i < 40; ++i) {
         const float mid = (lo + hi) * 0.5f;
-        (growState({q.x, mid}).y < q.y ? lo : hi) = mid;
+        (growState({0.0f, mid}).y < q.y ? lo : hi) = mid;
     }
-    return {q.x, (lo + hi) * 0.5f};
+    const float y = (lo + hi) * 0.5f;
+    lo = q.x - 1.0f;
+    hi = q.x + kGrowWest + 1.0f;
+    for (int i = 0; i < 40; ++i) {
+        const float mid = (lo + hi) * 0.5f;
+        (growState({mid, 0.0f}).x < q.x ? lo : hi) = mid;
+    }
+    return {(lo + hi) * 0.5f, y};
 }
 
 inline glm::vec2 toWorld(glm::vec2 map, glm::vec2 worldOrigin)

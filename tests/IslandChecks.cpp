@@ -327,6 +327,54 @@ int main()
         check(tallest > 30.0f, "the tallest cliff face (metres)", tallest);
     }
 
+    std::printf("Mountain towns sit in valleys, not pits\n");
+    {
+        // Every town has a way out to the low country: some direction where
+        // the ground never climbs a hill wall within 2.5 km. And the four
+        // Ironback towns still have real mountains beside them.
+        int pits = 0, flanked = 0;
+        for (const Settlement& t : world.settlements()) {
+            if (t.isCity)
+                continue;
+            bool open = false;
+            for (int a = 0; a < 48 && !open; ++a) {
+                const glm::vec2 dir(std::cos(a * 0.1309f), std::sin(a * 0.1309f));
+                float worst = -1e9f;
+                for (float r = 0.0f; r <= 2500.0f; r += 40.0f)
+                    worst = std::max(worst, is.heightAt(t.centre + dir * r));
+                open = worst < 45.0f;
+            }
+            if (!open) {
+                ++pits;
+                std::printf("    %s is boxed in\n", t.name.c_str());
+            }
+            if (t.name == "Millbrook" || t.name == "Fairhaven" || t.name == "Garnet" || t.name == "Redwater") {
+                float high = 0.0f;
+                for (int a = 0; a < 48; ++a)
+                    for (float r = 600.0f; r <= 2500.0f; r += 100.0f)
+                        high = std::max(high, is.heightAt(t.centre + glm::vec2(std::cos(a * 0.1309f), std::sin(a * 0.1309f)) * r));
+                std::printf("    %-10s highest ground within 2.5 km: %.0f m\n", t.name.c_str(), high);
+                flanked += high > 200.0f;
+            }
+        }
+        check(pits == 0, "every town opens out to the low country", pits);
+        check(flanked == 4, "the Ironback towns have mountains round them", flanked);
+        // A town's edge is ragged, never a ruled line: walk along a line
+        // just outside Fairhaven and the ground's height keeps changing.
+        float spread = 0.0f;
+        for (const Settlement& t : world.settlements())
+            if (t.name == "Fairhaven") {
+                float lo = 1e9f, hi = -1e9f;
+                for (float z = -t.radius; z <= t.radius; z += 40.0f) {
+                    const float h = is.heightAt(t.centre + glm::vec2(0.0f, z) + glm::vec2(0.0f, -t.radius * 1.2f));
+                    lo = std::min(lo, h);
+                    hi = std::max(hi, h);
+                }
+                spread = hi - lo;
+            }
+        check(spread > 1.0f, "a town's edge wanders with the land (height spread, m)", spread);
+    }
+
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll island checks passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

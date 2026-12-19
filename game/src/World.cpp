@@ -1,5 +1,7 @@
 #include "World.h"
 
+#include <string_view>
+
 #include "coast/CoastFeatures.h"
 #include "Random.h"
 #include "map/MapPlaces.h"
@@ -96,12 +98,46 @@ World::World(const WorldSettings& s) : m_s(s)
     // Flat ground for the city and every town; hills and mountains elsewhere.
     std::vector<Island::FlatArea> flat;
     flat.push_back({shytown::toWorld({-20, -20}, m_origin), shytown::toWorld({1020, 1420}, m_origin), 700.0f});
-    for (const TownDef& t : kTowns)
-        flat.push_back({shytown::growState(t.centre) - glm::vec2(t.radius * 1.05f), shytown::growState(t.centre) + glm::vec2(t.radius * 1.05f), 500.0f});
+    // Towns: a ragged round patch each. The four up in the Ironbacks sit in
+    // valleys of their own that open out to the low country (drawn head ->
+    // town -> mouth, in the 15 km layout like the centres).
+    struct TownValley {
+        const char* town;
+        std::vector<glm::vec2> path;
+        float rise;
+    };
+    const TownValley valleys[] = {
+        {"Millbrook", {{-4250, -4050}, {-3600, -4600}, {-3050, -4950}, {-2450, -5300}}, 70.0f},
+        {"Fairhaven", {{-4560, -1050}, {-3950, -600}, {-3050, -420}, {-2250, -260}}, 85.0f},
+        {"Garnet", {{-5300, 2480}, {-4550, 2650}, {-3800, 2860}, {-3350, 3000}}, 60.0f},
+        {"Redwater", {{-3980, 3900}, {-3200, 4550}, {-2750, 4850}, {-2250, 5150}}, 50.0f},
+    };
+    for (const TownDef& t : kTowns) {
+        Island::FlatArea f{};
+        f.centre = shytown::growState(t.centre);
+        f.radius = t.radius * 1.15f;
+        f.min = f.centre - glm::vec2(f.radius);
+        f.max = f.centre + glm::vec2(f.radius);
+        f.margin = 500.0f;
+        for (const TownValley& v : valleys)
+            if (std::string_view(v.town) == t.name) {
+                for (const glm::vec2& q : v.path)
+                    f.valley.push_back(shytown::growState(q));
+                f.valleyRise = v.rise;
+                f.along = glm::normalize(f.valley.back() - f.valley.front());
+                f.across = 0.4f;
+            }
+        flat.push_back(std::move(f));
+    }
     for (const TownDef& t : kIsleTowns) {
-        Island::FlatArea f{t.centre - glm::vec2(t.radius * 0.8f), t.centre + glm::vec2(t.radius * 0.8f), 160.0f};
+        Island::FlatArea f{};
+        f.centre = t.centre;
+        f.radius = t.radius * 0.9f;
+        f.min = f.centre - glm::vec2(f.radius);
+        f.max = f.centre + glm::vec2(f.radius);
+        f.margin = 160.0f;
         f.isleOnly = true;
-        flat.push_back(f);
+        flat.push_back(std::move(f));
     }
     // Kaskaw Point: the nuclear plant's site is graded flat (Plant.h).
     flat.push_back({shytown::toWorld({1715, 820}, m_origin), shytown::toWorld({1865, 940}, m_origin), 250.0f});
