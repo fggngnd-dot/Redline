@@ -100,6 +100,13 @@ target_link_libraries(RedlineLookChecks PRIVATE RedlineGame)
 # (pull over for a warning or ticket, flee for stars, felony stop -> booked).
 add_executable(RedlineTrafficStopChecks TrafficStopChecks.cpp)
 target_link_libraries(RedlineTrafficStopChecks PRIVATE RedlineGame)
+
+# Ending a chase: the geometry of the PIT, spike strips and roadblocks, then
+# the real thing downtown (spun round, tyres going down, a block set ahead of
+# the suspect by cars that drove there, and boxed in and pulled out of the car).
+add_executable(RedlinePursuitChecks PursuitChecks.cpp)
+target_link_libraries(RedlinePursuitChecks PRIVATE RedlineGame)
+
 # Recorded sound: every recording the game names loads, engines cover the rev
 # range, the demos render cleanly, and no Voice in the code synthesises sound.
 add_executable(RedlineSoundChecks SoundChecks.cpp)
@@ -135,7 +142,26 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 
+# Kaskaw's water (water milestone 1): the wind-wave growth law, the sea state
+# the waves hold, the height solve and the shaders' copy of the wave formula,
+# crests that never loop, sheltered rivers and shores, gales that build over
+# minutes, determinism, Lake Kaskaw in a west wind.
+add_executable(RedlineWaterChecks WaterChecks.cpp)
+target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
+
+# Boats (water milestone 2): floats at its draft, rights itself, planes at a
+# real centre console's speed and trim, turns and banks the right way, backs
+# up, rides a gale, slams, drifts, holds to dock lines and anchor, determinism.
+add_executable(RedlineBoatChecks BoatChecks.cpp)
+target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
+
 # Character packs built in Blender (tools/characters): Teo's pack loads with
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
 target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
+
+# Street dice: the rules and the money, the odds of thrown dice over thousands of
+# real throws (fair and loaded), finding a spot, a whole game joined, shot and
+# left, and games going bad: sore losers, robbers, the police, caught cheats.
+add_executable(RedlineDiceChecks DiceChecks.cpp)
+target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)

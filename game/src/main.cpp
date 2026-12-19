@@ -60,6 +60,7 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "water/BoatMeshes.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -95,6 +96,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "ClothSim.h"
+#include "FaceSim.h"
 #include "HairSim.h"
 #include "motion/Hands.h"
 #include "Occluders.h"
@@ -122,6 +124,8 @@
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
 #include "city/CityView.h"
+#include "dice/DiceAudio.h"
+#include "dice/DiceView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -276,6 +280,10 @@ bool writeRadioDemo(const std::string& path)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
 //   --month M                  the month the weather plays to, 1..12 (default 7)
+//   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
+//                              from, default 280) and start with the sea it would have built
+//   --boat                     start at the helm of a boat at the Navel Pier marina (W/S throttle,
+//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -296,6 +304,7 @@ bool writeRadioDemo(const std::string& path)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
 //   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
 //                              looking at L m up (default 1.62: his face; screenshots of the character)
+//   --face MOOD                hold Teo's face in a mood (pain, anger, fear, effort, talk, out; screenshots of C3)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
@@ -350,6 +359,10 @@ bool writeRadioDemo(const std::string& path)
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
+//                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
+//                              jumped, 4 the police scatter it, 5 the same as 1 on a stoop
+//   --dice-cam D A H           with --dice: the camera D m from the pit, A degrees round from the street, H m up
 //   --hour H                   the hour (0-24) people live by (default: from the time of day)
 //   --scene K N                at frame N, set up a street-life scene near the player and point
 //                              --ped-cam at it: 0 bench, 1 group, 2 loner, 3 worker, 4 argument,
@@ -370,6 +383,13 @@ bool writeRadioDemo(const std::string& path)
 //                              5 firefighter, 6 police dog) from D m away, A degrees round from its front, H m up
 //   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted;
 //                              also no patrol cars on the streets
+//   --roadblock F N            at frame F, two police cars stand across the road N junctions ahead (drive first: --drive)
+//   --air F                    at frame F the police helicopter is overhead (with --wanted 3 or more it stays)
+//   --air-cam D A H            film it from D metres, A degrees off its nose, H metres above it
+//   --speed-trap F N           at frame F, a patrol car sits with its radar on N junctions ahead
+//   --roadblock-spikes         with --roadblock: a spike strip already out in front of it
+//   --roadblock-cam D A H L    with --roadblock: film it from D metres, A degrees off the way you'd come,
+//                              H metres up, looking at a point L metres in front of it
 //   --traffic-stop F           at frame F a patrol car pulls in behind the player's car and lights it up (drive first: --drive)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
@@ -487,6 +507,9 @@ struct Options {
     float rain = 0.0f;                 // --rain R (0..1)
     std::string weather;               // --weather NAME
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
+    float seaWind = -1.0f;             // --sea WIND [FROM]
+    bool boat = false;                 // --boat
+    float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
     float weatherSkip = 0.0f;          // --weather-skip S
@@ -546,6 +569,7 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    std::string faceMood;       // --face: hold this expression
     long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
     float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
@@ -560,6 +584,10 @@ struct Options {
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers
     long cityCrewAt = -1;
+    long diceAt = -1;    // --dice N M
+    int diceMode = 0;
+    bool hasDiceCam = false;
+    float diceCam[3] = {4.0f, 25.0f, 1.8f}; // --dice-cam D A H
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
     long cityCam = -1;   // --city-cam F WHO D A H: from frame F, frame the newest city crew (WHO 0 its truck, 1 its first worker)
@@ -576,6 +604,16 @@ struct Options {
     int serviceCamWho = 0;
     bool noPatrols = false;
     long trafficStopAt = -1;
+    long roadblockAt = -1;
+    long airAt = -1;
+    bool airCam = false;
+    float airCamAt[3] = {16.0f, 35.0f, -2.0f};
+    long trapAt = -1;
+    int trapBlocks = 1;
+    int roadblockBlocks = 2;
+    bool roadblockSpikes = false;
+    bool roadblockCam = false;
+    float roadblockCamAt[4] = {14.0f, 20.0f, 2.2f, 4.0f};
     bool felonyStop = false;
     bool dashCam = true;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
@@ -904,6 +942,12 @@ Options parseOptions(int argc, char** argv)
             o.weather = argv[++i];
         } else if (!std::strcmp(argv[i], "--storm-here")) {
             o.stormHere = 1;
+        } else if (!std::strcmp(argv[i], "--sea") && i + 1 < argc) {
+            o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--boat")) {
+            o.boat = true;
         } else if (!std::strcmp(argv[i], "--supercell-here")) {
             o.stormHere = 2;
         } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
@@ -934,9 +978,18 @@ Options parseOptions(int argc, char** argv)
             o.cityCamDistance = std::strtof(argv[++i], nullptr);
             o.cityCamAngle = std::strtof(argv[++i], nullptr);
             o.cityCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--dice") && i + 2 < argc) {
+            o.diceAt = std::strtol(argv[++i], nullptr, 10);
+            o.diceMode = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
+            o.hasDiceCam = true;
+            for (float& v : o.diceCam)
+                v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--face") && i + 1 < argc) {
+            o.faceMood = argv[++i];
         } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
             o.playerCam = std::strtol(argv[++i], nullptr, 10);
             o.playerCamDistance = std::strtof(argv[++i], nullptr);
@@ -979,6 +1032,22 @@ Options parseOptions(int argc, char** argv)
             o.noPatrols = true;
         } else if (!std::strcmp(argv[i], "--traffic-stop") && i + 1 < argc) {
             o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--roadblock") && i + 2 < argc) {
+            o.roadblockAt = std::strtol(argv[++i], nullptr, 10);
+            o.roadblockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--air") && i + 1 < argc) {
+            o.airAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--air-cam") && i + 3 < argc) {
+            o.airCam = true;
+            for (float& v : o.airCamAt) v = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--speed-trap") && i + 2 < argc) {
+            o.trapAt = std::strtol(argv[++i], nullptr, 10);
+            o.trapBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--roadblock-spikes")) {
+            o.roadblockSpikes = true;
+        } else if (!std::strcmp(argv[i], "--roadblock-cam") && i + 4 < argc) {
+            o.roadblockCam = true;
+            for (float& v : o.roadblockCamAt) v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--felony-stop") && i + 1 < argc) {
             o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
             o.felonyStop = true;
@@ -1338,6 +1407,7 @@ int run(int argc, char** argv)
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
+    sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
@@ -1442,6 +1512,11 @@ int run(int argc, char** argv)
             wx.settleGround();
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
+    bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
+    if (seaPending) {
+        const float b = glm::radians(opt.seaFrom);
+        sim.water().forceWind(opt.seaWind, {-std::sin(b), std::cos(b)});
+    }
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -1474,6 +1549,8 @@ int run(int argc, char** argv)
     sandbox::HairState playerHair;
     sandbox::ClothRig playerClothRig; // the loose parts of his garments (ClothSim.h)
     sandbox::ClothState playerCloth;
+    sandbox::FaceRig playerFaceRig; // his face's blendshapes (FaceSim.h)
+    sandbox::FaceState playerFace;
     redline::anim::HandGrips playerGrips;
     std::unique_ptr<redline::Mesh> humanMesh;
     if (opt.runtimeBody) {
@@ -1484,12 +1561,14 @@ int run(int argc, char** argv)
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig,
-                                   &playerClothRig)) {
+                                   &playerClothRig, &playerFaceRig)) {
             humanMesh = std::make_unique<redline::Mesh>(humanSkin.bindPose, redline::MeshUsage::Dynamic);
             char msg[128];
             std::snprintf(msg, sizeof msg, "Player body: %zu triangles, skinned to %d bones",
                           humanSkin.bindPose.indices.size() / 3, int(redline::physics::BoneCount));
             redline::log::info(msg);
+            if (playerFaceRig.valid())
+                redline::log::info("Player face: " + std::to_string(playerFaceRig.units.size()) + " expression units");
             if (playerClothRig.valid())
                 redline::log::info("Player clothes: " + std::to_string(playerClothRig.guides) + " cloth guides, " +
                                    std::to_string(playerClothRig.vertices.size()) + " loose vertices");
@@ -1507,6 +1586,16 @@ int run(int argc, char** argv)
     std::vector<std::unique_ptr<redline::Mesh>> propMeshes;
     for (int k = 0; k < int(sandbox::PropKind::Count); ++k)
         propMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::propMesh(sandbox::PropKind(k))));
+    // Boats (water/): hull and outboard per model.
+    struct BoatMeshSet {
+        std::unique_ptr<redline::Mesh> hull, engine;
+        glm::vec3 pivot{0.0f};
+    };
+    std::vector<BoatMeshSet> boatMeshes;
+    for (size_t m = 0; m < sandbox::water::boatCatalogue().size(); ++m) {
+        sandbox::water::BoatMeshes bm = sandbox::water::boatMeshes(int(m));
+        boatMeshes.push_back({std::make_unique<redline::Mesh>(bm.hull), std::make_unique<redline::Mesh>(bm.engine), bm.enginePivot});
+    }
 
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
@@ -1554,6 +1643,7 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
+    sandbox::dice::DiceAudio diceAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
@@ -1704,6 +1794,9 @@ int run(int argc, char** argv)
     hookMissions();
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
+    sandbox::dice::DiceView diceView;
+    redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
+    diceCamera.nearPlane = 0.08f;
     // Traffic stops: the dash cam, the prompt, the citation (services/TrafficStopView.h).
     sandbox::TrafficStopView stopView;
     stopView.dashCamAuto = opt.dashCam;
@@ -2262,6 +2355,18 @@ int run(int argc, char** argv)
                               [&] { sim.weather().advance(3600.0f, peopleHour(), sim.player().feet()); });
                 dev.addToggle("WORLD", "Hold the weather still", "Stops the weather where it is (storms stay put).",
                               [&] { return sim.weather().frozen; }, [&](bool v) { sim.weather().frozen = v; });
+                // The waves (water/): the weather's wind builds them; these force a sea for testing.
+                dev.addChoice("WORLD", "Sea", "The wind over the water: the weather's own, or a forced breeze, gale or storm from the west.",
+                              {"Weather's own", "Calm", "Breeze (8 m/s)", "Gale (18 m/s)", "Storm (28 m/s)"},
+                              [&] {
+                                  const float f = sim.water().forcedWind();
+                                  return f < 0.0f ? 0 : f < 1.0f ? 1 : f < 12.0f ? 2 : f < 23.0f ? 3 : 4;
+                              },
+                              [&](int v) {
+                                  static const float speeds[] = {-1.0f, 0.0f, 8.0f, 18.0f, 28.0f};
+                                  const float b = glm::radians(280.0f);
+                                  sim.water().forceWind(speeds[v], {-std::sin(b), std::cos(b)});
+                              });
             }
             dev.addChoice("WORLD", "Rain", "Forces falling rain whatever the weather (wets the streets).", {"Weather's own", "Light", "Steady", "Downpour"},
                           [&] { return rain <= 0.0f ? 0 : rain < 0.5f ? 1 : rain < 0.9f ? 2 : 3; },
@@ -2277,6 +2382,16 @@ int run(int argc, char** argv)
                           [&] { sim.services().requestTrafficStop(false); });
             dev.addButton("WORLD", "Felony stop (stolen car)", "In a car: it comes back stolen. Guns out behind the doors, commands over the PA.",
                           [&] { sim.services().requestTrafficStop(true); });
+            dev.addToggle("WORLD", "Chase tactics", "Police end chases: the PIT from 2 stars, spike strips from 3, roadblocks from 4. Off: they only follow.",
+                          [&] { return sim.services().tactics; }, [&](bool v) { sim.services().tactics = v; });
+            dev.addToggle("WORLD", "Police helicopter", "Air One comes out from 3 stars. Lose it under a roof; at night, stay out of its beam.",
+                          [&] { return sim.services().airSupport; }, [&](bool v) { sim.services().airSupport = v; });
+            dev.addButton("WORLD", "Helicopter overhead", "Air One over you right now (it goes home unless you're wanted).",
+                          [&] { sim.services().requestAir(); });
+            dev.addButton("WORLD", "Speed trap ahead", "A patrol car with its radar on, two junctions ahead.",
+                          [&] { sim.services().requestSpeedTrap(2); });
+            dev.addButton("WORLD", "Roadblock ahead", "Two cruisers across the road three junctions ahead, with an officer ready to throw spikes.",
+                          [&] { sim.services().requestRoadblock(3, 2); });
             dev.addToggle("WORLD", "Dash cam at stops", "Cut to the patrol car's dash cam when you're pulled over (C switches during a stop).",
                           [&] { return stopView.dashCamAuto; }, [&](bool v) { stopView.dashCamAuto = v; });
             dev.addButton("WORLD", "Clear my record", "No warrants, no fines owed, no stolen cars on the hot sheet, a clean slate.",
@@ -2388,6 +2503,41 @@ int run(int argc, char** argv)
                 for (const auto& st : sim.grid().substations())
                     sim.grid().restore(st.index, sim.time());
                 frontEnd.dev().notify("Power restored everywhere");
+            });
+            // Street dice (dice/DiceSystem.h).
+            dev.addToggle("STREET DICE", "Dice games", "Craps on the corners and stoops, afternoon to small hours, never in the rain.",
+                          [&] { return sim.diceEnabled; }, [&](bool v) { sim.diceEnabled = v; });
+            dev.addButton("STREET DICE", "Start a dice game", "At the nearest good stretch of wall, whatever the hour.", [&] {
+                frontEnd.dev().notify(sim.startDiceGame(120.0f) ? "Dice game on: follow the die on the map" : "No good wall near here");
+            });
+            dev.addButton("STREET DICE", "Go to the nearest game", "", [&] {
+                const sandbox::dice::Game* best = nullptr;
+                for (const auto& g : sim.dice().games())
+                    if (g->phase != sandbox::dice::Game::Phase::Over &&
+                        (!best || glm::length(g->site.wall - sim.player().feet()) < glm::length(best->site.wall - sim.player().feet())))
+                        best = g.get();
+                if (!best || sim.playerCar()) {
+                    frontEnd.dev().notify(best ? "Get out of the car first" : "No game on: start one");
+                    return;
+                }
+                const glm::vec3 p = best->site.toWorld({2.0f, 0.0f, 2.6f});
+                sim.dropPlayerAt(p.x, p.z, best->site.yawToward({2.0f, 0.0f, 2.6f}, {0.0f, 0.0f, 0.5f}), best->site.wall.y + 2.0f);
+                faceCameraBehindPlayer();
+            });
+            dev.addButton("STREET DICE", "Cops!", "Scatters the nearest game.", [&] {
+                frontEnd.dev().notify(sim.scatterDiceGame() ? "Everybody runs" : "No game on");
+            });
+            dev.addButton("STREET DICE", "Next hand: sore loser", "Somebody in your game swings at you after the next decided hand.", [&] {
+                sim.dice().forceSore = true;
+                frontEnd.dev().notify("Somebody's about to lose it");
+            });
+            dev.addButton("STREET DICE", "Walk away: get jumped", "The next time you leave a game, you're followed.", [&] {
+                sim.dice().forceJump = true;
+                frontEnd.dev().notify("Watch your back when you leave");
+            });
+            dev.addButton("STREET DICE", "Give me loaded dice", "Use them when it's your throw.", [&] {
+                sim.dice().giveLoadedDice();
+                frontEnd.dev().notify("A crooked pair in your pocket");
             });
             // City services (city/CityServices.h): garbage, sweeping, parking tickets, tows, the impound.
             dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides, tow trucks, pothole crews and animal control.",
@@ -2731,6 +2881,14 @@ int run(int argc, char** argv)
         follow.yaw = yawDeg + (opt.hasView ? opt.view[0] : 0.0f);
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
+    }
+    if (opt.boat) {
+        if (!sim.marinaBoats().empty()) {
+            sim.putPlayerInBoat(*sim.marinaBoats().front());
+            flying = false;
+        } else {
+            redline::log::warn("--boat: this map has no marina (no Navel Pier)");
+        }
     }
     if (opt.drive >= 0) {
         float yaw = 0.0f;
@@ -3316,6 +3474,38 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.airCam && opt.airAt >= 0 && frame > opt.airAt) {
+            // Screenshot helper: the helicopter.
+            const sandbox::AirUnit& heli = sim.services().air();
+            const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
+            flying = true;
+            camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
+            const glm::vec3 d = heli.position - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+        }
+        if (opt.roadblockCam && opt.roadblockAt >= 0 && frame > opt.roadblockAt && sim.services().roadblock().active) {
+            // Screenshot helper: the roadblock, from the side the suspect comes up.
+            const auto& b = sim.services().roadblock().at;
+            const glm::vec2 look = b.centre - b.travel * opt.roadblockCamAt[3];
+            const float a = std::atan2(-b.travel.x, -b.travel.y) + glm::radians(opt.roadblockCamAt[1]);
+            const glm::vec2 from = look + glm::vec2(std::sin(a), std::cos(a)) * opt.roadblockCamAt[0];
+            const float ground = world.world->groundHeight(look);
+            flying = true;
+            camera.position = {from.x, ground + opt.roadblockCamAt[2], from.y};
+            const glm::vec3 d = glm::vec3(look.x, ground + 0.7f, look.y) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+        }
+        if (opt.hasDiceCam)
+            for (const auto& g : sim.dice().games()) {
+                // Screenshot helper: frame the dice game.
+                const float a = glm::radians(opt.diceCam[1]), d = opt.diceCam[0];
+                camera.position = g->site.toWorld({std::sin(a) * d, opt.diceCam[2], 0.9f + std::cos(a) * d});
+                camera.lookAt(g->site.toWorld({0.0f, 0.5f, 0.9f}));
+                shotCam = true;
+                break;
+            }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -3351,8 +3541,17 @@ int run(int argc, char** argv)
         // --- Simulation ---
         sandbox::SimInput in;
         const bool driving = sim.playerCar() != nullptr;
+        const bool boating = sim.playerBoat() != nullptr;
         bool horn = false;
         static bool headlightsManual = false, headlightsOn = false;
+        if (!flying && boating) {
+            redline::physics::DriverInput& d = in.drive;
+            d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : std::max(opt.throttle, 0.0f);
+            d.brake = window.isKeyDown(redline::Key::S) ? 1.0f : std::max(-opt.throttle, 0.0f);
+            d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
+            if (d.steer == 0.0f)
+                d.steer = opt.steer;
+        }
         if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
             d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : opt.throttle;
@@ -3376,7 +3575,7 @@ int run(int argc, char** argv)
             in.enterExit = true;
         // Weapons (the camera this frame starts from is where the last frame's was).
         {
-            const bool chasingNow = !flying && driving;
+            const bool chasingNow = !flying && (driving || boating);
             const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
             const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
             in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
@@ -3476,6 +3675,39 @@ int run(int argc, char** argv)
         }
         if (opt.hasGo && frame == 2)
             sim.dropPlayerAt(opt.goX, opt.goZ, sim.player().yaw());
+        if (opt.diceAt >= 0 && frame >= opt.diceAt) {
+            // Screenshot helper: a game, Teo beside it, and (mode 1 up) playing it by himself.
+            static uint32_t id = 0;
+            static long since = 0;
+            const sandbox::dice::DiceSystem& dice = sim.dice();
+            if (frame == opt.diceAt) {
+                id = sim.startDiceGame(165.0f, opt.diceMode == 5 ? 1 : -1);
+                redline::log::info(id ? "Dice game started" : "Dice game: nowhere near here");
+                for (const auto& g : dice.games())
+                    if (g->id == id) {
+                        const glm::vec3 p = g->site.toWorld({1.9f, 0.0f, 2.5f});
+                        sim.dropPlayerAt(p.x, p.z, g->site.yawToward({1.9f, 0.0f, 2.5f}, {0.0f, 0.0f, 0.5f}), g->site.wall.y + 2.0f);
+                        faceCameraBehindPlayer();
+                        redline::log::info("Dice game at " + std::to_string(p.x) + " " + std::to_string(p.z) + (g->site.stoop ? ", by a stoop" : ""));
+                    }
+                sim.dice().forceSore = opt.diceMode == 2;
+                sim.dice().forceJump = opt.diceMode == 3;
+            }
+            if (opt.diceMode > 0 && id) {
+                in.cash = places->cash();
+                since = dice.playerIn() ? since + 1 : 0;
+                if (!dice.playerIn())
+                    in.diceAct = (frame - opt.diceAt) < 600 && frame % 30 == 0 && dice.jump().stage != sandbox::dice::DiceSystem::Jump::Stage::Demand;
+                else if (!dice.choices().empty())
+                    in.diceAct = frame % 60 == 0;
+                if (dice.myThrow())
+                    in.combat.fire = frame % 110 < 70;
+                if (opt.diceMode == 3 && since == 900)
+                    in.enterExit = true;
+                if (opt.diceMode == 4 && since == 900)
+                    sim.scatterDiceGame();
+            }
+        }
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
@@ -3542,6 +3774,18 @@ int run(int argc, char** argv)
                 sim.services().maxPolice = 0;
             // Patrol cars on the streets (three in town), unless switched off.
             sim.services().patrolCars = opt.noPatrols || !patrolsOn ? 0 : 3;
+            if (frame == opt.airAt)
+                sim.services().requestAir();
+            if (frame == opt.trapAt)
+                sim.services().requestSpeedTrap(opt.trapBlocks);
+            if (frame == opt.roadblockAt)
+                sim.services().requestRoadblock(opt.roadblockBlocks, 2);
+            if (opt.roadblockSpikes && opt.roadblockAt >= 0 && frame == opt.roadblockAt + 3 && sim.services().roadblock().active) {
+                const auto& b = sim.services().roadblock().at;
+                const glm::vec2 side = sandbox::rightOf(b.travel) * (world.world->roadWidth() * 0.5f);
+                const glm::vec2 line = b.centre - b.travel * 8.0f;
+                sim.services().throwSpikes(*world.world, line + side, line - side, sim.time());
+            }
             if (frame == opt.trafficStopAt)
                 sim.services().requestTrafficStop(opt.felonyStop);
             if (frame == 2 && opt.wanted > 0)
@@ -3594,6 +3838,15 @@ int run(int argc, char** argv)
             in.cityAct = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
+        }
+        // A dice game: E gets in and does what's picked (A/D, W/S pick; fire shakes and throws; F walks away).
+        if (!flying && !driving && sim.dice().takesKeys() && sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
+            in.diceAct |= window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+            in.combat.cycle = std::min(in.combat.cycle, 0);
+            if (sim.dice().playerIn() && window.wasKeyPressed(redline::Key::C))
+                diceView.ownCamera = !diceView.ownCamera;
         }
         // Unit 0's annex door: E opens the emergency cooling valve.
         if (!flying && !driving && !sim.reactorPrompt().empty()) {
@@ -3782,6 +4035,26 @@ int run(int argc, char** argv)
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
             }
+        } else if (const sandbox::water::Boat* boat = sim.playerBoat()) {
+            const sandbox::water::BoatDesign& d = sim.boats().design(*boat);
+            const glm::vec3 pos = glm::mix(boat->previous.position, boat->current.position, blend);
+            const glm::quat rot = glm::slerp(boat->previous.rotation, boat->current.rotation, blend);
+            const bool jumped = glm::length(pos - lastFollowed) > 40.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 400.0f);
+            // The chase camera follows the boat's heading, not its every roll and pitch in the waves.
+            const glm::vec3 f = rot * glm::vec3(0, 0, 1);
+            const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
+            const uint32_t chaseId = 0x80000000u | boat->id;
+            if (chaseCar != chaseId || jumped) {
+                chase.snapBehind(pos, level, {d.hull.length * 1.15f, d.hull.depth + 1.0f});
+                chaseCar = chaseId;
+            }
+            chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 0.4f, 0.0f), level, boat->velocity,
+                         {d.hull.length * 1.15f, d.hull.depth + 1.0f}, sim.physics());
+            if (boat->slamShake > 0.25f && !paused)
+                chase.kick(-std::min(boat->slamShake, 2.0f) * 0.8f, 0.0f);
         } else if (const sandbox::Car* car = sim.playerCar()) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
             const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
@@ -3841,7 +4114,7 @@ int run(int argc, char** argv)
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
+        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr);
         // Pulled over: the patrol car's dash cam (C switches back to the normal camera).
         stopView.update(sim, !flying && !paused && window.wasKeyPressed(redline::Key::C) && sim.services().trafficStop().active());
         bool dashNow = !flying && !shotCam && !titleShot && stopView.showing(sim);
@@ -3852,8 +4125,19 @@ int run(int argc, char** argv)
             dashCamera.lookAt(dashAt);
         }
         const bool freeCamera = flying || shotCam || titleShot;
-        const glm::vec3 playPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        bool diceNow = !freeCamera && !dashNow && !chasing;
+        if (diceNow) {
+            glm::vec3 at = follow.position(), look = at + follow.forward() * 3.0f;
+            float fov = follow.currentFov();
+            diceNow = diceView.camera(sim, sim.blend(), paused ? 0.0f : dt, at, look, fov);
+            if (diceNow) {
+                diceCamera.position = at;
+                diceCamera.lookAt(look);
+                diceCamera.fovY = fov;
+            }
+        }
+        const glm::vec3 playPos = diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -3961,6 +4245,7 @@ int run(int argc, char** argv)
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : diceNow ? redline::CameraView{diceCamera.view(), diceCamera.projection(aspect), diceCamera.position}
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
@@ -4029,6 +4314,8 @@ int run(int argc, char** argv)
                     g = sandbox::motion::gripsForWeapon(int(sim.combat().current()));
                 else if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)
                     g = {redline::anim::Grip::Fist, redline::anim::Grip::Fist};
+                else if (pl.diceStance.blend > 0.2f)
+                    g = sandbox::dice::gripsFor(pl.diceStance);
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -4043,6 +4330,32 @@ int run(int argc, char** argv)
             sandbox::updateCloth(playerCloth, playerClothRig, humanSkin, boneMatrices, anchor, dt,
                                  {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness},
                                  skinnedVertices);
+            // His face: blinks, breath, effort, pain, anger, fear.
+            if (playerFaceRig.valid()) {
+                const sandbox::Player& pl = sim.player();
+                sandbox::FaceInputs face;
+                const glm::vec3 vel = pl.velocity();
+                face.effort = std::clamp((glm::length(glm::vec2(vel.x, vel.z)) - 3.5f) / 3.0f, 0.0f, 1.0f);
+                face.pain = std::clamp(pl.flinch() / 0.35f, 0.0f, 1.0f);
+                if (pl.state() == sandbox::Player::State::Ragdoll)
+                    face.pain = std::max(face.pain, 0.6f);
+                face.anger = (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off ||
+                              sim.combat().current() != sandbox::combat::WeaponId::Fists) ? 1.0f : 0.0f;
+                face.fear = std::clamp(float(sim.services().wanted().stars()) / 3.0f, 0.0f, 1.0f);
+                face.out = pl.stayDown;
+                if (!opt.faceMood.empty()) {
+                    const std::string& m = opt.faceMood;
+                    face.pain = m == "pain" ? 1.0f : face.pain;
+                    face.anger = m == "anger" ? 1.0f : 0.0f;
+                    face.fear = m == "fear" ? 1.0f : 0.0f;
+                    face.effort = m == "effort" ? 1.0f : face.effort;
+                    face.talk = m == "talk" ? 1.0f : 0.0f;
+                    face.out = m == "out" || face.out;
+                    face.noBlink = true;
+                }
+                sandbox::updateFace(playerFace, playerFaceRig, face, dt);
+                sandbox::applyFace(playerFaceRig, playerFace, humanSkin, boneMatrices, skinnedVertices);
+            }
             humanMesh->updateVertices(skinnedVertices, bounds);
             instances.push_back({humanMesh.get(), glm::mat3(1.0f), anchor});
         } else {
@@ -4056,6 +4369,18 @@ int run(int argc, char** argv)
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
+        }
+        // --- Boats: the hull, and the outboard turned by the helm ---
+        for (const auto& b : sim.boats().boats()) {
+            const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
+            if (glm::dot(pos - viewPos, pos - viewPos) > 1500.0f * 1500.0f)
+                continue;
+            const glm::quat rot = glm::slerp(b->previous.rotation, b->current.rotation, blend);
+            const BoatMeshSet& m = boatMeshes[size_t(b->model)];
+            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
+            instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
+            const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
+            instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
@@ -4294,6 +4619,8 @@ int run(int argc, char** argv)
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        // Dice on the kerb, the money down, the stoops.
+        diceView.draw(sim, blend, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -4527,6 +4854,17 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] city: ", double(sim.time()), long(frame));
             redline::log::info(stamp + line);
         }
+        // Dice games: what's won, lost, dropped and robbed is the wallet's.
+        for (const sandbox::dice::DiceEvent& e : sim.dice().takeEvents()) {
+            if (e.cash > 0)
+                places->addCash(e.cash);
+            else if (e.cash < 0)
+                places->spend(std::min(-e.cash, places->cash()));
+            if (!e.text.empty()) {
+                diceView.notice(e.text, float(sim.time()));
+                redline::log::info("dice: " + e.text + " (wallet $" + std::to_string(places->cash()) + ")");
+            }
+        }
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -4586,6 +4924,8 @@ int run(int argc, char** argv)
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         cityView.drawHud(combatView.hud(), size, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        diceView.update(sim, flying ? viewPos : sim.player().feet());
+        diceView.drawHud(combatView.hud(), size, sim, places->cash(), frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -4616,7 +4956,7 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
-        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow);
+        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
@@ -4701,12 +5041,23 @@ int run(int argc, char** argv)
                 }
                 live.blips.push_back(mb);
             }
+            for (const auto& g : sim.dice().games())
+                if (g->phase != sandbox::dice::Game::Phase::Over &&
+                    glm::length(glm::vec2(g->site.wall.x, g->site.wall.z) - live.player) < 90.0f) { // word gets round the block
+                    sandbox::map::MapBlip mb;
+                    mb.at = {g->site.wall.x, g->site.wall.z};
+                    mb.colour = {0.90f, 0.20f, 0.22f, 1.0f};
+                    mb.label = "DICE GAME";
+                    live.blips.push_back(mb);
+                }
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();
             if (live.stars > 0) {
                 live.hot = wl.hot(sim.time());
                 live.searchCentre = {wl.lastKnown().x, wl.lastKnown().z};
                 live.searchRadius = wl.searchRadius(sim.time());
+                if (const auto& air = sim.services().air(); air.phase != sandbox::AirUnit::Phase::Parked)
+                    live.police.push_back({air.position.x, air.position.z});
                 for (const auto& u : sim.services().units()) {
                     if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
                         continue;
@@ -4776,6 +5127,32 @@ int run(int argc, char** argv)
                 }
             }
             {
+                // The lake and sea's waves (water/): the same ones boats and swimmers ride.
+                sandbox::water::WaterSystem& wtr = sim.water();
+                sim.setWaterFocus(viewPos);
+                if (seaPending) {
+                    seaPending = false;
+                    const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
+                    wtr.settle({here.wind.x, here.wind.z}, here.severity, viewPos);
+                }
+                wtr.renderAhead = blend * sandbox::Simulation::kStep;
+                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f;
+                const sandbox::water::Packed pk = wtr.pack();
+                for (int w = 0; w < 16; ++w)
+                    frameEnv.water.waves[w] = pk.waves[size_t(w)];
+                frameEnv.water.info = pk.info;
+                for (int c = 0; c < 25; ++c)
+                    frameEnv.water.grid[c] = pk.grid[size_t(c)];
+                frameEnv.water.gridInfo = pk.gridInfo;
+                frameEnv.water.look = pk.look;
+                if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
+                    char line[256];
+                    std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),
+                                  double(wtr.exposureAt({viewPos.x, viewPos.z})), double(wtr.heightAt({viewPos.x, viewPos.z}, nullptr, wtr.renderAhead)));
+                    redline::log::info(line);
+                }
+            }
+            {
                 // Weather the shaders show (look step 12): the wind sways leaves and grass and slants
                 // the rain; while it rains, a box of falling drops goes with the camera.
                 const glm::vec3 wv = opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time);
@@ -4829,9 +5206,15 @@ int run(int argc, char** argv)
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
+            {
+                const sandbox::AirUnit& air = sim.services().air();
+                const glm::vec3 to = viewPos - air.position;
+                carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
+            }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
+            diceAudio.update(sim, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

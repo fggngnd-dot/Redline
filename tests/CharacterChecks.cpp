@@ -4,6 +4,8 @@
 
 #include "CharacterMeshes.h"
 #include "ClothSim.h"
+#include "FaceSim.h"
+#include "HairSim.h"
 #include "HumanBody.h"
 #include "HumanDetail.h"
 
@@ -185,6 +187,55 @@ int main()
         run(8.0f, glm::vec3(0.0f));
         const auto settled = moved();
         check(settled.second < 0.01f, "and it settles back when the wind drops (most m)", settled.second);
+    }
+
+    // --- C3: the face's expression units (tools/characters/build_face.py) ---
+    check(teo->expressions.size() >= 30, "Teo's face has MakeHuman's expression units", double(teo->expressions.size()));
+    {
+        redline::SkinnedMeshData faceBody;
+        FaceRig face;
+        const bool okFace = loadHumanBody(rig, packLook, faceBody, &error, nullptr, nullptr, nullptr, &face);
+        check(okFace && face.valid() && face.units.size() == teo->expressions.size(), "the face rig loads with the body",
+              double(face.units.size()));
+        const int lid = face.find("eye-left-closure");
+        check(lid >= 0 && face.find("mouth-open") >= 0 && face.find("eyebrows-left-down") >= 0,
+              "blink, jaw and brow units are there", double(lid));
+        if (okFace && lid >= 0) {
+            std::vector<glm::mat4> bones(faceBody.inverseBind.size(), glm::mat4(1.0f));
+            for (int k = 0; k < redline::physics::BoneCount; ++k)
+                bones[size_t(k)] = glm::translate(glm::mat4(1.0f), rig.restJoint(k));
+            restHair(faceBody, bones, nullptr);
+            auto shown = [&](const FaceState& st) {
+                std::vector<redline::Vertex> v(faceBody.bindPose.vertices.size());
+                redline::Bounds bb;
+                redline::skinVertices(faceBody, bones, v, bb);
+                applyFace(face, st, faceBody, bones, v);
+                return v;
+            };
+            FaceState rest, shut;
+            const auto open = shown(rest);
+            FaceInputs out;
+            out.out = true;
+            for (int f = 0; f < 30; ++f)
+                updateFace(shut, face, out, 1.0f / 60.0f);
+            check(shut.weight[size_t(lid)] > 0.95f, "knocked out: the eyes close", shut.weight[size_t(lid)]);
+            const auto closed = shown(shut);
+            float most = 0.0f;
+            for (const auto& [vi, d] : face.units[size_t(lid)].offsets)
+                most = std::max(most, glm::length(closed[vi].position - open[vi].position));
+            check(most > 0.003f && most < 0.03f, "the upper lid comes down a few mm to a couple of cm (m)", most);
+            // Blinks happen on their own every few seconds.
+            FaceState idle;
+            int blinks = 0;
+            bool down = false;
+            for (int f = 0; f < 60 * 20; ++f) {
+                updateFace(idle, face, FaceInputs{}, 1.0f / 60.0f);
+                const bool now = idle.weight[size_t(lid)] > 0.5f;
+                blinks += (now && !down) ? 1 : 0;
+                down = now;
+            }
+            check(blinks >= 3 && blinks <= 14, "he blinks on his own, 3-14 times in 20 s", blinks);
+        }
     }
 
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");

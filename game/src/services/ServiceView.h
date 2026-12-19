@@ -70,6 +70,10 @@ private:
     };
     const LightBar& lightBar(const Simulation& sim, int model);
 
+    void drawAir(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out,
+                 std::vector<redline::LocalLight>* lights);
+    std::unique_ptr<redline::Mesh> m_heli, m_heliRotor, m_heliTail, m_heliWhite, m_heliRed, m_heliGreen;
+
     std::map<int, LightBar> m_bars;
     // Police dogs: one shepherd build, skinned per dog every frame.
     std::unique_ptr<wildlife::AnimalSkeleton> m_dogSkeleton;
@@ -77,7 +81,7 @@ private:
     std::map<uint32_t, std::unique_ptr<redline::Mesh>> m_dogMeshes;
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
-    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel;
+    std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
     glm::vec3 m_pistolMuzzle{0.0f};
     struct Line {
         std::string text;

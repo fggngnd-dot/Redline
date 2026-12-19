@@ -110,6 +110,11 @@ struct FrameConstants {
     glm::vec4 lightGrid; // clustered lights: x header row, y index row, z slice scale, w 1 = any (rows in root SRV t17)
     glm::vec4 blackout[Renderer::kMaxBlackouts];        // xy: min corner, zw: max corner (world X/Z)
     glm::vec4 blackoutLevel[Renderer::kMaxBlackouts / 4];
+    glm::vec4 waves[16];       // water milestone 1 (Environment::WaterWaves)
+    glm::vec4 waveInfo;
+    glm::vec4 waveGrid[25];
+    glm::vec4 waveGridInfo;
+    glm::vec4 waveLook;
     TextureLayerParams layerParams[TextureLibrary::kMaxLayers];
 };
 static_assert(sizeof(FrameConstants) % 16 == 0, "constant buffer layout must stay in 16-byte rows");
@@ -1692,6 +1697,13 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         fc.bounce = {std::max(bounceLight, 0.0f), grimeLayer >= 0 && grime > 0.0f ? float(grimeLayer) : -1.0f, grime, 0.0f};
         fc.volume = {std::max(volumetricSun, 0.0f), std::max(volumetricLamps, 0.0f), volumetricReach, volumetricForward};
         fc.wind = {env.wind.x, env.wind.y, std::clamp(env.rain, 0.0f, 1.0f), float(grassLayer)};
+        for (int w = 0; w < 16; ++w)
+            fc.waves[w] = env.water.waves[w];
+        fc.waveInfo = env.water.info;
+        for (int c = 0; c < 25; ++c)
+            fc.waveGrid[c] = env.water.grid[c];
+        fc.waveGridInfo = env.water.gridInfo;
+        fc.waveLook = env.water.look;
         fc.storm = env.storm;
         fc.rainFx = env.rainFx;
         fc.focus = {std::max(dof.focusDistance, 0.1f), dof.aperture, dof.nearScale, dof.enabled ? 1.0f : 0.0f};
@@ -2029,10 +2041,10 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(0);
         drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
-        // See-through glass last, farthest first.
-        if (glassBegin < m_batches.size() && m_glassPso && !wireframe) {
+        // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
+        if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
-            drawBatches(glassBegin, m_batches.size(), nullptr);
+            drawBatches(glassBegin, probeBegin, nullptr);
         }
     }
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
