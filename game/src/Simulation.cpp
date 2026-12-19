@@ -1252,6 +1252,7 @@ void Simulation::lookAround(const SimInput& input)
         const glm::vec3 f = car->current.rotation * glm::vec3(0, 0, 1);
         const CarModelData& md = m_carModels[size_t(car->model)];
         o.position = {p.x, p.z};
+        o.y = p.y;
         o.forward = glm::length(glm::vec2(f.x, f.z)) > 0.1f ? glm::normalize(glm::vec2(f.x, f.z)) : glm::vec2(0, 1);
         const glm::vec3 v = car->vehicle->state().velocity;
         o.velocity = {v.x, v.z};

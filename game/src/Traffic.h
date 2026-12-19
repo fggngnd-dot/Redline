@@ -17,6 +17,7 @@
 #include "Cars.h"
 #include "Streets.h"
 #include "World.h"
+#include "ai/Driving.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -27,6 +28,8 @@
 namespace sandbox {
 
 // Something a driver must not hit: a car, a person, the player.
+inline constexpr float kObstacleNoHeight = -1.0e9f;
+
 struct TrafficObstacle {
     glm::vec2 position{0.0f};
     glm::vec2 velocity{0.0f};
@@ -39,6 +42,7 @@ struct TrafficObstacle {
     bool serviceDriving = false; // an emergency vehicle on its way somewhere (people step out of its way)
     bool parkedService = false;  // an emergency vehicle stopped at a scene: drive around it
     bool stalled = false;        // a wreck or abandoned car standing in the road: drive around it
+    float y = kObstacleNoHeight; // height of its feet / wheels (kObstacleNoHeight = not known: counts at every level)
 };
 
 // The quickest way to one junction from every other junction on the island
@@ -150,6 +154,21 @@ struct TrafficAgent {
     float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
+
+    // On an expressway, tollway, parkway or highway (roads/RoadNetwork routes;
+    // FreewayTraffic.cpp): which route, which way along it, which lane, where.
+    // Driven by IDM (the car ahead), MOBIL (lane changes) and pure pursuit.
+    int fwRoute = -1;       // -1: on the street grid
+    int fwDir = 1;          // +1 along the route's s, -1 against
+    int fwLane = 0;         // 0 = the right (slow) lane, up to lanes-1 by the median
+    float fwS = 0.0f;       // distance along the route
+    float laneShift = 0.0f; // metres right of the lane's centre (easing to 0 after a lane change)
+    float laneCooldown = 0.0f; // seconds before thinking about another lane change
+    uint32_t formerCarId = 0;  // the physics car it was until it last went back to being a ghost
+    float laneHold = 8.0f;     // this driver's wait after a change before the next
+    int laneChanges = 0;
+    ai::IdmParams idm;
+    ai::MobilParams mobil;
 };
 
 struct TrafficStats {
@@ -197,6 +216,18 @@ public:
     // ... for a car on the road, from where it is and the way it's facing: nobody turns round in the street.
     float driveTime(const World& world, const TrafficAgent& a, glm::vec2 to);
     TrafficStats stats() const { return m_stats; }
+    // Freeway traffic (FreewayTraffic.cpp): cars on the expressways and highways round the player.
+    bool freeways = true;
+    int maxFreewayCars = 70;
+    float freewayDensity = 9.0f; // cars per lane per km (light traffic; rush hour ~25)
+    struct FreewayStats {
+        int cars = 0, laneChanges = 0;
+        float meanSpeed = 0.0f;
+        float minGap = 1e9f;     // closest bumper-to-bumper gap seen this step (same lane, moving)
+    };
+    FreewayStats freewayStats() const { return m_fwStats; }
+    // Where a car in lane `lane` going `dir` along route `route` at s is (and which way it faces).
+    glm::vec2 freewayLanePoint(const World& world, int route, int dir, int lane, float s, glm::vec2* travel = nullptr, float* deck = nullptr) const;
 
     // How much grip the road has at a place (1 dry, ~0.3 packed snow, ~0.1 ice):
     // drivers slow down and brake gently on a slippery road. Empty: always dry.
@@ -221,6 +252,8 @@ private:
     void makePhysical(const World& world, TrafficAgent& a);
     bool solidAhead(const TrafficAgent& a) const;
     void makeGhost(TrafficAgent& a);
+    void spawnFreeway(const World& world, const glm::vec3& centre, bool initial);
+    void driveFreeway(const World& world, TrafficAgent& a, float dt);
 
     redline::physics::PhysicsWorld& m_physics;
     CarSystem& m_cars;
@@ -234,6 +267,7 @@ private:
     bool m_started = false;
     glm::vec3 m_centre{0.0f};
     std::vector<std::shared_ptr<const RouteField>> m_routes; // most recently used first
+    FreewayStats m_fwStats;
 };
 
 } // namespace sandbox

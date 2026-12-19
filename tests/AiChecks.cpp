@@ -17,6 +17,8 @@
 #include "World.h"
 #include "ai/AiScheduler.h"
 #include "ai/CombatBrain.h"
+#include "ai/Driving.h"
+#include "roads/RoadNetwork.h"
 #include "ai/SearchMap.h"
 #include "ai/TacticalQuery.h"
 #include "services/Services.h"
@@ -248,12 +250,148 @@ void searchMapChecks()
     check(look.x > -0.3f, "on arrival they look toward where's left, not where was just cleared", look.x);
 }
 
+void drivingModelChecks()
+{
+    std::printf("Driving models (IDM, MOBIL, pure pursuit)\n");
+    const ai::IdmParams p = ai::idmFreeway(30.0f);
+    // Free road: up to the desired speed and no further.
+    float v = 0.0f;
+    for (int i = 0; i < 600; ++i)
+        v += ai::idmFree(p, v) * 0.1f;
+    check(std::abs(v - 30.0f) < 1.0f, "free road: settles at the desired speed (m/s)", v);
+    // A stopped car 120 m ahead: brake to a stop behind it, never into it.
+    float x = 0.0f, speed = 30.0f, worstBrake = 0.0f;
+    const float wall = 320.0f;
+    float minGap = 1e9f;
+    for (int i = 0; i < 3000; ++i) {
+        const float gap = wall - x;
+        const float a = ai::idmAccel(p, speed, gap, 0.0f);
+        worstBrake = std::min(worstBrake, a);
+        speed = std::max(0.0f, speed + a * 0.02f);
+        x += speed * 0.02f;
+        minGap = std::min(minGap, wall - x);
+    }
+    check(minGap > 1.0f && minGap < p.minGap + 1.0f, "stops a car length short of a stopped car (gap m)", minGap);
+    check(worstBrake > -4.0f, "seen from far off: a firm but ordinary stop (worst m/s^2)", worstBrake);
+    // A queue of ten pulling away from a light: everyone goes, nobody touches.
+    std::vector<float> qx(10), qv(10, 0.0f);
+    for (int i = 0; i < 10; ++i)
+        qx[size_t(i)] = -float(i) * (4.6f + p.minGap);
+    float queueMin = 1e9f;
+    for (int step = 0; step < 3000; ++step)
+        for (int i = 0; i < 10; ++i) {
+            const float gap = i == 0 ? 1e9f : qx[size_t(i - 1)] - qx[size_t(i)] - 4.6f;
+            const float a = ai::idmAccel(p, qv[size_t(i)], gap, i == 0 ? 0.0f : qv[size_t(i - 1)]);
+            qv[size_t(i)] = std::max(0.0f, qv[size_t(i)] + a * 0.02f);
+            qx[size_t(i)] += qv[size_t(i)] * 0.02f;
+            if (i > 0)
+                queueMin = std::min(queueMin, gap);
+        }
+    check(queueMin > 1.5f, "a queue pulls away without touching (closest gap m)", queueMin);
+    check(qv[9] > 20.0f, "and the last car is up to speed a minute later (m/s)", qv[9]);
+    // Time gap at cruise behind a car at the same speed.
+    const float sStar = ai::idmDesiredGap(p, 30.0f, 0.0f);
+    check(std::abs(sStar - (p.minGap + 30.0f * p.timeGap)) < 0.01f, "keeps its time gap at speed (m)", sStar);
+
+    // MOBIL.
+    ai::MobilParams m;
+    ai::LaneChangeView slowAhead;
+    slowAhead.meNow = -1.5f;  // stuck behind someone slow
+    slowAhead.meAfter = 0.6f; // the left lane is open
+    check(ai::mobilIncentive(m, slowAhead) > 0.0f, "stuck behind someone slow with the left open: pull out", ai::mobilIncentive(m, slowAhead));
+    ai::LaneChangeView unsafe = slowAhead;
+    unsafe.newFollowerAfter = -6.0f; // someone coming up fast in that lane
+    check(ai::mobilIncentive(m, unsafe) < -1e8f, "never when the car coming up behind would have to brake hard", ai::mobilIncentive(m, unsafe));
+    ai::LaneChangeView nothing;
+    nothing.meNow = 0.2f;
+    nothing.meAfter = 0.25f;
+    check(ai::mobilIncentive(m, nothing) < 0.0f, "not for a sliver of gain", ai::mobilIncentive(m, nothing));
+    ai::LaneChangeView backRight = nothing;
+    backRight.toRight = true;
+    backRight.meAfter = 0.2f;
+    check(ai::mobilIncentive(m, backRight) > 0.0f, "back to the right once the left is no faster (keep right)", ai::mobilIncentive(m, backRight));
+    ai::LaneChangeView rude = slowAhead;
+    rude.newFollowerNow = 0.0f;
+    rude.newFollowerAfter = -3.5f; // safe, but makes them brake
+    ai::MobilParams polite = m;
+    polite.politeness = 1.0f;
+    check(ai::mobilIncentive(polite, rude) < ai::mobilIncentive(m, rude), "polite drivers count what it costs others", ai::mobilIncentive(polite, rude));
+
+    // Pure pursuit.
+    check(std::abs(ai::purePursuit(0.0f, 2.7f, 10.0f)) < 1e-6f, "straight ahead: wheel straight", ai::purePursuit(0.0f, 2.7f, 10.0f));
+    check(ai::purePursuit(0.3f, 2.7f, 10.0f) > 0.0f && ai::purePursuit(0.3f, 2.7f, 30.0f) < ai::purePursuit(0.3f, 2.7f, 10.0f),
+          "looking further ahead steers more gently", ai::purePursuit(0.3f, 2.7f, 30.0f));
+    check(ai::lookAheadFor(30.0f) > ai::lookAheadFor(5.0f), "faster: looks further ahead (m at 30 m/s)", ai::lookAheadFor(30.0f));
+}
+
+void freewayChecks()
+{
+    std::printf("Freeway traffic\n");
+    WorldSettings settings;
+    auto world = std::make_shared<const World>(settings);
+    Simulation::deterministic = true;
+    Simulation sim(world);
+    sim.godMode = true;
+    const roads::Route* k = world->roads().find("Kennerly Expressway");
+    check(k != nullptr, "the Kennerly Expressway is there", k ? k->length : 0.0);
+    if (!k)
+        return;
+    // Stand beside it, part way along, on foot.
+    const roads::RouteSample q = k->at(k->length * 0.45f);
+    const glm::vec2 side = glm::vec2(-q.dir.y, q.dir.x) * (k->halfWidth + 6.0f);
+    sim.dropPlayerAt(q.p.x + side.x, q.p.y + side.y, 0.0f);
+    SimInput idle;
+    int maxCars = 0, physical = 0, offDeck = 0, samples = 0;
+    float speedSum = 0.0f, worstGap = 1e9f, carMinutes = 0.0f;
+    int speedSamples = 0;
+    run(sim, idle, 70.0f, [&] {
+        const auto st = sim.traffic().freewayStats();
+        maxCars = std::max(maxCars, st.cars);
+        carMinutes += float(st.cars) * Simulation::kStep / 60.0f;
+        if (st.cars > 0 && sim.time() > 20.0f) {
+            speedSum += st.meanSpeed;
+            ++speedSamples;
+            worstGap = std::min(worstGap, st.minGap);
+        }
+        for (const auto& a : sim.traffic().agents()) {
+            if (a->fwRoute < 0)
+                continue;
+            physical += a->car ? 1 : 0;
+            if (!a->car) {
+                const auto& r = world->roads().routes()[size_t(a->fwRoute)];
+                ++samples;
+                if (std::abs(a->position.y - r.at(a->fwS).deck) > 0.6f)
+                    ++offDeck;
+            }
+        }
+    });
+    const auto st = sim.traffic().freewayStats();
+    const float meanSpeed = speedSamples ? speedSum / float(speedSamples) : 0.0f;
+    int crashed = 0;
+    for (const auto& a : sim.traffic().agents())
+        crashed += a->fwRoute >= 0 && a->mode != TrafficAgent::Mode::Driving ? 1 : 0;
+    std::printf("    up to %d freeway cars, mean speed %.1f m/s (%.0f km/h), %d lane changes, closest gap %.1f m, physics-car steps %d, crashed now %d, crashes %d\n", maxCars,
+                double(meanSpeed), double(meanSpeed * 3.6f), st.laneChanges, double(worstGap), physical, crashed, sim.traffic().stats().crashes);
+    check(maxCars >= 15, "traffic on the expressway around Teo (cars)", maxCars);
+    check(meanSpeed > 18.0f, "moving at freeway speed (mean m/s)", meanSpeed);
+    check(st.laneChanges >= 3, "they change lanes (MOBIL)", st.laneChanges);
+    check(worstGap > 0.5f, "nobody drives into the car ahead (closest moving gap m)", worstGap);
+    const float changeRate = carMinutes > 0.0f ? float(st.laneChanges) / carMinutes : 0.0f;
+    check(changeRate < 3.0f, "no lane weaving (changes per car per minute)", changeRate);
+    check(sim.traffic().stats().crashes == 0 && crashed == 0, "no crashes on an open expressway", sim.traffic().stats().crashes);
+    check(physical > 0, "near Teo they're real physics cars", physical);
+    check(samples > 0 && offDeck == 0, "ghosts ride on the road deck (off by > 0.6 m)", offDeck);
+}
+
 int main()
 {
     schedulerChecks();
     detourChecks();
     squadChecks();
     searchMapChecks();
+    drivingModelChecks();
+    if (!std::getenv("AI_SKIP_FREEWAY"))
+        freewayChecks();
 
     std::printf("Gunfight downtown\n");
     WorldSettings settings;

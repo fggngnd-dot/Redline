@@ -306,6 +306,7 @@ void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
             continue;
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
+        o.y = p->position.y;
         if (p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll) {
             const glm::vec3 pelvis = p->bones[Pelvis].position;
             o.position = {pelvis.x, pelvis.z};
