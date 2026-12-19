@@ -1,0 +1,9 @@
+# Redline character pack, made by tools/characters/build_character.py from teo.json
+# Do not edit by hand: change the spec and rebuild.
+name teo
+target teo.target
+headisland 5.000 0.641249 0.148696 0.993515 0.817634 1 0.0040
+faceuv teo.faceuv
+layer body body_albedo.jpg body_normal.jpg body_arm.jpg
+layer head0 head0_albedo.jpg head0_normal.jpg head0_arm.jpg
+layer face face_albedo.jpg face_normal.jpg face_arm.jpg

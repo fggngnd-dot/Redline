@@ -141,3 +141,8 @@ target_link_libraries(RedlineWaterChecks PRIVATE RedlineGame)
 # up, rides a gale, slams, drifts, holds to dock lines and anchor, determinism.
 add_executable(RedlineBoatChecks BoatChecks.cpp)
 target_link_libraries(RedlineBoatChecks PRIVATE RedlineGame)
+
+# Character packs built in Blender (tools/characters): Teo's pack loads with
+# its own shape and skin maps on the shared skeleton.
+add_executable(RedlineCharacterChecks CharacterChecks.cpp)
+target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)

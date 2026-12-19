@@ -228,6 +228,7 @@ public:
     SuspectDescription describePlayer() const;
     // What the player looks like (clothes, hair), and what they have in their hands.
     const CharacterLook& playerLook() const { return m_playerLook; }
+    void setPlayerLook(const CharacterLook& look) { m_playerLook = look; }
     // Something the player is carrying that people notice ("black duffel bag"; "" for nothing).
     void setCarrying(const std::string& item) { m_carrying = item; }
     const std::string& carrying() const { return m_carrying; }
@@ -447,7 +448,13 @@ private:
     std::vector<PoliceCall> m_newCalls, m_policeLog;
     std::unique_ptr<EmergencyServices> m_services;
     std::unordered_map<uint32_t, SuspectDescription> m_incidentDescriptions; // what witnesses saw, per incident
-    CharacterLook m_playerLook{};
+    // Teo: the character pack built in Blender (assets/characters/teo), or
+    // the runtime body if it is missing.
+    CharacterLook m_playerLook = [] {
+        CharacterLook l;
+        l.pack = "teo";
+        return l;
+    }();
     std::string m_carrying;
     std::vector<Disturbance> m_serviceDisturbances;
     std::vector<std::string> m_messages;

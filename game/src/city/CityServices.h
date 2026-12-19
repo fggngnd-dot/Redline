@@ -54,6 +54,8 @@ enum class CrewKind : uint8_t {
     LineCrew,    // ComEdy Electric: a bucket truck, a lineman up the pole and a groundman
     Rodent,      // Bureau of Rodent Relations: a pickup and a baiter, for a block with rats
     Construction, // a building site's trucks and trades: dump truck, mixer, boom truck, builders' pickup
+    Coroner,     // the Crook County Medical Examiner: a removal van and two investigators, for a body
+    Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
     Count
 };
 const char* crewName(CrewKind k);
@@ -159,6 +161,18 @@ struct Crew {
     float slew = 0.0f, rise = 0.0f;
     bool hookLoaded = false;
     bool marked = false; // its need marked done at the site
+
+    // Coroner: the body, the cot (world: the middle of its mattress, while out of the van) and
+    // whether the body's bagged on it.
+    uint32_t body = 0;
+    glm::vec3 cot{0.0f};
+    float cotYaw = 0.0f;
+    bool cotOut = false, bagged = false;
+
+    // Mail: the houses on the block's loop (where the carrier stands at each door, and the door),
+    // and how far round.
+    std::vector<glm::vec2> mailStops, mailDoors;
+    size_t mailAt = 0;
 };
 
 // An excavator on a building site (it came on a lowboy; it stays while the site needs digging).
@@ -360,6 +374,23 @@ public:
     static constexpr int kTruckLoads = 4;                 // buckets that fill a dump body
     int maxSites = 2;                                     // sites acted out at once
 
+    // ---- The Crook County Medical Examiner ----
+    // A body that's lain a while near the player (or one the paramedics called and covered) gets
+    // the removal van: photographed, bagged, lifted onto the cot and driven to the morgue.
+    bool sendCoroner(const World& world, TrafficSystem& traffic, PedestrianSystem& people, uint32_t bodyId);
+    int bodiesRemoved() const { return m_bodiesRemoved; }
+    int photosTaken() const { return m_photos; }   // camera shutters (CityAudio)
+    int bagsZipped() const { return m_bagsZipped; } // body bag zips (CityAudio)
+    float coronerAfter = 150.0f;        // seconds a body lies before the van's called
+    float coronerAfterCovered = 40.0f;  // ... once paramedics have called it and covered it
+    // ---- Mail ----
+    // Monday to Saturday, 10 AM - 4:30 PM, each house block near the player gets its carrier once
+    // a day: the truck parks, the carrier walks the houses with the satchel and drives on.
+    bool sendMailCarrier(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near);
+    bool mailToday(const World& world, int bx, int bz, float* hour = nullptr) const;
+    int mailDelivered() const { return m_mailDelivered; } // houses
+    int mailboxesShut() const { return m_mailboxLids; }   // mailbox lids (CityAudio)
+
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
     int ticketsWritten() const { return m_ticketsWritten; }
@@ -404,6 +435,11 @@ private:
     void stepSite(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void stepExcavators(const World& w, TrafficSystem& traffic, float dt);
     void markSite(uint32_t siteId, uint8_t need, const char* forcedWhy = nullptr);
+    void coronerDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    void stepCoroner(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void mailDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
+    void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void releaseSites(); // every site back to serving itself
     const construction::Site* siteById(uint32_t id) const;
     static uint64_t burrowKey(glm::vec2 b) { return (uint64_t(uint32_t(int32_t(std::floor(b.x * 4.0f)))) << 32) | uint32_t(int32_t(std::floor(b.y * 4.0f))); }
@@ -419,6 +455,15 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
+    int m_coronerModel = -1, m_mailModel = -1;
+    // The medical examiner: how long each body near the player has lain (id -> seconds), bodies
+    // a van is coming for.
+    std::unordered_map<uint32_t, float> m_bodyLying;
+    std::unordered_set<uint32_t> m_bodiesClaimed;
+    int m_bodiesRemoved = 0, m_photos = 0, m_bagsZipped = 0;
+    // Mail: blocks done today, the block a carrier is on.
+    std::unordered_set<uint64_t> m_mailDone, m_mailClaimed;
+    int m_mailDelivered = 0, m_mailboxLids = 0;
     const World* m_world = nullptr;
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;

@@ -565,6 +565,31 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+    { // The Crook County Medical Examiner's removal van: the kennel van's box van (the same chassis
+      // and handling), dark, windowless behind the cab, a cot and body bags in the back.
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::AnimalControl)
+                d = e;
+        d.make = "Chevrolay";
+        d.model = "Excess 3500 Removal Van";
+        d.livery = Livery::Coroner;
+        list.push_back(d);
+    }
+    { // The U.S. Postal Disservice's delivery truck: a tall, short box van, the carrier's seat on
+      // the right (the kennel van's chassis, cut down).
+        CarDesign d;
+        for (const CarDesign& e : list)
+            if (e.livery == Livery::AnimalControl)
+                d = e;
+        d.make = "Oshgosh";
+        d.model = "Next-Gen Delay Vehicle";
+        d.livery = Livery::Mail;
+        d.length = 5.60f; d.wheelbase = 3.55f;
+        d.roofHeight = 2.55f;
+        d.roofBack = 5.45f; d.backlightBase = 5.56f;
+        list.push_back(d);
+    }
     return list;
 }
 
@@ -1979,6 +2004,8 @@ glm::vec3 liveryBase(Livery l)
 {
     if (l == Livery::DumpTruck)
         return {0.50f, 0.05f, 0.045f}; // a deep red cab
+    if (l == Livery::Coroner)
+        return {0.035f, 0.045f, 0.075f}; // near-black navy
     return l == Livery::FireEngine ? glm::vec3(0.62f, 0.035f, 0.03f) : glm::vec3(0.96f, 0.96f, 0.95f);
 }
 
@@ -1990,6 +2017,8 @@ const glm::vec3 kDotOrange{0.93f, 0.42f, 0.05f}, kAnimalGreen{0.10f, 0.38f, 0.20
 const glm::vec3 kComEdyNavy{0.05f, 0.12f, 0.30f};
 // Construction yellow (the boom truck's band and crane), the mixer's red stripe.
 const glm::vec3 kBuildYellow{0.93f, 0.68f, 0.05f}, kMixRed{0.72f, 0.06f, 0.05f};
+// The medical examiner's silver band; the mail truck's stripes.
+const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}, kMailRed{0.78f, 0.08f, 0.10f};
 
 // Paints the scheme into the body's own vertices (paint is the vertex colour
 // times the instance's paint, which is white for these).
@@ -2004,7 +2033,9 @@ void paintLivery(MeshData& m, const CarDesign& d)
     for (Vertex& v : m.vertices) {
         const glm::vec3 p = v.position;
         Material mat = Material(uint32_t(v.material + 0.5f));
-        if ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl) && mat == Material::CarGlass && p.z < half - 2.75f) {
+        if ((d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
+             d.livery == Livery::Mail) &&
+            mat == Material::CarGlass && p.z < half - 2.75f) {
             // The patient box behind the cab: painted panels, not glass.
             v.material = float(uint32_t(Material::Paint));
             v.color = glm::vec3(1.0f);
@@ -2055,6 +2086,15 @@ void paintLivery(MeshData& m, const CarDesign& d)
         case Livery::Utility:
             if (side && p.y > belt - 0.30f && p.y < belt - 0.20f)
                 c = kComEdyNavy;
+            break;
+        case Livery::Coroner:
+            if (side && p.y > belt - 0.24f && p.y < belt - 0.20f)
+                c = kExamSilver;
+            break;
+        case Livery::Mail:
+            // A red stripe over a blue one, low down the sides and round the back.
+            if ((side || (std::abs(v.normal.z) > 0.6f && v.normal.z < 0.0f)) && p.y > 0.62f && p.y < 0.80f)
+                c = p.y > 0.71f ? kMailRed : kMailBlue;
             break;
         case Livery::BoomTruck:
             if (side && p.y > belt - 0.32f && p.y < belt - 0.18f)
@@ -2412,7 +2452,8 @@ CarModelData buildCarModel(const CarDesign& d)
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
-    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl;
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::FireEngine || d.livery == Livery::AnimalControl ||
+                                d.livery == Livery::Coroner || d.livery == Livery::Mail;
     out.tyre = d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe ? "performance"
                : (d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck ? "truck"
                                                                                              : "street";
@@ -2439,7 +2480,8 @@ CarModelData buildCarModel(const CarDesign& d)
         addWipers(mb, d, b, dress);
         addFrontAndRear(mb, d, g, seed);
         addDoorHandles(mb, d, b, fine, g);
-        if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl) {
+        if (d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
+            d.livery == Livery::Mail) {
             // The patient box's "windows" are painted panels: back into the body with them.
             MeshData& gm = glass.data();
             std::vector<uint32_t> keep;
