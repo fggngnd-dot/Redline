@@ -2100,6 +2100,15 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
     }
     for (const glm::vec3& shot : ev.shots)
         m_serviceShots.push_back(shot);
+    // Soldiers' rifles: through combat/ so they sound like rifles and leave tracers and impacts.
+    for (const ServiceEvents::RifleShot& r : ev.rifleShots) {
+        combat::ShotEvent e;
+        e.weapon = combat::WeaponId::Rifle;
+        e.muzzle = r.muzzle;
+        e.end = r.end;
+        e.hit = true;
+        m_combat->pushShot(e);
+    }
     // A tyre that ran over spikes giving out: the pop and the puff of a tyre shot out.
     for (const ServiceEvents::TyreGone& t : ev.tyresGone) {
         combat::ImpactEvent e;

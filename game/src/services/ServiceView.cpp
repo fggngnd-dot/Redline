@@ -127,6 +127,9 @@ ServiceView::ServiceView()
         const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
         m_pistol = upload(pistol.mesh);
         m_pistolMuzzle = pistol.muzzle;
+        const combat::WeaponModel rifle = combat::buildWeaponModel(combat::WeaponId::Rifle);
+        m_rifle = upload(rifle.mesh);
+        m_rifleMuzzle = rifle.muzzle;
         m_flash = upload(combat::buildMuzzleFlashMesh(false));
     }
 }
@@ -399,9 +402,17 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
             const glm::mat3 toGun(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), glm::vec3(0, -1, 0));
             const glm::mat3 r = glm::mat3_cast(fore.rotation) * toGun;
             const glm::vec3 grip = fore.position + fore.rotation * glm::vec3(0.0f, -len - 0.05f, 0.02f);
-            out.push_back({m_pistol.get(), r, grip});
+            // Soldiers (six stars) carry rifles.
+            bool soldier = false;
+            for (const auto& u : sim.services().units())
+                if (u->id == p.unit) {
+                    soldier = u->army;
+                    break;
+                }
+            const redline::Mesh* gun = soldier ? m_rifle.get() : m_pistol.get();
+            out.push_back({gun, r, grip});
             if (sim.time() - p.orders.lastShot < 0.06f)
-                out.push_back({m_flash.get(), r, grip + r * m_pistolMuzzle});
+                out.push_back({m_flash.get(), r, grip + r * (soldier ? m_rifleMuzzle : m_pistolMuzzle)});
         }
         if (p.role == Pedestrian::Role::Firefighter && p.orders.action == A::Hose && p.orders.hasFace) {
             // A stream of water from the nozzle at the hip, arcing onto the fire.
@@ -458,6 +469,8 @@ std::vector<SirenSource> ServiceView::sirens(const Simulation& sim) const
         SirenSource s;
         s.position = a->car ? a->car->current.position : a->position;
         const Livery l = carCatalogue()[size_t(a->model)].livery;
+        if (armyLivery(l))
+            continue; // the National Guard's trucks run without sirens: just the engines
         s.kind = l == Livery::Ambulance ? 1 : l == Livery::FireEngine ? 2 : 0;
         s.id = a->unit;
         out.push_back(s);

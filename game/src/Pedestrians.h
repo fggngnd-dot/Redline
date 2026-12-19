@@ -99,6 +99,7 @@ enum class ResponderLook {
     Coroner, CoronerFemale, // the medical examiner's removal crew: navy jackets, khaki trousers
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
+    Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }

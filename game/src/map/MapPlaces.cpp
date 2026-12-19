@@ -171,11 +171,13 @@ MapPlaces::MapPlaces(const World& world) : m_owned(size_t(kPlaceCount), false)
         p.category = PlaceCategory::Services;
         p.name = s.name;
         p.position = s.door;
-        p.type = s.kind == StationKind::Police ? "Police station" : s.kind == StationKind::Hospital ? "Hospital" : "Firehouse";
-        p.glyph = s.kind == StationKind::Police ? Glyph::Shield : s.kind == StationKind::Hospital ? Glyph::Cross : Glyph::Flame;
+        p.type = s.kind == StationKind::Police ? "Police station" : s.kind == StationKind::Hospital ? "Hospital"
+               : s.kind == StationKind::Army ? "National Guard" : "Firehouse";
+        p.glyph = s.kind == StationKind::Police || s.kind == StationKind::Army ? Glyph::Shield : s.kind == StationKind::Hospital ? Glyph::Cross : Glyph::Flame;
         p.note = s.kind == StationKind::Police ? "Units roll out of here when you're wanted."
                : s.kind == StationKind::Hospital ? "Patients come here. So do you, if you're wasted."
-                                                   : "Engines and ambulances.";
+               : s.kind == StationKind::Army ? "Troop trucks and armoured cars roll out of here at six stars."
+                                               : "Engines and ambulances.";
         if (const District* d = world.districtAt(p.position))
             p.area = d->name;
         else if (const Settlement* t = world.settlementAt(p.position))
