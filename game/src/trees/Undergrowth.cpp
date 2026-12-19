@@ -45,9 +45,10 @@ glm::vec3 shrubTint(Season s, int variant)
     // Variant 0 sumac (scarlet), 1 sassafras (orange), 2 hazel (yellow), 3 dogwood (wine red).
     static const glm::vec3 peak[kPlantVariants] = {{3.4f, 0.45f, 0.35f}, {3.4f, 1.2f, 0.3f}, {3.0f, 1.7f, 0.35f}, {2.4f, 0.55f, 0.7f}};
     switch (s) {
-    case Season::Spring: return {1.25f, 1.25f, 0.9f};
-    case Season::Summer: return {1.0f, 1.0f, 1.0f};
-    case Season::EarlyFall: return glm::mix(glm::vec3(1.0f), peak[variant], 0.35f);
+    // Leaves grown in the shade are darker and bluer than the atlas's sunlit green.
+    case Season::Spring: return {0.95f, 1.1f, 0.75f};
+    case Season::Summer: return {0.7f, 0.82f, 0.62f};
+    case Season::EarlyFall: return glm::mix(glm::vec3(0.7f, 0.82f, 0.62f), peak[variant], 0.35f);
     case Season::PeakFall: return peak[variant];
     case Season::LateFall: return {1.8f, 0.85f, 0.55f};
     default: return {1.5f, 0.75f, 0.55f};
@@ -59,7 +60,7 @@ glm::vec3 shrubTint(Season s, int variant)
 glm::vec3 litterTint(Season s, bool needles, Random& rng)
 {
     if (needles) // pine and spruce needles: rusty brown, whatever the month
-        return glm::vec3(2.0f, 0.85f, 0.55f) * rng.range(0.75f, 1.0f);
+        return glm::vec3(1.45f, 0.78f, 0.52f) * rng.range(0.5f, 0.72f); // dull duff, not a bright orange
     static const glm::vec3 bright[4] = {{3.4f, 0.55f, 0.35f}, {3.6f, 1.25f, 0.3f}, {3.6f, 1.75f, 0.35f}, {2.4f, 0.9f, 0.45f}};
     const glm::vec3 old = glm::vec3(1.9f, 0.95f, 0.6f) * rng.range(0.55f, 0.8f);
     switch (s) {
@@ -114,6 +115,18 @@ void groundCard(MeshBuilder& mb, glm::vec3 centre, float size, float yaw, float 
         idx[i] = mb.vertex(Vertex{p[i] + glm::vec3(0, 0.03f, 0), n, colour, float(Material::Leaves), t[i], layer});
     mb.addTriangle(idx[0], idx[2], idx[1]);
     mb.addTriangle(idx[0], idx[3], idx[2]);
+}
+
+// How a plant sits on its ground: litter lies flat along the slope, ferns
+// and tufts lean half way with it (their fronds still reach for the light),
+// shrubs and saplings grow straight up.
+glm::mat3 plantFrame(const PlantSpot& s)
+{
+    const float follow = s.plant == Plant::Litter ? 1.0f : (s.plant == Plant::Fern || s.plant == Plant::Tuft ? 0.5f : 0.0f);
+    const glm::vec3 up = glm::normalize(glm::vec3(-s.slope.x * follow, 1.0f, -s.slope.y * follow));
+    const glm::vec3 x0(std::cos(s.yaw), 0.0f, -std::sin(s.yaw));
+    const glm::vec3 x = glm::normalize(x0 - up * glm::dot(x0, up));
+    return glm::mat3(x * s.scale, up * s.scale, glm::cross(x, up) * s.scale);
 }
 
 uint64_t key(int bx, int bz) { return (uint64_t(uint32_t(bx)) << 32) | uint32_t(bz); }
@@ -230,6 +243,9 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
         s.variant = uint8_t(rng.next() % uint32_t(kPlantVariants));
         s.yaw = rng.range(0.0f, kTau);
         s.scale = scale;
+        const float e = 0.75f; // the slope right here (the island grid's own is 8 m coarse)
+        s.slope = {(groundAt(w, p + glm::vec2(e, 0)) - groundAt(w, p - glm::vec2(e, 0))) / (2.0f * e),
+                   (groundAt(w, p + glm::vec2(0, e)) - groundAt(w, p - glm::vec2(0, e))) / (2.0f * e)};
         if (const TreeSpot* t = nearestTree(p))
             s.species = t->species;
         else
@@ -239,10 +255,10 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
     glm::vec2 p;
     float h;
     const float lowland = 1.0f - std::clamp((mountain - 0.2f) / 0.6f, 0.0f, 1.0f); // ferns thin out up high
-    const int ferns = cover > 0.2f ? int(cover * 110.0f * (0.35f + 0.65f * lowland)) : 0;
+    const int ferns = cover > 0.2f ? int(cover * 175.0f * (0.35f + 0.65f * lowland)) : 0;
     const int shrubs = int(cover * 55.0f) + rng.range(2, 6);
     const int saplings = cover > 0.25f ? int(cover * 16.0f) : 0;
-    const int litter = cover > 0.2f ? int(cover * 70.0f) : 0;
+    const int litter = cover > 0.2f ? int(cover * 110.0f) : 0;
     const int tufts = int((1.0f - cover) * 90.0f) + 8;
     out.reserve(size_t(ferns + shrubs + saplings + litter + tufts));
     for (int i = 0; i < ferns; ++i)
@@ -258,7 +274,7 @@ void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>
         }
     for (int i = 0; i < shrubs; ++i)
         if (spot(p, h, 0.9f))
-            add(Plant::Shrub, p, h - 0.05f, rng.range(0.8f, 1.5f));
+            add(Plant::Shrub, p, h - 0.05f, rng.range(1.0f, 1.9f));
     for (int i = 0; i < saplings; ++i)
         if (spot(p, h, 1.5f))
             add(Plant::Sapling, p, h - 0.05f, rng.range(0.12f, 0.3f));
@@ -376,9 +392,7 @@ void UndergrowthField::draw(const glm::vec3& view, std::vector<redline::MeshInst
             const redline::Mesh* m = mesh(s);
             if (!m)
                 continue;
-            const float c0 = std::cos(s.yaw) * s.scale, s0 = std::sin(s.yaw) * s.scale;
-            redline::MeshInstance mi{m, glm::mat3{glm::vec3(c0, 0, -s0), glm::vec3(0, s.scale, 0), glm::vec3(s0, 0, c0)}, s.base,
-                                     params};
+            redline::MeshInstance mi{m, plantFrame(s), s.base, params};
             const float band = std::min(kFadeBand, range * 0.4f);
             if (d > range - band)
                 mi.fade = -std::clamp((d - (range - band)) / band, 0.0f, 0.999f); // thinning out

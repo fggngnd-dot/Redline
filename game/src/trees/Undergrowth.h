@@ -50,6 +50,7 @@ struct PlantSpot {
     Species species = Species::SugarMaple; // saplings: which tree; litter: what fell (conifer = needles)
     float scale = 1.0f;
     float yaw = 0.0f;
+    glm::vec2 slope{0.0f}; // ground rise per metre in x and z where it grows: litter lies along it
 };
 
 // The undergrowth of one countryside block (same result every call). Thick
