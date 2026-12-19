@@ -61,29 +61,28 @@ glm::quat mirrorQ(const glm::quat& q) { return {q.w, q.x, -q.y, -q.z}; }
 // down, palm toward the thigh (-X), thumb forward (+Z).
 DetailRig makeDefault()
 {
+    // Measured on Redline's own body (MakeHuman, young adult male, 1.78 m):
+    // each bone's joint relative to its parent's, at rest.
     DetailRig r;
-    const glm::vec3 handL(0.0f, -0.2418f, 0.0f);
-    // Each finger's three joints, relative to the wrist (then turned into parent-relative offsets).
-    const glm::vec3 joints[kFingers][kFingerJoints] = {
-        {{-0.0287f, -0.0296f, 0.0181f}, {-0.0467f, -0.0448f, 0.0336f}, {-0.0730f, -0.0695f, 0.0468f}},
-        {{-0.0319f, -0.0991f, 0.0240f}, {-0.0421f, -0.1238f, 0.0271f}, {-0.0549f, -0.1443f, 0.0273f}},
-        {{-0.0257f, -0.0998f, -0.0016f}, {-0.0344f, -0.1323f, -0.0062f}, {-0.0462f, -0.1560f, -0.0098f}},
-        {{-0.0168f, -0.0947f, -0.0204f}, {-0.0225f, -0.1230f, -0.0290f}, {-0.0327f, -0.1451f, -0.0360f}},
-        {{-0.0108f, -0.0862f, -0.0393f}, {-0.0183f, -0.1061f, -0.0482f}, {-0.0250f, -0.1182f, -0.0544f}},
+    const glm::vec3 fingers[kFingers][kFingerJoints] = {
+        {{-0.0135f, -0.0401f, 0.0281f}, {-0.0304f, -0.0091f, 0.0148f}, {-0.0277f, -0.0250f, 0.0175f}},
+        {{-0.0211f, -0.1130f, 0.0338f}, {-0.0114f, -0.0268f, 0.0030f}, {-0.0144f, -0.0222f, 0.0001f}},
+        {{-0.0076f, -0.1150f, 0.0074f}, {-0.0141f, -0.0353f, -0.0068f}, {-0.0143f, -0.0267f, -0.0043f}},
+        {{-0.0005f, -0.1098f, -0.0138f}, {-0.0100f, -0.0304f, -0.0112f}, {-0.0110f, -0.0245f, -0.0076f}},
+        {{0.0000f, -0.1006f, -0.0363f}, {-0.0074f, -0.0201f, -0.0105f}, {-0.0079f, -0.0140f, -0.0072f}},
     };
     r.offset[Spine1] = glm::vec3(0.0f);
     r.offset[Neck] = glm::vec3(0.0f);
-    r.offset[ClavicleL] = {0.0284f, 0.0922f, 0.0818f};
+    r.offset[ClavicleL] = {0.0235f, 0.1357f, 0.0744f};
     r.offset[ClavicleR] = mirrorX(r.offset[ClavicleL]);
-    r.offset[HandL] = handL;
-    r.offset[HandR] = mirrorX(handL);
+    r.offset[HandL] = {0.0f, -0.2672f, 0.0f};
+    r.offset[HandR] = mirrorX(r.offset[HandL]);
     for (int f = 0; f < kFingers; ++f)
         for (int k = 0; k < kFingerJoints; ++k) {
-            const glm::vec3 o = k == 0 ? joints[f][0] : joints[f][k] - joints[f][k - 1];
-            r.offset[size_t(fingerBone(Side::Left, f, k))] = o;
-            r.offset[size_t(fingerBone(Side::Right, f, k))] = mirrorX(o);
+            r.offset[size_t(fingerBone(Side::Left, f, k))] = fingers[f][k];
+            r.offset[size_t(fingerBone(Side::Right, f, k))] = mirrorX(fingers[f][k]);
         }
-    r.offset[ToeL] = {0.009f, -0.0593f, 0.1419f};
+    r.offset[ToeL] = {0.0109f, -0.0447f, 0.1418f};
     r.offset[ToeR] = mirrorX(r.offset[ToeL]);
     r.valid = true;
     return r;
@@ -136,6 +135,15 @@ const DetailRig& defaultDetailRig()
         return r;
     }();
     return rig;
+}
+
+DetailRig DetailRig::scaled(float s) const
+{
+    DetailRig r = *this;
+    for (glm::vec3& o : r.offset)
+        o *= s;
+    r.scale = scale * s;
+    return r;
 }
 
 int coreBoneOf(int b)

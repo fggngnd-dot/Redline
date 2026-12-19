@@ -1,5 +1,6 @@
 #include "AmbientView.h"
 
+#include <redline/anim/Skeleton.h>
 #include <redline/MeshBuilder.h>
 
 #include <algorithm>
@@ -276,10 +277,18 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                                  glm::slerp(p.previousBones[size_t(b)].rotation, p.bones[size_t(b)].rotation, blend)};
         };
         const HumanoidRig& rig = people.rigOf(p);
+        // The middle of each closed hand (anim::gripSocket), turned as the hand is.
+        std::array<BoneTransform, redline::physics::BoneCount> core;
+        for (int b = 0; b < redline::physics::BoneCount; ++b)
+            core[size_t(b)] = bone(b);
+        const redline::anim::DetailRig handRig = redline::anim::defaultDetailRig().scaled(rig.scale());
+        std::array<BoneTransform, redline::anim::DetailCount> detail;
+        redline::anim::detailTransforms(core, p.hands.pose(handRig), handRig, detail);
         auto handOf = [&](int fore, glm::quat& rot) {
-            const BoneTransform f = bone(fore);
-            rot = f.rotation;
-            return f.position + f.rotation * glm::vec3(0.0f, -rig.boneLength(fore) - 0.06f, 0.025f);
+            const BoneTransform g =
+                redline::anim::gripSocket(detail, fore == ForeArmL ? redline::anim::Side::Left : redline::anim::Side::Right, handRig);
+            rot = g.rotation;
+            return g.position;
         };
         const BoneTransform head = bone(Head);
         const glm::vec3 mouth = head.position + head.rotation * glm::vec3(0.0f, 0.1f, 0.09f);
