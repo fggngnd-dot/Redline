@@ -93,6 +93,8 @@ enum class ResponderLook {
     AnimalControl,   // Animal Scare & Control: khaki
     PestControl,     // Bureau of Rodent Relations: dark green
     Builder, Builder2, BuilderFemale, // building trades: hi-vis vests over work shirts, jeans, boots
+    Coroner, CoronerFemale, // the medical examiner's removal crew: navy jackets, khaki trousers
+    MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Count
 };
 inline int responderLook(ResponderLook l) { return kCivilianLooks + int(l); }
