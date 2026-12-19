@@ -96,8 +96,27 @@ int main()
         check(most == 0.0f, "a cop beyond range lights nothing", most);
 
         edgeGlow({{me + glm::vec2(0.0f, -15.0f), ThreatKind::Police, 1.0f}}, me, fwd, n, out);
-        const float inView = out[size_t(sampleAt(0.0f, n))].police;
-        check(inView > 0.1f && inView < 0.5f, "a cop in front of you glows, but less", inView);
+        float inView = 0.0f;
+        for (const EdgeSample& e : out)
+            inView = std::max(inView, e.police);
+        check(inView == 0.0f, "a cop in front of you (on screen) lights no edge at all", inView);
+        check(hiddenWeight(0.0f) == 0.0f && hiddenWeight(0.5f) == 0.0f && hiddenWeight(kPi * 0.5f) == 1.0f &&
+                  hiddenWeight(kPi) == 1.0f && hiddenWeight(-kPi * 0.5f) == 1.0f,
+              "the edge is for what's off screen: none ahead, full to the side and behind", hiddenWeight(0.75f));
+
+        edgeGlow({{me + glm::vec2(-12.0f, 30.0f), ThreatKind::Shooter, 1.0f}}, me, fwd, n, out);
+        const float shotFrom = relativeAngle(me, fwd, me + glm::vec2(-12.0f, 30.0f));
+        const EdgeSample& sh = out[size_t(sampleAt(shotFrom, n))];
+        check(sh.shooter > 0.9f, "someone shooting from behind-left lights that edge red", sh.shooter);
+        check(sh.police == 0.0f && sh.caller == 0.0f, "...in the gunfire red only", sh.police + sh.caller);
+        edgeGlow({{me + glm::vec2(0.0f, 140.0f), ThreatKind::Shooter, 1.0f}}, me, fwd, n, out);
+        check(out[size_t(sampleAt(kPi, n))].shooter > 0.0f, "a shooter is felt further off than a cop (140 m)",
+              out[size_t(sampleAt(kPi, n))].shooter);
+        edgeGlow({{me + glm::vec2(2.0f, -40.0f), ThreatKind::Shooter, 1.0f}}, me, fwd, n, out);
+        float aheadShot = 0.0f;
+        for (const EdgeSample& e : out)
+            aheadShot = std::max(aheadShot, e.shooter);
+        check(aheadShot == 0.0f, "someone shooting from in front of you (on screen) lights nothing", aheadShot);
 
         edgeGlow({{me + glm::vec2(0.0f, 20.0f), ThreatKind::Police, 1.0f}, {me + glm::vec2(1.0f, 21.0f), ThreatKind::Police, 1.0f}}, me,
                  fwd, n, out);

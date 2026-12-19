@@ -10,6 +10,7 @@ namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kSpread = 0.38f;     // radians: how wide one threat's glow is round the edge
 constexpr float kInViewHalf = 0.62f; // radians either side of ahead that count as "in view"
+constexpr float kInViewFade = 0.3f;  // radians past that over which the glow fades in
 } // namespace
 
 float wrapPi(float a)
@@ -59,6 +60,12 @@ float falloff(float distance, float range)
     return 1.0f - t * t * (3.0f - 2.0f * t); // smooth
 }
 
+float hiddenWeight(float angle)
+{
+    const float x = std::clamp((std::abs(wrapPi(angle)) - kInViewHalf) / kInViewFade, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
+}
+
 void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forward, int samples,
               std::vector<EdgeSample>& out)
 {
@@ -66,20 +73,22 @@ void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forwar
     if (samples <= 0)
         return;
     for (const Threat& t : threats) {
-        const float range = t.kind == ThreatKind::Police ? kPoliceRange : kCallerRange;
+        const float range = t.kind == ThreatKind::Police ? kPoliceRange : t.kind == ThreatKind::Caller ? kCallerRange : kShooterRange;
         float s = std::clamp(t.strength, 0.0f, 1.0f) * falloff(glm::distance(me, t.position), range);
         if (s <= 0.001f)
             continue;
         const float a = relativeAngle(me, forward, t.position);
-        if (std::abs(a) < kInViewHalf)
-            s *= 0.4f; // you can see them already
+        s *= hiddenWeight(a); // you can see them already: the edge is for what's behind you
+        if (s <= 0.001f)
+            continue;
         for (int i = 0; i < samples; ++i) {
             const float ai = 2.0f * kPi * float(i) / float(samples);
             const float d = wrapPi(ai - a) / kSpread;
             const float w = s * std::exp(-d * d);
             if (w < 0.002f)
                 continue;
-            float& v = t.kind == ThreatKind::Police ? out[size_t(i)].police : out[size_t(i)].caller;
+            EdgeSample& e = out[size_t(i)];
+            float& v = t.kind == ThreatKind::Police ? e.police : t.kind == ThreatKind::Caller ? e.caller : e.shooter;
             v = 1.0f - (1.0f - v) * (1.0f - w); // several close together add up, never past 1
         }
     }

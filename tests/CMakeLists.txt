@@ -170,3 +170,9 @@ target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
 # left, and games going bad: sore losers, robbers, the police, caught cheats.
 add_executable(RedlineDiceChecks DiceChecks.cpp)
 target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)
+
+# Kaskaw's trees: the woods come out the same every time, stay off roads,
+# water, beaches, cliffs and trails, conifers up the mountains, and the tree
+# library's levels of detail get lighter and hand over without gaps.
+add_executable(RedlineTreeChecks TreeChecks.cpp)
+target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
