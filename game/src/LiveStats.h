@@ -38,6 +38,8 @@ struct LiveWorldStats {
     bool inCar = false;
     std::string stressTest; // empty = none
     float stressSeconds = 0.0f;
+    uint32_t meshesUploaded = 0; // meshes put on the GPU during this second (first-use work)
+    float uploadMegabytes = 0.0f;
 };
 
 class LiveStats {

@@ -252,6 +252,7 @@ CityView::CityView()
         m_satchel = upload(mb.data());
     }
     buildYardMeshes();
+    buildWinterMeshes();
 }
 
 namespace {
@@ -790,6 +791,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     }
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
+    drawWinter(sim, blend, viewPos, time, out);
 
     // Rats, their burrows, and the baiter's bait.
     {

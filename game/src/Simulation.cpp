@@ -13,6 +13,7 @@
 #include "gore/GoreSettings.h"
 #include "water/BoatMeshes.h"
 #include "weather/RoadGrip.h"
+#include "wildlife/Species.h"
 
 #include <redline/Log.h>
 
@@ -354,6 +355,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
         geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
+        geo.halfSize = w->sizeMetres() * 0.5f;
         geo.urban = [w](glm::vec2 p) { return w->density(p); }; // winter S1: salt and plows, the heat island
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
         // Traffic drivers ease off on wet, snowy and icy roads (winter S2).
@@ -1344,6 +1346,9 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.weather = m_weather.get();
+    in.tracks = &m_tracks;
+    in.time = m_time;
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
@@ -1397,6 +1402,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     switch (kind) {
     case city::CrewKind::Garbage: return m_city->sendGarbageTruck(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
+    case city::CrewKind::SnowPlow: return m_city->sendSnowPlow(*m_world, *m_traffic, near);
     case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
     case city::CrewKind::Tow: return towNearestCar();
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
@@ -1675,6 +1681,7 @@ void Simulation::step(const SimInput& rawInput)
         }
     }
     m_cars->afterPhysics(kStep);
+    stepSnowTracks();
     // Crash damage that turns into fire: a wrecked engine, a spark in leaking fuel.
     for (const softbody::CrashSystem::Ignition& ig : m_cars->crashes().takeIgnitions())
         for (const auto& c : m_cars->cars())
@@ -2982,7 +2989,7 @@ void Simulation::stepSwimming(const SimInput& input)
     }
 }
 
-bool Simulation::pavedAt(glm::vec2 p) const
+int Simulation::groundKindAt(glm::vec2 p) const
 {
     const World& w = *m_world;
     const int bx = w.blockX(p.x), bz = w.blockZ(p.y);
@@ -2990,18 +2997,22 @@ bool Simulation::pavedAt(glm::vec2 p) const
     const glm::vec2 o = w.origin();
     const float lx = p.x - o.x - float(bx) * pitch, lz = p.y - o.y - float(bz) * pitch;
     const bool inX = lx < road, inZ = lz < road; // in the strip on the block's low-X / low-Z side
-    if (inX && inZ)
-        return w.intersection(bx, bz);
-    if (inX && w.roadAlongZ(bx, bz))
-        return true;
-    if (inZ && w.roadAlongX(bx, bz))
-        return true;
-    // Inside a block: the city's are paved (lots, plazas, drives); the
-    // countryside's are fields and woods, unless an expressway runs through.
+    if (inX && inZ && w.intersection(bx, bz))
+        return 0;
+    if (inX && !inZ && w.roadAlongZ(bx, bz))
+        return 0;
+    if (inZ && !inX && w.roadAlongX(bx, bz))
+        return 0;
+    if (w.roads().onCorridor(p, 0.5f))
+        return 0;
+    // Inside a block: the city's are paved (pavements, lots, plazas, drives);
+    // the countryside's are fields and woods.
     if (!inX && !inZ && w.isUrban(bx, bz))
-        return true;
-    return w.roads().onCorridor(p, 0.5f);
+        return 1;
+    return 2;
 }
+
+bool Simulation::pavedAt(glm::vec2 p) const { return groundKindAt(p) != 2; }
 
 void Simulation::stepRoadGrip()
 {
@@ -3018,6 +3029,8 @@ void Simulation::stepRoadGrip()
             weather::RoadGripInput in;
             in.ground = wx.groundAt(at);
             in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            if (in.kind == weather::Ground::Road)
+                m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);
@@ -3031,6 +3044,273 @@ void Simulation::stepRoadGrip()
             r.offRoad = in.kind == weather::Ground::OffRoad;
             r.grip = g.surface.grip;
         }
+    }
+}
+
+glm::vec3 Simulation::groundNormalAt(glm::vec2 p) const
+{
+    const float e = 0.6f;
+    const float hx = m_world->groundHeight({p.x + e, p.y}) - m_world->groundHeight({p.x - e, p.y});
+    const float hz = m_world->groundHeight({p.x, p.y + e}) - m_world->groundHeight({p.x, p.y - e});
+    return glm::normalize(glm::vec3(-hx, 2.0f * e, -hz));
+}
+
+weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
+{
+    weather::TrackGround t;
+    weather::GroundWater g = m_weather->groundAt(p);
+    t.fresh = g.fresh;
+    const int kind = groundKindAt({p.x, p.z});
+    if (kind == 0)
+        m_city->winterRoad(*m_world, {p.x, p.z}, g); // plowed lanes print like bare road
+    switch (kind) {
+    case 0: // a road: packed snow traffic hasn't cleared, or slush
+        if (g.slush > 0.5f && g.slush * 1.5f > g.roadSnow) {
+            t.slush = true;
+        } else if (g.roadSnow > 0.8f) {
+            t.snow = true;
+            t.packed = true;
+        }
+        break;
+    case 1: // pavements: trodden, part shovelled
+        if (g.snowDepth > 0.01f) {
+            t.snow = true;
+            t.depth = g.snowDepth * 0.35f;
+        }
+        break;
+    default:
+        if (g.snowDepth > 0.008f) {
+            t.snow = true;
+            t.depth = g.snowDepth;
+        }
+        break;
+    }
+    return t;
+}
+
+void Simulation::stepSnowTracks()
+{
+    if (!m_weather)
+        return;
+    const glm::vec3 me = m_player->feet();
+    // Nothing to print in anywhere near (summer, or a thaw): skip the work.
+    {
+        const weather::GroundWater& g = m_weather->groundAt(me);
+        if (g.snowDepth < 0.004f && g.roadSnow < 0.3f && g.slush < 0.3f && m_tracks.count() == 0)
+            return;
+    }
+    const float now = m_time;
+
+    // Tyres: every car near the player.
+    for (const auto& c : m_cars->cars()) {
+        if (!c->vehicle)
+            continue;
+        const auto& st = c->vehicle->state();
+        const bool near = glm::length(st.position - me) < 160.0f;
+        for (int w = 0; w < 4; ++w) {
+            const uint32_t key = c->id * 4u + uint32_t(w);
+            const redline::physics::WheelState& ws = c->wheels[size_t(w)];
+            if (!near || !ws.onGround || ws.detached) {
+                m_tracks.tyreLifted(key);
+                continue;
+            }
+            const weather::TrackGround tg = trackGroundAt(ws.contactPoint);
+            const glm::vec3 n = groundKindAt({ws.contactPoint.x, ws.contactPoint.z}) == 2 ? groundNormalAt({ws.contactPoint.x, ws.contactPoint.z})
+                                                                                         : glm::vec3(0, 1, 0);
+            const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);
+            // A flat or a bare rim cuts a narrower, deeper groove.
+            const float width = c->vehicle->settings().wheelWidth * (ws.tyre.condition == redline::physics::TyreCondition::Rim ? 0.5f : 1.0f);
+            m_tracks.tyre(key, ws.contactPoint, n, fwd, width, tg, now);
+        }
+    }
+
+    // Footfalls: a foot lands each half stride (left, right, left...).
+    auto walker = [&](uint32_t id, const LocomotionState& loco, const glm::vec3& feet, float yaw, float scale) {
+        auto [it, fresh] = m_trackPhase.try_emplace(id, loco.phase);
+        const float before = it->second;
+        it->second = loco.phase;
+        if (fresh || !loco.grounded || loco.speed < 0.3f)
+            return;
+        const int a = int(std::floor(before / kPi)), b = int(std::floor(loco.phase / kPi));
+        if (a == b)
+            return;
+        const weather::TrackGround tg = trackGroundAt(feet);
+        if (!tg.snow && !tg.slush)
+            return;
+        const bool left = (b & 1) == 0;
+        const glm::vec3 fwd(std::sin(yaw), 0.0f, std::cos(yaw)), side(fwd.z, 0.0f, -fwd.x); // side: to the left
+        // Feet land ~10 cm either side of the line of travel; running, almost on it.
+        const float spread = loco.speed > 2.8f ? 0.05f : 0.1f;
+        const glm::vec3 at = feet + side * (left ? spread : -spread) + fwd * 0.05f;
+        const glm::vec3 n = groundKindAt({at.x, at.z}) == 2 ? groundNormalAt({at.x, at.z}) : glm::vec3(0, 1, 0);
+        // Toes turn out a few degrees.
+        const float splay = (left ? 1.0f : -1.0f) * 0.12f;
+        m_tracks.foot({at.x, feet.y, at.z}, n, yaw + splay, left ? weather::TrackKind::BootLeft : weather::TrackKind::BootRight, scale, tg,
+                      now, id);
+    };
+    if (m_player->state() == Player::State::OnFoot)
+        walker(0, m_player->locomotion(), m_player->feet(), m_player->yaw(), 1.05f);
+    // Lying in the snow: the player's shape, once each time they go down.
+    if (m_player->state() == Player::State::Ragdoll) {
+        if (!m_playerPrinted && m_player->locomotion().speed < 0.5f) {
+            const weather::TrackGround tg = trackGroundAt(m_player->feet());
+            if (tg.snow) {
+                const glm::vec3 p = m_player->feet();
+                m_tracks.foot(p, groundNormalAt({p.x, p.z}), m_player->yaw(), weather::TrackKind::Body, 1.0f, tg, now, 0);
+                m_playerPrinted = true;
+            }
+        }
+    } else {
+        m_playerPrinted = false;
+    }
+    for (const auto& p : m_peds->people()) {
+        if (glm::length(p->position - me) > 90.0f || p->hidden || p->riding)
+            continue;
+        const uint32_t id = 0x100000u + p->id;
+        if (p->state == Pedestrian::State::Down) {
+            if (m_trackBodies.insert(id).second) {
+                const weather::TrackGround tg = trackGroundAt(p->position);
+                if (tg.snow)
+                    m_tracks.foot(p->position, groundNormalAt({p->position.x, p->position.z}), p->yaw, weather::TrackKind::Body, 1.0f, tg,
+                                  now, id);
+            }
+            continue;
+        }
+        if (p->state == Pedestrian::State::Ragdoll || p->state == Pedestrian::State::Carried)
+            continue;
+        walker(id, p->loco, p->position, p->yaw, 1.0f);
+    }
+
+    // Animals: a print every stride, sized to the animal; trotting and
+    // galloping animals put their hind feet in their front prints, so one
+    // line of single prints (a walk leaves pairs, side by side).
+    for (const auto& a : m_wildlife->animals()) {
+        if (glm::length(a->position - me) > 120.0f || a->state == wildlife::AnimalState::Dead)
+            continue;
+        const uint32_t id = 0x400000u + a->id;
+        auto [lit, first] = m_trackLast.try_emplace(id, a->position);
+        const glm::vec3 moved = a->position - lit->second;
+        lit->second = a->position;
+        if (first)
+            continue;
+        const wildlife::SpeciesInfo& info = wildlife::species(a->species);
+        const float step = std::max(0.25f, info.bodyLength * 0.6f);
+        float& acc = m_trackStride[id];
+        acc += glm::length(glm::vec2(moved.x, moved.z));
+        if (acc < step)
+            continue;
+        acc = std::fmod(acc, step);
+        const weather::TrackGround tg = trackGroundAt(a->position);
+        if (!tg.snow)
+            continue;
+        weather::TrackKind kind = weather::TrackKind::Paw;
+        float scale = std::clamp(info.shoulderHeight / 0.6f, 0.35f, 2.6f);
+        switch (info.feet) {
+        case wildlife::Feet::Hoof: kind = weather::TrackKind::Hoof; scale = std::clamp(info.shoulderHeight / 0.95f, 0.5f, 2.2f); break;
+        case wildlife::Feet::Paw: kind = weather::TrackKind::Paw; break;
+        case wildlife::Feet::Pad: kind = weather::TrackKind::CatPaw; break;
+        case wildlife::Feet::Claw: kind = weather::TrackKind::Paw; scale *= 1.2f; break;
+        }
+        const glm::vec3 fwd(std::sin(a->yaw), 0.0f, std::cos(a->yaw)), side(fwd.z, 0.0f, -fwd.x);
+        const float spread = a->speed > 2.5f ? 0.0f : info.shoulderHeight * 0.12f;
+        const glm::vec3 n = groundNormalAt({a->position.x, a->position.z});
+        for (int s2 = -1; s2 <= 1; s2 += 2) {
+            if (spread == 0.0f && s2 > 0)
+                break;
+            const glm::vec3 at = a->position + side * (float(s2) * spread);
+            m_tracks.foot({at.x, a->position.y, at.z}, n, a->yaw, kind, scale, tg, now, id);
+        }
+    }
+
+    // Birds walking about on the snow (crows, pigeons, turkeys): little arrows, a hop apart.
+    for (const wildlife::Bird& b : m_wildlife->birds()) {
+        if (!b.landed || b.dead || b.walkSpeed < 0.05f || glm::length(b.position - me) > 60.0f)
+            continue;
+        const uint32_t id = 0x800000u + b.id;
+        auto [lit, first] = m_trackLast.try_emplace(id, b.position);
+        const glm::vec3 moved = b.position - lit->second;
+        lit->second = b.position;
+        if (first)
+            continue;
+        float& acc = m_trackStride[id];
+        acc += glm::length(glm::vec2(moved.x, moved.z));
+        if (acc < 0.09f)
+            continue;
+        acc = 0.0f;
+        const weather::TrackGround tg = trackGroundAt(b.position);
+        if (!tg.snow)
+            continue;
+        const glm::vec3 fwd(std::sin(b.yaw), 0.0f, std::cos(b.yaw)), side(fwd.z, 0.0f, -fwd.x);
+        const float hop = (m_trackStride.size() & 1) ? 0.025f : -0.025f;
+        m_tracks.foot(b.position + side * hop, glm::vec3(0, 1, 0), b.yaw, weather::TrackKind::Bird, 0.7f, tg, now, id);
+    }
+
+    // New snow and wind fill them in; slush closes up.
+    {
+        const weather::WeatherHere wh = m_weather->at(me);
+        m_tracks.step(kStep, wh.snowRate, glm::length(wh.wind));
+    }
+    // Every few seconds: drop prints where the snow has gone, or far behind.
+    m_trackPrune -= kStep;
+    if (m_trackPrune <= 0.0f) {
+        m_trackPrune = 3.0f;
+        const weather::WeatherSystem& wx = *m_weather;
+        m_tracks.prune([&](const weather::TrackMark& m) {
+            if (glm::length(glm::vec2(m.position.x - me.x, m.position.z - me.z)) > 600.0f)
+                return true;
+            const weather::GroundWater& g = wx.groundAt(m.position);
+            // A plow's lane and its salt last as long as it's wintry (salt goes down ahead of the snow).
+            if (m.kind == weather::TrackKind::Plowed || m.kind == weather::TrackKind::Salt)
+                return g.air > 3.0f && g.snowDepth < 0.004f && g.roadSnow < 0.3f;
+            return g.snowDepth < 0.004f && g.roadSnow < 0.3f && g.slush < 0.2f;
+        });
+        if (m_trackPhase.size() > 600)
+            m_trackPhase.clear();
+        if (m_trackStride.size() > 600) {
+            m_trackStride.clear();
+            m_trackLast.clear();
+        }
+        if (m_trackBodies.size() > 300)
+            m_trackBodies.clear();
+    }
+}
+
+void Simulation::demoTracks(const glm::vec3& centre)
+{
+    // A walker's trail curving past, a deer's line crossing it, a car's ruts,
+    // and someone who fell flat: the screenshot for the tracks (winter S3).
+    const float now = m_time;
+    auto groundAt = [&](float x, float z) { return glm::vec3(x, m_world->groundHeight({x, z}), z); };
+    for (int i = 0; i < 40; ++i) {
+        const float t = float(i) * 0.36f;
+        const glm::vec3 p = groundAt(centre.x + std::sin(t * 0.06f) * 6.0f - 3.0f, centre.z + 4.0f + t);
+        const float yaw = std::atan2(std::cos(t * 0.06f) * 0.36f, 1.0f);
+        const glm::vec3 side(std::cos(yaw), 0.0f, -std::sin(yaw));
+        const bool left = (i & 1) == 0;
+        const glm::vec3 at = p + side * (left ? 0.1f : -0.1f);
+        m_tracks.foot(at, groundNormalAt({at.x, at.z}), yaw + (left ? 0.12f : -0.12f),
+                      left ? weather::TrackKind::BootLeft : weather::TrackKind::BootRight, 1.05f, trackGroundAt(at), now, 0);
+    }
+    for (int i = 0; i < 26; ++i) {
+        const glm::vec3 p = groundAt(centre.x - 9.0f + float(i) * 0.75f, centre.z + 14.0f - float(i) * 0.2f);
+        for (int s2 = -1; s2 <= 1; s2 += 2) {
+            const glm::vec3 at = p + glm::vec3(0.0f, 0.0f, float(s2) * 0.11f);
+            m_tracks.foot(at, groundNormalAt({at.x, at.z}), 1.31f, weather::TrackKind::Hoof, 1.0f, trackGroundAt(at), now, 1);
+        }
+    }
+    for (int w = 0; w < 2; ++w) {
+        const uint32_t key = 0xDE0000u + uint32_t(w);
+        for (int i = 0; i <= 300; ++i) {
+            const float t = float(i) * 0.1f;
+            const glm::vec3 p = groundAt(centre.x + 4.0f + float(w) * 1.6f + std::sin(t * 0.05f) * 2.0f, centre.z + 2.0f + t);
+            m_tracks.tyre(key, p, groundNormalAt({p.x, p.z}), {0, 0, 1}, 0.24f, trackGroundAt(p), now);
+        }
+    }
+    const glm::vec3 body = groundAt(centre.x - 2.0f, centre.z + 9.0f);
+    m_tracks.foot(body, groundNormalAt({body.x, body.z}), 0.4f, weather::TrackKind::Body, 1.0f, trackGroundAt(body), now, 2);
+    for (int i = 0; i < 14; ++i) {
+        const glm::vec3 p = groundAt(centre.x - 4.0f + float(i) * 0.09f, centre.z + 6.0f + std::sin(float(i)) * 0.05f);
+        m_tracks.foot(p, glm::vec3(0, 1, 0), 1.5f, weather::TrackKind::Bird, 0.7f, trackGroundAt(p), now, 3);
     }
 }
 

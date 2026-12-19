@@ -1,5 +1,7 @@
 #include "World.h"
 
+#include <string_view>
+
 #include "coast/CoastFeatures.h"
 #include "Random.h"
 #include "map/MapPlaces.h"
@@ -60,6 +62,13 @@ const TownDef kTowns[] = {
     {"Redwater", 4, {-3200, 4550}, 480, 0.55f},      {"Port Halcyon", 5, {5950, 300}, 430, 0.6f},
     {"Sable Creek", 5, {5650, -1800}, 300, 0.42f},
 };
+// Island towns (island shape milestone 5), placed in the 20 km world: they
+// level only their own island's ground.
+const TownDef kIsleTowns[] = {
+    {"Deadbolt", 2, {5330, 5000}, 380, 0.52f},     // Master Key, the end of the Lost Keys
+    {"Kitty Squawk", 5, {7125, 850}, 230, 0.4f},   // Okay-Coke Island, over Halcyon Inlet from the port
+    {"Dam Fine", 5, {3440, -2700}, 210, 0.34f},    // Eager Beaver Island's sheltered east shore
+};
 // Seats: the first town of each county (Shy Town for Crook).
 const int kSeatTown[] = {-1, 0, 2, 4, 6, 7};
 
@@ -79,16 +88,57 @@ World::World(const WorldSettings& s) : m_s(s)
     shy.isCity = true;
     shy.county = 0;
     m_settlements.push_back(shy);
-    for (const TownDef& t : kTowns)
+    for (const TownDef& t : kTowns) // (centres placed in the 15 km world: grown with the state)
+        m_settlements.push_back({t.name, shytown::growState(t.centre), t.radius, t.peak, false, t.county});
+    for (const TownDef& t : kIsleTowns)
         m_settlements.push_back({t.name, t.centre, t.radius, t.peak, false, t.county});
     for (int k = 0; k < 6; ++k)
-        m_counties.push_back({kCountyNames[k], k == 0 ? shy.centre : kTowns[kSeatTown[k]].centre});
+        m_counties.push_back({kCountyNames[k], k == 0 ? shy.centre : shytown::growState(kTowns[kSeatTown[k]].centre)});
 
     // Flat ground for the city and every town; hills and mountains elsewhere.
     std::vector<Island::FlatArea> flat;
     flat.push_back({shytown::toWorld({-20, -20}, m_origin), shytown::toWorld({1020, 1420}, m_origin), 700.0f});
-    for (const TownDef& t : kTowns)
-        flat.push_back({t.centre - glm::vec2(t.radius * 1.05f), t.centre + glm::vec2(t.radius * 1.05f), 500.0f});
+    // Towns: a ragged round patch each. The four up in the Ironbacks sit in
+    // valleys of their own that open out to the low country (drawn head ->
+    // town -> mouth, in the 15 km layout like the centres).
+    struct TownValley {
+        const char* town;
+        std::vector<glm::vec2> path;
+        float rise;
+    };
+    const TownValley valleys[] = {
+        {"Millbrook", {{-4250, -4050}, {-3600, -4600}, {-3050, -4950}, {-2450, -5300}}, 70.0f},
+        {"Fairhaven", {{-4560, -1050}, {-3950, -600}, {-3050, -420}, {-2250, -260}}, 85.0f},
+        {"Garnet", {{-5300, 2480}, {-4550, 2650}, {-3800, 2860}, {-3350, 3000}}, 60.0f},
+        {"Redwater", {{-3980, 3900}, {-3200, 4550}, {-2750, 4850}, {-2250, 5150}}, 50.0f},
+    };
+    for (const TownDef& t : kTowns) {
+        Island::FlatArea f{};
+        f.centre = shytown::growState(t.centre);
+        f.radius = t.radius * 1.15f;
+        f.min = f.centre - glm::vec2(f.radius);
+        f.max = f.centre + glm::vec2(f.radius);
+        f.margin = 500.0f;
+        for (const TownValley& v : valleys)
+            if (std::string_view(v.town) == t.name) {
+                for (const glm::vec2& q : v.path)
+                    f.valley.push_back(shytown::growState(q));
+                f.valleyRise = v.rise;
+                f.along = glm::normalize(f.valley.back() - f.valley.front());
+                f.across = 0.4f;
+            }
+        flat.push_back(std::move(f));
+    }
+    for (const TownDef& t : kIsleTowns) {
+        Island::FlatArea f{};
+        f.centre = t.centre;
+        f.radius = t.radius * 0.9f;
+        f.min = f.centre - glm::vec2(f.radius);
+        f.max = f.centre + glm::vec2(f.radius);
+        f.margin = 160.0f;
+        f.isleOnly = true;
+        flat.push_back(std::move(f));
+    }
     // Kaskaw Point: the nuclear plant's site is graded flat (Plant.h).
     flat.push_back({shytown::toWorld({1715, 820}, m_origin), shytown::toWorld({1865, 940}, m_origin), 250.0f});
     m_island = std::make_unique<Island>(s.seed, m_origin, size, std::move(flat));
@@ -210,7 +260,7 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     else
         style = in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
     const glm::vec2 lo = blockMin(bx, bz);
-    Random rng(hashOf(m_s.seed, 1, bx, bz));
+    Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
     houses = style == DistrictKind::Bungalow || (in->district < 0 && in->density < 0.3f);
     industrial = style == DistrictKind::Industrial;
     const float sw = m_s.sidewalkWidth;
@@ -488,7 +538,7 @@ void World::classifyBlocks()
                 if (d.kind == DistrictKind::Downtown || d.kind == DistrictKind::Midrise)
                     density = std::max(density, 1.1f - glm::distance(c, ring) / 2300.0f);
                 b.density = std::clamp(density, 0.15f, 1.0f);
-                Random rng(hashOf(m_s.seed, 17, bx, bz));
+                Random rng(hashOf(m_s.seed, 17, legacyBlock(bx), legacyBlock(bz)));
                 if (!park && d.kind != DistrictKind::Downtown && d.kind != DistrictKind::Industrial)
                     park = rng.chance(0.045f);
                 b.kind = park ? BlockKind::Park : BlockKind::Urban;
@@ -496,8 +546,13 @@ void World::classifyBlocks()
             }
             // Towns.
             b.density = townDensity(c);
-            if (b.density >= kUrbanThreshold && std::abs(m_island->heightAt(c)) < 0.3f) {
-                Random rng(hashOf(m_s.seed, 1, bx, bz));
+            // On an island the whole block must stand on dry land (no lots hanging over the water).
+            bool onIsleShore = false;
+            if (b.density >= kUrbanThreshold && m_island->isleAt(c) >= 0)
+                for (const glm::vec2 k : {lo, hi, glm::vec2(lo.x, hi.y), glm::vec2(hi.x, lo.y)})
+                    onIsleShore = onIsleShore || m_island->shoreDistance(k) < 6.0f;
+            if (b.density >= kUrbanThreshold && !onIsleShore && std::abs(m_island->heightAt(c)) < 0.3f) {
+                Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
                 b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
             } else {
                 b.kind = BlockKind::Rural;
@@ -743,7 +798,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     b.z0 = lo.y;
     b.x1 = b.x0 + m_s.blockSize;
     b.z1 = b.z0 + m_s.blockSize;
-    b.seed = hashOf(m_s.seed, 1, bx, bz);
+    b.seed = hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz));
     const BlockInfo* in = info(bx, bz);
     b.kind = in->kind;
     b.density = in->density;

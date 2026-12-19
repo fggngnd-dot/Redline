@@ -92,6 +92,27 @@ constexpr float kSweepFrom = 9.0f, kSweepTo = 15.0f; // the orange signs: no par
 // The odd driver who didn't move their car for the sweeper (gets the ticket, maybe the tow).
 bool scofflaw(uint64_t slotId);
 
+// ---- Snow bans (winter S4b) --------------------------------------------------------
+// Modelled on a big snowy city's two winter parking rules:
+//   * the Winter Overnight Parking Ban: on its main arterials (Shy Town's mile
+//     streets), no parking 3 AM - 7 AM from December 1 to April 1, snow or not,
+//     so the plows can get to the kerb. Permanent signs; towed if you're there.
+//   * the 2-Inch Snow Route Ban: on the arterials (mile and half-mile streets),
+//     no parking any time once two inches of snow is on the street, until the
+//     city lifts it after the plows have been through. Snow route signs.
+// Breaking either: a ticket and a tow to the auto pound (tow fee and storage).
+enum class SnowBan : uint8_t { None, Overnight, TwoInch };
+bool overnightBanStreet(const World& world, const Face& f); // the mile arterials
+bool snowRoute(const World& world, const Face& f);          // mile and half-mile arterials
+bool overnightBanSeason(float dayOfYear);                   // Dec 1 .. Apr 1
+constexpr float kBanFrom = 3.0f, kBanTo = 7.0f;             // the overnight ban's hours
+constexpr int kSnowBanTicket = 60;
+// Dibs: on side streets after a big snow, the people who dug their cars out keep
+// the spot with whatever's to hand (a kitchen chair, a cone, a laundry basket)
+// while they're out. Which spots, and what's in them (0 none, else 1..kDibsKinds).
+constexpr int kDibsKinds = 7;
+int dibsItem(uint64_t slotId, int day);
+
 // ---- Potholes ---------------------------------------------------------------------
 // Modelled on Chicago's Dept. of Transportation: potholes open up on side streets
 // all year (worst after a freeze), residents report them to 311, and a crew with a

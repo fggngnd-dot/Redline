@@ -31,7 +31,7 @@ struct WaterGeography {
     std::function<float(glm::vec2)> shoreDistance;
     // Inside a river channel (rivers are calm water whatever the wind).
     std::function<bool(glm::vec2)> inRiver;
-    float halfSize = 7488.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
+    float halfSize = 9984.0f; // the map spans -halfSize .. +halfSize; beyond is open ocean
     float stillLevel = -1.0f; // the still water surface (Island kWaterLevel)
 };
 

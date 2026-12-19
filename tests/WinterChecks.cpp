@@ -14,12 +14,17 @@
 //   * winter S2, driving: grip and drag on wet, snowy, slushy and icy roads
 //     and in deep snow off the road, black ice in patches, hydroplaning; a
 //     real car on a test pad brakes, corners and coasts the way it should on
-//     each; traffic drivers slow down and leave more room.
+//     each; traffic drivers slow down and leave more room;
+//   * winter S3, tracks: tyre ribbons every ~0.9 m (tread, packed, slush),
+//     boot prints left and right, paw and hoof prints, filled in by new snow
+//     (faster in wind), slush closing up, thawed away; the atlas paints every
+//     kind, and the drawing shows how filled in each one is.
 //
 // Run RedlineWinterChecks; non-zero exit if any check failed.
 
 #include "CarModels.h"
 #include "weather/RoadGrip.h"
+#include "weather/SnowTracks.h"
 #include "weather/Seasons.h"
 #include "weather/WeatherSystem.h"
 
@@ -289,6 +294,188 @@ void drivingChecks()
           expectedGrip(icy));
 }
 
+void plowMarkChecks()
+{
+    std::printf("Winter S4: plowed lanes and salt\n");
+    TrackGround loose;
+    loose.snow = true;
+    loose.depth = 0.15f;
+    loose.fresh = 1.0f;
+    SnowTracks t;
+    // Prints and a rut down the lane, then a plow blade over them.
+    for (int i = 0; i < 20; ++i)
+        t.foot({0.4f, 0.0f, float(i) * 0.7f}, {0, 1, 0}, 0.0f, (i & 1) ? TrackKind::BootRight : TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    for (int i = 0; i <= 150; ++i)
+        t.tyre(3, glm::vec3(-0.8f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.22f, loose, 0.0f);
+    for (int i = 0; i < 6; ++i) // prints off to the side, beyond the blade
+        t.foot({4.0f, 0.0f, float(i) * 0.7f}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    const size_t before = t.count();
+    for (int i = 0; i <= 200; ++i)
+        t.strip(9, glm::vec3(0.0f, 0.0f, -2.0f + float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 3.1f, TrackKind::Plowed, loose, 1.0f);
+    int plowed = 0, prints = 0, side = 0;
+    for (const TrackMark& m : t.marks()) {
+        plowed += m.kind == TrackKind::Plowed;
+        prints += m.kind != TrackKind::Plowed && std::abs(m.position.x) < 1.5f;
+        side += m.kind == TrackKind::BootLeft && m.position.x > 3.0f;
+    }
+    check(plowed >= 11 && plowed <= 13, "a blade over 20 m lays ~12 scraped cards", plowed);
+    check(prints == 0, "every print and rut under the blade scraped away", prints);
+    check(side == 6, "prints beside the lane left alone", side);
+    check(t.count() < before + size_t(plowed), "(fewer marks than before plus the lane)", double(t.count()));
+    // Snow on a plowed lane: about 2 mm of water whitens it again.
+    SnowTracks fill;
+    for (int i = 0; i <= 40; ++i)
+        fill.strip(1, glm::vec3(0.0f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 3.1f, TrackKind::Plowed, loose, 0.0f);
+    fill.step(3600.0f, 1.0f, 0.0f); // 1 mm/h for an hour
+    const float half = fill.marks().empty() ? 0.0f : fill.marks().front().fill;
+    check(half > 0.35f && half < 0.6f, "an hour of 1 mm/h snow half buries the lane", half);
+    // Salt melts in over ~25 minutes even with nothing falling.
+    SnowTracks salt;
+    for (int i = 0; i <= 40; ++i)
+        salt.strip(2, glm::vec3(0.0f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 5.2f, TrackKind::Salt, loose, 0.0f);
+    const size_t grains = salt.count();
+    for (int i = 0; i < 30; ++i)
+        salt.step(60.0f, 0.0f, 0.0f);
+    check(grains >= 2 && salt.count() == 0, "salt grains dissolve into the brine in under half an hour", double(grains));
+}
+
+void trackChecks()
+{
+    std::printf("Winter S3: tracks in the snow\n");
+    TrackGround loose;
+    loose.snow = true;
+    loose.depth = 0.15f;
+    loose.fresh = 1.0f;
+    SnowTracks t;
+    // A wheel rolling 20 m down +Z.
+    for (int i = 0; i <= 200; ++i)
+        t.tyre(7, glm::vec3(0.0f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.22f, loose, float(i) * 0.01f);
+    check(t.count() >= 20 && t.count() <= 24, "a wheel rolling 20 m lays ~22 tread cards", double(t.count()));
+    bool tread = true, joined = true;
+    for (size_t i = 0; i < t.marks().size(); ++i) {
+        const TrackMark& m = t.marks()[i];
+        tread = tread && m.kind == TrackKind::Tread && std::abs(m.yaw) < 0.01f;
+        if (i > 0)
+            joined = joined && std::abs((m.position.z - t.marks()[i - 1].position.z) - 0.9f) < 0.15f && m.size.y > 0.9f;
+    }
+    check(tread, "tread cards along the path", 1.0);
+    check(joined, "end to end with no gaps", 1.0);
+    check(t.marks().front().size.x > 0.22f * 1.3f, "wider than the tyre: the ridges of snow pushed aside", t.marks().front().size.x);
+    // Sliding sideways: a smear, wider.
+    SnowTracks slide;
+    for (int i = 0; i <= 40; ++i)
+        slide.tyre(1, glm::vec3(float(i) * 0.1f, 0.0f, 0.0f), {0, 1, 0}, {0, 0, 1}, 0.22f, loose, 0.0f);
+    check(!slide.marks().empty() && slide.marks().back().kind == TrackKind::Scuff && slide.marks().back().size.x > 0.5f,
+          "a wheel sliding sideways leaves a wide smear", slide.marks().empty() ? 0.0 : slide.marks().back().size.x);
+    // A jump: no card bridging the gap.
+    SnowTracks jump;
+    jump.tyre(2, {0, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.22f, loose, 0.0f);
+    jump.tyre(2, {0, 0, 8}, {0, 1, 0}, {0, 0, 1}, 0.22f, loose, 0.0f);
+    check(jump.count() == 0, "no track across a jump", double(jump.count()));
+    // Kinds by surface.
+    TrackGround slush;
+    slush.slush = true;
+    TrackGround packed;
+    packed.snow = packed.packed = true;
+    SnowTracks k;
+    for (int i = 0; i <= 20; ++i) {
+        k.tyre(10, glm::vec3(0, 0, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.2f, slush, 0.0f);
+        k.tyre(11, glm::vec3(5, 0, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.2f, packed, 0.0f);
+    }
+    bool slushSeen = false, packedSeen = false;
+    for (const TrackMark& m : k.marks()) {
+        slushSeen = slushSeen || (m.kind == TrackKind::Slush && m.maker == 10);
+        packedSeen = packedSeen || (m.kind == TrackKind::Packed && m.maker == 11);
+    }
+    check(slushSeen && packedSeen, "slush prints dark lines, packed snow a pressed band", 1.0);
+    TrackGround none;
+    SnowTracks bare;
+    for (int i = 0; i <= 40; ++i)
+        bare.tyre(3, glm::vec3(0, 0, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.2f, none, 0.0f);
+    bare.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, none, 0.0f);
+    check(bare.count() == 0, "nothing on bare ground", double(bare.count()));
+
+    // Feet.
+    SnowTracks f;
+    f.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f, 5);
+    f.foot({0, 0, 0.7f}, {0, 1, 0}, 0.0f, TrackKind::BootRight, 1.0f, loose, 0.5f, 5);
+    f.foot({2, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::Hoof, 1.0f, loose, 0.0f, 9);
+    check(f.count() == 3 && f.marks()[0].size.y > 0.3f && f.marks()[0].size.y < 0.37f, "a boot print is ~34 cm long", f.marks()[0].size.y);
+    check(f.marks()[2].size.x < 0.12f, "a deer's hoof ~10 cm", f.marks()[2].size.x);
+
+    // Filling in: 2 mm/h of snow (a steady snowfall) fills a shallow print in about an hour or two.
+    SnowTracks fillT;
+    TrackGround shallow = loose;
+    shallow.depth = 0.02f;
+    fillT.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, shallow, 0.0f);
+    fillT.foot({1, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    for (int i = 0; i < 60; ++i)
+        fillT.step(60.0f, 2.0f, 2.0f); // an hour
+    check(fillT.count() == 1, "an hour of snow fills a shallow print; a deep one is still there", double(fillT.count()));
+    const float deepFill = fillT.count() ? fillT.marks()[0].fill : 0.0f;
+    check(deepFill > 0.05f && deepFill < 0.9f, "... part filled", deepFill);
+    SnowTracks windy, calm;
+    windy.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    calm.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    for (int i = 0; i < 10; ++i) {
+        windy.step(60.0f, 2.0f, 15.0f);
+        calm.step(60.0f, 2.0f, 1.0f);
+    }
+    check(windy.marks()[0].fill > calm.marks()[0].fill * 2.0f, "the wind drifts snow into them far faster", windy.marks()[0].fill);
+    SnowTracks noSnow;
+    noSnow.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    for (int i = 0; i < 60; ++i)
+        noSnow.step(60.0f, 0.0f, 1.0f);
+    check(noSnow.count() == 1 && noSnow.marks()[0].fill < 0.01f, "no new snow, no wind: a print stays sharp", 1.0);
+    SnowTracks ooze;
+    ooze.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, slush, 0.0f);
+    for (int i = 0; i < 4; ++i)
+        ooze.step(60.0f, 0.0f, 0.0f);
+    check(ooze.count() == 0, "slush closes over a print in a few minutes", double(ooze.count()));
+    // A thaw: prune drops them.
+    f.prune([](const TrackMark& m) { return m.position.x > 1.0f; });
+    check(f.count() == 2, "prune drops the ones the thaw took", double(f.count()));
+    // Full: the oldest go.
+    SnowTracks full;
+    for (size_t i = 0; i < SnowTracks::kMaxMarks + 50; ++i)
+        full.foot({float(i), 0, 0}, {0, 1, 0}, 0.0f, TrackKind::Paw, 1.0f, loose, float(i));
+    check(full.count() <= SnowTracks::kMaxMarks && full.marks().front().made > 100.0f, "when full the oldest make room", full.marks().front().made);
+
+    // Drawing: quads round the camera, newest first, fill in the whole part of u.
+    {
+        SnowTracks d;
+        d.foot({0, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+        d.foot({500, 0, 0}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+        for (int i = 0; i < 20; ++i)
+            d.step(60.0f, 2.0f, 2.0f);
+        std::vector<redline::Vertex> verts;
+        redline::Bounds b;
+        const size_t q = buildTrackQuads(d, {0, 2, 0}, 115.0f, 3, verts, 100, b);
+        check(q == 1 && verts.size() == 400, "only marks in range are drawn", double(q));
+        const float filled = std::floor(verts[0].uv.x) / 16.0f;
+        check(std::abs(filled - d.marks()[0].fill) < 0.07f, "the drawing carries how filled in it is", filled);
+        const glm::vec3 n = glm::cross(verts[1].position - verts[0].position, verts[3].position - verts[0].position);
+        check(n.y > 0.0f, "cards face up", n.y);
+        check(verts[0].position.y < -1.9f, "laid on the ground (relative to the camera)", verts[0].position.y);
+    }
+    // The atlas: every kind painted with something showing.
+    {
+        const redline::TextureLayerDesc a = snowTrackAtlas();
+        bool all = a.armPixels && a.albedoPixels && a.normalPixels;
+        double worst = 1.0;
+        for (int k = 0; k < int(TrackKind::Count) && all; ++k) {
+            const int x0 = (k % 4) * 256, y0 = (k / 4) * 256;
+            size_t shown = 0;
+            for (int y = 0; y < 256; ++y)
+                for (int x = 0; x < 256; ++x)
+                    shown += (*a.armPixels)[(size_t(y0 + y) * 1024 + size_t(x0 + x)) * 4] > 128 ? 1 : 0;
+            worst = std::min(worst, double(shown) / 65536.0);
+            all = all && shown > 400;
+        }
+        check(all, "the atlas paints every kind of track (least coverage shown)", worst);
+    }
+}
+
 } // namespace
 
 int main()
@@ -525,6 +712,8 @@ int main()
     }
 
     drivingChecks();
+    trackChecks();
+    plowMarkChecks();
 
     if (g_failures == 0)
         std::printf("All winter checks passed\n");
