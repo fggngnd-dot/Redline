@@ -290,7 +290,7 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
         const DrawEntry& d = m_draws[i];
         // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
         if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
-            d.hasProxy)
+            d.hasProxy || d.shadowProxy)
             continue;
         const glm::vec3 size = d.bounds.max - d.bounds.min;
         const float extent = std::max({size.x, size.y, size.z});

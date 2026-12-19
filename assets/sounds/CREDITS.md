@@ -264,6 +264,19 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | city/glass_break | [window break glass shatter ext perspective trailer.wav](https://freesound.org/people/kyles/sounds/452666/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Shards of glass 2](https://freesound.org/people/cb9382/sounds/883996/) | cb9382 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/glass_shards | [Glass Shattering and Falling](https://freesound.org/people/221Beimesche/sounds/336425/) | 221Beimesche | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/lock | [Small_Flashlight_Click_on_01.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457458/) | Rudmer_Rotteveel | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/notify_bell | [ding2.wav](https://freesound.org/people/MashedTatoes2/sounds/515643/) | MashedTatoes2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/notify_ding | [ding.wav](https://freesound.org/people/Daphne_in_Wonderland/sounds/127149/) | Daphne_in_Wonderland | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/notify_glass | [Glass Tap.wav](https://freesound.org/people/Unicornaphobist/sounds/262958/) | Unicornaphobist | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/pocket | [Clothing: Rustling 2 (Phone out of Pocket)](https://freesound.org/people/Sheyvan/sounds/476804/) | Sheyvan | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/ring_bell | [Old Rotary Phone Ringing - Western Electric Bell 500 phone](https://freesound.org/people/mycompasstv/sounds/456433/) | mycompasstv | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/ring_double | [ringUK1965.wav](https://freesound.org/people/Charliefarley/sounds/38229/) | Charliefarley | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/ring_glass | [Wine glass tinkles](https://freesound.org/people/jhumbucker/sounds/193823/) | jhumbucker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/ring_musicbox | [Music Box](https://freesound.org/people/jmggs@hotmail.com/sounds/195355/) | jmggs@hotmail.com | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/ring_w48 | [Telephone Ring (old German W48)](https://freesound.org/people/meisterleise/sounds/332073/) | meisterleise | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/shutter | [350d shutter.wav](https://freesound.org/people/xef6/sounds/61059/) | xef6 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/tap | [Finger Tapping Phone](https://freesound.org/people/jentlemen/sounds/704862/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| phone/vibrate | [phone vibrate.wav](https://freesound.org/people/lartti/sounds/529979/) | lartti | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

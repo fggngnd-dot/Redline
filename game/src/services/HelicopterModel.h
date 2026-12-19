@@ -1,6 +1,6 @@
 #pragma once
 // Air One's model, built in code like the cars: a light single-engine
-// turbine in the Shy Town P.D. colours. +Z is forward, the origin 1.5 m above
+// turbine in the Shy Town P.D. colours (or the Guard's olive). +Z is forward, the origin 1.5 m above
 // the bottom of the skids, under the mast.
 
 #include <redline/Mesh.h>
@@ -9,7 +9,7 @@
 
 namespace sandbox::heli {
 
-redline::MeshData body();
+redline::MeshData body(bool army = false); // army: the National Guard's olive gunship, with pods and door guns
 redline::MeshData mainRotor();                   // turns about +Y at kHub
 redline::MeshData tailRotor();                   // turns about +X at kTail
 redline::MeshData lamp(const glm::vec3& colour); // a small glowing lens (radius 1)

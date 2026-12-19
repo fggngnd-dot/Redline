@@ -47,15 +47,22 @@ jobs:
         run: tools/readme/render_shots.sh out/build/unix-release/bin 2
       - name: Commit them if they changed
         run: |
-          git add docs/screenshots/latest README.md
-          if git diff --cached --quiet -- docs/screenshots/latest; then
-            echo "No picture changed."; exit 0
-          fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "README: current screenshots [skip ci]"
-          for i in 1 2 3; do
-            git pull --rebase -q origin main && git push origin HEAD:main && exit 0
-            sleep 10
+          # Drawing takes an hour and main moves on meanwhile, so rather than
+          # rebase (README.md conflicts), put the pictures on the latest main
+          # and rewrite the gallery there.
+          keep="$(mktemp -d)"; cp -r docs/screenshots/latest/. "$keep/"
+          for i in 1 2 3 4 5; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            mkdir -p docs/screenshots/latest && cp -r "$keep/." docs/screenshots/latest/
+            tools/readme/render_shots.sh --readme-only
+            git add docs/screenshots/latest README.md
+            if git diff --cached --quiet -- docs/screenshots/latest; then
+              echo "No picture changed."; exit 0
+            fi
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com"               commit -q -m "README: current screenshots [skip ci]"
+            git push origin HEAD:main && exit 0
+            echo "main moved while committing; trying again"; sleep 15
           done
           exit 1
       - name: Upload the shots

@@ -89,6 +89,9 @@ struct Environment {
     // Storms and rain where the camera is (the game's weather system sets these):
     glm::vec4 storm{0.0f};           // x storm severity 0..1, y towering cloud 0..1, z stratus deck 0..1, w lightning flash 0..1
     glm::vec4 rainFx{0.0f, 1500.0f, 0.0f, 0.0f}; // x rain rate (mm/h, murk), y cloud base (m), z puddles 0..1, w road water film (mm)
+    // Winter (S1) where the camera is (the game's weather sets these):
+    glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
+    glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
@@ -135,6 +138,10 @@ struct MeshInstance {
     // 256 with 32: smoke or steam, see-through with soft edges, x = opacity.
     // 512 with 32: fire, glowing and see-through, licking upward: x = opacity,
     // y = heat (1 white-yellow .. 0 dull red), z = brightness.
+    // 512 without 32, on water: the moving wave patch round the camera.
+    // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
+    // x east, y south), z = how deep in a storm's gust front (0..1).
+    // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
