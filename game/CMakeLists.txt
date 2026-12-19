@@ -77,6 +77,7 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.h
     src/Island.cpp
     src/IslandShape.cpp
+    src/coast/CoastFeatures.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Elevator.cpp

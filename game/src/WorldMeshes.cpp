@@ -17,6 +17,7 @@
 #include "buildings/WheeliesTower.h"
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
+#include "coast/CoastFeatures.h"
 
 #include <algorithm>
 #include <array>
@@ -1477,8 +1478,8 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
             if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
                 continue; // thin out toward the tree line
             if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
-                w.roads().onCorridor(p, 6.0f))
-                continue; // lakes, streams, trails, clearings and roads
+                w.roads().onCorridor(p, 6.0f) || w.coast().clearing(p))
+                continue; // lakes, streams, trails, clearings, roads, lighthouses
             Random tr(hashOf(b.seed, 40, i));
             const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
             if (needles)
@@ -1615,6 +1616,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             }
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
+            world.coast().buildForBlock(mb, world, bx, bz, far);
             if ((layer == LayerMid || far) && !g_buildingCollision)
                 distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {
