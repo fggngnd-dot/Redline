@@ -568,6 +568,20 @@ void Simulation::spawnPlayerInCar(int model, const glm::vec3& position, float ya
         putPlayerInCar(*car);
 }
 
+void Simulation::spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw)
+{
+    if (Car* car = spawnRig(tractorModel, trailerModel, uint32_t(tractorModel * 7 + 3), position, yaw))
+        putPlayerInCar(*car);
+}
+
+Car* Simulation::spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw)
+{
+    m_collision->preload(position, 80.0f);
+    const RayHit hit = m_physics->castRay(position + glm::vec3(0, 3.0f, 0), position - glm::vec3(0, 5.0f, 0));
+    const glm::vec3 at(position.x, hit.hit ? hit.point.y + 0.05f : position.y, position.z);
+    return m_cars->spawnRig(tractorModel, trailerModel, paint, at, yaw);
+}
+
 Car* Simulation::spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw)
 {
     m_collision->preload(position, 60.0f);

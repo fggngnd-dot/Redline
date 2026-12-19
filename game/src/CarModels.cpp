@@ -600,6 +600,144 @@ std::vector<CarDesign> makeCatalogue()
         d.physics.mass = 9600.0f;
         list.push_back(d);
     }
+
+    // ---- Semis (Cars.h CarSystem::spawnRig): a tractor and three trailers to put behind it ----
+    // Sizes from the US federal limits and the common rigs on them: 102 in (2.59 m) wide, 13 ft 6 in
+    // (4.11 m) tall, 53 ft (16.15 m) vans with the kingpin 36 in back and the tandem slid to 40 ft
+    // kingpin-to-rear-axle, 80,000 lb (36.3 t) gross. Centre-of-mass heights after UMTRI's
+    // rollover studies (loaded vans and tankers around 2 m up), which put the steady-turn tipping
+    // point of a loaded rig near 0.35-0.45 g, a third of a car's: it rolls from its own weight.
+    { // A long-nose sleeper tractor: 6x4 (steer axle + a driven tandem), a big-bore diesel.
+        CarDesign d = rollback;
+        d.make = "Freightlurker";
+        d.model = "Roadhog 590";
+        d.livery = Livery::SemiTractor;
+        d.length = 8.10f; d.width = 2.50f; d.frontOverhang = 0.95f; d.wheelbase = 5.70f;
+        d.wheelRadius = 0.52f; d.rimRadius = 0.29f; d.tyreWidth = 0.29f; d.frontTrack = 2.06f; d.rearTrack = 1.83f;
+        d.clearance = 0.34f; d.bumperFront = 0.42f; d.bumperRear = 0.92f;
+        d.beltFront = 2.08f; d.beltRear = 2.12f; d.noseHeight = 1.58f; d.cowlHeight = 2.00f;
+        d.deckHeight = 1.06f; d.tailHeight = 1.06f; d.roofHeight = 3.55f;
+        d.windshieldBase = 2.45f; d.roofFront = 2.98f; d.roofBack = 4.78f; d.backlightBase = 4.84f;
+        d.tumblehome = 0.90f; d.planRoundness = 9.0f; d.noseRake = 0.18f; d.tailRake = 0.0f;
+        d.chromeTrim = true;
+        d.blackCladding = false;
+        d.bed = true;
+        d.twoDoors = true;
+        d.spokes = 10;
+        d.rimColor = {0.86f, 0.87f, 0.89f};
+        d.rimRoughness = 0.10f;
+        // Fleet and owner-operator colours: white, red, black, a midnight blue, a dark green, silver.
+        d.paints = {{0.96f, 0.96f, 0.95f}, {0.62f, 0.05f, 0.04f}, {0.03f, 0.03f, 0.035f}, {0.06f, 0.10f, 0.28f},
+                    {0.06f, 0.22f, 0.12f}, {0.70f, 0.71f, 0.73f}, {0.96f, 0.96f, 0.95f}};
+        d.metallicShare = 0.4f;
+        d.fifthWheelZ = -2.30f;     // just ahead of the tandem's middle (about 12 in of "slide")
+        d.couplingHeight = 1.24f;   // the plate's top
+        d.tandemSpread = 1.32f;     // 52 in between the drive axles
+        d.duals = true;
+        d.physics.mass = 8600.0f;   // a sleeper tractor with fuel and a driver (about 19,000 lb)
+        d.physics.drive = DriveLayout::RearWheel;
+        d.physics.engineTorque = 2500.0f; // 1,850 lb-ft, a 15 litre diesel
+        d.physics.idleRpm = 600.0f;
+        d.physics.redlineRpm = 2100.0f;
+        d.physics.shiftUpRpm = 1750.0f;
+        d.physics.shiftDownRpm = 1100.0f;
+        d.physics.shiftTime = 0.45f;
+        d.physics.clutchStrength = 24.0f;
+        d.physics.wheelMass = 160.0f;          // 22.5 in steel wheels and 11R22.5 tyres, the drive axles' in pairs
+        // Close-ratio steps like a real 10-18 speed, the crawler gears left out (no one starts in them unladen).
+        d.physics.gearRatios = {6.2f, 4.4f, 3.1f, 2.2f, 1.6f, 1.2f, 0.92f, 0.74f};
+        d.physics.reverseRatio = -13.0f;
+        d.physics.finalDrive = 3.55f;
+        d.physics.centerOfMassHeight = 1.10f;
+        d.physics.centerOfMassForward = 0.75f; // most of a bare tractor's weight is on the steer axle
+        d.physics.frontalArea = 9.5f;          // the whole rig's front (the trailer rides in its wake)
+        d.physics.dragCoefficient = 0.62f;
+        d.physics.suspensionTravel = 0.24f;
+        d.physics.damping = 0.38f;
+        d.physics.antiRollStiffness = 60000.0f;
+        d.physics.maxPitchRollDegrees = 180.0f; // a rig can roll all the way over
+        d.physics.frontSpringHz = 1.6f;
+        d.physics.rearSpringHz = 1.5f;         // air ride on the drive axles
+        d.physics.rearAirRide = true;          // levelling valves: the bags pump up under a trailer's kingpin
+        d.physics.maxSteerDegrees = 42.0f;
+        d.physics.brakeTorque = 11000.0f;
+        d.physics.handbrakeTorque = 26000.0f;  // the spring brakes
+        d.sound = EngineSound::Diesel;         // a real big-rig six (sounds/engines/diesel)
+        d.cylinders = 6;
+        list.push_back(d);
+    }
+    // The trailers: a box of panels, rails and running gear (buildTrailerModel), not a lofted body.
+    auto trailer = [](const char* make, const char* model, Livery livery, float length, float kingpinBack,
+                      float tandemFromRear, float emptyMass, float cargo, float comHeight) {
+        CarDesign d;
+        d.make = make;
+        d.model = model;
+        d.style = BodyStyle::Pickup;
+        d.livery = livery;
+        d.length = length; d.width = 2.59f;
+        d.wheelRadius = 0.51f; d.rimRadius = 0.29f; d.tyreWidth = 0.28f; d.frontTrack = 1.83f; d.rearTrack = 1.83f;
+        d.wheelbase = 1.24f;  // the tandem's two axles, 49 in apart (its "front" and "rear" axle)
+        d.frontOverhang = kingpinBack;
+        d.fifthWheelZ = length * 0.5f - kingpinBack; // the kingpin
+        d.couplingHeight = 1.24f;
+        d.duals = true;
+        d.spokes = 10;
+        d.rimColor = {0.80f, 0.81f, 0.83f};
+        d.rimRoughness = 0.2f;
+        d.paints = {{0.95f, 0.95f, 0.94f}};
+        d.metallicShare = 0.0f;
+        d.cargoMass = cargo;
+        // The tandem's middle, from the trailer's middle.
+        const float tandemZ = -length * 0.5f + tandemFromRear;
+        d.physics.trailer = true;
+        d.physics.mass = emptyMass + cargo;
+        d.physics.centerOfMassHeight = comHeight;
+        d.physics.centerOfMassForward = 0.0f; // set from the load's middle below
+        d.physics.axleCenter = tandemZ;
+        d.physics.engineTorque = 1.0f;
+        d.physics.frontalArea = 1.5f;   // what sticks out past the tractor's wake: the top of the nose, the gap
+        d.physics.dragCoefficient = 0.8f;
+        d.physics.suspensionTravel = 0.22f;
+        d.physics.damping = 0.38f;
+        d.physics.antiRollStiffness = 90000.0f; // a rigid axle on wide-set air springs
+        d.physics.maxPitchRollDegrees = 180.0f;
+        d.physics.frontSpringHz = 1.5f;
+        d.physics.rearSpringHz = 1.5f;
+        d.physics.maxSteerDegrees = 0.0f;
+        d.physics.brakeTorque = 15000.0f;
+        d.physics.handbrakeTorque = 18000.0f;
+        d.physics.wheelMass = 180.0f;
+        d.sound = EngineSound::Electric; // silent: nothing to hear but the tyres
+        d.cylinders = 0;
+        return d;
+    };
+    { // A 53 ft dry van, loaded with general freight (pallets to the roof: the centre of mass sits high).
+        CarDesign d = trailer("Great Drain", "Everlast 53 Dry Van", Livery::DryVan, 16.15f, 0.91f, 3.10f, 6800.0f, 16000.0f, 2.05f);
+        d.paints = {{0.95f, 0.95f, 0.94f}, {0.95f, 0.95f, 0.94f}, {0.80f, 0.81f, 0.82f}, {0.62f, 0.05f, 0.04f}, {0.06f, 0.14f, 0.40f}};
+        d.physics.centerOfMassForward = 0.55f - d.physics.axleCenter; // the load a little ahead of the middle
+        list.push_back(d);
+    }
+    { // A 9,000 gallon gasoline tanker, part full (a delivery's worth gone): the load sloshes.
+        CarDesign d = trailer("Heil Mary", "Petrolia 9200 Tanker", Livery::Tanker, 12.80f, 0.91f, 1.55f, 4800.0f, 15200.0f, 1.82f);
+        d.tankFill = 0.6f;
+        d.physics.centerOfMassForward = 0.2f - d.physics.axleCenter;
+        list.push_back(d);
+    }
+    { // A 48 ft flatbed: lumber bundles stacked two high, strapped down.
+        CarDesign d = trailer("Fontainebleh", "Revoltin' 48 Flatbed", Livery::Flatbed, 14.63f, 0.91f, 1.70f, 4700.0f, 18000.0f, 2.00f);
+        d.paints = {{0.10f, 0.10f, 0.11f}};
+        d.physics.centerOfMassForward = 0.3f - d.physics.axleCenter;
+        list.push_back(d);
+    }
+    // A trailer's springs carry only the tandem's share of its weight (the kingpin takes the rest):
+    // rate them for that, by levers about the kingpin.
+    for (CarDesign& d : list) {
+        if (!d.physics.trailer)
+            continue;
+        const float comZ = d.physics.axleCenter + d.physics.centerOfMassForward;
+        const float share = std::clamp((d.fifthWheelZ - comZ) / (d.fifthWheelZ - d.physics.axleCenter), 0.2f, 1.0f);
+        d.physics.frontWheelLoad = d.physics.rearWheelLoad = d.physics.mass * share * 0.25f;
+    }
     return list;
 }
 
@@ -2084,8 +2222,8 @@ const glm::vec3 kExamSilver{0.62f, 0.64f, 0.67f}, kMailBlue{0.07f, 0.16f, 0.42f}
 // times the instance's paint, which is white for these).
 void paintLivery(MeshData& m, const CarDesign& d)
 {
-    if (d.livery == Livery::None)
-        return;
+    if (d.livery == Livery::None || d.livery == Livery::SemiTractor)
+        return; // a tractor wears its owner's colour
     const float half = d.length * 0.5f;
     const float belt = 0.5f * (d.beltFront + d.beltRear);
     const glm::vec3 base = liveryBase(d.livery);
@@ -2183,10 +2321,16 @@ void paintLivery(MeshData& m, const CarDesign& d)
 }
 
 // The kit bolted on: light bar housing, push bar, the fire engine's equipment body and ladder.
+void addTractorKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData& out, bool far);
+
 void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData& out, bool far)
 {
-    if (d.livery == Livery::None)
+    if (d.livery == Livery::None || trailerLivery(d.livery))
         return;
+    if (d.livery == Livery::SemiTractor) {
+        addTractorKit(mb, d, out, far);
+        return;
+    }
     const float half = d.length * 0.5f, hw = d.width * 0.5f;
     const glm::vec3 black{0.03f, 0.03f, 0.035f}, alloy{0.7f, 0.71f, 0.73f};
     // Light bar on the roof (its lenses are drawn by the game, flashing).
@@ -2560,8 +2704,550 @@ CarSection CarShape::at(float z) const
             mix(a.cabin, b.cabin), mix(a.roofHalf, b.roofHalf)};
 }
 
+
+namespace {
+
+// ---- Semi-trailers: built from panels, rails and running gear (no lofted body) ----
+// Car frame as everywhere: +Z forward, +X to the left, y = 0 at the ground.
+struct TrailerKit {
+    redline::MeshBuilder& mb;
+    // A box with one look all over (uv.x: metal roughness, lamp kind, paint flake).
+    void part(const glm::vec3& lo, const glm::vec3& hi, const glm::vec3& c, Material m, float u = 0.0f, bool bottom = false)
+    {
+        const size_t first = mb.vertexCount();
+        mb.box(lo, hi, c, m, !bottom);
+        for (size_t i = first; i < mb.vertexCount(); ++i)
+            mb.data().vertices[i].uv = {u, 0.0f};
+    }
+    void setU(size_t first, float u)
+    {
+        for (size_t i = first; i < mb.vertexCount(); ++i)
+            mb.data().vertices[i].uv = {u, 0.0f};
+    }
+};
+
+const glm::vec3 kTrBlack{0.035f, 0.035f, 0.04f}, kTrSteel{0.30f, 0.30f, 0.31f}, kTrAlloy{0.80f, 0.81f, 0.83f},
+    kTrRubber{0.02f, 0.02f, 0.022f}, kTrTapeRed{0.78f, 0.05f, 0.04f}, kTrTapeWhite{0.93f, 0.93f, 0.92f},
+    kTrLamp{1.0f, 1.0f, 1.0f};
+
+// What every trailer has under it: the landing gear, the tandem's slider and axles, fenders or
+// flaps, the rear underride guard with the lights on it, the kingpin plate.
+void addRunningGear(TrailerKit& k, const CarDesign& d, float floorY, bool far, bool fenders)
+{
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const float kingZ = d.fifthWheelZ, tandemZ = d.physics.axleCenter, r = d.wheelRadius;
+    // Upper coupler: the plate the kingpin hangs from.
+    k.part({-hw + 0.12f, floorY - 0.08f, kingZ - 1.2f}, {hw - 0.12f, floorY + 0.01f, half - 0.05f}, kTrSteel, Material::Metal, 0.55f);
+    if (!far)
+        k.mb.cylinder({0.0f, floorY - 0.17f, kingZ}, 0.045f, 0.09f, kTrSteel, Material::Metal, 10);
+    // Main rails from the coupler back to the slider.
+    for (float x : {-0.5f, 0.5f})
+        k.part({x - 0.04f, floorY - 0.3f, tandemZ + 1.0f}, {x + 0.04f, floorY - 0.01f, kingZ - 1.1f}, kTrBlack, Material::Plain);
+    // Landing gear: two legs a couple of metres behind the kingpin, braced, with sand shoes; the
+    // crank on the curb side (the right, -X).
+    const float gz = kingZ - 2.1f;
+    for (float x : {-0.62f, 0.62f}) {
+        k.part({x - 0.07f, 0.55f, gz - 0.07f}, {x + 0.07f, floorY - 0.05f, gz + 0.07f}, kTrBlack, Material::Plain);
+        // Cranked up for the road: the sand shoes ride a foot off the ground.
+        k.part({x - 0.05f, 0.4f, gz - 0.05f}, {x + 0.05f, 0.58f, gz + 0.05f}, kTrSteel, Material::Metal, 0.6f);
+        k.part({x - 0.16f, 0.32f, gz - 0.16f}, {x + 0.16f, 0.4f, gz + 0.16f}, kTrBlack, Material::Plain, 0.0f, true);
+    }
+    k.part({-0.62f, 0.78f, gz - 0.03f}, {0.62f, 0.86f, gz + 0.03f}, kTrBlack, Material::Plain); // cross brace
+    if (!far) {
+        k.part({-0.62f, 0.9f, gz + 0.03f}, {-0.55f, floorY - 0.05f, gz + 0.9f}, kTrBlack, Material::Plain); // diagonal bracing (as struts)
+        k.part({0.55f, 0.9f, gz + 0.03f}, {0.62f, floorY - 0.05f, gz + 0.9f}, kTrBlack, Material::Plain);
+        k.part({-0.98f, 0.86f, gz - 0.05f}, {-0.69f, 0.94f, gz + 0.05f}, kTrSteel, Material::Metal, 0.5f); // crank
+        k.part({-0.98f, 0.62f, gz - 0.02f}, {-0.94f, 0.9f, gz + 0.02f}, kTrSteel, Material::Metal, 0.5f);
+    }
+    // The slider box over the tandem, and the axles.
+    k.part({-0.56f, r + 0.02f, tandemZ - 1.25f}, {0.56f, floorY - 0.02f, tandemZ + 1.25f}, kTrBlack, Material::Plain);
+    for (float az : {tandemZ - 0.5f * d.wheelbase, tandemZ + 0.5f * d.wheelbase})
+        k.part({-0.92f, r - 0.06f, az - 0.06f}, {0.92f, r + 0.06f, az + 0.06f}, kTrBlack, Material::Plain);
+    // Fenders over the duals (flatbeds and tankers; a van's floor covers them), mud flaps behind.
+    const float zFlap = tandemZ - 0.5f * d.wheelbase - r - 0.12f;
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x0 = sx > 0 ? 0.58f : -hw + 0.01f, x1 = sx > 0 ? hw - 0.01f : -0.58f;
+        if (fenders)
+            k.part({x0, 2.0f * r + 0.04f, tandemZ - 0.5f * d.wheelbase - r - 0.05f},
+                   {x1, 2.0f * r + 0.08f, tandemZ + 0.5f * d.wheelbase + r + 0.05f}, kTrBlack, Material::Plain);
+        k.part({x0, 0.22f, zFlap - 0.012f}, {x1, std::min(floorY - 0.05f, 2.0f * r + 0.1f), zFlap}, kTrRubber, Material::Plain);
+    }
+    // The rear underride guard (the "ICC bar"): two posts and a bar, red and white tape on it.
+    const float zb = -half + 0.32f;
+    for (float x : {-0.78f, 0.78f})
+        k.part({x - 0.05f, 0.5f, zb - 0.05f}, {x + 0.05f, floorY - 0.02f, zb + 0.05f}, kTrBlack, Material::Plain);
+    k.part({-1.2f, 0.42f, zb - 0.1f}, {1.2f, 0.58f, zb + 0.02f}, kTrBlack, Material::Plain);
+    if (!far)
+        for (int i = 0; i < 8; ++i) {
+            const float x = -1.2f + 0.3f * float(i);
+            k.part({x, 0.44f, zb - 0.104f}, {x + 0.3f, 0.56f, zb - 0.1f}, (i & 1) ? kTrTapeWhite : kTrTapeRed, Material::Plain);
+        }
+    // Mud flap hanger and the light bar across the back: stop/tail lamps, reversing lamps, plate light.
+    k.part({-hw + 0.02f, floorY - 0.26f, -half + 0.02f}, {hw - 0.02f, floorY + 0.02f, -half + 0.18f}, kTrSteel, Material::Metal, 0.5f);
+    for (float x : {-1.02f, -0.78f, 0.78f, 1.02f})
+        k.part({x - 0.09f, floorY - 0.21f, -half - 0.005f}, {x + 0.09f, floorY - 0.05f, -half + 0.02f}, kTrLamp, Material::Lamp, 1.0f);
+    for (float x : {-0.55f, 0.55f})
+        k.part({x - 0.06f, floorY - 0.19f, -half - 0.005f}, {x + 0.06f, floorY - 0.07f, -half + 0.02f}, kTrLamp, Material::Lamp, 2.0f);
+}
+
+// Red-and-white reflective tape (DOT-C2) along a side, at height y, from z0 to z1, at x (outward sign sx).
+void addTape(TrailerKit& k, float x, float sx, float y, float z0, float z1)
+{
+    int i = 0;
+    for (float z = z0; z + 0.3f <= z1; z += 0.3f, ++i) {
+        const float a = sx > 0 ? x : x - 0.004f, b = sx > 0 ? x + 0.004f : x;
+        k.part({a, y, z}, {b, y + 0.05f, z + 0.3f}, (i & 1) ? kTrTapeWhite : kTrTapeRed, Material::Plain);
+    }
+}
+
+redline::MeshData buildDryVan(const CarDesign& d, bool far, std::vector<glm::vec3>* hull)
+{
+    redline::MeshBuilder mb;
+    TrailerKit k{mb};
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const float floorY = d.couplingHeight - 0.02f, topY = 4.11f;
+    const glm::vec3 paint{1.0f};
+    // The box: sheet aluminium (painted), the roof, the front wall.
+    k.part({-hw + 0.012f, floorY, -half + 0.06f}, {hw - 0.012f, topY - 0.03f, half - 0.01f}, paint, Material::Paint);
+    // Top and bottom rails, the front corner posts, the rear frame.
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x0 = sx > 0 ? hw - 0.03f : -hw, x1 = sx > 0 ? hw : -hw + 0.03f;
+        k.part({x0, topY - 0.13f, -half}, {x1, topY, half}, kTrAlloy, Material::Metal, 0.3f);
+        k.part({x0, floorY - 0.03f, -half}, {x1, floorY + 0.2f, half}, kTrAlloy, Material::Metal, 0.3f);
+        k.part({x0 - sx * 0.02f, floorY, half - 0.08f}, {x1, topY, half + 0.005f}, kTrAlloy, Material::Metal, 0.3f);
+        k.part({sx > 0 ? hw - 0.15f : -hw, floorY - 0.03f, -half}, {sx > 0 ? hw : -hw + 0.15f, topY, -half + 0.07f}, kTrSteel,
+               Material::Metal, 0.5f);
+        if (!far) {
+            // Logistics posts down the sides every 2 ft, and the reflective tape along the bottom rail.
+            for (float z = -half + 0.45f; z < half - 0.3f; z += 0.61f)
+                k.part({sx > 0 ? hw - 0.005f : -hw - 0.01f, floorY + 0.2f, z - 0.025f},
+                       {sx > 0 ? hw + 0.01f : -hw + 0.005f, topY - 0.13f, z + 0.025f}, kTrAlloy, Material::Metal, 0.35f);
+            addTape(k, sx > 0 ? hw + 0.01f : -hw - 0.01f, sx, floorY + 0.06f, -half + 0.2f, half - 0.3f);
+        }
+    }
+    k.part({-hw, topY - 0.15f, -half}, {hw, topY, -half + 0.08f}, kTrSteel, Material::Metal, 0.5f); // rear header
+    k.part({-hw, topY - 0.11f, half - 0.06f}, {hw, topY, half + 0.005f}, kTrAlloy, Material::Metal, 0.3f); // front cap
+    // The swing doors: the centre seam, lock rods, hinges.
+    k.part({-0.012f, floorY + 0.05f, -half + 0.045f}, {0.012f, topY - 0.15f, -half + 0.062f}, kTrBlack, Material::Plain);
+    if (!far) {
+        for (float x : {-0.98f, -0.38f, 0.38f, 0.98f}) {
+            k.part({x - 0.018f, floorY + 0.15f, -half + 0.03f}, {x + 0.018f, topY - 0.2f, -half + 0.06f}, kTrSteel, Material::Metal, 0.25f);
+            k.part({x - 0.05f, floorY + 1.0f, -half + 0.025f}, {x + 0.05f, floorY + 1.08f, -half + 0.06f}, kTrSteel, Material::Metal, 0.3f);
+        }
+        for (float sx : {-1.0f, 1.0f})
+            for (float y : {floorY + 0.35f, floorY + 1.1f, floorY + 1.85f, topY - 0.45f})
+                k.part({sx * (hw - 0.2f) - 0.06f, y, -half + 0.02f}, {sx * (hw - 0.2f) + 0.06f, y + 0.12f, -half + 0.065f}, kTrBlack,
+                       Material::Plain);
+        // Tape on the doors' top corners and along the bottom.
+        for (int i = 0; i < 8; ++i) {
+            const float x = -hw + 0.18f + 0.28f * float(i);
+            k.part({x, floorY + 0.08f, -half + 0.055f}, {x + 0.28f, floorY + 0.13f, -half + 0.06f}, (i & 1) ? kTrTapeWhite : kTrTapeRed,
+                   Material::Plain);
+        }
+        // Floor cross-members underneath.
+        for (float z = -half + 0.4f; z < d.fifthWheelZ - 1.3f; z += 0.6f)
+            k.part({-hw + 0.06f, floorY - 0.12f, z - 0.035f}, {hw - 0.06f, floorY, z + 0.035f}, kTrBlack, Material::Plain);
+    }
+    // Clearance and marker lamps: amber at the front top corners and halfway, red at the back, three red
+    // identification lamps across the top of the rear header.
+    for (float sx : {-1.0f, 1.0f}) {
+        const float xo = sx * (hw + 0.012f);
+        k.part({std::min(xo, sx * hw), topY - 0.1f, half - 0.3f}, {std::max(xo, sx * hw), topY - 0.04f, half - 0.18f}, kTrLamp,
+               Material::Lamp, 3.0f);
+        k.part({std::min(xo, sx * hw), floorY + 0.08f, 0.0f}, {std::max(xo, sx * hw), floorY + 0.14f, 0.12f}, kTrLamp, Material::Lamp, 3.0f);
+        k.part({std::min(xo, sx * hw), topY - 0.1f, -half + 0.1f}, {std::max(xo, sx * hw), topY - 0.04f, -half + 0.22f}, kTrLamp,
+               Material::Lamp, 1.0f);
+    }
+    for (float x : {-0.25f, 0.0f, 0.25f})
+        k.part({x - 0.05f, topY - 0.12f, -half - 0.01f}, {x + 0.05f, topY - 0.05f, -half + 0.01f}, kTrLamp, Material::Lamp, 1.0f);
+    // Side skirts from the landing gear to the tandem (aero, most vans run them now).
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x0 = sx > 0 ? hw - 0.1f : -hw + 0.08f;
+        k.part({x0, 0.42f, d.physics.axleCenter + 1.35f}, {x0 + 0.02f, floorY - 0.1f, d.fifthWheelZ - 2.45f}, {0.75f, 0.76f, 0.77f},
+               Material::Plain);
+    }
+    addRunningGear(k, d, floorY, far, false);
+    if (hull) {
+        for (float x : {-hw, hw})
+            for (float z : {-half, half})
+                for (float y : {floorY - 0.1f, topY})
+                    hull->push_back({x, y, z});
+    }
+    return std::move(mb.data());
+}
+
+redline::MeshData buildTanker(const CarDesign& d, bool far, std::vector<glm::vec3>* hull)
+{
+    redline::MeshBuilder mb;
+    TrailerKit k{mb};
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const float floorY = d.couplingHeight - 0.02f;
+    // The barrel: an oval aluminium shell (2.3 m by 1.84 m), domed heads at both ends.
+    const float ra = 1.15f, rb = 0.92f, cy = 1.32f + rb;
+    const float z0 = -half + 0.32f, z1 = half - 0.22f;
+    const int seg = far ? 12 : 40;
+    std::vector<redline::LoftRing> rings;
+    auto ring = [&](float z, float s) { rings.push_back({{0.0f, cy, z}, ra * s, rb * s, kTrAlloy}); };
+    ring(z0 - 0.26f, 0.25f);
+    ring(z0 - 0.2f, 0.62f);
+    ring(z0 - 0.1f, 0.88f);
+    ring(z0 - 0.03f, 0.98f);
+    ring(z0, 1.0f);
+    ring(z1, 1.0f);
+    ring(z1 + 0.03f, 0.98f);
+    ring(z1 + 0.1f, 0.88f);
+    ring(z1 + 0.2f, 0.62f);
+    ring(z1 + 0.26f, 0.25f);
+    {
+        const size_t first = mb.vertexCount();
+        mb.loft(rings, {1, 0, 0}, {0, 1, 0}, seg, Material::Metal);
+        k.setU(first, 0.16f); // polished
+    }
+    if (!far) {
+        // Girth rings (the shell's stiffeners) every 1.6 m.
+        for (float z = z0 + 0.8f; z < z1 - 0.5f; z += 1.6f) {
+            std::vector<redline::LoftRing> band{{{0.0f, cy, z}, ra * 1.012f, rb * 1.012f, kTrAlloy},
+                                                {{0.0f, cy, z + 0.07f}, ra * 1.012f, rb * 1.012f, kTrAlloy}};
+            const size_t first = mb.vertexCount();
+            mb.loft(band, {1, 0, 0}, {0, 1, 0}, 32, Material::Metal, false, false);
+            k.setU(first, 0.3f);
+        }
+    }
+    // On top: four manhole covers, the catwalk, the rollover fence round it, the vapour line.
+    const float top = cy + rb;
+    for (int i = 0; i < 4; ++i) {
+        const float z = z0 + 1.6f + float(i) * (z1 - z0 - 3.2f) / 3.0f;
+        const size_t first = mb.vertexCount();
+        mb.cylinder({0.0f, top - 0.04f, z}, 0.3f, 0.14f, kTrAlloy, Material::Metal, far ? 8 : 18);
+        k.setU(first, 0.35f);
+    }
+    k.part({-0.32f, top + 0.08f, z0 + 0.6f}, {0.32f, top + 0.11f, z1 - 0.6f}, kTrSteel, Material::Metal, 0.6f);
+    for (float x : {-0.5f, 0.5f}) {
+        k.part({x - 0.025f, top + 0.28f, z0 + 0.6f}, {x + 0.025f, top + 0.33f, z1 - 0.6f}, kTrAlloy, Material::Metal, 0.3f);
+        if (!far)
+            for (float z = z0 + 0.6f; z <= z1 - 0.55f; z += 1.2f)
+                k.part({x - 0.02f, top - 0.1f, z - 0.02f}, {x + 0.02f, top + 0.3f, z + 0.02f}, kTrAlloy, Material::Metal, 0.3f);
+    }
+    if (!far) {
+        k.part({0.62f, top - 0.12f, z0 + 0.3f}, {0.72f, top - 0.02f, z1 - 0.3f}, kTrAlloy, Material::Metal, 0.3f); // vapour line
+        // The ladder up the back.
+        for (float x : {-0.22f, 0.22f})
+            k.part({x - 0.02f, floorY + 0.1f, z0 - 0.42f}, {x + 0.02f, top + 0.3f, z0 - 0.38f}, kTrAlloy, Material::Metal, 0.3f);
+        for (float y = floorY + 0.3f; y < top + 0.2f; y += 0.3f)
+            k.part({-0.22f, y, z0 - 0.42f}, {0.22f, y + 0.03f, z0 - 0.39f}, kTrAlloy, Material::Metal, 0.3f);
+        // Reflective tape along the barrel's sides, at its widest.
+        addTape(k, hw - 0.14f, 1.0f, cy - 0.03f, z0 + 0.2f, z1 - 0.2f);
+        addTape(k, -hw + 0.14f, -1.0f, cy - 0.03f, z0 + 0.2f, z1 - 0.2f);
+        // The hazmat placards: a red diamond (1203: gasoline) each side and on the back.
+        auto diamond = [&](const glm::vec3& c, const glm::vec3& right, const glm::vec3& up, const glm::vec3& out) {
+            const float s = 0.19f;
+            mb.quad(c + up * s * 1.1f + out * 0.003f, c - right * s * 1.1f + out * 0.003f, c - up * s * 1.1f + out * 0.003f,
+                    c + right * s * 1.1f + out * 0.003f, kTrTapeWhite, Material::Plain);
+            mb.quad(c + up * s + out * 0.006f, c - right * s + out * 0.006f, c - up * s + out * 0.006f, c + right * s + out * 0.006f,
+                    {0.75f, 0.06f, 0.04f}, Material::Plain);
+        };
+        diamond({ra + 0.005f, cy - 0.35f, -1.0f}, {0, 0, 1}, {0, 1, 0}, {1, 0, 0});
+        diamond({-ra - 0.005f, cy - 0.35f, -1.0f}, {0, 0, -1}, {0, 1, 0}, {-1, 0, 0});
+        diamond({0.0f, 0.75f, -half + 0.2f}, {-1, 0, 0}, {0, 1, 0}, {0, 0, -1});
+    }
+    // The valve cabinet and its bottom-loading adapters on the curb side, behind the landing gear.
+    const float vz = d.physics.axleCenter + 1.6f;
+    k.part({-hw + 0.08f, 0.62f, vz}, {-0.45f, 1.32f, vz + 2.2f}, kTrAlloy, Material::Metal, 0.4f);
+    if (!far)
+        for (int i = 0; i < 4; ++i)
+            k.part({-hw + 0.02f, 0.78f, vz + 0.3f + float(i) * 0.48f}, {-hw + 0.1f, 0.94f, vz + 0.46f + float(i) * 0.48f}, kTrBlack,
+                   Material::Plain);
+    // The cradle the barrel sits in over the tandem, and a frame at the nose for the coupler.
+    k.part({-0.65f, floorY - 0.1f, d.physics.axleCenter - 1.3f}, {0.65f, 1.4f, d.physics.axleCenter + 1.3f}, kTrBlack, Material::Plain);
+    k.part({-0.9f, floorY - 0.1f, d.fifthWheelZ - 1.25f}, {0.9f, 1.4f, half - 0.4f}, kTrBlack, Material::Plain);
+    // Lamps: amber up front, red at the back.
+    for (float sx : {-1.0f, 1.0f}) {
+        k.part({sx * (ra - 0.05f) - 0.05f, cy + 0.4f, z1 + 0.05f}, {sx * (ra - 0.05f) + 0.05f, cy + 0.46f, z1 + 0.12f}, kTrLamp,
+               Material::Lamp, 3.0f);
+        k.part({sx * (ra - 0.05f) - 0.05f, cy + 0.4f, z0 - 0.12f}, {sx * (ra - 0.05f) + 0.05f, cy + 0.46f, z0 - 0.05f}, kTrLamp,
+               Material::Lamp, 1.0f);
+    }
+    addRunningGear(k, d, floorY, far, true);
+    if (hull) {
+        for (int i = 0; i < 12; ++i) {
+            const float a = 6.2831853f * float(i) / 12.0f;
+            for (float z : {z0 - 0.2f, z1 + 0.2f})
+                hull->push_back({std::cos(a) * ra, cy + std::sin(a) * rb, z});
+        }
+        for (float x : {-0.9f, 0.9f})
+            hull->push_back({x, floorY - 0.1f, half - 0.4f});
+    }
+    return std::move(mb.data());
+}
+
+redline::MeshData buildFlatbed(const CarDesign& d, bool far, std::vector<glm::vec3>* hull)
+{
+    redline::MeshBuilder mb;
+    TrailerKit k{mb};
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const float floorY = d.couplingHeight - 0.02f, deck = 1.52f;
+    const glm::vec3 boards{0.40f, 0.29f, 0.18f}, lumber{0.80f, 0.66f, 0.46f}, endGrain{0.66f, 0.50f, 0.32f},
+        wrap{0.90f, 0.90f, 0.88f}, strap{0.95f, 0.72f, 0.05f}, dunnage{0.55f, 0.42f, 0.27f};
+    // The deck: hardwood boards between aluminium side rails, crossmembers under, the main beams.
+    k.part({-hw + 0.05f, deck - 0.06f, -half}, {hw - 0.05f, deck, half}, boards, Material::Plain);
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x0 = sx > 0 ? hw - 0.06f : -hw, x1 = sx > 0 ? hw : -hw + 0.06f;
+        k.part({x0, deck - 0.2f, -half}, {x1, deck + 0.005f, half}, kTrAlloy, Material::Metal, 0.3f);
+        if (!far) {
+            for (float z = -half + 0.3f; z < half - 0.2f; z += 0.61f) // stake pockets
+                k.part({x0 + sx * 0.01f, deck - 0.18f, z - 0.03f}, {x1 + sx * 0.01f, deck - 0.04f, z + 0.03f}, kTrSteel, Material::Metal,
+                       0.5f);
+            addTape(k, sx > 0 ? hw + 0.01f : -hw - 0.01f, sx, deck - 0.15f, -half + 0.2f, half - 0.3f);
+        }
+    }
+    if (!far) {
+        for (float x = -hw + 0.25f; x < hw - 0.2f; x += 0.2f) // the gaps between the boards
+            k.part({x - 0.005f, deck + 0.0005f, -half}, {x + 0.005f, deck + 0.0015f, half}, {0.16f, 0.12f, 0.08f}, Material::Plain);
+        for (float z = -half + 0.35f; z < half - 0.2f; z += 0.6f)
+            k.part({-hw + 0.08f, floorY + 0.02f, z - 0.03f}, {hw - 0.08f, deck - 0.06f, z + 0.03f}, kTrAlloy, Material::Metal, 0.45f);
+    }
+    for (float x : {-0.5f, 0.5f})
+        k.part({x - 0.05f, floorY - 0.02f, -half + 0.1f}, {x + 0.05f, deck - 0.06f, half - 0.05f}, kTrAlloy, Material::Metal, 0.4f);
+    // The load: lumber bundles two high and two wide, on dunnage, the top tier in its mill wrap,
+    // two straps over each stack (winched under the rail).
+    const float bw = 1.2f, bh = 0.62f, gap = 0.1f;
+    const float loadFront = half - 0.5f, loadBack = -half + 0.6f;
+    const int stacks = 3;
+    const float stackLen = (loadFront - loadBack - 0.2f * float(stacks - 1)) / float(stacks);
+    float loadTop = deck;
+    for (int s = 0; s < stacks; ++s) {
+        const float zb = loadBack + float(s) * (stackLen + 0.2f), zf = zb + stackLen;
+        float y = deck;
+        for (int tier = 0; tier < 2; ++tier) {
+            for (float z : {zb + 0.4f, zf - 0.4f}) // dunnage under the tier
+                k.part({-2.0f * bw * 0.5f, y, z - 0.05f}, {2.0f * bw * 0.5f, y + gap, z + 0.05f}, dunnage, Material::Plain);
+            y += gap;
+            for (float x0 : {-bw - 0.01f, 0.01f}) {
+                const glm::vec3 c = tier == 1 ? wrap : lumber;
+                k.part({x0, y, zb + 0.02f}, {x0 + bw, y + bh, zf - 0.02f}, c, Material::Plain);
+                k.part({x0 + 0.01f, y + 0.01f, zb}, {x0 + bw - 0.01f, y + bh - 0.01f, zb + 0.02f}, endGrain, Material::Plain);
+                k.part({x0 + 0.01f, y + 0.01f, zf - 0.02f}, {x0 + bw - 0.01f, y + bh - 0.01f, zf}, endGrain, Material::Plain);
+                if (!far && tier == 0) // the boards' ends, in rows
+                    for (float yy = y + 0.1f; yy < y + bh - 0.05f; yy += 0.1f)
+                        for (float zz : {zb - 0.001f, zf - 0.019f})
+                            k.part({x0 + 0.01f, yy - 0.004f, zz}, {x0 + bw - 0.01f, yy + 0.004f, zz + 0.021f}, {0.45f, 0.33f, 0.2f},
+                                   Material::Plain);
+            }
+            y += bh;
+        }
+        loadTop = y;
+        for (float z : {zb + stackLen * 0.25f, zf - stackLen * 0.25f}) {
+            k.part({-bw - 0.02f, y, z - 0.025f}, {bw + 0.02f, y + 0.008f, z + 0.025f}, strap, Material::Plain);
+            for (float sx : {-1.0f, 1.0f}) {
+                const float x = sx * (bw + 0.02f);
+                k.part({std::min(x, x + sx * 0.008f), deck - 0.18f, z - 0.025f}, {std::max(x, x + sx * 0.008f), y + 0.008f, z + 0.025f}, strap,
+                       Material::Plain);
+                k.part({sx > 0 ? bw - 0.04f : -bw - 0.06f, y - 0.08f, z - 0.06f}, {sx > 0 ? bw + 0.06f : -bw + 0.04f, y + 0.012f, z + 0.06f},
+                       kTrBlack, Material::Plain); // corner protector
+                if (!far)
+                    k.part({sx * (hw - 0.12f) - 0.07f, deck - 0.36f, z - 0.08f}, {sx * (hw - 0.12f) + 0.07f, deck - 0.2f, z + 0.08f}, kTrSteel,
+                           Material::Metal, 0.5f); // the winch
+            }
+        }
+    }
+    // Lamps along the rail and at the back.
+    for (float sx : {-1.0f, 1.0f}) {
+        const float xo = sx * (hw + 0.012f);
+        k.part({std::min(xo, sx * hw), deck - 0.14f, half - 0.3f}, {std::max(xo, sx * hw), deck - 0.08f, half - 0.18f}, kTrLamp, Material::Lamp, 3.0f);
+        k.part({std::min(xo, sx * hw), deck - 0.14f, 0.0f}, {std::max(xo, sx * hw), deck - 0.08f, 0.12f}, kTrLamp, Material::Lamp, 3.0f);
+        k.part({std::min(xo, sx * hw), deck - 0.14f, -half + 0.1f}, {std::max(xo, sx * hw), deck - 0.08f, -half + 0.22f}, kTrLamp, Material::Lamp, 1.0f);
+    }
+    addRunningGear(k, d, floorY, far, false);
+    if (hull) {
+        for (float x : {-hw, hw})
+            for (float z : {-half, half}) {
+                hull->push_back({x, deck - 0.2f, z});
+                hull->push_back({x * 0.93f, loadTop, z * 0.97f});
+            }
+    }
+    return std::move(mb.data());
+}
+
+
+// A sleeper tractor behind (and beside) its cab: the frame rails and the deck plate the body's
+// bed becomes, the fifth wheel, chrome stacks, saddle tanks, air cleaners, quarter fenders over the
+// tandem, mud flaps, the cab's amber roof lamps and a chrome bumper.
+void addTractorKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData& out, bool far)
+{
+    TrailerKit k{mb};
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    const glm::vec3 chrome{0.92f, 0.93f, 0.95f};
+    const float cabBack = half - d.backlightBase;
+    const float rearAxle = half - d.frontOverhang - d.wheelbase;
+    const float fz = d.fifthWheelZ, plate = d.couplingHeight;
+    const float r = d.wheelRadius;
+    // Frame rails, end to end behind the cab, and the deck plate on them.
+    for (float x : {-0.47f, 0.47f})
+        k.part({x - 0.05f, 0.66f, -half + 0.02f}, {x + 0.05f, 0.98f, cabBack}, kTrBlack, Material::Plain);
+    k.part({-0.62f, 0.98f, cabBack - 1.05f}, {0.62f, 1.02f, cabBack - 0.05f}, kTrSteel, Material::Metal, 0.55f); // deck plate (catwalk)
+    // The fifth wheel: the plate on its rocker brackets, the throat ramps at the back.
+    k.part({-0.56f, 0.98f, fz - 0.12f}, {0.56f, plate - 0.06f, fz + 0.12f}, kTrBlack, Material::Plain);
+    k.part({-0.62f, plate - 0.06f, fz - 0.45f}, {0.62f, plate, fz + 0.55f}, {0.08f, 0.08f, 0.085f}, Material::Metal, 0.7f);
+    for (float x : {-0.42f, 0.42f})
+        k.part({x - 0.2f, plate - 0.09f, fz - 0.75f}, {x + 0.2f, plate - 0.04f, fz - 0.45f}, {0.08f, 0.08f, 0.085f}, Material::Metal, 0.7f);
+    if (!far)
+        k.part({-0.12f, plate - 0.01f, fz - 0.05f}, {0.12f, plate + 0.002f, fz + 0.05f}, {0.15f, 0.12f, 0.05f}, Material::Plain); // grease
+    // Quarter fenders over each drive axle and mud flaps behind the last one.
+    const float spread = d.tandemSpread;
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x0 = sx > 0 ? 0.62f : -hw + 0.02f, x1 = sx > 0 ? hw - 0.02f : -0.62f;
+        for (float az : {rearAxle + 0.5f * spread, rearAxle - 0.5f * spread})
+            k.part({x0, 2.0f * r + 0.05f, az - 0.15f}, {x1, 2.0f * r + 0.09f, az + r + 0.05f}, kTrBlack, Material::Plain);
+        const float zf = rearAxle - 0.5f * spread - r - 0.1f;
+        k.part({x0, 0.25f, zf - 0.012f}, {x1, 2.0f * r + 0.08f, zf}, kTrRubber, Material::Plain);
+        if (!far)
+            k.part({x0, 0.25f, zf - 0.03f}, {x1, 0.33f, zf - 0.01f}, chrome, Material::Metal, 0.06f); // the flap's chrome weight
+    }
+    // Saddle tanks under the doors: polished aluminium drums with chrome straps.
+    const float tankFront = half - d.frontOverhang - r - 0.35f, tankBack = cabBack + 0.25f;
+    for (float sx : {-1.0f, 1.0f}) {
+        const float x = sx * (hw - 0.34f);
+        std::vector<redline::LoftRing> rings{{{x, 0.74f, tankBack}, 0.30f, 0.30f, kTrAlloy}, {{x, 0.74f, tankFront}, 0.30f, 0.30f, kTrAlloy}};
+        const size_t first = mb.vertexCount();
+        mb.loft(rings, {1, 0, 0}, {0, 1, 0}, far ? 10 : 28, Material::Metal);
+        k.setU(first, 0.08f);
+        if (!far)
+            for (float z : {tankBack + 0.2f, tankFront - 0.2f}) {
+                std::vector<redline::LoftRing> band{{{x, 0.74f, z}, 0.308f, 0.308f, chrome}, {{x, 0.74f, z + 0.05f}, 0.308f, 0.308f, chrome}};
+                const size_t b0 = mb.vertexCount();
+                mb.loft(band, {1, 0, 0}, {0, 1, 0}, 28, Material::Metal, false, false);
+                k.setU(b0, 0.05f);
+            }
+        // Steps behind the tank, up to the cab door.
+        k.part({sx > 0 ? hw - 0.45f : -hw + 0.05f, 0.42f, tankBack - 0.45f}, {sx > 0 ? hw - 0.05f : -hw + 0.45f, 0.47f, tankBack - 0.05f},
+               kTrAlloy, Material::Metal, 0.3f);
+        // Exhaust stacks behind the sleeper, with their heat shields, and the round air cleaners
+        // beside the hood.
+        {
+            const size_t first2 = mb.vertexCount();
+            mb.cylinder({sx * (hw - 0.12f), 1.05f, cabBack - 0.14f}, 0.09f, d.roofHeight + 0.45f - 1.05f, chrome, Material::Metal, far ? 8 : 16);
+            mb.cylinder({sx * (hw - 0.12f), 2.0f, cabBack - 0.14f}, 0.105f, 0.9f, chrome, Material::Metal, far ? 8 : 16);
+            mb.cylinder({sx * (hw - 0.02f), d.noseHeight - 0.15f, half - d.windshieldBase + 0.35f}, 0.21f, 0.7f, chrome, Material::Metal,
+                        far ? 8 : 20);
+            k.setU(first2, 0.06f);
+        }
+        if (!far) // the stack's black tip
+            mb.cylinder({sx * (hw - 0.12f), d.roofHeight + 0.38f, cabBack - 0.14f}, 0.092f, 0.07f, kTrBlack, Material::Plain, 16);
+    }
+    // Air tanks and the battery box between the rails, the rear cross-member with its lamps.
+    k.part({-0.4f, 0.55f, cabBack - 0.6f}, {0.4f, 0.8f, cabBack - 0.1f}, kTrBlack, Material::Plain);
+    k.part({-0.62f, 0.66f, -half}, {0.62f, 0.96f, -half + 0.1f}, kTrBlack, Material::Plain);
+    for (float x : {-0.5f, 0.5f})
+        k.part({x - 0.08f, 0.74f, -half - 0.01f}, {x + 0.08f, 0.88f, -half + 0.005f}, kTrLamp, Material::Lamp, 1.0f);
+    // Five amber cab lamps along the top of the windscreen, and a chrome bumper.
+    const float roofZ = half - d.roofFront + 0.06f;
+    for (int i = -2; i <= 2; ++i)
+        k.part({float(i) * 0.2f - 0.05f, d.roofHeight - 0.62f, roofZ - 0.04f}, {float(i) * 0.2f + 0.05f, d.roofHeight - 0.56f, roofZ + 0.04f},
+               kTrLamp, Material::Lamp, 3.0f);
+    k.part({-hw + 0.02f, d.bumperFront, half - 0.08f}, {hw - 0.02f, d.bumperFront + 0.34f, half + 0.1f}, chrome, Material::Metal, 0.05f);
+    if (!far) // air horns on the cab roof
+        for (float x : {-0.35f, 0.35f})
+            k.part({x - 0.05f, d.roofHeight - 0.6f + 0.06f, roofZ - 0.6f}, {x + 0.05f, d.roofHeight - 0.5f, roofZ - 0.05f}, chrome,
+                   Material::Metal, 0.05f);
+    (void)out;
+}
+
+// The bed of the lofted body behind a tractor's cab, lifted clear of the tandem: what's left is the
+// deck plate's edge, sitting on the frame (the kit adds the frame, the fenders and the rest).
+void liftTractorDeck(MeshData& m, const CarDesign& d)
+{
+    const float cabBack = d.length * 0.5f - d.backlightBase - 0.04f;
+    for (Vertex& v : m.vertices)
+        if (v.position.z < cabBack && v.position.y < 0.96f)
+            v.position.y = 0.96f;
+}
+
+} // namespace
+
+CarModelData buildTrailerModel(const CarDesign& d)
+{
+    CarModelData out;
+    out.trailer = true;
+    out.tyre = "semi";
+    out.cabinStrength = 1.3f;
+    out.crumpleStrength = 1.3f;
+    const float half = d.length * 0.5f, hw = d.width * 0.5f;
+    std::vector<glm::vec3> hull;
+    using Builder = redline::MeshData (*)(const CarDesign&, bool, std::vector<glm::vec3>*);
+    const Builder build = d.livery == Livery::Tanker ? buildTanker : d.livery == Livery::Flatbed ? buildFlatbed : buildDryVan;
+    out.body = build(d, false, nullptr);
+    orientAll(out.body);
+    out.bodyFar = build(d, true, &hull);
+    orientAll(out.bodyFar);
+    float top = 0.0f;
+    for (const glm::vec3& p : hull)
+        top = std::max(top, p.y);
+
+    // The shape in numbers, for the crash structure: a plain box (no doors, hood or trunk to swing).
+    CarShape& sh = out.shape;
+    const float floorY = d.couplingHeight - 0.02f;
+    for (int i = 0; i <= 8; ++i) {
+        const float z = -half + d.length * float(i) / 8.0f;
+        sh.sections.push_back({z, hw, floorY, top - 0.2f, top, 0.0f, hw});
+    }
+    const float tandemZ = d.physics.axleCenter;
+    sh.frontAxleZ = tandemZ + 0.5f * d.wheelbase;
+    sh.rearAxleZ = tandemZ - 0.5f * d.wheelbase;
+    sh.hoodRearZ = half - 0.3f;
+    sh.trunkLid = false;
+    sh.tailgate = true;
+    sh.trunkFrontZ = -half + 0.3f;
+    sh.twoDoors = true;
+    sh.doorFrontZ = sh.doorMiddleZ = sh.doorRearZ = 0.0f;
+    sh.windshieldZ = half - 0.2f;
+    sh.roofFrontZ = half - 0.1f;
+    sh.roofBackZ = -half + 0.1f;
+    sh.backlightZ = -half + 0.2f;
+
+    out.wheel = buildWheel(d, false);
+    out.wheelFar = buildWheel(d, true);
+    splitTyre(out.wheel, d, out.wheelRim, out.tyreFlat);
+    splitTyre(out.wheelFar, d, out.wheelRimFar, out.tyreFlatFar);
+    out.caliper = buildCaliper(d);
+
+    redline::physics::VehicleSettings& ps = out.physics;
+    ps = d.physics;
+    ps.hullPoints = hull;
+    // The landing gear legs (a box of their own: in the hull they'd make a wedge under the nose
+    // that runs into the tractor's deck). An uncoupled trailer stands on them.
+    {
+        const float gz = d.fifthWheelZ - 2.1f, y0 = 0.32f, y1 = floorY - 0.1f;
+        ps.extraBoxes.push_back({{0.0f, 0.5f * (y0 + y1), gz}, {0.78f, 0.5f * (y1 - y0), 0.16f}});
+        ps.landingGearReach = y0 + 0.04f; // wound down, the sand shoes press into the road a little
+    }
+    ps.trailer = true;
+    ps.wheelbase = d.wheelbase;
+    ps.axleCenter = tandemZ;
+    ps.frontTrack = d.frontTrack;
+    ps.rearTrack = d.rearTrack;
+    ps.wheelRadius = d.wheelRadius;
+    ps.wheelWidth = d.tyreWidth;
+    ps.rimRadius = d.rimRadius + 0.012f;
+
+    out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+    out.duals = d.duals;
+    if (d.livery == Livery::Tanker) {
+        out.tankFill = d.tankFill;
+        out.tankLoad = d.cargoMass;
+        out.tankWidth = 2.2f;
+        out.tankCentre = {0.0f, 1.32f + 0.92f * d.tankFill, 0.0f}; // the liquid's middle
+    }
+    out.halfExtents = {hw, top * 0.5f, half};
+    out.center = {0.0f, top * 0.5f, 0.0f};
+    out.driverSeat = {0.0f, floorY, half};
+    out.driverDoor = {hw + 0.55f, 0.0f, half - 1.0f};
+    return out;
+}
+
 CarModelData buildCarModel(const CarDesign& d)
 {
+    if (trailerLivery(d.livery))
+        return buildTrailerModel(d);
     CarModelData out;
     // Tyres by body (curves from the handling file's tyre of that name, vehicles/Handling.h).
     // Ambulances and fire engines run highway-rated road tyres, not soft-shouldered truck ones.
@@ -2616,6 +3302,8 @@ CarModelData buildCarModel(const CarDesign& d)
         }
         paintLivery(mb.data(), d);
         addInterior(mb, d, b, fine, seed);
+        if (d.livery == Livery::SemiTractor)
+            liftTractorDeck(mb.data(), d);
         addEmergencyKit(mb, d, out, false);
         out.body = std::move(mb.data());
         orientAll(out.body);
@@ -2628,6 +3316,8 @@ CarModelData buildCarModel(const CarDesign& d)
         emitGrid(mb, g, dress);
         addMirrors(mb, d, b, dress, true);
         paintLivery(mb.data(), d);
+        if (d.livery == Livery::SemiTractor)
+            liftTractorDeck(mb.data(), d);
         addEmergencyKit(mb, d, out, true);
         out.bodyFar = std::move(mb.data());
         orientAll(out.bodyFar);
@@ -2635,6 +3325,10 @@ CarModelData buildCarModel(const CarDesign& d)
         for (int i = 0; i < g.stations; i += 2)
             for (int j = 0; j < g.ring; ++j)
                 out.physics.hullPoints.push_back(g.pos[size_t(i * g.ring + j)]);
+        if (d.livery == Livery::SemiTractor)
+            for (glm::vec3& p : out.physics.hullPoints)
+                if (p.z < d.length * 0.5f - d.backlightBase - 0.04f)
+                    p.y = std::max(p.y, 0.96f);
     }
     {
         // The shape in numbers, for the crash structure.
@@ -2679,6 +3373,13 @@ CarModelData buildCarModel(const CarDesign& d)
     ps.wheelWidth = d.tyreWidth;
     ps.rimRadius = d.rimRadius + 0.012f; // the lip stands just proud of the rim's nominal size
 
+    if (d.livery == Livery::SemiTractor) {
+        out.tyre = "semi";
+        out.tractor = true;
+        out.coupling = {0.0f, d.couplingHeight, d.fifthWheelZ};
+        out.tandemSpread = d.tandemSpread;
+        out.duals = d.duals;
+    }
     out.halfExtents = {d.width * 0.5f, d.roofHeight * 0.5f, d.length * 0.5f};
     out.center = {0.0f, d.roofHeight * 0.5f, 0.0f};
     const float seatZ = b.zOf(dress.tWB()) - 0.75f;

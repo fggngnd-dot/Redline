@@ -492,6 +492,7 @@ struct Options {
     int textureSize = 2048;
     bool runtimeBody = false;
     int drive = -1;
+    int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     float throttle = 0.0f;
     float steer = 0.0f;
     long brakeAt = -1;
@@ -728,6 +729,10 @@ Options parseOptions(int argc, char** argv)
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
+            // A semi: the tractor with trailer K (0 dry van, 1 tanker, 2 flatbed), the player at the wheel.
+            o.semi = int(std::strtol(argv[++i], nullptr, 10));
+            o.drive = sandbox::carModelWithLivery(sandbox::Livery::SemiTractor);
         } else if (!std::strcmp(argv[i], "--throttle") && i + 1 < argc) {
             o.throttle = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--steer") && i + 1 < argc) {
@@ -1271,6 +1276,13 @@ redline::StreamerSettings streamerSettings(const sandbox::World& w)
     s.unloadMargin = 80.0f;
     s.uploadBudgetMs = 2.0f;
     return s;
+}
+
+// The catalogue's trailer for a pick (0 dry van, 1 tanker, 2 flatbed).
+int semiTrailerModel(int pick)
+{
+    const sandbox::Livery kinds[] = {sandbox::Livery::DryVan, sandbox::Livery::Tanker, sandbox::Livery::Flatbed};
+    return sandbox::carModelWithLivery(kinds[std::clamp(pick, 0, 2)]);
 }
 
 // A spot in the right-hand lane of the road beside `near`, and the way traffic goes there.
@@ -2024,6 +2036,7 @@ int run(int argc, char** argv)
         std::vector<float> frames;
     } bench;
     sandbox::ui::TitleScene benchPath(*world.world);
+    int devTrailerPick = 0;
     int devCarModel = 0, devSpecies = 0, devTownPick = 0, devLandmarkPick = 0, devPoiPick = 0;
     // Helpers the dev menu's buttons call later (so they outlive the block that registers them).
     auto playerAhead = [&](float d) {
@@ -2225,8 +2238,27 @@ int run(int argc, char** argv)
             dev.addChoice("SPAWN", "Car", "", cars, [&] { return devCarModel; }, [&](int v) { devCarModel = v; });
             dev.addButton("SPAWN", "Spawn it in front of me", "", [&, cars] {
                 const glm::vec3 at = playerAhead(6.0f) + glm::vec3(0.0f, 0.4f, 0.0f);
-                sim.cars().spawn(devCarModel % int(sim.carModels().size()), uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
+                const int model = devCarModel % int(sim.carModels().size());
+                if (sim.carModels()[size_t(model)].tractor) // a tractor comes with a trailer on
+                    sim.spawnRig(model, semiTrailerModel(devTrailerPick), uint32_t(std::rand()), playerAhead(14.0f), sim.player().yaw() + 1.5708f);
+                else
+                    sim.cars().spawn(model, uint32_t(std::rand()), at, sim.player().yaw() + 1.5708f);
                 frontEnd.dev().notify("Spawned a " + cars[size_t(devCarModel) % cars.size()]);
+            });
+            dev.addChoice("SPAWN", "Semi's trailer", "What a tractor pulls when it's spawned.", {"53 ft dry van", "Fuel tanker (part full)", "Flatbed (lumber)"},
+                          [&] { return devTrailerPick; }, [&](int v) { devTrailerPick = v; });
+            dev.addButton("SPAWN", "Drive a semi from here", "A tractor and the trailer above, in the nearest lane.", [&] {
+                float yaw = 0.0f;
+                const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
+                sim.spawnPlayerInRig(sandbox::carModelWithLivery(sandbox::Livery::SemiTractor), semiTrailerModel(devTrailerPick), at, yaw);
+                flying = false;
+            });
+            dev.addButton("SPAWN", "Drop the trailer", "Pulls the fifth wheel's release: the trailer stands on its landing gear.", [&] {
+                const sandbox::Car* pc = sim.playerCar();
+                if (sandbox::Car* c = pc ? sim.cars().byId(pc->id) : nullptr; c && c->hitch) {
+                    sim.cars().uncouple(*c);
+                    frontEnd.dev().notify("Trailer dropped");
+                }
             });
             dev.addButton("SPAWN", "Put me in it, on the road", "Drops you at the wheel in the nearest lane.", [&] {
                 float yaw = 0.0f;
@@ -2971,7 +3003,11 @@ int run(int argc, char** argv)
     if (opt.drive >= 0) {
         float yaw = 0.0f;
         const glm::vec3 at = roadStartNear(*world.world, sim.player().feet(), yaw);
-        sim.spawnPlayerInCar(std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1), at, yaw);
+        const int model = std::clamp(opt.drive, 0, int(sim.carModels().size()) - 1);
+        if (sim.carModels()[size_t(model)].tractor)
+            sim.spawnPlayerInRig(model, semiTrailerModel(opt.semi), at, yaw);
+        else
+            sim.spawnPlayerInCar(model, at, yaw);
         flying = false;
     }
     if (opt.showroom) {
@@ -4589,6 +4625,24 @@ int run(int argc, char** argv)
                 }
                 const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
+                // Semis (vehicle V2): a tractor's rear physics axle stands for its tandem (drawn as
+                // two axles), and the drive and trailer axles run twin tyres (duals).
+                const bool driveOrTrailer = md.trailer || (md.tractor && i >= 2);
+                const glm::vec3 axleOut = rot * glm::vec3(left ? 1.0f : -1.0f, 0.0f, 0.0f);
+                const glm::vec3 along = rot * glm::vec3(0.0f, 0.0f, 1.0f);
+                glm::vec3 spots[4];
+                int spotCount = 0;
+                for (int ax = 0; ax < ((md.tandemSpread > 0.0f && i >= 2) ? 2 : 1); ++ax) {
+                    const glm::vec3 axleAt = md.tandemSpread > 0.0f && i >= 2 ? wp + along * ((ax == 0 ? 0.5f : -0.5f) * md.tandemSpread) : wp;
+                    if (md.duals && driveOrTrailer) {
+                        spots[spotCount++] = axleAt + axleOut * 0.165f;
+                        spots[spotCount++] = axleAt - axleOut * 0.165f;
+                    } else {
+                        spots[spotCount++] = axleAt;
+                    }
+                }
+                for (int sp = 0; sp < spotCount; ++sp) {
+                const glm::vec3 wp = spots[sp];
                 // A hurt tyre (vehicle V1): flat, the folded tyre sits still under a
                 // spinning rim; once it has shredded away, only the rim is left.
                 using redline::physics::TyreCondition;
@@ -4612,8 +4666,9 @@ int run(int argc, char** argv)
                     if (near)
                         instances.back().shadowMesh = cm.wheelFar.get();
                 }
-                if (near)
+                if (near && sp == 0)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
+                }
             }
         };
         {
@@ -4627,6 +4682,12 @@ int run(int argc, char** argv)
             int lights = c->headlights ? 1 : 0;
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
+            if (c->isTrailer() && c->hitch->coupled())
+                if (const sandbox::Car* t = sim.cars().byId(c->hitch->tractor)) {
+                    // A trailer's lamps are wired to the tractor's (the 7-way plug).
+                    const auto& ts = t->vehicle->state();
+                    lights = (t->headlights ? 1 : 0) | (t->driven && ts.braking ? 2 : 0) | (t->driven && ts.reversing ? 4 : 0);
+                }
             const redline::Mesh* body = nullptr;
             // Burning or burnt out: the paint chars.
             float burnt = c->crash && c->crash->exploded ? 1.0f : 0.0f;

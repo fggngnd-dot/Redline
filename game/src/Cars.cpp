@@ -220,6 +220,63 @@ void CarSystem::clear()
     lastCarId = 0;
 }
 
+Car::~Car()
+{
+    // The coupling joins this car's body to the other one's: undo it while both still exist.
+    if (hitch)
+        hitch->joint.reset();
+}
+
+Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw)
+{
+    if (tractorModel < 0 || tractorModel >= int(m_models.size()) || trailerModel < 0 || trailerModel >= int(m_models.size()))
+        return nullptr;
+    const CarModelData& tm = m_models[size_t(tractorModel)];
+    const CarModelData& rm = m_models[size_t(trailerModel)];
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    // The trailer's kingpin over the tractor's fifth wheel, the two lined up.
+    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, tm.coupling.y, tm.coupling.z);
+    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, tm.coupling.z - rm.coupling.z);
+    Car* tractor = spawn(tractorModel, paint, position, yaw);
+    Car* trailer = spawn(trailerModel, paint / 5u, trailerAt, yaw);
+    if (!tractor || !trailer)
+        return tractor;
+    auto hitch = std::make_shared<Hitch>();
+    hitch->tractor = tractor->id;
+    hitch->trailer = trailer->id;
+    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor->vehicle, *trailer->vehicle, kingpin);
+    tractor->hitch = hitch;
+    trailer->hitch = hitch;
+    if (rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
+        trailer->slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    return tractor;
+}
+
+void CarSystem::uncouple(Car& car)
+{
+    if (!car.hitch)
+        return;
+    // Wind the landing gear down first, as a driver does before pulling out from under it.
+    if (Car* trailer = byId(car.hitch->trailer); trailer && trailer->vehicle)
+        trailer->vehicle->lowerLandingGear(true);
+    car.hitch->joint.reset();
+}
+
+Car* CarSystem::coupledTo(const Car& car)
+{
+    if (!car.hitch || !car.hitch->coupled())
+        return nullptr;
+    return byId(car.hitch->tractor == car.id ? car.hitch->trailer : car.hitch->tractor);
+}
+
+Car* CarSystem::byId(uint32_t id)
+{
+    for (auto& c : m_cars)
+        if (c->id == id)
+            return c.get();
+    return nullptr;
+}
+
 Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
 {
     if (model < 0 || model >= int(m_models.size()))
@@ -260,6 +317,10 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     // Tidy away cars far from the player.
     for (size_t i = 0; i < m_cars.size();) {
         Car& c = *m_cars[i];
+        if (c.isTrailer() && c.hitch->coupled()) {
+            ++i; // goes with its tractor (uncoupled when the tractor goes, then tidied like any car)
+            continue;
+        }
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
@@ -376,7 +437,22 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
         const bool player = c.get() == driven;
         if (player)
             c->aiDriving = false;
+        if (c->isTrailer() && c->hitch->coupled()) {
+            // A trailer: its brakes on the tractor's air line.
+            c->aiDriving = false;
+            c->driven = false;
+            if (Car* t = byId(c->hitch->tractor))
+                c->vehicle->tow(*t->vehicle, dt);
+            else
+                c->vehicle->park();
+            if (c->slosh)
+                c->slosh->update(m_physics, c->vehicle->body(), dt);
+            c->headlights = false;
+            continue;
+        }
         c->driven = player || c->aiDriving;
+        if (c->slosh)
+            c->slosh->update(m_physics, c->vehicle->body(), dt);
         if (player)
             c->vehicle->drive(input, dt);
         else if (c->aiDriving)
@@ -487,6 +563,9 @@ Car* CarSystem::nearest(const glm::vec3& point, float reach)
     for (auto& c : m_cars) {
         // Distance to the car's footprint, not its centre (a pickup is 6 m long).
         const CarDesign& d = carCatalogue()[size_t(c->model)];
+        if (trailerLivery(d.livery))
+            continue; // nothing to get into
+
         const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);
         const glm::vec2 q{std::max(std::abs(local.x) - d.width * 0.5f, 0.0f), std::max(std::abs(local.z) - d.length * 0.5f, 0.0f)};
         const float dist = glm::length(q);

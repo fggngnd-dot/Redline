@@ -127,6 +127,8 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/shop_bell | [shop_door_bell.wav](https://freesound.org/people/3bagbrew/sounds/57743/) | 3bagbrew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/electric | [Acceleration of an electric car](https://freesound.org/people/justVova/sounds/761685/) | justVova | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck engine semi trailer idle deep close.flac](https://freesound.org/people/kyles/sounds/637916/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| engines/diesel | [truck mack transport semi trailer idle at red light and pull away slow long diesel rev.flac](https://freesound.org/people/kyles/sounds/451935/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/flat6 | [porsche_911.wav](https://freesound.org/people/mharo/sounds/55727/) | mharo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_500_D6.wav](https://freesound.org/people/Chippy569/sounds/162506/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | engines/inline4 | [19_2500_D6.wav](https://freesound.org/people/Chippy569/sounds/162509/) | Chippy569 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

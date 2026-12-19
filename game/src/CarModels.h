@@ -41,6 +41,11 @@ enum class Livery {
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
     Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
+    // Semis (Cars.h CarSystem::spawnRig): a tractor and the trailers it pulls on its fifth wheel.
+    SemiTractor, // a long-nose sleeper tractor: chrome stacks, saddle tanks, the fifth wheel on the deck
+    DryVan,      // a 53 ft box trailer (general freight)
+    Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
+    Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
 };
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
@@ -50,10 +55,15 @@ inline bool cityLivery(Livery l)
            l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
-inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l); }
+// A trailer: no engine, no driver, towed on a tractor's fifth wheel.
+inline bool trailerLivery(Livery l) { return l == Livery::DryVan || l == Livery::Tanker || l == Livery::Flatbed; }
+inline bool heavyLivery(Livery l)
+{
+    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || l == Livery::SemiTractor || trailerLivery(l);
+}
 
 // Which real engine recordings the car plays (CarAudio reads this).
-enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };
+enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric, Diesel };
 
 struct CarDesign {
     std::string make, model;
@@ -89,6 +99,16 @@ struct CarDesign {
     redline::physics::VehicleSettings physics; // hull, wheels and axles are filled in from the sizes above
     EngineSound sound = EngineSound::Inline4;
     int cylinders = 4;
+
+    // Semis. Tractor: where the fifth wheel's pivot is (z, from the car's middle) and how high its
+    // plate sits. Trailer: where its kingpin is, at the same height. Trailers' lengths, weights and
+    // wheels are set like any other vehicle's (their two "axles" are the tandem at the back).
+    float fifthWheelZ = 0.0f;
+    float couplingHeight = 1.22f;
+    float tandemSpread = 0.0f;  // tractor: its rear physics axle drawn as two axles this far apart (a tandem)
+    bool duals = false;         // twin tyres on the driven/trailer axles
+    float tankFill = 0.0f;      // tanker: how full (0..1); a part-full tank sloshes
+    float cargoMass = 0.0f;     // trailer: the load (kg), part of physics.mass
 };
 
 // Every model on the road, in a fixed order (an index is a model id).
@@ -145,12 +165,22 @@ struct CarModelData {
     bool hasLightBar = false;
     glm::vec3 lightBar{0.0f};
     float lightBarHalfWidth = 0.0f;
+    // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
+    // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
+    bool tractor = false, trailer = false;
+    glm::vec3 coupling{0.0f};
+    float tandemSpread = 0.0f;
+    bool duals = false;
+    float tankFill = 0.0f, tankLoad = 0.0f, tankWidth = 0.0f;
+    glm::vec3 tankCentre{0.0f};
 };
 
 // Which catalogue entries are the emergency services' (not sold, not in everyday traffic): -1 if none.
 int carModelWithLivery(Livery livery);
 
 CarModelData buildCarModel(const CarDesign& design);
+// A semi-trailer (trailerLivery): panels, rails and running gear; buildCarModel calls it.
+CarModelData buildTrailerModel(const CarDesign& design);
 
 // One of the model's paint colours (linear, ready for MeshInstance::params)
 // and whether it is metallic.

@@ -131,6 +131,9 @@ public:
     const Car* playerCar() const { return m_playerCar; }
     // Puts the player at the wheel of a new car here (for testing).
     void spawnPlayerInCar(int model, const glm::vec3& position, float yaw);
+    // A semi (vehicle V2): the tractor with a trailer coupled behind, the player at the wheel.
+    void spawnPlayerInRig(int tractorModel, int trailerModel, const glm::vec3& position, float yaw);
+    Car* spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw);
     // A new parked car standing on the ground at (x, z) (collision loaded there first). Missions' cars.
     Car* spawnCar(int model, uint32_t paint, const glm::vec3& position, float yaw);
     // Puts the player at the wheel of this car, wherever they are.

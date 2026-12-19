@@ -37,10 +37,12 @@ add_library(RedlineEngine STATIC
     src/WorldStreamer.cpp
     # Physics (Jolt): bodies, collision streaming, characters, ragdolls
     include/redline/physics/CharacterController.h
+    include/redline/physics/Coupling.h
     include/redline/physics/CollisionStreamer.h
     include/redline/physics/Humanoid.h
     include/redline/physics/PhysicsWorld.h
     src/physics/CharacterController.cpp
+    src/physics/Coupling.cpp
     src/physics/CollisionStreamer.cpp
     src/physics/Humanoid.cpp
     src/anim/MotionClip.cpp

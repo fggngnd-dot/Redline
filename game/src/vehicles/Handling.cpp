@@ -31,6 +31,11 @@ std::map<std::string, Tyre> builtInTyres()
     // Truck and SUV all-season tyres: tall sidewalls, a soft, forgiving peak.
     t["truck"] = {{{0.0f, 0.0f}, {0.1f, 1.05f}, {0.3f, 1.0f}, {1.0f, 0.93f}},
                   {{0.0f, 0.0f}, {6.5f, 1.02f}, {15.0f, 0.97f}, {35.0f, 0.84f}, {90.0f, 0.78f}}};
+    // Heavy truck tyres (11R22.5 and the like): stiff, hard-wearing compounds with much less grip
+    // than a car's, about 0.8 at the peak on dry asphalt. That's why a rig slides or tips long
+    // before a car would.
+    t["semi"] = {{{0.0f, 0.0f}, {0.1f, 0.85f}, {0.3f, 0.8f}, {1.0f, 0.72f}},
+                 {{0.0f, 0.0f}, {6.0f, 0.82f}, {15.0f, 0.78f}, {35.0f, 0.68f}, {90.0f, 0.62f}}};
     return t;
 }
 
