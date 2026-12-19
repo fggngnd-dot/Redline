@@ -326,9 +326,9 @@ vec3 volumetricSky(vec3 dir, vec3 cam, float time, vec2 pixel)
         sunT *= 1.0 - 0.9 * uStorm.x * (1.0 - h * h); // a storm's base sits under kilometres of cloud
         float powder = 1.0 - 0.65 * exp(-d * 5.0);
         vec3 scatter = sun * sunT * phase * powder * 0.42 + ambient * (0.35 + 0.65 * h) * 0.6;
-        // Storm cloud: deep and full of water, it soaks up the light (the red most, so
-        // what gets through is the storm's green-grey); lightning lights it from inside.
-        scatter *= mix(vec3(1.0), vec3(0.45, 0.58, 0.5), uStorm.x * (1.0 - 0.5 * h));
+        // Storm cloud: deep and full of water, it soaks up the light (a dull blue-grey;
+        // the game tints the sky green only under a tornadic supercell); lightning lights it from inside.
+        scatter *= mix(vec3(1.0), vec3(0.5, 0.54, 0.6), uStorm.x * (1.0 - 0.5 * h));
         scatter += vec3(0.75, 0.8, 1.0) * uStorm.w * 4.0 * (0.4 + 0.6 * valueNoise(p.xz * 0.0004 + vec2(uStorm.w * 3.0)));
         float stepT = exp(-0.018 * d * stepLen);
         light += T * scatter * (1.0 - stepT);
