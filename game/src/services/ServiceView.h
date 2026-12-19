@@ -82,7 +82,8 @@ private:
     std::vector<redline::Vertex> m_dogVertices;
     std::vector<glm::mat4> m_dogBones;
     std::unique_ptr<redline::Mesh> m_flame, m_flameCore, m_smoke, m_drop, m_stretcher, m_pistol, m_flash, m_duffel, m_spikes;
-    glm::vec3 m_pistolMuzzle{0.0f};
+    glm::vec3 m_pistolMuzzle{0.0f}, m_rifleMuzzle{0.0f};
+    std::unique_ptr<redline::Mesh> m_rifle;
     struct Line {
         std::string text;
         float time;

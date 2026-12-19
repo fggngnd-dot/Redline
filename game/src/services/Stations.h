@@ -19,7 +19,9 @@
 
 namespace sandbox {
 
-enum class StationKind { Police, Hospital, Fire };
+// Army: the Kaskaw National Guard (Fort Ironclad, and its armories in the city): only a
+// six-star manhunt calls them out.
+enum class StationKind { Police, Hospital, Fire, Army };
 
 struct Station {
     StationKind kind = StationKind::Police;
