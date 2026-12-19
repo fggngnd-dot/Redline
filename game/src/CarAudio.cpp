@@ -280,6 +280,8 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_ba
     m_device.add(m_road);
     m_device.add(m_squeal);
     m_device.add(m_horn);
+    m_helicopter = std::make_shared<LoopVoice>(m_bank.get("cars/helicopter"));
+    m_device.add(m_helicopter);
     const char* sirenNames[3] = {"cars/siren_police", "cars/siren_ambulance", "cars/siren_fire"};
     for (int slot = 0; slot < 2; ++slot)
         for (int k = 0; k < 3; ++k) {
@@ -451,6 +453,19 @@ void CarAudio::sirens(const std::vector<SirenSource>& sources, const glm::vec3& 
             v.cutoffHz = cutoff;
         }
     }
+}
+
+void CarAudio::helicopter(const glm::vec3& position, float rotor, float closing, bool paused, const glm::vec3& listener,
+                          const glm::vec3& listenerRight)
+{
+    const glm::vec3 d = position - listener;
+    const float len = glm::length(d);
+    LoopVoice& v = *m_helicopter;
+    // Heard blocks away, as a thud: the air takes the top off it first.
+    v.gain = paused || rotor < 0.05f ? 0.0f : 0.85f * rotor / (1.0f + (len / 130.0f) * (len / 130.0f));
+    v.pan = len > 0.5f ? glm::dot(d / len, listenerRight) * 0.6f : 0.0f;
+    v.cutoffHz = 14000.0f / (1.0f + len / 110.0f);
+    v.pitch = std::max(0.3f, rotor) * 343.0f / (343.0f - std::clamp(closing, -80.0f, 80.0f));
 }
 
 void CarAudio::events(const std::vector<HornEvent>& horns, const std::vector<glm::vec3>& shots, const glm::vec3& listener,
