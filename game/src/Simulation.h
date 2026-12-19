@@ -32,6 +32,7 @@
 #include <redline/physics/PhysicsWorld.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -330,6 +331,9 @@ public:
     const std::vector<std::pair<glm::vec3, float>>& powerSparks() const { return m_powerSparks; }
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
+    // Called every fixed step just before physics runs (things the game moves
+    // by hand, such as lift cars, move their bodies here). Gets the step's seconds.
+    std::function<void(float)> beforePhysicsStep;
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
     const redline::physics::HumanoidRig& rig() const { return m_rig; }

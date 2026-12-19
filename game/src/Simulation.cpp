@@ -1212,6 +1212,8 @@ void Simulation::step(const SimInput& rawInput)
         m_collision->update({m_player->feet()});
     }
 
+    if (beforePhysicsStep)
+        beforePhysicsStep(kStep);
     m_physics->step(kStep);
     m_player->afterPhysics();
     m_peds->afterPhysics();

@@ -128,3 +128,8 @@ target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+
+# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
+add_executable(RedlineTowerChecks TowerChecks.cpp)
+target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
