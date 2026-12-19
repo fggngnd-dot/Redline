@@ -947,26 +947,26 @@ void wildBlockDetails(MeshBuilder& mb, const World& w, const BlockPlan& b, bool 
             Random r(hashOf(b.seed, 79, i));
             fallenLog(mb, w, p, r);
         }
-    if (forCollision)
-        return;
-    const int bushes = int(cover * 34.0f) + rng.range(2, 6);
-    for (int i = 0; i < bushes; ++i)
-        if (spot(p, h)) {
-            Random r(hashOf(b.seed, 80, i));
-            bush(mb, {p.x, h - 0.1f, p.y}, r);
-        }
-    const int ferns = cover > 0.3f ? int(cover * 40.0f) : 0;
-    for (int i = 0; i < ferns; ++i)
-        if (spot(p, h)) {
-            Random r(hashOf(b.seed, 81, i));
-            fern(mb, {p.x, h - 0.02f, p.y}, r);
-        }
-    const int tufts = int((1.0f - cover) * 70.0f) + 10;
-    for (int i = 0; i < tufts; ++i)
-        if (spot(p, h)) {
-            Random r(hashOf(b.seed, 82, i));
-            grassTuft(mb, {p.x, h - 0.02f, p.y}, r, 1.0f - smooth(150.0f, 450.0f, h));
-        }
+    // Ferns, shrubs, saplings, fallen leaves and grass tufts are drawn by
+    // trees::UndergrowthField (prepared plants, dressed for the season).
+}
+
+void fernPlant(MeshBuilder& mb, glm::vec3 p, uint64_t seed)
+{
+    Random rng(seed);
+    fern(mb, p, rng);
+}
+
+void shrubPlant(MeshBuilder& mb, glm::vec3 p, uint64_t seed)
+{
+    Random rng(seed);
+    bush(mb, p, rng);
+}
+
+void tuftPlant(MeshBuilder& mb, glm::vec3 p, uint64_t seed, float lush)
+{
+    Random rng(seed);
+    grassTuft(mb, p, rng, lush);
 }
 
 } // namespace sandbox::wild

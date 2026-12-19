@@ -38,4 +38,11 @@ struct TreeSpot {
 // always stood.
 void wildTreeSpots(const World& world, const BlockPlan& block, std::vector<TreeSpot>& out);
 
+// The wild ground a countryside block looks after: the block itself, plus the
+// lane on its low-X and low-Z sides wherever no road runs there and the
+// neighbour is countryside too, so the woods don't
+// show a grid of empty strips from the air. Returns the low corner; the high
+// corner is the block's own.
+glm::vec2 wildGroundMin(const World& world, const BlockPlan& block);
+
 } // namespace sandbox::trees

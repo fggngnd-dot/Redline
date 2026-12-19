@@ -486,6 +486,8 @@ void grassTuft(MeshBuilder& mb, glm::vec3 base, uint64_t seed, int pic, float he
 
 redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
 {
+    // Cells are seeded by their number in the 15 km world (Random.h legacyBlock).
+    constexpr int kLegacyCellShift = int(kLegacyBlockShift * 78.0f / GrassField::kCell);
     MeshBuilder mb;
     if (surfaces().grassCards < 0)
         return std::move(mb.data());
@@ -497,7 +499,7 @@ redline::MeshData grassCell(const World& w, int cx, int cz, bool sparse)
     const int per = int(cell / spacing);
     for (int j = 0; j < per; ++j)
         for (int i = 0; i < per; ++i) {
-            Random rng(hashOf(0x6a55ULL, cx, cz, i, j));
+            Random rng(hashOf(0x6a55ULL, cx - kLegacyCellShift, cz - kLegacyCellShift, i, j));
             const glm::vec2 p = lo + (glm::vec2(float(i), float(j)) + glm::vec2(rng.unit(), rng.unit())) * spacing;
             float h = 0.0f;
             const float amount = amountAt(w, p, h, memo);
