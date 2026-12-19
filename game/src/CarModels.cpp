@@ -1400,6 +1400,242 @@ void fixWinding(MeshData& m, size_t firstIndex)
     }
 }
 
+// --- Tyre tread -----------------------------------------------------------------------------
+// Real tread is blocks of rubber standing up from the carcass: ribs running round the tyre,
+// split by circumferential grooves, cut across by lateral grooves and fine sipes. Each pattern
+// is built here as solid blocks (top, walls) over a groove floor, with the pitch lengths varied
+// the way tyre makers sequence them (so the tread doesn't hum at one note).
+enum class TreadPattern { Street, Performance, AllTerrain, Rib };
+
+namespace {
+struct TreadRib {
+    float u0, u1;          // across the crown, -1 (inside) .. 1 (outside)
+    float cut = 0.0f;      // lateral groove width (m); 0: a continuous rib
+    float slant = 0.0f;    // the lateral grooves' lean (metres along per metre across)
+    float phase = 0.0f;    // where in each pitch the groove falls (0..1)
+    float vee = 0.0f;      // directional: the slant flips sign across the centre (a chevron)
+    int sipes = 0;         // fine slits per block
+    float sipeSlant = 0.0f;
+    int every = 1;         // a lateral groove every N pitches (long blocks)
+};
+
+void emitQuad(redline::MeshBuilder& mb, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d,
+              const glm::vec3& outward, const glm::vec3& color)
+{
+    glm::vec3 n = glm::cross(b - a, c - a);
+    if (glm::length(n) < 1e-12f)
+        n = glm::cross(c - a, d - a);
+    if (glm::length(n) < 1e-12f)
+        return;
+    n = glm::normalize(n);
+    const bool flip = glm::dot(n, outward) < 0.0f;
+    if (flip)
+        n = -n;
+    const uint32_t i0 = mb.vertex(Vertex{a, n, color, float(Material::Plain), {0.0f, 0.0f}, -1.0f});
+    const uint32_t i1 = mb.vertex(Vertex{b, n, color, float(Material::Plain), {0.0f, 0.0f}, -1.0f});
+    const uint32_t i2 = mb.vertex(Vertex{c, n, color, float(Material::Plain), {0.0f, 0.0f}, -1.0f});
+    const uint32_t i3 = mb.vertex(Vertex{d, n, color, float(Material::Plain), {0.0f, 0.0f}, -1.0f});
+    auto& ix = mb.data().indices;
+    if (flip)
+        ix.insert(ix.end(), {i0, i2, i1, i0, i3, i2});
+    else
+        ix.insert(ix.end(), {i0, i1, i2, i0, i2, i3});
+}
+} // namespace
+
+TreadPattern treadFor(const CarDesign& d)
+{
+    if (d.livery == Livery::SemiTractor || d.livery == Livery::SchoolBus || d.livery == Livery::Garbage ||
+        d.livery == Livery::FireEngine || d.livery == Livery::Mixer || d.livery == Livery::DumpTruck ||
+        d.livery == Livery::TowTruck || d.livery == Livery::Sweeper || d.livery == Livery::RoadCrew ||
+        d.livery == Livery::Utility || d.livery == Livery::BoomTruck || trailerLivery(d.livery))
+        return TreadPattern::Rib;
+    const bool emergencyTruck = d.livery == Livery::Ambulance || d.livery == Livery::AnimalControl || d.livery == Livery::Coroner ||
+                                d.livery == Livery::Mail;
+    if (d.style == BodyStyle::Muscle || d.style == BodyStyle::Coupe)
+        return TreadPattern::Performance;
+    if ((d.style == BodyStyle::SUV || d.style == BodyStyle::Pickup) && !emergencyTruck)
+        return TreadPattern::AllTerrain;
+    return TreadPattern::Street;
+}
+
+// Adds the tread blocks of a tyre of outer radius R, the crown running x0..x1. `floorR`: the
+// bottom of the grooves (the carcass), which the tyre's own profile draws.
+void addTread(redline::MeshBuilder& mb, TreadPattern pattern, float R, float x0, float x1, float floorR, const glm::vec3& rubber)
+{
+    const float halfW = 0.5f * (x1 - x0), xc = 0.5f * (x0 + x1);
+    std::vector<TreadRib> ribs;
+    float pitch = 0.032f;
+    switch (pattern) {
+    case TreadPattern::Street: // all-season touring: four grooves, five ribs, sipes everywhere
+        pitch = 0.031f;
+        ribs = {{-1.00f, -0.64f, 0.0045f, 0.00f, 0.0f, 0.0f, 2, 0.05f},
+                {-0.54f, -0.14f, 0.0035f, 0.35f, 0.45f, 0.0f, 2, 0.45f},
+                {-0.06f, 0.06f, 0.0f, 0.0f, 0.0f, 0.0f, 3, 0.30f},
+                {0.14f, 0.54f, 0.0035f, 0.85f, -0.45f, 0.0f, 2, -0.45f},
+                {0.64f, 1.00f, 0.0045f, 0.50f, 0.0f, 0.0f, 2, -0.05f}};
+        break;
+    case TreadPattern::Performance: // asymmetric summer tyre: a solid outer shoulder for cornering, open inside for water
+        pitch = 0.036f;
+        ribs = {{-1.00f, -0.68f, 0.0050f, 0.00f, 0.30f, 0.0f, 0},
+                {-0.58f, -0.20f, 0.0040f, 0.40f, 0.70f, 0.0f, 1, 0.70f},
+                {-0.10f, 0.28f, 0.0030f, 0.75f, 0.90f, 0.0f, 0, 0.0f, 2},
+                {0.38f, 1.00f, 0.0030f, 0.20f, 0.12f, 0.0f, 0, 0.0f, 2}};
+        break;
+    case TreadPattern::AllTerrain: // chunky staggered blocks, wide voids, scalloped shoulders
+        pitch = 0.046f;
+        ribs = {{-1.00f, -0.58f, 0.0110f, 0.00f, 0.18f, 0.0f, 1, 0.1f},
+                {-0.46f, -0.06f, 0.0090f, 0.50f, -0.30f, 0.0f, 1, -0.3f},
+                {0.06f, 0.46f, 0.0090f, 0.00f, 0.30f, 0.0f, 1, 0.3f},
+                {0.58f, 1.00f, 0.0110f, 0.50f, -0.18f, 0.0f, 1, -0.1f}};
+        break;
+    case TreadPattern::Rib: // highway truck tyre: straight ribs with sipes, no lateral grooves
+        pitch = 0.028f;
+        ribs = {{-1.00f, -0.66f, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0.2f},
+                {-0.56f, -0.22f, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0.2f},
+                {-0.12f, 0.12f, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0.2f},
+                {0.22f, 0.56f, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0.2f},
+                {0.66f, 1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 1, 0.2f}};
+        break;
+    }
+    // Pitch sequencing: three lengths (0.87, 1, 1.13 of the base) in a fixed irregular order,
+    // fitted to whole pitches round the tyre.
+    const float circ = 2.0f * kPi * R;
+    static const float kSeq[] = {1.0f, 0.87f, 1.13f, 1.0f, 1.13f, 0.87f, 0.87f, 1.0f, 1.13f, 1.13f, 1.0f, 0.87f, 1.0f};
+    std::vector<float> starts;
+    {
+        std::vector<float> lens;
+        float total = 0.0f;
+        for (size_t k = 0; total < circ - 0.5f * pitch; ++k) {
+            lens.push_back(pitch * kSeq[k % (sizeof kSeq / sizeof kSeq[0])]);
+            total += lens.back();
+        }
+        float s = 0.0f;
+        for (float l : lens) {
+            starts.push_back(s);
+            s += l * circ / total;
+        }
+        starts.push_back(circ);
+    }
+    const int pitches = int(starts.size()) - 1;
+    const glm::vec3 top = rubber * 1.25f, wall = rubber * 0.75f, sipeDark = rubber * 0.35f;
+
+    // Radius of a block's top across the crown: a slight crown, rounding off at the shoulders.
+    auto topR = [&](float x) {
+        const float u = std::clamp((x - xc) / halfW, -1.0f, 1.0f);
+        const float edge = std::max(0.0f, std::abs(u) - 0.82f) / 0.18f;
+        return R - 0.0022f * u * u - (R - floorR) * 0.55f * edge * edge;
+    };
+    auto at = [&](float x, float s, float r) {
+        const float a = s / R;
+        return glm::vec3(x, r * std::cos(a), r * std::sin(a));
+    };
+    auto radial = [&](float s) {
+        const float a = s / R;
+        return glm::vec3(0.0f, std::cos(a), std::sin(a));
+    };
+    auto along = [&](float s) {
+        const float a = s / R;
+        return glm::vec3(0.0f, -std::sin(a), std::cos(a));
+    };
+
+    // One block: corners (xa, sa0) (xb, sb0) (xb, sb1) (xa, sa1), walls on every side.
+    auto block = [&](float xa, float xb, float sa0, float sb0, float sa1, float sb1, float floorAt) {
+        const int nu = std::max(2, int(std::ceil((xb - xa) / 0.012f)));
+        const int nv = std::max(1, int(std::ceil(std::max(sa1 - sa0, sb1 - sb0) / 0.010f)));
+        auto corner = [&](float fu, float fv) {
+            const float x = xa + (xb - xa) * fu;
+            const float s0 = sa0 + (sb0 - sa0) * fu, s1 = sa1 + (sb1 - sa1) * fu;
+            const float s = s0 + (s1 - s0) * fv;
+            return std::pair<float, float>{x, s};
+        };
+        for (int i = 0; i < nu; ++i)
+            for (int j = 0; j < nv; ++j) {
+                auto p00 = corner(float(i) / nu, float(j) / nv), p10 = corner(float(i + 1) / nu, float(j) / nv);
+                auto p11 = corner(float(i + 1) / nu, float(j + 1) / nv), p01 = corner(float(i) / nu, float(j + 1) / nv);
+                emitQuad(mb, at(p00.first, p00.second, topR(p00.first)), at(p10.first, p10.second, topR(p10.first)),
+                         at(p11.first, p11.second, topR(p11.first)), at(p01.first, p01.second, topR(p01.first)),
+                         radial(0.5f * (p00.second + p11.second)), top);
+            }
+        // Walls, each sampled like the top so it meets it edge to edge.
+        auto wallStrip = [&](float fu0, float fv0, float fu1, float fv1, int n, const glm::vec3& out2d /* (x, s) */) {
+            for (int k = 0; k < n; ++k) {
+                const float t0 = float(k) / n, t1 = float(k + 1) / n;
+                auto a = corner(fu0 + (fu1 - fu0) * t0, fv0 + (fv1 - fv0) * t0);
+                auto b = corner(fu0 + (fu1 - fu0) * t1, fv0 + (fv1 - fv0) * t1);
+                const float sm = 0.5f * (a.second + b.second);
+                const glm::vec3 outward = glm::vec3(out2d.x, 0.0f, 0.0f) + along(sm) * out2d.y;
+                emitQuad(mb, at(a.first, a.second, topR(a.first)), at(b.first, b.second, topR(b.first)),
+                         at(b.first, b.second, floorAt), at(a.first, a.second, floorAt), outward, wall);
+            }
+        };
+        // Outward directions in (x, s) for each edge, from the block's shape.
+        const float dsA = sa1 - sa0, dsB = sb1 - sb0;
+        (void)dsA;
+        (void)dsB;
+        const glm::vec2 e0{xb - xa, sb0 - sa0}, e1{xb - xa, sb1 - sa1};
+        wallStrip(0, 0, 1, 0, nu, glm::vec3(glm::normalize(glm::vec2(e0.y, -e0.x)), 0.0f)); // leading edge (low s)
+        wallStrip(0, 1, 1, 1, nu, glm::vec3(glm::normalize(glm::vec2(-e1.y, e1.x)), 0.0f)); // trailing edge
+        wallStrip(0, 0, 0, 1, nv, glm::vec3(-1.0f, 0.0f, 0.0f));                          // inside edge
+        wallStrip(1, 0, 1, 1, nv, glm::vec3(1.0f, 0.0f, 0.0f));                           // outside edge
+    };
+    // A sipe: a fine dark slit across a block (drawn as its dark floor just below the top).
+    auto sipe = [&](float xa, float xb, float s, float slant, float width) {
+        const float sa = s + slant * (xa - xc) * 0.0f, sx = slant * (xb - xa);
+        const float r = 0.0f;
+        (void)r;
+        const glm::vec3 a = at(xa, sa - 0.5f * width, topR(xa) + 0.0004f), b = at(xb, sa + sx - 0.5f * width, topR(xb) + 0.0004f);
+        const glm::vec3 c = at(xb, sa + sx + 0.5f * width, topR(xb) + 0.0004f), dd = at(xa, sa + 0.5f * width, topR(xa) + 0.0004f);
+        emitQuad(mb, a, b, c, dd, radial(sa), sipeDark);
+    };
+
+    for (const TreadRib& rib : ribs) {
+        float xa = xc + rib.u0 * halfW, xb = xc + rib.u1 * halfW;
+        const float ribMid = 0.5f * (xa + xb);
+        // The lean of this rib's lateral grooves (a chevron flips it across the centre).
+        const float slant = rib.slant + (ribMid < xc ? -rib.vee : rib.vee);
+        if (rib.cut <= 0.0f) {
+            // Continuous rib: one block per pitch, butted end to end (no cut walls between them:
+            // draw the rib as one long block split only for curvature), sipes across it.
+            for (int p = 0; p < pitches; ++p) {
+                const float s0 = starts[size_t(p)], s1 = starts[size_t(p) + 1];
+                const int nu = std::max(2, int(std::ceil((xb - xa) / 0.012f)));
+                for (int i = 0; i < nu; ++i) {
+                    const float xA = xa + (xb - xa) * float(i) / nu, xB = xa + (xb - xa) * float(i + 1) / nu;
+                    emitQuad(mb, at(xA, s0, topR(xA)), at(xB, s0, topR(xB)), at(xB, s1, topR(xB)), at(xA, s1, topR(xA)), radial(0.5f * (s0 + s1)),
+                             top);
+                }
+                emitQuad(mb, at(xa, s0, topR(xa)), at(xa, s1, topR(xa)), at(xa, s1, floorR), at(xa, s0, floorR), glm::vec3(-1, 0, 0), wall);
+                emitQuad(mb, at(xb, s0, topR(xb)), at(xb, s1, topR(xb)), at(xb, s1, floorR), at(xb, s0, floorR), glm::vec3(1, 0, 0), wall);
+                for (int k = 0; k < rib.sipes; ++k)
+                    sipe(xa + 0.002f, xb - 0.002f, s0 + (s1 - s0) * (float(k) + 0.5f) / float(rib.sipes), rib.sipeSlant, 0.0012f);
+            }
+            continue;
+        }
+        // Blocks between lateral grooves.
+        const int every = std::max(1, rib.every);
+        for (int p = 0; p < pitches; p += every) {
+            const int q = std::min(p + every, pitches);
+            const float g0 = starts[size_t(p)] + (starts[size_t(std::min(p + 1, pitches))] - starts[size_t(p)]) * rib.phase;
+            const float g1 = q < pitches ? starts[size_t(q)] + (starts[size_t(std::min(q + 1, pitches))] - starts[size_t(q)]) * rib.phase
+                                         : circ + (starts[1] - starts[0]) * rib.phase;
+            // Groove centre line s = g + slant * (x - ribMid); the block runs from one groove's
+            // trailing wall to the next one's leading wall.
+            const float h = 0.5f * rib.cut;
+            const float sa0 = g0 + slant * (xa - ribMid) + h, sb0 = g0 + slant * (xb - ribMid) + h;
+            const float sa1 = g1 + slant * (xa - ribMid) - h, sb1 = g1 + slant * (xb - ribMid) - h;
+            if (sa1 - sa0 < 0.004f || sb1 - sb0 < 0.004f)
+                continue;
+            block(xa, xb, sa0, sb0, sa1, sb1, floorR);
+            for (int k = 0; k < rib.sipes; ++k) {
+                const float f = (float(k) + 1.0f) / float(rib.sipes + 1);
+                const float sm = sa0 + (sa1 - sa0) * f;
+                sipe(xa + 0.002f, xb - 0.002f, sm, rib.sipeSlant + (sb0 - sa0) / std::max(xb - xa, 1e-4f) * 0.0f + slant, 0.0012f);
+            }
+        }
+    }
+}
+
 MeshData buildWheel(const CarDesign& d, bool far)
 {
     redline::MeshBuilder mb;
@@ -1419,25 +1655,19 @@ MeshData buildWheel(const CarDesign& d, bool far)
             tyre.push_back({side * (hw - 0.01f + bulge - 0.012f * (1.0f - u)), r});
         }
     };
+    // New tread is about 8.5 mm deep on a car, 12 on a light truck's all-terrain, 15 on a truck's.
+    const TreadPattern pattern = treadFor(d);
+    const float treadDepth = pattern == TreadPattern::Rib ? 0.015f : pattern == TreadPattern::AllTerrain ? 0.012f : 0.0085f;
+    const float floorR = R - treadDepth;
     sidewall(-1.0f, true);
-    tyre.push_back({-hw + 0.012f, R - 0.008f});
     if (far) {
+        tyre.push_back({-hw + 0.012f, R - 0.008f});
         tyre.push_back({hw - 0.012f, R - 0.008f});
     } else {
-        // Tread with four grooves running around.
-        const float x0 = -hw + 0.03f, x1 = hw - 0.03f;
-        tyre.push_back({x0, R});
-        const int grooves = 4;
-        for (int gi = 0; gi < grooves; ++gi) {
-            const float gx = x0 + (x1 - x0) * (float(gi) + 0.5f) / float(grooves);
-            tyre.push_back({gx - 0.008f, R});
-            tyre.push_back({gx - 0.006f, R - 0.009f});
-            tyre.push_back({gx + 0.006f, R - 0.009f});
-            tyre.push_back({gx + 0.008f, R});
-        }
-        tyre.push_back({x1, R});
+        // The carcass under the tread: the grooves' floor, from shoulder to shoulder.
+        tyre.push_back({-hw + 0.012f, floorR});
+        tyre.push_back({hw - 0.012f, floorR});
     }
-    tyre.push_back({hw - 0.012f, R - 0.008f});
     sidewall(1.0f, false);
     const size_t firstTyreIndex = mb.data().indices.size();
     const size_t firstTyreVertex = mb.vertexCount();
@@ -1445,20 +1675,21 @@ MeshData buildWheel(const CarDesign& d, bool far)
     revolve(mb, tyre, tyreSegments, rubber, Material::Plain, 0.0f);
     fixWinding(mb.data(), firstTyreIndex);
     if (!far) {
-        // Tread blocks: every other step around the tread is a dark sipe; the
-        // sidewall is a shade lighter, worn rubber, with a raised ring of "lettering".
+        // The groove floor in shadow; the sidewall a shade lighter, worn rubber, with a raised
+        // ring of "lettering".
         const size_t n = tyre.size();
         for (size_t v = firstTyreVertex; v < mb.vertexCount(); ++v) {
             Vertex& vx = mb.data().vertices[v];
             const size_t s = (v - firstTyreVertex) / n;
             const float r = glm::length(glm::vec2(vx.position.y, vx.position.z));
-            if (r > R - 0.012f)
-                vx.color = (s % 2 == 0) ? rubber * 0.45f : rubber;
+            if (r > floorR - 0.004f)
+                vx.color = rubber * 0.55f;
             else if (r > rr + 0.05f && r < rr + 0.075f && std::abs(vx.position.x) > hw - 0.02f)
                 vx.color = (s % 6 < 4) ? glm::vec3(0.11f, 0.11f, 0.115f) : rubber * 1.3f;
             else
                 vx.color = rubber * 1.3f;
         }
+        addTread(mb, pattern, R, -hw + 0.012f, hw - 0.012f, floorR, rubber);
     }
 
     // --- Rim ---

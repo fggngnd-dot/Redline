@@ -1,9 +1,33 @@
 {
   "_about": "Hondon't Civic Duty: a sharp little hatch. Narrow lamps that wrap into the fenders, a honeycomb mouth.",
-  "charLine": 0.64, "charSharp": 0.85,
-  "head": {"x": 0.7, "y": 0.06, "rx": 0.25, "ry": 0.032, "p": 3.0, "sweep": 0.045, "taper": 0.55, "projectors": 3, "drl": "brow"},
-  "grille": {"rx": 0.32, "top": 0.1, "bottom": 0.16, "p": 6.0, "pattern": "honeycomb", "chromeSurround": false},
-  "intake": {"rx": 0.7, "y": 0.1, "ry": 0.06, "p": 5.0},
+  "charLine": 0.64,
+  "charSharp": 0.85,
+  "head": {
+    "x": 0.7,
+    "y": 0.06,
+    "rx": 0.25,
+    "ry": 0.032,
+    "p": 3.0,
+    "sweep": 0.045,
+    "taper": 0.55,
+    "projectors": 3,
+    "drl": "brow"
+  },
+  "grille": {
+    "rx": 0.32,
+    "top": 0.1,
+    "bottom": 0.16,
+    "p": 6.0,
+    "pattern": "honeycomb",
+    "chromeSurround": false
+  },
+  "intake": {
+    "rx": 0.7,
+    "y": 0.1,
+    "ry": 0.06,
+    "p": 5.0
+  },
   "spoiler": false,
-  "interior": "dark"
+  "interior": "dark",
+  "intercooler": true
 }

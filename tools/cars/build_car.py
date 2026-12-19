@@ -113,6 +113,7 @@ STYLE_DEFAULTS = {
     "spoiler": False,
     "hoodScoop": False,
     "roofRails": False,
+    "intercooler": False,      # a turbo's intercooler, seen through the lower intake
 }
 
 CLASS_STYLES = {
@@ -900,7 +901,10 @@ def add_grille(part, surf, design, style):
         return 0.0105 if lk_here[0] == PLAIN and lk_here[1][0] < 0.02 else 0.006  # backing deeper than the bars
 
     if pat != "closed":  # a closed nose is just the paint
-        lay_patch(part, surf, f, lk, 1, rings=40, around=160, lift=0.012, depth=depth)
+        # Only the surround is laid on: the opening itself is cut through the shell and the
+        # grille built from real bars in it (add_front_end).
+        lay_patch(part, surf, f, lambda r, a: surround if r > 0.92 else None, 1, rings=40, around=160, lift=0.012,
+                  depth=depth)
     # Lower intake across the bumper.
     it = style["intake"]
     shape = {"x": 0.0, "y": beltY - (d["bumperFront"] + it["y"]), "rx": it["rx"], "ry": it["ry"], "p": it["p"]}
@@ -913,8 +917,7 @@ def add_grille(part, surf, design, style):
         return look(METAL, (0.05, 0.05, 0.055), 0.35) if ((x * 1000) % 16 < 4 or (y * 1000) % 16 < 4) else \
             look(PLAIN, (0.006, 0.006, 0.007))
 
-    lay_patch(part, surf, f2, lk2, 1, rings=14, around=128, lift=0.009,
-              depth=lambda r, a: 0.0 if r > 0.9 else (0.0075 if lk2(r, a)[0] == PLAIN else 0.004))
+    lay_patch(part, surf, f2, lambda r, a: L_TRIM if r > 0.9 else None, 1, rings=14, around=128, lift=0.009)
     if style["fogs"]:
         for side in (1.0, -1.0):
             fs = {"x": it["rx"] * 0.92 + 0.08, "y": beltY - (d["bumperFront"] + it["y"]), "rx": 0.055, "ry": 0.022, "p": 2.5}
@@ -923,31 +926,476 @@ def add_grille(part, surf, design, style):
                       lift=0.0025, side=side)
 
 
-def add_plate(part, surf, design, end, y, seed=7):
-    """A Kaskaw plate (30 x 15 cm): white, the state band in blue across the top, seven stamped
-    characters (a 5 x 7 dot pattern each, from the seed)."""
-    shape = {"x": 0.0, "y": 0.0, "rx": 0.153 / design.W, "ry": 0.076, "p": 16.0}
-    f = outline(shape, design.W, y, end)
+# ---------------------------------------------------------------------------
+# The front end behind the grille: real openings in the shell, ducts, a grille you can see
+# through, and the cooling stack behind it (A/C condenser, radiator with its end tanks and
+# fan, an intercooler down in the lower intake on turbo cars).
+
+L_DUCT = look(PLAIN, (0.016, 0.016, 0.018))
+L_CORE_TUBE = look(METAL, (0.72, 0.73, 0.75), 0.4)
+L_CORE_FIN = look(METAL, (0.50, 0.51, 0.52), 0.5)
+L_COND_TUBE = look(METAL, (0.62, 0.63, 0.65), 0.45)
+L_COND_FIN = look(METAL, (0.36, 0.37, 0.38), 0.55)
+L_TANK = look(PLAIN, (0.03, 0.03, 0.032))
+L_IC_BAR = look(METAL, (0.78, 0.79, 0.8), 0.3)
+L_IC_FIN = look(METAL, (0.5, 0.51, 0.52), 0.45)
+L_IC_TANK = look(METAL, (0.55, 0.55, 0.56), 0.45)
+L_SHROUD = look(PLAIN, (0.012, 0.012, 0.013))
+# Light comes in through the grille more than a cavity's ambient occlusion lets on: the
+# cooling stack keeps at least this much of its colour.
+STACK_COLOURS = {L_CORE_TUBE[1], L_CORE_FIN[1], L_COND_TUBE[1], L_COND_FIN[1], L_IC_BAR[1], L_IC_FIN[1]}
+
+
+def flat_box(part, centre, axes, half, lk, faces=(True,) * 6):
+    """An oriented box with flat faces: axes = 3 unit vectors (columns), half = half sizes.
+    faces: +a0, -a0, +a1, -a1, +a2, -a2 (leave hidden ones out)."""
+    c = np.asarray(centre, float)
+    A = [np.asarray(a, float) for a in axes]
+    h = half
+    k = 0
+    for i in range(3):
+        for sgn in (1.0, -1.0):
+            if faces[k]:
+                n = A[i] * sgn
+                j, l = (i + 1) % 3, (i + 2) % 3
+                f = c + n * h[i]
+                u, v = A[j] * h[j], A[l] * h[l]
+                q = [f - u - v, f + u - v, f + u + v, f - u + v]
+                vs = [part.vertex(p, n, lk) for p in q]
+                fn = np.cross(q[1] - q[0], q[2] - q[0])
+                if np.dot(fn, n) >= 0:
+                    part.tri(vs[0], vs[1], vs[2])
+                    part.tri(vs[0], vs[2], vs[3])
+                else:
+                    part.tri(vs[0], vs[2], vs[1])
+                    part.tri(vs[0], vs[3], vs[2])
+            k += 1
+
+
+def quad_both(part, q, lk):
+    """A thin plate seen from both sides (two faces)."""
+    q = [np.asarray(p, float) for p in q]
+    n = norm(np.cross(q[1] - q[0], q[2] - q[0]))
+    for s in (1.0, -1.0):
+        vs = [part.vertex(p, n * s, lk) for p in q]
+        if s > 0:
+            part.tri(vs[0], vs[1], vs[2])
+            part.tri(vs[0], vs[2], vs[3])
+        else:
+            part.tri(vs[0], vs[2], vs[1])
+            part.tri(vs[0], vs[3], vs[2])
+
+
+def outline_norm(shape, W, beltY, x, y):
+    """How far (x, y) is out along a lamp/grille outline: < 1 inside (the superellipse's own measure)."""
+    cx = shape["x"] * W
+    cy = beltY - shape["y"]
+    rx = shape["rx"] * W
+    ry = shape["ry"]
+    p = shape["p"]
+    u = abs(x - cx) / max(rx, 1e-4)
+    v = abs(y - cy) / max(ry, 1e-4)
+    return (u ** p + v ** p) ** (1.0 / p)
+
+
+def grille_shapes(design, style):
+    """The openings in the nose: [(shape, beltY, kind)] for the grille (if open) and the lower intake."""
+    d = design.d
+    W = design.W
+    g = dict(style["grille"])
+    if not d["grille"]:
+        g["pattern"] = "closed"
+    noseY = d["noseHeight"]
+    top = noseY - g["top"]
+    bot = max(d["bumperFront"] + 0.1, noseY - g["bottom"] - 0.12)
+    out = []
+    if g["pattern"] != "closed":
+        out.append(({"x": 0.0, "y": noseY - 0.5 * (top + bot), "rx": g["rx"], "ry": 0.5 * (top - bot), "p": g["p"]},
+                    noseY, "grille"))
+    it = style["intake"]
+    out.append(({"x": 0.0, "y": noseY - (d["bumperFront"] + it["y"]), "rx": it["rx"], "ry": it["ry"], "p": it["p"]},
+                noseY, "intake"))
+    return out
+
+
+def cut_openings(body, design, style, inside=0.985):
+    """Takes the paint out of the grille and intake openings (shell triangles facing forward
+    whose corners all lie inside an outline). The surround laid over the edge hides the steps."""
+    W = design.W
+    shapes = grille_shapes(design, style)
+    P = np.array(body.p)
+    N = np.array(body.n)
+    keep = []
+    removed = 0
+    for tri in body.tris:
+        drop = False
+        if all(N[v][2] > 0.15 and P[v][2] > 0.0 for v in tri):
+            for shape, beltY, _ in shapes:
+                if all(outline_norm(shape, W, beltY, P[v][0], P[v][1]) < inside for v in tri):
+                    drop = True
+                    break
+        if drop:
+            removed += 1
+        else:
+            keep.append(tri)
+    body.tris = keep
+    return removed
+
+
+def _ring(surf, f, r, around, side=1.0):
+    pts = []
+    for ai in range(around):
+        a = 2 * math.pi * ai / around
+        x, y = f(r, a)
+        p, n = surf.hit(np.array([x * side, y, 4.0]), np.array([0.0, 0.0, -1.0]))
+        pts.append(p)
+    return pts
+
+
+def _face_z(surf, x, y):
+    p, _ = surf.hit(np.array([x, y, 4.0]), np.array([0.0, 0.0, -1.0]))
+    return None if p is None else float(p[2])
+
+
+def add_duct(part, ring, back_z, centre, grow=1.06):
+    """Dark walls from the opening's edge straight back to the cooling stack."""
+    n = len(ring)
+    cx, cy = centre
+    for k in range(n):
+        a, b = ring[k], ring[(k + 1) % n]
+        if a is None or b is None:
+            continue
+        a2 = np.array([cx + (a[0] - cx) * grow, cy + (a[1] - cy) * grow, back_z])
+        b2 = np.array([cx + (b[0] - cx) * grow, cy + (b[1] - cy) * grow, back_z])
+        q = [a, b, b2, a2]
+        mid = 0.25 * (a + b + a2 + b2)
+        inward = norm(np.array([cx - mid[0], cy - mid[1], 0.0]))
+        vs = [part.vertex(p, inward, L_DUCT) for p in q]
+        part.tri(vs[0], vs[1], vs[2])
+        part.tri(vs[0], vs[2], vs[3])
+
+
+def add_core(part, x0, x1, y0, y1, z, depth, tube_pitch, fin_pitch, lk_tube, lk_fin, fine, tanks=True):
+    """A heat exchanger core facing forward at z (its face), `depth` deep: flat tubes across,
+    fins standing between them (vertical plates), plastic end tanks at the sides."""
+    zc = z - 0.5 * depth
+    # The back plate: dark, closes the view.
+    flat_box(part, (0.5 * (x0 + x1), 0.5 * (y0 + y1), z - depth - 0.002), np.eye(3), (0.5 * (x1 - x0), 0.5 * (y1 - y0), 0.002),
+             L_SHROUD, faces=(False, False, False, False, True, False))
+    # Fins: vertical plates through the whole core (between the tubes they're what you see).
+    fp = fin_pitch if fine else fin_pitch * 3.0
+    x = x0 + 0.5 * fp
+    while x < x1:
+        quad_both(part, [(x, y0, z - 0.0015), (x, y1, z - 0.0015), (x, y1, z - depth), (x, y0, z - depth)], lk_fin)
+        x += fp
+    # Tubes: flat bars across, their noses just proud of the fins.
+    y = y0 + 0.5 * tube_pitch
+    th = 0.0018 if fine else 0.0025
+    while y < y1:
+        flat_box(part, (0.5 * (x0 + x1), y, zc), np.eye(3), (0.5 * (x1 - x0), th, 0.5 * depth), lk_tube,
+                 faces=(False, False, True, True, True, False))
+        y += tube_pitch
+    if tanks:
+        for sx in (x0 - 0.035, x1 + 0.035):
+            flat_box(part, (sx, 0.5 * (y0 + y1), zc - 0.005), np.eye(3), (0.035, 0.5 * (y1 - y0) + 0.02, 0.5 * depth + 0.01),
+                     L_TANK)
+
+
+def add_fan(part, cx, cy, z, radius, blades=7):
+    """The electric fan behind the radiator: hub, swept blades, a shroud ring."""
+    tube(part, [(cx, cy, z + 0.01), (cx, cy, z - 0.04)], radius * 0.22, L_SHROUD, sides=16)
+    for b in range(blades):
+        a0 = 2 * math.pi * b / blades
+        pts = []
+        for t in np.linspace(0.0, 1.0, 5):
+            r = radius * (0.22 + 0.76 * t)
+            a = a0 + 0.35 * t
+            pts.append((r, a))
+        quad_strip = []
+        for r, a in pts:
+            w = 0.26 + 0.1 * (r / radius)
+            quad_strip.append(((cx + r * math.cos(a - w * 0.5), cy + r * math.sin(a - w * 0.5), z),
+                               (cx + r * math.cos(a + w * 0.5), cy + r * math.sin(a + w * 0.5), z - 0.012)))
+        for k in range(len(quad_strip) - 1):
+            (a0p, a1p), (b0p, b1p) = quad_strip[k], quad_strip[k + 1]
+            quad_both(part, [a0p, b0p, b1p, a1p], L_SHROUD)
+
+
+def add_grille_bars(part, surf, f, shape, W, beltY, pattern, fine, lk_bar, setback=0.012):
+    """The grille itself, built from real bars: you see the radiator between them."""
+    cx = shape["x"] * W
+    cy = beltY - shape["y"]
+    rx = shape["rx"] * W
+    ry = shape["ry"]
+    inside = lambda x, y: outline_norm(shape, W, beltY, x, y) < 0.965
+
+    zcache = {}
+
+    def zat(x, y):
+        key = (round(x, 3), round(y, 3))
+        if key not in zcache:
+            z = _face_z(surf, x, y)
+            zcache[key] = z
+        return zcache[key]
+
+    def bar(p0, p1, thick, deep, up=None):
+        """A straight bar between two face points (thick across, deep going back)."""
+        a, b = np.asarray(p0, float), np.asarray(p1, float)
+        t = norm(b - a)
+        back = np.array([0.0, 0.0, -1.0])
+        side = norm(np.cross(back, t))
+        c = 0.5 * (a + b) + back * 0.5 * deep
+        flat_box(part, c, np.column_stack([t, side, back]).T, (0.5 * np.linalg.norm(b - a), 0.5 * thick, 0.5 * deep), lk_bar,
+                 faces=(False, False, True, True, False, True))
+
+    def face_point(x, y):
+        z = zat(x, y)
+        return None if z is None else np.array([x, y, z - setback])
+
+    step = 1.0 if fine else 2.0
+    if pattern in ("mesh",):
+        # Diamond wire mesh: two families of bars at +-45 degrees.
+        pitch = 0.017 * step
+        for sgn in (1.0, -1.0):
+            k = -int((rx + ry) / pitch) - 2
+            while k * pitch < rx + ry + pitch:
+                # Line: x - sgn*y = k*pitch (relative to centre); walk along it in short segments.
+                c0 = k * pitch
+                seg = []
+                tt = -ry - 0.02
+                while tt <= ry + 0.02:
+                    y = cy + tt
+                    x = cx + c0 + sgn * tt
+                    seg.append((x, y))
+                    tt += pitch * 0.5
+                for (xa, ya), (xb, yb) in zip(seg, seg[1:]):
+                    if inside(xa, ya) and inside(xb, yb):
+                        pa, pb = face_point(xa, ya), face_point(xb, yb)
+                        if pa is not None and pb is not None:
+                            bar(pa, pb, 0.0032, 0.007)
+                k += 1
+    elif pattern == "honeycomb":
+        # Hexagonal cells (flat-topped), each wall a thin plate 14 mm deep.
+        s = 0.0145 * step  # cell edge
+        hw = math.sqrt(3) * s
+        rows = int(2 * ry / (1.5 * s)) + 3
+        cols = int(2 * rx / hw) + 3
+        done = set()
+        for r in range(-rows // 2 - 1, rows // 2 + 2):
+            for c in range(-cols // 2 - 1, cols // 2 + 2):
+                hx = cx + c * hw + (0.5 * hw if r % 2 else 0.0)
+                hy = cy + r * 1.5 * s
+                corners = [(hx + s * math.cos(math.radians(60 * i + 30)), hy + s * math.sin(math.radians(60 * i + 30)))
+                           for i in range(6)]
+                for i in range(6):
+                    a, b = corners[i], corners[(i + 1) % 6]
+                    key = tuple(sorted([(round(a[0], 4), round(a[1], 4)), (round(b[0], 4), round(b[1], 4))]))
+                    if key in done:
+                        continue
+                    done.add(key)
+                    if inside(*a) and inside(*b):
+                        pa, pb = face_point(*a), face_point(*b)
+                        if pa is not None and pb is not None:
+                            bar(pa, pb, 0.0028, 0.014)
+    elif pattern in ("bars", "slats", "split"):
+        pitch = {"bars": 0.045, "slats": 0.022, "split": 0.03}[pattern]
+        height = {"bars": 0.013, "slats": 0.0065, "split": 0.009}[pattern]
+        deep = {"bars": 0.03, "slats": 0.02, "split": 0.022}[pattern]
+        y = cy - ry + 0.5 * pitch
+        while y < cy + ry:
+            # A blade across, following the face, tilted a little so it sheds water.
+            xs = np.linspace(cx - rx, cx + rx, int(2 * rx / (0.02 * step)) + 2)
+            pts = [face_point(x, y) if inside(x, y) else None for x in xs]
+            for pa, pb in zip(pts, pts[1:]):
+                if pa is None or pb is None:
+                    continue
+                t = norm(pb - pa)
+                c = 0.5 * (pa + pb) + np.array([0.0, 0.0, -0.5 * deep])
+                up = norm(np.array([0.0, 1.0, 0.18]))
+                back = norm(np.cross(t, up))
+                if back[2] > 0:
+                    back = -back
+                flat_box(part, c, np.column_stack([t, up, back]).T, (0.5 * np.linalg.norm(pb - pa), 0.5 * height, 0.5 * deep),
+                         lk_bar, faces=(False, False, True, True, True, False))
+            y += pitch
+        if pattern == "split":
+            # The painted bar down the middle, between the two halves.
+            pts = [face_point(cx, yy) for yy in np.linspace(cy - ry, cy + ry, 12) if inside(cx, yy)]
+            for pa, pb in zip(pts, pts[1:]):
+                if pa is not None and pb is not None:
+                    flat_box(part, 0.5 * (pa + pb) + np.array([0.0, 0.0, 0.004]), np.eye(3),
+                             (0.028, 0.5 * abs(pb[1] - pa[1]) + 0.001, 0.016), L_PAINT,
+                             faces=(True, True, False, False, True, False))
+
+
+def add_front_end(part, surf, design, style, fine):
+    """Behind the openings: the duct, the grille bars, and the cooling stack."""
+    d = design.d
+    W = design.W
+    shapes = grille_shapes(design, style)
+    if not shapes:
+        return
+    pattern = style["grille"]["pattern"] if d["grille"] else "closed"
+    turbo = style.get("intercooler", False)
+    # Where the faces are: the cooling stack stands a hand's width behind the deepest opening.
+    rings = []
+    zs = []
+    for shape, beltY, kind in shapes:
+        f = outline(shape, W, beltY, 1)
+        ring = _ring(surf, f, 0.965, 96 if fine else 48)
+        rings.append((shape, beltY, kind, ring))
+        zs += [p[2] for p in ring if p is not None]
+    if not zs:
+        return
+    z_stack = min(zs) - (0.13 if fine else 0.13)
+    # The stack covers every opening (and then some), inside the body's width.
+    xs, ys = [], []
+    for shape, beltY, kind, ring in rings:
+        for p in ring:
+            if p is not None:
+                xs.append(abs(p[0]))
+                ys.append(p[1])
+    half = min(max(xs) * 1.08 + 0.02, W - 0.12)
+    y_lo, y_hi = min(ys) - 0.03, max(ys) + 0.03
+    for shape, beltY, kind, ring in rings:
+        cx, cy = shape["x"] * W, beltY - shape["y"]
+        back = z_stack + 0.003
+        if kind == "intake" and turbo:
+            back = min(p[2] for p in ring if p is not None) - 0.07  # the intercooler sits up in the intake
+        add_duct(part, ring, back, (cx, cy))
+        f = outline(shape, W, beltY, 1)
+        if kind == "grille":
+            lk_bar = look(METAL, (0.06, 0.06, 0.065), 0.35)
+            if pattern == "bars":
+                lk_bar = L_CHROME if style["grille"].get("chromeSurround") else look(METAL, (0.42, 0.43, 0.45), 0.3)
+            add_grille_bars(part, surf, f, shape, W, beltY, pattern, fine, lk_bar)
+        else:
+            add_grille_bars(part, surf, f, shape, W, beltY, "mesh" if fine else "mesh", fine,
+                            look(METAL, (0.05, 0.05, 0.055), 0.4), setback=0.010)
+            if turbo:
+                iw = min(shape["rx"] * W * 0.82, 0.36)
+                iy0, iy1 = cy - shape["ry"] * 0.95, cy + shape["ry"] * 0.95
+                zf = back - 0.002
+                add_core(part, -iw, iw, iy0 - 0.02, iy1 + 0.02, zf, 0.065, 0.0085, 0.004, L_IC_BAR, L_IC_FIN, fine, tanks=False)
+                for sx in (-1.0, 1.0):
+                    flat_box(part, (sx * (iw + 0.04), cy, zf - 0.035), np.eye(3), (0.04, 0.5 * (iy1 - iy0) + 0.035, 0.04), L_IC_TANK)
+                    tube(part, [(sx * (iw + 0.04), cy + 0.06, zf - 0.05), (sx * (iw + 0.05), cy + 0.16, zf - 0.12),
+                                (sx * (iw - 0.02), cy + 0.26, zf - 0.2)], 0.032, L_IC_TANK, sides=12)
+    # A/C condenser at the front of the stack, the radiator close behind, then the fan shroud.
+    add_core(part, -half, half, y_lo, y_hi, z_stack, 0.016, 0.0095, 0.0024, L_COND_TUBE, L_COND_FIN, fine, tanks=False)
+    rz = z_stack - 0.035
+    add_core(part, -half + 0.05, half - 0.05, y_lo + 0.01, y_hi - 0.01, rz, 0.032, 0.011, 0.0021, L_CORE_TUBE, L_CORE_FIN,
+             fine, tanks=True)
+    # Radiator cap and the top hose.
+    tube(part, [(half - 0.08, y_hi + 0.02, rz - 0.016), (half - 0.08, y_hi + 0.06, rz - 0.016)], 0.022, L_TANK, sides=12)
+    tube(part, [(-half + 0.06, y_hi - 0.02, rz - 0.05), (-half + 0.12, y_hi + 0.03, rz - 0.15), (-0.1, y_hi + 0.04, rz - 0.3)],
+         0.019, L_TANK, sides=10)
+    sz = rz - 0.06
+    flat_box(part, (0.0, 0.5 * (y_lo + y_hi), sz), np.eye(3), (half + 0.02, 0.5 * (y_hi - y_lo) + 0.03, 0.004), L_SHROUD,
+             faces=(False, False, False, False, True, False))
+    if fine:
+        r = min(0.5 * (y_hi - y_lo), 0.5 * half) * 0.9
+        for sx in ((-0.5 * half, 0.5 * half) if half > 2.2 * r else (0.0,)):
+            add_fan(part, sx, 0.5 * (y_lo + y_hi), sz + 0.03, r)
+
+
+FONT_5X7 = {
+    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    "3": ["11111", "00010", "00100", "00010", "00001", "10001", "01110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    "D": ["11100", "10010", "10001", "10001", "10001", "10010", "11100"],
+    "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "G": ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+    "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "J": ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    "N": ["10001", "10001", "11001", "10101", "10011", "10001", "10001"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    " ": ["00000"] * 7,
+}
+
+
+def plate_text(seed):
+    """A Kaskaw passenger plate: two letters, a space, five digits (no I, O or Q: they read as 1 and 0)."""
     rng = np.random.default_rng(seed)
-    glyphs = rng.random((7, 7, 5)) < 0.45
+    letters = "ABCDEFGHJKLMNPRSTUVWXYZ"
+    return "".join(rng.choice(list(letters), 2)) + " " + "".join(str(int(v)) for v in rng.integers(0, 10, 5))
 
-    def lk(r, a):
-        if r > 0.96:
-            return L_TRIM
-        x, yy = f(r, a)
-        yy -= y
-        if yy > 0.045:
-            return look(PLAIN, PLATE_BAND)
-        if -0.045 < yy < 0.03 and abs(x) < 0.126:
-            cell = int((x + 0.126) / 0.036)
-            cx = (x + 0.126) / 0.036 - cell
-            col = int(cx * 6.0) - 0
-            row = int((0.03 - yy) / 0.075 * 7)
-            if 0 <= col < 5 and 0 <= row < 7 and 0 <= cell < 7 and glyphs[cell, row, col]:
-                return look(PLAIN, (0.08, 0.08, 0.1))
-        return look(PLAIN, PLATE)
 
-    lay_patch(part, surf, f, lk, end, rings=24, around=160, lift=0.006)
+def add_plate(part, surf, design, end, y, seed=7):
+    """A Kaskaw plate (30 x 15 cm): white, the state's name in the blue band across the top, the
+    number stamped in dark blue across the middle, a thin border."""
+    text = plate_text(seed + int(design.W * 1000))
+    band_text = "KASKAW"
+    # Characters 6.6 cm tall, 3.6 cm advance (as real plates are: ~70 mm tall).
+    ch, adv, cw = 0.066, 0.034, 0.026
+
+    # The plate's plane, from its middle: a flat stamped sheet on a dark backing.
+    c, n = surf.hit(np.array([0.0, y, end * 4.0]), np.array([0.0, 0.0, -end]))
+    if c is None:
+        return
+    face = c + n * 0.0062
+    right = norm(np.cross(np.array([0.0, 1.0, 0.0]), n))  # across the plate as you face it
+    up = norm(np.cross(n, right))
+    flat_box(part, face - n * 0.003, (right, up, n), (0.159, 0.082, 0.003), L_TRIM)  # the bracket behind it
+    flat_box(part, face + up * (-0.012), (right, up, n), (0.152, 0.064, 0.0004), look(PLAIN, PLATE),
+             faces=(True, True, True, True, True, False))
+    flat_box(part, face + up * 0.064, (right, up, n), (0.152, 0.012, 0.0004), look(PLAIN, PLATE_BAND),
+             faces=(True, True, True, True, True, False))
+    # The embossed rim round the edge.
+    for cy_, hx, hy in ((0.0745, 0.149, 0.0015), (-0.0745, 0.149, 0.0015)):
+        flat_box(part, face + up * cy_ + n * 0.0009, (right, up, n), (hx, hy, 0.0005), look(PLAIN, (0.08, 0.12, 0.3)),
+                 faces=(True, True, True, True, True, False))
+    for cx_ in (0.1495, -0.1495):
+        flat_box(part, face + right * cx_ + n * 0.0009, (right, up, n), (0.0015, 0.0745, 0.0005), look(PLAIN, (0.08, 0.12, 0.3)),
+                 faces=(True, True, True, True, True, False))
+    face = face + n * 0.0004
+
+    def stamp(s, x0, y0, h, adv_, w, lk_, raise_):
+        """Raised characters: each run of lit pixels in a row is one small block."""
+        px, py = w / 5.0, h / 7.0
+        for k, chr_ in enumerate(s):
+            rows = FONT_5X7.get(chr_, FONT_5X7[" "])
+            for ri, row in enumerate(rows):
+                ci = 0
+                while ci < 5:
+                    if row[ci] != "1":
+                        ci += 1
+                        continue
+                    cj = ci
+                    while cj < 5 and row[cj] == "1":
+                        cj += 1
+                    cx = x0 + k * adv_ + (0.5 * (ci + cj)) * px
+                    cy = y0 - (ri + 0.5) * py
+                    centre = face + right * cx + up * cy + n * (0.5 * raise_)
+                    flat_box(part, centre, (right, up, n), (0.5 * (cj - ci) * px, 0.5 * py, 0.5 * raise_), lk_,
+                             faces=(True, True, True, True, True, False))
+                    ci = cj
+
+    stamp(text, -0.5 * adv * len(text) + 0.5 * (adv - cw), 0.035, ch, adv, cw, look(PLAIN, (0.06, 0.08, 0.22)), 0.0012)
+    stamp(band_text, -0.5 * 0.016 * len(band_text), 0.069, 0.017, 0.016, 0.011, look(PLAIN, (0.92, 0.92, 0.9)), 0.0005)
 
 
 def add_badges(part, surf, design, style):
@@ -1295,6 +1743,8 @@ def apply_ao(part, ao, strength=1.0):
             a = 1.0
         elif part.m[k] in (METAL, CARGLASS):
             a = 0.35 + 0.65 * a
+            if tuple(part.c[k]) in STACK_COLOURS:
+                a = 0.6 + 0.4 * a
         c = part.c[k]
         out.append((c[0] * a, c[1] * a, c[2] * a))
     part.c = out
@@ -1363,7 +1813,9 @@ def build(design_path, out_root, samples, style_path=None):
     whole.extend(body)
     whole.extend(glass)
     surf = Surface(whole)
+    print("  cut %d triangles out of the grille and intake openings" % cut_openings(body, design, style))
     details = Part("details")
+    add_front_end(details, surf, design, style, True)
     add_headlights(details, surf, design, style)
     add_taillights(details, surf, design, style)
     add_grille(details, surf, design, style)
@@ -1400,7 +1852,9 @@ def build(design_path, out_root, samples, style_path=None):
     mwhole.extend(mid)
     mwhole.extend(mid_glass)
     msurf = Surface(mwhole)
+    cut_openings(mid, design, style)
     md = Part("middetails")
+    add_front_end(md, msurf, design, style, False)
     add_headlights(md, msurf, design, style)
     add_taillights(md, msurf, design, style)
     add_grille(md, msurf, design, style)
