@@ -579,9 +579,11 @@ int main()
             });
             check(vanCame, "a kennel van came for the dog", vanCame);
             check(onPole, "the officer led it on the catch pole", onPole);
-            if (city.dogsTaken() <= taken && std::getenv("CITY_DOG"))
+            if (city.dogsTaken() <= taken)
                 if (const Crew* c = crewOf(city, CrewKind::AnimalControl)) {
                     std::printf("    crew: %zu people, stage %d phase %d lost %.1f\n", c->people.size(), c->jobs.empty() ? -1 : c->jobs[0].stage, int(c->phase), c->lostCrew);
+                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                        std::printf("    van at %.1f %.1f %.1f\n", a->position.x, a->position.y, a->position.z);
                     const glm::vec3 pf = sim.player().feet();
                     for (int dz = -3; dz <= 3; ++dz) {
                         for (int dx = -3; dx <= 3; ++dx)
@@ -590,7 +592,8 @@ int main()
                     }
                     for (uint32_t id : c->people)
                         if (const Pedestrian* q = sim.pedestrians().find(id))
-                            std::printf("    person at %.1f %.1f %.1f state %d\n", q->position.x, q->position.y, q->position.z, int(q->state));
+                            std::printf("    person at %.1f %.1f %.1f state %d goal %d %.1f %.1f\n", q->position.x, q->position.y, q->position.z, int(q->state),
+                                        int(q->orders.hasGoal), q->orders.goal.x, q->orders.goal.y);
                     if (const Pedestrian* o = sim.pedestrians().find(ownerId))
                         std::printf("    owner at %.1f %.1f %.1f dog %.1f %.1f %.1f\n", o->position.x, o->position.y, o->position.z, o->dogPos.x, o->dogPos.y, o->dogPos.z);
                 }
