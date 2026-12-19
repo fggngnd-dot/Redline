@@ -9,6 +9,7 @@
 #include "Animation.h"
 #include "motion/ActiveRagdoll.h"
 #include "motion/GetUp.h"
+#include "motion/Activities.h"
 #include "motion/Motion.h"
 
 #include <redline/physics/Humanoid.h>
@@ -265,6 +266,34 @@ int main(int argc, char** argv)
         }
     });
     check(killed.fell && killed.dead, "a fatal shot: knees buckle, down for good", killed.minPelvis);
+
+    // Playtest 2: people walking and running with their heads tipped back at the sky.
+    // Every walk and run clip, through the neck limit: the head no more than ~8 degrees
+    // chin-up against the hips (spine + chest + neck added up).
+    {
+        auto backOf = [](const glm::quat& r) {
+            const glm::vec3 f = r * glm::vec3(0.0f, 0.0f, 1.0f);
+            return std::atan2(f.y, std::max(f.z, 1e-3f));
+        };
+        float worst = -1.0f, worstRaw = -1.0f;
+        int sampled = 0;
+        for (int g = 0; g < int(sandbox::motion::Gait::Count); ++g)
+            for (float speed : {1.4f, 4.0f})
+                for (int i = 0; i < 16; ++i) {
+                    redline::physics::HumanoidPose pose;
+                    if (!sandbox::motion::locomotion(sandbox::motion::Gait(g), speed, float(i) / 16.0f, float(i) * 0.1f, 7u, pose))
+                        continue;
+                    ++sampled;
+                    auto net = [&] { return backOf(pose.local[Head]) + backOf(pose.local[Chest]) + backOf(pose.local[Spine]); };
+                    worstRaw = std::max(worstRaw, net());
+                    sandbox::motion::limitNeck(pose);
+                    worst = std::max(worst, net());
+                }
+        if (sampled > 0) {
+            std::printf("  (walk/run clips: head up to %.0f deg back before the neck limit)\n", double(worstRaw) * 57.3);
+            check(worst < 0.16f, "walking and running, nobody stares at the sky (deg)", double(worst) * 57.3);
+        }
+    }
 
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;

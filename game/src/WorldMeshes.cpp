@@ -17,6 +17,7 @@
 #include "buildings/WheeliesTower.h"
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
+#include "coast/CoastFeatures.h"
 #include "buildings/Buildings.h"
 
 #include <algorithm>
@@ -1597,6 +1598,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             }
             cellGround(mb, world, bx, bz, far);
             powerLinesForBlock(mb, world, bx, bz, far, g_buildingCollision);
+            world.coast().buildForBlock(mb, world, bx, bz, far);
             if ((layer == LayerMid || far) && !g_buildingCollision)
                 distantLampSprites(mb, world, bx, bz);
             switch (plan.kind) {
