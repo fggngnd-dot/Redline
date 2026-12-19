@@ -107,6 +107,9 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
+    # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
+    src/weather/WeatherSystem.cpp
+    src/weather/WeatherSystem.h
     src/Surfaces.h
     src/TrafficLights.cpp
     src/TrafficLights.h

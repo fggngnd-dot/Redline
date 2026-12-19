@@ -26,6 +26,7 @@
 #include "stealth/Stealth.h"
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
+#include "weather/WeatherSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -295,6 +296,12 @@ public:
     float radiationRate() const { return m_doseRate; }
     // "E: open the emergency cooling valve" at Unit 0's annex door, or empty.
     std::string reactorPrompt() const;
+    // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
+    weather::WeatherSystem& weather() { return *m_weather; }
+    const weather::WeatherSystem& weather() const { return *m_weather; }
+    // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
+    void setHourOfDay(float hour) { m_hourOfDay = hour; }
+    float hourOfDay() const { return m_hourOfDay; }
     // Rebuilding what was wrecked + the city's own building work (construction/).
     construction::ConstructionSystem& construction() { return *m_construction; }
     const construction::ConstructionSystem& construction() const { return *m_construction; }
@@ -367,6 +374,8 @@ private:
     std::vector<uint32_t> m_fuelCarsLit;                 // cars a burning spill already set alight
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
+    std::unique_ptr<weather::WeatherSystem> m_weather;
+    float m_hourOfDay = 12.0f;
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
     std::vector<std::pair<uint64_t, float>> m_ruinQuiet; // ruins seen quiet: since when (sim seconds)
