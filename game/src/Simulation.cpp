@@ -2547,6 +2547,10 @@ void Simulation::stepStealth(const SimInput& /*input*/)
         Pedestrian* p = m_peds->find(a.person);
         switch (a.kind) {
         case K::SawWeapon: {
+            // A tough guy close by goes for the weapon instead of running (fight/).
+            if (p && fightEnabled && a.what != "someone attacking a person" &&
+                m_fight->tryDisarm(*p, in.feet, in.aiming, a.what == "someone with a gun"))
+                break;
             // Their meter filled with a weapon in view: they react as anyone would (and only they do).
             if (m_weaponIncident == 0) {
                 m_weaponIncident = newIncident();
