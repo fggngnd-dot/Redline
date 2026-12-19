@@ -68,6 +68,10 @@ private:
     std::unique_ptr<redline::Mesh> m_busRed, m_busAmber, m_stopArm, m_armLamp;
     std::unique_ptr<redline::Mesh> m_trailer, m_trailerGate, m_mower, m_trimmer, m_blower;
     void buildYardMeshes();
+    // Snow Command (SnowPlowView.cpp): the spreader's spinner and salt, snow off the blade, kerb ridges.
+    void buildWinterMeshes();
+    void drawWinter(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_spinner, m_snowPuff, m_saltGrain, m_saltBeet, m_berm[3];
     void drawBusesAndYards(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
     float m_lastTime = 0.0f;
 };

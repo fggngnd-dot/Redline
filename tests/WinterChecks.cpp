@@ -294,6 +294,51 @@ void drivingChecks()
           expectedGrip(icy));
 }
 
+void plowMarkChecks()
+{
+    std::printf("Winter S4: plowed lanes and salt\n");
+    TrackGround loose;
+    loose.snow = true;
+    loose.depth = 0.15f;
+    loose.fresh = 1.0f;
+    SnowTracks t;
+    // Prints and a rut down the lane, then a plow blade over them.
+    for (int i = 0; i < 20; ++i)
+        t.foot({0.4f, 0.0f, float(i) * 0.7f}, {0, 1, 0}, 0.0f, (i & 1) ? TrackKind::BootRight : TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    for (int i = 0; i <= 150; ++i)
+        t.tyre(3, glm::vec3(-0.8f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 0.22f, loose, 0.0f);
+    for (int i = 0; i < 6; ++i) // prints off to the side, beyond the blade
+        t.foot({4.0f, 0.0f, float(i) * 0.7f}, {0, 1, 0}, 0.0f, TrackKind::BootLeft, 1.0f, loose, 0.0f);
+    const size_t before = t.count();
+    for (int i = 0; i <= 200; ++i)
+        t.strip(9, glm::vec3(0.0f, 0.0f, -2.0f + float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 3.1f, TrackKind::Plowed, loose, 1.0f);
+    int plowed = 0, prints = 0, side = 0;
+    for (const TrackMark& m : t.marks()) {
+        plowed += m.kind == TrackKind::Plowed;
+        prints += m.kind != TrackKind::Plowed && std::abs(m.position.x) < 1.5f;
+        side += m.kind == TrackKind::BootLeft && m.position.x > 3.0f;
+    }
+    check(plowed >= 11 && plowed <= 13, "a blade over 20 m lays ~12 scraped cards", plowed);
+    check(prints == 0, "every print and rut under the blade scraped away", prints);
+    check(side == 6, "prints beside the lane left alone", side);
+    check(t.count() < before + size_t(plowed), "(fewer marks than before plus the lane)", double(t.count()));
+    // Snow on a plowed lane: about 2 mm of water whitens it again.
+    SnowTracks fill;
+    for (int i = 0; i <= 40; ++i)
+        fill.strip(1, glm::vec3(0.0f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 3.1f, TrackKind::Plowed, loose, 0.0f);
+    fill.step(3600.0f, 1.0f, 0.0f); // 1 mm/h for an hour
+    const float half = fill.marks().empty() ? 0.0f : fill.marks().front().fill;
+    check(half > 0.35f && half < 0.6f, "an hour of 1 mm/h snow half buries the lane", half);
+    // Salt melts in over ~25 minutes even with nothing falling.
+    SnowTracks salt;
+    for (int i = 0; i <= 40; ++i)
+        salt.strip(2, glm::vec3(0.0f, 0.0f, float(i) * 0.1f), {0, 1, 0}, {0, 0, 1}, 5.2f, TrackKind::Salt, loose, 0.0f);
+    const size_t grains = salt.count();
+    for (int i = 0; i < 30; ++i)
+        salt.step(60.0f, 0.0f, 0.0f);
+    check(grains >= 2 && salt.count() == 0, "salt grains dissolve into the brine in under half an hour", double(grains));
+}
+
 void trackChecks()
 {
     std::printf("Winter S3: tracks in the snow\n");
@@ -668,6 +713,7 @@ int main()
 
     drivingChecks();
     trackChecks();
+    plowMarkChecks();
 
     if (g_failures == 0)
         std::printf("All winter checks passed\n");

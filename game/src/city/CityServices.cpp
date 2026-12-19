@@ -89,6 +89,7 @@ const char* crewName(CrewKind k)
     case CrewKind::Mail: return "U.S. Postal Disservice carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
+    case CrewKind::SnowPlow: return "Snow Command plow";
     default: return "city crew";
     }
 }
@@ -145,6 +146,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_coronerModel = carModelWithLivery(Livery::Coroner);
     m_mailModel = carModelWithLivery(Livery::Mail);
     m_busModel = carModelWithLivery(Livery::SchoolBus);
+    m_plowModel = carModelWithLivery(Livery::SnowPlow);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].model == "F-1500" && list[i].livery == Livery::None)
@@ -184,6 +186,11 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
         m_facesClaimed.erase(faceKey(c.face));
         for (const Face& f : c.faces)
             m_facesClaimed.erase(faceKey(f));
+    }
+    if (c.kind == CrewKind::SnowPlow) {
+        m_plowClaimed.erase(faceKey(c.face));
+        for (const Face& f : c.faces)
+            m_plowClaimed.erase(faceKey(f));
     }
     if (c.kind == CrewKind::Tow)
         m_towClaimed.erase(c.carId);
@@ -1405,6 +1412,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                         float dt)
 {
     m_sites = in.construction;
+    m_weather = in.weather;
     m_world = &w;
     m_clock = in.clock;
     m_hour = hourOf(in.clock);
@@ -1467,6 +1475,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             siteDirector(w, in, *traffic, *people);
             coronerDirector(w, in, *traffic, *people);
             mailDirector(w, in, *traffic, *people);
+            snowDirector(w, in, *traffic);
             if (scheduledRuns) {
                 busDirector(w, in, *traffic);
                 landscapeDirector(w, in, *traffic, *people);
@@ -1509,6 +1518,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
+        case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1539,6 +1549,13 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                 markSite(c.site, c.bring); // finished out of sight
             if (c.kind == CrewKind::Mail && c.phase != Crew::Phase::Leaving)
                 m_mailDone.insert(blockKey(c.bx, c.bz));
+            if (c.kind == CrewKind::SnowPlow && c.phase != Crew::Phase::Leaving) {
+                // Out of sight mid-route: the rest of its faces get done anyway.
+                finishPlowFace(w, c, c.face, false);
+                for (const Face& f : c.faces)
+                    finishPlowFace(w, c, f, false);
+                c.faces.clear();
+            }
             if (c.kind == CrewKind::Landscaper && c.phase != Crew::Phase::Leaving)
                 m_yardsToday.insert(c.yard);
             if (c.kind == CrewKind::Coroner && c.phase != Crew::Phase::Leaving)

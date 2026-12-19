@@ -1331,6 +1331,9 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.weather = m_weather.get();
+    in.tracks = &m_tracks;
+    in.time = m_time;
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
     for (city::CityEvent& e : m_city->takeEvents())
@@ -1384,6 +1387,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     switch (kind) {
     case city::CrewKind::Garbage: return m_city->sendGarbageTruck(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Sweeper: return m_city->sendSweeper(*m_world, *m_traffic, near);
+    case city::CrewKind::SnowPlow: return m_city->sendSnowPlow(*m_world, *m_traffic, near);
     case city::CrewKind::ParkingAide: return m_city->sendParkingAide(*m_world, *m_peds, near);
     case city::CrewKind::Tow: return towNearestCar();
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
@@ -2996,6 +3000,8 @@ void Simulation::stepRoadGrip()
             weather::RoadGripInput in;
             in.ground = wx.groundAt(at);
             in.kind = pavedAt({at.x, at.z}) ? weather::Ground::Road : weather::Ground::OffRoad;
+            if (in.kind == weather::Ground::Road)
+                m_city->winterRoad(*m_world, {at.x, at.z}, in.ground); // a plowed, salted lane
             in.position = {at.x, at.z};
             in.speed = speed;
             const weather::RoadGrip g = weather::roadGrip(in);
@@ -3023,9 +3029,12 @@ glm::vec3 Simulation::groundNormalAt(glm::vec2 p) const
 weather::TrackGround Simulation::trackGroundAt(const glm::vec3& p) const
 {
     weather::TrackGround t;
-    const weather::GroundWater& g = m_weather->groundAt(p);
+    weather::GroundWater g = m_weather->groundAt(p);
     t.fresh = g.fresh;
-    switch (groundKindAt({p.x, p.z})) {
+    const int kind = groundKindAt({p.x, p.z});
+    if (kind == 0)
+        m_city->winterRoad(*m_world, {p.x, p.z}, g); // plowed lanes print like bare road
+    switch (kind) {
     case 0: // a road: packed snow traffic hasn't cleared, or slush
         if (g.slush > 0.5f && g.slush * 1.5f > g.roadSnow) {
             t.slush = true;
@@ -3221,6 +3230,9 @@ void Simulation::stepSnowTracks()
             if (glm::length(glm::vec2(m.position.x - me.x, m.position.z - me.z)) > 600.0f)
                 return true;
             const weather::GroundWater& g = wx.groundAt(m.position);
+            // A plow's lane and its salt last as long as it's wintry (salt goes down ahead of the snow).
+            if (m.kind == weather::TrackKind::Plowed || m.kind == weather::TrackKind::Salt)
+                return g.air > 3.0f && g.snowDepth < 0.004f && g.roadSnow < 0.3f;
             return g.snowDepth < 0.004f && g.roadSnow < 0.3f && g.slush < 0.2f;
         });
         if (m_trackPhase.size() > 600)

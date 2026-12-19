@@ -297,6 +297,8 @@ bool writeRadioDemo(const std::string& path)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
 //   --snow D                   start with D metres of snow on the ground wherever it is cold enough,
 //                              roads plowed and salted (0.05 a dusting, 0.15 a storm, 0.4 a big one)
+//   --road-snow MM             then leave MM (water) of packed snow on the roads, unplowed (Snow Command's
+//                              plows come for it; 6 is about 2-3 inches)
 //   --cold C                   push the temperature C degrees (negative: a cold snap)
 //   --tracks-demo X Z          lay a sample of tracks in the snow round (X, Z): boots, deer, tyres, a body, birds
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
@@ -361,7 +363,7 @@ bool writeRadioDemo(const std::string& path)
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
-//                              12 a landscaping crew (city/CityServices.h)
+//                              12 a landscaping crew, 13 a Snow Command plow-spreader (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -551,6 +553,7 @@ struct Options {
     int month = 0;                     // --month M
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
+    float roadSnow = -1.0f;            // --road-snow MM
     float cold = 0.0f;                 // --cold C
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
@@ -624,7 +627,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -1022,6 +1025,8 @@ Options parseOptions(int argc, char** argv)
                 redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
         } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
+            o.roadSnow = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
             o.cold = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--tracks-demo") && i + 2 < argc) {
@@ -1612,6 +1617,8 @@ int run(int argc, char** argv)
             wx.settleSnow(opt.snow);
         else if (opt.screenshots.empty())
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
+        if (opt.roadSnow >= 0.0f)
+            wx.setRoadSnow(opt.roadSnow);
         if (opt.tracksDemo) {
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
             redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
@@ -2715,6 +2722,9 @@ int run(int argc, char** argv)
             });
             dev.addButton("CITY SERVICES", "Send a street sweeper", "Sweeps the street face nearest you.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Sweeper) ? "Sweeper on its way" : "No street here");
+            });
+            dev.addButton("CITY SERVICES", "Send a snow plow", "Snow Command: a plow-spreader works the streets round you, blade down and salt flying.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::SnowPlow) ? "Snow plow on its way" : "No street here");
             });
             dev.addButton("CITY SERVICES", "Send a parking aide", "Walks the nearest street writing street-cleaning tickets.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::ParkingAide) ? "Parking aide on foot nearby" : "No street here");

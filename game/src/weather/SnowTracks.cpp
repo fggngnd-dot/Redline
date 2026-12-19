@@ -11,6 +11,7 @@ namespace sandbox::weather {
 namespace {
 
 constexpr float kRibbonStep = 0.9f; // a tyre mark card every ~0.9 m
+constexpr float kStripStep = 1.6f;  // a plow or salt card every ~1.6 m
 constexpr float kPi = 3.14159265f;
 
 float yawOf(const glm::vec3& d) { return std::atan2(d.x, d.z); }
@@ -85,6 +86,66 @@ void SnowTracks::tyre(uint32_t key, const glm::vec3& contact, const glm::vec3& n
     r.normal = normal;
 }
 
+void SnowTracks::strip(uint32_t key, const glm::vec3& at, const glm::vec3& normal, const glm::vec3& forward, float width,
+                       TrackKind kind, const TrackGround& ground, float time)
+{
+    auto it = m_ribbons.find(key);
+    if (it == m_ribbons.end()) {
+        m_ribbons.emplace(key, Ribbon{at, normal});
+        return;
+    }
+    Ribbon& r = it->second;
+    glm::vec3 d = at - r.last;
+    const float len = glm::length(d);
+    if (len > 6.0f) {
+        r.last = at;
+        r.normal = normal;
+        return;
+    }
+    if (len < kStripStep)
+        return;
+    d /= len;
+    TrackMark m;
+    m.position = (r.last + at) * 0.5f;
+    m.normal = glm::normalize(r.normal + normal);
+    // The band follows the truck's path; `forward` only breaks a tie when it's barely moved.
+    m.yaw = len > 0.2f ? yawOf(d) : yawOf(forward);
+    m.size = {width, len + 0.12f};
+    m.kind = kind;
+    m.made = time;
+    m.maker = key;
+    if (kind == TrackKind::Plowed) {
+        // The blade takes everything off down to the asphalt (a little packed film
+        // stays in the streaks): new snow on top needs ~2 mm of water to whiten it again.
+        m.capacity = 2.2f;
+        m.tint = glm::vec3(1.0f);
+        // Scraped away: prints, ruts and old slush tracks under the blade.
+        const glm::vec3 along(std::sin(m.yaw), 0.0f, std::cos(m.yaw));
+        const glm::vec3 across(along.z, 0.0f, -along.x);
+        const float halfW = width * 0.5f, halfL = (len + 0.12f) * 0.5f;
+        const size_t n = m_marks.size();
+        m_marks.erase(std::remove_if(m_marks.begin(), m_marks.end(),
+                                     [&](const TrackMark& o) {
+                                         if (o.kind == TrackKind::Plowed || o.kind == TrackKind::Salt)
+                                             return false;
+                                         const glm::vec3 rel = o.position - m.position;
+                                         return std::abs(glm::dot(rel, across)) < halfW && std::abs(glm::dot(rel, along)) < halfL &&
+                                                std::abs(rel.y) < 1.0f;
+                                     }),
+                      m_marks.end());
+        if (m_marks.size() != n)
+            ++m_version;
+    } else {
+        // Salt: grains bouncing on the road; snow falling covers them, slush and
+        // wet roads dissolve them (step), so they don't last long in a storm.
+        m.capacity = 3.0f;
+        m.tint = ground.slush ? glm::vec3(0.9f) : glm::vec3(1.0f);
+    }
+    add(m);
+    r.last = at;
+    r.normal = normal;
+}
+
 void SnowTracks::foot(const glm::vec3& at, const glm::vec3& normal, float yaw, TrackKind kind, float scale, const TrackGround& ground,
                       float time, uint32_t maker)
 {
@@ -133,6 +194,8 @@ void SnowTracks::step(float dt, float snowfallMMh, float wind)
         const float before = m.fill;
         if (m.capacity <= 0.0f)
             m.fill += dt / 150.0f; // slush oozes back in over a couple of minutes
+        else if (m.kind == TrackKind::Salt)
+            m.fill += dt / 1500.0f + fall / m.capacity; // dissolving into brine over ~25 minutes, or buried
         else
             m.fill += (fall + drift * (m.kind == TrackKind::Packed || m.kind == TrackKind::Slush ? 0.2f : 1.0f)) / m.capacity;
         m.fill = std::min(m.fill, 1.0f);
@@ -367,10 +430,97 @@ struct Canvas {
     }
 };
 
+// A plow's pass: the blade scrapes the lane down to the asphalt. What's left
+// is dark and wet (salt brine), with thin streaks of packed snow the blade rode
+// over where the road dips, and a low lip of loose snow along the side it throws
+// to (the card's right, +x: the kerb). The edges are ragged chunks, not a line.
+void paintPlowed(Canvas& cv, int x0, int y0)
+{
+    for (int py = 2; py < kCell - 2; ++py)
+        for (int px = 2; px < kCell - 2; ++px) {
+            const float x = (float(px) + 0.5f) / kCell - 0.5f;
+            const float y = 0.5f - (float(py) + 0.5f) / kCell;
+            const size_t i = size_t(y0 + py) * kAtlas + size_t(x0 + px);
+            // Streaks run along the lane: noise stretched 30:1 (tileable along y so
+            // the cards butt together without a seam: sample on a circle in y).
+            const float ang = (y + 0.5f) * 2.0f * kPi;
+            const float sy = std::cos(ang) * 0.35f, sz = std::sin(ang) * 0.35f;
+            const float streak = fbm(x * 70.0f + sy, sz * 2.0f + 9.0f, 41u);
+            const float fine = fbm(x * 260.0f + sy * 3.0f, sz * 6.0f + 3.0f, 43u);
+            const float edgeNoise = fbm(float(x0 + px) * 0.05f, float(y0 + py) * 0.2f, 47u) - 0.5f;
+            // The scraped band, edges chewed by chunks of crust.
+            const float band = 1.0f - smoothstep(0.43f, 0.48f, std::abs(x) + edgeNoise * 0.05f);
+            // The throw-side lip: loose snow rolled off the blade's end.
+            const float lip = std::exp(-std::pow((x - 0.47f - edgeNoise * 0.03f) / 0.03f, 2.0f));
+            const float film = smoothstep(0.55f, 0.75f, streak * 0.8f + fine * 0.2f); // packed snow left in streaks
+            const glm::vec3 asphalt(0.055f, 0.058f, 0.062f), packed(0.62f, 0.64f, 0.68f), loose(0.9f, 0.91f, 0.94f);
+            glm::vec3 c = glm::mix(asphalt, packed, film * 0.85f);
+            c *= 0.9f + 0.2f * fine;
+            c = glm::mix(c, loose, lip * (1.0f - band * 0.5f));
+            cv.r[i] = c.r;
+            cv.g[i] = c.g;
+            cv.b[i] = c.b;
+            // Wet asphalt is glossy, the film satin, the loose lip matt.
+            cv.rough[i] = glm::mix(glm::mix(0.16f, 0.5f, film), 0.85f, lip);
+            cv.height[i] = film * 0.25f + lip * 0.6f + (fine - 0.5f) * 0.04f;
+            cv.cover[i] = std::max(smoothstep(0.1f, 0.6f, band), smoothstep(0.3f, 0.7f, lip + edgeNoise * 0.4f));
+        }
+}
+
+// A spreader's throw: the spinner fans rock salt across the lane, thickest in
+// the middle. Most grains are greyish white, some brown from the beet-juice
+// brine they're treated with; where they've landed in wet they're melting into
+// dark wet rings.
+void paintSalt(Canvas& cv, int x0, int y0)
+{
+    for (int py = 2; py < kCell - 2; ++py)
+        for (int px = 2; px < kCell - 2; ++px) {
+            const float x = (float(px) + 0.5f) / kCell - 0.5f;
+            const float y = 0.5f - (float(py) + 0.5f) / kCell;
+            const size_t i = size_t(y0 + py) * kAtlas + size_t(x0 + px);
+            const float density = std::exp(-x * x / (2.0f * 0.2f * 0.2f)); // the fan
+            // Grains: one maybe-grain per 3 px cell, jittered inside it.
+            const int gx = (px) / 3, gy = (py) / 3;
+            const float hx = hash2(gx, gy, 71u), hy = hash2(gx, gy, 73u), hk = hash2(gx, gy, 79u);
+            const float cx = (float(gx) + 0.2f + 0.6f * hx) * 3.0f, cy = (float(gy) + 0.2f + 0.6f * hy) * 3.0f;
+            const float d = std::hypot(float(px) + 0.5f - cx, float(py) + 0.5f - cy);
+            const bool grain = hk < density * 0.32f && d < 0.6f + 0.9f * hash2(gx, gy, 83u);
+            // Melting rings: bigger, sparse, soft.
+            const int rx = px / 14, ry = py / 14;
+            const float rcx = (float(rx) + 0.3f + 0.4f * hash2(rx, ry, 89u)) * 14.0f;
+            const float rcy = (float(ry) + 0.3f + 0.4f * hash2(rx, ry, 97u)) * 14.0f;
+            const float rr = std::hypot(float(px) + 0.5f - rcx, float(py) + 0.5f - rcy) / (3.0f + 4.0f * hash2(rx, ry, 101u));
+            const float wetSpot = hash2(rx, ry, 103u) < density * 0.7f ? (1.0f - smoothstep(0.6f, 1.0f, rr)) : 0.0f;
+            const bool beet = hash2(gx, gy, 107u) < 0.3f;
+            glm::vec3 c = glm::vec3(0.07f, 0.07f, 0.075f); // brine-dark asphalt
+            float rough = 0.2f;
+            float h = 0.0f;
+            if (grain) {
+                c = beet ? glm::vec3(0.42f, 0.3f, 0.22f) : glm::vec3(0.82f, 0.81f, 0.79f) * (0.85f + 0.2f * hash2(gx, gy, 109u));
+                rough = 0.55f;
+                h = 0.6f;
+            }
+            cv.r[i] = c.r;
+            cv.g[i] = c.g;
+            cv.b[i] = c.b;
+            cv.rough[i] = rough;
+            cv.height[i] = h;
+            cv.cover[i] = grain ? 1.0f : wetSpot * 0.75f;
+        }
+}
+
 void paintCell(Canvas& cv, TrackKind kind)
 {
     const int cell = int(kind);
     const int x0 = (cell % kCells) * kCell, y0 = (cell / kCells) * kCell;
+    if (kind == TrackKind::Plowed) {
+        paintPlowed(cv, x0, y0);
+        return;
+    }
+    if (kind == TrackKind::Salt) {
+        paintSalt(cv, x0, y0);
+        return;
+    }
     const bool slush = kind == TrackKind::Slush;
     const bool packed = kind == TrackKind::Packed;
     const bool ribbon = kind == TrackKind::Tread || packed || slush;
@@ -507,7 +657,9 @@ size_t buildTrackQuads(const SnowTracks& tracks, const glm::vec3& viewPos, float
         glm::vec3 along(std::sin(m.yaw), 0.0f, std::cos(m.yaw));
         along = glm::normalize(along - n * glm::dot(along, n));
         const glm::vec3 across = glm::normalize(glm::cross(n, along)); // to the left of `along`, seen from above
-        const glm::vec3 c = rel + n * 0.018f;
+        // Layered: a plowed lane lowest, salt on it, prints and tyre marks on top.
+        const float lift = m.kind == TrackKind::Plowed ? 0.010f : m.kind == TrackKind::Salt ? 0.014f : 0.018f;
+        const glm::vec3 c = rel + n * lift;
         const glm::vec3 a = -across * (m.size.x * 0.5f), b = along * (m.size.y * 0.5f);
         // Corners: back left, back right, front right, front left (x across to the right, v = 0 at the front).
         const glm::vec3 corners[4] = {c - a - b, c + a - b, c + a + b, c - a + b};

@@ -36,6 +36,8 @@ enum class TrackKind : uint8_t {
     Bird,      // crows, pigeons: three toes forward, one back
     Body,      // someone knocked flat
     Scuff,     // a slip: a smeared skid where a foot went
+    Plowed,    // a plow blade's pass (S4): scraped, wet asphalt with streaks of packed snow, a ridge thrown to one side
+    Salt,      // a spreader's throw (S4): rock salt grains, beet-brine brown ones, dark spots where it's melting in
     Count
 };
 
@@ -70,6 +72,11 @@ public:
     // `key` names the wheel (car id * 4 + wheel).
     void tyre(uint32_t key, const glm::vec3& contact, const glm::vec3& normal, const glm::vec3& forward, float width,
               const TrackGround& ground, float time);
+    // A long band laid as something drives along (S4: a plow blade, a salt
+    // spreader's throw): `kind` Plowed or Salt, `width` m across, cards every
+    // ~1.6 m. A blade scrapes away every print and rut under it.
+    void strip(uint32_t key, const glm::vec3& at, const glm::vec3& normal, const glm::vec3& forward, float width, TrackKind kind,
+               const TrackGround& ground, float time);
     // Lifted off the snow (or gone): the next tyre() starts a new ribbon.
     void tyreLifted(uint32_t key) { m_ribbons.erase(key); }
     // One footfall (people and animals).
