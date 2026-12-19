@@ -1,5 +1,6 @@
 #include "map/MapGeometry.h"
 
+#include "../roads/RoadNetwork.h"
 #include "../Streets.h"
 #include "../wild/WildCountry.h"
 
@@ -141,13 +142,15 @@ MapGeometry::MapGeometry(const World& world)
 
     // Land and water: a little above sea level counts as land; mountain lakes are water.
     m_land = layer(origin, size, {16.0f, 48.0f, 144.0f}, [&](glm::vec2 p) {
-        const float h = island.heightAt(p) - (kWaterLevel + 0.1f);
+        float h = island.heightAt(p) - (kWaterLevel + 0.1f);
         if (h > 0.0f && island.inlandWater(p))
             return -1.0f;
+        if (h <= 0.0f && world.roads().dryBelowSea(p))
+            h = 0.5f; // a city trench, dug below the lake's level
         return h;
     });
     m_forest = layer(origin, size, {48.0f, 144.0f}, [&](glm::vec2 p) {
-        if (island.heightAt(p) < kWaterLevel + 0.1f)
+        if (island.heightAt(p) < kWaterLevel + 0.1f && !world.roads().dryBelowSea(p))
             return -1.0f;
         return wild::forestCover(world, p) - 0.5f;
     });

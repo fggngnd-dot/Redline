@@ -65,7 +65,7 @@ const std::vector<LandmarkSite>& landmarks()
     // Centres from the map draft where it places them; sizes are true to the
     // real buildings they parody where a block allows.
     static const std::vector<LandmarkSite> list = {
-        {LandmarkId::WheeliesTower, "Wheelie's Tower", {585, 633}, {60, 60}},
+        {LandmarkId::WheeliesTower, "Wheelie's Tower", {577, 625}, {130, 130}},
         {LandmarkId::HandcuffTower, "John Handcuff Tower", {713, 490}, {60, 60}},
         {LandmarkId::WrigglyBuilding, "Wriggly Building", {745, 553}, {60, 60}},
         {LandmarkId::TribulationTower, "Tribulation Tower", {761, 553}, {60, 60}},

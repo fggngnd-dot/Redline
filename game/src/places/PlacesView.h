@@ -21,6 +21,11 @@ public:
     ~PlacesView();
 
     void loadHud();
+    // A furniture model's mesh (by FurnitureId), for other systems' furniture.
+    const redline::Mesh* furnitureMesh(int id) const
+    {
+        return id >= 0 && size_t(id) < m_furniture.size() ? m_furniture[size_t(id)].get() : nullptr;
+    }
     void draw(const PlaceSystem& places, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
     // Adds the HUD to renderer.overlay (after the other HUDs have filled it).
     void drawHud(const PlaceSystem& places, redline::Renderer& renderer, glm::ivec2 size, bool hidden);

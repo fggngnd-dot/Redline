@@ -14,6 +14,7 @@
 #include "wild/WildCountry.h"
 #include "Surfaces.h"
 #include "places/PlaceDesign.h"
+#include "buildings/WheeliesTower.h"
 #include "roads/RoadMeshes.h"
 #include "roads/RoadNetwork.h"
 
@@ -1606,6 +1607,10 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
                     if (lot.place != PlaceId::None)
                         buildPlaceGeometry(mb, world, lot, LayerInteriors);
                 }
+                if (plan.kind == BlockKind::Landmark && plan.landmark == LandmarkId::WheeliesTower)
+                    if (const LandmarkPlacement* l = buildings::wheeliesPlacement(world))
+                        if (l->anchorX == bx && l->anchorZ == bz)
+                            buildings::buildWheeliesInteriors(mb, world, *l);
                 continue;
             }
             cellGround(mb, world, bx, bz, far);
@@ -1709,6 +1714,10 @@ redline::MeshData buildChunkCollision(const World& world, int chunkX, int chunkZ
         for (int dx = 0; dx < per; ++dx)
             for (const Lot& lot : world.planBlock(chunkX * per + dx, chunkZ * per + dz).lots)
                 placeColliders(world, lot, placeBoxes);
+    // Wheelie's Tower: its window glass, the Ledge boxes and its furniture, in the anchor block's chunk.
+    if (const LandmarkPlacement* l = buildings::wheeliesPlacement(world))
+        if (l->anchorX / per == chunkX && l->anchorZ / per == chunkZ)
+            buildings::wheeliesColliders(world, placeBoxes);
     for (const redline::Bounds& b : placeBoxes)
         boxes.box(b.min - out.origin, b.max - out.origin, glm::vec3(1.0f), Material::Plain, false);
     // Substation yards whose middle is in this chunk: fence, control house, transformers (turned with the yard).
