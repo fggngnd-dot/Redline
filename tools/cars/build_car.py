@@ -781,47 +781,6 @@ def lamp_look(kind):
     return look(LAMP, WHITE, float(kind))
 
 
-def add_headlights(part, surf, design, style):
-    d = design.d
-    W = design.W
-    sh = style["head"]
-    beltY = d["noseHeight"]  # lamps hang from the nose's top edge
-    f = outline(sh, W, beltY, 1)
-    nproj = sh.get("projectors", 2)
-    drl = sh.get("drl", "brow")
-
-    def lk(r, a):
-        if r > 0.9:
-            return L_CHROME if r < 0.95 else L_HOUSING  # bezel, then the housing's lip
-        x = math.cos(a) * r
-        y = math.sin(a) * r
-        # LED daytime strip.
-        if drl == "brow" and y > 0.45 and r > 0.55:
-            return lamp_look(0)
-        if drl == "ring" and 0.7 < r < 0.84:
-            return lamp_look(0)
-        if drl == "c" and 0.68 < r < 0.82 and x > -0.2:
-            return lamp_look(0)
-        # Projector eyes along the lamp.
-        for k in range(nproj):
-            px = -0.55 + 1.1 * (k + 0.5) / nproj if nproj > 1 else 0.0
-            if (x - px) ** 2 / 0.09 + (y + 0.05) ** 2 / 0.25 < 0.22:
-                return lamp_look(0)
-            if (x - px) ** 2 / 0.09 + (y + 0.05) ** 2 / 0.25 < 0.36:
-                return L_CHROME
-        if y < -0.62 and x > 0.3:
-            return lamp_look(3)  # the amber indicator along the outer bottom
-        return look(METAL, (0.55, 0.56, 0.6), 0.25)  # the reflector housing behind the lens
-
-    # Everything sits proud of the paint (the shell has no holes): the bezel 10 mm out, the
-    # lamp's insides 4-6 mm lower, so the bezel reads as the lamp's deep edge.
-    def depth(r, a):
-        return 0.0 if r > 0.9 else 0.0055 + 0.0015 * (1 - r)
-
-    for side in (1.0, -1.0):
-        lay_patch(part, surf, f, lk, 1, rings=14, around=72, lift=0.010, side=side, depth=depth)
-
-
 def add_taillights(part, surf, design, style):
     d = design.d
     W = design.W
@@ -1299,6 +1258,259 @@ def add_front_end(part, surf, design, style, fine):
             add_fan(part, sx, 0.5 * (y_lo + y_hi), sz + 0.03, r)
 
 
+# --- Headlamps as real lamps -------------------------------------------------------------------
+# A modern headlamp is a sealed box behind a clear polycarbonate lens: a black housing, vacuum-
+# metallised reflectors, projector modules (a chrome shroud round a thick condenser lens), LED
+# light guides for the daytime running lights, an amber indicator, a dark bezel. The body is cut
+# away inside the lamp's outline, the housing goes back from the cut, and the lens closes it.
+
+L_LAMP_BASIN = look(PLAIN, (0.05, 0.05, 0.055))       # textured black housing
+L_REFLECTOR = look(METAL, (0.80, 0.81, 0.84), 0.10)   # vacuum-metallised reflector
+L_LAMP_BEZEL = look(METAL, (0.10, 0.10, 0.11), 0.30)  # the smoked inner bezel
+L_PROJ_SHROUD = look(METAL, (0.72, 0.73, 0.76), 0.15)
+L_LENS = look(PLAIN, (0.30, 0.31, 0.33))              # the clear outer lens (drawn see-through)
+LAMP_INNER_COLOURS = {L_REFLECTOR[1], L_LAMP_BEZEL[1], L_PROJ_SHROUD[1]}
+
+
+def lamp_polygon(f, r, side, n=128):
+    return [(f(r, 2 * math.pi * k / n)[0] * side, f(r, 2 * math.pi * k / n)[1]) for k in range(n)]
+
+
+def in_polygon(x, y, poly):
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def head_outlines(design, style):
+    d = design.d
+    f = outline(style["head"], design.W, d["noseHeight"], 1)
+    return [(f, side) for side in (1.0, -1.0)]
+
+
+def refine_near(part, boxes, levels):
+    """Splits the shell's triangles that reach into any box (end-view x0, x1, y0, y1, front only)
+    into 4**levels smaller ones, so a cut there follows the outline closely."""
+    for _ in range(levels):
+        P = part.p
+        keep = []
+        mids = {}
+
+        def mid(a, b):
+            key = (min(a, b), max(a, b))
+            if key not in mids:
+                p = tuple(0.5 * (P[a][i] + P[b][i]) for i in range(3))
+                n = norm(np.array(part.n[a]) + np.array(part.n[b]))
+                part.p.append(p)
+                part.n.append(tuple(float(v) for v in n))
+                part.c.append(part.c[a])
+                part.m.append(part.m[a])
+                part.uv.append(part.uv[a])
+                mids[key] = len(part.p) - 1
+            return mids[key]
+
+        for a, b, c in part.tris:
+            xs = (P[a][0], P[b][0], P[c][0])
+            ys = (P[a][1], P[b][1], P[c][1])
+            zs = (P[a][2], P[b][2], P[c][2])
+            near = max(zs) > 0.0 and any(min(xs) < x1 and max(xs) > x0 and min(ys) < y1 and max(ys) > y0
+                                          for x0, x1, y0, y1 in boxes)
+            if not near:
+                keep.append((a, b, c))
+                continue
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            keep += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+        part.tris = keep
+
+
+def cut_lamps(body, design, style, r_cut=0.93, levels=3):
+    """Takes the paint out of the headlamp openings, after refining the shell there."""
+    polys = []
+    boxes = []
+    for f, side in head_outlines(design, style):
+        poly = lamp_polygon(f, r_cut, side)
+        polys.append(poly)
+        xs = [p[0] for p in poly]
+        ys = [p[1] for p in poly]
+        boxes.append((min(xs) - 0.01, max(xs) + 0.01, min(ys) - 0.01, max(ys) + 0.01))
+    refine_near(body, boxes, levels)
+    P = body.p
+    N = body.n
+    keep = []
+    removed = 0
+    for tri in body.tris:
+        drop = False
+        if all(N[v][2] > -0.05 and P[v][2] > 0.0 for v in tri):
+            for poly in polys:
+                if all(in_polygon(P[v][0], P[v][1], poly) for v in tri):
+                    drop = True
+                    break
+        if drop:
+            removed += 1
+        else:
+            keep.append(tri)
+    body.tris = keep
+    return removed
+
+
+def dome(part, centre, axis, radius, height, lk, sides=20, rings=4):
+    """A shallow spherical cap facing along `axis` (a projector's lens)."""
+    c = np.asarray(centre, float)
+    ax = norm(np.asarray(axis, float))
+    u = norm(np.cross(ax, np.array([0.0, 1.0, 0.0]) if abs(ax[1]) < 0.9 else np.array([1.0, 0.0, 0.0])))
+    v = np.cross(ax, u)
+    R = (radius ** 2 + height ** 2) / (2 * height)  # the sphere's radius
+    start = part.count()
+    grid = []
+    for ri in range(rings + 1):
+        rr_ = radius * ri / rings
+        h = math.sqrt(max(R * R - rr_ * rr_, 0.0)) - (R - height)
+        row = []
+        for s in range(sides):
+            a = 2 * math.pi * s / sides
+            p = c + ax * h + (u * math.cos(a) + v * math.sin(a)) * rr_
+            n = norm(p - (c + ax * (height - R)))
+            row.append(part.vertex(p, n, lk))
+        grid.append(row)
+    for ri in range(rings):
+        for s in range(sides):
+            s1 = (s + 1) % sides
+            part.tri(grid[ri][s], grid[ri + 1][s], grid[ri + 1][s1])
+            part.tri(grid[ri][s], grid[ri + 1][s1], grid[ri][s1])
+    _orient_range(part, start)
+
+
+def add_headlights(part, surf, design, style, lens_part=None, fine=True):
+    d = design.d
+    W = design.W
+    sh = style["head"]
+    beltY = d["noseHeight"]
+    f = outline(sh, W, beltY, 1)
+    nproj = sh.get("projectors", 2)
+    drl = sh.get("drl", "brow")
+    cx, cy = sh["x"] * W, beltY - sh["y"]
+    rx, ry = sh["rx"] * W, sh["ry"]
+    sweep, taper = sh.get("sweep", 0.0), sh.get("taper", 0.0)
+    depth = min(0.085, max(0.05, 1.6 * ry))
+    around = 96 if fine else 40
+
+    def at(u, v):
+        """A point in the lamp's own units (u, v in -1..1), as the outline places it."""
+        k = 0.5 * (u + 1.0)
+        return cx + rx * u, cy + ry * (v * (1.0 - taper * k)) + sweep * k * k
+
+    def reflector_look(r, a):
+        x = math.cos(a) * r
+        y = math.sin(a) * r
+        if y < -0.55 and x > 0.35:
+            return lamp_look(3)        # the amber indicator, low on the outer end
+        if y < -0.35 or r > 0.86:
+            return L_LAMP_BEZEL        # the bezel round the bottom and edge
+        return L_REFLECTOR
+
+    for side in (1.0, -1.0):
+        # The housing lip round the cut, a black band just under the lens.
+        lay_patch(part, surf, f, lambda r, a: L_HOUSING if r > 0.86 else None, 1, rings=14, around=around, lift=0.0025,
+                  side=side)
+        # The housing: walls from the cut straight back, closing in a little.
+        ring = _ring(surf, f, 0.88, around, side)
+        pts = [p for p in ring if p is not None]
+        if len(pts) < 8:
+            continue
+        centre = np.mean(np.array(pts), axis=0)
+        back = []
+        for p in ring:
+            if p is None:
+                back.append(None)
+                continue
+            q = centre + (p - centre) * 0.86
+            back.append(np.array([q[0], q[1], p[2] - depth]))
+        n = len(ring)
+        for k in range(n):
+            a, b = ring[k], ring[(k + 1) % n]
+            a2, b2 = back[k], back[(k + 1) % n]
+            if a is None or b is None or a2 is None or b2 is None:
+                continue
+            mid = 0.25 * (a + b + a2 + b2)
+            inward = norm(np.array([centre[0] - mid[0], centre[1] - mid[1], 0.0]) + 1e-6)
+            vs = [part.vertex(p, inward, L_LAMP_BASIN) for p in (a, b, b2, a2)]
+            part.tri(vs[0], vs[1], vs[2])
+            part.tri(vs[0], vs[2], vs[3])
+        # The reflector bowl at the back: deepest in the middle, bezel and indicator round it.
+        rings_n = 8 if fine else 3
+        bc = np.mean(np.array([p for p in back if p is not None]), axis=0)
+        start = part.count()
+        grid = []
+        for ri in range(rings_n + 1):
+            r = ri / rings_n
+            row = []
+            for k in range(n):
+                q = back[k] if back[k] is not None else bc
+                p = bc + (q - bc) * r
+                p = p + np.array([0.0, 0.0, -0.018 * (1.0 - r * r)])
+                row.append(p)
+            grid.append(row)
+        for ri in range(rings_n):
+            for k in range(n):
+                k1 = (k + 1) % n
+                a = 2 * math.pi * (k + 0.5) / n
+                lk = reflector_look((ri + 0.5) / rings_n, a)
+                q = [grid[ri][k], grid[ri][k1], grid[ri + 1][k1], grid[ri + 1][k]]
+                nn = norm(np.cross(q[1] - q[0], q[2] - q[0]) + np.cross(q[2] - q[0], q[3] - q[0]))
+                if nn[2] < 0:
+                    nn = -nn
+                vs = [part.vertex(p, nn, lk) for p in q]
+                part.tri(vs[0], vs[1], vs[2])
+                part.tri(vs[0], vs[2], vs[3])
+        _orient_range(part, start)
+
+        # Projector modules along the lamp: a chrome shroud, a dark flange, the lens.
+        for k in range(nproj):
+            u = -0.55 + 1.1 * (k + 0.5) / nproj if nproj > 1 else 0.0
+            x, y = at(u, 0.05)
+            x *= side
+            zf = _face_z(surf, x, y)
+            if zf is None:
+                continue
+            kk = 0.5 * (u + 1.0)
+            rp = min(0.62 * ry * (1.0 - taper * kk), 0.42 * rx * 1.1 / max(nproj, 1), 0.04)
+            front = zf - 0.012
+            tube(part, [(x, y, front), (x, y, front - 0.045)], [rp * 1.18, rp * 1.05], L_PROJ_SHROUD, sides=24 if fine else 10)
+            if fine:
+                tube(part, [(x, y, front + 0.001), (x, y, front - 0.002)], rp * 1.32, L_LAMP_BEZEL, sides=24)
+            dome(part, (x, y, front - 0.001), (0.0, 0.0, 1.0), rp, rp * 0.3, lamp_look(0), sides=24 if fine else 10,
+                 rings=4 if fine else 2)
+
+        # LED light guides (the daytime running lights).
+        path = []
+        if drl == "brow":
+            path = [f(0.74, a) for a in np.linspace(0.12 * math.pi, 0.88 * math.pi, 24)]
+        elif drl == "ring":
+            path = [f(0.76, a) for a in np.linspace(0.0, 2 * math.pi, 49)]
+        elif drl == "c":
+            path = [f(0.76, a) for a in np.linspace(-0.55 * math.pi, 0.55 * math.pi, 24)]
+        guide = []
+        for x, y in path:
+            zf = _face_z(surf, x * side, y)
+            if zf is not None:
+                guide.append((x * side, y, zf - 0.016))
+        if len(guide) > 2:
+            tube(part, guide, 0.0042, lamp_look(0), sides=10 if fine else 5)
+            tube(part, [(p[0], p[1] - 0.006, p[2] - 0.004) for p in guide], 0.0055, L_LAMP_BEZEL, sides=6, caps=False)
+
+        # The clear outer lens over all of it.
+        if lens_part is not None:
+            lay_patch(lens_part, surf, f, lambda r, a: L_LENS if r < 0.93 else None, 1, rings=14, around=around, lift=0.004,
+                      side=side)
+
+
 FONT_5X7 = {
     "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
     "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
@@ -1745,7 +1957,7 @@ def apply_ao(part, ao, strength=1.0):
             a = 1.0
         elif part.m[k] in (METAL, CARGLASS):
             a = 0.35 + 0.65 * a
-            if tuple(part.c[k]) in STACK_COLOURS:
+            if tuple(part.c[k]) in STACK_COLOURS or tuple(part.c[k]) in LAMP_INNER_COLOURS:
                 a = 0.6 + 0.4 * a
         c = part.c[k]
         out.append((c[0] * a, c[1] * a, c[2] * a))
@@ -1816,9 +2028,11 @@ def build(design_path, out_root, samples, style_path=None):
     whole.extend(glass)
     surf = Surface(whole)
     print("  cut %d triangles out of the grille and intake openings" % cut_openings(body, design, style))
+    print("  cut %d triangles out of the headlamps" % cut_lamps(body, design, style))
     details = Part("details")
+    lenses = Part("lenses")
     add_front_end(details, surf, design, style, True)
-    add_headlights(details, surf, design, style)
+    add_headlights(details, surf, design, style, lenses, True)
     add_taillights(details, surf, design, style)
     add_grille(details, surf, design, style)
     if style["plateFront"]:
@@ -1844,6 +2058,7 @@ def build(design_path, out_root, samples, style_path=None):
     raw_body = Part("raw")
     raw_body.extend(body)
     apply_ao(body, ao)
+    glass.extend(lenses)  # after the bake: the clear lenses mustn't shade the lamps' insides
 
     # --- LOD1: the shell coarser, the lamps and grille laid again, a simple cabin ---
     mid_shell = Body(design, style, LOD1["step"], LOD1["counts"], fine=False)
@@ -1855,9 +2070,10 @@ def build(design_path, out_root, samples, style_path=None):
     mwhole.extend(mid_glass)
     msurf = Surface(mwhole)
     cut_openings(mid, design, style)
+    cut_lamps(mid, design, style, levels=2)
     md = Part("middetails")
     add_front_end(md, msurf, design, style, False)
-    add_headlights(md, msurf, design, style)
+    add_headlights(md, msurf, design, style, mid_glass, False)
     add_taillights(md, msurf, design, style)
     add_grille(md, msurf, design, style)
     add_plate(md, msurf, design, -1, d["beltRear"] - 0.3 if not d["bed"] else d["bumperRear"] + 0.16)
