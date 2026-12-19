@@ -1287,6 +1287,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 // Over to a scenario point (ScenarioPoints.h), then stop and use it.
                 const glm::vec2 to = p.pointAt - pos;
                 const float dist = glm::length(to);
+                if (p.blockedFor > 1.5f && dist > 0.3f) {
+                    // The point's behind something they can't get round: forget it.
+                    p.toPoint = false;
+                    p.blockedFor = 0.0f;
+                    break;
+                }
                 if (dist < 0.3f) {
                     p.toPoint = false;
                     p.state = S::Idle;
@@ -1310,7 +1316,10 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
                 want = to / dist * std::min(speed, 0.45f + dist * 1.1f);
                 break;
             }
-            if (len < (fleeing ? 1.2f : 0.45f)) {
+            // A corner they can't reach (a signal pole or hydrant stands on it):
+            // close enough counts once the scenery has held them up a moment.
+            if (len < (fleeing ? 1.2f : 0.45f) || (p.blockedFor > 0.5f && len < 2.2f)) {
+                p.blockedFor = 0.0f;
                 if (p.state == S::Crossing)
                     p.state = S::Walking;
                 chooseNext(w, p, fleeing ? &p.threat : nullptr);
@@ -1675,12 +1684,21 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
              p.state == S::Investigating) && avoidScenery && glm::length(want) > 0.3f && p.seatHeight < 0.0f) {
             const float wantLen = glm::length(want);
             const glm::vec2 dir = want / wantLen;
-            if ((m_poseTick + p.id) % 6u == 0u && p.avoidFor <= 0.0f) {
+            if (((m_poseTick + p.id) % 6u == 0u || p.sceneryBlocked) && p.avoidFor <= 0.0f) {
+                p.sceneryBlocked = false;
                 const float look = std::clamp(0.9f + wantLen * 0.6f, 1.2f, 3.0f);
+                // A body-wide sweep, not a thin line: a ray at chest height missed
+                // hydrants, bins and planters below it and posts a hand's width to
+                // the side, so shoulders and knees went straight through them. Two
+                // spheres (knee-to-hip, then chest-to-head) cover the whole person
+                // and clear a kerb or a step underfoot.
                 auto clear = [&](const glm::vec2& d) {
-                    const glm::vec3 from(pos.x, p.position.y + 0.8f, pos.y);
-                    const redline::physics::RayHit h = m_physics.castRay(from, from + glm::vec3(d.x, 0.0f, d.y) * look);
-                    return h.hit ? h.fraction : 1.0f;
+                    float f = 1.0f;
+                    for (const float h : {kSceneryLow, kSceneryHigh}) {
+                        const glm::vec3 from(pos.x, p.position.y + h, pos.y);
+                        f = std::min(f, m_physics.sphereCast(from, from + glm::vec3(d.x, 0.0f, d.y) * look, kSceneryRadius));
+                    }
+                    return f;
                 };
                 if (clear(dir) < 0.999f) {
                     const float c = std::cos(0.6f), sn = std::sin(0.6f);
@@ -1755,6 +1773,55 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const glm::vec2 dv = want - p.velocity;
         const float dvl = glm::length(dv);
         p.velocity += dvl > accel * dt ? dv / dvl * accel * dt : dv;
+        // Walking people can't pass through the scenery any more: near the
+        // camera, the step is swept against the world and, when it touches a
+        // post, wall or bin, slides along it on one axis or stops, and the
+        // look-ahead picks a way round straight away (the sidestep alone
+        // only saw things dead ahead a few times a second).
+        p.slipThrough = std::max(0.0f, p.slipThrough - dt);
+        if (avoidScenery && p.seatHeight < 0.0f && !p.stationed && p.stagger <= 0.0f && p.slipThrough <= 0.0f &&
+            (p.state == S::Walking || p.state == S::Crossing || p.state == S::Fleeing || p.state == S::Responding ||
+             p.state == S::Investigating) &&
+            glm::dot(p.velocity, p.velocity) > 0.01f &&
+            glm::length(glm::vec2(p.position.x - centre.x, p.position.z - centre.z)) < kSceneryBlockRange) {
+            auto blocked = [&](const glm::vec2& step) {
+                for (const float h : {kSceneryLow, kSceneryHigh}) {
+                    const glm::vec3 from(p.position.x, p.position.y + h, p.position.z);
+                    const glm::vec3 to = from + glm::vec3(step.x, 0.0f, step.y) + glm::vec3(step.x, 0.0f, step.y) /
+                                                    std::max(glm::length(step), 1e-4f) * 0.05f;
+                    // A hit right at the start means they already overlap it
+                    // (spawned or shoved against a wall): let them walk out.
+                    const float f = m_physics.sphereCast(from, to, kSceneryRadius - 0.04f);
+                    if (f > 1e-4f && f < 1.0f)
+                        return true;
+                }
+                return false;
+            };
+            const glm::vec2 step = p.velocity * dt;
+            if (blocked(step)) {
+                const glm::vec2 sx(step.x, 0.0f), sz(0.0f, step.y);
+                const bool xFirst = std::abs(step.x) >= std::abs(step.y);
+                const glm::vec2 a = xFirst ? sx : sz, b = xFirst ? sz : sx;
+                if (!blocked(a))
+                    p.velocity = a / dt;
+                else if (!blocked(b))
+                    p.velocity = b / dt;
+                else
+                    p.velocity = glm::vec2(0.0f);
+                p.avoidFor = 0.0f; // look for a way round on the next pass
+                p.sceneryBlocked = true;
+                p.blockedFor += dt;
+                ++m_sceneryBlocks;
+                if (p.blockedFor > 4.0f) {
+                    // Boxed in for good (spawned in a nook, cornered by a crowd
+                    // and a wall): squeeze out rather than stand there forever.
+                    p.slipThrough = 1.5f;
+                    p.blockedFor = 0.0f;
+                }
+            } else {
+                p.blockedFor = std::max(0.0f, p.blockedFor - dt * 0.5f);
+            }
+        }
         p.position.x += p.velocity.x * dt;
         p.position.z += p.velocity.y * dt;
         const float ground = (p.stationed ? p.post.y : groundY(w, {p.position.x, p.position.z})) + p.raised;

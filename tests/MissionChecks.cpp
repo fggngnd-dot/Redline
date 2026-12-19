@@ -100,6 +100,15 @@ PlayResult play(Simulation& sim, MissionSystem& ms, StoryState& story, int answe
             if (ms.step() == lastLine) {
                 if (++sameFor > 60 * 90) {
                     r.stuckAt = "stuck on line " + std::to_string(s.line);
+                    if (std::getenv("MISSION_STUCK_DEBUG")) {
+                        const glm::vec3 me = sim.player().feet();
+                        std::printf("      player at %.1f %.1f %.1f in car %d\n", me.x, me.y, me.z, sim.playerCar() ? 1 : 0);
+                        for (const auto& p : sim.pedestrians().people())
+                            if (glm::length(p->position - me) < 25.0f)
+                                std::printf("      ped %u state %d at %.1f %.1f v %.2f %.2f blocked %.1f slip %.1f\n", unsigned(p->id),
+                                            int(p->state), p->position.x, p->position.z, p->velocity.x, p->velocity.y, p->blockedFor,
+                                            p->slipThrough);
+                    }
                     break;
                 }
             } else {

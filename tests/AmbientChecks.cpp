@@ -134,6 +134,7 @@ int main()
     int maxPeople = 0;
     float pairGapMax = 0.0f;
     int pairSamples = 0;
+    int walkSamples = 0, insideScenery = 0;
     SimInput idle;
     for (int i = 0; i < 60 * 60; ++i) {
         sim.update(idle, Simulation::kStep);
@@ -147,6 +148,32 @@ int main()
             best.dogs = std::max(best.dogs, s.dogs);
             best.groups = std::max(best.groups, s.groups);
             maxPeople = std::max(maxPeople, sim.pedestrians().stats().total);
+            // Nobody walking about with a post, bin or wall through them
+            // (playtest: "people walking into scenery"). A slimmer sphere than
+            // the one they steer with, so brushing past a wall doesn't count.
+            for (const auto& p : sim.pedestrians().people()) {
+                using St = Pedestrian::State;
+                if (p->hidden || p->seatHeight >= 0.0f || p->stationed ||
+                    !(p->state == St::Walking || p->state == St::Crossing || p->state == St::Fleeing) ||
+                    glm::length(glm::vec2(p->position.x - sim.player().feet().x, p->position.z - sim.player().feet().z)) >
+                        PedestrianSystem::kSceneryBlockRange - 5.0f)
+                    continue; // (far off, steps aren't swept: too far to see)
+                ++walkSamples;
+                for (const float h : {PedestrianSystem::kSceneryLow, PedestrianSystem::kSceneryHigh}) {
+                    const glm::vec3 c = p->position + glm::vec3(0.0f, h, 0.0f);
+                    if (sim.physics().sphereCast(c, c + glm::vec3(0.0f, 0.0f, 0.01f), 0.16f) <= 1e-4f) {
+                        ++insideScenery;
+                        if (std::getenv("SCENERY_DEBUG")) {
+                            const auto top = sim.physics().castRay(c + glm::vec3(0, 3, 0), c - glm::vec3(0, 3, 0));
+                            std::printf("      inside: id %u state %d at %.1f %.1f (%.0f m out) y %.2f top %.2f n %.2f h %.2f v %.2f %.2f t %.1f\n",
+                                        unsigned(p->id), int(p->state), p->position.x, p->position.z,
+                                        glm::length(p->position - sim.player().feet()), p->position.y,
+                                        top.point.y, top.normal.y, h, p->velocity.x, p->velocity.y, p->stateTime);
+                        }
+                        break;
+                    }
+                }
+            }
             // Friends walking: never far apart.
             for (const auto& p : sim.pedestrians().people())
                 if (p->follow && p->state == Pedestrian::State::Walking && p->stateTime > 3.0f)
@@ -167,6 +194,10 @@ int main()
     check(best.groups >= 1, "groups chatting", best.groups);
     check(pairSamples == 0 || pairGapMax < 2.5f, "friends stay side by side (largest gap, m)", pairGapMax);
     check(cost < 0.5, "simulation cost: seconds per game second", cost);
+    std::printf("    %d of %d walking samples inside the scenery; %llu steps stopped at it\n", insideScenery, walkSamples,
+                (unsigned long long)sim.pedestrians().sceneryBlocks());
+    check(walkSamples > 200 && insideScenery * 200 <= walkSamples, "nobody walks through posts, bins or walls (samples inside)",
+          insideScenery);
 
     {
         // How the walking looks: the foot carrying the weight should stay put on

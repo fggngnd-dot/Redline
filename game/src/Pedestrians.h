@@ -179,6 +179,9 @@ struct Pedestrian {
     glm::vec2 velocity{0.0f};
     glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
     float avoidFor = 0.0f;       // seconds the sidestep holds
+    bool sceneryBlocked = false; // their last step touched the scenery: look for a way round now
+    float blockedFor = 0.0f;     // seconds the scenery has held them up lately (decays while they move freely)
+    float slipThrough = 0.0f;    // seconds left squeezing past after being boxed in for long (never trapped for good)
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
@@ -346,7 +349,12 @@ public:
 
     void clear();
     // Animation LOD: people far from the camera have their pose worked out
-    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead
+    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead (and never through them near the camera)
+    static constexpr float kSceneryRadius = 0.28f;      // a person's half-width at the shoulders
+    static constexpr float kSceneryLow = 0.62f;         // sphere centres above their feet: knee to hip...
+    static constexpr float kSceneryHigh = 1.3f;         // ...and chest to head
+    static constexpr float kSceneryBlockRange = 70.0f;  // m from the camera that steps are swept
+    uint64_t sceneryBlocks() const { return m_sceneryBlocks; } // steps that touched the scenery (tests)
     // less often (every 2nd step beyond animationLodNear metres, every 4th
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
@@ -504,6 +512,7 @@ private:
     bool matchDrawn(Pedestrian& p, const redline::physics::HumanoidPose& base, const redline::physics::HumanoidRig& rig,
                     const glm::quat& facing, redline::physics::HumanoidPose& drawn, float dt);
     int m_matchedThisStep = 0;
+    uint64_t m_sceneryBlocks = 0;
     bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
                    redline::physics::HumanoidPose& pose) const;
     const World* m_poseWorld = nullptr; // set while pose() runs inside step()
