@@ -114,6 +114,10 @@ Placement place(const Listener& l, const glm::vec3& at, const glm::vec3& velocit
     cutoff = std::min(cutoff, 20000.0f * std::pow(650.0f / 20000.0f, occ));
     cutoff = std::min(cutoff, 20000.0f * std::pow(2500.0f / 20000.0f, obs));
     p.cutoffHz = std::max(cutoff, 120.0f);
+    // The room's reverb hardly falls off with distance while the direct sound
+    // does, so a far sound is mostly echo; one behind a wall reaches you through
+    // the space more than straight through.
+    p.send = std::clamp(0.22f * (1.0f + p.distance / 12.0f) / std::sqrt(std::max(p.gainScale, 0.05f)), 0.0f, 3.0f);
     return p;
 }
 

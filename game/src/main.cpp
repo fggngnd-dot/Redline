@@ -1823,6 +1823,7 @@ int run(int argc, char** argv)
     // How sounds reach the ears: direction, the air, walls in the way (acoustics/SceneAcoustics.h).
     sandbox::SceneAcoustics sceneAcoustics;
     sceneAcoustics.makeCurrent();
+    audio->environment().load(redline::audio::SoundBank::shared()); // the recorded spaces (audio A2)
     sandbox::CarAudio carAudio(*audio);
     // Ambience, footsteps, the El, the animals (WorldAudio.h).
     sandbox::WorldAudio worldAudio(*audio);
@@ -4677,8 +4678,11 @@ int run(int argc, char** argv)
             const float humidity = std::clamp(55.0f + 40.0f * std::min(1.0f, air.rainRate / 4.0f) + 40.0f * air.fog -
                                                   std::max(0.0f, -air.temperature) * 1.0f,
                                               20.0f, 100.0f);
+            sceneAcoustics.setInsideCar(dashNow);
             sceneAcoustics.update(viewPos, viewFwd, glm::vec3(0.0f, 1.0f, 0.0f), air.temperature, humidity, &sim.physics(),
                                   world.world.get(), paused ? 0.0f : dt);
+            // The space you're in rings with it (real recorded spaces, redline/Reverb.h).
+            audio->environment().set(sceneAcoustics.environment());
         }
 
         // Weapons: effects, sounds, and the recoil kick for the camera.

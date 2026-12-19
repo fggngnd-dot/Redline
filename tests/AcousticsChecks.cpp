@@ -18,6 +18,7 @@
 #include "acoustics/SceneAcoustics.h"
 
 #include <redline/Acoustics.h>
+#include <redline/Reverb.h>
 #include <redline/SoundBank.h>
 #include <redline/physics/PhysicsWorld.h>
 
@@ -27,6 +28,9 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <complex>
+#include <memory>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -305,6 +309,204 @@ int main()
         check(street.gainScale > 0.99f, "down the same street: clear (gain)", street.gainScale);
         const Placement above = acoustics.place({best.x + size * 0.5f, g0 + 400.0f, gz});
         check(above.gainScale > 0.99f, "a helicopter above the towers: clear (gain)", above.gainScale);
+    }
+
+    // ==== A2: the space you're in ==========================================
+    // ---- Convolution is exact ----------------------------------------------
+    {
+        Fft fft(512);
+        std::vector<std::complex<float>> x(512), y(512);
+        const std::vector<float> n = noise(512);
+        for (int i = 0; i < 512; ++i)
+            x[size_t(i)] = y[size_t(i)] = {n[size_t(i)], 0.0f};
+        fft.forward(y.data());
+        fft.inverse(y.data());
+        double err = 0.0;
+        for (int i = 0; i < 512; ++i)
+            err = std::max(err, double(std::abs(x[size_t(i)] - y[size_t(i)])));
+        check(err < 1e-5, "FFT there and back is the identity (max error)", err);
+
+        // A 10,000-sample stereo response, two-stage partitioned, against a direct sum.
+        const int L = 10000, N = 24 * SpaceReverb::kTick * 4;
+        std::vector<float> irL = noise(L), irR = noise(L + 7);
+        std::vector<float> ir(size_t(L) * 2);
+        double e = 0.0;
+        for (int i = 0; i < L; ++i) {
+            const float decay = std::exp(-float(i) / 2500.0f);
+            ir[size_t(i * 2)] = irL[size_t(i)] * decay;
+            ir[size_t(i * 2 + 1)] = irR[size_t(i + 7)] * decay;
+            e += double(ir[size_t(i * 2)]) * ir[size_t(i * 2)] + double(ir[size_t(i * 2 + 1)]) * ir[size_t(i * 2 + 1)];
+        }
+        const float scale = float(1.0 / std::sqrt(e / 2.0)); // SpaceReverb levels to unit energy per channel
+        SpaceReverb rev(ir, 2);
+        const std::vector<float> sig = noise(N);
+        std::vector<float> in(size_t(N) * 2), out(size_t(N) * 2, 0.0f);
+        for (int i = 0; i < N; ++i)
+            in[size_t(i * 2)] = sig[size_t(i)], in[size_t(i * 2 + 1)] = -0.5f * sig[size_t(i)];
+        for (int t = 0; t < N; t += SpaceReverb::kTick)
+            rev.process(&in[size_t(t) * 2], &out[size_t(t) * 2], 1.0f);
+        double worst = 0.0, peak = 0.0;
+        for (int i = N - 3000; i < N; i += 37)
+            for (int c = 0; c < 2; ++c) {
+                double want = 0.0;
+                for (int k = 0; k < L && k <= i; ++k)
+                    want += double(in[size_t((i - k) * 2 + c)]) * ir[size_t(k * 2 + c)] * scale;
+                worst = std::max(worst, std::abs(want - double(out[size_t(i * 2 + c)])));
+                peak = std::max(peak, std::abs(want));
+            }
+        check(worst < 1e-3 * peak, "partitioned convolution (256 head + 4096 tail) matches the direct sum (rel. error)", worst / peak);
+    }
+
+    // ---- The recorded spaces -----------------------------------------------
+    {
+        SoundBank& bank = SoundBank::shared();
+        int found = 0;
+        for (int s = 0; s < kSpaces; ++s) {
+            ClipPtr c = bank.get(spaceRecording(Space(s)));
+            const float secs = c ? c->seconds() : 0.0f;
+            check(c && secs > 0.1f && secs <= 3.05f, std::string("recorded space ") + spaceName(Space(s)) + " is there, under 3 s (s)", secs);
+            found += c ? 1 : 0;
+        }
+        Environment env(48000.0f);
+        env.load(bank);
+        check(env.loaded() && found == kSpaces, "the reverb loads every space", found);
+        // An impulse into a tunnel: nothing for one tick, then a tail that lasts.
+        EnvironmentParams p;
+        p.weight[size_t(Space::Tunnel)] = 1.0f;
+        p.wet = 1.0f;
+        env.set(p);
+        std::vector<float> send(48000 * 2 * 3, 0.0f), out(send.size(), 0.0f);
+        for (int warm = 0; warm < 200; ++warm) { // let the level glide up first
+            std::vector<float> z(512 * 2, 0.0f), o(512 * 2, 0.0f);
+            env.process(z.data(), o.data(), 512);
+        }
+        send[0] = send[1] = 1.0f;
+        for (size_t f = 0; f < send.size() / 2; f += 480)
+            env.process(&send[f * 2], &out[f * 2], int(std::min<size_t>(480, send.size() / 2 - f)));
+        double early = 0.0, ring = 0.0;
+        for (size_t f = 0; f < 200; ++f)
+            early += std::abs(out[f * 2]);
+        for (size_t f = 48000; f < 96000; ++f)
+            ring += double(out[f * 2]) * out[f * 2];
+        check(early == 0.0, "the wet sound starts after one 256-sample tick (5 ms)", early);
+        check(ring > 1e-6, "a tunnel still rings a second later (energy)", ring);
+        const auto playing = env.playing();
+        check(playing[size_t(Space::Tunnel)] > 0.9f, "the tunnel is what's playing (gain)", playing[size_t(Space::Tunnel)]);
+
+        // Cost: three spaces at once plus 16 reflections, ten seconds of sound.
+        EnvironmentParams three;
+        three.weight[size_t(Space::Garage)] = 1.0f;
+        three.weight[size_t(Space::Stairwell)] = 0.8f;
+        three.weight[size_t(Space::Alley)] = 0.6f;
+        three.wet = 0.6f;
+        three.early = 0.8f;
+        three.reflectionCount = kMaxReflections;
+        for (int i = 0; i < kMaxReflections; ++i)
+            three.reflections[size_t(i)] = {0.01f + 0.01f * float(i), 0.3f, 0.1f * float(i % 5) - 0.2f};
+        env.set(three);
+        const std::vector<float> nz = noise(480 * 2);
+        std::vector<float> o(480 * 2);
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < 1000; ++b)
+            env.process(nz.data(), o.data(), 480);
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        check(secs < 2.5, "10 s of reverb (3 spaces + 16 echoes) renders in well under real time (s)", secs);
+        std::printf("      (reverb cost: %.1f%% of one core)\n", secs / 10.0 * 100.0);
+    }
+
+    // ---- Through the mixer: a voice's send rings on after it ---------------
+    {
+        AudioDevice device(false);
+        device.environment().load(SoundBank::shared());
+        EnvironmentParams p;
+        p.weight[size_t(Space::Garage)] = 1.0f;
+        p.wet = 0.8f;
+        device.environment().set(p);
+        auto clip = std::make_shared<Clip>();
+        clip->samples = noise(4800); // 0.1 s
+        clip->rate = 48000.0f;
+        std::vector<float> buf(48000 * 2, 0.0f);
+        device.mix(buf.data(), 48000); // settle the glide
+        OneShotVoice::Params dry;
+        dry.gain = 0.3f;
+        device.add(std::make_shared<OneShotVoice>(clip, dry));
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        device.mix(buf.data(), 48000);
+        double tailDry = 0.0;
+        for (size_t f = 9600; f < 48000; ++f)
+            tailDry += double(buf[f * 2]) * buf[f * 2];
+        OneShotVoice::Params wet = dry;
+        wet.send = 1.0f;
+        device.add(std::make_shared<OneShotVoice>(clip, wet));
+        std::fill(buf.begin(), buf.end(), 0.0f);
+        device.mix(buf.data(), 48000);
+        double tailWet = 0.0;
+        for (size_t f = 9600; f < 48000; ++f)
+            tailWet += double(buf[f * 2]) * buf[f * 2];
+        check(tailDry < 1e-9, "a dry voice stops when its recording does", tailDry);
+        check(tailWet > 1e-4, "a voice sent to a garage rings on after it (energy)", tailWet);
+        device.reverbVolume = 0.0f;
+        device.add(std::make_shared<OneShotVoice>(clip, wet));
+        std::vector<float> later(48000 * 2 * 4, 0.0f);
+        device.mix(later.data(), 48000 * 4);
+        double off = 0.0;
+        for (size_t f = 48000 * 3; f < size_t(48000 * 4); ++f)
+            off += double(later[f * 2]) * later[f * 2];
+        check(off < 1e-9, "the Echo and reverb setting at 0 leaves it dry", off);
+    }
+
+    // ---- The probe reads the space ------------------------------------------
+    {
+        struct Scene {
+            const char* name;
+            std::vector<std::pair<glm::vec3, glm::vec3>> boxes; // centre, half size
+        };
+        const std::vector<Scene> scenes = {
+            {"alley", {{{-3.3f, 10, 0}, {0.3f, 10, 60}}, {{3.3f, 10, 0}, {0.3f, 10, 60}}}},
+            {"tunnel", {{{-4.3f, 3, 0}, {0.3f, 3, 150}}, {{4.3f, 3, 0}, {0.3f, 3, 150}}, {{0, 6.3f, 0}, {4.6f, 0.3f, 150}}}},
+            {"garage", {{{0, 3.0f, 0}, {45, 0.3f, 45}}, {{-45, 1.5f, 0}, {0.3f, 1.5f, 45}}, {{45, 1.5f, 0}, {0.3f, 1.5f, 45}},
+                        {{0, 1.5f, -45}, {45, 1.5f, 0.3f}}, {{0, 1.5f, 45}, {45, 1.5f, 0.3f}}}},
+            {"field", {}},
+        };
+        for (const Scene& sc : scenes) {
+            redline::physics::PhysicsWorld world;
+            JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(400, 1, 400));
+            world.addStatic(floor.GetPtr(), {0, -1, 0});
+            std::vector<JPH::RefConst<JPH::Shape>> keep;
+            for (const auto& [c, h] : sc.boxes) {
+                keep.push_back(new JPH::BoxShape(JPH::Vec3(h.x, h.y, h.z)));
+                world.addStatic(keep.back().GetPtr(), c);
+            }
+            world.step(1.0f / 60.0f);
+            sandbox::SceneAcoustics a;
+            for (int i = 0; i < 8; ++i)
+                a.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 15.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+            const EnvironmentParams& e = a.environment();
+            int top = 0;
+            for (int s = 1; s < kSpaces; ++s)
+                if (e.weight[size_t(s)] > e.weight[size_t(top)])
+                    top = s;
+            const std::string name = sc.name;
+            if (name == "field") {
+                check(e.wet < 0.25f, "an open field is nearly dry (wet)", e.wet);
+                check(e.reflectionCount == 0, "and has no walls to echo off", e.reflectionCount);
+                continue;
+            }
+            check(name == spaceName(Space(top)), "the probe hears a " + name + " (it picked " + spaceName(Space(top)) + ")", e.weight[size_t(top)]);
+            if (name == "alley") {
+                float first = 1e9f;
+                for (int i = 0; i < e.reflectionCount; ++i)
+                    first = std::min(first, e.reflections[size_t(i)].delay);
+                check(std::abs(first - 6.0f / speedOfSound(15.0f)) < 0.002f, "the alley wall 3 m away answers after the 6 m round trip (s)", first);
+                bool flutter = false;
+                for (int i = 0; i < e.reflectionCount; ++i)
+                    flutter |= std::abs(e.reflections[size_t(i)].delay - 2.0f * 6.0f / speedOfSound(15.0f)) < 0.002f;
+                check(flutter, "and the two walls flutter (wall to wall and back)", 0);
+                check(e.wet > 0.25f, "an alley rings more than a field (wet)", e.wet);
+            }
+            if (name == "tunnel")
+                check(a.probe().ceiling < 6.0f && a.probe().sky < 0.2f, "a roof overhead, no sky (ceiling m)", a.probe().ceiling);
+        }
     }
 
     std::printf(g_failed ? "%d acoustics check(s) FAILED\n" : "All acoustics checks passed\n", g_failed);

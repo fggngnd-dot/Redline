@@ -31,7 +31,11 @@ public:
     virtual void render(float* out, int frames, float sampleRate) = 0;
     // Once true, the voice is dropped from the mix.
     virtual bool finished() const { return false; }
+    // How much of this voice goes to the space's reverb (Reverb.h): 0 dry.
+    virtual float reverbSend() const { return 0.0f; }
 };
+
+class Environment;
 
 class AudioDevice {
 public:
@@ -62,12 +66,18 @@ public:
     // render sound into a file.
     void mix(float* out, int frames);
 
+    // The reverb of the space the listener is in (Reverb.h): load it once, set it every frame.
+    Environment& environment() { return *m_env; }
+    // The reverb's overall level (the settings' slider), 0..1.
+    std::atomic<float> reverbVolume{1.0f};
+
 private:
     struct Backend;
     std::unique_ptr<Backend> m_backend;
     std::mutex m_mutex;
     std::vector<std::shared_ptr<Voice>> m_voices;
-    std::vector<float> m_scratch;
+    std::vector<float> m_scratch, m_send;
+    std::unique_ptr<Environment> m_env;
     float m_busGain[kBusCount] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     float m_sampleRate = 48000.0f;
     bool m_running = false;

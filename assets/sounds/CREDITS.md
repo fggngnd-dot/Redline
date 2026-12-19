@@ -180,10 +180,10 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | guns/slide_rack | [Sig Sauer P229 Handgun slide rack.wav](https://freesound.org/people/nikkolaus/sounds/442560/) | nikkolaus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/slide_rack | [Browning Hi-Power handgun being cocked 5x](https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674744/) | serøutōnin--deprivəd | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/smg | [AR15 pistol shot](https://freesound.org/people/michorvath/sounds/427598/) | michorvath | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/tail_alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| guns/tail_room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| guns/tail_stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
-| guns/tail_street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_alley, reverb/alley | [clap in laser alley 1.wav](https://freesound.org/people/jonsept/sounds/579190/) | jonsept | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| guns/tail_room, reverb/room | [Hotel_do_Mar_2012-16_Large_Triangular_Room_Clap_IR.wav](https://freesound.org/people/AlienXXX/sounds/164887/) | AlienXXX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| guns/tail_stairwell, reverb/stairwell | [Alanvale TAFE Stairwell Front 90o 1.wav](https://freesound.org/people/abswift82/sounds/128089/) | abswift82 | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
+| guns/tail_street, reverb/street | [IR_Residential Area.5-Storey Residential Buildings 2_EM](https://freesound.org/people/newlocknew/sounds/816877/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/tyre_pop | [Steam Pipe Blowout](https://freesound.org/people/magnuswaker/sounds/523065/) | magnuswaker | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | music/menu_theme | [ST Slide guitar blues riff 2.wav](https://freesound.org/people/juskiddink/sounds/58493/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | people/body_fall | [Body falling to floor 2](https://freesound.org/people/JakLocke/sounds/261294/) | JakLocke | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -290,3 +290,9 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | water/swim | [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | water/underwater | [underwater_ambience_lake_lbj_08232013_1.flac](https://freesound.org/people/wjoojoo/sounds/197751/) | wjoojoo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | water/bubbles | [running water bubbles-02.aif](https://freesound.org/people/kijjaz/sounds/16740/) | kijjaz | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/underpass | [3.46s UNDERPASS REVERB (IR)](https://freesound.org/people/djericmark/sounds/730531/) | djericmark | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/tunnel | [Balloon Pop, 300m Long Steel Tunnel (192khz IR Sample / Impulse Response)](https://freesound.org/people/modusmogulus/sounds/846029/) | modusmogulus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/garage | [Popping a Balloon in one of the biggest parking halls of Finland (IR / Impulse Response, 32FP 192kHz)](https://freesound.org/people/modusmogulus/sounds/843277/) | modusmogulus | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/hall | [I&R Esperaza's church - center - OKM1](https://freesound.org/people/Sadiquecat/sounds/816203/) | Sadiquecat | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/woods | [IR_In The Forest.Distance 10m.Front 1-2_EM](https://freesound.org/people/newlocknew/sounds/779204/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| reverb/car | [Car Interior Impulse Response](https://freesound.org/people/jamespeacock4616/sounds/555786/) | jamespeacock4616 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

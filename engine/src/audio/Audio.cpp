@@ -1,5 +1,6 @@
 #include "redline/Audio.h"
 #include "redline/Log.h"
+#include "redline/Reverb.h"
 
 #include "miniaudio.h"
 
@@ -25,7 +26,8 @@ void dataCallback(ma_device* device, void* output, const void*, ma_uint32 frames
 }
 } // namespace
 
-AudioDevice::AudioDevice(bool openDevice) : m_backend(std::make_unique<Backend>())
+AudioDevice::AudioDevice(bool openDevice)
+    : m_backend(std::make_unique<Backend>()), m_env(std::make_unique<Environment>(48000.0f))
 {
     if (!openDevice)
         return;
@@ -74,16 +76,21 @@ void AudioDevice::mix(float* out, int frames)
 {
     // Each voice is rendered on its own, then added in at its bus's volume.
     constexpr int kChunk = 4096;
-    if (m_scratch.size() < size_t(kChunk * 2))
+    if (m_scratch.size() < size_t(kChunk * 2)) {
         m_scratch.resize(size_t(kChunk * 2)); // first call only
+        m_send.resize(size_t(kChunk * 2));
+    }
     float target[kBusCount];
     for (int b = 0; b < kBusCount; ++b)
         target[b] = std::clamp(busVolume[b].load(), 0.0f, 1.0f);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const bool hold = paused.load();
+        const float reverb = std::clamp(reverbVolume.load(), 0.0f, 1.0f);
         for (int start = 0; start < frames; start += kChunk) {
             const int n = std::min(kChunk, frames - start);
+            bool sent = false;
+            std::fill(m_send.begin(), m_send.begin() + n * 2, 0.0f);
             for (const auto& v : m_voices) {
                 if (hold && v->bus() != Bus::Interface && v->bus() != Bus::Music)
                     continue; // frozen mid-sound until the game resumes
@@ -97,7 +104,17 @@ void AudioDevice::mix(float* out, int frames)
                     o[i * 2] += m_scratch[size_t(i * 2)] * g;
                     o[i * 2 + 1] += m_scratch[size_t(i * 2 + 1)] * g;
                 }
+                // Its share of the room's reverb (the same bus volume, so turning effects down turns their echo down).
+                const float send = v->reverbSend() * reverb;
+                if (send > 0.0f && m_env->loaded()) {
+                    sent = true;
+                    for (int i = 0; i < n * 2; ++i)
+                        m_send[size_t(i)] += m_scratch[size_t(i)] * send * g1;
+                }
             }
+            // The space answers (a frozen game keeps its echo where it was).
+            if (m_env->loaded() && !hold && (sent || reverb > 0.0f))
+                m_env->process(m_send.data(), out + start * 2, n);
             for (int b = 0; b < kBusCount; ++b)
                 m_busGain[b] = target[b];
         }

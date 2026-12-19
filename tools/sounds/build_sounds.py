@@ -37,7 +37,10 @@ class T:
 #       through it and only the reflections kept, the tail a shot has there),
 #       thunder (a crack or roll: kept whole, faded out slowly),
 #       calls (an animal recording: its loudest calls are found and cut out,
-#       see find_calls; up to 3 per take)
+#       see find_calls; up to 3 per take),
+#       ir (a real impulse response for the live reverb, audio A2: a balloon
+#       pop, clap or sweep recorded in a space; the direct sound is taken out,
+#       the reflections and tail kept, stereo, max 3 s; the game levels the energy)
 SOUNDS = [
     # Guns, close (the player's and nearby shooters')
     ('guns/pistol', 'shot', [T(427592, 0.08), T(828786, 0.0)]),
@@ -169,6 +172,18 @@ SOUNDS = [
     ('guns/tail_alley', 'conv', [T(579190, 0.0, 2.5)]),
     ('guns/tail_room', 'conv', [T(164887, 0.0, 1.4)]),
     ('guns/tail_stairwell', 'conv', [T(128089, 0.0, 6.0)]),
+    # The live reverb's spaces (audio A2, acoustics/SceneAcoustics): real recorded impulse responses,
+    # blended by what the listener's probe rays find around them.
+    ('reverb/street', 'ir', [T(816877, 0.0, 3.4)]),     # between 5-storey blocks of flats
+    ('reverb/alley', 'ir', [T(579190, 0.0, 2.5)]),      # a narrow alley
+    ('reverb/room', 'ir', [T(164887, 0.0, 1.4)]),       # a large room
+    ('reverb/stairwell', 'ir', [T(128089, 0.0, 6.0)]),  # a concrete stairwell
+    ('reverb/underpass', 'ir', [T(730531, 0.0, 3.5)]),  # concrete walls under a rail bridge (sweep)
+    ('reverb/tunnel', 'ir', [T(846029, 0.0, 7.5)]),     # a 300 m steel tunnel (balloon)
+    ('reverb/garage', 'ir', [T(843277, 0.0, 4.5)]),     # one of Finland's biggest parking halls (balloon)
+    ('reverb/hall', 'ir', [T(816203, 0.0, 4.4)]),       # a stone church, the middle of the nave (balloon)
+    ('reverb/woods', 'ir', [T(779204, 0.0, 3.5)]),      # in a forest, 10 m
+    ('reverb/car', 'ir', [T(555786, 0.0, 1.1)]),        # inside a parked estate car
     # Explosions (real ones: land mines, a railway cutting, black powder) and fire
     ('fire/explosion', 'shot', [T(165808, 2.0, 12.0), T(73005, 0.08, 3.8), T(35643, 0.0, 5.6)]),
     ('fire/explosion_far', 'shot', [T(82682, 3.7, 6.8), T(82682, 6.85, 12.2)]),
@@ -538,6 +553,22 @@ def space_tail(t, cache):
     return y * (10 ** (-6 / 20) / (np.abs(y).max() + 1e-12))
 
 
+def room_ir(t, cache):
+    """A space's reflections for the live reverb: no direct sound, stereo, at most 3 s."""
+    ir = cut(t, cache, stereo=True)
+    ir = ir - ir.mean(0)
+    ir = ir / (np.abs(ir).max() + 1e-12)
+    onset = max(0, int(np.argmax(np.abs(ir).max(1) > 0.5)) - int(0.0005 * SR))
+    ir = ir[onset:]
+    gap = int(0.0025 * SR)  # the pop itself reached the mic first: that's the dry sound, which the game already plays
+    ramp = np.linspace(0, 1, gap)[:, None]
+    ir = np.concatenate([np.zeros((gap, 2)), ir[gap:2 * gap] * ramp, ir[2 * gap:]])
+    ir = np.stack([highpass(ir[:, c], 30.0) for c in range(2)], 1)
+    ir = trim_tail(ir, -60)[:int(3.0 * SR)]
+    ir = fade(ir, 0.0, min(0.4, len(ir) / SR * 0.3))
+    return ir * (0.89 / (np.abs(ir).max() + 1e-12))  # full scale in the file (16 bit keeps the tail); the game levels the energy
+
+
 def build_sound(name, kind, takes, cache):
     stereo = kind in ('music', 'amb')
     outs = []
@@ -552,6 +583,11 @@ def build_sound(name, kind, takes, cache):
         for i, t in enumerate(takes):
             outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
             write(outs[-1], space_tail(t, cache))
+        return outs
+    if kind == 'ir':
+        for i, t in enumerate(takes):
+            outs.append(name if len(takes) == 1 else f'{name}_{i + 1}')
+            write(outs[-1], room_ir(t, cache))
         return outs
     if kind == 'steps':
         for t in takes:
@@ -682,8 +718,12 @@ def main():
     os.makedirs(args.cache, exist_ok=True)
     meta_path = os.path.join(args.cache, 'meta.json')
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
-    ids = {t.fs for _, _, takes in SOUNDS for t in takes}
-    for e in ENGINES.values():
+    ids = {t.fs for n, _, takes in SOUNDS for t in takes if n.startswith(args.only)}
+    if not args.only or any(n.startswith(args.only) and k == 'conv' for n, k, _ in SOUNDS):
+        ids.add(CONV_SOURCE.fs)
+    for n, e in ENGINES.items():
+        if args.only and not ('engines/' + n).startswith(args.only):
+            continue
         ids |= {p[1] for p in e['points']}
         if e['idle']:
             ids.add(e['idle'][0])

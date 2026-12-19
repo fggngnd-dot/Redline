@@ -184,7 +184,8 @@ public:
     std::atomic<float> rpm{800.0f}, load{0.0f}, volume{0.0f}, pan{0.0f}, redline{6500.0f};
     // 3D (SceneAcoustics): direction instead of pan, Doppler on the playback, air/walls as a low-pass.
     std::atomic<bool> spatial{false};
-    std::atomic<float> azimuth{0.0f}, elevation{0.0f}, doppler{1.0f}, cutoffHz{20000.0f};
+    std::atomic<float> azimuth{0.0f}, elevation{0.0f}, doppler{1.0f}, cutoffHz{20000.0f}, send{0.0f};
+    float reverbSend() const override { return send.load(std::memory_order_relaxed); }
 
     EngineVoice(std::shared_ptr<const EngineTable> table, bool electric, uint32_t seed)
         : m_table(std::move(table)), m_electric(electric)
@@ -448,6 +449,7 @@ void CarAudio::traffic(const TrafficSystem& traffic, const Car* own, const glm::
             v->engine->elevation = where.elevation;
             v->engine->doppler = where.doppler;
             v->engine->cutoffHz = where.cutoffHz;
+            v->engine->send = where.send;
             v->engine->volume = 0.55f * near01 * fade * where.gainScale;
             v->road->place(where, roadGain, roadPitch);
         } else {
