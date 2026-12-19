@@ -310,7 +310,7 @@ float rainMurkDepth(float3 cam, float3 dir, float dist, float time)
 {
     float s = rainSigma();
     if (s <= 0.0) return 0.0;
-    float2 drift = uWind.xy * time * 1.2;
+    float2 drift = gWind.xy * time * 1.2;
     float od = 0.0, prev = 0.0;
     for (int k = 0; k < 4; ++k) {
         float t = min(dist, 25.0 * pow(3.0, float(k)));
