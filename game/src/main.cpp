@@ -361,6 +361,10 @@ bool writeRadioDemo(const std::string& path)
 //                              5 firefighter, 6 police dog) from D m away, A degrees round from its front, H m up
 //   --no-patrols               no police cars come (only K9, fire and EMS): for K9 screenshots with --wanted;
 //                              also no patrol cars on the streets
+//   --roadblock F N            at frame F, two police cars stand across the road N junctions ahead (drive first: --drive)
+//   --roadblock-spikes         with --roadblock: a spike strip already out in front of it
+//   --roadblock-cam D A H L    with --roadblock: film it from D metres, A degrees off the way you'd come,
+//                              H metres up, looking at a point L metres in front of it
 //   --traffic-stop F           at frame F a patrol car pulls in behind the player's car and lights it up (drive first: --drive)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
@@ -560,6 +564,11 @@ struct Options {
     int serviceCamWho = 0;
     bool noPatrols = false;
     long trafficStopAt = -1;
+    long roadblockAt = -1;
+    int roadblockBlocks = 2;
+    bool roadblockSpikes = false;
+    bool roadblockCam = false;
+    float roadblockCamAt[4] = {14.0f, 20.0f, 2.2f, 4.0f};
     bool felonyStop = false;
     bool dashCam = true;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
@@ -946,6 +955,14 @@ Options parseOptions(int argc, char** argv)
             o.noPatrols = true;
         } else if (!std::strcmp(argv[i], "--traffic-stop") && i + 1 < argc) {
             o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--roadblock") && i + 2 < argc) {
+            o.roadblockAt = std::strtol(argv[++i], nullptr, 10);
+            o.roadblockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--roadblock-spikes")) {
+            o.roadblockSpikes = true;
+        } else if (!std::strcmp(argv[i], "--roadblock-cam") && i + 4 < argc) {
+            o.roadblockCam = true;
+            for (float& v : o.roadblockCamAt) v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--felony-stop") && i + 1 < argc) {
             o.trafficStopAt = std::strtol(argv[++i], nullptr, 10);
             o.felonyStop = true;
@@ -2229,6 +2246,10 @@ int run(int argc, char** argv)
                           [&] { sim.services().requestTrafficStop(false); });
             dev.addButton("WORLD", "Felony stop (stolen car)", "In a car: it comes back stolen. Guns out behind the doors, commands over the PA.",
                           [&] { sim.services().requestTrafficStop(true); });
+            dev.addToggle("WORLD", "Chase tactics", "Police end chases: the PIT from 2 stars, spike strips from 3, roadblocks from 4. Off: they only follow.",
+                          [&] { return sim.services().tactics; }, [&](bool v) { sim.services().tactics = v; });
+            dev.addButton("WORLD", "Roadblock ahead", "Two cruisers across the road three junctions ahead, with an officer ready to throw spikes.",
+                          [&] { sim.services().requestRoadblock(3, 2); });
             dev.addToggle("WORLD", "Dash cam at stops", "Cut to the patrol car's dash cam when you're pulled over (C switches during a stop).",
                           [&] { return stopView.dashCamAuto; }, [&](bool v) { stopView.dashCamAuto = v; });
             dev.addButton("WORLD", "Clear my record", "No warrants, no fines owed, no stolen cars on the hot sheet, a clean slate.",
@@ -3224,6 +3245,19 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
+        if (opt.roadblockCam && opt.roadblockAt >= 0 && frame > opt.roadblockAt && sim.services().roadblock().active) {
+            // Screenshot helper: the roadblock, from the side the suspect comes up.
+            const auto& b = sim.services().roadblock().at;
+            const glm::vec2 look = b.centre - b.travel * opt.roadblockCamAt[3];
+            const float a = std::atan2(-b.travel.x, -b.travel.y) + glm::radians(opt.roadblockCamAt[1]);
+            const glm::vec2 from = look + glm::vec2(std::sin(a), std::cos(a)) * opt.roadblockCamAt[0];
+            const float ground = world.world->groundHeight(look);
+            flying = true;
+            camera.position = {from.x, ground + opt.roadblockCamAt[2], from.y};
+            const glm::vec3 d = glm::vec3(look.x, ground + 0.7f, look.y) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+        }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -3450,6 +3484,14 @@ int run(int argc, char** argv)
                 sim.services().maxPolice = 0;
             // Patrol cars on the streets (three in town), unless switched off.
             sim.services().patrolCars = opt.noPatrols || !patrolsOn ? 0 : 3;
+            if (frame == opt.roadblockAt)
+                sim.services().requestRoadblock(opt.roadblockBlocks, 2);
+            if (opt.roadblockSpikes && opt.roadblockAt >= 0 && frame == opt.roadblockAt + 3 && sim.services().roadblock().active) {
+                const auto& b = sim.services().roadblock().at;
+                const glm::vec2 side = sandbox::rightOf(b.travel) * (world.world->roadWidth() * 0.5f);
+                const glm::vec2 line = b.centre - b.travel * 8.0f;
+                sim.services().throwSpikes(*world.world, line + side, line - side, sim.time());
+            }
             if (frame == opt.trafficStopAt)
                 sim.services().requestTrafficStop(opt.felonyStop);
             if (frame == 2 && opt.wanted > 0)

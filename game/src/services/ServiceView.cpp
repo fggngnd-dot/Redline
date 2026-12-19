@@ -81,6 +81,29 @@ ServiceView::ServiceView()
         m_duffel = upload(mb.data());
     }
     {
+        // One metre of spike strip (along Z): a hinged lattice of black struts, steel quills standing on it.
+        MeshBuilder mb;
+        const glm::vec3 strut{0.035f, 0.035f, 0.04f}, hinge{0.45f, 0.4f, 0.1f}, steel{0.7f, 0.71f, 0.73f};
+        for (int cell = 0; cell < 4; ++cell) {
+            const float z0 = float(cell) * 0.25f;
+            for (float way : {-1.0f, 1.0f}) {
+                // Two struts crossing in an X, 25 cm a cell.
+                const glm::vec3 a{-0.14f * way, 0.012f, z0}, b{0.14f * way, 0.012f, z0 + 0.25f};
+                const glm::vec3 d = glm::normalize(b - a);
+                const glm::vec3 n = glm::vec3(d.z, 0.0f, -d.x) * 0.014f, up{0.0f, 0.012f, 0.0f};
+                mb.quad(a - n + up, b - n + up, b + n + up, a + n + up, strut, Material::Metal);
+                mb.quad(a + n + up, b + n + up, b + n - up, a + n - up, strut, Material::Metal);
+                mb.quad(b - n + up, a - n + up, a - n - up, b - n - up, strut, Material::Metal);
+            }
+            for (float x : {-0.14f, 0.0f, 0.14f}) {
+                const float z = x == 0.0f ? z0 + 0.125f : z0;
+                mb.cylinder({x, 0.0f, z}, 0.017f, 0.03f, hinge, Material::Metal, 8);
+                mb.loft({{{x, 0.03f, z}, 0.0055f, 0.0055f, steel}, {{x, 0.075f, z}, 0.0012f, 0.0012f, steel}}, {1, 0, 0}, {0, 0, 1}, 6, Material::Metal);
+            }
+        }
+        m_spikes = upload(mb.data());
+    }
+    {
         const combat::WeaponModel pistol = combat::buildWeaponModel(combat::WeaponId::Pistol);
         m_pistol = upload(pistol.mesh);
         m_pistolMuzzle = pistol.muzzle;
@@ -295,6 +318,20 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
                 const glm::mat3 m(side, glm::cross(dir, side), dir * 2.2f);
                 out.push_back({m_drop.get(), m * (1.0f + t * 1.2f), at});
             }
+        }
+    }
+    // Spike strips: the lattice folds out across the road as it's thrown.
+    for (const pursuit::SpikeStrip& s : sim.services().spikeStrips()) {
+        const float length = glm::length(s.to - s.from), share = s.out(sim.time());
+        if (share < 0.02f || length < 0.1f || glm::length(glm::vec2(viewPos.x, viewPos.z) - s.from) > 220.0f)
+            continue;
+        const glm::vec2 d = (s.to - s.from) / length;
+        const int pieces = int(std::ceil(length));
+        const float each = length * share / float(pieces);
+        const glm::mat3 r = yawMat(std::atan2(d.x, d.y)) * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, each));
+        for (int i = 0; i < pieces; ++i) {
+            const glm::vec2 at = s.from + d * (each * float(i));
+            out.push_back({m_spikes.get(), r, {at.x, s.height + 0.01f, at.y}});
         }
     }
     for (const auto& u : sim.services().units())

@@ -146,6 +146,8 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
+    src/services/PursuitTactics.cpp
+    src/services/PursuitTactics.h
     src/services/K9.h
     src/services/Services.cpp
     src/services/Services.h

@@ -125,6 +125,14 @@ struct TrafficAgent {
         glm::vec2 targetVelocity{0.0f};
         float pullOver = 1.4f;        // how far right of the lane to stop (toward the kerb)
         float stopShort = 0.0f;       // stop this far before the destination (not on top of a patient)
+        // Chasing with a plan (services/PursuitTactics): steer for this point at this speed.
+        bool steer = false;
+        glm::vec2 steerAt{0.0f};
+        float steerSpeed = 0.0f;
+        // Park right here, facing this way, whatever the lane (a roadblock): `hold` goes on once it's there.
+        bool parkAcross = false;
+        glm::vec2 parkAt{0.0f};
+        float parkYaw = 0.0f;
         float speedCap = 0.0f;        // > 0: never faster than this (m/s): a street sweeper brushing the kerb, a garbage truck between stops
     };
     Orders orders;
@@ -136,6 +144,8 @@ struct TrafficAgent {
     float lastReplan = 0.0f;
     bool vanish = false;    // in an emergency vehicle's way, deadlocked: quietly taken off the road
     float sirenWait = 0.0f; // seconds an emergency vehicle has been stuck behind us (then we clear the way)
+    float noseIn = 0.0f;    // seconds a chasing car has pushed against something without moving
+    float backUp = 0.0f;    // seconds left of reversing out of it (a three-point turn)
     float squeeze = 0.0f;   // seconds left of a gridlocked emergency ghost slipping past other ghosts
     std::shared_ptr<const RouteField> route; // emergency vehicles: the way to their destination
 };
