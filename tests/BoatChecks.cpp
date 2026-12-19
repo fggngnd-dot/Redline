@@ -16,10 +16,13 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace sandbox::water;
 
@@ -77,12 +80,129 @@ float headingOf(const Boat& b)
     return std::atan2(f.x, f.z);
 }
 
+void wakeChecks()
+{
+    const int kBS = int(BoatModel::BigShoulders25);
+    std::printf("Wakes\n");
+    {
+        // The wake beside the track: the biggest wave a line 30 m off it sees, above the sea's own.
+        auto wakeBeside = [](Pond& p, Boat& b, float off, float* foamAtStern) {
+            const glm::vec3 fwd = b.current.rotation * glm::vec3(0, 0, 1);
+            const glm::vec3 side = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+            float peak = 0.0f;
+            for (float back = 0.0f; back < 150.0f; back += 0.5f) {
+                const glm::vec3 at = b.current.position - fwd * back + side * off;
+                peak = std::max(peak, std::abs(p.water.heightAt({at.x, at.z}) - p.water.heightAt({at.x, at.z}, nullptr, 0.0f, false)));
+            }
+            if (foamAtStern) {
+                std::vector<WakeRing> rings;
+                const glm::vec3 s = b.current.position - fwd * 8.0f;
+                p.water.wakes().ringsNear({s.x, s.z}, 0.0f, 0, p.water.clock(), rings);
+                wakeHeight(rings.data(), rings.size(), {s.x, s.z}, nullptr, nullptr, foamAtStern);
+            }
+            return peak;
+        };
+        float hump = 0.0f, plane = 0.0f, close = 0.0f, ahead = 0.0f, foam = 0.0f, humpSpeed = 0.0f, planeSpeed = 0.0f;
+        {
+            Pond p;
+            Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+            b->driven = true;
+            b->controls.throttle = 0.3f;
+            p.run(40.0f, b);
+            humpSpeed = p.boats.speed(*b);
+            hump = wakeBeside(p, *b, 30.0f, nullptr);
+            const glm::vec3 fwd = b->current.rotation * glm::vec3(0, 0, 1);
+            const glm::vec3 front = b->current.position + fwd * 25.0f;
+            ahead = std::abs(p.water.heightAt({front.x, front.z}) - p.water.heightAt({front.x, front.z}, nullptr, 0.0f, false));
+        }
+        {
+            Pond p;
+            Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+            b->driven = true;
+            b->controls.throttle = 1.0f;
+            p.run(30.0f, b);
+            planeSpeed = p.boats.speed(*b);
+            plane = wakeBeside(p, *b, 30.0f, &foam);
+            close = std::max(wakeBeside(p, *b, 3.0f, nullptr), wakeBeside(p, *b, 8.0f, nullptr));
+        }
+        {
+            Pond p;
+            Boat* b = p.boats.spawn(int(BoatModel::Lightning39), {0.0f, -1.0f, 0.0f}, 0.0f);
+            b->driven = true;
+            b->controls.throttle = 1.0f;
+            p.run(30.0f, b);
+            close = std::max({close, wakeBeside(p, *b, 3.0f, nullptr), wakeBeside(p, *b, 8.0f, nullptr)});
+            if (std::getenv("WAKE_DEBUG")) {
+                glm::vec4 packed[WakeField::kRendered * 3];
+                const int n = p.water.wakes().pack({b->current.position.x, b->current.position.z}, p.water.clock(), packed);
+                std::printf("    %d rings packed\n", n);
+                for (int i = 0; i < n; i += 4)
+                    std::printf("    ring %d: k %.3f tau %.1f amp %.3f amp2 %.3f k2 %.3f foamw %.3f\n", i, double(packed[3 * i].z),
+                                double(packed[3 * i].w), double(packed[3 * i + 1].x), double(packed[3 * i + 1].y), double(packed[3 * i + 1].z),
+                                double(packed[3 * i + 2].z));
+                const glm::vec3 fwd = b->current.rotation * glm::vec3(0, 0, 1);
+                const glm::vec3 side = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+                for (float back : {5.0f, 15.0f, 40.0f, 80.0f})
+                    for (float off : {0.0f, 6.0f, 15.0f}) {
+                        const glm::vec3 at = b->current.position - fwd * back + side * off;
+                        std::vector<WakeRing> rings;
+                        p.water.wakes().ringsNear({at.x, at.z}, 0.0f, 0, p.water.clock(), rings);
+                        glm::vec2 sl;
+                        float fo;
+                        const float h = wakeHeight(rings.data(), rings.size(), {at.x, at.z}, &sl, nullptr, &fo);
+                        std::printf("    back %.0f off %.0f: h %.2f slope %.2f foam %.2f\n", double(back), double(off), double(h),
+                                    double(glm::length(sl)), double(fo));
+                    }
+            }
+        }
+        std::printf("  (Big Shoulders at %.1f and %.1f m/s)\n", double(humpSpeed), double(planeSpeed));
+        check(hump > 0.08f && hump < 0.6f, "near hull speed: wake 30 m off the track, m (real 25 ft boat ~0.2-0.5)", hump);
+        check(plane < hump, "on the plane it leaves a smaller wake than ploughing at hull speed, m", plane);
+        check(close < 0.6f, "flat out, the wake right behind stays a believable size (worst within 8 m), m", close);
+        check(ahead < 0.02f, "the wake stays behind the boat (25 m ahead), m", ahead);
+        check(foam > 0.3f, "white churned water right behind it at speed (foam 0..1)", foam);
+
+        // A boat tied up beside the track rides the wake when it reaches it.
+        Pond p;
+        Boat* moored = p.boats.spawnMoored(kBS, {25.0f, -1.45f, 60.0f}, 0.0f);
+        Boat* runner = p.boats.spawn(int(BoatModel::GoldCoast42), {0.0f, -1.2f, -60.0f}, 0.0f);
+        runner->driven = true;
+        p.run(20.0f, moored);
+        float calmLo = 1e9f, calmHi = -1e9f;
+        for (int i = 0; i < 120; ++i) {
+            p.run(kDt, moored);
+            calmLo = std::min(calmLo, moored->current.position.y);
+            calmHi = std::max(calmHi, moored->current.position.y);
+        }
+        runner->controls.throttle = 0.35f;
+        float lo = 1e9f, hi = -1e9f, roll = 0.0f;
+        for (int i = 0; i < 60 * 40; ++i) {
+            runner->controls.steer = std::clamp(3.0f * headingOf(*runner), -1.0f, 1.0f); // holds its course up the lake
+            p.run(kDt, moored);
+            lo = std::min(lo, moored->current.position.y);
+            hi = std::max(hi, moored->current.position.y);
+            roll = std::max(roll, std::abs(p.boats.heel(*moored)));
+        }
+        std::printf("  (Gold Coast 42 passing at %.1f m/s)\n", double(p.boats.speed(*runner)));
+        check(calmHi - calmLo < 0.03f, "before: lies still at its lines on calm water, heave m", calmHi - calmLo);
+        check(hi - lo > 0.1f, "a passing cruiser's wake heaves the moored boat, m", hi - lo);
+        check(roll > 1.0f, "and rolls it, degrees", roll);
+    }
+
+}
+
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
-    const BoatDesign& d = boatCatalogue()[0];
-    const HullModel& hull = boatHull(0);
+    if (argc > 1 && std::string(argv[1]) == "wakes") {
+        wakeChecks();
+        std::printf(g_failures ? "%d check(s) FAILED\n" : "All boat checks passed\n", g_failures);
+        return g_failures ? 1 : 0;
+    }
+    const int kBS = int(BoatModel::BigShoulders25);
+    const BoatDesign& d = boatCatalogue()[size_t(kBS)];
+    const HullModel& hull = boatHull(kBS);
     std::printf("%s (%s, %s): %zu hull triangles\n", d.name.c_str(), d.maker.c_str(), d.style.c_str(), hull.triangles.size());
 
     std::printf("The hull\n");
@@ -105,7 +225,7 @@ int main()
     std::printf("Floating at rest\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.3f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.3f);
         p.run(25.0f, b);
         const float weightShare = b->last.displaced * kWaterDensity / d.mass;
         check(std::abs(weightShare - 1.0f) < 0.03f, "displaces its own weight of water", weightShare);
@@ -121,7 +241,7 @@ int main()
     std::printf("Rolling back upright\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(10.0f, b);
         redline::physics::PhysicsWorld& w = p.physics;
         const glm::quat tilted = glm::angleAxis(glm::radians(20.0f), glm::vec3(0, 0, 1)) * b->current.rotation;
@@ -150,7 +270,7 @@ int main()
     std::printf("Full throttle\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(5.0f, b);
         p.boats.take(*b);
         b->controls.throttle = 1.0f;
@@ -200,7 +320,7 @@ int main()
     std::printf("Astern\n");
     {
         Pond p;
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
         p.run(5.0f, b);
         p.boats.take(*b);
         b->controls.throttle = -1.0f;
@@ -213,7 +333,7 @@ int main()
     {
         Pond p(22.0f);
         p.wind = {22.0f, 0.0f};
-        Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 1.2f);
+        Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 1.2f);
         p.boats.take(*b);
         float worstHeel = 0.0f, hardestSlam = 0.0f, maxGap = 0.0f;
         double wetSum = 0.0;
@@ -245,9 +365,9 @@ int main()
     {
         Pond p;
         p.wind = {15.0f, 0.0f};
-        Boat* drift = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.0f);
-        Boat* moored = p.boats.spawnMoored(0, {0.0f, -1.0f, 60.0f}, 0.0f);
-        Boat* anchored = p.boats.spawn(0, {0.0f, -1.0f, 120.0f}, 0.0f);
+        Boat* drift = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
+        Boat* moored = p.boats.spawnMoored(kBS, {0.0f, -1.0f, 60.0f}, 0.0f);
+        Boat* anchored = p.boats.spawn(kBS, {0.0f, -1.0f, 120.0f}, 0.0f);
         p.boats.leave(*anchored);
         p.run(40.0f, drift);
         const float drifted = drift->current.position.x;
@@ -262,13 +382,44 @@ int main()
         check(f.x < -0.5f, "weathervanes: bow into the wind", f.x);
     }
 
+
+    std::printf("The roster: every boat floats, stands up and makes its speed\n");
+    for (int m = 0; m < int(BoatModel::Count); ++m) {
+        const BoatDesign& r = boatCatalogue()[size_t(m)];
+        Pond p;
+        Boat* b = p.boats.spawn(m, {0.0f, -1.0f, 0.0f}, 0.0f);
+        p.run(r.mass > 20000.0f ? 45.0f : 20.0f, b);
+        const float share = b->last.displaced * kWaterDensity / r.mass;
+        const float heelRest = std::abs(p.boats.heel(*b)), trimRest = p.boats.trim(*b);
+        const float deck = b->current.position.y + boatHull(m).sheerAft - (-1.0f);
+        p.boats.take(*b);
+        b->controls.throttle = 1.0f;
+        const float runFor = r.mass > 20000.0f ? 120.0f : 50.0f;
+        float worstHeel = 0.0f;
+        for (int i = 0; i < int(runFor * 60.0f); ++i) {
+            p.run(kDt, b);
+            if (i > 600)
+                worstHeel = std::max(worstHeel, std::abs(p.boats.heel(*b)));
+        }
+        const float top = p.boats.speed(*b);
+        std::printf("    %-30s %7.0f kg  rest trim %5.1f heel %4.1f freeboard %4.2f m | top %5.1f m/s (%3.0f mph, aim %3.0f) trim %4.1f heel %4.1f\n",
+                    r.name.c_str(), r.mass, trimRest, heelRest, deck, top, top * 2.237f, r.topSpeed * 2.237f, p.boats.trim(*b), worstHeel);
+        check(std::abs(share - 1.0f) < 0.04f, r.name + ": floats on its own weight", share);
+        check(heelRest < 3.0f && std::abs(trimRest) < 5.0f, r.name + ": sits upright and level at rest", heelRest + std::abs(trimRest));
+        check(deck > 0.15f, r.name + ": gunwale above the water at the transom, m", deck);
+        check(top > 0.8f * r.topSpeed && top < 1.25f * r.topSpeed, r.name + ": top speed against its aim (share)", top / r.topSpeed);
+        check(worstHeel < 12.0f, r.name + ": runs flat out without falling over, worst heel", worstHeel);
+    }
+
+    wakeChecks();
+
     std::printf("Determinism\n");
     {
         glm::vec3 at[2];
         for (int k = 0; k < 2; ++k) {
             Pond p(12.0f);
             p.wind = {12.0f, 0.0f};
-            Boat* b = p.boats.spawn(0, {0.0f, -1.0f, 0.0f}, 0.5f);
+            Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.5f);
             p.boats.take(*b);
             b->controls.throttle = 1.0f;
             b->controls.steer = 0.3f;
