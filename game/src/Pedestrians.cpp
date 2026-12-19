@@ -368,7 +368,7 @@ void PedestrianSystem::chooseNext(const World& w, Pedestrian& p, const glm::vec3
             options[n++] = {p.bx, p.bz + dz, nc, true, jx, jz, true, 0.75f};
     }
     // Not straight back the way they came (unless there's nothing else).
-    Random rng(hashOf(p.seed, p.bx, p.bz, p.corner, uint64_t(m_time * 3.0f)));
+    Random rng(hashOf(p.seed, legacyBlock(p.bx), legacyBlock(p.bz), p.corner, uint64_t(m_time * 3.0f)));
     float total = 0.0f;
     for (int i = 0; i < n; ++i) {
         Option& o = options[i];

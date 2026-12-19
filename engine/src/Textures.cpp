@@ -1,9 +1,12 @@
 #include "redline/Textures.h"
+#include "redline/DiskCache.h"
 #include "redline/Log.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -319,6 +322,42 @@ void encodeChain(Image img, uint32_t size, uint32_t mips, Codec codec, bool srgb
 
 } // namespace
 
+namespace {
+
+// What a texture set's compressed pixels depend on: its source files (path,
+// size and time, so a re-downloaded or edited image misses), or the game's
+// own pixels, its stand-ins, the size and the encoder.
+cache::Key layerKey(const TextureLayerDesc& d, uint32_t size, uint32_t mips)
+{
+    cache::Hasher h;
+    h.add("texture set v1: stb_dxt high quality, BC1 + BC5 + BC1, sRGB-aware mips").addU64(size).addU64(mips);
+    auto file = [&](const std::string& path) {
+        h.add(path);
+        std::error_code ec;
+        const fs::path p(reinterpret_cast<const char8_t*>(path.c_str()));
+        const auto bytes = fs::file_size(p, ec);
+        h.addU64(ec ? ~0ull : uint64_t(bytes));
+        const auto when = fs::last_write_time(p, ec);
+        h.addU64(ec ? 0ull : uint64_t(when.time_since_epoch().count()));
+    };
+    auto pixels = [&](const std::shared_ptr<const std::vector<uint8_t>>& px) {
+        h.addU64(px ? px->size() : 0);
+        if (px && !px->empty())
+            h.add(px->data(), px->size());
+    };
+    file(d.albedo);
+    file(d.normal);
+    file(d.arm);
+    h.addU64(uint64_t(d.pixelsWidth)).addU64(uint64_t(d.pixelsHeight));
+    pixels(d.albedoPixels);
+    pixels(d.normalPixels);
+    pixels(d.armPixels);
+    h.add(&d.flatColor, sizeof d.flatColor).add(&d.flatRoughness, sizeof d.flatRoughness);
+    return h.key();
+}
+
+} // namespace
+
 TextureSetData TextureLibrary::build(uint32_t size) const
 {
     TextureSetData out;
@@ -352,6 +391,19 @@ TextureSetData TextureLibrary::build(uint32_t size) const
             p.normalStrength = d.normalStrength;
             p.roughness = d.roughness;
             p.metalness = d.metalness;
+
+            // Built before (same files, same size)? Read it back: the slow
+            // part of start-up (decoding and compressing) is skipped.
+            const cache::Key key = layerKey(d, size, out.mipCount);
+            {
+                std::vector<uint8_t> cached;
+                if (cache::load("textures", key, cached) && cached.size() == bc1 * 2 + bc5) {
+                    std::memcpy(out.albedo.data() + bc1 * i, cached.data(), bc1);
+                    std::memcpy(out.normal.data() + bc5 * i, cached.data() + bc1, bc5);
+                    std::memcpy(out.arm.data() + bc1 * i, cached.data() + bc1 + bc5, bc1);
+                    continue;
+                }
+            }
 
             Image albedo, normal, arm;
             bool ok = true;
@@ -393,8 +445,18 @@ TextureSetData TextureLibrary::build(uint32_t size) const
             encodeChain(std::move(albedo), size, out.mipCount, Codec::BC1, true, false, out.albedo.data() + bc1 * i);
             encodeChain(std::move(normal), size, out.mipCount, Codec::BC5, false, true, out.normal.data() + bc5 * i);
             encodeChain(std::move(arm), size, out.mipCount, Codec::BC1, false, false, out.arm.data() + bc1 * i);
+            if (ok && cache::enabled()) {
+                // (A set with missing files isn't kept: it'll be built properly once they arrive.)
+                std::vector<uint8_t> entry(bc1 * 2 + bc5);
+                std::memcpy(entry.data(), out.albedo.data() + bc1 * i, bc1);
+                std::memcpy(entry.data() + bc1, out.normal.data() + bc5 * i, bc5);
+                std::memcpy(entry.data() + bc1 + bc5, out.arm.data() + bc1 * i, bc1);
+                cache::store("textures", key, entry.data(), entry.size());
+            }
         }
     };
+    const cache::Counters before = cache::counters("textures");
+    const auto start = std::chrono::steady_clock::now();
     const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 12u);
     std::vector<std::thread> pool;
     for (unsigned t = 1; t < threads; ++t)
@@ -402,6 +464,14 @@ TextureSetData TextureLibrary::build(uint32_t size) const
     worker();
     for (std::thread& t : pool)
         t.join();
+    {
+        const cache::Counters after = cache::counters("textures");
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        char line[200];
+        std::snprintf(line, sizeof line, "Texture cache: %u of %u sets read back, %u built and saved (%.1f s, %u threads)",
+                      after.hits - before.hits, out.layerCount, after.stored - before.stored, secs, threads);
+        log::info(line);
+    }
 
     if (!missing.empty()) {
         std::string list;

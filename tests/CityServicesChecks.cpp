@@ -22,6 +22,9 @@
 #include "city/CitySchedule.h"
 #include "city/CityServices.h"
 #include "construction/Construction.h"
+#include "weather/RoadGrip.h"
+#include "weather/SnowTracks.h"
+#include "weather/WeatherSystem.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1300,6 +1303,172 @@ int main()
         check(mowerHeard > 0.05f && trimmerHeard > 0.05f && blowerHeard > 0.05f, "mower, trimmer and blower heard (recorded)",
               std::min({mowerHeard, trimmerHeard, blowerHeard}));
         check(took < 900.0f, "packed up and driving on", took);
+    }
+
+    std::printf("Snow Command plows and salts a street:\n");
+    {
+        freshScene(sim);
+        weather::WeatherSystem& wx = sim.weather();
+        // A January morning after a storm: 15 cm down, ~2.5 inches packed on the streets, nobody round yet.
+        wx.setDayOfYear(20.0f);
+        wx.pushAnomaly(-4.0f);
+        wx.frozen = true;
+        wx.settleSnow(0.15f);
+        wx.setRoadSnow(6.0f);
+        {
+            const glm::vec3 me = sim.player().feet();
+            const int bx = w.blockX(me.x) + 2, bz = w.blockZ(me.z) - 2;
+            const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f, 1.5f);
+            sim.dropPlayerAt(mid.x, mid.y, 0.0f);
+            run(sim, 3.0f);
+        }
+        const int passes = city.plowPasses(), salts = city.saltPasses();
+        const bool sent = sim.sendCityCrew(CrewKind::SnowPlow);
+        check(sent, "a plow-spreader was sent", sent);
+        const Crew* crew = crewOf(city, CrewKind::SnowPlow);
+        const uint32_t crewId = crew ? crew->id : 0;
+        const Face face = crew ? crew->face : Face{};
+        float bladeDown = 0.0f, spread = 0.0f, speed = 0.0f;
+        const float took = run(sim, 300.0f, [&] {
+            const Crew* c = crewById(city, crewId);
+            if (c && c->phase == Crew::Phase::Working) {
+                bladeDown = std::max(bladeDown, c->blade);
+                spread = std::max(spread, c->spread);
+                if (c->phaseTime > 6.0f)
+                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                        speed = std::max(speed, a->speed);
+            }
+            // Done with its first face (a second truck may finish one of its own first).
+            const FaceWinter* fw = city.faceWinter(face);
+            return city.plowPasses() > passes && fw && fw->plowedAt > -1e8;
+        });
+        check(city.plowPasses() > passes, "its first face plowed", took);
+        check(city.saltPasses() > salts, "... and salted", city.saltPasses() - salts);
+        check(bladeDown > 0.9f, "the blade came down on the snow", bladeDown);
+        check(spread > 0.9f, "the spinner threw salt", spread);
+        check(speed > 4.0f && speed < 9.5f, "it worked the lane at plowing speed (10-20 mph)", speed);
+        int plowed = 0, salt = 0;
+        for (const weather::TrackMark& m : sim.snowTracks().marks()) {
+            plowed += m.kind == weather::TrackKind::Plowed;
+            salt += m.kind == weather::TrackKind::Salt;
+        }
+        check(plowed >= 10, "a scraped lane left on the road", plowed);
+        check(salt >= 10, "salt fanned out behind", salt);
+        // The lane it did, against the tile's packed streets.
+        const FaceGeometry g = faceGeometry(w, face);
+        const glm::vec2 lane = g.lane(g.length() * 0.5f);
+        const weather::GroundWater tile = wx.groundAt({lane.x, 0.0f, lane.y});
+        weather::GroundWater after = tile;
+        city.winterRoad(w, lane, after);
+        check(tile.roadSnow > 5.0f && after.roadSnow < 1.0f, "the plowed lane is down to a film (mm water)", after.roadSnow);
+        check(after.salt > 0.8f, "salt on it", after.salt);
+        const FaceWinter* fw = city.faceWinter(face);
+        check(fw && fw->berm > 1.0f, "the snow is piled along the kerb", fw ? fw->berm : 0.0f);
+        weather::RoadGripInput before;
+        before.ground = tile;
+        before.kind = weather::Ground::Road;
+        before.position = lane;
+        before.speed = 10.0f;
+        weather::RoadGripInput plowedIn = before;
+        plowedIn.ground = after;
+        const float gripBefore = weather::roadGrip(before).surface.grip, gripAfter = weather::roadGrip(plowedIn).surface.grip;
+        check(gripAfter > gripBefore + 0.2f, "tyres grip far better on the plowed lane", gripAfter - gripBefore);
+        // Beside it (the parking lane by the kerb) it's still packed.
+        weather::GroundWater kerbSide = tile;
+        city.winterRoad(w, g.kerb(g.length() * 0.5f, -0.6f), kerbSide);
+        check(kerbSide.roadSnow > 4.0f, "the parked-car lane by the kerb is left packed", kerbSide.roadSnow);
+        // Done with snow: the rest of the checks (and any after) run on dry summer streets.
+        wx.settleSnow(0.0f);
+        wx.setDayOfYear(196.0f);
+        wx.frozen = false;
+        run(sim, 2.0f);
+    }
+
+    std::printf("Snow bans and dibs:\n");
+    {
+        check(overnightBanSeason(340.0f) && overnightBanSeason(20.0f) && !overnightBanSeason(100.0f) && !overnightBanSeason(200.0f),
+              "the overnight ban runs December 1 to April 1", 1.0);
+        int mile = 0, routes = 0, faces = 0, dibs = 0, slots = 0;
+        const glm::vec3 me0 = sim.player().feet();
+        for (int bz = w.blockZ(me0.z) - 25; bz <= w.blockZ(me0.z) + 25; ++bz)
+            for (int bx = w.blockX(me0.x) - 25; bx <= w.blockX(me0.x) + 25; ++bx)
+                for (int side = 0; side < 4; ++side) {
+                    const Face f{bx, bz, side};
+                    if (!faceGeometry(w, f).street)
+                        continue;
+                    ++faces;
+                    mile += overnightBanStreet(w, f);
+                    routes += snowRoute(w, f);
+                }
+        for (uint64_t id = 1; id < 20000; ++id) {
+            ++slots;
+            dibs += dibsItem(id * 7919u, 30) != 0;
+        }
+        std::printf("    (%d street faces: %d on mile streets, %d snow routes)\n", faces, mile, routes);
+        check(mile > 0 && mile < routes && routes < faces / 2, "the bans cover the arterials, not the side streets", double(routes) / faces);
+        check(dibs > slots / 8 && dibs < slots / 4, "about one side-street spot in six held with dibs", double(dibs) / slots);
+
+        freshScene(sim);
+        // A parked car on a snow route near the player, and the 2-inch ban declared.
+        const glm::vec3 me = sim.player().feet();
+        const Car* parked = nullptr;
+        float best = 1e30f;
+        for (const auto& c : sim.cars().cars()) {
+            Face f;
+            if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f) || !snowRoute(w, f))
+                continue;
+            const float d = glm::length(c->current.position - me);
+            if (d < best)
+                best = d, parked = c.get();
+        }
+        if (!parked) {
+            // None in view: walk to the nearest snow route and wait for the street to fill in.
+            float bestF = 1e30f;
+            glm::vec2 to{me.x, me.z};
+            for (int bz = w.blockZ(me.z) - 6; bz <= w.blockZ(me.z) + 6; ++bz)
+                for (int bx = w.blockX(me.x) - 6; bx <= w.blockX(me.x) + 6; ++bx)
+                    for (int side = 0; side < 4; ++side) {
+                        const Face f{bx, bz, side};
+                        if (!snowRoute(w, f))
+                            continue;
+                        const FaceGeometry g = faceGeometry(w, f);
+                        const glm::vec2 mid = g.kerb(g.length() * 0.5f, 1.5f);
+                        const float d = glm::length(mid - glm::vec2(me.x, me.z));
+                        if (d < bestF)
+                            bestF = d, to = mid;
+                    }
+            sim.dropPlayerAt(to.x, to.y, 0.0f);
+            run(sim, 6.0f);
+            const glm::vec3 me2 = sim.player().feet();
+            for (const auto& c : sim.cars().cars()) {
+                Face f;
+                if (c->traffic || c->driven || !c->slot || !faceAt(w, {c->current.position.x, c->current.position.z}, f) || !snowRoute(w, f))
+                    continue;
+                const float d = glm::length(c->current.position - me2);
+                if (d < best)
+                    best = d, parked = c.get();
+            }
+        }
+        check(parked != nullptr, "a car parked on a snow route nearby", best);
+        if (parked) {
+            const uint32_t id = parked->id;
+            const int tows = city.banTows(), towed = city.carsTowed();
+            city.holdSnowRules = true;
+            city.setSnowRules(true, true, 20.0f);
+            Face f;
+            faceAt(w, {parked->current.position.x, parked->current.position.z}, f);
+            check(city.banNow(w, f) == SnowBan::TwoInch, "its street is under the 2-inch ban", int(city.banNow(w, f)));
+            const float took = run(sim, 420.0f, [&] {
+                for (const auto& c : sim.cars().cars())
+                    if (c->id == id)
+                        return false;
+                return true;
+            });
+            check(city.banTows() > tows, "ticketed for the snow ban", city.banTows() - tows);
+            check(city.carsTowed() > towed, "and towed away", took);
+            city.setSnowRules(false, false, 196.0f);
+            city.holdSnowRules = false;
+        }
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

@@ -49,6 +49,9 @@ enum class Livery {
     DryVan,      // a 53 ft box trailer (general freight)
     Tanker,      // a fuel tanker: an oval aluminium barrel, part-filled loads slosh (physics/Coupling.h TankSlosh)
     Flatbed,     // a 48 ft flatbed carrying strapped lumber bundles
+    // Winter (S4): Streets & Sanitization's Snow Command.
+    SnowPlow,   // a white cab with the Sanitation blue band, an orange V-box salt spreader behind it,
+                // a reversible plow blade out front (the spinner and the salt are drawn by the game)
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -56,7 +59,8 @@ inline bool cityLivery(Livery l)
 {
     return l == Livery::Garbage || l == Livery::Sweeper || l == Livery::TowTruck || l == Livery::RoadCrew ||
            l == Livery::AnimalControl || l == Livery::Utility || l == Livery::DumpTruck || l == Livery::Mixer ||
-           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
+           l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus ||
+           l == Livery::SnowPlow;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 // A trailer: no engine, no driver, towed on a tractor's fifth wheel.

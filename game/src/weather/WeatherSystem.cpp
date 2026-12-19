@@ -782,6 +782,7 @@ void WeatherSystem::stepGround(float dtw, float hour)
             g.film += (target - g.film) * std::min(1.0f, dtw / (target > g.film ? 90.0f : 240.0f));
             g.storage = std::max(0.0f, g.storage + mm - g.storage * dtw / (6.0f * 3600.0f) - 2.0f * dtw / 3600.0f);
             stepSnow(g, w, urbanAt({p.x, p.z}), dtw, sun);
+            g.fallen += std::max(w.snowRate, 0.0f) / 3600.0f * dtw;
         }
 }
 
@@ -951,6 +952,19 @@ void WeatherSystem::settleSnow(float depth)
             g.ice = 0.0f;
             g.wet = std::max(g.wet, city ? 0.6f : 0.2f);
         }
+}
+
+void WeatherSystem::setRoadSnow(float mm)
+{
+    for (GroundWater& g : m_ground) {
+        if (g.snowWater <= 0.0f)
+            continue;
+        g.roadSnow = std::max(mm, 0.0f);
+        g.slush = 0.0f;
+        g.salt = 0.0f;
+        g.ice = 0.0f;
+        g.fallen = std::max(g.fallen, g.snowWater);
+    }
 }
 
 void WeatherSystem::settleGround()

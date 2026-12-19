@@ -82,7 +82,7 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                                  : (world.isUrban(bx, bz) || world.isUrban(bx - 1, bz));
         if (!street || !town)
             return;
-        Random rng(hashOf(s.seed, 77, bx, bz, which));
+        Random rng(hashOf(s.seed, 77, legacyBlock(bx), legacyBlock(bz), which));
         const float centre = (alongX ? cz : cx) + rw * 0.5f;
         const float a0 = (alongX ? cx : cz) + rw, a1 = (alongX ? cx : cz) + pitch;
         int index = 0;
@@ -99,7 +99,7 @@ void parkedCarsForBlock(const World& world, int bx, int bz, std::vector<ParkedSl
                 else
                     yaw = c < 0.0f ? 0.0f : kPi;
                 ParkedSlot slot;
-                slot.id = hashOf(s.seed, 78, bx, bz, which, index, side) | 1u;
+                slot.id = hashOf(s.seed, 78, legacyBlock(bx), legacyBlock(bz), which, index, side) | 1u;
                 const float along = a + rng.range(-0.6f, 0.6f) + (side ? 3.0f : 0.0f);
                 const float across = centre + c + rng.range(-0.12f, 0.12f);
                 slot.position = alongX ? glm::vec3(along, 0.0f, across) : glm::vec3(across, 0.0f, along);

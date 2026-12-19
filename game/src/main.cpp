@@ -73,6 +73,7 @@
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
+#include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
@@ -101,6 +102,7 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -302,7 +304,10 @@ bool writeRadioDemo(const std::string& path)
 //   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
 //   --snow D                   start with D metres of snow on the ground wherever it is cold enough,
 //                              roads plowed and salted (0.05 a dusting, 0.15 a storm, 0.4 a big one)
+//   --road-snow MM             then leave MM (water) of packed snow on the roads, unplowed (Snow Command's
+//                              plows come for it; 6 is about 2-3 inches)
 //   --cold C                   push the temperature C degrees (negative: a cold snap)
+//   --tracks-demo X Z          lay a sample of tracks in the snow round (X, Z): boots, deer, tyres, a body, birds
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
 //   --boat [MODEL]             start at the helm of a boat at the Navel Pier marina (W/S throttle,
@@ -369,7 +374,7 @@ bool writeRadioDemo(const std::string& path)
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
 //                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
 //                              9 the medical examiner for the nearest body, 10 a mail carrier, 11 a school bus,
-//                              12 a landscaping crew (city/CityServices.h)
+//                              12 a landscaping crew, 13 a Snow Command plow-spreader (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -570,7 +575,10 @@ struct Options {
     int month = 0;                     // --month M
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
+    float roadSnow = -1.0f;            // --road-snow MM
     float cold = 0.0f;                 // --cold C
+    bool tracksDemo = false;           // --tracks-demo X Z
+    glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -645,7 +653,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow
     long cityCrewAt = -1;
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
@@ -1074,8 +1082,14 @@ Options parseOptions(int argc, char** argv)
                 redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
         } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
+            o.roadSnow = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
             o.cold = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--tracks-demo") && i + 2 < argc) {
+            o.tracksDemo = true;
+            o.tracksDemoAt.x = std::strtof(argv[++i], nullptr);
+            o.tracksDemoAt.y = std::strtof(argv[++i], nullptr);
         } else if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
             o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
             o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
@@ -1592,6 +1606,7 @@ int run(int argc, char** argv)
     sandbox::GrassField grass;
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
+    sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -1616,6 +1631,7 @@ int run(int argc, char** argv)
         crowd.load(sim.pedestrians());
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
+    sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -1688,6 +1704,12 @@ int run(int argc, char** argv)
             wx.settleSnow(opt.snow);
         else if (opt.screenshots.empty())
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
+        if (opt.roadSnow >= 0.0f)
+            wx.setRoadSnow(opt.roadSnow);
+        if (opt.tracksDemo) {
+            sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
+            redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
+        }
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
@@ -2831,6 +2853,9 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send a street sweeper", "Sweeps the street face nearest you.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Sweeper) ? "Sweeper on its way" : "No street here");
             });
+            dev.addButton("CITY SERVICES", "Send a snow plow", "Snow Command: a plow-spreader works the streets round you, blade down and salt flying.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::SnowPlow) ? "Snow plow on its way" : "No street here");
+            });
             dev.addButton("CITY SERVICES", "Send a parking aide", "Walks the nearest street writing street-cleaning tickets.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::ParkingAide) ? "Parking aide on foot nearby" : "No street here");
             });
@@ -3388,9 +3413,12 @@ int run(int argc, char** argv)
         frontEnd.debugShow(opt.menu, opt.settingsTab, opt.menuRow, opt.menuTime);
     }
 
-    // Frames slower than this are logged with their CPU breakdown (REDLINE_HITCH_MS overrides).
+    // Frames slower than this are logged with their CPU breakdown and any
+    // first-use work (REDLINE_HITCH_MS overrides; 50 ms = a frame at 20 FPS,
+    // which anyone notices at 60).
     const float hitchMs = std::getenv("REDLINE_HITCH_MS") ? float(std::atof(std::getenv("REDLINE_HITCH_MS")))
-                                                         : (testRun ? 1e9f : 150.0f);
+                                                         : (testRun ? 1e9f : 50.0f);
+    redline::UploadCounters secondUploads; // for live stats, summed over each second
     while (window.isOpen()) {
         if (handlingWatch.changed(window.time()))
             reloadHandlingNow();
@@ -3412,18 +3440,38 @@ int run(int argc, char** argv)
             benchPath.restart();
             flying = true;
         }
-        if (frame > 2 && rawDt > hitchMs * 0.001f) {
-            // A hitch: say what the frame was spent on (log + live stats), so a
-            // stutter on a real PC can be traced to its cause.
-            std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms:";
+        // Meshes put on the GPU during the frame just measured (first-use work).
+        const redline::UploadCounters frameUploads = redline::takeUploadCounters();
+        secondUploads.meshes += frameUploads.meshes;
+        secondUploads.bytes += frameUploads.bytes;
+        benchReport.uploads(frameUploads.meshes, frameUploads.bytes);
+        const bool liveHitch = frame > 2 && rawDt > hitchMs * 0.001f;
+        const bool benchHitch = benchReport.isHitch(rawDt * 1000.0f);
+        if (liveHitch || benchHitch) {
+            // A hitch: say what the frame was spent on (log + live stats +
+            // benchmark report), so a stutter on a real PC can be traced to its cause.
+            std::string cause;
             int listed = 0;
             for (const redline::profile::Section& s : redline::profile::lastFrame()) {
                 if (s.ms < 2.0f || listed == 6)
                     break;
-                what += std::string(listed++ ? ", " : " ") + s.name + " " + std::to_string(int(s.ms + 0.5f));
+                cause += std::string(listed++ ? ", " : "") + s.name + " " + std::to_string(int(s.ms + 0.5f));
             }
-            redline::log::info(what.c_str());
-            liveStats.mark(now, what);
+            if (frameUploads.meshes > 0) {
+                char up[96];
+                std::snprintf(up, sizeof up, "%s%u new meshes (%.1f MB)", cause.empty() ? "" : "; ", frameUploads.meshes,
+                              double(frameUploads.bytes) / (1024.0 * 1024.0));
+                cause += up;
+            }
+            if (cause.empty())
+                cause = "no CPU section over 2 ms (GPU, driver or the OS)";
+            if (benchHitch)
+                benchReport.hitch(rawDt * 1000.0f, cause);
+            if (liveHitch) {
+                const std::string what = "hitch " + std::to_string(int(rawDt * 1000.0f)) + " ms: " + cause;
+                redline::log::info(what.c_str());
+                liveStats.mark(now, what);
+            }
         }
         if (frame > 2) {
             worstFrameMs = std::max(worstFrameMs, rawDt * 1000.0f);
@@ -3554,6 +3602,7 @@ int run(int argc, char** argv)
             streetPropCache.clear();
             grass.clear();
             trees.clear();
+            undergrowth.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -3800,8 +3849,14 @@ int run(int argc, char** argv)
             }
         }
         if (opt.cityCam >= 0 && frame >= opt.cityCam && !sim.city().crews().empty()) {
-            // Screenshot helper: frame the newest city crew's truck or worker.
-            const auto& crew = *sim.city().crews().back();
+            // Screenshot helper: frame the newest city crew's truck or worker (of the kind
+            // --city-crew sent, if it did: other crews may have turned up since).
+            const sandbox::city::Crew* pick = sim.city().crews().back().get();
+            if (opt.cityCrew >= 0)
+                for (const auto& c : sim.city().crews())
+                    if (int(c->kind) == opt.cityCrew)
+                        pick = c.get();
+            const auto& crew = *pick;
             glm::vec3 subject{0.0f};
             float facing = 0.0f, lookUp = 1.2f;
             bool have = false;
@@ -5171,6 +5226,11 @@ int run(int argc, char** argv)
             redline::profile::Scope combatScope("draw list: combat");
             combatView.draw(sim, blend, viewPos, viewFwd, instances);
         }
+        // Tracks in the snow (winter S3): tyre ribbons, footprints, animal tracks.
+        {
+            redline::profile::Scope tracksScope("draw list: snow tracks");
+            snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
+        }
         // Blood: drops in flight, splats, pools, stumps and bone.
         {
             redline::profile::Scope goreScope("draw list: gore");
@@ -5387,12 +5447,17 @@ int run(int argc, char** argv)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
                 std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
                             frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
                             ts.farTriangles, ts.shaking);
+                const auto& us = undergrowth.stats();
+                std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
             }
         }
         if (opt.clutter) {
@@ -5945,6 +6010,9 @@ int run(int argc, char** argv)
                 w.headingDeg += 360.0f;
             w.stressTest = stressName;
             w.stressSeconds = stressName.empty() ? 0.0f : float(now - stressStart);
+            w.meshesUploaded = secondUploads.meshes;
+            w.uploadMegabytes = float(double(secondUploads.bytes) / (1024.0 * 1024.0));
+            secondUploads = {};
             liveStats.write(now, renderer.stats(), w);
         }
         // Frame rate limit (settings).
