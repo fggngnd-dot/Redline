@@ -94,6 +94,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "Grass.h"
+#include "trees/TreeField.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -1427,6 +1428,8 @@ int run(int argc, char** argv)
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
+    // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
+    sandbox::trees::TreeField trees;
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -3150,6 +3153,7 @@ int run(int argc, char** argv)
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             grass.clear();
+            trees.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -4690,6 +4694,17 @@ int run(int argc, char** argv)
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         grass.draw(instances, viewPos);
+        {
+            redline::profile::Scope scope("trees");
+            trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            trees.draw(*world.world, streamer, viewPos, instances);
+            static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
+            if (treeLog && frame % 30 == 0) {
+                const auto& ts = trees.stats();
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu\n", frame, ts.blocks,
+                            ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks);
+            }
+        }
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);

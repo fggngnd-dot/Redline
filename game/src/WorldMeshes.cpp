@@ -5,6 +5,7 @@
 #include "IndustrialYards.h"
 #include "power/Yard.h"
 #include "Foliage.h"
+#include "trees/TreeSpots.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
 #include "Signs.h"
@@ -1451,24 +1452,39 @@ void ruralBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
     // (see wild::forestCover), with a few trees dotted over open fields.
     const wild::WildCountry& wildPlaces = wild::wildCountry(w);
     const float cover = wild::forestCover(w, mid);
-    const int trees = cover > 0.05f ? int(cover * (far ? 75.0f : 175.0f)) : rng.range(0, 3);
-    for (int i = 0; i < trees; ++i) {
-        const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
-        const float h = groundAt(w, p);
-        const float slope = glm::length(w.island().slopeAt(p));
-        if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
-            continue; // no trees on beaches, in water or on cliffs
-        if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
-            continue; // thin out toward the tree line
-        if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
-            w.roads().onCorridor(p, 6.0f))
-            continue; // lakes, streams, trails, clearings and roads
-        Random tr(hashOf(b.seed, 40, i));
-        const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
-        if (needles)
-            conifer(mb, {p.x, h - 0.2f, p.y}, tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f), hashOf(b.seed, 40, i), far);
-        else
-            tree(mb, {p.x, h - 0.1f, p.y}, tr, far, true);
+    if (!far) {
+        // Close up and a few blocks off, the woods are drawn as copies of the
+        // tree library (trees/TreeField) instead of being baked in here. For
+        // the chunk's collision: each trunk, up to where the branches start.
+        if (g_buildingCollision) {
+            std::vector<trees::TreeSpot> spots;
+            trees::wildTreeSpots(w, b, spots);
+            mb.texture = -1;
+            for (const trees::TreeSpot& t : spots)
+                mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f,
+                            glm::vec3(1.0f), Material::Plain, 6, false, true);
+        }
+    } else {
+        // Far off: a thinner wood of the trees' distant shapes, baked into the chunk.
+        const int trees = cover > 0.05f ? int(cover * 75.0f) : rng.range(0, 3);
+        for (int i = 0; i < trees; ++i) {
+            const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
+            const float h = groundAt(w, p);
+            const float slope = glm::length(w.island().slopeAt(p));
+            if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
+                continue; // no trees on beaches, in water or on cliffs
+            if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
+                continue; // thin out toward the tree line
+            if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
+                w.roads().onCorridor(p, 6.0f))
+                continue; // lakes, streams, trails, clearings and roads
+            Random tr(hashOf(b.seed, 40, i));
+            const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
+            if (needles)
+                conifer(mb, {p.x, h - 0.2f, p.y}, tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f), hashOf(b.seed, 40, i), true);
+            else
+                tree(mb, {p.x, h - 0.1f, p.y}, tr, true, true);
+        }
     }
     wild::wildBlockDetails(mb, w, b, far, g_buildingCollision);
 
