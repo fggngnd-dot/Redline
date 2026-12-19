@@ -1473,8 +1473,15 @@ void main()
             albedo = vec3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = vec3(1.0) * ((bits & 4) != 0 ? 5.0 : 0.0);
-        } else {
+        } else if (vUV.x < 3.5) {
             albedo = vec3(0.8, 0.36, 0.02);
+        } else {
+            // A dashboard display (gauge faces, the infotainment screen): black glass, lit in
+            // its own colours while the ignition is on (flag 4096).
+            albedo = vec3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
+            emissive = vAlbedo * ((bits & 4096) != 0 ? 2.2 : 0.0);
         }
         textured = false;
     }

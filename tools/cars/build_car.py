@@ -1859,6 +1859,399 @@ def add_extras(part, surf, design, style):
 # ---------------------------------------------------------------------------
 # The cabin
 
+# --- The cockpit in detail ---------------------------------------------------------------------
+# What you see through the glass and the open door: a dashboard built from a real side profile
+# (soft top, a decor strip, the knee bolster), an instrument cluster under its hood with real dials
+# (ticks, numbers, needles, chrome bezels) and a centre display, round metal air vents with vanes,
+# an infotainment screen and a climate panel, a leather wheel with button pads and stalks, a
+# console with the selector and cupholders, pedals, mats, the mirror and visors, door cards with
+# speakers, pulls and window switches, and seat belts. Displays are LAMP kind 4: black glass that
+# lights in its own colours while the ignition is on.
+
+def display_look(col):
+    return look(LAMP, col, 4.0)
+
+
+def frame_facing(n):
+    """(right, up, n) for a surface facing n, `right` level (along the car's x)."""
+    n = norm(np.asarray(n, float))
+    right = norm(np.cross(np.array([0.0, 1.0, 0.0]), n))
+    if np.linalg.norm(right) < 0.5:
+        right = np.array([1.0, 0.0, 0.0])
+    up = norm(np.cross(n, right))
+    return right, up, n
+
+
+def disc(part, c, n, r, lk, sides=24, rim=None):
+    """A flat disc facing n."""
+    right, up, n = frame_facing(n)
+    c = np.asarray(c, float)
+    start = part.count()
+    cv = part.vertex(c, n, lk)
+    vs = [part.vertex(c + (right * math.cos(a) + up * math.sin(a)) * r, n, lk)
+          for a in np.linspace(0, 2 * math.pi, sides + 1)[:-1]]
+    for k in range(sides):
+        part.tri(cv, vs[k], vs[(k + 1) % sides])
+    _orient_range(part, start)
+
+
+def ring(part, c, n, r, thick, lk, sides=28, tube_sides=6):
+    right, up, n = frame_facing(n)
+    c = np.asarray(c, float)
+    pts = [c + (right * math.cos(a) + up * math.sin(a)) * r for a in np.linspace(0, 2 * math.pi, sides + 1)]
+    tube(part, pts, thick, lk, sides=tube_sides, caps=False)
+
+
+def cup(part, c, n, r, depth, lk_wall, lk_floor, sides=24):
+    """A round recess going back from c (its mouth) along -n: a wall and a floor."""
+    n = norm(np.asarray(n, float))
+    c = np.asarray(c, float)
+    tube(part, [c + n * 0.0005, c - n * depth], r, lk_wall, sides=sides, caps=False)
+    disc(part, c - n * depth, n, r, lk_floor, sides)
+
+
+def extrude_profile(part, profile, halfwidth, lk_of, smooth=True):
+    """A part across the car's width from a side profile [(z, y)]: each profile point runs from
+    -halfwidth(z) to +halfwidth(z). lk_of(k) -> the look of the band from point k to k + 1."""
+    n = len(profile)
+    nrm = []
+    for k in range(n):
+        z0, y0 = profile[max(k - 1, 0)]
+        z1, y1 = profile[min(k + 1, n - 1)]
+        t = norm(np.array([0.0, y1 - y0, z1 - z0]))
+        nrm.append(norm(np.array([0.0, -t[2], t[1]])))  # the tangent turned to face up and back
+    start = part.count()
+    for k in range(n - 1):
+        lk = lk_of(k)
+        if lk is None:
+            continue
+        (za, ya), (zb, yb) = profile[k], profile[k + 1]
+        wa, wb = halfwidth(za), halfwidth(zb)
+        na, nb = (nrm[k], nrm[k + 1]) if smooth else (nrm[k], nrm[k])
+        q = [part.vertex((-wa, ya, za), na, lk), part.vertex((wa, ya, za), na, lk),
+             part.vertex((wb, yb, zb), nb, lk), part.vertex((-wb, yb, zb), nb, lk)]
+        part.tri(q[0], q[1], q[2])
+        part.tri(q[0], q[2], q[3])
+    # End caps (flat, at each side).
+    for s in (1.0, -1.0):
+        pts = [np.array((s * halfwidth(z), y, z)) for z, y in profile]
+        c = np.mean(pts, axis=0)
+        cv = part.vertex(c, (s, 0.0, 0.0), lk_of(0))
+        vs = [part.vertex(p, (s, 0.0, 0.0), lk_of(0)) for p in pts]
+        for k in range(len(vs) - 1):
+            part.tri(cv, vs[k], vs[k + 1])
+    _orient_range(part, start)
+
+
+def dial(part, c, n, r, labels, sweep_deg, needle_at, face_col, lk_ring):
+    """An analogue gauge: a recessed dark face that glows, ticks round it, numbers, a needle."""
+    right, up, n = frame_facing(n)
+    c = np.asarray(c, float)
+    cup(part, c + n * 0.002, n, r * 1.04, 0.018, look(PLAIN, (0.01, 0.01, 0.012)), display_look(face_col))
+    face = c - n * 0.016
+    ring(part, c + n * 0.002, n, r * 1.07, 0.0035, lk_ring, sides=36)
+    a0 = math.radians(90 + sweep_deg / 2)  # the first number, lower left, clockwise round
+    span = math.radians(sweep_deg)
+    ticks = (len(labels) - 1) * 5
+    tick_lk = display_look((0.55, 0.57, 0.6))
+    for k in range(ticks + 1):
+        a = a0 - span * k / ticks
+        major = k % 5 == 0
+        ln = r * (0.16 if major else 0.08)
+        p = face + n * 0.0008 + (right * math.cos(a) + up * math.sin(a)) * (r * 0.93 - 0.5 * ln)
+        along = right * math.cos(a) + up * math.sin(a)
+        across = np.cross(n, along)
+        flat_box(part, p, (along, across, n), (0.5 * ln, 0.0012 if major else 0.0007, 0.0005), tick_lk,
+                 faces=(True, True, True, True, True, False))
+        if major:
+            lab = labels[k // 5]
+            q = face + n * 0.0008 + along * (r * 0.62)
+            stamp_text(part, q, right, up, n, lab, r * 0.15, 0.0005, tick_lk)
+    # The needle (orange), from its hub to past the ticks, and the hub cap.
+    a = a0 - span * needle_at
+    along = right * math.cos(a) + up * math.sin(a)
+    across = np.cross(n, along)
+    flat_box(part, face + n * 0.004 + along * (r * 0.38), (along, across, n), (r * 0.5, 0.0014, 0.0008),
+             display_look((0.9, 0.28, 0.04)), faces=(True, True, True, True, True, False))
+    disc(part, face + n * 0.0055, n, r * 0.1, look(PLAIN, (0.02, 0.02, 0.022)), 16)
+
+
+def vent(part, c, n, r, lk_bezel):
+    """A round metal air vent: a turned bezel, a deep barrel, horizontal vanes, a centre knob."""
+    right, up, n = frame_facing(n)
+    c = np.asarray(c, float)
+    ring(part, c + n * 0.003, n, r, 0.0055, lk_bezel, sides=32, tube_sides=8)
+    ring(part, c, n, r * 0.86, 0.0022, lk_bezel, sides=32)
+    cup(part, c, n, r * 0.92, 0.04, look(PLAIN, (0.012, 0.012, 0.014)), look(PLAIN, (0.005, 0.005, 0.006)))
+    vane = look(METAL, (0.16, 0.16, 0.17), 0.4)
+    for k in range(-2, 3):
+        yk = k * r * 0.32
+        w = math.sqrt(max(r * r * 0.8 - yk * yk, 0.0))
+        flat_box(part, c - n * 0.012 + up * yk, (right, up, n), (w, 0.0012, 0.009), vane)
+    flat_box(part, c - n * 0.006, (right, up, n), (0.0015, r * 0.8, 0.004), vane)  # the spine
+    superquadric(part, c + n * 0.002, (0.0085, 0.0085, 0.008), lk_bezel, basis=np.column_stack([right, up, n]), e1=0.6,
+                 e2=0.6, nu=12, nv=6)
+
+
+def add_cockpit(part, design, style, trim, fine):
+    d = design.d
+    W = design.W
+    stitch = tuple(min(1.0, 0.25 + 1.6 * v) for v in trim)
+    dark = (0.03, 0.03, 0.033)
+    L_T = look(PLAIN, trim)
+    L_D = look(PLAIN, dark)
+    L_SOFT = look(PLAIN, tuple(0.8 * v + 0.01 for v in dark))
+    L_STITCH = look(PLAIN, stitch)
+    decor_col = style.get("decor", "alu")
+    L_DECOR = {"alu": look(METAL, (0.55, 0.56, 0.58), 0.32), "carbon": look(METAL, (0.06, 0.06, 0.065), 0.22),
+               "wood": look(PLAIN, (0.22, 0.11, 0.05)), "piano": look(METAL, (0.015, 0.015, 0.017), 0.05)}.get(
+        decor_col, look(METAL, (0.55, 0.56, 0.58), 0.32))
+    L_BRIGHT = look(METAL, (0.78, 0.79, 0.81), 0.12)  # satin chrome: bezels, handles
+    sw = np.array(d["steeringWheel"], float)
+    wz = sw[2]
+    cowl = d["cowlHeight"]
+    zWB = d["windshieldZ"]
+    hipY, seatZ = d["hipY"], d["seatZ"]
+    floorY = hipY - 0.30
+    face_z = wz + 0.14  # the dash's face, a hand's span ahead of the wheel
+
+    def hw(z):
+        return max(0.3, float(design.at(z)[0]) - 0.07)
+
+    # --- The dashboard, from its side profile ---
+    prof = [(zWB + 0.03, cowl - 0.035), (face_z + 0.16, cowl - 0.02), (face_z + 0.05, cowl - 0.03),
+            (face_z + 0.012, cowl - 0.05), (face_z, cowl - 0.075),           # the soft top's rolled lip
+            (face_z - 0.004, cowl - 0.11), (face_z - 0.004, cowl - 0.135),    # the decor strip
+            (face_z + 0.004, cowl - 0.15), (face_z + 0.02, hipY + 0.12),      # the lower face
+            (face_z + 0.07, hipY + 0.0), (face_z + 0.16, floorY + 0.12), (zWB, floorY + 0.1)]
+    # Two-tone like a real car's: a dark top (no glare in the windscreen), the trim colour low down.
+    L_TOP = look(PLAIN, (0.04, 0.04, 0.042))
+    bands = {0: L_TOP, 1: L_TOP, 2: L_TOP, 3: L_TOP, 4: L_SOFT, 5: L_DECOR, 6: L_SOFT, 7: L_T, 8: L_T, 9: L_D, 10: L_D}
+    extrude_profile(part, prof, hw, lambda k: bands.get(k, L_D))
+    # The firewall and the footwell floor (carpet) ahead of the seats, so nothing shows through.
+    carpet_lk = look(PLAIN, (0.03, 0.03, 0.032))
+    fw_z = face_z + 0.2
+    flat_box(part, (0.0, 0.5 * (floorY + cowl - 0.04), fw_z), np.eye(3), (hw(fw_z), 0.5 * (cowl - 0.04 - floorY), 0.004),
+             carpet_lk, faces=(False, False, False, False, False, True))
+    zf0 = (d["backlightZ"] + 0.3) if d["rearRow"] else seatZ - 0.45
+    flat_box(part, (0.0, floorY, 0.5 * (zf0 + fw_z)), np.eye(3), (hw(seatZ), 0.004, 0.5 * (fw_z - zf0)), carpet_lk,
+             faces=(False, False, True, False, False, False))
+    # The transmission tunnel down the middle.
+    superquadric(part, (0.0, floorY + 0.02, 0.5 * (zf0 + fw_z)), (0.12, 0.09, 0.5 * (fw_z - zf0)), carpet_lk, e1=0.3,
+                 e2=0.6, nu=16, nv=8)
+    # Stitching along the soft top's lip: short dashes of thread.
+    z_l, y_l = face_z + 0.006, cowl - 0.062
+    x = -hw(z_l) + 0.04
+    while x < hw(z_l) - 0.04:
+        tube(part, [(x, y_l, z_l - 0.001), (x + 0.006, y_l, z_l - 0.001)], 0.0007, L_STITCH, sides=4, caps=False)
+        x += 0.01
+    # The glovebox's shut line on the passenger side.
+    gx = -0.42
+    for y_ in (cowl - 0.155, hipY + 0.11):
+        flat_box(part, (gx, y_, face_z + 0.004 + (0.016 if y_ < cowl - 0.2 else 0.0)), np.eye(3), (0.18, 0.0012, 0.003),
+                 look(PLAIN, (0.008, 0.008, 0.009)))
+
+    # --- The instrument cluster: a hood over two dials and a display between them ---
+    cx, cy = sw[0], cowl - 0.085
+    n_cl = norm(np.array([0.0, 0.28, -1.0]))
+    cl_z = face_z - 0.045  # the cluster stands out of the dash face, under its hood
+    superquadric(part, (cx, cowl - 0.03, cl_z + 0.005), (0.2, 0.045, 0.07), L_T, e1=0.45, e2=0.35, nu=24, nv=10,
+                 cut=lambda q: q[2] < 0.0 and q[1] < 0.02)
+    superquadric(part, (cx, cy, cl_z + 0.05), (0.19, 0.065, 0.03), look(PLAIN, (0.012, 0.012, 0.014)), e1=0.3, e2=0.3,
+                 nu=20, nv=8)
+    sporty = d["style"] in ("muscle", "coupe")
+    speed = ["0", "20", "40", "60", "80", "100", "120", "140", "160"] if not sporty else \
+        ["0", "40", "80", "120", "160", "200"]
+    revs = ["0", "1", "2", "3", "4", "5", "6", "7", "8"]
+    face_col = (0.015, 0.02, 0.03)
+    dial(part, (cx + 0.085, cy, cl_z), n_cl, 0.052, revs, 250, 0.1, face_col, L_BRIGHT)
+    dial(part, (cx - 0.085, cy, cl_z), n_cl, 0.052, speed, 250, 0.0, face_col, L_BRIGHT)
+    # The trip display between them: lit text and a fuel bar.
+    right, up, nn = frame_facing(n_cl)
+    c_disp = np.array([cx, cy, cl_z - 0.012])
+    flat_box(part, c_disp, (right, up, nn), (0.028, 0.038, 0.002), display_look((0.01, 0.015, 0.025)))
+    stamp_text(part, c_disp + nn * 0.0025 + up * 0.018, right, up, nn, "D", 0.012, 0.0005, display_look((0.6, 0.62, 0.65)))
+    stamp_text(part, c_disp + nn * 0.0025 - up * 0.002, right, up, nn, "21.4", 0.007, 0.0005, display_look((0.45, 0.47, 0.5)))
+    for k in range(6):
+        flat_box(part, c_disp + nn * 0.0025 - up * 0.024 + right * (-0.017 + 0.007 * k), (right, up, nn),
+                 (0.0028, 0.002, 0.0005), display_look((0.1, 0.45, 0.65) if k < 4 else (0.04, 0.05, 0.06)))
+
+    # --- Vents, screen and climate panel ---
+    n_face = norm(np.array([0.0, 0.08, -1.0]))
+    for x in (hw(face_z) - 0.11, -(hw(face_z) - 0.11), 0.17, -0.17):
+        vent(part, (x, cowl - 0.115, face_z - 0.006), n_face, 0.04, L_BRIGHT)
+    # The infotainment screen, standing proud in a glossy frame.
+    n_scr = norm(np.array([0.0, 0.18, -1.0]))
+    right, up, nn = frame_facing(n_scr)
+    c_scr = np.array([0.0, cowl - 0.11, face_z - 0.03])
+    flat_box(part, c_scr, (right, up, nn), (0.122, 0.074, 0.008), look(METAL, (0.012, 0.012, 0.014), 0.05))
+    flat_box(part, c_scr + nn * 0.0085, (right, up, nn), (0.112, 0.064, 0.0006), display_look((0.006, 0.01, 0.02)))
+    sc = c_scr + nn * 0.0095
+    flat_box(part, sc + up * 0.056, (right, up, nn), (0.108, 0.004, 0.0004), display_look((0.05, 0.06, 0.08)))  # status bar
+    tiles = [(0.9, 0.35, 0.1), (0.15, 0.55, 0.95), (0.2, 0.8, 0.45), (0.85, 0.75, 0.2), (0.7, 0.3, 0.8), (0.4, 0.45, 0.5)]
+    for k, col in enumerate(tiles):
+        tx = -0.07 + 0.07 * (k % 3)
+        ty = 0.022 - 0.04 * (k // 3)
+        flat_box(part, sc + right * tx + up * ty, (right, up, nn), (0.028, 0.016, 0.0004),
+                 display_look(tuple(0.08 + 0.1 * v for v in col)))
+        disc(part, sc + right * tx + up * (ty + 0.004) + nn * 0.0005, nn, 0.006, display_look(tuple(0.5 * v for v in col)), 12)
+    for k in range(7):  # the dock along the bottom
+        disc(part, sc + right * (-0.075 + 0.025 * k) - up * 0.052 + nn * 0.0004, nn, 0.0055,
+             display_look((0.35, 0.36, 0.4) if k else (0.6, 0.62, 0.66)), 12)
+    # The climate panel below: two big knobs, a row of buttons, the hazard switch.
+    n_cs = norm(np.array([0.0, 0.45, -1.0]))
+    right, up, nn = frame_facing(n_cs)
+    c_cs = np.array([0.0, cowl - 0.24, face_z + 0.03])
+    flat_box(part, c_cs, (right, up, nn), (0.13, 0.05, 0.006), look(METAL, (0.02, 0.02, 0.022), 0.15))
+    for sx in (-0.085, 0.085):
+        kc = c_cs + right * sx + nn * 0.006
+        tube(part, [kc, kc + nn * 0.016], 0.024, L_BRIGHT, sides=24)
+        disc(part, kc + nn * 0.0162, nn, 0.021, look(PLAIN, (0.02, 0.02, 0.022)), 24)
+        stamp_text(part, kc + nn * 0.0165, right, up, nn, "72" if sx < 0 else "70", 0.009, 0.0004, display_look((0.5, 0.52, 0.55)))
+    for k in range(5):
+        bc = c_cs + right * (-0.036 + 0.018 * k) + up * 0.018 + nn * 0.006
+        flat_box(part, bc, (right, up, nn), (0.007, 0.006, 0.0025), look(PLAIN, (0.05, 0.05, 0.055)))
+        flat_box(part, bc + nn * 0.0026, (right, up, nn), (0.003, 0.0008, 0.0003), display_look((0.4, 0.42, 0.45)))
+    hz = c_cs - up * 0.022 + nn * 0.006
+    flat_box(part, hz, (right, up, nn), (0.012, 0.008, 0.003), look(PLAIN, (0.05, 0.05, 0.055)))
+    stamp_text(part, hz + nn * 0.0032, right, up, nn, "-", 0.012, 0.0004, look(PLAIN, (0.6, 0.05, 0.03)))
+
+    # --- The console: selector, cupholders, the armrest, the start button ---
+    cz0, cz1 = seatZ - 0.2, face_z + 0.06
+    superquadric(part, (0.0, hipY - 0.02, 0.5 * (cz0 + cz1)), (0.11, 0.23, 0.5 * (cz1 - cz0)), L_D, e1=0.2, e2=0.25, nu=20,
+                 nv=10)
+    top_y = hipY + 0.12
+    flat_box(part, (0.0, top_y, 0.5 * (cz0 + cz1) + 0.05), np.eye(3), (0.095, 0.004, 0.5 * (cz1 - cz0) - 0.07), L_DECOR,
+             faces=(True, True, True, False, True, True))
+    for k, z_ in enumerate((seatZ + 0.3, seatZ + 0.39)):
+        cup(part, (0.0, top_y + 0.0045, z_), (0.0, 1.0, 0.0), 0.037, 0.07, look(PLAIN, (0.012, 0.012, 0.013)), L_D)
+        ring(part, (0.0, top_y + 0.0045, z_), (0.0, 1.0, 0.0), 0.039, 0.0025, L_BRIGHT, sides=28)
+    # The selector: a leather boot and a knob.
+    sel = np.array([0.0, top_y + 0.004, seatZ + 0.5])
+    superquadric(part, sel + np.array([0.0, 0.02, 0.0]), (0.04, 0.025, 0.05), L_T, e1=0.8, e2=0.6, nu=14, nv=8)
+    tube(part, [sel + np.array([0.0, 0.03, 0.0]), sel + np.array([0.0, 0.06, -0.008])], 0.011, L_T, sides=10)
+    superquadric(part, sel + np.array([0.0, 0.072, -0.01]), (0.022, 0.022, 0.03), L_T, e1=0.6, e2=0.7, nu=14, nv=8)
+    flat_box(part, sel + np.array([0.0, 0.0935, -0.01]), np.eye(3), (0.012, 0.0015, 0.016), L_BRIGHT)
+    for k, ch in enumerate("PRND"):
+        stamp_text(part, sel + np.array([0.035, 0.0005, 0.03 - 0.016 * k]), np.array([-1.0, 0, 0]), np.array([0, 0, -1.0]),
+                   np.array([0, 1.0, 0]), ch, 0.009, 0.0004, display_look((0.5, 0.52, 0.55) if ch != "D" else (0.9, 0.3, 0.05)))
+    # The armrest lid with a contrast seam.
+    superquadric(part, (0.0, top_y + 0.07, seatZ - 0.06), (0.085, 0.032, 0.15), L_T, e1=0.35, e2=0.35, nu=16, nv=8)
+    tube(part, [(0.0, top_y + 0.103, seatZ - 0.2), (0.0, top_y + 0.103, seatZ + 0.08)], 0.0008, L_STITCH, sides=4)
+    # The start button, right of the wheel.
+    sb = np.array([sw[0] - 0.2, cowl - 0.17, face_z - 0.004])
+    ring(part, sb, n_face, 0.013, 0.0022, L_BRIGHT, sides=20)
+    disc(part, sb + n_face * 0.001, n_face, 0.012, look(PLAIN, (0.35, 0.02, 0.02)), 20)
+
+    # --- The steering wheel ---
+    axis = norm(np.array([0.0, 0.42, -1.0]))  # toward the driver
+    rgt = np.array([1.0, 0.0, 0.0])
+    upW = norm(np.cross(rgt, axis))  # up the wheel's face
+    B = np.column_stack([rgt, upW, axis])
+    rim_pts = [sw + (rgt * math.cos(a) + upW * math.sin(a)) * 0.183 for a in np.linspace(0, 2 * math.pi, 49)]
+    tube(part, rim_pts, 0.0185, look(PLAIN, (0.03, 0.028, 0.028)), sides=14, caps=False)  # black leather, any trim
+    for a in np.linspace(0.25 * math.pi, 0.75 * math.pi, 14):  # stitching across the top of the rim
+        p = sw + (rgt * math.cos(a) + upW * math.sin(a)) * 0.183 + axis * 0.0186
+        t = -rgt * math.sin(a) + upW * math.cos(a)
+        tube(part, [p - t * 0.003, p + t * 0.003], 0.0008, L_STITCH, sides=4)
+    # Three spokes with brushed inserts, button pads on the side spokes.
+    for a, w in ((0.0, 0.03), (math.pi, 0.03), (-math.pi / 2, 0.022)):
+        out_ = rgt * math.cos(a) + upW * math.sin(a)
+        across = np.cross(axis, out_)
+        flat_box(part, sw + out_ * 0.12 + axis * 0.012, (out_, across, axis), (0.065, w, 0.009), look(PLAIN, (0.03, 0.03, 0.032)))
+        flat_box(part, sw + out_ * 0.12 + axis * 0.0215, (out_, across, axis), (0.05, w * 0.35, 0.0006), L_DECOR)
+        if abs(a + math.pi / 2) > 0.1:
+            for i in range(2):
+                for j in range(2):
+                    bc = sw + out_ * (0.085 + 0.022 * i) + across * (-0.012 + 0.024 * j) + axis * 0.0215
+                    disc(part, bc, axis, 0.0075, look(PLAIN, (0.012, 0.012, 0.014)), 14)
+                    disc(part, bc + axis * 0.0006, axis, 0.002, display_look((0.4, 0.42, 0.45)), 8)
+    superquadric(part, sw + axis * 0.02, (0.07, 0.06, 0.028), look(PLAIN, (0.035, 0.035, 0.038)), basis=B, e1=0.6, e2=0.6,
+                 nu=20, nv=10)  # the airbag
+    initial = next((ch for ch in d["make"].upper() if ch in FONT_5X7 and ch != " "), "R")
+    ring(part, sw + axis * 0.049, axis, 0.017, 0.0022, L_BRIGHT, sides=24)
+    stamp_text(part, sw + axis * 0.047, rgt, upW, axis, initial, 0.018, 0.002, L_BRIGHT)
+    # The column shroud and the stalks (indicators left, wipers right), paddles on sporty cars.
+    tube(part, [sw - axis * 0.035, sw - axis * 0.2], [0.042, 0.05], L_D, sides=14)
+    for s in (1.0, -1.0):
+        base = sw - axis * 0.06 + rgt * s * 0.04 - upW * 0.005
+        tube(part, [base, base + rgt * s * 0.1 - upW * 0.01], [0.007, 0.006], L_D, sides=8)
+        superquadric(part, base + rgt * s * 0.105 - upW * 0.01, (0.012, 0.009, 0.009), L_D, e1=0.6, e2=0.6, nu=10, nv=6)
+        if sporty:
+            flat_box(part, sw - axis * 0.03 + rgt * s * 0.11 + upW * 0.03, (rgt, upW, axis), (0.022, 0.035, 0.003), L_BRIGHT)
+
+    # --- Pedals, a dead pedal, floor mats ---
+    pz = seatZ + 0.86
+    pedal_face = look(METAL, (0.6, 0.61, 0.63), 0.25)
+    for x, w, h in ((sw[0] + 0.1, 0.025, 0.07), (sw[0] - 0.02, 0.045, 0.04)):
+        ang = norm(np.array([0.0, 0.6, -1.0]))
+        right, up, nn = frame_facing(ang)
+        c = np.array([x, floorY + 0.1, pz])
+        flat_box(part, c, (right, up, nn), (w, h, 0.005), pedal_face)
+        for k in range(3):
+            flat_box(part, c + nn * 0.0055 + up * (-h * 0.6 + h * 0.6 * k), (right, up, nn), (w * 0.85, 0.004, 0.0015),
+                     look(PLAIN, (0.02, 0.02, 0.022)))
+        tube(part, [c + up * h * 0.5 - nn * 0.006, c + np.array([0.0, 0.28, 0.12])], 0.007, L_D, sides=6)
+    flat_box(part, (sw[0] + 0.24, floorY + 0.12, pz - 0.04), frame_facing((0.0, 0.7, -1.0)), (0.04, 0.09, 0.006), pedal_face)
+    mat = look(PLAIN, (0.05, 0.05, 0.052))
+    binding = look(PLAIN, (0.02, 0.02, 0.022))
+    for x in (0.37, -0.37):
+        flat_box(part, (x, floorY + 0.012, seatZ + 0.58), np.eye(3), (0.2, 0.003, 0.25), mat, faces=(True, True, True, False, True, True))
+        for z_ in (seatZ + 0.33, seatZ + 0.83):
+            flat_box(part, (x, floorY + 0.014, z_), np.eye(3), (0.2, 0.0035, 0.006), binding)
+
+    # --- The mirror, visors and the dome light under the headliner ---
+    roofY = d["roofHeight"] - 0.07
+    zr = d["roofFront"] - 0.06 if "roofFront" in d else zWB - 0.25
+    mc = np.array([0.0, roofY - 0.08, zr - 0.02])
+    tube(part, [np.array([0.0, roofY, zr + 0.01]), mc + np.array([0.0, 0.02, 0.0])], 0.008, L_D, sides=8)
+    mB = np.column_stack([np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), norm(np.array([0.0, 0.0, -1.0]))])
+    superquadric(part, mc, (0.13, 0.034, 0.018), L_D, basis=mB, e1=0.35, e2=0.4, nu=20, nv=8)
+    flat_box(part, mc - np.array([0.0, 0.0, 0.0185]), np.eye(3), (0.12, 0.028, 0.0008), look(CARGLASS, (0.02, 0.02, 0.02)))
+    for s in (1.0, -1.0):
+        superquadric(part, (s * 0.35, roofY - 0.012, zr - 0.06), (0.16, 0.009, 0.08), look(PLAIN, (0.4, 0.39, 0.36)), e1=0.3,
+                     e2=0.3, nu=16, nv=6)
+    flat_box(part, (0.0, roofY - 0.006, zr - 0.2), np.eye(3), (0.06, 0.006, 0.035), look(PLAIN, (0.3, 0.3, 0.29)))
+    for s in (1.0, -1.0):
+        flat_box(part, (s * 0.025, roofY - 0.0125, zr - 0.2), np.eye(3), (0.018, 0.0008, 0.022), display_look((0.3, 0.29, 0.25)))
+
+    # --- Door cards: a speaker grille, the pull, the window switches, a pocket ---
+    zs = [(seatZ + 0.05, 0.55)]
+    if d["rearRow"] and not d["twoDoors"]:
+        zs.append((seatZ - 0.85, 0.4))
+    for sx in (1.0, -1.0):
+        for k, (zc, half) in enumerate(zs):
+            sec = design.at(zc)
+            x = sx * (sec[0] - 0.1)
+            inward = np.array([-sx, 0.0, 0.0])
+            sp = np.array([x - sx * 0.003, floorY + 0.2, zc + half * 0.45])
+            disc(part, sp, inward, 0.075 if k == 0 else 0.06, look(PLAIN, (0.012, 0.012, 0.013)), 32)
+            for rr_ in (0.075, 0.045, 0.02):
+                ring(part, sp + inward * 0.002, inward, rr_ * (1.0 if k == 0 else 0.8), 0.0014, L_BRIGHT if rr_ > 0.07 else
+                     look(PLAIN, (0.03, 0.03, 0.032)), sides=32, tube_sides=4)
+            # The pocket below, and a decor strip across the card.
+            flat_box(part, (x - sx * 0.01, floorY + 0.09, zc), np.eye(3), (0.022, 0.06, half * 0.7), L_D)
+            flat_box(part, (x - sx * 0.004, hipY + 0.22, zc), np.eye(3), (0.003, 0.008, half * 0.85), L_DECOR)
+            # The pull handle: a satin lever in a dark recess, ahead of the armrest.
+            hz_ = zc + half * 0.62
+            flat_box(part, (x - sx * 0.002, hipY + 0.25, hz_), np.eye(3), (0.004, 0.018, 0.045), look(PLAIN, (0.01, 0.01, 0.011)))
+            flat_box(part, (x - sx * 0.008, hipY + 0.25, hz_), np.eye(3), (0.004, 0.009, 0.038), L_BRIGHT)
+            # Window switches on the armrest's front.
+            for j in range(4 if (k == 0 and sx > 0) else 1):
+                sz_ = zc + half * 0.3 - 0.028 * j
+                flat_box(part, (x - sx * 0.055, hipY + 0.155, sz_), np.eye(3), (0.012, 0.006, 0.011), look(PLAIN, (0.02, 0.02, 0.022)))
+    # Seat belts: the strap from the B-pillar down to the seat, the buckle by the seat.
+    for sx in (1.0, -1.0):
+        top = np.array([sx * (float(design.at(seatZ - 0.25)[0]) - 0.12), d["roofHeight"] - 0.28, seatZ - 0.27])
+        bottom = np.array([sx * (float(design.at(seatZ - 0.1)[0]) - 0.1), hipY - 0.02, seatZ - 0.12])
+        tube(part, [top, 0.5 * (top + bottom) + np.array([-sx * 0.02, 0.0, 0.03]), bottom], 0.0028, look(PLAIN, (0.05, 0.05, 0.055)),
+             sides=4, caps=False)
+        flat_box(part, top, np.eye(3), (0.012, 0.025, 0.02), L_D)
+        bk = np.array([sx * 0.15, hipY + 0.05, seatZ - 0.08])
+        flat_box(part, bk, np.eye(3), (0.012, 0.035, 0.016), L_D)
+        flat_box(part, bk + np.array([0.0, 0.035, 0.0]), np.eye(3), (0.01, 0.008, 0.014), look(PLAIN, (0.4, 0.03, 0.02)))
+
+
 TRIMS = {"dark": (0.04, 0.04, 0.044), "grey": (0.14, 0.14, 0.15), "tan": (0.36, 0.27, 0.18), "red": (0.30, 0.05, 0.04)}
 
 
@@ -1915,6 +2308,28 @@ def add_cabin(part, design, style, body_lowres, fine):
             for s in (1.0, -1.0):
                 superquadric(part, base + up * 0.26 + np.array([s * (half_w - 0.04), 0, 0]) + fwd * 0.04,
                              (0.05, 0.24, 0.06), L_T, basis=B, e1=0.5, e2=0.5, nu=nu // 2, nv=nv // 2 + 2)
+        if fine and not bench:
+            # Pleated, perforated centre panels between the bolsters, with contrast stitching.
+            seam = look(PLAIN, tuple(min(1.0, 0.25 + 1.6 * v) for v in trim))
+            groove = look(PLAIN, tuple(0.55 * v for v in trim))
+            for k in range(5):
+                zk = z + 0.12 - 0.16 + 0.08 * k
+                flat_box(part, (x, hipY + 0.0005, zk), np.eye(3), (half_w - 0.085, 0.0012, 0.0025), groove)
+            for s_ in (1.0, -1.0):
+                tube(part, [(x + s_ * (half_w - 0.08), hipY + 0.001, z - 0.1), (x + s_ * (half_w - 0.08), hipY + 0.001, z + 0.33)],
+                     0.0009, seam, sides=4)
+            for k in range(5):
+                c_ = base + up * (0.14 + 0.085 * k) + fwd * 0.0655
+                flat_box(part, c_, (np.array([1.0, 0, 0]), up, fwd), (half_w - 0.1, 0.0025, 0.0012), groove)
+            for s_ in (1.0, -1.0):
+                tube(part, [base + up * 0.06 + fwd * 0.066 + np.array([s_ * (half_w - 0.095), 0, 0]),
+                            base + up * 0.56 + fwd * 0.066 + np.array([s_ * (half_w - 0.095), 0, 0])], 0.0009, seam, sides=4)
+            # The rails it slides on, and the recline lever.
+            for s_ in (1.0, -1.0):
+                box(part, (x + s_ * 0.17 - 0.015, floorY, z - 0.1), (x + s_ * 0.17 + 0.015, floorY + 0.025, z + 0.4),
+                    look(METAL, (0.25, 0.25, 0.26), 0.5))
+            side = 1.0 if x > 0 else -1.0
+            box(part, (x + side * (half_w + 0.005), hipY - 0.07, z - 0.12), (x + side * (half_w + 0.02), hipY - 0.04, z + 0.05), L_D)
         if headrest:
             superquadric(part, base + up * 0.7, (half_w * 0.52, 0.08, 0.05), L_T, basis=B, e1=0.5, e2=0.5, nu=nu,
                          nv=nv // 2 + 2)
@@ -1937,7 +2352,10 @@ def add_cabin(part, design, style, body_lowres, fine):
         zb = d["backlightZ"]
         box(part, (-W + 0.12, d["deckHeight"] - 0.06, zb - 0.02), (W - 0.12, d["deckHeight"] - 0.035, zb + 0.35), L_D)
 
-    # Dashboard: a soft slab under the windscreen, the instrument binnacle, a screen, vents.
+    if fine:
+        add_cockpit(part, design, style, trim, fine)
+        return
+    # (The middle distance) Dashboard: a soft slab under the windscreen, the binnacle, a screen, vents.
     zWB = d["windshieldZ"]
     y = d["cowlHeight"] - 0.12
     superquadric(part, (0, y, zWB - 0.1), (W - 0.06, 0.13, 0.24), L_D, e1=0.35, e2=0.25, nu=32 if fine else 12,

@@ -1632,8 +1632,13 @@ LitOut LitPS(LitVSOut i)
             albedo = float3(0.72, 0.72, 0.74);
             metal = 0.8;
             emissive = float3(1.0, 1.0, 1.0) * ((bits & 4u) ? 5.0 : 0.0);
-        } else {                   // indicator
+        } else if (i.uv.x < 3.5) { // indicator
             albedo = float3(0.8, 0.36, 0.02);
+        } else {                   // a dashboard display: black glass, lit while the ignition is on (flag 4096)
+            emissive = albedo * ((bits & 4096u) ? 2.2 : 0.0);
+            albedo = float3(0.006, 0.007, 0.008);
+            metal = 0.0;
+            roughness = 0.05;
         }
         textured = false;
     }
