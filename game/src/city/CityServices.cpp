@@ -85,6 +85,8 @@ const char* crewName(CrewKind k)
     case CrewKind::LineCrew: return "ComEdy Electric line crew";
     case CrewKind::Rodent: return "Bureau of Rodent Relations";
     case CrewKind::Construction: return "building site crew";
+    case CrewKind::Coroner: return "Crook County Medical Examiner";
+    case CrewKind::Mail: return "U.S. Postal Disservice carrier";
     default: return "city crew";
     }
 }
@@ -138,6 +140,8 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_dumpModel = carModelWithLivery(Livery::DumpTruck);
     m_mixerModel = carModelWithLivery(Livery::Mixer);
     m_boomTruckModel = carModelWithLivery(Livery::BoomTruck);
+    m_coronerModel = carModelWithLivery(Livery::Coroner);
+    m_mailModel = carModelWithLivery(Livery::Mail);
     const auto& list = carCatalogue();
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].model == "F-1500" && list[i].livery == Livery::None)
@@ -188,6 +192,19 @@ void CityServices::removeCrew(Crew& c, TrafficSystem* traffic, PedestrianSystem*
         m_ratBlocksClaimed.erase(blockKey(c.bx, c.bz));
     if (c.kind == CrewKind::Construction)
         m_siteAsked.erase((uint64_t(c.site) << 8) | c.bring);
+    if (c.kind == CrewKind::Coroner && c.body) {
+        // Bagged (or in the van): it goes with them. Otherwise it's left for the next van.
+        if (people && (c.bagged || c.loaded)) {
+            people->remove(c.body);
+            ++m_bodiesRemoved;
+        } else {
+            m_bodiesClaimed.erase(c.body);
+        }
+        c.body = 0;
+        c.cotOut = false;
+    }
+    if (c.kind == CrewKind::Mail)
+        m_mailClaimed.erase(blockKey(c.bx, c.bz));
     if (people && (c.kind == CrewKind::LineCrew))
         for (uint32_t id : c.people)
             if (Pedestrian* p = people->find(id))
@@ -224,6 +241,9 @@ void CityServices::clear(TrafficSystem* traffic, PedestrianSystem* people)
     m_excavators.clear();
     m_sitesCrewed.clear();
     m_siteAsked.clear();
+    m_bodiesClaimed.clear();
+    m_bodyLying.clear();
+    m_mailClaimed.clear();
     m_sites = nullptr; // (the sites' own crewed flags are let go by releaseSites, or go with the sites)
     m_blocksWatched.clear();
     m_facesWatched.clear();
@@ -1391,6 +1411,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         m_facesSwept.clear();
         m_towedSlots.clear();
         m_forcedPickup.clear();
+        m_mailDone.clear();
         for (auto it = m_tickets.begin(); it != m_tickets.end();)
             it = it->second < m_day ? m_tickets.erase(it) : std::next(it);
     }
@@ -1437,6 +1458,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             lineDirector(w, in, *traffic, *people);
             rodentDirector(w, in, *traffic, *people);
             siteDirector(w, in, *traffic, *people);
+            coronerDirector(w, in, *traffic, *people);
+            mailDirector(w, in, *traffic, *people);
         }
     }
     // Tows waiting for a truck (one at a time).
@@ -1471,6 +1494,8 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::LineCrew: stepLine(w, c, *traffic, *people, dt); break;
         case CrewKind::Rodent: stepRodent(w, c, *traffic, *people, dt); break;
         case CrewKind::Construction: stepSite(w, c, *traffic, *people, dt); break;
+        case CrewKind::Coroner: stepCoroner(w, c, *traffic, *people, dt); break;
+        case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         default: break;
         }
         // Tidy away: out of range (the work finishes on the clock), or gone off once done.
@@ -1499,6 +1524,10 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
                 m_blockBaited[blockKey(c.bx, c.bz)] = dayIndex(m_clock);
             if (c.kind == CrewKind::Construction && c.phase != Crew::Phase::Leaving && !c.marked)
                 markSite(c.site, c.bring); // finished out of sight
+            if (c.kind == CrewKind::Mail && c.phase != Crew::Phase::Leaving)
+                m_mailDone.insert(blockKey(c.bx, c.bz));
+            if (c.kind == CrewKind::Coroner && c.phase != Crew::Phase::Leaving)
+                c.bagged = true; // (taken away out of sight: removeCrew takes the body)
             removeCrew(c, traffic, people);
             m_crews.erase(m_crews.begin() + std::ptrdiff_t(i));
             continue;

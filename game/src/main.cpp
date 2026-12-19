@@ -289,6 +289,9 @@ bool writeRadioDemo(const std::string& path)
 //   --noprops                  don't put props around the start
 //   --fall H                   start on foot H metres up in the air (tests hard landings)
 //   --pause-at N               freeze the simulation at frame N (keeps drawing; for screenshots)
+//   --player-cam N D A H [L]   from frame N, frame Teo: camera D m away, A degrees round from his front, H m up,
+//                              looking at L m up (default 1.62: his face; screenshots of the character)
+//   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
@@ -317,7 +320,8 @@ bool writeRadioDemo(const std::string& path)
 //   --showroom                 line every car model up along the street by the start
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
-//                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew (city/CityServices.h)
+//                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew,
+//                              9 the medical examiner for the nearest body, 10 a mail carrier (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -450,6 +454,7 @@ struct Options {
     float waypoint[2] = {};
     float fall = 0.0f;
     int textureSize = 2048;
+    bool runtimeBody = false;
     int drive = -1;
     float throttle = 0.0f;
     float steer = 0.0f;
@@ -531,6 +536,8 @@ struct Options {
     bool people = true;
     float clock = 0.0f;
     long pedCam = -1;           // from this frame, the fly camera frames a pedestrian (screenshots)
+    long playerCam = -1;        // from this frame, the fly camera frames Teo (--player-cam)
+    float playerCamDistance = 0.6f, playerCamAngle = 0.0f, playerCamHeight = 1.62f, playerCamLook = 1.62f;
     bool ambient = true;        // street life (Ambient.cpp)
     float hour = -1.0f;         // < 0: from the time of day
     int sceneKind = -1;
@@ -541,7 +548,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier
     long cityCrewAt = -1;
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
@@ -654,6 +661,8 @@ Options parseOptions(int argc, char** argv)
             o.pauseAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--noprops")) {
             o.props = false;
+        } else if (!std::strcmp(argv[i], "--runtime-body")) {
+            o.runtimeBody = true;
         } else if (!std::strcmp(argv[i], "--textures") && i + 1 < argc) {
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
@@ -910,6 +919,13 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--player-cam") && i + 4 < argc) {
+            o.playerCam = std::strtol(argv[++i], nullptr, 10);
+            o.playerCamDistance = std::strtof(argv[++i], nullptr);
+            o.playerCamAngle = std::strtof(argv[++i], nullptr);
+            o.playerCamHeight = std::strtof(argv[++i], nullptr);
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.playerCamLook = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--ped-cam") && i + 4 < argc) {
             o.pedCam = std::strtol(argv[++i], nullptr, 10);
             o.pedCamDistance = std::strtof(argv[++i], nullptr);
@@ -1242,7 +1258,7 @@ int run(int argc, char** argv)
     // The player's settings (menus, controls, accessibility). Test runs leave
     // the window as it is and go straight into the game.
     const bool testRun = opt.frames >= 0 || opt.pauseAt >= 0 || opt.hasCamera || opt.flyAt >= 0 || opt.drive >= 0 ||
-                         opt.pedCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
+                         opt.pedCam >= 0 || opt.playerCam >= 0 || opt.poi >= 0 || opt.showroom || opt.crashDemo >= 0;
     const bool showMenus = !opt.skipMenu && (!testRun || !opt.menu.empty());
     const std::string settingsFile = opt.settingsFile.empty() ? sandbox::ui::settingsPath() : opt.settingsFile;
     sandbox::ui::GameSettings settings;
@@ -1439,6 +1455,11 @@ int run(int argc, char** argv)
     sandbox::HairState playerHair;
     redline::anim::HandGrips playerGrips;
     std::unique_ptr<redline::Mesh> humanMesh;
+    if (opt.runtimeBody) {
+        sandbox::CharacterLook look = sim.playerLook();
+        look.pack.clear();
+        sim.setPlayerLook(look);
+    }
     {
         std::string error;
         if (sandbox::loadHumanBody(sim.rig(), sim.playerLook(), humanSkin, &error, nullptr, &playerHairRig)) {
@@ -2363,6 +2384,12 @@ int run(int argc, char** argv)
             dev.addButton("CITY SERVICES", "Send the building site crew", "Whatever the nearest building site's stage still needs: excavator, dump truck, ready-mix, boom truck, builders.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Construction) ? "Site crew on the way" : "No building site near here");
             });
+            dev.addButton("CITY SERVICES", "Send the medical examiner", "The removal van for the nearest body: photographed, bagged, wheeled to the van on the cot.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Coroner) ? "The medical examiner's van is on its way" : "No body near here");
+            });
+            dev.addButton("CITY SERVICES", "Send a mail carrier", "The U.S. Postal Disservice truck to the nearest house block: the carrier walks each side.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Mail) ? "Mail carrier on the way" : "No houses near here");
+            });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");
             });
@@ -3116,6 +3143,17 @@ int run(int argc, char** argv)
                 camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
                 shotCam = true;
             }
+        }
+        if (opt.playerCam >= 0 && frame >= opt.playerCam) {
+            // Screenshot helper: Teo up close (his face by default).
+            const float a = sim.player().yaw() + glm::radians(opt.playerCamAngle);
+            const glm::vec3 feet = sim.player().feet();
+            camera.position = feet + glm::vec3(std::sin(a) * opt.playerCamDistance, opt.playerCamHeight, std::cos(a) * opt.playerCamDistance);
+            const glm::vec3 d = feet + glm::vec3(0.0f, opt.playerCamLook, 0.0f) - camera.position;
+            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+            camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+            flying = true;
+            shotCam = true;
         }
         goreDemo.step(sim, frame);
         if (opt.goreCam >= 0 && frame >= opt.goreCam && goreDemo.staged()) {
