@@ -30,6 +30,30 @@ float unit(uint32_t& s) { return float(next(s) & 0xFFFFFF) / float(0xFFFFFF); }
 // The fireball's reach (m): about 1.5-2 x the cube root of the charge, plus a little for a car's burning fuel.
 float fireballRadius(float kg) { return 1.0f + 1.9f * std::cbrt(std::max(kg, 0.01f)); }
 
+// How big a card can lie flat on the surface hit at `p` (normal `n`), from
+// `want` down to half of it: every corner must land on the same face, so a
+// mark never hangs off a lamp post, a sill or a building's corner. 0 = none.
+float fitCard(const BlastMarks::Cast& cast, const glm::vec3& p, const glm::vec3& n, float want, float angle, float tolerance = 0.06f,
+              float smallest = 0.45f)
+{
+    const glm::vec3 helper = std::abs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    const glm::vec3 a = glm::normalize(glm::cross(helper, n)), b = glm::cross(n, a);
+    const float c = std::cos(angle), s = std::sin(angle);
+    const glm::vec3 ra = a * c + b * s, rb = -a * s + b * c;
+    for (float size = want; size >= want * smallest; size *= 0.7f) {
+        const float h = size * 0.5f * 0.85f; // a little inside the card's corners (its edge fades out)
+        bool ok = true;
+        for (int k = 0; k < 4 && ok; ++k) {
+            const glm::vec3 q = p + ra * ((k & 1) ? h : -h) + rb * ((k & 2) ? h : -h);
+            const redline::physics::RayHit r = cast(q + n * 0.25f, q - n * 0.25f);
+            ok = r.hit && glm::dot(glm::normalize(r.normal), n) > (tolerance > 0.1f ? 0.75f : 0.9f) && std::abs(glm::dot(r.point - p, n)) < tolerance;
+        }
+        if (ok)
+            return size;
+    }
+    return 0.0f;
+}
+
 } // namespace
 
 void BlastMarks::add(const BlastMark& m)
@@ -82,21 +106,25 @@ void BlastMarks::blast(const glm::vec3& centre, float tntKg, bool highExplosive,
                 m.kind = MarkKind::Scorch;
                 m.size = std::clamp((fire - d * 0.6f) * 1.4f, 0.8f, 9.0f);
                 m.tint = glm::vec3(0.9f + 0.1f * unit(m_seed));
-                add(m);
+                // Soot lies over kerbs and yard edges (it's soft-edged), so it only needs a roughly flat patch.
+                if ((m.size = fitCard(cast, m.position, n, m.size, m.angle, 0.22f, 0.25f)) > 0.0f)
+                    add(m);
             }
             if (kpa > spallKpa && std::abs(n.y) < 0.7f) {
                 m.kind = MarkKind::Spall;
                 m.size = std::clamp(0.4f + std::sqrt(kpa / spallKpa) * 0.5f, 0.4f, 2.2f);
                 m.tint = glm::vec3(0.62f, 0.55f, 0.5f); // broken render, brick dust (lighter than the face, not white)
                 m.angle = unit(m_seed) * 2.0f * kPi;
-                add(m);
+                if ((m.size = fitCard(cast, m.position, n, m.size, m.angle)) > 0.0f)
+                    add(m);
             }
             if (kpa > 40.0f && std::abs(n.y) < 0.7f && unit(m_seed) < 0.5f) {
                 m.kind = MarkKind::Cracks;
                 m.size = std::clamp(0.8f + std::sqrt(kpa / 40.0f) * 0.6f, 0.8f, 3.0f);
                 m.tint = glm::vec3(1.0f);
                 m.angle = unit(m_seed) * 2.0f * kPi;
-                add(m);
+                if ((m.size = fitCard(cast, m.position, n, m.size, m.angle)) > 0.0f)
+                    add(m);
             }
         }
     // Fragments: a grenade's or warhead's casing goes out as hundreds of bits,
@@ -118,7 +146,8 @@ void BlastMarks::blast(const glm::vec3& centre, float tntKg, bool highExplosive,
             m.size = 0.45f + 0.5f * unit(m_seed);
             m.angle = unit(m_seed) * 2.0f * kPi;
             m.tint = glm::vec3(1.0f);
-            add(m);
+            if ((m.size = fitCard(cast, m.position, m.normal, m.size, m.angle)) > 0.0f)
+                add(m);
         }
     }
     if (std::getenv("REDLINE_MARKS_LOG"))
@@ -288,7 +317,7 @@ void paint(Canvas& cv)
                     if (d < 1.0f)
                         cv.put(x, y, 1.0f, glm::vec3(0.07f, 0.065f, 0.06f), 0.95f, -1.5f * (1.0f - d)); // the pit
                     else if (d < 2.1f)
-                        cv.put(x, y, (2.1f - d) / 1.1f * 0.8f, glm::vec3(0.85f, 0.82f, 0.78f), 0.97f, 0.2f); // chipped halo
+                        cv.put(x, y, (2.1f - d) / 1.1f * 0.35f, glm::vec3(0.62f, 0.6f, 0.57f), 0.97f, 0.2f); // chipped halo (faint)
                 }
         }
     }
