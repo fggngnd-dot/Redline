@@ -140,7 +140,7 @@ int skeletonBoneFor(const std::string& name)
 }
 
 struct Corner { int v, vt; };
-struct Face { int group; std::array<Corner, 4> c; int count; };
+struct Face { int group; std::array<Corner, 4> c; int count; int index; }; // index: among every face of base.obj
 enum Group { Body, Hair, EyeL, EyeR, Lash, GroupCount };
 
 enum class Cloth { Skin, Tee, Jacket, Jeans, Shoes, Soles, Hair, Eye, Lash, Count };
@@ -182,8 +182,16 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     if (!readFile("human/base.obj", objText) || !readFile("human/default.mhskel", skelText) ||
         !readFile("human/default_weights.mhw", weightText))
         return fail("assets/human/ files missing (re-run CMake configure to download them)");
+    // A character built offline (tools/characters): its own shape and skin maps.
+    const CharacterPack* pack = look.pack.empty() ? nullptr : characterPack(look.pack);
     std::vector<std::pair<std::string, float>> targets;
-    for (const auto& [name, weight] : look.body) {
+    if (pack) {
+        std::string text;
+        if (!readFile(pack->target, text))
+            return fail("assets/" + pack->target + " missing");
+        targets.emplace_back(std::move(text), 1.0f);
+    }
+    for (const auto& [name, weight] : pack ? decltype(look.body){} : look.body) {
         std::string text;
         if (!readFile("human/" + name + ".target", text))
             return fail("assets/human/" + name + ".target missing (re-run CMake configure to download it)");
@@ -197,7 +205,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     {
         std::istringstream in(objText);
         std::string line;
-        int group = -1;
+        int group = -1, faceIndex = 0;
         while (std::getline(in, line)) {
             if (line.size() < 2)
                 continue;
@@ -214,8 +222,10 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
                 group = g == "body" ? Body : g == "helper-l-eye" ? EyeL
                       : g == "helper-r-eye" ? EyeR
                       : (g.rfind("helper-l-eyelashes", 0) == 0 || g.rfind("helper-r-eyelashes", 0) == 0) ? Lash : -1;
+            } else if (line[0] == 'f' && line[1] == ' ' && group < 0) {
+                ++faceIndex;
             } else if (line[0] == 'f' && line[1] == ' ' && group >= 0) {
-                Face f{group, {}, 0};
+                Face f{group, {}, 0, faceIndex++};
                 std::istringstream fs(line.substr(2));
                 std::string tok;
                 while (fs >> tok && f.count < 4) {
@@ -230,6 +240,57 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     }
     if (faces.empty())
         return fail("human/base.obj has no body");
+
+    // A pack's head: the biggest UV island of the body above headMinY (on the
+    // unshaped base mesh, as tools/characters/build_character.py finds it),
+    // each face on the texture tile under its centre (-1: not the head), or
+    // on the face layer (kFaceTile) if the pack gives the face its own UVs.
+    constexpr int kFaceTile = 1000;
+    std::vector<int> headTile(faces.size(), -1);
+    if (pack) {
+        std::vector<int> parent(uvs.size());
+        for (size_t i = 0; i < parent.size(); ++i) parent[i] = int(i);
+        std::function<int(int)> root = [&](int a) {
+            while (parent[size_t(a)] != a) {
+                parent[size_t(a)] = parent[size_t(parent[size_t(a)])];
+                a = parent[size_t(a)];
+            }
+            return a;
+        };
+        for (const Face& f : faces)
+            if (f.group == Body)
+                for (int k = 1; k < f.count; ++k) {
+                    const int a = root(f.c[0].vt), b = root(f.c[size_t(k)].vt);
+                    if (a != b) parent[size_t(a)] = b;
+                }
+        std::unordered_map<int, std::pair<int, glm::vec3>> islands; // root -> (faces, sum of corner positions)
+        std::unordered_map<int, int> corners;
+        for (const Face& f : faces) {
+            if (f.group != Body) continue;
+            auto& [n, sum] = islands[root(f.c[0].vt)];
+            ++n;
+            for (int k = 0; k < f.count; ++k) sum += pos[size_t(f.c[size_t(k)].v)];
+            corners[root(f.c[0].vt)] += f.count;
+        }
+        int head = -1, best = 0;
+        for (const auto& [r, info] : islands)
+            if (info.second.y / float(corners[r]) > pack->headMinY && info.first > best) {
+                head = r;
+                best = info.first;
+            }
+        const float v0 = pack->headUV.y, dv = std::max(pack->headUV.w - pack->headUV.y, 1e-6f);
+        for (size_t i = 0; i < faces.size(); ++i) {
+            const Face& f = faces[i];
+            if (f.group == Body && pack->faceUV.count(f.index)) {
+                headTile[i] = kFaceTile;
+                continue;
+            }
+            if (f.group != Body || root(f.c[0].vt) != head) continue;
+            float t = 0.0f;
+            for (int k = 0; k < f.count; ++k) t += (uvs[size_t(f.c[size_t(k)].vt)].y - v0) / dv;
+            headTile[i] = std::clamp(int(std::floor(t / float(f.count) * float(pack->tiles))), 0, pack->tiles - 1);
+        }
+    }
 
     // The body's shape: "targets" (per-vertex offsets), blended by weight.
     for (const auto& [targetText, weight] : targets) {
@@ -516,8 +577,13 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     out.bindPose = {};
     out.weights.clear();
     std::unordered_map<uint64_t, uint32_t> index;
-    auto vertexFor = [&](const Corner& c, Cloth cloth) {
-        const uint64_t key = (uint64_t(uint32_t(c.v)) << 20) ^ (uint64_t(uint32_t(c.vt)) << 4) ^ uint64_t(cloth);
+    // tile: the pack's skin layer for this face (-1 body, 0.. head tiles,
+    // kFaceTile the face layer, whose UVs come per face corner: faceCorner).
+    auto vertexFor = [&](const Corner& c, Cloth cloth, int tile, const glm::vec2* faceCorner = nullptr) {
+        const bool packSkin = pack && cloth == Cloth::Skin;
+        if (!packSkin) tile = -1;
+        const uint64_t key = (uint64_t(uint32_t(c.v)) << 20) ^ (uint64_t(uint32_t(c.vt)) << 4) ^ uint64_t(cloth) ^
+                             (uint64_t(uint32_t(tile + 1)) << 40);
         auto it = index.find(key);
         if (it != index.end())
             return it->second;
@@ -532,6 +598,27 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         v.material = float(cl.material);
         v.uv = (c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f)) * cl.uvScale;
         v.layer = float(cl.layer);
+        if (packSkin) {
+            // The pack's maps carry the skin tone; image rows run top-down (v flipped).
+            const glm::vec2 uv = c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f);
+            v.color = glm::vec3(1.0f);
+            if (mainBone(c.v) == Head)
+                v.color = glm::mix(v.color, cloths[int(Cloth::Hair)].color, std::clamp(hairField(metres(c.v)) * 1.6f, 0.0f, 1.0f));
+            glm::vec2 t = uv;
+            if (tile == kFaceTile && faceCorner) {
+                t = *faceCorner;
+                v.layer = float(pack->faceLayer);
+            } else if (tile >= 0 && tile < pack->tiles) {
+                const glm::vec4 box = pack->headUV;
+                const float s = (uv.x - box.x) / std::max(box.z - box.x, 1e-6f);
+                const float tt = (uv.y - box.y) / std::max(box.w - box.y, 1e-6f);
+                t = {s, (tt * float(pack->tiles) - float(tile) + pack->margin) / (1.0f + 2.0f * pack->margin)};
+                v.layer = float(pack->headLayers[size_t(tile)]);
+            } else {
+                v.layer = float(pack->bodyLayer);
+            }
+            v.uv = {t.x, 1.0f - t.y};
+        }
         const auto id = uint32_t(out.bindPose.vertices.size());
         out.bindPose.vertices.push_back(v);
         out.bindPose.bounds.include(v.position);
@@ -633,8 +720,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const Face& f = faces[fi];
         const Cloth cloth = faceCloth[fi];
         uint32_t ids[4];
+        const glm::vec2* faceUV = nullptr;
+        if (headTile[fi] == kFaceTile)
+            faceUV = pack->faceUV.at(f.index).data();
         for (int k = 0; k < f.count; ++k)
-            ids[k] = vertexFor(f.c[size_t(k)], cloth);
+            ids[k] = vertexFor(f.c[size_t(k)], cloth, headTile[fi], faceUV ? faceUV + k : nullptr);
         for (int k = 1; k + 1 < f.count; ++k)
             out.bindPose.indices.insert(out.bindPose.indices.end(), {ids[0], ids[k], ids[k + 1]});
         if (f.group == Body)
@@ -660,7 +750,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         const EdgeUse& inner = firstOuter ? list[1] : list[0];
         if (thicknessOf(outer.cloth) - thicknessOf(inner.cloth) < 0.001f)
             continue;
-        const uint32_t oa = vertexFor(outer.a, outer.cloth), ob = vertexFor(outer.b, outer.cloth);
+        const uint32_t oa = vertexFor(outer.a, outer.cloth, -1), ob = vertexFor(outer.b, outer.cloth, -1);
         // The strip's inner edge sits at the inner layer's offset.
         const float pull = (thicknessOf(outer.cloth) - thicknessOf(inner.cloth)) / scale;
         auto innerCopy = [&](uint32_t from) {

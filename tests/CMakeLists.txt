@@ -133,3 +133,8 @@ target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 # express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
 add_executable(RedlineTowerChecks TowerChecks.cpp)
 target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
+
+# Character packs built in Blender (tools/characters): Teo's pack loads with
+# its own shape and skin maps on the shared skeleton.
+add_executable(RedlineCharacterChecks CharacterChecks.cpp)
+target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
