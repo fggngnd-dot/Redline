@@ -5,6 +5,7 @@
 // Pure simulation: nothing in here draws anything. The renderer reads
 // bones() to know where to draw each body part.
 
+#include "motion/Emotes.h"
 #include "Animation.h"
 #include "combat/WeaponPose.h"
 #include "dice/DicePose.h"
@@ -109,6 +110,8 @@ public:
     // body's fighting pose, a step in with a strike (m/s, world; zero: walk as
     // usual), and rooted: feet planted (mid-throw, choking someone).
     fight::Stance fightStance;
+    // A gesture from the emote wheel (motion/Emotes.h), stepped by the game.
+    motion::EmotePlay emote;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
     // Round a dice game (set before each step by dice/DiceSystem.h): how he's
