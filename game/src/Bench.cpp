@@ -2,9 +2,12 @@
 
 #include <redline/Log.h>
 #include <redline/Profiler.h>
+#include "LiveStats.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 
 namespace sandbox {
 
@@ -232,6 +235,40 @@ void Bench::finish(const std::string& apiName, const std::string& gpuName)
         }
         std::fprintf(f, "\n  }\n}\n");
         std::fclose(f);
+    }
+
+    // Every run on this PC, one line each, never cleared: bin/logs/bench-history.csv.
+    // Shows how each update changed the game's speed on the same machine
+    // (tools/perf/check_perf.py does the same comparison in CI).
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = liveStatsFolder();
+        fs::create_directories(dir, ec);
+        const fs::path file = dir / "bench-history.csv";
+        const bool fresh = !fs::exists(file, ec);
+        if (std::FILE* f = std::fopen(file.string().c_str(), "a")) {
+            if (fresh)
+                std::fputs("when,label,renderer,gpu,upscaler,frames,frame_ms_avg,frame_ms_median,frame_ms_p99,fps_1pct_low,"
+                           "hitches_50ms,hitches_100ms,draw_calls,triangles,shadow_triangles,gpu_ms_avg,vram_mb,build\n",
+                           f);
+            const std::time_t now = std::time(nullptr);
+            char when[32] = "";
+            if (const std::tm* tm = std::localtime(&now))
+                std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", tm);
+            auto csv = [](const std::string& t) {
+                std::string r = "\"";
+                for (char c : t)
+                    r += c == '"' ? std::string("\"\"") : std::string(1, c);
+                return r + "\"";
+            };
+            std::fprintf(f, "%s,%s,%s,%s,%s,%zu,%.3f,%.3f,%.3f,%.2f,%zu,%zu,%.1f,%.0f,%.0f,%.3f,%.0f,%s\n", when,
+                         csv(m_label).c_str(), csv(apiName).c_str(), csv(gpuName).c_str(), csv(m_upscaler).c_str(), n, avgMs,
+                         medianMs, p99, lowMs > 0 ? 1000.0 / lowMs : 0.0, over(50.0f), over(100.0f), m_draws / s,
+                         m_triangles / s, m_shadowTriangles / s, m_gpuSamples ? m_gpuFrame / double(m_gpuSamples) : 0.0,
+                         double(m_vram), csv(__DATE__ " " __TIME__).c_str());
+            std::fclose(f);
+        }
     }
 }
 
