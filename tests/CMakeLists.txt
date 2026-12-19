@@ -142,6 +142,11 @@ target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 
+# Wheelie's Tower: lift motion limits, the tower's layout, riding the Skydeck
+# express 400 m up, stepping out onto the Ledge's glass, skipping a ride.
+add_executable(RedlineTowerChecks TowerChecks.cpp)
+target_link_libraries(RedlineTowerChecks PRIVATE RedlineGame)
+
 # Kaskaw's water (water milestone 1): the wind-wave growth law, the sea state
 # the waves hold, the height solve and the shaders' copy of the wave formula,
 # crests that never loop, sheltered rivers and shores, gales that build over

@@ -142,6 +142,9 @@ public:
     // Physics cars spawn this far from the player; parked cars further away are only drawn.
     static constexpr float kPhysicsRange = 85.0f;
     static constexpr float kDespawnRange = 140.0f;
+    // At most this many wrecks (damage past kWreckDamage) are kept: the furthest go first.
+    static constexpr int kMaxWrecks = 10;
+    static constexpr float kWreckDamage = 0.3f;
 
     void setNightLights(bool on) { m_night = on; }
     uint32_t playerCarId = 0; // whose crashes count as the player's

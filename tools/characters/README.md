@@ -104,3 +104,17 @@ frame in `game/src/FaceSim.*`: blinks every 2-6 s, breathing (heavier after a
 sprint), a grimace when hit, a scowl with fists up or a gun out, wide eyes
 when wanted, eyes shut when knocked out, a jaw that moves when talking.
 `--face pain|anger|fear|effort|talk|out` holds a mood for screenshots.
+
+## Skin and eyes (shading)
+
+Skin (`Material::Skin`) uses a cheap stand-in for pre-integrated subsurface
+scattering: each colour wraps past the shadow line by how far it travels in
+skin (red furthest), red and green see a smoother normal than blue (fine bumps
+blur in red light), a warm band sits at the shadow line, two specular lobes
+(the oily film and the skin's own roughness) and creases that stay warm
+(coloured ambient occlusion). Eyes (`Material::Eye`) carry their position on
+the eyeball in uv (built in HumanBody.cpp); the shader paints the pupil, a
+fibrous iris (`CharacterLook::iris`) with a lighter ring round the pupil and
+a dark limbal ring, a white that goes pink toward the corners, the lids'
+shadow, and a wet cornea that mirrors the sky. Both renderers match
+(GLShaders.inl, D3D12Shaders.inl).

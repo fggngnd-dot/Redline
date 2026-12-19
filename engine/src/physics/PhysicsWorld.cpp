@@ -259,6 +259,24 @@ JPH::BodyID PhysicsWorld::addDynamic(const JPH::Shape* shape, const glm::vec3& p
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
 }
 
+JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
+{
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+    s.mFriction = 0.8f;
+    s.mUserData = 0;
+    return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::moveKinematic(JPH::BodyID id, const glm::vec3& position, const glm::quat& rotation, float dt)
+{
+    if (id.IsInvalid())
+        return;
+    if (dt <= 0.0f)
+        bodies().SetPositionAndRotation(id, toJolt(position), toJolt(rotation), JPH::EActivation::Activate);
+    else
+        bodies().MoveKinematic(id, toJolt(position), toJolt(rotation), dt);
+}
+
 void PhysicsWorld::removeAndDestroy(JPH::BodyID id)
 {
     if (id.IsInvalid())
@@ -329,7 +347,7 @@ RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, cons
     return out;
 }
 
-float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const
+float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly) const
 {
     JPH::SphereShape sphere(radius);
     sphere.SetEmbedded();
@@ -338,8 +356,8 @@ float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float
     JPH::ShapeCastSettings settings;
     settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
-    const QueryBroadFilter broad(true);
-    const QueryLayerFilter layers(true);
+    const QueryBroadFilter broad(staticOnly);
+    const QueryLayerFilter layers(staticOnly);
     m_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, broad, layers);
     return collector.HadHit() ? std::clamp(collector.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }

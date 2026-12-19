@@ -78,6 +78,14 @@ add_library(RedlineGame STATIC
     src/Island.cpp
     src/Island.h
     src/Landmarks.cpp
+    src/buildings/Elevator.cpp
+    src/buildings/Elevator.h
+    src/buildings/TowerSystem.cpp
+    src/buildings/TowerSystem.h
+    src/buildings/TowerView.cpp
+    src/buildings/TowerView.h
+    src/buildings/WheeliesTower.cpp
+    src/buildings/WheeliesTower.h
     src/Landmarks.h
     src/ShyTown.cpp
     src/ShyTown.h

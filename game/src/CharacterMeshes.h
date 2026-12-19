@@ -17,6 +17,7 @@ namespace sandbox {
 struct CharacterLook {
     glm::vec3 skin{0.80f, 0.60f, 0.47f};
     glm::vec3 hair{0.13f, 0.09f, 0.06f};
+    glm::vec3 iris{0.36f, 0.22f, 0.12f}; // eye colour (sRGB; dark brown)
     glm::vec3 shirt{0.86f, 0.86f, 0.83f};  // white tee
     glm::vec3 jacket{0.12f, 0.13f, 0.15f}; // dark bomber jacket
     glm::vec3 pants{0.17f, 0.23f, 0.36f};  // jeans
