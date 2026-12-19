@@ -41,6 +41,14 @@ struct BuildingBox {
 };
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
 
+// How tall a city lot's building is (floors) and whether it's a glass tower:
+// the same rolls the city builds it from.
+struct LotShape {
+    int floors = 1;
+    bool glass = false;
+};
+LotShape lotShape(const Lot& lot, float density);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide
