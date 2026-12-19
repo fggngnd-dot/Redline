@@ -1685,6 +1685,348 @@ void addTread(redline::MeshBuilder& mb, TreadPattern pattern, float R, float x0,
     }
 }
 
+// --- Wheels in detail --------------------------------------------------------------------------
+// The parts a real wheel corner shows through its spokes and on its tyre: chamfered, dished
+// spokes (split twin-spokes on most modern alloys), lug nuts sitting in pockets on the mounting
+// face, a centre cap, the valve stem, a drop-centre barrel; behind them a vented brake disc on
+// its hat (cross-drilled on sports cars) and the caliper straddling it, or a drum on a truck;
+// and the maker, model and size moulded into the sidewall in raised letters.
+namespace {
+// 5 x 7 capitals, digits and a few marks for moulded and stamped lettering. Rows top to bottom,
+// bit 4 = the left column.
+const uint8_t* glyph5x7(char c)
+{
+    struct G { char c; uint8_t rows[7]; };
+    static const G kGlyphs[] = {
+        {'0', {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}}, {'1', {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+        {'2', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}}, {'3', {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}},
+        {'4', {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}}, {'5', {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}},
+        {'6', {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}}, {'7', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}},
+        {'8', {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}}, {'9', {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
+        {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}}, {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
+        {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}}, {'D', {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}},
+        {'E', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}}, {'F', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
+        {'G', {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}}, {'H', {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
+        {'I', {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}}, {'J', {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}},
+        {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}}, {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
+        {'M', {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}}, {'N', {0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11}},
+        {'O', {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}}, {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
+        {'Q', {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}}, {'R', {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
+        {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}}, {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
+        {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}}, {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}},
+        {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A}}, {'X', {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}},
+        {'Y', {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}}, {'Z', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
+        {'/', {0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10}}, {'-', {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00}},
+        {'+', {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00}}, {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}},
+    };
+    for (const G& g : kGlyphs)
+        if (g.c == c)
+            return g.rows;
+    return nullptr; // a space
+}
+
+// A flat-shaded polygon (a fan from its first point), facing `outward`.
+void emitPoly(redline::MeshBuilder& mb, const std::vector<glm::vec3>& p, const glm::vec3& outward, const glm::vec3& color,
+              Material m, float uvx)
+{
+    if (p.size() < 3)
+        return;
+    glm::vec3 n{0.0f};
+    for (size_t i = 1; i + 1 < p.size(); ++i)
+        n += glm::cross(p[i] - p[0], p[i + 1] - p[0]);
+    if (glm::length(n) < 1e-14f)
+        return;
+    n = glm::normalize(n);
+    const bool flip = glm::dot(n, outward) < 0.0f;
+    if (flip)
+        n = -n;
+    const uint32_t base = uint32_t(mb.vertexCount());
+    for (const glm::vec3& q : p)
+        mb.vertex(Vertex{q, n, color, float(m), {uvx, 0.0f}, -1.0f});
+    for (uint32_t i = 1; i + 1 < uint32_t(p.size()); ++i) {
+        if (flip)
+            mb.addTriangle(base, base + i + 1, base + i);
+        else
+            mb.addTriangle(base, base + i, base + i + 1);
+    }
+}
+
+struct Facet {
+    float shade = 1.0f; // times the part's colour
+    float uvx = 0.3f;   // Metal: roughness
+};
+
+// Joins cross-sections (closed loops, the same number of points each) into a solid: one flat
+// facet per edge per step, both ends capped. `facets[j]`: how the face along edge j..j+1 looks.
+void sweepSolid(redline::MeshBuilder& mb, const std::vector<std::vector<glm::vec3>>& secs, const std::vector<Facet>& facets,
+                const glm::vec3& color, Material m, bool caps = true)
+{
+    if (secs.size() < 2)
+        return;
+    const size_t n = secs[0].size();
+    auto centroid = [](const std::vector<glm::vec3>& s) {
+        glm::vec3 c{0.0f};
+        for (const glm::vec3& p : s)
+            c += p;
+        return c / float(s.size());
+    };
+    // Each facet's flat normal per step, pointing away from the solid's middle; the vertices
+    // then share the average of the steps either side, so a long curved part (a dished spoke)
+    // shades smoothly along its length while keeping crisp edges between facets.
+    const size_t steps = secs.size() - 1;
+    std::vector<glm::vec3> fn(steps * n, glm::vec3(0.0f));
+    for (size_t i = 0; i < steps; ++i) {
+        const glm::vec3 mid = 0.5f * (centroid(secs[i]) + centroid(secs[i + 1]));
+        for (size_t j = 0; j < n; ++j) {
+            const size_t k = (j + 1) % n;
+            const glm::vec3 a = secs[i][j], b = secs[i][k], c = secs[i + 1][k], d = secs[i + 1][j];
+            glm::vec3 q = glm::cross(c - a, d - b);
+            if (glm::length(q) < 1e-14f)
+                continue;
+            q = glm::normalize(q);
+            if (glm::dot(q, 0.25f * (a + b + c + d) - mid) < 0.0f)
+                q = -q;
+            fn[i * n + j] = q;
+        }
+    }
+    auto nrmAt = [&](size_t i, size_t j) { // at section i, facet j
+        glm::vec3 v{0.0f};
+        if (i > 0)
+            v += fn[(i - 1) * n + j];
+        if (i < steps)
+            v += fn[i * n + j];
+        return glm::length(v) > 1e-9f ? glm::normalize(v) : glm::vec3(1.0f, 0.0f, 0.0f);
+    };
+    for (size_t i = 0; i < steps; ++i)
+        for (size_t j = 0; j < n; ++j) {
+            const glm::vec3 q = fn[i * n + j];
+            if (glm::length(q) < 0.5f)
+                continue;
+            const size_t k = (j + 1) % n;
+            const Facet f = j < facets.size() ? facets[j] : Facet{};
+            const glm::vec3 pts[4] = {secs[i][j], secs[i][k], secs[i + 1][k], secs[i + 1][j]};
+            const glm::vec3 nr[4] = {nrmAt(i, j), nrmAt(i, j), nrmAt(i + 1, j), nrmAt(i + 1, j)};
+            const uint32_t base = uint32_t(mb.vertexCount());
+            for (int v = 0; v < 4; ++v)
+                mb.vertex(Vertex{pts[v], nr[v], color * f.shade, float(m), {f.uvx, 0.0f}, -1.0f});
+            const bool flip = glm::dot(glm::cross(pts[1] - pts[0], pts[2] - pts[0]), q) < 0.0f;
+            if (flip) {
+                mb.addTriangle(base, base + 2, base + 1);
+                mb.addTriangle(base, base + 3, base + 2);
+            } else {
+                mb.addTriangle(base, base + 1, base + 2);
+                mb.addTriangle(base, base + 2, base + 3);
+            }
+        }
+    if (caps) {
+        const Facet f = facets.empty() ? Facet{} : facets[0];
+        const glm::vec3 c0 = centroid(secs.front()), c1 = centroid(secs[1]);
+        emitPoly(mb, secs.front(), c0 - c1, color * f.shade, m, f.uvx);
+        const glm::vec3 e0 = centroid(secs.back()), e1 = centroid(secs[secs.size() - 2]);
+        emitPoly(mb, secs.back(), e0 - e1, color * f.shade, m, f.uvx);
+    }
+}
+
+// The wheel's radial frame at angle a (around the axle, X): out along the spoke, and across it.
+glm::vec3 radialAt(float a) { return {0.0f, std::cos(a), std::sin(a)}; }
+glm::vec3 acrossAt(float a) { return {0.0f, -std::sin(a), std::cos(a)}; }
+
+// Heavy trucks and trailers ride on steel (or polished aluminium) disc wheels with hand holes,
+// ten studs on a 285.75 mm circle, and drum brakes.
+bool discWheel(const CarDesign& d) { return treadFor(d) == TreadPattern::Rib || d.duals; }
+
+struct LugPattern {
+    int count;
+    float circle; // the bolt circle's radius
+    float nut;    // the hex's circumradius
+};
+LugPattern lugsFor(const CarDesign& d)
+{
+    if (discWheel(d))
+        return {10, 0.1429f, 0.0185f};             // 10 x 285.75, 33 mm nuts
+    if (d.style == BodyStyle::Pickup || d.style == BodyStyle::SUV || heavyLivery(d.livery))
+        return {d.rimRadius > 0.26f ? 8 : 6, d.rimRadius > 0.26f ? 0.0825f : 0.0699f, 0.0125f}; // 8 x 165.1 / 6 x 139.7
+    return {5, 0.05715f, 0.0110f};                 // 5 x 114.3, 19-21 mm nuts
+}
+
+// The outer sidewall's surface (x) at radius r, matching the tyre profile in buildWheel.
+float sidewallX(float r, float R, float rr, float hw)
+{
+    const float u = std::clamp((r - (rr + 0.012f)) / std::max(R - 0.03f - rr - 0.012f, 1e-3f), 0.0f, 1.0f);
+    return hw - 0.01f + std::sin(u * kPi) * 0.018f + 0.004f - 0.012f * (1.0f - u);
+}
+
+// Raised lettering moulded into the outer sidewall: `text` centred at angle `at` (0 = the top as
+// you face the wheel, positive clockwise), letters `h` tall with their middle at radius rc.
+void sidewallText(redline::MeshBuilder& mb, const std::string& text, float at, float rc, float h, float R, float rr, float hw,
+                  const glm::vec3& color)
+{
+    const float px = h / 7.0f, adv = 6.0f * px;
+    const float total = adv * float(text.size()) - px;
+    const float raise = std::clamp(h * 0.08f, 0.0006f, 0.0016f);
+    auto P = [&](float gx, float gy, float lift) {
+        // gx along the arc (clockwise), gy outward from rc.
+        const float phi = at + gx / rc;
+        const float r = rc + gy;
+        return glm::vec3(sidewallX(r, R, rr, hw) + lift, r * std::cos(phi), -r * std::sin(phi));
+    };
+    for (size_t k = 0; k < text.size(); ++k) {
+        const uint8_t* rows = glyph5x7(char(std::toupper(static_cast<unsigned char>(text[k]))));
+        if (!rows)
+            continue;
+        const float x0 = -0.5f * total + float(k) * adv;
+        for (int ri = 0; ri < 7; ++ri) {
+            int c = 0;
+            while (c < 5) {
+                if (!(rows[ri] & (0x10 >> c))) {
+                    ++c;
+                    continue;
+                }
+                int e = c;
+                while (e < 5 && (rows[ri] & (0x10 >> e)))
+                    ++e;
+                const float gx0 = x0 + float(c) * px, gx1 = x0 + float(e) * px;
+                const float gy1 = 0.5f * h - float(ri) * px, gy0 = gy1 - px;
+                const glm::vec3 b[4] = {P(gx0, gy0, -0.0004f), P(gx1, gy0, -0.0004f), P(gx1, gy1, -0.0004f), P(gx0, gy1, -0.0004f)};
+                const glm::vec3 t[4] = {P(gx0, gy0, raise), P(gx1, gy0, raise), P(gx1, gy1, raise), P(gx0, gy1, raise)};
+                const glm::vec3 mid = 0.125f * (b[0] + b[1] + b[2] + b[3] + t[0] + t[1] + t[2] + t[3]);
+                emitPoly(mb, {t[0], t[1], t[2], t[3]}, {1.0f, 0.0f, 0.0f}, color, Material::Plain, 0.0f);
+                for (int s = 0; s < 4; ++s) {
+                    const int n2 = (s + 1) % 4;
+                    emitPoly(mb, {b[s], b[n2], t[n2], t[s]}, 0.25f * (b[s] + b[n2] + t[n2] + t[s]) - mid, color * 0.8f,
+                             Material::Plain, 0.0f);
+                }
+                c = e;
+            }
+        }
+    }
+}
+
+// What's written on the tyre: a made-up maker and line for each kind of tyre, its size code.
+void addSidewallLettering(redline::MeshBuilder& mb, const CarDesign& d, TreadPattern pattern, float R, float rr, float hw,
+                          const glm::vec3& rubber)
+{
+    const char* maker = "ROADWEARY";
+    const char* line = "ALL SEASON TOURING";
+    switch (pattern) {
+    case TreadPattern::Performance: maker = "GRIPLOCK"; line = "SUPERSTICK MAX"; break;
+    case TreadPattern::AllTerrain: maker = "MUDSLINGER"; line = "ALL TERRAIN M+S"; break;
+    case TreadPattern::Rib: maker = "HAULWELL"; line = "LONGHAUL REGIONAL"; break;
+    default: break;
+    }
+    // The size code: section width (mm) / aspect ratio (%) R rim diameter (in), as moulded.
+    const int width = int(std::lround(d.tyreWidth * 1000.0f / 5.0f)) * 5;
+    const int aspect = std::clamp(int(std::lround((R - rr) / d.tyreWidth * 100.0f / 5.0f)) * 5, 25, 95);
+    const float rimIn = rr * 2.0f / 0.0254f;
+    char size[48];
+    if (pattern == TreadPattern::Rib)
+        std::snprintf(size, sizeof(size), "%d/%dR22.5 LOAD RANGE G", width, aspect);
+    else
+        std::snprintf(size, sizeof(size), "%d/%dR%d %s", width, aspect, int(std::lround(rimIn)),
+                      pattern == TreadPattern::AllTerrain ? "116T" : pattern == TreadPattern::Performance ? "98Y" : "94V");
+    const float band0 = rr + 0.012f, band1 = R - 0.03f;
+    const float big = std::clamp((band1 - band0) * 0.30f, 0.012f, 0.03f);
+    const float small = big * 0.42f;
+    const float rcBig = band0 + (band1 - band0) * 0.58f;
+    const float rcSmall = band0 + (band1 - band0) * 0.30f;
+    const glm::vec3 c = rubber * 2.6f; // moulded letters: a duller, greyer finish than the sidewall
+    sidewallText(mb, maker, 0.0f, rcBig, big, R, rr, hw, c);
+    sidewallText(mb, maker, kPi, rcBig, big, R, rr, hw, c);
+    sidewallText(mb, line, 0.5f * kPi, rcBig, big * 0.55f, R, rr, hw, c);
+    sidewallText(mb, size, -0.5f * kPi, rcBig, big * 0.55f, R, rr, hw, c);
+    sidewallText(mb, "TUBELESS RADIAL", 0.0f, rcSmall, small, R, rr, hw, c);
+    sidewallText(mb, "MAX PRESS 350 KPA 51 PSI", 0.95f * kPi, rcSmall, small, R, rr, hw, c);
+    sidewallText(mb, "DOT KX7R 4826", -0.55f * kPi, rcSmall, small, R, rr, hw, c);
+}
+
+// One spoke from the mounting face out to the barrel: a chamfered section, dished (the face
+// rises from the hub to the rim), widening as it nears the rim. `twist`: how far it swings round
+// on the way out (a twin-spoke's legs splay apart).
+void addSpoke(redline::MeshBuilder& mb, float a, float twist, float r0, float r1, float x0, float x1, float w0, float w1,
+              float d0, float d1, const glm::vec3& color, float rough, int steps, bool chamfer)
+{
+    std::vector<std::vector<glm::vec3>> secs;
+    for (int s = 0; s <= steps; ++s) {
+        const float t = float(s) / float(steps);
+        const float ang = a + twist * t;
+        const glm::vec3 er = radialAt(ang), et = acrossAt(ang);
+        const float r = r0 + (r1 - r0) * t;
+        const float x = x0 + (x1 - x0) * (1.0f - (1.0f - t) * (1.0f - t)); // concave dish
+        const float flare = 0.35f * w1 * glm::smoothstep(0.78f, 1.0f, t);   // the fillet into the barrel
+        const float w = w0 + (w1 - w0) * t + flare;
+        const float dep = d0 + (d1 - d0) * t;
+        const float ch = chamfer ? std::min(0.004f, 0.3f * w) : 0.0f;
+        const glm::vec3 c = er * r;
+        const glm::vec3 X{1.0f, 0.0f, 0.0f};
+        std::vector<glm::vec3> sec;
+        if (chamfer)
+            sec = {c + et * -w + X * (x - dep), c + et * -w + X * (x - ch), c + et * (-w + ch) + X * x,
+                   c + et * (w - ch) + X * x,  c + et * w + X * (x - ch),   c + et * w + X * (x - dep)};
+        else
+            sec = {c + et * -w + X * (x - dep), c + et * -w + X * x, c + et * w + X * x, c + et * w + X * (x - dep)};
+        secs.push_back(sec);
+    }
+    // The face machined bright, the chamfers polished, the sides cast (duller, a shade darker).
+    std::vector<Facet> facets;
+    if (chamfer)
+        facets = {{0.78f, rough + 0.25f}, {1.12f, std::max(0.04f, rough - 0.1f)}, {1.0f, rough},
+                  {1.12f, std::max(0.04f, rough - 0.1f)}, {0.78f, rough + 0.25f}, {0.45f, 0.6f}};
+    else
+        facets = {{0.78f, rough + 0.2f}, {1.0f, rough}, {0.78f, rough + 0.2f}, {0.45f, 0.6f}};
+    sweepSolid(mb, secs, facets, color, Material::Metal);
+}
+
+// A hex nut (or a lug bolt's head) standing up from x0 along +X, with a rounded crown.
+void addNut(redline::MeshBuilder& mb, const glm::vec3& at, float rc, float len, const glm::vec3& color, float rough)
+{
+    std::vector<std::vector<glm::vec3>> secs;
+    auto hex = [&](float x, float s) {
+        std::vector<glm::vec3> h;
+        for (int k = 0; k < 6; ++k) {
+            const float a = kPi / 6.0f + float(k) * kPi / 3.0f;
+            h.push_back(at + glm::vec3(x, std::cos(a) * rc * s, std::sin(a) * rc * s));
+        }
+        return h;
+    };
+    secs.push_back(hex(0.0f, 1.0f));
+    secs.push_back(hex(len * 0.78f, 1.0f));
+    secs.push_back(hex(len * 0.92f, 0.82f));
+    secs.push_back(hex(len, 0.5f));
+    sweepSolid(mb, secs, std::vector<Facet>(6, Facet{1.0f, rough}), color, Material::Metal);
+}
+
+// A flat disc of `sides` (e.g. a dark lug pocket or a drilled hole) at x, facing +X or -X.
+void addDisc(redline::MeshBuilder& mb, const glm::vec3& centre, float r, int sides, float facing, const glm::vec3& color,
+             Material m = Material::Plain, float uvx = 0.0f)
+{
+    std::vector<glm::vec3> p;
+    for (int k = 0; k < sides; ++k) {
+        const float a = 2.0f * kPi * float(k) / float(sides);
+        p.push_back(centre + glm::vec3(0.0f, std::cos(a) * r, std::sin(a) * r));
+    }
+    emitPoly(mb, p, {facing, 0.0f, 0.0f}, color, m, uvx);
+}
+
+// The disc's place in the wheel: its middle plane and radii (shared by the spinning disc in
+// buildWheel and the still caliper in buildCaliper).
+struct RotorSize {
+    float x;     // the middle plane
+    float outer; // outer radius
+    float inner; // the friction band's inner edge
+    float half;  // half its thickness
+};
+RotorSize rotorFor(const CarDesign& d)
+{
+    const float rr = d.rimRadius;
+    RotorSize s;
+    s.x = -0.035f;
+    s.outer = rr - 0.055f;
+    s.inner = s.outer - std::min(0.052f, s.outer * 0.36f);
+    s.half = heavyLivery(d.livery) || d.style == BodyStyle::Pickup || d.style == BodyStyle::SUV ? 0.016f : 0.013f;
+    return s;
+}
+} // namespace
+
 MeshData buildWheel(const CarDesign& d, bool far)
 {
     redline::MeshBuilder mb;
@@ -1724,97 +2066,219 @@ MeshData buildWheel(const CarDesign& d, bool far)
     revolve(mb, tyre, tyreSegments, rubber, Material::Plain, 0.0f);
     fixWinding(mb.data(), firstTyreIndex);
     if (!far) {
-        // The groove floor in shadow; the sidewall a shade lighter, worn rubber, with a raised
-        // ring of "lettering".
-        const size_t n = tyre.size();
+        // The groove floor in shadow; the sidewall a shade lighter (worn rubber).
         for (size_t v = firstTyreVertex; v < mb.vertexCount(); ++v) {
             Vertex& vx = mb.data().vertices[v];
-            const size_t s = (v - firstTyreVertex) / n;
             const float r = glm::length(glm::vec2(vx.position.y, vx.position.z));
             if (r > floorR - 0.004f)
                 vx.color = rubber * 0.55f;
-            else if (r > rr + 0.05f && r < rr + 0.075f && std::abs(vx.position.x) > hw - 0.02f)
-                vx.color = (s % 6 < 4) ? glm::vec3(0.11f, 0.11f, 0.115f) : rubber * 1.3f;
             else
                 vx.color = rubber * 1.3f;
         }
         addTread(mb, pattern, R, -hw + 0.012f, hw - 0.012f, floorR, rubber);
+        addSidewallLettering(mb, d, pattern, R, rr, hw, rubber);
     }
 
     // --- Rim ---
     const glm::vec3 rim = d.rimColor;
+    const float rough = d.rimRoughness;
     const float faceX = hw - 0.012f;
-    std::vector<glm::vec2> lip = {{faceX - 0.04f, rr + 0.012f}, {faceX + 0.004f, rr + 0.012f}, {faceX + 0.008f, rr},
-                                  {faceX + 0.002f, rr - 0.018f}, {faceX - 0.02f, rr - 0.026f}};
+    const bool disc = discWheel(d);
+    const LugPattern lugs = lugsFor(d);
     const size_t firstRim = mb.data().indices.size();
-    revolve(mb, lip, far ? 18 : 64, rim, Material::Metal, d.rimRoughness);
-    // Barrel (the inside of the rim, mostly in shadow).
-    std::vector<glm::vec2> barrel = {{faceX - 0.02f, rr - 0.02f}, {-hw + 0.03f, rr - 0.015f}, {-hw + 0.03f, rr - 0.04f}};
-    revolve(mb, barrel, far ? 12 : 40, rim * 0.5f, Material::Metal, 0.4f);
+    // The outer lip: the flange the bead seats against, curled over and polished, then down the
+    // inside of the face to where the spokes meet it.
+    std::vector<glm::vec2> lip = {{faceX - 0.045f, rr + 0.010f}, {faceX - 0.006f, rr + 0.013f}, {faceX + 0.003f, rr + 0.012f},
+                                  {faceX + 0.008f, rr + 0.006f}, {faceX + 0.009f, rr - 0.002f}, {faceX + 0.006f, rr - 0.010f},
+                                  {faceX - 0.002f, rr - 0.016f}, {faceX - 0.014f, rr - 0.019f}};
+    revolve(mb, lip, far ? 18 : 72, rim, Material::Metal, std::max(0.04f, rough - 0.05f));
+    // The barrel, seen through the spokes: the drop centre (where the bead drops in to mount the
+    // tyre), the inner bead seat and the inner flange. Cast, unpolished, in shadow.
+    std::vector<glm::vec2> barrel = {{faceX - 0.014f, rr - 0.019f}, {faceX - 0.030f, rr - 0.022f}, {faceX - 0.042f, rr - 0.036f},
+                                     {-hw + 0.065f, rr - 0.036f},   {-hw + 0.050f, rr - 0.022f}, {-hw + 0.022f, rr - 0.019f},
+                                     {-hw + 0.012f, rr - 0.008f},   {-hw + 0.012f, rr + 0.010f}};
+    revolve(mb, barrel, far ? 12 : 48, rim * 0.5f, Material::Metal, 0.5f);
     fixWinding(mb.data(), firstRim);
 
-    // Brake disc behind the spokes.
-    if (!far) {
-        std::vector<glm::vec2> disc = {{-0.02f, 0.06f}, {-0.02f, rr - 0.035f}, {-0.05f, rr - 0.035f}, {-0.05f, 0.06f}};
-        const size_t firstDisc = mb.data().indices.size();
-        revolve(mb, disc, 40, {0.42f, 0.42f, 0.42f}, Material::Metal, 0.35f, false);
-        fixWinding(mb.data(), firstDisc);
+    const float hubR = std::max(0.075f, lugs.circle + lugs.nut + 0.016f);
+    const float hubX = faceX - (disc ? 0.035f : 0.055f);
+    const float spokeEnd = rr - 0.016f;
+    const glm::vec3 chrome{0.80f, 0.80f, 0.82f};
+
+    if (disc) {
+        // A dished steel (or polished aluminium) disc: the mounting face, a raised ring, then out
+        // to the barrel, with ten hand holes round it.
+        std::vector<glm::vec2> plate = {{faceX - 0.012f, spokeEnd + 0.004f}, {faceX - 0.018f, spokeEnd - 0.022f},
+                                        {hubX + 0.012f, hubR + 0.050f},      {hubX + 0.006f, hubR + 0.022f},
+                                        {hubX + 0.002f, hubR},               {hubX + 0.002f, 0.072f}};
+        const size_t first = mb.data().indices.size();
+        revolve(mb, plate, far ? 18 : 72, rim, Material::Metal, rough);
+        fixWinding(mb.data(), first);
+        auto plateX = [&](float r) {
+            for (size_t k = 0; k + 1 < plate.size(); ++k) {
+                const glm::vec2 a = plate[k], b = plate[k + 1];
+                if ((r - a.y) * (r - b.y) <= 0.0f && std::abs(a.y - b.y) > 1e-5f)
+                    return a.x + (b.x - a.x) * (r - a.y) / (b.y - a.y);
+            }
+            return hubX + 0.002f;
+        };
+        if (!far) {
+            const float rh = 0.5f * (hubR + 0.03f + spokeEnd - 0.03f);
+            for (int k = 0; k < 10; ++k) {
+                const float a = 2.0f * kPi * (float(k) + 0.5f) / 10.0f;
+                std::vector<glm::vec3> hole;
+                for (int s = 0; s < 16; ++s) {
+                    const float t = 2.0f * kPi * float(s) / 16.0f;
+                    const glm::vec3 p = radialAt(a) * (rh + std::sin(t) * 0.028f) + acrossAt(a) * (std::cos(t) * 0.042f);
+                    const float r = glm::length(glm::vec2(p.y, p.z));
+                    hole.push_back(p + glm::vec3(plateX(r) + 0.0008f, 0.0f, 0.0f));
+                }
+                emitPoly(mb, hole, {1.0f, 0.0f, 0.0f}, glm::vec3(0.015f), Material::Plain, 0.0f);
+            }
+        }
+        // The axle's hub and its domed cap.
+        std::vector<glm::vec2> cap = {{hubX - 0.004f, 0.074f}, {hubX + 0.028f, 0.071f}, {hubX + 0.046f, 0.055f},
+                                      {hubX + 0.054f, 0.030f}, {hubX + 0.056f, 0.0f}};
+        const size_t firstCap = mb.data().indices.size();
+        revolve(mb, cap, far ? 10 : 40, chrome, Material::Metal, 0.1f);
+        fixWinding(mb.data(), firstCap);
+    } else {
+        // The mounting face the nuts clamp: a thick disc the spokes grow out of, the centre bore
+        // stepped down to the cap.
+        std::vector<glm::vec2> face = {{hubX - 0.030f, hubR + 0.012f}, {hubX - 0.002f, hubR + 0.012f}, {hubX + 0.002f, hubR + 0.007f},
+                                       {hubX + 0.002f, 0.040f},        {hubX - 0.006f, 0.036f},        {hubX - 0.006f, 0.0f}};
+        const size_t firstFace = mb.data().indices.size();
+        revolve(mb, face, far ? 12 : 48, rim, Material::Metal, rough);
+        fixWinding(mb.data(), firstFace);
+
+        // Spokes. Ten-spoke designs are built the way most modern alloys are: five split
+        // twin-spokes, each pair joined at the hub and splaying apart to the rim.
+        const int n = far ? std::min(d.spokes, 5) : d.spokes;
+        const bool twin = !far && d.spokes == 10;
+        const float r0 = hubR - 0.010f, x0 = hubX + 0.002f, x1 = faceX - 0.007f;
+        const int steps = far ? 2 : 12;
+        if (twin) {
+            const float pitch = 2.0f * kPi * spokeEnd / 5.0f;
+            const float w1 = 0.075f * pitch, w0 = w1 * 0.85f;
+            for (int k = 0; k < 5; ++k) {
+                const float a = 2.0f * kPi * float(k) / 5.0f;
+                for (float leg : {-1.0f, 1.0f}) {
+                    const float start = leg * 0.95f * w0 / r0;
+                    const float end = leg * 1.75f * w1 / spokeEnd;
+                    addSpoke(mb, a + start, end - start, r0, spokeEnd, x0, x1, w0, w1, 0.030f, 0.020f, rim, rough, steps, true);
+                }
+            }
+        } else {
+            const float pitch = 2.0f * kPi * spokeEnd / float(n);
+            const float ratio = n <= 6 ? 0.21f : n <= 8 ? 0.16f : 0.12f;
+            const float w1 = ratio * pitch, w0 = w1 * 0.72f;
+            for (int k = 0; k < n; ++k)
+                addSpoke(mb, 2.0f * kPi * float(k) / float(n), 0.0f, r0, spokeEnd, x0, x1, w0, w1, 0.030f, 0.020f, rim, rough,
+                         steps, !far);
+        }
+
+        // The centre cap: a small dark dome with the maker's chrome ring.
+        std::vector<glm::vec2> cap = {{hubX - 0.004f, 0.031f}, {hubX + 0.003f, 0.0305f}, {hubX + 0.007f, 0.025f},
+                                      {hubX + 0.009f, 0.012f}, {hubX + 0.0095f, 0.0f}};
+        const size_t firstCap = mb.data().indices.size();
+        revolve(mb, cap, far ? 10 : 32, glm::vec3(0.035f, 0.035f, 0.04f), Material::Metal, 0.25f);
+        if (!far) {
+            std::vector<glm::vec2> ring = {{hubX + 0.0090f, 0.0175f}, {hubX + 0.0104f, 0.0160f}, {hubX + 0.0108f, 0.0125f},
+                                           {hubX + 0.0098f, 0.0110f}};
+            revolve(mb, ring, 32, chrome, Material::Metal, 0.06f);
+        }
+        fixWinding(mb.data(), firstCap);
     }
 
-    // Spokes: from the hub to the lip, dished (the hub sits deeper than the rim edge).
-    const int spokes = far ? std::min(d.spokes, 5) : d.spokes;
-    const float hubR = 0.075f, hubX = faceX - 0.055f;
-    for (int k = 0; k < spokes; ++k) {
-        const float a = 2.0f * kPi * float(k) / float(spokes);
-        const glm::vec3 radial{0.0f, std::cos(a), std::sin(a)};
-        const glm::vec3 tangent{0.0f, -std::sin(a), std::cos(a)};
-        const float w0 = d.spokes >= 10 ? 0.022f : 0.036f, w1 = d.spokes >= 10 ? 0.014f : 0.026f;
-        const float depth = 0.025f;
-        const glm::vec3 in0 = glm::vec3(hubX, 0, 0) + radial * hubR, in1 = glm::vec3(faceX - 0.006f, 0, 0) + radial * (rr - 0.02f);
-        const glm::vec3 c[8] = {
-            in0 - tangent * w0, in0 + tangent * w0, in1 + tangent * w1, in1 - tangent * w1,
-            in0 - tangent * w0 - glm::vec3(depth, 0, 0), in0 + tangent * w0 - glm::vec3(depth, 0, 0),
-            in1 + tangent * w1 - glm::vec3(depth, 0, 0), in1 - tangent * w1 - glm::vec3(depth, 0, 0)};
-        const size_t first = mb.data().indices.size();
-        const size_t firstV = mb.vertexCount();
-        mb.quad(c[0], c[1], c[2], c[3], rim, Material::Metal);                       // face
-        mb.quad(c[1], c[5], c[6], c[2], rim * 0.8f, Material::Metal);                // sides
-        mb.quad(c[4], c[0], c[3], c[7], rim * 0.8f, Material::Metal);
-        for (size_t v = firstV; v < mb.vertexCount(); ++v)
-            mb.data().vertices[v].uv = {d.rimRoughness, 0.0f};
-        // Face the right way: the front face looks outward (+X).
-        for (size_t i = first; i + 2 < mb.data().indices.size(); i += 3) {
-            const auto& vs = mb.data().vertices;
-            const glm::vec3 p = vs[mb.data().indices[i]].position;
-            const glm::vec3 fn = glm::cross(vs[mb.data().indices[i + 1]].position - p, vs[mb.data().indices[i + 2]].position - p);
-            const glm::vec3 centre = (c[0] + c[2] + c[4] + c[6]) * 0.25f;
-            const glm::vec3 triCentre = (p + vs[mb.data().indices[i + 1]].position + vs[mb.data().indices[i + 2]].position) / 3.0f;
-            if (glm::dot(fn, triCentre - centre) < 0.0f)
-                std::swap(mb.data().indices[i + 1], mb.data().indices[i + 2]);
+    if (!far) {
+        // Lug nuts, each in its pocket on the mounting face.
+        const float nutLen = disc ? 0.030f : 0.016f;
+        for (int k = 0; k < lugs.count; ++k) {
+            const float a = 2.0f * kPi * (float(k) + 0.5f) / float(lugs.count);
+            const glm::vec3 at = radialAt(a) * lugs.circle;
+            addDisc(mb, at + glm::vec3(hubX + 0.0022f, 0.0f, 0.0f), lugs.nut * 1.3f, 16, 1.0f, glm::vec3(0.025f));
+            addNut(mb, at + glm::vec3(hubX - 0.003f, 0.0f, 0.0f), lugs.nut, nutLen, chrome, 0.12f);
         }
-        for (size_t v = firstV; v < mb.vertexCount(); ++v) {
-            auto& vx = mb.data().vertices[v];
-            const glm::vec3 centre = (c[0] + c[2] + c[4] + c[6]) * 0.25f;
-            if (glm::dot(vx.normal, vx.position - centre) < 0.0f)
-                vx.normal = -vx.normal;
+        // The valve stem, between two spokes, angled out from under the lip: rubber, a metal cap.
+        {
+            const int between = disc ? 10 : (d.spokes == 10 ? 5 : std::max(d.spokes, 1));
+            const float a = kPi / float(between) + (disc ? 0.08f : 0.0f);
+            const glm::vec3 er = radialAt(a);
+            const glm::vec3 base = er * (rr - 0.018f) + glm::vec3(faceX - 0.016f, 0.0f, 0.0f);
+            const glm::vec3 X = glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) + er * 0.45f);
+            const glm::vec3 Y = glm::normalize(er - glm::dot(er, X) * X), Z = glm::cross(X, Y);
+            redline::MeshBuilder nb;
+            std::vector<glm::vec2> stem = {{0.0f, 0.0062f}, {0.010f, 0.0050f}, {0.016f, 0.0042f}, {0.017f, 0.0f}};
+            revolve(nb, stem, 12, glm::vec3(0.02f), Material::Plain, 0.0f);
+            std::vector<glm::vec2> capv = {{0.015f, 0.0043f}, {0.026f, 0.0043f}, {0.027f, 0.0030f}, {0.0275f, 0.0f}};
+            revolve(nb, capv, 12, glm::vec3(0.55f), Material::Metal, 0.3f);
+            fixWinding(nb.data(), 0);
+            mb.append(nb.data(), glm::mat3(X, Y, Z), base);
         }
     }
-    // Hub: a raised centre cap with lug nuts around it.
-    std::vector<glm::vec2> hub = {{hubX - 0.01f, hubR + 0.004f}, {hubX + 0.004f, hubR}, {hubX + 0.008f, 0.045f},
-                                  {hubX + 0.016f, 0.03f}, {hubX + 0.019f, 0.0f}};
-    const size_t firstHub = mb.data().indices.size();
-    revolve(mb, hub, far ? 10 : 32, rim, Material::Metal, d.rimRoughness);
-    fixWinding(mb.data(), firstHub);
-    if (!far)
-        for (int k = 0; k < 5; ++k) {
-            const float a = 2.0f * kPi * float(k) / 5.0f + 0.3f;
-            const glm::vec3 c{hubX + 0.012f, std::cos(a) * 0.052f, std::sin(a) * 0.052f};
-            std::vector<glm::vec2> nut = {{-0.008f, 0.0085f}, {0.006f, 0.0085f}, {0.009f, 0.004f}, {0.01f, 0.0f}};
-            redline::MeshBuilder nb;
-            revolve(nb, nut, 8, {0.75f, 0.75f, 0.77f}, Material::Metal, 0.15f);
-            fixWinding(nb.data(), 0);
-            mb.append(nb.data(), glm::mat3(1.0f), c);
+
+    // --- Brakes (the spinning part: disc and hat, or a drum) ---
+    if (disc) {
+        std::vector<glm::vec2> drum = {{-hw + 0.02f, rr - 0.045f}, {hubX - 0.034f, rr - 0.045f}, {hubX - 0.030f, rr - 0.055f},
+                                       {hubX - 0.030f, 0.08f}};
+        const size_t first = mb.data().indices.size();
+        revolve(mb, drum, far ? 12 : 48, glm::vec3(0.26f, 0.19f, 0.15f), Material::Metal, 0.75f);
+        fixWinding(mb.data(), first);
+    } else {
+        const RotorSize rs = rotorFor(d);
+        const float xo = rs.x + rs.half, xi = rs.x - rs.half, plateT = 0.0075f;
+        const glm::vec3 iron{0.46f, 0.45f, 0.44f}, rust{0.30f, 0.20f, 0.15f};
+        const size_t first = mb.data().indices.size();
+        const int seg = far ? 20 : 72;
+        // The friction faces: bright machined iron where the pads sweep it, a rusty lip outside.
+        std::vector<glm::vec2> faceOut, faceIn;
+        for (int k = 0; k <= 4; ++k) {
+            const float r = rs.outer - 0.003f - (rs.outer - 0.003f - rs.inner) * float(k) / 4.0f;
+            faceOut.push_back({xo, r});
         }
+        revolve(mb, faceOut, seg, iron, Material::Metal, 0.32f);
+        for (int k = 0; k <= 1; ++k)
+            faceIn.push_back({xi, rs.inner + (rs.outer - rs.inner) * float(k)});
+        revolve(mb, faceIn, far ? 12 : 48, iron, Material::Metal, 0.32f);
+        std::vector<glm::vec2> lipOut = {{xo, rs.outer - 0.003f}, {xo - 0.001f, rs.outer}, {xo - plateT, rs.outer}};
+        revolve(mb, lipOut, seg, rust, Material::Metal, 0.8f);
+        if (far) {
+            std::vector<glm::vec2> edge = {{xi, rs.outer}, {xo - plateT, rs.outer}};
+            revolve(mb, edge, 12, rust, Material::Metal, 0.8f);
+        } else {
+            std::vector<glm::vec2> lipIn = {{xi, rs.outer}, {xi + plateT, rs.outer}};
+            revolve(mb, lipIn, seg, rust, Material::Metal, 0.8f);
+            // The cooling vanes between the two plates, and the dark core behind them.
+            std::vector<glm::vec2> core = {{xi + plateT, rs.inner + 0.006f}, {xo - plateT, rs.inner + 0.006f}};
+            revolve(mb, core, 36, glm::vec3(0.05f), Material::Plain, 0.0f);
+            const int vanes = 36;
+            for (int k = 0; k < vanes; ++k) {
+                const float a = 2.0f * kPi * float(k) / float(vanes);
+                std::vector<std::vector<glm::vec3>> secs;
+                for (float r : {rs.inner + 0.004f, rs.outer - 0.0005f}) {
+                    const glm::vec3 c = radialAt(a + (r - rs.inner) * 0.6f) * r, t = acrossAt(a + (r - rs.inner) * 0.6f);
+                    secs.push_back({c + t * -0.002f + glm::vec3(xi + plateT, 0, 0), c + t * 0.002f + glm::vec3(xi + plateT, 0, 0),
+                                    c + t * 0.002f + glm::vec3(xo - plateT, 0, 0), c + t * -0.002f + glm::vec3(xo - plateT, 0, 0)});
+                }
+                sweepSolid(mb, secs, std::vector<Facet>(4, Facet{1.0f, 0.8f}), rust, Material::Metal, false);
+            }
+            // Sports cars' discs are cross-drilled: rows of holes swept in a spiral.
+            if (d.redCalipers || treadFor(d) == TreadPattern::Performance) {
+                const float bw = rs.outer - 0.003f - rs.inner;
+                for (int g = 0; g < 24; ++g)
+                    for (int h = 0; h < 3; ++h) {
+                        const float a = 2.0f * kPi * float(g) / 24.0f + float(h) * 0.07f;
+                        const float r = rs.inner + bw * (0.25f + 0.25f * float(h));
+                        addDisc(mb, radialAt(a) * r + glm::vec3(xo + 0.0003f, 0.0f, 0.0f), 0.0032f, 8, 1.0f, glm::vec3(0.02f));
+                    }
+            }
+        }
+        // The hat: from the friction ring up to the hub face, which the wheel bolts against.
+        const float hatR = rs.inner - 0.004f, hatX = hubX - 0.032f;
+        std::vector<glm::vec2> hat = {{xo - 0.002f, hatR}, {hatX - 0.003f, hatR}, {hatX, hatR - 0.004f}, {hatX, 0.034f}};
+        revolve(mb, hat, far ? 12 : 48, glm::vec3(0.27f, 0.25f, 0.24f), Material::Metal, 0.6f);
+        fixWinding(mb.data(), first);
+    }
     return std::move(mb.data());
 }
 
@@ -1869,32 +2333,61 @@ void splitTyre(const MeshData& wheel, const CarDesign& d, MeshData& rimOnly, Mes
 MeshData buildCaliper(const CarDesign& d)
 {
     redline::MeshBuilder mb;
-    const float rr = d.rimRadius;
-    const glm::vec3 col = d.redCalipers ? glm::vec3(0.6f, 0.04f, 0.03f) : glm::vec3(0.18f, 0.18f, 0.19f);
-    // A curved block hugging the top-rear of the disc.
-    const int n = 6;
-    const float r0 = rr - 0.075f, r1 = rr - 0.03f, x0 = -0.065f, x1 = -0.005f;
-    for (int k = 0; k < n; ++k) {
-        const float a0 = 1.9f + 0.9f * float(k) / float(n), a1 = 1.9f + 0.9f * float(k + 1) / float(n);
-        auto P = [&](float r, float a, float x) { return glm::vec3(x, std::sin(a) * r, std::cos(a) * r); };
-        mb.quad(P(r0, a0, x1), P(r1, a0, x1), P(r1, a1, x1), P(r0, a1, x1), col, Material::Plain);
-        mb.quad(P(r1, a0, x1), P(r1, a0, x0), P(r1, a1, x0), P(r1, a1, x1), col, Material::Plain);
-        mb.quad(P(r0, a1, x1), P(r0, a1, x0), P(r0, a0, x0), P(r0, a0, x1), col, Material::Plain);
+    const float rr = d.rimRadius, hw = d.tyreWidth * 0.5f;
+    auto P = [](float r, float a, float x) { return glm::vec3(x, std::sin(a) * r, std::cos(a) * r); };
+    if (discWheel(d)) {
+        // Drum brakes: all that shows is the backing plate (dust shield) behind the drum.
+        std::vector<glm::vec2> shield = {{-hw + 0.012f, 0.10f}, {-hw + 0.012f, rr - 0.035f}, {-hw + 0.03f, rr - 0.035f}};
+        revolve(mb, shield, 40, glm::vec3(0.07f, 0.07f, 0.075f), Material::Metal, 0.7f);
+        fixWinding(mb.data(), 0);
+        return std::move(mb.data());
     }
-    // Point every face away from the middle of the block.
-    const glm::vec3 mid{0.5f * (x0 + x1), std::sin(2.35f) * 0.5f * (r0 + r1), std::cos(2.35f) * 0.5f * (r0 + r1)};
-    MeshData& m = mb.data();
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-        Vertex& a = m.vertices[m.indices[i]];
-        const glm::vec3 fc = (a.position + m.vertices[m.indices[i + 1]].position + m.vertices[m.indices[i + 2]].position) / 3.0f;
-        const glm::vec3 fn = glm::cross(m.vertices[m.indices[i + 1]].position - a.position,
-                                        m.vertices[m.indices[i + 2]].position - a.position);
-        if (glm::dot(fn, fc - mid) < 0.0f)
-            std::swap(m.indices[i + 1], m.indices[i + 2]);
+    // A caliper straddling the top-rear of the disc: the outboard half (the one you see through
+    // the spokes), a bridge over the disc's edge, the inboard half with the pistons, the pads
+    // pressed either side of the disc, and the two bolts that hold the halves together.
+    const RotorSize rs = rotorFor(d);
+    const bool red = d.redCalipers;
+    const glm::vec3 col = red ? glm::vec3(0.62f, 0.05f, 0.03f) : glm::vec3(0.24f, 0.23f, 0.22f);
+    const Material mat = red ? Material::Metal : Material::Plain;
+    const float rough = red ? 0.30f : 0.0f;
+    const float ac = 2.35f, span = red ? 0.46f : 0.36f; // a sports car's four-piston caliper is longer
+    // A rounded block swept round the arc: its section (x0..x1 across, r0..r1 out) eased in at
+    // both ends so they come out rounded, not cut off square.
+    auto block = [&](float x0, float x1, float r0, float r1, float halfSpan, const glm::vec3& c, Material m, float u) {
+        const float ch = std::min({0.004f, 0.3f * (x1 - x0), 0.3f * (r1 - r0)});
+        std::vector<std::vector<glm::vec3>> secs;
+        const int steps = 14;
+        for (int s = 0; s <= steps; ++s) {
+            const float t = float(s) / float(steps);
+            const float e = std::abs(2.0f * t - 1.0f);
+            const float k = 1.0f - 0.32f * std::pow(e, 6.0f);
+            const float a = ac - halfSpan + 2.0f * halfSpan * t;
+            const float xm = 0.5f * (x0 + x1), rm = 0.5f * (r0 + r1);
+            const float hx = 0.5f * (x1 - x0) * k, hr = 0.5f * (r1 - r0) * k;
+            const float cc = ch * k;
+            secs.push_back({P(rm - hr, a, xm - hx + cc), P(rm - hr, a, xm + hx - cc), P(rm - hr + cc, a, xm + hx),
+                            P(rm + hr - cc, a, xm + hx), P(rm + hr, a, xm + hx - cc), P(rm + hr, a, xm - hx + cc),
+                            P(rm + hr - cc, a, xm - hx), P(rm - hr + cc, a, xm - hx)});
+        }
+        std::vector<Facet> f = {{0.7f, u}, {0.9f, u}, {1.0f, u}, {0.9f, u}, {0.85f, u}, {0.9f, u}, {0.7f, u}, {0.8f, u}};
+        sweepSolid(mb, secs, f, c, m);
+    };
+    const float xo = rs.x + rs.half, xi = rs.x - rs.half;
+    block(xo + 0.0028f, xo + 0.027f, rs.inner - 0.006f, rs.outer + 0.009f, span, col, mat, rough);       // outboard half
+    block(xi - 0.014f, xo + 0.014f, rs.outer + 0.004f, rs.outer + 0.017f, span * 0.82f, col, mat, rough); // the bridge
+    block(xi - 0.030f, xi - 0.0028f, rs.inner - 0.006f, rs.outer + 0.009f, span, col, mat, rough);       // inboard half
+    const glm::vec3 pad{0.07f, 0.07f, 0.07f};
+    block(xo + 0.0003f, xo + 0.0030f, rs.inner + 0.004f, rs.outer - 0.003f, span * 0.82f, pad, Material::Plain, 0.0f);
+    block(xi - 0.0030f, xi - 0.0003f, rs.inner + 0.004f, rs.outer - 0.003f, span * 0.82f, pad, Material::Plain, 0.0f);
+    // The bridge bolts' heads on the outboard face, near either end.
+    for (float e : {-0.72f, 0.72f}) {
+        const float a = ac + e * span;
+        const glm::vec3 at = P(rs.outer + 0.001f, a, xo + 0.026f);
+        addNut(mb, at, 0.0055f, 0.005f, glm::vec3(0.55f, 0.55f, 0.57f), 0.3f);
     }
-    for (Vertex& v : m.vertices)
-        if (glm::dot(v.normal, v.position - mid) < 0.0f)
-            v.normal = -v.normal;
+    // The bleed nipple on the inboard half's top.
+    addNut(mb, P(rs.outer + 0.004f, ac - 0.5f * span, xi - 0.030f) - glm::vec3(0.006f, 0.0f, 0.0f), 0.0035f, 0.008f,
+           glm::vec3(0.6f, 0.55f, 0.4f), 0.3f);
     return std::move(mb.data());
 }
 

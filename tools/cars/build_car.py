@@ -1356,10 +1356,12 @@ def add_plate(part, surf, design, end, y, seed=7):
     c, n = surf.hit(np.array([0.0, y, end * 4.0]), np.array([0.0, 0.0, -end]))
     if c is None:
         return
-    face = c + n * 0.0062
+    # Stands off on its bracket clear of the grille surround and the intake's trim ring (lifted up
+    # to 12 mm), which would otherwise cut across the number.
+    face = c + n * 0.016
     right = norm(np.cross(np.array([0.0, 1.0, 0.0]), n))  # across the plate as you face it
     up = norm(np.cross(n, right))
-    flat_box(part, face - n * 0.003, (right, up, n), (0.159, 0.082, 0.003), L_TRIM)  # the bracket behind it
+    flat_box(part, face - n * 0.008, (right, up, n), (0.159, 0.082, 0.008), L_TRIM)  # the bracket behind it
     flat_box(part, face + up * (-0.012), (right, up, n), (0.152, 0.064, 0.0004), look(PLAIN, PLATE),
              faces=(True, True, True, True, True, False))
     flat_box(part, face + up * 0.064, (right, up, n), (0.152, 0.012, 0.0004), look(PLAIN, PLATE_BAND),
