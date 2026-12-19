@@ -2,7 +2,6 @@
 
 #include "Pedestrians.h"
 #include "combat/Weapons.h"
-#include "dice/DicePose.h"
 
 namespace sandbox::motion {
 
@@ -99,7 +98,6 @@ GripPair gripsFor(const Pedestrian& p)
         case A::Notepad: return {Grip::Flat, Grip::Pinch};
         case A::Cuff: return {Grip::Open, Grip::Open};
         case A::Radio: return {Grip::Pinch, Grip::Relaxed};
-        case A::Dice: return dice::gripsFor(p.dice);
         case A::Talk: return {Grip::Relaxed, Grip::Open};
         default: break;
         }

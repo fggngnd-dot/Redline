@@ -5,8 +5,6 @@ only the police radio voices are text-to-speech). The recordings come from
 [Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
-The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
-cut by `tools/sounds/build_dice_sounds.py`.
 
 | Used for | Recording | By | Licence |
 |---|---|---|---|
@@ -87,7 +85,6 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | cars/crash_heavy | [Car Crash](https://freesound.org/people/squareal/sounds/237375/) | squareal | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Hood Impact](https://freesound.org/people/LPA134/sounds/329516/) | LPA134 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/crash_light | [Metal Hit 2 ](https://freesound.org/people/dslrguide/sounds/321482/) | dslrguide | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| cars/helicopter | [helicopter1.wav](https://freesound.org/people/dwareing/sounds/181071/) | dwareing | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk, cars/horn_hold, cars/horn_start | [1964 Chrysler Horn Honk (Short)](https://freesound.org/people/lonemonk/sounds/217138/) | lonemonk | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | cars/honk | [CarHorn_Takes](https://freesound.org/people/BaggoNotes/sounds/719428/) | BaggoNotes | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cars/honk | [Car Horn Honk 01- Single, Distant - EXT Day Brooklyn Street corner ambience.wav](https://freesound.org/people/Brett+Butter/sounds/553150/) | Brett+Butter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -250,8 +247,6 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | construction/framing | [hammering nail](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378684/) | 13FPanská_Tolar_David | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| dice/bills (playing cards sliding, standing in for banknotes) | [Casino Audio](https://kenney.nl/assets/casino-audio) | Kenney | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

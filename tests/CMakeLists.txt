@@ -146,9 +146,3 @@ target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
 # its own shape and skin maps on the shared skeleton.
 add_executable(RedlineCharacterChecks CharacterChecks.cpp)
 target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
-
-# Street dice: the rules and the money, the odds of thrown dice over thousands of
-# real throws (fair and loaded), finding a spot, a whole game joined, shot and
-# left, and games going bad: sore losers, robbers, the police, caught cheats.
-add_executable(RedlineDiceChecks DiceChecks.cpp)
-target_link_libraries(RedlineDiceChecks PRIVATE RedlineGame)

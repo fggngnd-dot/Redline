@@ -89,9 +89,6 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_fledActive = false;
     m_plateChecked.clear();
     m_pit = {};
-    m_air = {};
-    m_airRequest = false;
-    m_trapRequest = 0;
     m_block = {};
     m_strips.clear();
     m_leaks.clear();
@@ -866,7 +863,6 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     const int starsBefore = m_wanted.stars();
     watch(physics, traffic, people, player, disturbances, time, dt);
     enforceTraffic(w, traffic, people, physics, player, time, dt, out);
-    stepAir(w, physics, player, time, dt);
     if (m_wanted.active() && time - m_wanted.lastCrime() < 90.0f) {
         // Nobody's searching yet (still on the way): the clock waits for them, a minute and a half at most.
         bool searching = false;

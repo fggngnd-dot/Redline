@@ -31,7 +31,6 @@
 #include "../Pedestrians.h"
 #include "../Traffic.h"
 #include "PursuitTactics.h"
-#include "AirSupport.h"
 
 #include <memory>
 #include <string>
@@ -63,7 +62,6 @@ struct PlayerStatus {
     // and what an officer at the window would find.
     std::vector<law::Happened> offences;
     bool carOwned = false;     // the car is Teo's own (registered to him: a warrant shows on its plate)
-    float daylight = 1.0f;     // 1 day .. 0 night
     bool darkCar = false;      // driving at night with the headlights off (hard to see)
     float intoxication = 0.0f; // 0 sober .. 1 very drunk or high (DUI from 0.35)
     bool drugs = false;        // Rush, Haze or Vial No. 9 in the pockets
@@ -133,10 +131,6 @@ struct ServiceUnit {
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
     bool k9 = false;             // a dog handler's car (with the dog in the back)
-    bool trap = false;           // on patrol: parked by a corner with the radar on (a speed trap)
-    float trapFor = 0.0f;        // seconds left sitting there
-    glm::vec2 trapAt{0.0f};
-    float trapYaw = 0.0f;
     bool patrol = false;         // on patrol: wandering the streets, eyes open (TrafficStops.cpp)
     glm::vec2 spawnAt{0.0f};
     glm::vec2 home{0.0f};
@@ -388,12 +382,6 @@ public:
     // Dev menu, flags and checks: a roadblock already standing `blocks` junctions
     // ahead of the way the player faces (its cars are put there, not driven in).
     void requestRoadblock(int blocks, int cars) { m_blockRequest = blocks; m_blockRequestCars = cars; }
-    // The police helicopter (AirSupport.h), from 3 stars.
-    bool airSupport = true;
-    const AirUnit& air() const { return m_air; }
-    void requestAir() { m_airRequest = true; } // dev menu, flags and checks: overhead right now
-    // ... and a patrol car parked with its radar on, `blocks` junctions ahead.
-    void requestSpeedTrap(int blocks) { m_trapRequest = blocks; }
     // Police dogs and the scent they follow.
     const std::vector<K9Dog>& dogs() const { return m_dogs; }
     const ScentTrail& scent() const { return m_scent; }
@@ -443,13 +431,6 @@ private:
     float m_lastSpiked = -1e9f, m_boxedOnAir = -1e9f;
     float m_carStillFor = 0.0f; // seconds the suspect's car has been stopped
     float m_doorTimer = 0.0f, m_doorStep = -1.0f;
-
-    void stepAir(const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, float time, float dt);
-    void callAir(const World& w, const PlayerStatus& player);
-    void stageSpeedTrap(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks);
-    AirUnit m_air;
-    bool m_airRequest = false;
-    int m_trapRequest = 0;
 
     // Traffic enforcement (TrafficStops.cpp): patrols, offences seen, the stop itself.
     void enforceTraffic(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,

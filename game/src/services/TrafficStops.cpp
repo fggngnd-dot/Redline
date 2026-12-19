@@ -43,13 +43,6 @@ bool canSee(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& 
     return hit.fraction * glm::length(target - eye) > glm::length(target - eye) - 2.6f; // the car itself is in the way at the end
 }
 
-// Where a speed trap sits: by the corner just past a junction, in the strip
-// where cars park further along (it's kept clear here, and it's the police).
-glm::vec2 trapSpot(const World& w, const pursuit::BlockPoint& p)
-{
-    return p.centre + p.travel * 1.0f + rightOf(p.travel) * (w.roadWidth() * 0.5f - 1.25f);
-}
-
 std::string capital(std::string s)
 {
     if (!s.empty())
@@ -151,7 +144,7 @@ ServiceUnit* EmergencyServices::spawnPatrol(const World& w, TrafficSystem& traff
 
 void EmergencyServices::joinManhunt(const World& w, TrafficSystem& traffic, ServiceUnit& u, float time)
 {
-    u.patrol = u.trap = false;
+    u.patrol = false;
     u.incident = 0;
     u.siren = true;
     u.lights = true;
@@ -159,7 +152,6 @@ void EmergencyServices::joinManhunt(const World& w, TrafficSystem& traffic, Serv
     u.radioAt = time;
     if (TrafficAgent* a = traffic.findAgent(u.agent)) {
         a->hold = false;
-        a->orders.parkAcross = false;
         a->orders.chase = false;
         if (!u.crewOut) {
             traffic.setDestination(w, *a, xz(m_wanted.lastKnown()));
@@ -174,14 +166,6 @@ void EmergencyServices::patrolUnit(const World& w, TrafficSystem& traffic, Pedes
                                    ServiceUnit& u, float time, float dt, ServiceEvents& out)
 {
     if (m_stop.active() && m_stop.unit == u.id) {
-        if (u.trap) {
-            // Got one: out of the parking spot and after them.
-            u.trap = false;
-            if (TrafficAgent* a = traffic.findAgent(u.agent)) {
-                a->orders.parkAcross = false;
-                a->hold = false;
-            }
-        }
         stopUnit(w, traffic, people, player, u, time, dt, out);
         return;
     }
@@ -212,81 +196,15 @@ void EmergencyServices::patrolUnit(const World& w, TrafficSystem& traffic, Pedes
         u.phase = ServiceUnit::Phase::Returning;
         return;
     }
-    // A speed trap: tucked in by a corner where nobody's allowed to park, radar on.
-    if (u.trap) {
-        const float off = glm::length(xz(pos) - u.trapAt);
-        a->orders.parkAcross = off < 22.0f;
-        a->orders.parkAt = u.trapAt;
-        a->orders.parkYaw = u.trapYaw;
-        if (a->orders.parkAcross) {
-            u.trapFor -= dt;
-            a->hold = off < 1.6f;
-        }
-        if (u.trapFor > 0.0f && (a->orders.parkAcross || u.phaseTime < 90.0f))
-            return;
-        u.trap = false;
-        a->orders.parkAcross = false;
-        a->hold = false;
-        u.phaseTime = 100.0f;
-    }
     // Wander: somewhere a few blocks from the player, then somewhere else.
     if (a->arrived || u.phaseTime > 75.0f || glm::length(xz(pos) - u.scene) < 18.0f) {
         Random rng(hashOf(uint64_t(u.id), uint64_t(time * 7.0f), 404));
         const float ang = rng.range(0.0f, 6.2831853f);
         u.scene = xz(player.feet) + glm::vec2(std::cos(ang), std::sin(ang)) * rng.range(60.0f, 320.0f);
-        // Now and then, to sit and wait for somebody in a hurry (one car at a time).
-        bool trapped = false;
-        for (const auto& other : m_units)
-            trapped |= other->trap;
-        if (!trapped && rng.chance(0.4f)) {
-            const glm::vec2 way = glm::normalize(u.scene - xz(player.feet) + glm::vec2(1e-3f));
-            const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), way * 10.0f, 2);
-            if (p.found) {
-                u.trap = true;
-                u.trapFor = rng.range(80.0f, 160.0f);
-                u.trapAt = trapSpot(w, p);
-                u.trapYaw = std::atan2(p.travel.x, p.travel.y);
-                u.scene = u.trapAt;
-            }
-        }
         a->arrived = false;
         traffic.setDestination(w, *a, u.scene);
         u.phaseTime = 0.0f;
     }
-}
-
-// Dev menu, flags and checks: a speed trap already sitting there.
-void EmergencyServices::stageSpeedTrap(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks)
-{
-    const glm::vec3 f = player.car ? player.car->current.rotation * glm::vec3(0, 0, 1) : player.aimDirection;
-    const pursuit::BlockPoint p = pursuit::blockPoint(w, xz(player.feet), glm::vec2(f.x, f.z) * 10.0f, blocks);
-    if (!p.found)
-        return;
-    auto u = std::make_unique<ServiceUnit>();
-    u->id = m_nextUnit++;
-    u->kind = UnitKind::Police;
-    u->patrol = u->trap = true;
-    u->incident = kPatrolIncident;
-    u->trapAt = u->scene = u->spawnAt = trapSpot(w, p);
-    u->trapYaw = std::atan2(p.travel.x, p.travel.y);
-    u->trapFor = 300.0f;
-    const Station* home = services::nearest(w, StationKind::Police, u->trapAt);
-    u->home = home ? home->bay : u->trapAt;
-    u->homeName = home ? home->name : "the station";
-    TrafficAgent* a = traffic.spawnService(w, m_policeModel, u->id * 31u, u->trapAt, u->trapAt, u->id);
-    if (!a)
-        return;
-    u->agent = a->id;
-    u->phase = ServiceUnit::Phase::Driving;
-    a->orders.parkAcross = true;
-    a->orders.parkAt = u->trapAt;
-    a->orders.parkYaw = u->trapYaw;
-    a->position = a->previousPosition = {u->trapAt.x, streets::roadHeight(w, u->trapAt), u->trapAt.y};
-    a->yaw = a->previousYaw = u->trapYaw;
-    a->speed = 0.0f;
-    a->hold = true;
-    a->lightsOn = false;
-    m_units.push_back(std::move(u));
 }
 
 // ---- Seeing offences ---------------------------------------------------------------
@@ -295,10 +213,7 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
                                        const PlayerStatus& player, float time, float dt, ServiceEvents& out)
 {
     (void)dt;
-    if (m_trapRequest > 0) {
-        stageSpeedTrap(w, traffic, player, m_trapRequest);
-        m_trapRequest = 0;
-    }
+    (void)out;
     // Wanted: the patrols drop everything and join the manhunt. A stop that turned into
     // something worse (shots, an officer hit) is over too.
     if (m_wanted.active()) {
@@ -406,8 +321,6 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
         const float range = player.darkCar ? 25.0f : 70.0f;
         const glm::vec2 dir = glm::normalize(xz(to) + glm::vec2(1e-4f));
         const float facing = glm::dot(dir, e.facing);
-        if (e.unit->trap && radar) // parked, with the radar on the road both ways: headlights or not
-            return d < 170.0f && std::abs(facing) > 0.9f && canSee(physics, e.at, player.chest + glm::vec3(0.0f, 0.4f, 0.0f));
         const bool inReach = d < 10.0f || (d < range && facing > -0.3f) ||
                              (radar && e.inCar && !player.darkCar && d < 140.0f && std::abs(facing) > 0.85f);
         return inReach && canSee(physics, e.at, player.chest + glm::vec3(0.0f, 0.4f, 0.0f));
@@ -441,8 +354,6 @@ void EmergencyServices::enforceTraffic(const World& w, TrafficSystem& traffic, P
                 if (!have)
                     m_stop.seen.push_back(s);
             } else if (e.unit->phase == ServiceUnit::Phase::Driving && !e.unit->crewOut) {
-                if (e.unit->trap)
-                    say(out, "Speed trap! Clocked at " + std::to_string(s.limitMph + s.mphOver) + " in a " + std::to_string(s.limitMph));
                 startStop(w, *e.unit, player, &s, false, time);
             }
             break;
