@@ -126,6 +126,10 @@ struct CarModelData {
     redline::MeshData glass;             // the near body's windows: drawn see-through (MeshInstance params.w flag 32)
     redline::MeshData wheel, wheelFar;   // one wheel, axle along X, outer face toward +X, centred at 0
     redline::MeshData caliper;           // brake caliper (turns with steering, doesn't spin)
+    // A hurt tyre (physics TyreCondition): the bare rim on its own (spins), and
+    // the tyre gone flat, its sidewall folded and bulging at the bottom (drawn
+    // without the spin: the flat spot stays where the road is).
+    redline::MeshData wheelRim, wheelRimFar, tyreFlat, tyreFlatFar;
     redline::physics::VehicleSettings physics;
     std::string tyre = "street";         // its tyres' name in the handling file (curves in physics)
     // Crash structure (vehicles/softbody/CarStructure.h), as multipliers on the built-in beams:
