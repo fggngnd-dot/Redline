@@ -1396,7 +1396,12 @@ LitOut LitPS(LitVSOut i)
         float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + float2(gTime * 0.2, -gTime * 0.15)));
         // A boat's wake: white churned water along its track, breaking up as it spreads.
-        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + float2(gTime * 0.3, -gTime * 0.2)))) * waveFade);
+        // Dense white right behind the hull; further back it thins to a lace of streaks and
+        // patches (two scales of noise, stretched a little along the drift) before it's gone.
+        float lace = 0.6 * valueNoise(P.xz * 0.55 + float2(gTime * 0.3, -gTime * 0.2)) +
+                     0.4 * valueNoise(P.xz * float2(2.1, 1.6) + float2(-gTime * 0.25, gTime * 0.35));
+        float churn = clamp(wake, 0.0, 1.0);
+        foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
         albedo = lerp(albedo, float3(0.75, 0.78, 0.78), foam);
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;

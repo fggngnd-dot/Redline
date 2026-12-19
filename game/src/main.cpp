@@ -62,6 +62,7 @@
 #include "ChaseCamera.h"
 #include "water/BoatAudio.h"
 #include "water/BoatMeshes.h"
+#include "water/BoatSpray.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -1699,6 +1700,7 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
+    sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
     sandbox::dice::DiceAudio diceAudio(*audio);
@@ -4389,6 +4391,8 @@ int run(int argc, char** argv)
                             combatView.tyreSpray(ws.contactPoint, vs.velocity, water * (w < 2 ? 0.6f : 1.0f), dt);
                     }
                 }
+                // Boats (water M6): spray off the bow, splashes off slams and people going in.
+                boatSpray.update(sim, combatView, viewPos, dt);
                 // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
                 for (const auto& c : sim.cars().cars()) {
                     const auto& vs = c->vehicle->state();
