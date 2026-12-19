@@ -1671,29 +1671,10 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         // Backwards to cover, bent over, hauling them along the ground: the rescuer
         // backs up past the cover spot so it's the wounded officer who ends up in it.
         o.hasGoal = true;
-        bool rounding = false;
         {
-            // Round the car, not through it: when the straight line to cover crosses the car
-            // (the officer fell beside it), haul them round past its side and corner first.
-            glm::vec2 target = cover;
-            const glm::vec2 car = xz(carPos), p0 = xz(pelvis);
-            auto clears = [&](glm::vec2 to) {
-                const glm::vec2 seg = to - p0;
-                const float len2 = glm::dot(seg, seg);
-                const float t = len2 > 1e-4f ? std::clamp(glm::dot(car - p0, seg) / len2, 0.0f, 1.0f) : 0.0f;
-                // (Never asks for more room than the body already has: they may lie close by.)
-                return glm::length(p0 + seg * t - car) > std::min(2.2f, glm::length(p0 - car) - 0.05f);
-            };
-            if (!clears(cover)) {
-                const glm::vec2 side{-away.y, away.x};
-                const float sgn = glm::dot(p0 - car, side) >= 0.0f ? 1.0f : -1.0f;
-                const glm::vec2 corner = car + glm::normalize(side * sgn + away) * 3.8f;
-                target = clears(corner) ? corner : car + side * (sgn * 3.8f);
-                rounding = true;
-            }
-            const glm::vec2 toTarget = target - p0;
-            const float gap = glm::length(toTarget);
-            o.goal = gap > 0.05f ? target + toTarget / gap * 1.5f : target;
+            const glm::vec2 toCover = cover - xz(pelvis);
+            const float gap = glm::length(toCover);
+            o.goal = gap > 0.05f ? cover + toCover / gap * 1.5f : cover;
         }
         o.speed = 1.3f;
         o.arriveWithin = 0.4f;
@@ -1712,7 +1693,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
                 b.position += d;
             hurt->position += glm::vec3(d.x, 0.0f, d.z);
         }
-        if (glm::length(xz(pelvis) - cover) < 0.8f || (helper->atGoal() && !rounding) || cs.timer > 20.0f) {
+        if (glm::length(xz(pelvis) - cover) < 0.8f || helper->atGoal() || cs.timer > 20.0f) {
             hurt->state = Pedestrian::State::Down;
             hurt->stateTime = 0.0f;
             m_crew[hurt->id].inCover = true;
