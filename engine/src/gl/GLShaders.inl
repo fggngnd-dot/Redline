@@ -727,7 +727,7 @@ uniform sampler2DArray uAlbedoMaps;
 uniform sampler2DArray uNormalMaps;
 uniform sampler2DArray uArmMaps;
 uniform int uTexturesLoaded;
-uniform vec4 uLayers[128];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
+uniform vec4 uLayers[256];     // x: repeats per metre, y: normal strength, z: roughness, w: metalness
 uniform int uIndoorCount;
 uniform vec4 uIndoorMin[16];
 uniform vec4 uIndoorMax[16];
@@ -1722,7 +1722,7 @@ constexpr const char* kDepthFragment = R"GLSL(
 in vec2 vUV;
 flat in int vCutout;
 uniform sampler2DArray uArmMaps;
-uniform vec4 uLayers[128];
+uniform vec4 uLayers[256];
 uniform int uTexturesLoaded;
 void main()
 {
