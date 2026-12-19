@@ -109,7 +109,7 @@ bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, 
     // Pick the turn at the next junction: mostly straight on.
     int nx = lx, nz = lz;
     step(nx, nz, h);
-    Random rng(hashOf(seed, 41, nx, nz));
+    Random rng(hashOf(seed, 41, legacyBlock(nx), legacyBlock(nz)));
     const Heading options[3] = {h, turnRight(h), turnLeft(h)};
     const float weights[3] = {0.56f, 0.24f, 0.20f};
     float total = 0.0f;
@@ -938,7 +938,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
 
     // Moved past the end of this road and junction: on to the next.
     while (a.s > a.pathS.back() && !a.deadEnd)
-        if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
+        if (!advanceRoute(w, a, a.driverSeed + uint32_t(legacyBlock(a.lx) * 31 + legacyBlock(a.lz))))
             break;
 
     if (a.mode == TrafficAgent::Mode::Abandoned) {
@@ -1268,7 +1268,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             a.speed = target;
         a.s += a.speed * dt;
         while (a.s > a.pathS.back() && !a.deadEnd)
-            if (!advanceRoute(w, a, a.driverSeed + uint32_t(a.lx * 31 + a.lz)))
+            if (!advanceRoute(w, a, a.driverSeed + uint32_t(legacyBlock(a.lx) * 31 + legacyBlock(a.lz))))
                 break;
         glm::vec2 tan{0.0f, 1.0f};
         glm::vec2 p = pointAt(a, a.s, &tan);

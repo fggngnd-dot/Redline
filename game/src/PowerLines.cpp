@@ -240,7 +240,7 @@ void polesForBlock(const World& w, int bx, int bz, std::vector<PoleSite>& out)
     if (bx < 1 || bz < 1 || bx >= n - 1 || bz >= n - 1 || w.blockKind(bx, bz) == BlockKind::Landmark)
         return;
     const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * w.pitch();
-    const uint64_t seed = hashOf(w.settings().seed, 0x9013, bx, bz);
+    const uint64_t seed = hashOf(w.settings().seed, 0x9013, legacyBlock(bx), legacyBlock(bz));
     if (polesX(w, bx, bz)) {
         const RoadKind kind = w.roadX(bx, bz);
         const float off = acrossOffset(w, kind, w.blockKind(bx, bz) == BlockKind::Urban, w.blockKind(bx, bz - 1) == BlockKind::Urban);
@@ -262,7 +262,7 @@ void powerLinesForBlock(MeshBuilder& mb, const World& w, int bx, int bz, bool fa
         return;
     const float pitch = w.pitch();
     const glm::vec2 c = w.origin() + glm::vec2(float(bx), float(bz)) * pitch;
-    const uint64_t seed = hashOf(w.settings().seed, 0x9013, bx, bz);
+    const uint64_t seed = hashOf(w.settings().seed, 0x9013, legacyBlock(bx), legacyBlock(bz));
     const size_t firstVertex = mb.vertexCount();
     if (polesX(w, bx, bz)) {
         const RoadKind kind = w.roadX(bx, bz);

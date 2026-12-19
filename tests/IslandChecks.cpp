@@ -181,8 +181,10 @@ int main()
         }
         check(cliffs >= rows / 5 && cliffs < rows, "the Ironback coast has sea cliffs and coves (rows with a cliff)", cliffs);
         // The delta: the Cedar River's side channels are water near the sea.
-        check(is.heightAt({-195, 6960}) < kWaterLevel && is.heightAt({757, 6990}) < kWaterLevel,
-              "the Cedar River's delta channels reach the sea", is.heightAt({-195, 6960}));
+        // (Probes drawn in the 15 km world, grown with the state.)
+        const glm::vec2 west = shytown::growState({-260, 7100}), east = shytown::growState({700, 6820});
+        check(is.heightAt(west) < kWaterLevel && is.heightAt(east) < kWaterLevel,
+              "the Cedar River's delta channels reach the sea", std::max(is.heightAt(west), is.heightAt(east)));
         // Salt marsh: behind the Outer Blanks the shore is low, with creeks.
         int low = 0, wetIn = 0, n = 0;
         for (float y = -2500.0f; y <= 2500.0f; y += 20.0f)
@@ -219,12 +221,20 @@ int main()
         check(worst < kWaterLevel - 2.0f, "the edge of the world is open sea, highest ground there", worst);
         float south = -1e9f;
         for (float x = -3000.0f; x <= 3000.0f; x += 50.0f)
-            for (float y = 5000.0f; y < 7400.0f; y += 25.0f) {
+            for (float y = 5000.0f; y < 9800.0f; y += 25.0f) {
                 const glm::vec2 p(x, y);
                 if (is.isleAt(p, 30.0f) < 0 && is.mainlandDistance(p) > 0.0f)
                     south = std::max(south, y);
             }
-        check(south > 6400.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+        check(south > 8000.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+        float north = 1e9f;
+        for (float x = -3000.0f; x <= 500.0f; x += 50.0f)
+            for (float y = -9800.0f; y < -6000.0f; y += 25.0f)
+                if (is.isleAt({x, y}, 30.0f) < 0 && is.mainlandDistance({x, y}) > 0.0f && !is.inLake({x, y})) {
+                    north = std::min(north, y);
+                    break;
+                }
+        check(north < -8500.0f, "the north shore reaches far north (northernmost mainland, metres)", north);
     }
 
     {

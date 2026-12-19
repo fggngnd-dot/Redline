@@ -86,16 +86,46 @@ const std::vector<std::vector<glm::vec2>>& rivers();
 bool pointInPolygon(const std::vector<glm::vec2>& poly, glm::vec2 p);
 
 // Where the map's (0, 0) street corner sits on the world's street grid:
-// 65 streets east and 50 south of the world's corner.
-constexpr int kGridLineX = 65, kGridLineZ = 50;
+// 97 streets east and 82 south of the world's corner (the world is 128
+// chunks, 20 km, across; it was 96 chunks with the corner at 65, 50, and the
+// grid lines moved with it, so world positions did not change).
+constexpr int kGridLineX = 97, kGridLineZ = 82;
 constexpr float kPitch = 78.0f; // must match WorldSettings: block 64 m + road 14 m
+
+// The state grew taller when the world grew to 20 km (island shape milestone
+// 4): everything north of y -4200 moves up to 2.25 km further north, and
+// everything south of y 5000 up to 1.5 km further south, easing in so
+// nothing tears. Shy Town and the middle of the state are untouched. Map
+// units (and the coast data authored before the change) are in the old
+// layout; growState() takes them to where they are now.
+inline float growEase(float t)
+{
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+constexpr float kGrowNorth = 2250.0f, kGrowSouth = 1500.0f;
+inline glm::vec2 growState(glm::vec2 p)
+{
+    return {p.x, p.y - kGrowNorth * growEase((-4200.0f - p.y) / 2300.0f) + kGrowSouth * growEase((p.y - 5000.0f) / 1970.0f)};
+}
+inline glm::vec2 shrinkState(glm::vec2 q)
+{
+    // The stretch is monotonic in y: find the old y by bisection.
+    float lo = q.y - kGrowSouth - 1.0f, hi = q.y + kGrowNorth + 1.0f;
+    for (int i = 0; i < 40; ++i) {
+        const float mid = (lo + hi) * 0.5f;
+        (growState({q.x, mid}).y < q.y ? lo : hi) = mid;
+    }
+    return {q.x, (lo + hi) * 0.5f};
+}
+
 inline glm::vec2 toWorld(glm::vec2 map, glm::vec2 worldOrigin)
 {
-    return worldOrigin + glm::vec2(float(kGridLineX), float(kGridLineZ)) * kPitch + map * kMetresPerUnit;
+    return growState(worldOrigin + glm::vec2(float(kGridLineX), float(kGridLineZ)) * kPitch + map * kMetresPerUnit);
 }
 inline glm::vec2 toMap(glm::vec2 world, glm::vec2 worldOrigin)
 {
-    return (world - worldOrigin - glm::vec2(float(kGridLineX), float(kGridLineZ)) * kPitch) / kMetresPerUnit;
+    return (shrinkState(world) - worldOrigin - glm::vec2(float(kGridLineX), float(kGridLineZ)) * kPitch) / kMetresPerUnit;
 }
 
 } // namespace shytown

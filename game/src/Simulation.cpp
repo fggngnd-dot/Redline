@@ -353,6 +353,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
         geo.mountains = [w](glm::vec2 p) { return w->island().mountainAmount(p); };
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
+        geo.halfSize = w->sizeMetres() * 0.5f;
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
     }
     {

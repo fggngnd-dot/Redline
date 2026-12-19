@@ -124,7 +124,7 @@ struct Geography {
     // Lightning goes for tall things: given a strike point, return where it
     // really hits (the top of a tower, a mast, a lone tree). Optional.
     std::function<glm::vec3(glm::vec3)> strikeTarget;
-    float halfSize = 7488.0f; // the world spans -halfSize .. +halfSize on x and z
+    float halfSize = 9984.0f; // the world spans -halfSize .. +halfSize on x and z (Simulation sets it from the world)
 };
 
 class WeatherSystem {

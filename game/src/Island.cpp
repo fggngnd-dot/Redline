@@ -103,12 +103,21 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
 
     // Lake Kaskaw: the city's shore from the map draft, then round the far
     // side and up through the Kaskaw Narrows to the open sea in the north.
-    m_lake = {{1050, -7800}, {1000, -6400}, {1150, -5600}, {900, -4500}};
+    // (Points drawn for the 15 km world are grown north and south: shytown::growState.)
+    const auto grow = [](std::vector<glm::vec2> v) {
+        for (glm::vec2& p : v)
+            p = shytown::growState(p);
+        return v;
+    };
+    m_lake = grow({{1050, -7800}, {1000, -6400}, {1150, -5600}, {900, -4500}});
+    m_lake.front().y = origin.y - 400.0f; // the Narrows run out to the open sea
     for (const glm::vec2& s : shytown::lakeShore())
         m_lake.push_back(city(s.x, s.y));
-    const std::vector<glm::vec2> farSide = {{3000, 2620}, {3800, 2880}, {4600, 2500}, {5100, 1500}, {5300, -500},
+    std::vector<glm::vec2> farSide = {{3000, 2620}, {3800, 2880}, {4600, 2500}, {5100, 1500}, {5300, -500},
                                             {5100, -2600}, {4400, -4300}, {3200, -5200}, {2000, -5700},
                                             {1750, -6400}, {1700, -7800}};
+    farSide = grow(farSide);
+    farSide.back().y = origin.y - 400.0f;
     m_lake.insert(m_lake.end(), farSide.begin(), farSide.end());
     // The museum campus: made land reaching out into the lake.
     m_peninsula = {city(800, 699), city(853, 699), city(855, 743), city(800, 746)};
@@ -123,20 +132,23 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
         river.walled = &r != &shytown::rivers().back();
         m_rivers.push_back(river);
     }
-    m_rivers.push_back({{m_rivers[1].points.back(), {-650, -4700}, {-400, -5600}, {-700, -6500}, {-650, -7800}}, 24.0f, false});
-    m_rivers.push_back({{m_rivers[2].points.back(), {-3400, 2300}, {-3900, 3400}, {-3600, 4600}, {-4200, 5800}, {-4300, 7800}},
+    m_rivers.push_back({grow({m_rivers[1].points.back(), {-650, -4700}, {-400, -5600}, {-700, -6500}, {-650, -7800}}), 24.0f, false});
+    m_rivers.back().points.front() = m_rivers[1].points.back();
+    m_rivers.push_back({grow({m_rivers[2].points.back(), {-3400, 2300}, {-3900, 3400}, {-3600, 4600}, {-4200, 5800}, {-4300, 7800}}),
                         24.0f, false});
-    m_rivers.push_back({{m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}, 26.0f, false});
+    m_rivers.back().points.front() = m_rivers[2].points.back();
+    m_rivers.push_back({grow({m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}), 26.0f, false});
+    m_rivers.back().points.front() = m_rivers[3].points.back();
     // The Cedar River's delta at Confluence Point: two side channels split
     // off above the mouth and wander out through the toe's sand.
-    m_rivers.push_back({{{320, 6250}, {120, 6520}, {-120, 6780}, {-260, 7100}, {-300, 7600}}, 13.0f, false});
-    m_rivers.push_back({{{360, 6380}, {560, 6600}, {700, 6820}, {860, 7300}}, 11.0f, false});
+    m_rivers.push_back({grow({{320, 6250}, {120, 6520}, {-120, 6780}, {-260, 7100}, {-300, 7600}}), 13.0f, false});
+    m_rivers.push_back({grow({{360, 6380}, {560, 6600}, {700, 6820}, {860, 7300}}), 11.0f, false});
 
     // The coast and the islands (IslandShape.cpp), baked to a grid.
     bakeShape();
 
     // The Ironback Mountains: a spine down the west of the island.
-    m_ridge = {{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}};
+    m_ridge = grow({{-4500, -4900}, {-4950, -2900}, {-4700, -300}, {-4500, 2000}, {-3700, 3900}});
 
     // Lakes up in the mountains and the streams running out of them.
     placeTarns();
@@ -417,7 +429,7 @@ float Island::cliffHeight(glm::vec2 p, float* rockyOut) const
         const float m = mountainAmount(p);
         const float pick = fbm(p / 1300.0f, seed + 61, 3);
         rocky = smooth(0.06f, 0.25f, m) * smooth(0.38f, 0.55f, pick);
-        const float bluff = smooth(-5600.0f, -6100.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
+        const float bluff = smooth(-7400.0f, -7900.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
         cliffTop = (rocky * (16.0f + 44.0f * fbm(p / 300.0f, seed + 62, 3)) + bluff * (7.0f + 9.0f * fbm(p / 400.0f, seed + 63, 2))) *
                    (1.0f - flat);
         rocky = std::max(rocky, bluff * 0.5f) * (1.0f - flat);

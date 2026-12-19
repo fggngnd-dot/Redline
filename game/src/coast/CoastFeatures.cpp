@@ -6,6 +6,7 @@
 #include "roads/RoadNetwork.h"
 
 #include "IslandShape.h"
+#include "ShyTown.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -214,9 +215,9 @@ void Coast::traceWalls(const World& world)
         flush();
     };
     // The Ironback coast, walked in from the west.
-    trace(true, -6000.0f, 5200.0f, world.origin().x + 30.0f, -3500.0f);
+    trace(true, -8000.0f, 6000.0f, world.origin().x + 30.0f, -3500.0f);
     // The north shore's bluffs, walked in from the north.
-    trace(false, -4600.0f, 1000.0f, world.origin().y + 30.0f, -5000.0f);
+    trace(false, -4900.0f, 1000.0f, world.origin().y + 30.0f, -6500.0f);
 
     // Sea stacks and bluff islands: follow the waterline round each one
     // (marching squares on the ground, 4 m cells) and keep the tall stretches.
@@ -385,7 +386,7 @@ void Coast::placeFeatures(const World& world)
     for (const LightSpec& l : lights) {
         glm::vec2 p;
         const int isle = l.isle ? isleIndex(l.isle) : -1;
-        if (!snap(l.want, l.lo, l.hi, isle, 500.0f, &p, kWaterLevel + 2.0f, 1e9f))
+        if (!snap(shytown::growState(l.want), l.lo, l.hi, isle, 500.0f, &p, kWaterLevel + 2.0f, 1e9f))
             continue;
         Feature f;
         f.kind = FeatureKind::Lighthouse;
@@ -412,7 +413,7 @@ void Coast::placeFeatures(const World& world)
     for (const PierSpec& s : piers) {
         glm::vec2 p;
         const int isle = s.isle ? isleIndex(s.isle) : -1;
-        if (!snap(s.want, 2.0f, 16.0f, isle, 400.0f, &p, kWaterLevel + 0.15f, kWaterLevel + 3.0f))
+        if (!snap(shytown::growState(s.want), 2.0f, 16.0f, isle, 400.0f, &p, kWaterLevel + 0.15f, kWaterLevel + 3.0f))
             continue;
         const glm::vec2 sea = seawardAt(isl, p, false);
         // Long enough to reach water deep enough to tie up a boat (shallow

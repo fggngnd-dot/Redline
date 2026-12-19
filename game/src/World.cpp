@@ -79,16 +79,16 @@ World::World(const WorldSettings& s) : m_s(s)
     shy.isCity = true;
     shy.county = 0;
     m_settlements.push_back(shy);
-    for (const TownDef& t : kTowns)
-        m_settlements.push_back({t.name, t.centre, t.radius, t.peak, false, t.county});
+    for (const TownDef& t : kTowns) // (centres placed in the 15 km world: grown with the state)
+        m_settlements.push_back({t.name, shytown::growState(t.centre), t.radius, t.peak, false, t.county});
     for (int k = 0; k < 6; ++k)
-        m_counties.push_back({kCountyNames[k], k == 0 ? shy.centre : kTowns[kSeatTown[k]].centre});
+        m_counties.push_back({kCountyNames[k], k == 0 ? shy.centre : shytown::growState(kTowns[kSeatTown[k]].centre)});
 
     // Flat ground for the city and every town; hills and mountains elsewhere.
     std::vector<Island::FlatArea> flat;
     flat.push_back({shytown::toWorld({-20, -20}, m_origin), shytown::toWorld({1020, 1420}, m_origin), 700.0f});
     for (const TownDef& t : kTowns)
-        flat.push_back({t.centre - glm::vec2(t.radius * 1.05f), t.centre + glm::vec2(t.radius * 1.05f), 500.0f});
+        flat.push_back({shytown::growState(t.centre) - glm::vec2(t.radius * 1.05f), shytown::growState(t.centre) + glm::vec2(t.radius * 1.05f), 500.0f});
     // Kaskaw Point: the nuclear plant's site is graded flat (Plant.h).
     flat.push_back({shytown::toWorld({1715, 820}, m_origin), shytown::toWorld({1865, 940}, m_origin), 250.0f});
     m_island = std::make_unique<Island>(s.seed, m_origin, size, std::move(flat));
@@ -210,7 +210,7 @@ bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& 
     else
         style = in->density < 0.3f ? DistrictKind::Bungalow : DistrictKind::Neighbour;
     const glm::vec2 lo = blockMin(bx, bz);
-    Random rng(hashOf(m_s.seed, 1, bx, bz));
+    Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
     houses = style == DistrictKind::Bungalow || (in->district < 0 && in->density < 0.3f);
     industrial = style == DistrictKind::Industrial;
     const float sw = m_s.sidewalkWidth;
@@ -488,7 +488,7 @@ void World::classifyBlocks()
                 if (d.kind == DistrictKind::Downtown || d.kind == DistrictKind::Midrise)
                     density = std::max(density, 1.1f - glm::distance(c, ring) / 2300.0f);
                 b.density = std::clamp(density, 0.15f, 1.0f);
-                Random rng(hashOf(m_s.seed, 17, bx, bz));
+                Random rng(hashOf(m_s.seed, 17, legacyBlock(bx), legacyBlock(bz)));
                 if (!park && d.kind != DistrictKind::Downtown && d.kind != DistrictKind::Industrial)
                     park = rng.chance(0.045f);
                 b.kind = park ? BlockKind::Park : BlockKind::Urban;
@@ -497,7 +497,7 @@ void World::classifyBlocks()
             // Towns.
             b.density = townDensity(c);
             if (b.density >= kUrbanThreshold && std::abs(m_island->heightAt(c)) < 0.3f) {
-                Random rng(hashOf(m_s.seed, 1, bx, bz));
+                Random rng(hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz)));
                 b.kind = (b.density < 0.85f && rng.chance(b.density < 0.3f ? 0.06f : 0.1f)) ? BlockKind::Park : BlockKind::Urban;
             } else {
                 b.kind = BlockKind::Rural;
@@ -743,7 +743,7 @@ BlockPlan World::planBlock(int bx, int bz) const
     b.z0 = lo.y;
     b.x1 = b.x0 + m_s.blockSize;
     b.z1 = b.z0 + m_s.blockSize;
-    b.seed = hashOf(m_s.seed, 1, bx, bz);
+    b.seed = hashOf(m_s.seed, 1, legacyBlock(bx), legacyBlock(bz));
     const BlockInfo* in = info(bx, bz);
     b.kind = in->kind;
     b.density = in->density;
