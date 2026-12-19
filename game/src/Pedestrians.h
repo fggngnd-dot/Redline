@@ -268,7 +268,7 @@ struct Pedestrian {
     motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
     redline::anim::HandGrips hands; // what each hand is closed round (motion/Hands.h), easing between grips
     // Switching what drives the pose (a new state or order): the old pose
-    // fades out of the new one instead of snapping (anim::PoseInertializer).
+    // fades out of the new one instead of snapping (anim::PoseInertializer; drawn only, via `shown`).
     redline::anim::PoseInertializer inertia;
     int poseSource = -1;
     // What's drawn, when it differs from `bones` (feet planted on a kerb by
