@@ -330,6 +330,9 @@ public:
     void putPlayerInBoat(water::Boat& boat);
     // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
     const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
+    // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
+    // or the marina's own if one of that model is tied up there. Null on a map without the pier.
+    water::Boat* boatOffPier(int model);
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.

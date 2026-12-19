@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "water/BoatMeshes.h"
 #include "Random.h"
 #include "Weather.h"
 #include "vehicles/Handling.h"
@@ -633,7 +634,10 @@ void Simulation::placeMarina()
             pier = &l;
     if (!pier)
         return;
-    const water::BoatDesign& d = water::boatCatalogue()[size_t(water::BoatModel::BigShoulders25)];
+    // A mixed line-up, small boats nearest the shore end, the cruiser out where it's deepest.
+    using water::BoatModel;
+    const BoatModel lineUp[] = {BoatModel::Muskrat14,    BoatModel::WaveWeasel,     BoatModel::BigShoulders25, BoatModel::Largemouth20,
+                                BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42};
     const float zc = (pier->min.y + pier->max.y) * 0.5f;
     float x0 = pier->min.x;
     for (float x = pier->min.x - 60.0f; x < pier->max.x; x += 2.0f)
@@ -641,15 +645,47 @@ void Simulation::placeMarina()
             x0 = x - 12.0f;
             break;
         }
-    const float z = pier->min.y + 2.0f - water::overallBeam(d.hull) * 0.5f - 0.7f; // the pier's south wall, plus fenders
-    int placed = 0;
-    for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && placed < 3; x += d.hull.length + 4.0f) {
-        if (m_world->island().heightAt({x, z}) > kWaterLevel - 1.6f || m_world->island().heightAt({x + 4.0f, z}) > kWaterLevel - 1.6f)
-            continue; // too shallow for the keel
-        const glm::vec3 at(x, kWaterLevel - 0.45f, z);
-        m_marina.push_back(m_boats->spawnMoored(int(water::BoatModel::BigShoulders25), at, glm::half_pi<float>()));
-        ++placed;
+    size_t next = 0;
+    for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && next < std::size(lineUp);) {
+        const int model = int(lineUp[next]);
+        const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+        const float half = d.hull.length * 0.5f;
+        const float z = pier->min.y + 2.0f - water::overallBeam(d.hull) * 0.5f - 0.7f; // the pier's south wall, plus fenders
+        const float draft = water::boatRestWaterline(model);
+        bool deep = true;
+        for (float dx : {-half, 0.0f, half})
+            deep = deep && m_world->island().heightAt({x + half + dx, z}) < kWaterLevel - std::max(draft + 0.8f, 1.6f);
+        if (!deep) {
+            x += 2.0f; // too shallow for the keel
+            continue;
+        }
+        const glm::vec3 at(x + half, kWaterLevel - draft, z);
+        m_marina.push_back(m_boats->spawnMoored(model, at, glm::half_pi<float>()));
+        x += d.hull.length + 4.0f;
+        ++next;
     }
+    if (!m_marina.empty())
+        redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
+                           std::to_string(int(m_marina.front()->current.position.x)) + ".." +
+                           std::to_string(int(m_marina.back()->current.position.x)) + ", z " +
+                           std::to_string(int(m_marina.front()->current.position.z)));
+}
+
+water::Boat* Simulation::boatOffPier(int model)
+{
+    for (water::Boat* b : m_marina)
+        if (b->model == model)
+            return b;
+    const LandmarkPlacement* pier = nullptr;
+    for (const LandmarkPlacement& l : m_world->landmarks())
+        if (l.id == LandmarkId::NavelPier)
+            pier = &l;
+    if (!pier)
+        return nullptr;
+    const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+    const glm::vec3 at(pier->max.x + 40.0f + d.hull.length * 0.5f, kWaterLevel - water::boatRestWaterline(model),
+                       (pier->min.y + pier->max.y) * 0.5f);
+    return m_boats->spawn(model, at, glm::half_pi<float>());
 }
 
 bool Simulation::getOffBoat()
