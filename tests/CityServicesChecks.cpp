@@ -563,6 +563,11 @@ int main()
             // Strangers squaring up nearby would scare the crew off the job: not what this checks.
             const bool fightsWere = sim.fight().ambient;
             sim.fight().ambient = false;
+            // The owner stays put for this one: an ambulance taking them away before
+            // the kennel van gets there would take the dog's spot with them (a race
+            // that depends on traffic, so on the platform's floating point).
+            const bool servicesWere = sim.servicesEnabled;
+            sim.servicesEnabled = false;
             sim.pedestrians().injure(*owner, glm::vec3(0.0f, 0.0f, 1.0f), 1.0f);
             const int taken = city.dogsTaken();
             bool vanCame = false, onPole = false;
@@ -591,6 +596,7 @@ int main()
                 }
             check(city.dogsTaken() > taken, "the dog went to the shelter", took);
             sim.fight().ambient = fightsWere;
+            sim.servicesEnabled = servicesWere;
             check(heardEvent(CityEvent::Kind::Message), "you're told where it went", 0.0);
         }
     }
