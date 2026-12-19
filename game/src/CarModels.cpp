@@ -2309,6 +2309,10 @@ void addEmergencyKit(redline::MeshBuilder& mb, const CarDesign& d, CarModelData&
                     mb.box({-hw + 0.1f, 1.24f, z}, {hw - 0.1f, 1.34f, z + 0.12f}, {0.45f, 0.33f, 0.2f}, Material::Plain);
                 }
         }
+        // The body's hull, as the line truck's (the same chassis and handling).
+        for (float x : {-hw, hw})
+            for (float z : {-half - 0.02f, zFront})
+                out.physics.hullPoints.push_back({x, 2.05f, z});
     }
     if (d.livery == Livery::AnimalControl && !far) {
         // Kennel doors down both sides of the box: louvred aluminium hatches.

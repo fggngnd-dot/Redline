@@ -763,9 +763,18 @@ int main()
         using construction::Stage;
         construction::ConstructionSystem& sites = sim.construction();
         sites.cityWork = false; // (just the one site: the city's own renovations wait)
+        // Earlier scenes leave wrecks burning round here: a car going up must not send the
+        // watcher to hospital (out of sight, the crews tidy up and the lift never happens).
+        sim.godMode = true;
         // The next morning, just after seven.
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
         sim.body().passTime(std::fmod(7.05f - hour + 24.0f, 24.0f), false);
+        auto watchSpot = [](const Site& s) {
+            const glm::vec2 out = s.gate - s.centre;
+            const glm::vec2 dir = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec2(0.0f, 1.0f);
+            const glm::vec2 lim = glm::max(s.halfSize - glm::vec2(1.0f), glm::vec2(0.5f));
+            return glm::clamp(s.centre + dir * 1000.0f, s.centre - lim, s.centre + lim);
+        };
         auto siteOf = [&](uint32_t id) -> const Site* {
             for (const Site& s : sites.sites())
                 if (s.id == id)
@@ -776,8 +785,8 @@ int main()
         check(id != 0, "a wrecked house near here to rebuild", id);
         const Site* site = siteOf(id);
         if (site) {
-            // Watch from just inside the gate.
-            const glm::vec2 at = glm::mix(site->gate, site->centre, 0.3f);
+            // Watch from just inside the fence on the street side (out of the trucks' way).
+            const glm::vec2 at = watchSpot(*site);
             sim.dropPlayerAt(at.x, at.y, 0.0f);
         }
         sites.speed = 150.0f; // (the stages' own working hours go by fast; the crews don't)
@@ -852,7 +861,7 @@ int main()
         const uint32_t liftSite = sim.startRebuildNear(150.0f, int(Stage::Debris));
         const Site* ls = siteOf(liftSite);
         if (ls) {
-            const glm::vec2 at = glm::mix(ls->gate, ls->centre, 0.3f);
+            const glm::vec2 at = watchSpot(*ls);
             sim.dropPlayerAt(at.x, at.y, 0.0f);
         }
         sites.speed = 0.0f; // (hold the stage: just the lift)
@@ -910,6 +919,7 @@ int main()
         check(!crewsThere, "with no trucks sent to it", crewsThere);
         sites.speed = 1.0f;
         sites.cityWork = true;
+        sim.godMode = false;
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
