@@ -1,4 +1,6 @@
 #include "World.h"
+
+#include "coast/CoastFeatures.h"
 #include "Random.h"
 #include "map/MapPlaces.h"
 #include "power/Substations.h"
@@ -129,6 +131,9 @@ World::World(const WorldSettings& s) : m_s(s)
     m_roads = std::make_unique<roads::RoadNetwork>(*this);
     // Cut and fill the ground along them (one pass: carve() picks the nearest route).
     m_island->reshape(m_origin, m_origin + glm::vec2(sizeMetres()), [&](glm::vec2 p, float h) { return m_roads->carve(p, h); });
+    // The coast's landmarks, found on the carved ground (the sea cave cuts its own channel).
+    m_coast = std::make_unique<coast::Coast>(*this);
+    m_coast->carve(*m_island);
     {
         const int n = blocksPerSide();
         for (int bz = 0; bz < n; ++bz)
