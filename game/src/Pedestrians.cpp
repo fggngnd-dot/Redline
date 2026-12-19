@@ -304,8 +304,8 @@ PedestrianStats PedestrianSystem::stats() const
 void PedestrianSystem::obstacles(std::vector<TrafficObstacle>& out) const
 {
     for (const auto& p : m_people) {
-        if (p->hidden || p->riding || p->state == Pedestrian::State::Carried)
-            continue;
+        if (p->hidden || p->riding || p->seatedIn || p->state == Pedestrian::State::Carried)
+            continue; // (people sitting in cars move with them: the car is the obstacle)
         TrafficObstacle o;
         o.position = {p->position.x, p->position.z};
         if (p->state == Pedestrian::State::Down || p->state == Pedestrian::State::Ragdoll) {
