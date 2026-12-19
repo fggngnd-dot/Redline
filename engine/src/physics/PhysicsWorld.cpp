@@ -329,7 +329,7 @@ RayHit PhysicsWorld::castBullet(const glm::vec3& from, const glm::vec3& to, cons
     return out;
 }
 
-float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const
+float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly) const
 {
     JPH::SphereShape sphere(radius);
     sphere.SetEmbedded();
@@ -338,8 +338,8 @@ float PhysicsWorld::sphereCast(const glm::vec3& from, const glm::vec3& to, float
     JPH::ShapeCastSettings settings;
     settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
-    const QueryBroadFilter broad(true);
-    const QueryLayerFilter layers(true);
+    const QueryBroadFilter broad(staticOnly);
+    const QueryLayerFilter layers(staticOnly);
     m_system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, broad, layers);
     return collector.HadHit() ? std::clamp(collector.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
 }
