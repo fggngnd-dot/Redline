@@ -276,6 +276,7 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
+//   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
 //   --fly                      start with the fly camera instead of on foot
@@ -487,6 +488,7 @@ struct Options {
     float weatherSkip = 0.0f;          // --weather-skip S
     int month = 0;                     // --month M
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
     float dofFocus = 0.0f, dofAperture = 0.0f; // --dof F A
@@ -718,6 +720,8 @@ Options parseOptions(int argc, char** argv)
             o.grime = false;
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
+        } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
+            o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
         } else if (!std::strcmp(argv[i], "--rain") && i + 1 < argc) {
@@ -1813,6 +1817,7 @@ int run(int argc, char** argv)
         renderer.ambientOcclusion = settings.ambientOcclusion;
         renderer.rayTracing = opt.rayTracing || settings.rayTracing;
         renderer.reflectionsEnabled = settings.reflections;
+        renderer.reflectionStrength = opt.reflectionStrength >= 0.0f ? opt.reflectionStrength : settings.reflectionStrength;
         renderer.bloomEnabled = settings.bloom;
         renderer.antiAliasing = settings.antiAliasing;
         renderer.temporalAA = settings.temporalAA && opt.temporalAA;

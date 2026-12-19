@@ -782,6 +782,7 @@ void GLRenderer::render(const std::vector<const Mesh*>& meshes, const std::vecto
         glActiveTexture(GL_TEXTURE0);
         sh.set("uProbe", 10);
         sh.set("uProbeOn", m_probe.valid ? 1 : 0);
+        sh.set("uReflect", std::clamp(reflectionStrength, 0.0f, 2.0f));
         glActiveTexture(GL_TEXTURE0);
     };
 
