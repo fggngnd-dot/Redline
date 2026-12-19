@@ -176,6 +176,8 @@ struct Pedestrian {
     glm::vec3 position{0.0f};  // feet
     float yaw = 0.0f;          // facing (0 = +Z)
     glm::vec2 velocity{0.0f};
+    glm::vec2 avoid{0.0f};       // a sidestep round a lamp post, bin, tree or wall corner seen just ahead
+    float avoidFor = 0.0f;       // seconds the sidestep holds
     float walkSpeed = 1.35f;
     float inset = 2.8f;        // how far from the kerb they like to walk
     LocomotionState loco;
@@ -337,6 +339,7 @@ public:
 
     void clear();
     // Animation LOD: people far from the camera have their pose worked out
+    bool avoidScenery = true; // step round posts, bins, trees and walls seen ahead
     // less often (every 2nd step beyond animationLodNear metres, every 4th
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
