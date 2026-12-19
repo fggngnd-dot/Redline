@@ -490,6 +490,285 @@ void coniferTree(MeshBuilder& mb, glm::vec3 base, float height, uint64_t seed, b
     card(mb, apex - glm::vec3(0, 0.45f, 0), glm::vec3(0, 0, 0.25f), glm::vec3(0, 0.55f, 0), 2, glm::vec3(0, 1, 0), tint * 0.95f, s.leaves);
 }
 
+namespace {
+
+// The crown's width at a height inside it (y: -1 bottom .. 1 top).
+float crownWidthAt(const SpeciesLook& L, float y)
+{
+    return std::clamp(1.0f + L.crownFlare * y, 0.35f, 1.7f);
+}
+
+void trunkTexture(MeshBuilder& mb, const SpeciesLook& L)
+{
+    mb.texture = L.paleBark ? -1 : (L.pineBark ? surfaces().pineBark : surfaces().bark);
+}
+
+glm::vec3 barkColour(const SpeciesLook& L)
+{
+    return L.paleBark ? glm::vec3(0.86f, 0.85f, 0.80f) : L.barkTint;
+}
+
+// Birch: dark, horizontal marks on the white bark, and black wedges under the limbs.
+void birchMarks(MeshBuilder& mb, Random& rng, glm::vec3 base, float radius, float height)
+{
+    const int marks = int(height * 2.2f);
+    for (int i = 0; i < marks; ++i) {
+        const float y = rng.range(0.2f, height);
+        const float a = rng.range(0.0f, 6.2831853f);
+        const float w = radius * rng.range(0.5f, 1.4f), h = rng.range(0.015f, 0.05f);
+        const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
+        const glm::vec3 side(-out.z, 0.0f, out.x);
+        const glm::vec3 c = base + glm::vec3(0, y, 0) + out * (radius * (1.0f - 0.25f * y / height) + 0.004f);
+        mb.quad(c - side * w - glm::vec3(0, h, 0), c + side * w - glm::vec3(0, h, 0), c + side * w + glm::vec3(0, h, 0),
+                c - side * w + glm::vec3(0, h, 0), glm::vec3(0.08f, 0.07f, 0.06f), Material::Plain);
+    }
+}
+
+glm::vec3 leafColour(const SpeciesLook& L, Random& rng)
+{
+    return glm::mix(L.leafTint, L.leafTint2, rng.unit()) * rng.range(0.9f, 1.1f);
+}
+
+void broadleafSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uint64_t seed, int lod)
+{
+    Random rng(seed);
+    const Surfaces& s = surfaces();
+    const float H = L.height * rng.range(0.92f, 1.06f);
+    const float clear = H * L.clearTrunk * rng.range(0.88f, 1.12f);
+    const float Rv = std::max(0.8f, (H - clear) * 0.5f);
+    const float R = H * L.crownWidth * rng.range(0.9f, 1.1f);
+    const glm::vec3 lean(rng.range(-1.0f, 1.0f) * L.lean, 0.0f, rng.range(-1.0f, 1.0f) * L.lean);
+    const Crown crown{base + lean + glm::vec3(0, clear + Rv, 0), glm::vec3(R, Rv, R)};
+    const float trunkR = (0.10f + 0.016f * H) * L.trunkGirth;
+    const glm::vec3 bark = barkColour(L);
+
+    if (lod >= 1) {
+        trunkTexture(mb, L);
+        mb.cylinder(base, trunkR, clear + Rv * 0.6f, bark, Material::Plain, 5, false, false);
+        mb.texture = -1;
+        if (L.bare) {
+            // Bare far off: a few big limbs holding the crown's outline.
+            trunkTexture(mb, L);
+            for (int i = 0; i < 4; ++i) {
+                const float a = float(i) * 1.5708f + rng.unit();
+                const glm::vec3 from = base + lean * 0.5f + glm::vec3(0, clear, 0);
+                const glm::vec3 to = crown.centre + glm::vec3(std::cos(a) * R * 0.8f, Rv * 0.5f, std::sin(a) * R * 0.8f);
+                branch(mb, from, to, trunkR * 0.5f, trunkR * 0.15f, 4, glm::vec3(0));
+            }
+            mb.texture = -1;
+            return;
+        }
+        const int cards = int(14.0f + 4.0f * L.density * std::min(R / 3.0f, 2.0f));
+        for (int i = 0; i < cards; ++i) {
+            const float y = 1.0f - 2.0f * (float(i) + 0.5f) / float(cards);
+            const float rr = std::sqrt(std::max(0.0f, 1.0f - y * y)) * crownWidthAt(L, y);
+            const float a = float(i) * 2.39996f + rng.unit();
+            const glm::vec3 dir(std::cos(a) * rr, y, std::sin(a) * rr);
+            crownCard(mb, rng, crown, crown.centre + dir * crown.radii * 0.62f, std::max(R, Rv) * 1.05f, L.leafCell,
+                      leafColour(L, rng), s.leaves);
+        }
+        return;
+    }
+
+    // The trunk: flares at the foot and carries on up as a leader (strongly
+    // for single-stemmed trees, a stub for trees that fork into big limbs).
+    trunkTexture(mb, L);
+    const glm::vec3 fork = base + lean * (clear / (clear + Rv)) + glm::vec3(0, clear, 0);
+    const glm::vec3 top = crown.centre + glm::vec3(0, Rv * (0.2f + 0.75f * L.leader), 0);
+    mb.loft({{base - glm::vec3(0, 0.1f, 0), trunkR * 1.5f, trunkR * 1.5f, bark},
+             {base + glm::vec3(0, 0.4f, 0), trunkR * 1.05f, trunkR * 1.05f, bark},
+             {fork, trunkR * 0.85f, trunkR * 0.85f, bark},
+             {top, 0.03f + trunkR * 0.25f * (1.0f - L.leader), 0.03f, bark}},
+            {1, 0, 0}, {0, 0, -1}, 8, Material::Plain, false, true);
+    if (L.paleBark) {
+        mb.texture = -1;
+        birchMarks(mb, rng, base, trunkR, clear + Rv);
+        trunkTexture(mb, L);
+    }
+
+    std::vector<glm::vec3> tips;
+    const float spin = rng.range(0.0f, 6.2831853f);
+    for (int i = 0; i < L.limbs; ++i) {
+        const float a = spin + 6.2831853f * (float(i) + rng.range(-0.25f, 0.25f)) / float(L.limbs);
+        // Single-stemmed trees: limbs all the way up the leader. Forking trees: from the fork.
+        const float up = L.leader > 0.5f ? rng.range(0.0f, 1.0f) : rng.range(0.0f, 0.25f);
+        const glm::vec3 from = glm::mix(fork, top, up * 0.85f);
+        const float yIn = std::clamp((from.y - crown.centre.y) / Rv, -1.0f, 1.0f);
+        const glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a), L.limbRise * rng.range(0.7f, 1.3f), std::sin(a)));
+        const float reach = R * crownWidthAt(L, std::min(yIn + 0.4f, 1.0f)) * rng.range(0.7f, 0.95f);
+        const float len = reach / std::max(std::sqrt(dir.x * dir.x + dir.z * dir.z), 0.3f);
+        glm::vec3 to = from + dir * len;
+        to.y = std::min(to.y, crown.centre.y + Rv * 0.92f);
+        const float r0 = trunkR * (L.leader > 0.5f ? rng.range(0.3f, 0.45f) : rng.range(0.5f, 0.65f));
+        branch(mb, from, to, r0, r0 * 0.3f, 6, glm::vec3(0, -0.1f * len * (1.0f - L.limbRise * 0.4f), 0));
+        tips.push_back(to);
+        const int subs = L.bare ? 4 : 2;
+        for (int k = 0; k < subs; ++k) {
+            const glm::vec3 at = glm::mix(from, to, rng.range(0.35f, 0.8f));
+            const float b = a + (k % 2 == 0 ? 1.0f : -1.0f) * rng.range(0.4f, 1.1f);
+            const glm::vec3 d2 = glm::normalize(glm::vec3(std::cos(b), rng.range(0.1f, 0.9f) * L.limbRise + 0.1f, std::sin(b)));
+            const glm::vec3 t2 = at + d2 * len * rng.range(0.3f, 0.5f);
+            branch(mb, at, t2, r0 * 0.4f, r0 * 0.12f, 4, glm::vec3(0, -0.04f * len, 0));
+            tips.push_back(t2);
+        }
+    }
+    if (L.bare) {
+        // Winter: a fine net of twigs at the ends instead of leaves.
+        for (const glm::vec3& t : tips)
+            for (int k = 0; k < 3; ++k) {
+                const glm::vec3 d = glm::normalize(glm::vec3(rng.range(-1.0f, 1.0f), rng.range(0.2f, 1.0f), rng.range(-1.0f, 1.0f)));
+                branch(mb, t, t + d * rng.range(0.6f, 1.4f), 0.025f, 0.006f, 3, glm::vec3(0));
+            }
+        mb.texture = -1;
+        return;
+    }
+    mb.texture = -1;
+
+    const float cardSize = L.cardSize * rng.range(0.9f, 1.12f) * std::sqrt(std::max(R, 1.0f) / 3.0f);
+    for (const glm::vec3& t : tips)
+        for (int k = 0; k < 3; ++k) {
+            if (!rng.chance(L.leafShare))
+                continue;
+            crownCard(mb, rng, crown, t + glm::vec3(rng.range(-0.6f, 0.6f), rng.range(-0.3f, 0.5f), rng.range(-0.6f, 0.6f)),
+                      cardSize, L.leafCell, leafColour(L, rng), s.leaves);
+        }
+    const int fill = int(95.0f * L.density * L.leafShare * (R / 3.0f) * (R / 3.0f) * std::clamp(Rv / R, 0.6f, 1.6f));
+    for (int i = 0, tries = 0; i < fill && tries < fill * 4; ++tries) {
+        glm::vec3 d(rng.range(-1.0f, 1.0f), rng.range(-1.0f, 1.0f), rng.range(-1.0f, 1.0f));
+        if (glm::length(d) > 1.0f || glm::length(d) < 0.05f)
+            continue;
+        ++i;
+        d = glm::normalize(d) * std::pow(rng.range(0.25f, 1.0f), 0.45f);
+        if (d.y < -0.55f)
+            d.y *= 0.6f; // flatter underneath
+        const float w = crownWidthAt(L, d.y);
+        crownCard(mb, rng, crown, crown.centre + glm::vec3(d.x * w, d.y, d.z * w) * crown.radii * 0.9f, cardSize, L.leafCell,
+                  leafColour(L, rng), s.leaves);
+    }
+}
+
+// How far a conifer's branches reach at a height (t: 0 bottom of the crown .. 1 the top).
+float coniferReach(const SpeciesLook& L, float t)
+{
+    const float spire = std::pow(std::max(1.0f - t, 0.0f), 0.85f);
+    const float round = std::pow(std::max(1.0f - t * t * t, 0.0f), 0.5f) * (0.75f + 0.25f * (1.0f - t));
+    return glm::mix(spire, round, L.topRound);
+}
+
+void coniferSpecies(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& L, uint64_t seed, int lod)
+{
+    Random rng(seed);
+    const Surfaces& s = surfaces();
+    const float H = L.height * rng.range(0.92f, 1.06f);
+    const float R = H * L.coniferWidth * rng.range(0.88f, 1.12f);
+    const float trunkR = (0.08f + H * 0.012f) * L.trunkGirth;
+    const glm::vec3 bark = barkColour(L);
+    const glm::vec3 needles = L.leafTint * L.sprayDark * rng.range(0.88f, 1.12f);
+    const float y0 = H * rng.range(0.1f, 0.18f);
+
+    if (lod == 2) {
+        // Two or three jagged tiers: a spiky outline in a few dozen triangles.
+        const int tiers = L.topRound > 0.5f ? 3 : 2;
+        for (int t = 0; t < tiers; ++t) {
+            const float u0 = float(t) / float(tiers), u1 = float(t + 1) / float(tiers);
+            const float ya = y0 + (H - y0) * u0 * 0.85f, yb = y0 + (H - y0) * std::min(u1 + 0.25f, 1.0f);
+            const float rr = R * coniferReach(L, u0) * rng.range(0.9f, 1.05f);
+            // Untextured: the leaf atlas's needle green times the species' tint.
+            const glm::vec3 col = glm::vec3(0.13f, 0.23f, 0.12f) * needles * (0.8f + 0.2f * u0);
+            const uint32_t apex = mb.vertex({base + glm::vec3(0, yb, 0), {0, 1, 0}, col, float(Material::Foliage)});
+            const int n = 7;
+            uint32_t first = 0;
+            for (int i = 0; i < n; ++i) {
+                const float a = 6.2831853f * float(i) / float(n) + float(t) * 0.4f;
+                const glm::vec3 radial(std::cos(a), 0.0f, std::sin(a));
+                const uint32_t v = mb.vertex({base + radial * rr * rng.range(0.85f, 1.1f) + glm::vec3(0, ya - rr * L.droop * 0.5f, 0),
+                                              glm::normalize(radial + glm::vec3(0, 0.7f, 0)), col * 0.8f, float(Material::Foliage)});
+                if (i == 0)
+                    first = v;
+                else
+                    mb.addTriangle(apex, v, v - 1);
+            }
+            mb.addTriangle(apex, first, first + uint32_t(n - 1));
+        }
+        return;
+    }
+
+    trunkTexture(mb, L);
+    if (lod == 1) {
+        mb.cylinder(base, trunkR, H * 0.45f, bark, Material::Plain, 4, false, false);
+        mb.texture = -1;
+        const int tiers = 5;
+        for (int t = 0; t < tiers; ++t) {
+            const float u = (float(t) + 0.3f) / float(tiers);
+            const float y = y0 + (H - y0) * u * 0.92f;
+            const float rr = std::max(R * coniferReach(L, u), 0.4f);
+            for (int k = 0; k < 4; ++k) {
+                const float a = float(k) * 1.5708f + float(t) * 0.7f;
+                const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
+                const glm::vec3 side(-out.z, 0.0f, out.x);
+                const glm::vec3 c = base + glm::vec3(0, y - rr * L.droop * 0.4f, 0) + out * rr * 0.45f;
+                const glm::vec3 shade = glm::normalize(out + glm::vec3(0, 0.6f, 0));
+                card(mb, c, side * rr * 0.62f, (glm::vec3(0, 0.75f, 0) - out * 0.55f) * rr * 0.75f, L.leafCell, shade,
+                     needles * (0.72f + 0.12f * u), s.leaves);
+            }
+        }
+        return;
+    }
+
+    mb.loft({{base - glm::vec3(0, 0.1f, 0), trunkR * 1.4f, trunkR * 1.4f, bark},
+             {base + glm::vec3(0, 0.4f, 0), trunkR, trunkR, bark},
+             {base + glm::vec3(0, H, 0), 0.02f, 0.02f, bark}},
+            {1, 0, 0}, {0, 0, -1}, 7, Material::Plain, false, true);
+    const float step = std::max(0.45f, H * L.whorlGap);
+    for (float y = y0; y < H * 0.97f; y += step * rng.range(0.85f, 1.15f)) {
+        const float t = (y - y0) / (H - y0);
+        if (t > 0.1f && t < 0.85f && rng.chance(L.tierSkip))
+            continue; // white pine: open gaps between its tiers
+        const float len = R * coniferReach(L, t) + 0.3f;
+        const int n = t > 0.8f ? 3 : rng.range(4, 6);
+        const float spin = rng.range(0.0f, 6.2831853f);
+        for (int k = 0; k < n; ++k) {
+            const float a = spin + 6.2831853f * float(k) / float(n) + rng.range(-0.3f, 0.3f);
+            const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
+            const glm::vec3 side(-out.z, 0.0f, out.x);
+            const glm::vec3 from = base + glm::vec3(0, y, 0);
+            const float droop = rng.range(0.6f, 1.4f) * L.droop * len * (1.0f - t * 0.6f);
+            const glm::vec3 to = from + out * len + glm::vec3(0, -droop + 0.1f * len * t, 0);
+            trunkTexture(mb, L);
+            if (len > 0.8f)
+                branch(mb, from, to, trunkR * 0.3f, 0.01f, 3, glm::vec3(0, 0.08f * len, 0));
+            mb.texture = -1;
+            // Sprays along the branch: one lying flat, one across it, and on
+            // long branches a second pair further out (fuller, less skeletal).
+            const glm::vec3 shadeN = glm::normalize(out * 0.8f + glm::vec3(0, 0.7f + t * 0.3f, 0));
+            const glm::vec3 col = needles * (0.62f + 0.38f * std::clamp(0.3f + t, 0.0f, 1.0f)) * rng.range(0.9f, 1.1f);
+            const int sprays = len > 2.2f ? 2 : 1;
+            for (int q = 0; q < sprays; ++q) {
+                const float f0 = sprays == 1 ? 0.5f : (q == 0 ? 0.35f : 0.75f);
+                const glm::vec3 mid = glm::mix(from, to, f0) + glm::vec3(0, 0.05f * len, 0);
+                const glm::vec3 along = (to - from) * (0.6f / float(sprays));
+                const float w = std::max(0.35f, len * L.sprayWidth);
+                card(mb, mid, side * w * 0.5f, along, L.leafCell, shadeN, col, s.leaves);
+                card(mb, mid + glm::vec3(0, 0.05f, 0), glm::vec3(0, w * 0.4f, 0), along * 0.9f, L.leafCell, shadeN, col * 0.92f, s.leaves);
+            }
+        }
+    }
+    const glm::vec3 apex = base + glm::vec3(0, H, 0);
+    card(mb, apex - glm::vec3(0, 0.45f, 0), glm::vec3(0.25f, 0, 0), glm::vec3(0, 0.55f, 0), L.leafCell, glm::vec3(0, 1, 0), needles * 0.95f, s.leaves);
+    card(mb, apex - glm::vec3(0, 0.45f, 0), glm::vec3(0, 0, 0.25f), glm::vec3(0, 0.55f, 0), L.leafCell, glm::vec3(0, 1, 0), needles * 0.95f, s.leaves);
+}
+
+} // namespace
+
+void speciesTree(MeshBuilder& mb, glm::vec3 base, const SpeciesLook& look, uint64_t seed, int lod)
+{
+    if (look.conifer)
+        coniferSpecies(mb, base, look, seed, lod);
+    else
+        broadleafSpecies(mb, base, look, seed, lod);
+    mb.texture = -1;
+}
+
 void bush(MeshBuilder& mb, glm::vec3 base, float radius, uint64_t seed)
 {
     Random rng(seed);

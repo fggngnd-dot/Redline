@@ -101,6 +101,7 @@
 #include "Clutter.h"
 #include "Grass.h"
 #include "trees/TreeField.h"
+#include "trees/Impostors.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -160,6 +161,11 @@
 #include "hud/Hud.h"
 #include "story/MissionView.h"
 #include "story/MissionVoice.h"
+#include "phone/Phone.h"
+#include "phone/PhoneContent.h"
+#include "phone/PhoneProp.h"
+#include "phone/PhoneView.h"
+#include "phone/PhoneWorld.h"
 #include "story/Missions.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
@@ -372,6 +378,10 @@ bool writeRadioDemo(const std::string& path)
 //   --aurora A / --clouds C    force the northern lights (0..1) / cloud cover (0 clear .. 1 overcast)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
+//   --phone FRAME              Teo takes his phone out at FRAME
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings (thread: Ma's texts)
+//   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
+//   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
 //   --wind X Z                 force the wind for everyone's hair (metres per second, east and south)
 //   --mute                     no sound
@@ -414,6 +424,8 @@ bool writeRadioDemo(const std::string& path)
 //   --roadblock F N            at frame F, two police cars stand across the road N junctions ahead (drive first: --drive)
 //   --air F                    at frame F the police helicopter is overhead (with --wanted 3 or more it stays)
 //   --air-cam D A H            film it from D metres, A degrees off its nose, H metres above it
+//   --army-air F               at frame F the National Guard's gunship is overhead (--air-cam films it instead)
+//   --army-roadblock F N       at frame F a Guard roadblock stands N junctions ahead (--roadblock-cam films it)
 //   --speed-trap F N           at frame F, a patrol car sits with its radar on N junctions ahead
 //   --roadblock-spikes         with --roadblock: a spike strip already out in front of it
 //   --roadblock-cam D A H L    with --roadblock: film it from D metres, A degrees off the way you'd come,
@@ -608,6 +620,10 @@ struct Options {
     long wheelAt = -1;
     int emote = -1;
     long emoteAt = -1;
+    long phoneAt = -1, phoneRingAt = -1, phone911At = -1;
+    int phone911 = 0;
+    bool phoneAnswer = false;
+    std::string phoneApp;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
     bool traffic = true;
@@ -651,6 +667,8 @@ struct Options {
     long trafficStopAt = -1;
     long roadblockAt = -1;
     long airAt = -1;
+    long armyAirAt = -1, armyBlockAt = -1; // six stars: Guard Six overhead / a Guard roadblock ahead, at that frame
+    int armyBlockBlocks = 3;
     bool airCam = false;
     float airCamAt[3] = {16.0f, 35.0f, -2.0f};
     long trapAt = -1;
@@ -910,6 +928,11 @@ Options parseOptions(int argc, char** argv)
             o.fireFor = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--dummies")) {
             o.dummies = true;
+        } else if (!std::strcmp(argv[i], "--army-air") && i + 1 < argc) {
+            o.armyAirAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
+            o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
+            o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
         } else {
             matched = false;
         }
@@ -964,6 +987,17 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--orbit") && i + 3 < argc) {
             for (float& v : o.orbit) v = std::strtof(argv[++i], nullptr);
             o.hasOrbit = true;
+        } else if (!std::strcmp(argv[i], "--phone") && i + 1 < argc) {
+            o.phoneAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-app") && i + 1 < argc) {
+            o.phoneApp = argv[++i];
+        } else if (!std::strcmp(argv[i], "--phone-ring") && i + 1 < argc) {
+            o.phoneRingAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--phone-answer")) {
+            o.phoneAnswer = true;
+        } else if (!std::strcmp(argv[i], "--phone-911") && i + 2 < argc) {
+            o.phone911 = int(std::strtol(argv[++i], nullptr, 10));
+            o.phone911At = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--emote") && i + 2 < argc) {
             o.emote = std::strtol(argv[++i], nullptr, 10);
             o.emoteAt = std::strtol(argv[++i], nullptr, 10);
@@ -1472,6 +1506,7 @@ int run(int argc, char** argv)
     // assets/CREDITS.md). They must be registered before any chunk is built.
     redline::TextureLibrary textureLibrary;
     sandbox::registerSurfaces(textureLibrary);
+    sandbox::trees::registerImpostors(textureLibrary); // far trees: their pictures, one atlas a season
     // Weathering masks (look step 10): only if the file is there, since a
     // missing file's stand-in would read as dirt everywhere.
     renderer.grimeLayer = opt.grime && redline::fileExists(redline::assetPath("textures/grime/grime_masks.png"))
@@ -1828,6 +1863,16 @@ int run(int argc, char** argv)
     sandbox::story::MissionView missionView;
     missionView.loadFonts();
     sandbox::story::MissionVoice missionVoice(opt.mute ? nullptr : audio.get());
+    // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
+    sandbox::phone::Phone phone;
+    sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
+    phoneView.loadHud();
+    sandbox::phone::PhoneProp phoneProp;
+    phoneProp.build();
+    sandbox::phone::PhoneContext phoneCtx;
+    uint32_t phoneSerial = 0x50000000u;
+    if (opt.phoneAt >= 0 || opt.phoneRingAt >= 0 || opt.phone911At >= 0)
+        phone.ambientCalls = false; // test runs: only what the flags ask for
     float playSeconds = 0.0f;
     std::string missionShown; // the mission whose lines were last made ahead of time
     bool missionWasFailed = false;
@@ -1843,7 +1888,8 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim](std::ostream& f) {
+        places->saveExtra = [&sim, &phone](std::ostream& f) {
+            phone.save(f);                   // Teo's phone: texts, settings
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -1854,7 +1900,9 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim](const std::string& line) {
+        places->loadExtra = [&sim, &phone](const std::string& line) {
+            if (phone.loadLine(line))
+                return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
                 sim.weather().loadLine(line))
@@ -2567,6 +2615,10 @@ int run(int argc, char** argv)
                           [&] { sim.services().requestSpeedTrap(2); });
             dev.addButton("WORLD", "Roadblock ahead", "Two cruisers across the road three junctions ahead, with an officer ready to throw spikes.",
                           [&] { sim.services().requestRoadblock(3, 2); });
+            dev.addButton("WORLD", "Guard roadblock ahead", "Six stars: three National Guard trucks across the road three junctions ahead, rifles up.",
+                          [&] { sim.services().requestRoadblock(3, 3, true); });
+            dev.addButton("WORLD", "Guard gunship overhead", "Guard Six over you right now, door gunner and all (it goes home unless you're at six stars).",
+                          [&] { sim.services().requestArmyAir(); });
             dev.addToggle("WORLD", "Dash cam at stops", "Cut to the patrol car's dash cam when you're pulled over (C switches during a stop).",
                           [&] { return stopView.dashCamAuto; }, [&](bool v) { stopView.dashCamAuto = v; });
             dev.addButton("WORLD", "Clear my record", "No warrants, no fines owed, no stolen cars on the hot sheet, a clean slate.",
@@ -3710,9 +3762,9 @@ int run(int argc, char** argv)
                 shotCam = true;
             }
         }
-        if (opt.airCam && opt.airAt >= 0 && frame > opt.airAt) {
+        if (opt.airCam && ((opt.airAt >= 0 && frame > opt.airAt) || (opt.armyAirAt >= 0 && frame > opt.armyAirAt))) {
             // Screenshot helper: the helicopter.
-            const sandbox::AirUnit& heli = sim.services().air();
+            const sandbox::AirUnit& heli = opt.armyAirAt >= 0 ? sim.services().armyAir() : sim.services().air();
             const float a = heli.yaw + glm::radians(opt.airCamAt[1]);
             flying = true;
             camera.position = heli.position + glm::vec3(std::sin(a) * opt.airCamAt[0], opt.airCamAt[2], std::cos(a) * opt.airCamAt[0]);
@@ -3720,7 +3772,8 @@ int run(int argc, char** argv)
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
         }
-        if (opt.roadblockCam && opt.roadblockAt >= 0 && frame > opt.roadblockAt && sim.services().roadblock().active) {
+        if (opt.roadblockCam && std::max(opt.roadblockAt, opt.armyBlockAt) >= 0 && frame > std::max(opt.roadblockAt, opt.armyBlockAt) &&
+            sim.services().roadblock().active) {
             // Screenshot helper: the roadblock, from the side the suspect comes up.
             const auto& b = sim.services().roadblock().at;
             const glm::vec2 look = b.centre - b.travel * opt.roadblockCamAt[3];
@@ -4021,6 +4074,10 @@ int run(int argc, char** argv)
             sim.services().patrolCars = opt.noPatrols || !patrolsOn ? 0 : 3;
             if (frame == opt.airAt)
                 sim.services().requestAir();
+            if (frame == opt.armyAirAt)
+                sim.services().requestArmyAir();
+            if (frame == opt.armyBlockAt)
+                sim.services().requestRoadblock(opt.armyBlockBlocks, 3, true);
             if (frame == opt.trapAt)
                 sim.services().requestSpeedTrap(opt.trapBlocks);
             if (frame == opt.roadblockAt)
@@ -4146,6 +4203,84 @@ int run(int argc, char** argv)
             }
             if (frame == opt.ragdollAt)
                 in.toggleRagdoll = true;
+        }
+        // Teo's phone (phone/Phone.h): Up arrow / D-pad up takes it out.
+        {
+            sandbox::Player& pl = sim.player();
+            const bool onFootNow = !flying && !driving && !boating && pl.state() == sandbox::Player::State::OnFoot;
+            const bool fighting = pl.fightStance.mode != sandbox::fight::Stance::Mode::Off;
+            const bool inVehicle = !flying && (driving || boating);
+            phoneCtx.time = sim.time();
+            phoneCtx.hour = float(std::fmod(sim.body().clock(), 24.0)); // the same clock as the HUD
+            {
+                const sandbox::hunting::GameDate d = sim.hunting().date();
+                phoneCtx.date = std::string(d.monthName()) + " " + std::to_string(d.dayOfMonth());
+            }
+            phoneCtx.onFoot = onFootNow;
+            phoneCtx.driving = inVehicle;
+            phoneCtx.canHold = (onFootNow || inVehicle) && !fighting && pl.emote.emote < 0 && !sim.dice().playerIn();
+            phoneCtx.busy = !frontEnd.playing() || mapOpen || (missions && missions->letterbox() > 0.5f) ||
+                            (missions && missions->current() && missionVoice.speaking());
+            phoneCtx.wanted = sim.services().wanted().stars();
+            phoneCtx.danger = phoneCtx.wanted > 0 || fighting;
+            phoneCtx.signal = sandbox::phone::signalBars(*world.world, sim.playerCar() ? sim.playerCar()->current.position : pl.feet());
+            phoneCtx.voiceBusy = missionVoice.speaking();
+            phoneCtx.storyFlag = [&story](const std::string& k) { return story.get(k) != 0; };
+            sandbox::phone::PhoneInput pin = phoneView.readInput(
+                window, !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open());
+            pin.forceAway = window.isMouseDown(redline::MouseButton::Right) || window.isMouseDown(redline::MouseButton::Left) ||
+                            combatView.wheelOpen();
+            if (frame == opt.phoneAt && opt.phoneApp.empty())
+                pin.toggle = true;
+            if (frame == opt.phoneRingAt)
+                phone.incomingCall("ma", sandbox::phone::content::incomingCall("ma", 1u, phoneCtx.hour));
+            if (opt.phoneAnswer && opt.phoneRingAt >= 0 && frame == opt.phoneRingAt + 60)
+                pin.toggle = true;
+            if (opt.phone911At >= 0 && frame == opt.phone911At)
+                phone.dialForTest911(opt.phone911, phoneCtx);
+            if (!opt.phoneApp.empty() && frame == opt.phoneAt)
+                phone.showForTest(opt.phoneApp);
+            sandbox::phone::PhoneOutput po;
+            const bool wasUp = phone.takesInput();
+            phone.step(pin, phoneCtx, float(dt), po);
+            if (phone.takesInput() != wasUp)
+                window.setBindings(phone.takesInput() ? sandbox::phone::PhoneView::phoneBindings(settings.bindings) : settings.bindings);
+            if (!warming)
+                phoneView.playSounds(phone, po);
+                phoneView.padFeel(window, phone, po, settings.vibration ? settings.vibrationStrength : 0.0f);
+            for (const sandbox::phone::CallLine& l : po.say) {
+                sandbox::story::SpokenLine sl;
+                const sandbox::phone::Contact* c = phone.contact(l.who);
+                sl.who = l.who == "teo" ? "Teo" : c ? c->name : l.who;
+                sl.cast = l.who;
+                sl.text = l.text;
+                sl.voice = l.who == "teo" ? 1 : c ? c->voice : 0;
+                sl.phone = l.who != "teo";
+                sl.duration = sandbox::phone::lineSeconds(l.text);
+                sl.serial = ++phoneSerial;
+                redline::log::info("[phone] " + sl.who + ": " + sl.text);
+                if (!warming)
+                    missionVoice.say(sl);
+                phoneView.setCaption(sl.who, sl.text, sl.duration + 0.4f);
+            }
+            if (po.stopVoice)
+                missionVoice.stop();
+            if (po.call911) {
+                const sandbox::EmergencyServices::PhoneCallAnswer a = sim.phone911(po.call911);
+                phone.emergencyAnswer(a.operatorLine);
+                phone.notify("911", a.banner);
+                redline::log::info("[phone] 911: " + a.banner);
+            }
+            pl.phoneRaise = phone.raise();
+            pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
+                                               phone.screen() == sandbox::phone::Screen::Call);
+            sim.playerOnPhone = inVehicle && phone.up() && !phone.onCall();
+            if (phone.takesInput()) {
+                // Phone in hand: no sprinting, jumping or ducking (the pad's A and B work the phone).
+                in.jump = false;
+                in.sprint = false;
+                in.crouch = false;
+            }
         }
         in.blast = window.wasKeyPressed(redline::Key::B) || frame == opt.blastAt;
         // On foot, the horn key says hello to the person in front (with Sprint held: needles them).
@@ -4635,11 +4770,21 @@ int run(int argc, char** argv)
                     g = sandbox::dice::gripsFor(pl.diceStance);
                 if (pl.emote.emote >= 0 && pl.emote.blend > 0.2f)
                     g = sandbox::motion::emoteGrips(sandbox::motion::Emote(pl.emote.emote), pl.emote.time);
+                if (pl.phoneRaise > 0.25f && sim.combat().current() == sandbox::combat::WeaponId::Fists)
+                    g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
             const redline::anim::DetailPose playerHands =
                 playerGrips.pose(humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig());
+            // The phone in his right hand.
+            if (sim.player().phoneRaise > 0.05f && sim.combat().current() == sandbox::combat::WeaponId::Fists) {
+                std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
+                for (int b = 0; b < redline::physics::BoneCount; ++b)
+                    core[size_t(b)] = bones[size_t(b)].at(blend);
+                phoneProp.draw(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
+                               sim.player().phoneRaise, sim.player().phoneAtEar, phone.settings.wallpaper, instances);
+            }
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
                                 &playerHands);
@@ -5132,16 +5277,26 @@ int run(int argc, char** argv)
             }
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
-        grass.draw(instances, viewPos);
+        const glm::vec3* forcedWind = opt.wind ? &opt.windVector : nullptr;
+        grass.draw(instances, viewPos, environment.time, forcedWind);
         {
             redline::profile::Scope scope("trees");
+            trees.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
-            trees.draw(*world.world, streamer, viewPos, instances);
+            // Anything pushing through the woods shakes the trees it touches.
+            std::vector<sandbox::trees::Bumper> movers;
+            movers.push_back({sim.player().feet() + glm::vec3(0.0f, 0.9f, 0.0f), sim.player().velocity(), 0.35f});
+            for (const auto& car : sim.cars().cars())
+                if (car && car->vehicle && glm::distance(car->vehicle->state().position, viewPos) < 200.0f)
+                    movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
+            trees.bump(*world.world, movers, environment.time);
+            trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
-                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu\n", frame, ts.blocks,
-                            ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks);
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
+                            frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
+                            ts.farTriangles, ts.shaking);
             }
         }
         if (opt.clutter) {
@@ -5325,6 +5480,8 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         emoteWheel.drawHud(renderer, size);
+        if (!flying && !warming && !hideHud)
+            phoneView.drawHud(renderer, size, phone, phoneCtx);
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
@@ -5426,8 +5583,9 @@ int run(int argc, char** argv)
                 live.hot = wl.hot(sim.time());
                 live.searchCentre = {wl.lastKnown().x, wl.lastKnown().z};
                 live.searchRadius = wl.searchRadius(sim.time());
-                if (const auto& air = sim.services().air(); air.phase != sandbox::AirUnit::Phase::Parked)
-                    live.police.push_back({air.position.x, air.position.z});
+                for (const sandbox::AirUnit* air : {&sim.services().air(), &sim.services().armyAir()})
+                    if (air->phase != sandbox::AirUnit::Phase::Parked)
+                        live.police.push_back({air->position.x, air->position.z});
                 for (const auto& u : sim.services().units()) {
                     if (u->kind != sandbox::UnitKind::Police || u->agent == 0)
                         continue;
@@ -5590,7 +5748,11 @@ int run(int argc, char** argv)
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             {
-                const sandbox::AirUnit& air = sim.services().air();
+                // One rotor voice: whichever machine is flying nearer.
+                const sandbox::AirUnit& police = sim.services().air(), &guard = sim.services().armyAir();
+                const bool guardNearer = guard.rotor > 0.0f &&
+                                         (police.rotor <= 0.0f || glm::length(guard.position - viewPos) < glm::length(police.position - viewPos));
+                const sandbox::AirUnit& air = guardNearer ? guard : police;
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }

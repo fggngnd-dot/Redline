@@ -6,7 +6,9 @@
 //     cruiser PITs a fleeing car, a strip lets its tyres down one by one, a
 //     roadblock throws its spikes, cars already on their way get ahead of a
 //     long chase and block the road, and a suspect who stops is boxed in and
-//     pulled out of the car.
+//     pulled out of the car;
+//   * six stars: the National Guard's gunship flies in from Fort Ironclad and its
+//     door gunner fires, and a Guard roadblock shoots instead of throwing spikes.
 //
 // Run RedlinePursuitChecks; it prints what happened and returns non-zero if
 // any check failed. PURSUIT_VERBOSE=1 also prints the chase twice a second.
@@ -430,6 +432,82 @@ int main(int argc, char** argv)
         services.standDown();
         took = run(sim, 300.0f, idleInput, [&] { return air.phase == AirUnit::Phase::Parked; });
         check(air.phase == AirUnit::Phase::Parked, "called off, it flies home and lands (seconds)", took);
+        services.arrests = true;
+        sim.godMode = false;
+    }
+
+    if (scene("A Guard roadblock (six stars)")) {
+        startAt(45.0f);
+        sim.godMode = true; // (the soldiers shoot)
+        services.requestRoadblock(4, 3, true);
+        sim.reportPlayer(6);
+        run(sim, 10.0f, brakeInput);
+        int across = 0, soldiers = 0, guard = 0;
+        for (const auto& u : services.units())
+            if (u->phase == ServiceUnit::Phase::Blocking) {
+                guard += u->army;
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == u->agent && a->hold)
+                        ++across;
+                soldiers += u->crewOut ? int(u->crew.size()) : 0;
+            }
+        check(services.roadblock().army && guard == 3, "three Guard trucks were sent", guard);
+        check(across == 3, "all three stand across the road", across);
+        check(soldiers >= 9, "their soldiers are out behind them", soldiers);
+        const int spikedBefore = services.timesSpiked();
+        run(sim, 20.0f, Driver{sim, lane, dir, 14.0f}, [&] { return services.roadblock().roundsFired >= 6; });
+        check(services.roadblock().roundsFired >= 6, "they open fire as the car comes up (rounds)", services.roadblock().roundsFired);
+        check(services.roadblock().strip == 0 && services.timesSpiked() == spikedBefore, "with rifles, not spikes", services.roadblock().strip);
+        services.standDown();
+        run(sim, 5.0f, brakeInput);
+        sim.godMode = false;
+    }
+
+    if (scene("The Guard's gunship (six stars)")) {
+        startAt(14.0f);
+        sim.reportPlayer(6);
+        sim.godMode = true;
+        services.arrests = false;
+        const auto& guard = services.armyAir();
+        const int before = guard.sorties;
+        float took = run(sim, 360.0f, brakeInput, [&] {
+            services.wanted().sighting(sim.playerCar() ? sim.playerCar()->current.position : home, sim.time(), {});
+            return guard.phase == AirUnit::Phase::OnStation;
+        });
+        check(guard.based && guard.army, "Guard Six is based at Fort Ironclad", 0);
+        check(guard.phase == AirUnit::Phase::OnStation && guard.sorties == before + 1, "at six stars it took off and flew in (seconds)", took);
+        check(heard("Guard Six"), "the dispatcher calls it in", 0);
+        // Down the long street: it keeps with the car, clear of the roofs and of Air One, and the door gunner fires.
+        startAt(14.0f);
+        sim.reportPlayer(6);
+        services.requestAir();
+        services.requestArmyAir();
+        const int shotsBefore = guard.shotsFired;
+        float lowest = 1e9f, closest = 1e9f, furthest = 0.0f;
+        int steps = 0;
+        run(sim, 25.0f, Driver{sim, lane, dir, 14.0f}, [&] {
+            const glm::vec3 p = guard.position, q = guard.previousPosition;
+            if (steps > 2 && sim.physics().castRay(q, p).hit)
+                lowest = -1.0f;
+            if (const auto down = sim.physics().castRay(p, p - glm::vec3(0, 400, 0)); down.hit)
+                lowest = std::min(lowest, down.fraction * 400.0f);
+            if (services.air().phase == AirUnit::Phase::OnStation)
+                closest = std::min(closest, glm::length(p - services.air().position));
+            if (sim.playerCar())
+                furthest = std::max(furthest, glm::length(glm::vec2(p.x - sim.playerCar()->current.position.x, p.z - sim.playerCar()->current.position.z)));
+            if (std::getenv("PURSUIT_VERBOSE") && steps % 60 == 0)
+                std::printf("      guard phase %d eyes %d spotted %.2f shots %d dist %.0f\n", int(guard.phase), int(guard.eyesOn), double(guard.spotted),
+                            guard.shotsFired, double(glm::length(p - sim.player().feet())));
+            ++steps;
+            return false;
+        });
+        check(lowest > 8.0f, "flying clear of every roof (metres)", lowest);
+        check(closest > 15.0f, "never on top of Air One (metres)", closest);
+        check(furthest < 280.0f, "it stays with the chase (metres)", furthest);
+        check(guard.shotsFired > shotsBefore, "the door gunner fires on the car (rounds)", guard.shotsFired - shotsBefore);
+        services.standDown();
+        took = run(sim, 30.0f, idleInput, [&] { return guard.phase == AirUnit::Phase::Returning; });
+        check(guard.phase == AirUnit::Phase::Returning, "called off, it heads home (seconds)", took);
         services.arrests = true;
         sim.godMode = false;
     }
