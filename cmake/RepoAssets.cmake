@@ -3,11 +3,17 @@
 #   assets/textures/...         e.g. the weathering masks (tools/blender/bake_grime.py)
 #   assets/models/redline_props street props modelled and baked in Blender
 #                               (tools/blender/make_street_props.py)
+#   assets/characters/<name>/   character packs: shape + baked skin maps
+#                               (tools/characters/build_character.py)
 file(GLOB_RECURSE REDLINE_REPO_ASSETS CONFIGURE_DEPENDS
      "${CMAKE_SOURCE_DIR}/assets/textures/*.png"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.gltf"
      "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.bin"
-     "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.png")
+     "${CMAKE_SOURCE_DIR}/assets/models/redline_props/*.png"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.char"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.target"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.faceuv"
+     "${CMAKE_SOURCE_DIR}/assets/characters/*.jpg")
 foreach(_file ${REDLINE_REPO_ASSETS})
     file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}/assets" "${_file}")
     configure_file("${_file}" "${CMAKE_BINARY_DIR}/bin/assets/${_rel}" COPYONLY)
