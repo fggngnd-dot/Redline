@@ -77,6 +77,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
 #include "destruction/HeroView.h"
@@ -468,6 +469,7 @@ struct Options {
     int walk = 0;
     long ragdollAt = -1;
     long blastAt = -1;
+    float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
@@ -719,6 +721,8 @@ Options parseOptions(int argc, char** argv)
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
             o.blastAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--blast-ahead") && i + 1 < argc) {
+            o.blastAhead = std::clamp(std::strtof(argv[++i], nullptr), 1.0f, 200.0f);
         } else if (!std::strcmp(argv[i], "--fall") && i + 1 < argc) {
             o.fall = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--pause-at") && i + 1 < argc) {
@@ -1483,6 +1487,7 @@ int run(int argc, char** argv)
     if (opt.fall > 0.0f)
         sim.spawnPlayer(sim.player().feet() + glm::vec3(0.0f, opt.fall, 0.0f), sim.player().yaw());
     sim.trafficEnabled = opt.traffic;
+    sim.blastAhead = opt.blastAhead;
     sim.pedestriansEnabled = opt.people;
     sim.setTime(opt.clock);
 
@@ -1494,6 +1499,7 @@ int run(int argc, char** argv)
     sandbox::gore::GoreView goreView;
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
+    sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
@@ -2806,6 +2812,7 @@ int run(int argc, char** argv)
                 goreView.clear();
                 destructionView.clear();
                 fuelView.clear();
+                explosionFx.clear();
                 nuclearView.clear();
                 constructionView.clear();
                 heroView.clear();
@@ -4773,6 +4780,10 @@ int run(int argc, char** argv)
         serviceView.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
         serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
+        // Explosions: flash, spark star, fireball and mushroom, burning debris, smoke, scorch marks.
+        explosionFx.step(float(sim.time()));
+        explosionFx.draw(viewPos, float(sim.time()), instances, &renderer.localLights);
+        mainHud.blastFlash = explosionFx.screenFlash(viewPos, float(sim.time()));
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
         // Dice on the kerb, the money down, the stoops.
@@ -5389,10 +5400,13 @@ int run(int argc, char** argv)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                const redline::physics::RayHit ground =
+                    sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
+                explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));
                 trauma.felt(e.position, viewPos, std::clamp(0.35f + e.radius / 10.0f, 0.3f, 1.0f), e.radius * 12.0f + 30.0f);
                 beats.event(sandbox::ActionBeats::Kind::Blast, e.position, e.radius);
             }
-            worldAudio.explosions(blasts, viewPos, right);
+            worldAudio.explosions(blasts, viewPos, right, paused ? 0.0f : dt);
             std::vector<sandbox::WorldAudio::Crumble> crumbles;
             for (const auto& e : destructionEvents) {
                 using K = sandbox::destruction::DestructionEvent::Kind;

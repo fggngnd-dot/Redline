@@ -250,6 +250,7 @@ public:
     bool bodyEnabled = true;
     // Dev menu: nothing can hurt or kill the player (gunfire, falls, crashes, animals, the body giving out).
     bool godMode = false;
+    float blastAhead = 3.5f; // metres in front of Teo the B key's blast goes off (--blast-ahead)
 
     // Hand-to-hand fighting (fight/FightSystem.h): punches, kicks, grapples,
     // brawls, disarms, dropped weapons.

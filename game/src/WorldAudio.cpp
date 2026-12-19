@@ -329,6 +329,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         }
     m_el = bank.takes("amb/el_train");
     m_bang = bank.takes("fire/explosion");
+    m_clatter = bank.takes("cars/crash_light"); // real recordings of metal hitting metal and road
     m_bangFar = bank.takes("fire/explosion_far");
     m_collapseHouse = bank.takes("collapse/house");
     m_collapseMasonry = bank.takes("collapse/masonry");
@@ -588,7 +589,7 @@ void WorldAudio::fuel(const std::vector<fuel::FuelEvent>& events, const glm::vec
     }
 }
 
-void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right)
+void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& listener, const glm::vec3& right, float dt)
 {
     for (const Blast& b : blasts) {
         const float size = std::clamp(b.radius * b.strength / 140.0f, 0.15f, 1.2f); // a car's tank ~1
@@ -596,7 +597,22 @@ void WorldAudio::explosions(const std::vector<Blast>& blasts, const glm::vec3& l
         const bool far = dist > 280.0f;
         const auto& takes = far && !m_bangFar.empty() ? m_bangFar : m_bang;
         oneShot(takes, b.position, (far ? 2.2f : 1.3f) * size, 1.05f - 0.15f * size, listener, right, 3000.0f);
+        // The pieces come down around it over the next second or two (GTA 6 reference: debris
+        // clatter about every half second under the fire's roar).
+        if (!far && !m_clatter.empty() && m_clatters.size() < 12)
+            for (int i = 0; i < 3; ++i) {
+                const float a = 6.2831853f * unit(m_seed);
+                const float r = 3.0f + 6.0f * unit(m_seed);
+                m_clatters.push_back({b.position + glm::vec3(std::cos(a) * r, 0.0f, std::sin(a) * r), 0.7f + 0.55f * float(i) + 0.3f * unit(m_seed),
+                                      0.5f * size + 0.15f});
+            }
     }
+    for (Clatter& c : m_clatters) {
+        c.in -= dt;
+        if (c.in <= 0.0f)
+            oneShot(m_clatter, c.at, c.gain, 0.8f + 0.35f * unit(m_seed), listener, right, 160.0f);
+    }
+    m_clatters.erase(std::remove_if(m_clatters.begin(), m_clatters.end(), [](const Clatter& c) { return c.in <= 0.0f; }), m_clatters.end());
 }
 
 void WorldAudio::destruction(const std::vector<Crumble>& events, const glm::vec3& listener, const glm::vec3& right, float dt)
