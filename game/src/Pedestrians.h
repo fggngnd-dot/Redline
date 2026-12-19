@@ -32,6 +32,7 @@
 #include "damage/Wounds.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
@@ -262,6 +263,10 @@ struct Pedestrian {
     float activityBlend = 0.0f;  // how far it's faded in (walking: the arms; standing: from the walk)
     motion::Prop carry = motion::Prop::None; // carried as they walk: a shopping bag, a box, a suitcase
     redline::anim::HandGrips hands; // what each hand is closed round (motion/Hands.h), easing between grips
+    // Switching what drives the pose (a new state or order): the old pose
+    // fades out of the new one instead of snapping (anim::PoseInertializer).
+    redline::anim::PoseInertializer inertia;
+    int poseSource = -1;
     motion::Gait style = motion::Gait::Normal; // their walk when nothing's wrong (cool, relaxed, sad...)
     bool jogger = false;
     uint32_t scene = 0;          // a scene they're part of (a group chatting, a busker's crowd...)

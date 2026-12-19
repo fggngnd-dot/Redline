@@ -1824,6 +1824,25 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     }
     if (p.wounds.hurt() || p.stagger > 0.0f)
         damage::applyWoundPose(pose, p.wounds, p.loco, std::clamp(p.stagger / 0.55f, 0.0f, 1.0f), p.staggerSide, p.staggerBack);
+    // Inertialization: when what drives the pose changes (state, orders, fight
+    // stance, an activity starting), the last pose eases into the new one.
+    {
+        const int source = int(p.state) * 4096 + int(p.orders.action) * 256 + int(p.stance.mode) * 16 +
+                           (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0);
+        bool near = true;
+        if (m_hasViewPoint) {
+            const glm::vec3 d = p.position - m_viewPoint;
+            near = glm::dot(d, d) < animationLodNear * animationLodNear;
+        }
+        if (!near) {
+            p.inertia.reset();
+        } else {
+            if (source != p.poseSource && p.poseSource >= 0 && p.recoverBlend >= 1.0f)
+                p.inertia.transition();
+            p.inertia.update(pose, dt);
+        }
+        p.poseSource = source;
+    }
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
     rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
     if (p.recoverBlend < 1.0f) {
