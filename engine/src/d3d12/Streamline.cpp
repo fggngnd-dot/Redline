@@ -494,7 +494,7 @@ void beginFrame(int reflexMode)
     g.frameBegun = true;
     if (g.reflex) {
         // Frame Generation needs Reflex on; otherwise the player's choice.
-        const int mode = g.fgLoaded && g.fgLastMode > 1 ? std::max(reflexMode, 1) : std::clamp(reflexMode, 0, 2);
+        const int mode = g.fgLoaded ? std::max(reflexMode, 1) : std::clamp(reflexMode, 0, 2);
         if (mode != g.reflexMode) {
             sl::ReflexOptions o{};
             o.mode = mode == 2 ? sl::ReflexMode::eLowLatencyWithBoost : mode == 1 ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
