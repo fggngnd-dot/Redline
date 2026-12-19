@@ -329,7 +329,7 @@ IDXGIFactory2* upgradeFactory(IDXGIFactory2* factory)
     if (!g.loaded || !factory)
         return factory;
     void* p = factory;
-    // On success p is the proxy (with its own reference); the original keeps ours.
+    // On success p is the proxy, which has taken over the reference passed in.
     if (g.api.upgradeInterface(&p) != sl::Result::eOk || !p) {
         log::warn("DLSS: couldn't upgrade the DXGI factory; DLSS off");
         unload();

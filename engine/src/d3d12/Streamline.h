@@ -45,8 +45,8 @@ bool available();
 // render-size picture itself. Lets CI's software renderer run the DLSS path.
 bool emulated();
 // Replaces `factory` with Streamline's proxy of it (same object when not
-// loaded). Make the swap chain through the result. The proxy holds a
-// reference of its own.
+// loaded). Make the swap chain through the result. Pass a reference you
+// own: the proxy takes it over, and you own the one returned.
 IDXGIFactory2* upgradeFactory(IDXGIFactory2* factory);
 
 // The size to draw the world at for this mode and output size. False if DLSS

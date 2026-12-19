@@ -855,11 +855,8 @@ void D3D12Renderer::createSwapChain(Window& window)
     if (streamline::loaded()) {
         // Through Streamline's proxy factory, so it sees the swap chain (and
         // every Present): manual hooking needs that once per frame.
-        IDXGIFactory2* proxy = streamline::upgradeFactory(factory.Get());
-        if (proxy != factory.Get()) {
-            factory.Reset();
-            factory.Attach(proxy);
-        }
+        // The proxy takes over our reference to the real factory.
+        factory.Attach(streamline::upgradeFactory(factory.Detach()));
     }
     check(factory->CreateSwapChainForHwnd(m_queue.Get(), hwnd, &sd, nullptr, nullptr, &sc1), "CreateSwapChainForHwnd");
     dlssSupported = streamline::available();
