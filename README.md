@@ -435,7 +435,8 @@ comes is the nearest, from a real station, through real traffic.
   three stars, cars that are still on their way to you are sent to get ahead
   instead: an officer waits with a spike strip and throws it across your lanes
   as you come up. From four stars two cars close the whole road, just past a
-  junction, so the side street is your way out if you're quick. Quills let a
+  junction, so the side street is your way out if you're quick (if only one
+  can get there before you, it takes your half). Quills let a
   tyre down over several seconds, one by one, and they don't care whose tyre
   it is: yours, a cruiser's, or some commuter's. Stop the car with officers
   about and they box you in, walk up and pull you out of it. Every car in a

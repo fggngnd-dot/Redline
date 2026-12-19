@@ -382,29 +382,55 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
     const int stars = m_wanted.stars();
 
     if (!m_block.active) {
-        if (!tactics || stars < 3 || !m_wanted.active() || !m_wanted.hot(time) || !player.car || speed < 8.0f || time < m_block.nextAt ||
-            m_mode == DispatchMode::Down)
+        if (!tactics || stars < 3 || !m_wanted.active() || !m_wanted.hot(time) || !player.car || speed < 8.0f ||
+            m_mode == DispatchMode::Down) {
+            m_block.lookAt = 0;
+            m_block.lone = false;
             return;
-        m_block.nextAt = time + 1.0f; // look again in a second if nothing suits
+        }
+        if (time < m_block.nextAt)
+            return;
         // Far enough ahead that a car still on its way can be there first.
-        const int want = stars >= 4 ? 2 : 1;
-        for (int blocks = 3; blocks <= 12; ++blocks) {
+        const int want = stars >= 4 && !m_block.lone ? 2 : 1;
+        // One junction at a time, a tenth of a second apart: each needs routes worked
+        // out across the whole map, and all ten at once would drop a frame.
+        {
+            const int blocks = std::max(m_block.lookAt, 3);
             const pursuit::BlockPoint p = pursuit::blockPoint(w, at, v, blocks);
-            if (!p.found)
-                break;
-            const float suspect = p.distance / std::max(speed, 12.0f);
-            std::vector<ServiceUnit*> able;
+            if (!p.found || blocks > 12) {
+                m_block.lookAt = 0;
+                m_block.lone = want > 1; // no two cars can: would one, across the suspect's own lanes?
+                m_block.nextAt = time + (m_block.lone ? 0.1f : 1.0f); // nothing suits: look again in a second
+                return;
+            }
+            m_block.lookAt = blocks + 1;
+            const float suspect = p.distance / std::max(speed + 3.0f, 17.0f); // (they may well speed up)
+            constexpr float kSetUp = 9.0f; // seconds
+            std::vector<std::pair<float, ServiceUnit*>> able;
             for (const auto& u : m_units) {
                 const TrafficAgent* a = traffic.findAgent(u->agent);
                 if (u->kind != UnitKind::Police || u->k9 || u->patrol || u->incident != 0 || u->phase != P::Driving || u->crewOut || !a || a->car ||
                     a->mode != TrafficAgent::Mode::Driving)
                     continue; // (a car you can already see stays on the chase)
-                // Lights and siren run a bit over the limits driveTime() assumes; then they need time to set up.
-                if (traffic.driveTime(w, {a->position.x, a->position.z}, p.centre) * 0.75f + 5.0f < suspect)
-                    able.push_back(u.get());
+                // Even flat out in a straight line it's too far: no need for a route.
+                if (glm::length(glm::vec2(a->position.x, a->position.z) - p.centre) / 20.0f + kSetUp < suspect)
+                    able.push_back({0.0f, u.get()});
             }
+            if (int(able.size()) < want) {
+                m_block.nextAt = time; // cost nothing: on to the next one
+                return;
+            }
+            m_block.nextAt = time + 0.1f;
+            // Sirens beat the limits driveTime() assumes but slow for every junction, so it comes out
+            // about even. Then they need time to swing across the road and get out.
+            for (auto& [seconds, u] : able)
+                seconds = traffic.driveTime(w, *traffic.findAgent(u->agent), p.centre) + kSetUp;
+            std::erase_if(able, [&](const auto& c) { return c.first >= suspect; });
             if (int(able.size()) < want)
-                continue;
+                return;
+            std::sort(able.begin(), able.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            m_block.lookAt = 0;
+            m_block.lone = false;
             m_block.active = true;
             m_block.at = p;
             m_block.units.clear();
@@ -414,9 +440,9 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             m_block.strip = 0;
             m_block.set = false;
             for (int i = 0; i < want; ++i)
-                assignToBlock(w, traffic, *able[size_t(i)]);
+                assignToBlock(w, traffic, *able[size_t(i)].second);
             const std::string place = services::radioPlace(w, {p.centre.x, 0.0f, p.centre.y});
-            dispatchSays(time + 0.3f, callsign(*able[0]) + (want > 1 ? " and " + callsign(*able[1]) : std::string()) +
+            dispatchSays(time + 0.3f, callsign(*able[0].second) + (want > 1 ? " and " + callsign(*able[1].second) : std::string()) +
                                           radio::pick(m_radioSeed++, {", get ahead of him and set up a roadblock, ", ", I need a roadblock, "}) + place +
                                           ". Spikes are authorized.", true);
             return;
@@ -431,7 +457,7 @@ void EmergencyServices::stepRoadblock(const World& w, TrafficSystem& traffic, co
             if (u->id == id && u->phase == P::Blocking)
                 if (const TrafficAgent* a = traffic.findAgent(u->agent))
                     there += a->hold ? 1 : 0;
-    if (there > 0 && !m_block.set) {
+    if (there > 0 && there == int(m_block.units.size()) && !m_block.set) {
         m_block.set = true;
         ++m_block.setUp;
         for (const auto& u : m_units)
@@ -500,7 +526,7 @@ void EmergencyServices::blockingUnit(const World& w, TrafficSystem& traffic, Ped
     // Behind the cars, guns out; one of them by the kerb with the spikes.
     const glm::vec2 travel = m_block.at.travel, right = rightOf(travel);
     const float rw = w.roadWidth();
-    const bool wholeRoad = m_wanted.stars() >= 4 || m_block.staged;
+    const bool wholeRoad = m_block.units.size() > 1;
     // A lone car covers the suspect's own lanes, so the spikes come from the other side.
     const float side = wholeRoad ? 1.0f : -1.0f;
     const glm::vec2 line = m_block.at.centre - travel * (rw + 9.0f); // the near side of the junction

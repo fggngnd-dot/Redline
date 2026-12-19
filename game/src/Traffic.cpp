@@ -317,6 +317,25 @@ float TrafficSystem::driveTime(const World& w, glm::vec2 from, glm::vec2 to)
     return field->at(fx, fz);
 }
 
+float TrafficSystem::driveTime(const World& w, const TrafficAgent& a, glm::vec2 to)
+{
+    const auto field = routeTo(w, to);
+    if (!field)
+        return 1e30f;
+    // The junction it comes to next (the one after, if it's already turning).
+    int nx = a.lx, nz = a.lz;
+    Heading h = a.heading;
+    step(nx, nz, h);
+    if (a.pathS.size() >= 2 && a.s > a.pathS[1] - 6.0f && !a.deadEnd) {
+        h = a.next;
+        step(nx, nz, h);
+    }
+    const float getThere = glm::length(streets::junctionCentre(w, nx, nz) - glm::vec2(a.position.x, a.position.z)) / 12.5f;
+    if (nx + nz * field->side == field->target)
+        return getThere;
+    return getThere + std::min({field->at(nx, nz, h), field->at(nx, nz, turnLeft(h)), field->at(nx, nz, turnRight(h))});
+}
+
 void TrafficSystem::setDestination(const World& w, TrafficAgent& a, glm::vec2 destination, bool planned)
 {
     a.orders.active = true;

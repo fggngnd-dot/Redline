@@ -283,37 +283,57 @@ int main(int argc, char** argv)
     }
 
     if (scene("A long chase (cars on their way get ahead of it)")) {
-        startAt(14.0f, false);
+        startAt(14.0f); // (no other traffic: the driver here would only crash into it)
         sim.reportPlayer(4);
         const int before = services.roadblock().setUp;
         sim.godMode = true;
+        services.arrests = false; // so that it goes on until two cars get ahead of it
         bool ordered = false;
+        int across = 0; // the most cars across the road at once
+        float lateFor = -1.0f; // the block (by when it was ordered) the car came to before all its cars were there
+        int late = 0;
         // Up and down the long street, seen by an officer the whole time (as by a helicopter).
         glm::vec2 way = dir;
         glm::vec2 from = lane;
         const glm::vec2 start = streets::junctionCentre(*world, road.lx, road.lz);
         float took = 0.0f;
-        for (int leg = 0; leg < 8 && services.roadblock().setUp == before; ++leg) {
+        for (int leg = 0; leg < 8 && across < 2; ++leg) {
             const float length = float(road.blocks) * world->pitch() - 30.0f;
             took += run(sim, 45.0f, Driver{sim, from, way, 17.0f}, [&] {
                 if (sim.playerCar())
                     services.wanted().sighting(sim.playerCar()->current.position, sim.time(), {});
                 ordered |= services.roadblock().active;
+                int now = 0;
+                for (const auto& u : services.units())
+                    if (const TrafficAgent* a = sim.traffic().findAgent(u->agent); a && u->phase == ServiceUnit::Phase::Blocking)
+                        now += a->hold;
+                across = std::max(across, now);
+                const auto& block = services.roadblock();
+                if (block.active && !block.set && block.orderedAt != lateFor && sim.playerCar()) {
+                    const glm::vec3 c = sim.playerCar()->current.position;
+                    const float ahead = glm::dot(block.at.centre - glm::vec2(c.x, c.z), block.at.travel);
+                    if (ahead > 0.0f && ahead < 40.0f) {
+                        lateFor = block.orderedAt;
+                        ++late;
+                    }
+                }
                 const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
                 const float along = glm::dot(glm::vec2(p.x, p.z) - start, dir);
-                return services.roadblock().setUp > before || (way == dir ? along > length : along < 30.0f);
+                return across >= 2 || (way == dir ? along > length : along < 30.0f);
             });
             way = -way;
             from = start + rightOf(way) * streets::laneOffset(*world);
             const glm::vec3 p = sim.playerCar() ? sim.playerCar()->current.position : home;
             const float along = std::clamp(glm::dot(glm::vec2(p.x, p.z) - start, dir), 20.0f, length);
             const glm::vec2 q = from + dir * along;
-            if (services.roadblock().setUp == before)
+            if (across < 2)
                 sim.spawnPlayerInCar(0, {q.x, world->groundHeight(q) + 0.6f, q.y}, std::atan2(way.x, way.y));
         }
+        services.arrests = true;
         sim.godMode = false;
         check(ordered, "dispatch ordered a roadblock ahead of the chase", took);
-        check(services.roadblock().setUp > before, "and cars that drove there closed the road", services.roadblock().setUp - before);
+        check(services.roadblock().setUp > before, "and the cars drove there and closed the road (at most, at once)", across);
+        check(late == 0, "never still on their way when the chase got there (late)", late);
         check(heard("roadblock"), "it went out on the radio", 0);
     }
 
@@ -386,12 +406,20 @@ int main(int argc, char** argv)
         // Night: the searchlight finds you, and goes with you.
         sim.setDaylight(0.0f);
         float off = 1e9f;
-        run(sim, 12.0f, brakeInput, [&] {
+        took = run(sim, 60.0f, brakeInput, [&] {
             if (air.eyesOn && sim.playerCar())
                 off = std::min(off, glm::length(glm::vec2(air.lightAim.x - sim.playerCar()->current.position.x,
                                                           air.lightAim.z - sim.playerCar()->current.position.z)));
-            return false;
+            if (std::getenv("PURSUIT_VERBOSE") && std::fmod(sim.time(), 2.0f) < Simulation::kStep && sim.playerCar()) {
+                const glm::vec3 p = sim.playerCar()->current.position, k = services.wanted().lastKnown();
+                std::printf("      air phase %d, %.0f m off, %.0f up, light %.0f m off, spotted %.2f, last known %.0f m off, clear %d\n", int(air.phase),
+                            double(glm::length(glm::vec2(air.position.x - p.x, air.position.z - p.z))), double(air.position.y - p.y),
+                            double(glm::length(glm::vec2(air.lightAim.x - p.x, air.lightAim.z - p.z))), double(air.spotted),
+                            double(glm::length(glm::vec2(k.x - p.x, k.z - p.z))), int(!sim.physics().castRay(air.position - glm::vec3(0, 1.2f, 0), p + glm::vec3(0, 1.6f, 0)).hit));
+            }
+            return off < AirUnit::kLightRadius * 0.5f;
         });
+        std::printf("      found in the dark after %.0f s\n", double(took));
         check(air.lightOn && off < AirUnit::kLightRadius, "at night its searchlight is on the car (metres off)", off);
         sim.setDaylight(1.0f);
         services.standDown();

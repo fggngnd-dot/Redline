@@ -369,7 +369,9 @@ public:
     struct Roadblock {
         bool active = false;
         bool staged = false;  // laid out by a check or the dev menu
-        bool set = false;     // a car is across the road
+        bool set = false;     // every car sent is across the road
+        int lookAt = 0;       // planning: how many junctions ahead to try next (0: not looking)
+        bool lone = false;    // ... and settling for one car, since no two can make it
         bool spikes = false;
         pursuit::BlockPoint at;
         std::vector<uint32_t> units;
