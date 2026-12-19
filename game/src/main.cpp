@@ -338,6 +338,7 @@ bool writeRadioDemo(const std::string& path)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
 //   --doors-open F             ... with its doors held open F (0..1)
+//   --car-dirt F               ... that dirty (0 just washed .. 1 filthy)
 //   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
@@ -528,6 +529,7 @@ struct Options {
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
     float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    float carDirt = -1.0f;  // --car-dirt F: that car's road grime (0 clean .. 1 filthy)
     bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
     float steer = 0.0f;
@@ -783,6 +785,8 @@ Options parseOptions(int argc, char** argv)
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
             o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--car-dirt") && i + 1 < argc) {
+            o.carDirt = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
         } else if (!std::strcmp(argv[i], "--scissor-doors")) {
             o.scissorDoors = true;
         } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
@@ -3223,6 +3227,8 @@ int run(int argc, char** argv)
         if (sandbox::Car* c = sim.cars().spawn(model, 7u, at, yaw)) {
             c->someoneIn = true;
             c->keep = true;
+            if (opt.carDirt >= 0.0f)
+                c->dirt = opt.carDirt;
             if (opt.doorsOpen > 0.0f)
                 for (int k = 0; k < 4; ++k) {
                     c->openDoor(k, 1e9f);
@@ -5059,6 +5065,7 @@ int run(int argc, char** argv)
             if (c->driven && vs.braking) lights |= 2;
             if (c->driven && vs.reversing) lights |= 4;
             if (c->driven || c->someoneIn) lights |= 4096; // the ignition's on: the dash displays light up
+            lights |= int(std::lround(c->dirt * 7.0f)) << 13; // road grime (bits 13-15)
             if (c->isTrailer() && c->hitch->coupled())
                 if (const sandbox::Car* t = sim.cars().byId(c->hitch->tractor)) {
                     // A trailer's lamps are wired to the tractor's (the 7-way plug).

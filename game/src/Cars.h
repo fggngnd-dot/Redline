@@ -110,6 +110,7 @@ struct Car {
     std::array<float, 4> door{}, doorSpeed{}, doorTarget{}, doorHold{};
     void openDoor(int which, float hold) { if (which >= 0 && which < 4) { doorTarget[size_t(which)] = 1.0f; doorHold[size_t(which)] = hold; } }
     bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
+    float dirt = 0.0f;          // 0 just washed .. 1 filthy (drawn as road grime on the paint)
     bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.

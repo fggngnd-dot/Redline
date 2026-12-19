@@ -4256,7 +4256,32 @@ CarModelData buildCarModel(const CarDesign& d)
     // A Blender-built body (assets/cars/<slug>/), where the model has one: same lines, axles and seats.
     if (d.livery == Livery::None)
         loadCarPack(carSlug(d), out);
+    for (redline::MeshData* m : {&out.body, &out.bodyMid, &out.bodyFar})
+        addGrime(*m, out.shape, d.wheelRadius);
     return out;
+}
+
+void addGrime(redline::MeshData& m, const CarShape& sh, float wheelRadius)
+{
+    // Where road grime collects on the paint (the shader scales it by how dirty the car is):
+    // thick along the sills and the bottom of the doors and bumpers, sprayed up behind each
+    // wheel and round its arch, settled in the creases (a Blender-built body's paint carries
+    // its baked shadowing in its colour), a light film of dust everywhere else.
+    for (redline::Vertex& v : m.vertices) {
+        if (int(v.material + 0.5f) != int(redline::Material::Paint))
+            continue;
+        const glm::vec3 p = v.position + m.origin;
+        const float low = glm::clamp(1.0f - (p.y - 0.12f) / 0.45f, 0.0f, 1.0f);
+        float arch = 0.0f;
+        for (float az : {sh.frontAxleZ, sh.rearAxleZ}) {
+            const float d = glm::length(glm::vec2(p.y - wheelRadius, p.z - az));
+            const float behind = p.z < az ? 1.25f : 0.8f; // thrown back off the tread
+            arch = std::max(arch, glm::clamp(1.0f - (d - wheelRadius) / 0.4f, 0.0f, 1.0f) * behind);
+        }
+        const float lum = std::max(v.color.r, std::max(v.color.g, v.color.b));
+        const float crease = glm::clamp((0.5f - lum) / 0.35f, 0.0f, 1.0f);
+        v.uv.y = glm::clamp(0.12f + std::max(low * low * 0.95f, arch * 0.8f) + crease * 0.45f, 0.0f, 1.0f);
+    }
 }
 
 // --- Blender-built cars (tools/cars/build_car.py) ---

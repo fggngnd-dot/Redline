@@ -286,6 +286,15 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     car->model = model;
     car->paint = carPaint(carCatalogue()[size_t(model)], paint);
     car->paintPick = paint;
+    {
+        // How dirty it is: most cars a bit (a week of driving), a few just washed, a few filthy.
+        uint32_t h = car->id * 2654435761u ^ paint * 40503u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        const float u = float(h & 0xffffu) / 65535.0f;
+        car->dirt = u < 0.15f ? 0.0f : std::min(1.0f, 0.12f + 0.75f * u * u);
+    }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
@@ -475,6 +484,8 @@ void CarSystem::afterPhysics(float dt)
         const VehicleState& s = c->vehicle->state();
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
+        // Road grime builds up with the miles (filthy in a few hundred km of town driving).
+        c->dirt = std::min(1.0f, c->dirt + std::abs(s.forwardSpeed) * dt / 400000.0f);
         // The doors: a damped swing toward open or shut (a hand pushing it, the check strap
         // slowing it at the end), then held a moment before swinging shut again.
         for (size_t k = 0; k < 4; ++k) {
