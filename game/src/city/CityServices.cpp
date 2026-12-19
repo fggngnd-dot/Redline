@@ -1467,8 +1467,10 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             siteDirector(w, in, *traffic, *people);
             coronerDirector(w, in, *traffic, *people);
             mailDirector(w, in, *traffic, *people);
-            busDirector(w, in, *traffic);
-            landscapeDirector(w, in, *traffic, *people);
+            if (scheduledRuns) {
+                busDirector(w, in, *traffic);
+                landscapeDirector(w, in, *traffic, *people);
+            }
         }
     }
     // Tows waiting for a truck (one at a time).
