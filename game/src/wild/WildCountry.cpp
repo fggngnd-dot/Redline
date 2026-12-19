@@ -934,13 +934,8 @@ void wildBlockDetails(MeshBuilder& mb, const World& w, const BlockPlan& b, bool 
     };
     glm::vec2 p;
     float h;
-    // Rocks and logs are solid; the rest you push through.
-    const int rocks = rng.range(1, 3) + int(mountain * 9.0f);
-    for (int i = 0; i < rocks; ++i)
-        if (spot(p, h)) {
-            Random r(hashOf(b.seed, 78, i));
-            boulder(mb, {p.x, h + 0.1f, p.y}, r.range(0.35f, mountain > 0.4f ? 2.2f : 1.1f), r, false);
-        }
+    // Logs are solid; the rest you push through. The rocks are drawn by
+    // trees::RockField (and their collision added by ruralBlock).
     const int logs = cover > 0.35f ? rng.range(1, 3) : 0;
     for (int i = 0; i < logs; ++i)
         if (spot(p, h)) {
