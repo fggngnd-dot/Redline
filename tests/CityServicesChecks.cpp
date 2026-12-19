@@ -688,13 +688,27 @@ int main()
         });
         check(out > 0, "at night they come out round the carts", out);
         // Walk up on one: it bolts for its hole.
+        // (Pick one that's out and calm: passers-by or a car can have the whole
+        // block running at any one moment, so wait for one to settle.)
         uint32_t ratId = 0;
-        for (const Rat& r : city.rats())
-            if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
-                ratId = r.id;
-                sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
-                break;
-            }
+        auto pickCalm = [&] {
+            for (const Rat& r : city.rats())
+                if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
+                    ratId = r.id;
+                    sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
+                    return true;
+                }
+            return false;
+        };
+        if (!pickCalm())
+            run(sim, 30.0f, pickCalm);
+        if (!ratId) {
+            int states[4] = {0, 0, 0, 0};
+            for (const Rat& r : city.rats())
+                if (r.bx == bx && r.bz == bz)
+                    ++states[int(r.state)];
+            std::printf("    (no calm rat on the block: forage %d, pause %d, run %d, hidden %d)\n", states[0], states[1], states[2], states[3]);
+        }
         bool ran = false, hid = false;
         run(sim, 8.0f, [&] {
             for (const Rat& r : city.rats())
