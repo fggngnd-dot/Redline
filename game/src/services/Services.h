@@ -379,11 +379,14 @@ public:
         int lookAt = 0;       // planning: how many junctions ahead to try next (0: not looking)
         bool lone = false;    // ... and settling for one car, since no two can make it
         bool spikes = false;
+        bool army = false;    // six stars: National Guard trucks, soldiers firing from behind them (no spikes)
         pursuit::BlockPoint at;
         std::vector<uint32_t> units;
         float orderedAt = 0.0f, awaySince = -1.0f, nextAt = 0.0f, thrownAt = 0.0f;
         uint32_t strip = 0;   // the strip thrown from it (0: not yet)
         int setUp = 0;        // how many so far
+        int armySetUp = 0;    // ... of them the Guard's
+        int roundsFired = 0;  // soldiers firing from behind the trucks
     };
     const Roadblock& roadblock() const { return m_block; }
     const std::vector<pursuit::SpikeStrip>& spikeStrips() const { return m_strips; }
@@ -393,11 +396,20 @@ public:
     void pullSpikes(uint32_t id, float time);
     // Dev menu, flags and checks: a roadblock already standing `blocks` junctions
     // ahead of the way the player faces (its cars are put there, not driven in).
-    void requestRoadblock(int blocks, int cars) { m_blockRequest = blocks; m_blockRequestCars = cars; }
+    // army: the National Guard's (its trucks, its soldiers, rifles instead of spikes).
+    void requestRoadblock(int blocks, int cars, bool army = false)
+    {
+        m_blockRequest = blocks;
+        m_blockRequestCars = cars;
+        m_blockRequestArmy = army;
+    }
     // The police helicopter (AirSupport.h), from 3 stars.
     bool airSupport = true;
     const AirUnit& air() const { return m_air; }
     void requestAir() { m_airRequest = true; } // dev menu, flags and checks: overhead right now
+    // The National Guard's gunship (AirSupport.h), at six stars.
+    const AirUnit& armyAir() const { return m_armyAir; }
+    void requestArmyAir() { m_armyAirRequest = true; } // dev menu, flags and checks: overhead right now
     // ... and a patrol car parked with its radar on, `blocks` junctions ahead.
     void requestSpeedTrap(int blocks) { m_trapRequest = blocks; }
     // Police dogs and the scent they follow.
@@ -440,9 +452,11 @@ private:
     void stepRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, float time, ServiceEvents& out);
     void assignToBlock(const World& w, TrafficSystem& traffic, ServiceUnit& u);
     void endRoadblock(float time);
-    void blockingUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
-                      TrafficAgent& a, float time);
-    bool stageRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks, int cars, float time);
+    void blockingUnit(const World& w, TrafficSystem& traffic, PedestrianSystem& people, const redline::physics::PhysicsWorld& physics,
+                      const PlayerStatus& player, ServiceUnit& u, TrafficAgent& a, float time, float dt, ServiceEvents& out);
+    void blockFire(const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, ServiceUnit& u, Pedestrian& p, float time, float dt,
+                   ServiceEvents& out);
+    bool stageRoadblock(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks, int cars, float time, bool army = false);
     bool boxedIn(PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u, size_t member, float time, float dt, ServiceEvents& out);
     PitState m_pit;
     Roadblock m_block;
@@ -450,15 +464,18 @@ private:
     std::vector<pursuit::TyreLeak> m_leaks;
     uint32_t m_nextStrip = 1;
     int m_spiked = 0, m_blockRequest = 0, m_blockRequestCars = 0;
+    bool m_blockRequestArmy = false;
     float m_lastSpiked = -1e9f, m_boxedOnAir = -1e9f;
     float m_carStillFor = 0.0f; // seconds the suspect's car has been stopped
     float m_doorTimer = 0.0f, m_doorStep = -1.0f;
 
-    void stepAir(const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, float time, float dt);
-    void callAir(const World& w, const PlayerStatus& player);
+    void stepAir(AirUnit& a, bool& request, const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
+                 float time, float dt, ServiceEvents& out);
+    void callAir(AirUnit& a, const World& w, const PlayerStatus& player);
+    void airGunner(AirUnit& a, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player, float time, float dt, ServiceEvents& out);
     void stageSpeedTrap(const World& w, TrafficSystem& traffic, const PlayerStatus& player, int blocks);
-    AirUnit m_air;
-    bool m_airRequest = false;
+    AirUnit m_air, m_armyAir;
+    bool m_airRequest = false, m_armyAirRequest = false;
     int m_trapRequest = 0;
 
     // Traffic enforcement (TrafficStops.cpp): patrols, offences seen, the stop itself.
