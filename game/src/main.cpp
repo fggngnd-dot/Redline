@@ -95,6 +95,7 @@
 #include "GroundMeshes.h"
 #include "Clutter.h"
 #include "Grass.h"
+#include "trees/TreeField.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -164,6 +165,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <exception>
 #include <glm/glm.hpp>
@@ -286,8 +288,13 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
-//   --boat                     start at the helm of a boat at the Navel Pier marina (W/S throttle,
-//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it
+//   --boat [MODEL]             start at the helm of a boat at the Navel Pier marina (W/S throttle,
+//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it.
+//                              MODEL = 0..11 or part of its name (e.g. tug, taxi, canoe): one not tied up
+//                              in the marina waits in open water off the end of the pier
+//   --no-boat-traffic          no boats out on the lake round the player
+//   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
+//                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -493,6 +500,9 @@ struct Options {
     float steer = 0.0f;
     long brakeAt = -1;
     long handbrakeAt = -1;
+    long tyresAt = -1;   // --tyres-at F MASK STATE: at frame F, the player's car's wheels in MASK (1 FL, 2 FR, 4 RL, 8 RR)
+    int tyresMask = 0;   //   go to STATE (1 leaking, 2 flat, 3 shredding, 4 bare rim): screenshots of hurt tyres
+    int tyresState = 0;
     long enterAt = -1;
     long warmup = 0;
     std::string benchPath, benchLabel; // --bench FILE [--bench-label TEXT]
@@ -514,6 +524,9 @@ struct Options {
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
     float seaWind = -1.0f;             // --sea WIND [FROM]
     bool boat = false;                 // --boat
+    std::string boatModel;             // --boat MODEL
+    bool boatTraffic = true;           // --no-boat-traffic
+    int boatHoles = 0;                 // --boat-holes N
     float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
@@ -728,6 +741,10 @@ Options parseOptions(int argc, char** argv)
             o.steer = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--brake-at") && i + 1 < argc) {
             o.brakeAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--tyres-at") && i + 3 < argc) {
+            o.tyresAt = std::strtol(argv[++i], nullptr, 10);
+            o.tyresMask = int(std::strtol(argv[++i], nullptr, 10));
+            o.tyresState = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--handbrake-at") && i + 1 < argc) {
             o.handbrakeAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--enter-at") && i + 1 < argc) {
@@ -956,8 +973,14 @@ Options parseOptions(int argc, char** argv)
             o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--boat-holes") && i + 1 < argc) {
+            o.boatHoles = std::max(std::atoi(argv[++i]), 0);
+        } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
+            o.boatTraffic = false;
         } else if (!std::strcmp(argv[i], "--boat")) {
             o.boat = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.boatModel = argv[++i];
         } else if (!std::strcmp(argv[i], "--supercell-here")) {
             o.stormHere = 2;
         } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
@@ -1451,6 +1474,8 @@ int run(int argc, char** argv)
     std::map<std::pair<int, int>, BlockExtras> streetPropCache;
     // Wild grass and wildflowers around the camera, built a few cells at a time.
     sandbox::GrassField grass;
+    // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
+    sandbox::trees::TreeField trees;
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -1612,6 +1637,7 @@ int run(int argc, char** argv)
     // its own paint colour), plus a private copy for each dented car.
     struct CarMeshes {
         std::unique_ptr<redline::Mesh> body, bodyFar, glass, wheel, wheelFar, caliper;
+        std::unique_ptr<redline::Mesh> wheelRim, wheelRimFar, tyreFlat, tyreFlatFar; // hurt tyres (vehicle V1)
     };
     std::vector<CarMeshes> carMeshes;
     {
@@ -1624,6 +1650,14 @@ int run(int argc, char** argv)
             cm.wheel = std::make_unique<redline::Mesh>(m.wheel);
             cm.wheelFar = std::make_unique<redline::Mesh>(m.wheelFar);
             cm.caliper = std::make_unique<redline::Mesh>(m.caliper);
+            if (!m.wheelRim.indices.empty()) {
+                cm.wheelRim = std::make_unique<redline::Mesh>(m.wheelRim);
+                cm.wheelRimFar = std::make_unique<redline::Mesh>(m.wheelRimFar);
+            }
+            if (!m.tyreFlat.indices.empty()) {
+                cm.tyreFlat = std::make_unique<redline::Mesh>(m.tyreFlat);
+                cm.tyreFlatFar = std::make_unique<redline::Mesh>(m.tyreFlatFar);
+            }
             if (!m.glass.indices.empty())
                 cm.glass = std::make_unique<redline::Mesh>(m.glass);
             triangles += m.body.indices.size() / 3 + 4 * (m.wheel.indices.size() / 3);
@@ -2919,10 +2953,41 @@ int run(int argc, char** argv)
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
     }
+    sim.boatTrafficEnabled = opt.boatTraffic;
     if (opt.boat) {
-        if (!sim.marinaBoats().empty()) {
-            sim.putPlayerInBoat(*sim.marinaBoats().front());
+        int model = int(sandbox::water::BoatModel::BigShoulders25);
+        if (!opt.boatModel.empty()) {
+            const auto& cat = sandbox::water::boatCatalogue();
+            char* end = nullptr;
+            const long n = std::strtol(opt.boatModel.c_str(), &end, 10);
+            if (end && *end == 0 && n >= 0 && n < long(cat.size()))
+                model = int(n);
+            else {
+                auto lower = [](std::string t) {
+                    for (char& c : t)
+                        c = char(std::tolower(static_cast<unsigned char>(c)));
+                    return t;
+                };
+                for (size_t k = 0; k < cat.size(); ++k)
+                    if ((lower(cat[k].name) + " " + lower(cat[k].style)).find(lower(opt.boatModel)) != std::string::npos) {
+                        model = int(k);
+                        break;
+                    }
+            }
+        }
+        if (sandbox::water::Boat* b = sim.boatOffPier(model)) {
+            sim.putPlayerInBoat(*b);
             flying = false;
+            // Rounds straight down through the cockpit, spread along it.
+            const sandbox::water::HullModel& hull = sandbox::water::boatHull(model);
+            for (int k = 0; k < opt.boatHoles; ++k) {
+                const float t = 0.2f + 0.6f * (float(k) + 0.5f) / float(opt.boatHoles);
+                const sandbox::water::HullModel::Station st = hull.station(t);
+                const glm::vec3 local((k % 2 ? 0.3f : -0.3f) * st.chine, st.sheerY + 0.01f, st.z);
+                sim.boats().shoot(*b, b->current.position + b->current.rotation * local,
+                                  b->current.rotation * glm::normalize(glm::vec3(0.05f, -1.0f, 0.1f)),
+                                  sandbox::water::BoatRound::Rifle, sim.water());
+            }
         } else {
             redline::log::warn("--boat: this map has no marina (no Navel Pier)");
         }
@@ -3237,6 +3302,7 @@ int run(int argc, char** argv)
             streamer.reset(chunkGenerator(world.world));
             streetPropCache.clear();
             grass.clear();
+            trees.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -3607,6 +3673,11 @@ int run(int argc, char** argv)
                 d.throttle = 0.0f;
                 d.brake = 1.0f;
             }
+            if (frame == opt.tyresAt && sim.playerCar())
+                for (int k = 0; k < 4; ++k)
+                    if (opt.tyresMask & (1 << k))
+                        sim.playerCar()->vehicle->setTyreCondition(
+                            k, redline::physics::TyreCondition(std::clamp(opt.tyresState, 0, 4)));
             horn = window.isKeyDown(redline::Key::H);
             if (window.wasKeyPressed(redline::Key::L)) {
                 headlightsManual = true;
@@ -4269,6 +4340,7 @@ int run(int argc, char** argv)
         liveForward = viewFwd;
 
         // Weapons: effects, sounds, and the recoil kick for the camera.
+        std::vector<sandbox::CarTyreEvent> tyreEventsThisFrame; // bursts, shreds, kerb trips (seen here, heard below)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             const glm::vec2 kick = combatView.update(sim, paused ? 0.0f : dt, viewPos, right) * settings.cameraShake;
@@ -4290,7 +4362,21 @@ int run(int argc, char** argv)
                             combatView.tyreSpray(ws.contactPoint, vs.velocity, water * (w < 2 ? 0.6f : 1.0f), dt);
                     }
                 }
+                // Hurt tyres (vehicle V1): sparks off bare rims, shreds and dust from bursts and kerb hits.
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    if (glm::distance(vs.position, viewPos) > 90.0f)
+                        continue;
+                    for (const redline::physics::WheelState& ws : c->vehicle->wheels())
+                        if (ws.tyre.sparking)
+                            combatView.rimSparks(ws.contactPoint, vs.velocity, ws.tyre.digging, dt);
+                }
             }
+            tyreEventsThisFrame = sim.cars().takeTyreEvents();
+            if (!paused)
+                for (const sandbox::CarTyreEvent& e : tyreEventsThisFrame)
+                    if (glm::distance(e.event.position, viewPos) < 120.0f)
+                        combatView.tyreEvent(e.event);
             destructionView.update(paused ? 0.0f : dt, opt.wind ? opt.windVector : sandbox::windAt(viewPos, environment.time));
             if (chasing)
                 chase.kick(kick.x, kick.y);
@@ -4546,9 +4632,29 @@ int run(int argc, char** argv)
                 }
                 const glm::quat flip = left ? glm::quat(1, 0, 0, 0) : glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0));
                 const glm::quat spinQ = glm::angleAxis(left ? spin : -spin, glm::vec3(1, 0, 0));
-                instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
-                if (near)
-                    instances.back().shadowMesh = cm.wheelFar.get();
+                // A hurt tyre (vehicle V1): flat, the folded tyre sits still under a
+                // spinning rim; once it has shredded away, only the rim is left.
+                using redline::physics::TyreCondition;
+                const redline::physics::TyreState tyre = wheels ? (*wheels)[size_t(i)].tyre : redline::physics::TyreState{};
+                const bool down = tyre.condition == TyreCondition::Flat || tyre.condition == TyreCondition::Shredding ||
+                                  (tyre.condition == TyreCondition::Leaking && tyre.pressure < 0.6f);
+                const bool bare = tyre.condition == TyreCondition::Rim;
+                if ((down || bare) && cm.wheelRim) {
+                    instances.push_back({(near ? cm.wheelRim : cm.wheelRimFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    if (down && cm.tyreFlat) {
+                        // The shredding tyre thins as its rubber goes.
+                        glm::mat3 r = glm::mat3_cast(steering * flip);
+                        if (tyre.condition == TyreCondition::Shredding) {
+                            const float k = 1.0f - 0.35f * std::clamp(tyre.wear, 0.0f, 1.0f);
+                            r = r * glm::mat3(glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, k, k)));
+                        }
+                        instances.push_back({(near ? cm.tyreFlat : cm.tyreFlatFar).get(), r, wp});
+                    }
+                } else {
+                    instances.push_back({(near ? cm.wheel : cm.wheelFar).get(), glm::mat3_cast(steering * flip * spinQ), wp});
+                    if (near)
+                        instances.back().shadowMesh = cm.wheelFar.get();
+                }
                 if (near)
                     instances.push_back({cm.caliper.get(), glm::mat3_cast(steering * flip), wp});
             }
@@ -4859,6 +4965,17 @@ int run(int argc, char** argv)
         }
         grass.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
         grass.draw(instances, viewPos);
+        {
+            redline::profile::Scope scope("trees");
+            trees.update(*world.world, streamer, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 6);
+            trees.draw(*world.world, streamer, viewPos, instances);
+            static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
+            if (treeLog && frame % 30 == 0) {
+                const auto& ts = trees.stats();
+                std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu\n", frame, ts.blocks,
+                            ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks);
+            }
+        }
         if (opt.clutter) {
             redline::profile::Scope scope("clutter");
             clutter.update(*world.world, viewPos, environment.time, dt, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 4);
@@ -5226,6 +5343,7 @@ int run(int argc, char** argv)
                     frameEnv.water.grid[c] = pk.grid[size_t(c)];
                 frameEnv.water.gridInfo = pk.gridInfo;
                 frameEnv.water.look = pk.look;
+                frameEnv.water.wakeInfo = {float(wtr.packWakes({viewPos.x, viewPos.z}, frameEnv.water.wakes)), 0.0f, 0.0f, 0.0f};
                 if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
                     char line[256];
                     std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),
@@ -5285,6 +5403,7 @@ int run(int argc, char** argv)
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
+            carAudio.tyres(tyreEventsThisFrame, paused ? nullptr : sim.playerCar(), viewPos, right);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
             carAudio.sirens(serviceView.sirens(sim), viewPos, right);
             {

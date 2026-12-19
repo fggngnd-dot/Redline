@@ -483,11 +483,13 @@ void checkGame()
     check(t.rolls >= 4, "left alone they play: rolls in a minute", t.rolls);
     check(!t.leaked, "nobody's money appears or vanishes", t.money());
 
+    // What the game calls up or down counts from the moment he joins, and he can put
+    // money down while he is still crouching, so the wallet is read before he joins.
+    const int had = t.wallet;
     check(t.join(), "E gets Teo in", 1);
     t.until([&] { return t.sim->player().diceStance.blend > 0.95f; }, 6.0f);
     const float hips = t.sim->playerBones()[redline::physics::Pelvis].current.position.y - t.sim->player().feet().y;
     check(hips < 0.75f, "he crouches down with them (hips, m)", hips);
-    const int had = t.wallet;
     // Until he's had a turn with the dice.
     t.until([&] { return t.hisRolls >= 3 || !t.sim->dice().playerIn(); }, 420.0f);
     check(t.hisRolls >= 1, "the dice come round and he shoots", t.hisRolls);

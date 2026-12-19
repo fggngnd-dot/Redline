@@ -1,0 +1,65 @@
+#include "trees/TreeSpots.h"
+
+#include "GroundMeshes.h"
+#include "Island.h"
+#include "Random.h"
+#include "roads/RoadNetwork.h"
+#include "wild/WildCountry.h"
+
+#include <algorithm>
+#include <cmath>
+#include <glm/glm.hpp>
+
+namespace sandbox::trees {
+
+void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& out)
+{
+    out.clear();
+    if (b.kind != BlockKind::Rural)
+        return;
+    // The same draws, in the same order, as the countryside has always used
+    // (WorldMeshes ruralBlock), so the woods stay where they were.
+    Random rng(b.seed);
+    const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
+    const glm::vec2 mid = (lo + hi) * 0.5f;
+    const float mountain = w.island().mountainAmount(mid);
+    const wild::WildCountry& wildPlaces = wild::wildCountry(w);
+    const float cover = wild::forestCover(w, mid);
+    const int count = cover > 0.05f ? int(cover * 175.0f) : rng.range(0, 3);
+    out.reserve(size_t(std::max(count, 0)));
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 p{rng.range(b.x0 + 2.0f, b.x1 - 2.0f), rng.range(b.z0 + 2.0f, b.z1 - 2.0f)};
+        const float h = groundAt(w, p);
+        const float slope = glm::length(w.island().slopeAt(p));
+        if (h < 0.6f || slope > 1.25f || (slope > 0.85f && rng.chance(0.6f)))
+            continue; // no trees on beaches, in water or on cliffs
+        if (h > 470.0f && rng.chance(std::min(0.95f, (h - 470.0f) / 140.0f)))
+            continue; // thin out toward the tree line
+        if (w.island().inlandWater(p) || wildPlaces.trailDistance(p) < 3.0f || wildPlaces.nearPoi(p, 3.0f) ||
+            w.roads().onCorridor(p, 6.0f))
+            continue; // lakes, streams, trails, clearings and roads
+        Random tr(hashOf(b.seed, 40, i));
+        const bool needles = mountain > 0.1f || h > 90.0f ? !tr.chance(0.12f) : tr.chance(0.25f);
+        Random look(hashOf(b.seed, 43, i)); // which prepared tree, turned which way
+        TreeSpot s;
+        s.variant = uint8_t(look.next() % uint32_t(kVariants));
+        s.yaw = look.range(0.0f, 6.2831853f);
+        if (needles) {
+            const float height = tr.range(9.0f, 19.0f) * (h > 380.0f ? 0.75f : 1.0f);
+            s.kind = TreeKind::Conifer;
+            s.base = {p.x, h - 0.2f, p.y};
+            s.scale = height / kConiferBuildHeight;
+            s.height = height;
+            s.trunkRadius = 0.08f + height * 0.012f;
+        } else {
+            s.kind = TreeKind::Broadleaf;
+            s.base = {p.x, h - 0.1f, p.y};
+            s.scale = look.range(0.85f, 1.2f);
+            s.height = 7.5f * s.scale;
+            s.trunkRadius = 0.18f * s.scale;
+        }
+        out.push_back(s);
+    }
+}
+
+} // namespace sandbox::trees

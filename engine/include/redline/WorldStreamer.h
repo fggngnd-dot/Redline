@@ -129,6 +129,12 @@ public:
     // to count 60 m above it. Raise it for someone up a skyscraper (the city
     // round them stays detailed); leave it at 0 for an aircraft.
     float groundLevel = 0.0f;
+    // How much of a chunk is drawn at detail level `lod` or finer this frame
+    // (as collectMeshes picks it): 1 = all of it, 0 = none (coarser, or not
+    // loaded), in between = cross-fading out to the next level, drawn on that
+    // fraction of the pixels (MeshInstance::fade -(1 - share)). For things
+    // drawn alongside the chunks that belong to their finer levels.
+    float shareAtOrFiner(ChunkCoord c, const glm::vec3& cameraPos, int lod) const;
 
     ChunkCoord chunkAt(const glm::vec3& worldPos) const;
     // True once some detail level of the chunk is on the GPU (it is drawn).
