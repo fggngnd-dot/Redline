@@ -830,6 +830,15 @@ void Simulation::stepBoatTraffic(glm::vec3 me)
         b.controls.steer = steer;
         t.stuck = glm::length(glm::vec2(b.velocity.x, b.velocity.z)) < 0.5f ? t.stuck + kStep : 0.0f;
     }
+    if (std::getenv("REDLINE_WATER_DEBUG") && ++m_boatTrafficLog % 300 == 0)
+        for (const BoatTraffic& t : m_boatTraffic) {
+            char line[200];
+            std::snprintf(line, sizeof line, "Boat traffic: %s at %.0f, %.0f doing %.1f m/s, %.0f m to its waypoint",
+                          m_boats->design(*t.boat).name.c_str(), double(t.boat->current.position.x), double(t.boat->current.position.z),
+                          double(m_boats->speed(*t.boat)),
+                          double(glm::length(t.target - glm::vec2(t.boat->current.position.x, t.boat->current.position.z))));
+            redline::log::info(line);
+        }
 }
 
 bool Simulation::getOffBoat()

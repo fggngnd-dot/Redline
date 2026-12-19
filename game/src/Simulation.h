@@ -437,6 +437,7 @@ private:
     std::vector<BoatTraffic> m_boatTraffic;
     uint64_t m_boatTrafficSeed = 1;
     float m_boatTrafficTimer = 0.0f;
+    int m_boatTrafficLog = 0;
     void stepBoatTraffic(glm::vec3 me);
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;

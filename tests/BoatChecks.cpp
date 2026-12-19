@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -101,7 +102,7 @@ void wakeChecks()
             }
             return peak;
         };
-        float hump = 0.0f, plane = 0.0f, ahead = 0.0f, foam = 0.0f, humpSpeed = 0.0f, planeSpeed = 0.0f;
+        float hump = 0.0f, plane = 0.0f, close = 0.0f, ahead = 0.0f, foam = 0.0f, humpSpeed = 0.0f, planeSpeed = 0.0f;
         {
             Pond p;
             Boat* b = p.boats.spawn(kBS, {0.0f, -1.0f, 0.0f}, 0.0f);
@@ -122,10 +123,42 @@ void wakeChecks()
             p.run(30.0f, b);
             planeSpeed = p.boats.speed(*b);
             plane = wakeBeside(p, *b, 30.0f, &foam);
+            close = std::max(wakeBeside(p, *b, 3.0f, nullptr), wakeBeside(p, *b, 8.0f, nullptr));
+        }
+        {
+            Pond p;
+            Boat* b = p.boats.spawn(int(BoatModel::Lightning39), {0.0f, -1.0f, 0.0f}, 0.0f);
+            b->driven = true;
+            b->controls.throttle = 1.0f;
+            p.run(30.0f, b);
+            close = std::max({close, wakeBeside(p, *b, 3.0f, nullptr), wakeBeside(p, *b, 8.0f, nullptr)});
+            if (std::getenv("WAKE_DEBUG")) {
+                glm::vec4 packed[WakeField::kRendered * 3];
+                const int n = p.water.wakes().pack({b->current.position.x, b->current.position.z}, p.water.clock(), packed);
+                std::printf("    %d rings packed\n", n);
+                for (int i = 0; i < n; i += 4)
+                    std::printf("    ring %d: k %.3f tau %.1f amp %.3f amp2 %.3f k2 %.3f foamw %.3f\n", i, double(packed[3 * i].z),
+                                double(packed[3 * i].w), double(packed[3 * i + 1].x), double(packed[3 * i + 1].y), double(packed[3 * i + 1].z),
+                                double(packed[3 * i + 2].z));
+                const glm::vec3 fwd = b->current.rotation * glm::vec3(0, 0, 1);
+                const glm::vec3 side = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+                for (float back : {5.0f, 15.0f, 40.0f, 80.0f})
+                    for (float off : {0.0f, 6.0f, 15.0f}) {
+                        const glm::vec3 at = b->current.position - fwd * back + side * off;
+                        std::vector<WakeRing> rings;
+                        p.water.wakes().ringsNear({at.x, at.z}, 0.0f, 0, p.water.clock(), rings);
+                        glm::vec2 sl;
+                        float fo;
+                        const float h = wakeHeight(rings.data(), rings.size(), {at.x, at.z}, &sl, nullptr, &fo);
+                        std::printf("    back %.0f off %.0f: h %.2f slope %.2f foam %.2f\n", double(back), double(off), double(h),
+                                    double(glm::length(sl)), double(fo));
+                    }
+            }
         }
         std::printf("  (Big Shoulders at %.1f and %.1f m/s)\n", double(humpSpeed), double(planeSpeed));
         check(hump > 0.08f && hump < 0.6f, "near hull speed: wake 30 m off the track, m (real 25 ft boat ~0.2-0.5)", hump);
         check(plane < hump, "on the plane it leaves a smaller wake than ploughing at hull speed, m", plane);
+        check(close < 0.6f, "flat out, the wake right behind stays a believable size (worst within 8 m), m", close);
         check(ahead < 0.02f, "the wake stays behind the boat (25 m ahead), m", ahead);
         check(foam > 0.3f, "white churned water right behind it at speed (foam 0..1)", foam);
 

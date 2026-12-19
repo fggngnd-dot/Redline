@@ -41,8 +41,9 @@ struct WakeRing {
     float tau = 0.0f;   // seconds since
     float amp = 0.0f;   // m, the transverse waves' height
     float amp2 = 0.0f;  // m, the diverging waves'
-    float foam = 0.0f;  // 0..1 churned water at the track
-    float foamRadius = 0.0f; // m
+    glm::vec2 back{0.0f}; // where the sample before it was: the churned strip runs between the two
+    float foam = 0.0f;  // 0..1 churned water along that stretch of track
+    float foamRadius = 0.0f; // m, half its width
 };
 
 // Total wake height is soft-limited to +-kWakeLimit (tanh): waves break before they stack higher.
@@ -56,7 +57,7 @@ float wakeReach(const WakeRing& r);
 
 class WakeField {
 public:
-    static constexpr int kRendered = 40; // rings the shaders draw (two vec4 each)
+    static constexpr int kRendered = 40; // rings the shaders draw (three vec4 each)
     static constexpr float kLife = 45.0f;
 
     // A moving boat at `at` (its stern), velocity over the water `velocity`, waterline
@@ -64,24 +65,29 @@ public:
     // whenever it has gone a fraction of a wavelength since its last one.
     void emit(uint32_t source, glm::vec2 at, glm::vec2 velocity, float length, float beam, float waveDrag, double now);
     // That boat has stopped (or gone): its next sample starts afresh.
-    void stop(uint32_t source) { m_last.erase(source); }
+    void stop(uint32_t source)
+    {
+        m_last.erase(source);
+        m_heads.erase(source);
+    }
     void expire(double now);
     void clear()
     {
         m_samples.clear();
         m_last.clear();
+        m_heads.clear();
     }
 
     // The rings at time `now` reaching within `radius` of p, except `ignore`'s own.
     void ringsNear(glm::vec2 p, float radius, uint32_t ignore, double now, std::vector<WakeRing>& out) const;
-    // The shaders' copy: the kRendered rings nearest `focus` at `now`, two vec4 each:
-    // (x, z, k, tau), (amp, amp2, k2, foam radius x 4 rounded down + foam 0..0.999). Returns how many.
+    // The shaders' copy: the kRendered rings nearest `focus` at `now`, three vec4 each:
+    // (x, z, k, tau), (amp, amp2, k2, 0), (back x, back z, foam, foam radius). Returns how many.
     int pack(glm::vec2 focus, double now, glm::vec4* out) const;
     size_t size() const { return m_samples.size(); }
 
 private:
     struct Sample {
-        glm::vec2 p{0.0f};
+        glm::vec2 p{0.0f}, back{0.0f};
         double t0 = 0.0;
         float k = 0.0f, k2 = 0.0f;
         float energy = 0.0f; // J put into the rings
@@ -92,8 +98,16 @@ private:
         uint32_t source = 0;
     };
     WakeRing ringAt(const Sample& s, double now) const;
+    // Each moving boat's churned water from its stern back to its last sample (no waves yet).
+    struct Head {
+        glm::vec2 at{0.0f}, back{0.0f};
+        float foam = 0.0f, foamRadius = 1.0f;
+        double t = 0.0;
+    };
+    static WakeRing headRing(const Head& h);
     std::vector<Sample> m_samples;
     std::unordered_map<uint32_t, glm::vec2> m_last;
+    std::unordered_map<uint32_t, Head> m_heads;
 };
 
 } // namespace sandbox::water

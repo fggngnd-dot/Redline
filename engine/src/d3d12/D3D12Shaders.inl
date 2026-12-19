@@ -68,7 +68,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
-    float4 gWakes[80];       // water milestone 3: boats' wakes, two rows a ring: (x, z, k, seconds since), (height, height 2, k2, foam radius x 4 + foam)
+    float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     TextureLayerParams gLayers[128];
 };
@@ -594,12 +594,14 @@ float boatWakes(float2 xz, out float2 slope, out float foam)
     [loop] for (int i = 0; i < 40; ++i) {
         if (i >= n)
             break;
-        float4 a = gWakes[2 * i], b = gWakes[2 * i + 1];
+        float4 a = gWakes[3 * i], b = gWakes[3 * i + 1], c = gWakes[3 * i + 2];
         float2 d = xz - a.xy;
         float r2 = dot(d, d);
         float r = sqrt(r2) + 1e-3;
-        float fr = floor(b.w) * 0.25;
-        foam += (b.w - floor(b.w)) * exp(-r2 / max(fr * fr, 0.01));
+        // Churned water: a strip along the track from this sample back to the one before.
+        float2 seg = c.xy - a.xy;
+        float2 off = d - seg * clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        foam += c.z * exp(-dot(off, off) / max(c.w * c.w, 0.01));
         float dr = 0.0;
         if (b.x > 0.0)
             wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);

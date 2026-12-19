@@ -434,10 +434,11 @@ uniform vec4 uWaveGrid[25];
 uniform vec4 uWaveGridInfo; // xy grid origin (world X/Z), z 1 / cell, w sum of k * amplitude
 uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
 // Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()): rings of
-// waves left along each boat's track, two rows each: (x, z, k, seconds since),
-// (transverse height, diverging height, diverging k, foam radius x 4 + foam). Two
-// families per ring: transverse waves (k) and the shorter diverging waves (k2).
-uniform vec4 uWakes[80];
+// waves left along each boat's track, three rows each: (x, z, k, seconds since),
+// (transverse height, diverging height, diverging k, 0), (the sample before's x, z,
+// foam, foam half width). Two families per ring: transverse waves (k) and the
+// shorter diverging waves (k2).
+uniform vec4 uWakes[120];
 uniform vec4 uWakeInfo;     // x rings
 
 void wakeFamily(float r, float k, float R, float phase, float amp, inout float h, inout float dhdr)
@@ -460,12 +461,14 @@ float boatWakes(vec2 xz, out vec2 slope, out float foam)
     for (int i = 0; i < 40; ++i) {
         if (i >= n)
             break;
-        vec4 a = uWakes[2 * i], b = uWakes[2 * i + 1];
+        vec4 a = uWakes[3 * i], b = uWakes[3 * i + 1], c = uWakes[3 * i + 2];
         vec2 d = xz - a.xy;
         float r2 = dot(d, d);
         float r = sqrt(r2) + 1e-3;
-        float fr = floor(b.w) * 0.25;
-        foam += (b.w - floor(b.w)) * exp(-r2 / max(fr * fr, 0.01));
+        // Churned water: a strip along the track from this sample back to the one before.
+        vec2 seg = c.xy - a.xy;
+        vec2 off = d - seg * clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        foam += c.z * exp(-dot(off, off) / max(c.w * c.w, 0.01));
         float dr = 0.0;
         if (b.x > 0.0)
             wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);

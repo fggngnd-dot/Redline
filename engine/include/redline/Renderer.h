@@ -99,10 +99,10 @@ struct Environment {
         glm::vec4 grid[25]{};    // 10 x 10 exposures (0..1), four to a row
         glm::vec4 gridInfo{0.0f};// x, y the grid's low corner (world X/Z), z 1 / cell size, w sum of k * amplitude
         glm::vec4 look{0.0f};    // x whitecap cover (0..1), y rough-sea murk, z spare, w wind direction (rad)
-        // Boats' wakes (water milestone 3): up to 40 rings, two rows each: (x, z, k, seconds since),
-        // (transverse height m, diverging height m, diverging k, foam radius x 4 rounded down + foam 0..1).
-        // wakeInfo.x = how many.
-        glm::vec4 wakes[80]{};
+        // Boats' wakes (water milestone 3): up to 40 rings, three rows each: (x, z, k, seconds since),
+        // (transverse height m, diverging height m, diverging k, 0), (the sample before's x, z, foam 0..1,
+        // foam half width m). wakeInfo.x = how many.
+        glm::vec4 wakes[120]{};
         glm::vec4 wakeInfo{0.0f};
     } water;
 
