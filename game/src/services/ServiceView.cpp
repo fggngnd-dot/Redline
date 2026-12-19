@@ -512,7 +512,9 @@ void ServiceView::drawHud(OverlayCanvas& hud, glm::ivec2 size, const Simulation&
             }
             if (!row.empty())
                 rows.push_back(row);
-            float y = float(size.y) - 120.0f * s - float(rows.size()) * 32.0f * s;
+            // (Over the dice panel and what the players are saying, when Teo is in a game.)
+            const float clear = sim.dice().playerIn() ? 440.0f : 120.0f;
+            float y = float(size.y) - clear * s - float(rows.size()) * 32.0f * s;
             for (const std::string& r : rows) {
                 hud.shadowedText(r, {float(size.x) * 0.5f, y}, px, Rgba{0.85f, 0.95f, 1.0f, 1.0f}, TextAlign::Center);
                 y += 32.0f * s;

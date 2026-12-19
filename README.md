@@ -67,6 +67,56 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Street dice: shooting craps on the curb
+
+![A dice game against a shuttered shop in the afternoon](docs/screenshots/dice-day.jpg)
+![The same corner at night, one of them sitting on the stoop](docs/screenshots/dice-night.jpg)
+![In the game: the point's on, money's down, the dice are out](docs/screenshots/dice-play.jpg)
+![Teo's dice: shaking them, about to throw](docs/screenshots/dice-throw.jpg)
+![Reading the dice where they stopped](docs/screenshots/dice-read.jpg)
+![Walked away a winner: two people want it back](docs/screenshots/dice-jumped.jpg)
+
+Little groups shoot dice against a wall or beside a stoop, squatting, kneeling
+or leaning in for a look. Neighbourhood games run from the afternoon into the small hours,
+industrial blocks also play over lunch, and downtown only late at night.
+Nobody plays in the rain. A game within 90 m shows on the map as DICE GAME.
+
+- **The rules are street craps.** On the come-out, 7 or 11 wins, 2, 3 or 12
+  loses, and anything else is the point, which has to come again before a 7.
+  There's no house: the others cover ("fade") the shooter's money one for one,
+  and what nobody covers goes back. Once there's a point you can bet on the side
+  that it hits or misses at true odds (2 to 1 on 4 and 10, 3 to 2 on 5 and 9,
+  6 to 5 on 6 and 8). The dice move on when somebody sevens out. Two house rules
+  are ours: the dice must hit the wall, and a leaning die or one off the
+  kerb doesn't count.
+- **The dice are real.** Each throw is simulated as two bouncing cubes and read
+  from the face that ends up on top. Nothing is decided beforehand. Over 24,000
+  test throws the faces and totals come out as fair dice should. Catch somebody
+  throwing loaded ones and you keep the pair; get caught using them and the game turns on you.
+- **The money is yours.** Stakes come out of your wallet and winnings go into it.
+- **It can go wrong.** A bad loser may swing at you. Passing patrols
+  mostly roll by, but now and then one stops and everybody runs, leaving the money
+  on the ground. If you walk off
+  well ahead somebody may follow you: pay up with **E**, or fight. Knock down
+  whoever took it and you get it back.
+
+| In a dice game | Action |
+| --- | --- |
+| E (RB) | Get in; do what's picked |
+| W / S, A / D (left stick) | Choose; change the amount |
+| Left mouse (RT): hold, let go | Shake the dice; throw them |
+| F (Y) | Walk away |
+| C | Dice camera on/off |
+
+Flags: `--dice N M` starts a game near you at frame N (M: 0 watch, 1 Teo plays
+by himself, 2 sore loser, 3 jumped, 4 police, 5 on a stoop) and `--dice-cam D A H`
+frames it. The dev menu has a STREET DICE tab. `RedlineDiceChecks` tests the rules,
+the payouts, the fairness of the dice, whole games and the trouble.
+
+Run and looked at on Windows with Direct3D 12. Not tried yet: a real gamepad, the
+OpenGL renderer, Linux, and the sounds by ear. The rustle of banknotes is a
+recording of playing cards sliding; a recording of real paper money would be better.
+
 ## The police station, the 911 room and decoy calls
 
 ![The 1st District station on the Ring: blue lamps, glass doors, the sign band](docs/screenshots/police-hq-outside.jpg)
@@ -1066,12 +1116,15 @@ game/                Redline Sandbox, the test game built on the engine
   src/CarAudio.cpp       Engine, tyre, horn and crash sounds
   src/ThirdPersonCamera.cpp  Over-the-shoulder camera that keeps out of walls
   src/map/               The minimap and the full map, the GPS, every place's icon
+  src/dice/              Street dice: rules (Craps), dice physics, finding walls and stoops, the game, the
+                         trouble, poses, drawing and sound
   src/WorldMeshes.cpp    Turns one chunk of the layout into geometry: facades, windows,
                          cornices, fire escapes, shop interiors, streets
 tests/PhysicsChecks.cpp  Headless physics checks (RedlinePhysicsChecks)
 tests/DrivingChecks.cpp  Headless driving checks for every car (RedlineDrivingChecks)
 tests/MapChecks.cpp      Headless map checks: places, land shapes, GPS routes (RedlineMapChecks)
 tests/CrashChecks.cpp    Headless soft-body crash checks (RedlineCrashChecks)
+tests/DiceChecks.cpp     Headless street dice checks (RedlineDiceChecks)
 cmake/Dependencies.cmake Downloads GLFW (windows/input), GLM (maths), Jolt Physics and miniaudio
 cmake/Assets.cmake       Downloads the textures and models listed in assets/assets.txt
 assets/                  The asset list (URLs + hashes) and CREDITS.md

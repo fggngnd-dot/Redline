@@ -30,6 +30,7 @@
 #include "World.h"
 #include "damage/BloodEvents.h"
 #include "damage/Wounds.h"
+#include "dice/DicePose.h"
 #include "fight/FightPose.h"
 
 #include <redline/anim/Skeleton.h>
@@ -148,6 +149,7 @@ struct Pedestrian {
         Cuff,       // reaching forward to cuff someone
         Radio,      // talking into the shoulder radio
         Drag,       // bent over, dragging someone backwards by the collar
+        Dice,       // round a dice game: crouched, betting, shooting (`dice`)
         Work,       // doing `activity` (motion capture: sweeping, hammering, directing traffic...), its prop in hand
     };
     struct Orders {
@@ -241,6 +243,7 @@ struct Pedestrian {
     int carriedRounds = 0;
     bool disarmed = false;
     fight::Stance stance;
+    dice::DiceStance dice; // round a dice game (dice/DiceSystem.h)
 
     // Wounds (damage/Wounds.h): where they're hurt, bleeding, alive or dead.
     damage::BodyDamage wounds;

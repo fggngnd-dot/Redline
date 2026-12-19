@@ -119,6 +119,8 @@
 #include "services/ServiceView.h"
 #include "city/CityAudio.h"
 #include "city/CityView.h"
+#include "dice/DiceAudio.h"
+#include "dice/DiceView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
 #include "gore/GoreDemo.h"
@@ -344,6 +346,10 @@ bool writeRadioDemo(const std::string& path)
 //                              from straight ahead of them (90 = their left), H m up, looking at them
 //   --notraffic / --nopeople   empty streets
 //   --noambient                people only walk (no benches, groups, buskers, phones, dogs...)
+//   --dice N M                 at frame N, a dice game at the nearest good spot with Teo beside it; M: 0 just watching,
+//                              1 he gets in and plays by himself, 2 a sore loser swings at him, 3 he walks away and gets
+//                              jumped, 4 the police scatter it, 5 the same as 1 on a stoop
+//   --dice-cam D A H           with --dice: the camera D m from the pit, A degrees round from the street, H m up
 //   --hour H                   the hour (0-24) people live by (default: from the time of day)
 //   --scene K N                at frame N, set up a street-life scene near the player and point
 //                              --ped-cam at it: 0 bench, 1 group, 2 loner, 3 worker, 4 argument,
@@ -557,6 +563,10 @@ struct Options {
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier
     long cityCrewAt = -1;
+    long diceAt = -1;    // --dice N M
+    int diceMode = 0;
+    bool hasDiceCam = false;
+    float diceCam[3] = {4.0f, 25.0f, 1.8f}; // --dice-cam D A H
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
     long cityCam = -1;   // --city-cam F WHO D A H: from frame F, frame the newest city crew (WHO 0 its truck, 1 its first worker)
@@ -933,6 +943,13 @@ Options parseOptions(int argc, char** argv)
             o.cityCamDistance = std::strtof(argv[++i], nullptr);
             o.cityCamAngle = std::strtof(argv[++i], nullptr);
             o.cityCamHeight = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--dice") && i + 2 < argc) {
+            o.diceAt = std::strtol(argv[++i], nullptr, 10);
+            o.diceMode = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
+            o.hasDiceCam = true;
+            for (float& v : o.diceCam)
+                v = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--city-crew") && i + 2 < argc) {
             o.cityCrew = int(std::strtol(argv[++i], nullptr, 10));
             o.cityCrewAt = std::strtol(argv[++i], nullptr, 10);
@@ -1353,6 +1370,7 @@ int run(int argc, char** argv)
     sandbox::registerSigns(textureLibrary); // every parody brand, lettered into texture sheets
     sandbox::registerPlaceSurfaces(textureLibrary); // floors and finishes of the hand-built places
     sandbox::registerPlaceArt(textureLibrary);      // their menus, posters and product labels
+    sandbox::dice::registerDiceArt(textureLibrary); // banknotes
     auto furnitureData = sandbox::loadFurnitureModels(textureLibrary);
     auto streetPropData = sandbox::loadStreetPropModels(textureLibrary);
     if (opt.textureSize > 0) {
@@ -1562,6 +1580,7 @@ int run(int argc, char** argv)
     sandbox::WorldAudio worldAudio(*audio);
     // The city crews at work: packer, brooms, tow beeper/bed/winch, air brakes (city/CityAudio.h).
     sandbox::city::CityAudio cityAudio(*audio);
+    sandbox::dice::DiceAudio diceAudio(*audio);
     // Weapons: what you see and hear of them, and the HUD.
     sandbox::combat::CombatView combatView(sim.rig(), *audio);
     if (opt.gpuSkinning)
@@ -1710,6 +1729,9 @@ int run(int argc, char** argv)
     hookMissions();
     sandbox::ServiceView serviceView;
     sandbox::city::CityView cityView;
+    sandbox::dice::DiceView diceView;
+    redline::FlyCamera diceCamera; // over the pit while Teo's in a dice game
+    diceCamera.nearPlane = 0.08f;
     // Traffic stops: the dash cam, the prompt, the citation (services/TrafficStopView.h).
     sandbox::TrafficStopView stopView;
     stopView.dashCamAuto = opt.dashCam;
@@ -2397,6 +2419,41 @@ int run(int argc, char** argv)
                 for (const auto& st : sim.grid().substations())
                     sim.grid().restore(st.index, sim.time());
                 frontEnd.dev().notify("Power restored everywhere");
+            });
+            // Street dice (dice/DiceSystem.h).
+            dev.addToggle("STREET DICE", "Dice games", "Craps on the corners and stoops, afternoon to small hours, never in the rain.",
+                          [&] { return sim.diceEnabled; }, [&](bool v) { sim.diceEnabled = v; });
+            dev.addButton("STREET DICE", "Start a dice game", "At the nearest good stretch of wall, whatever the hour.", [&] {
+                frontEnd.dev().notify(sim.startDiceGame(120.0f) ? "Dice game on: follow the die on the map" : "No good wall near here");
+            });
+            dev.addButton("STREET DICE", "Go to the nearest game", "", [&] {
+                const sandbox::dice::Game* best = nullptr;
+                for (const auto& g : sim.dice().games())
+                    if (g->phase != sandbox::dice::Game::Phase::Over &&
+                        (!best || glm::length(g->site.wall - sim.player().feet()) < glm::length(best->site.wall - sim.player().feet())))
+                        best = g.get();
+                if (!best || sim.playerCar()) {
+                    frontEnd.dev().notify(best ? "Get out of the car first" : "No game on: start one");
+                    return;
+                }
+                const glm::vec3 p = best->site.toWorld({2.0f, 0.0f, 2.6f});
+                sim.dropPlayerAt(p.x, p.z, best->site.yawToward({2.0f, 0.0f, 2.6f}, {0.0f, 0.0f, 0.5f}), best->site.wall.y + 2.0f);
+                faceCameraBehindPlayer();
+            });
+            dev.addButton("STREET DICE", "Cops!", "Scatters the nearest game.", [&] {
+                frontEnd.dev().notify(sim.scatterDiceGame() ? "Everybody runs" : "No game on");
+            });
+            dev.addButton("STREET DICE", "Next hand: sore loser", "Somebody in your game swings at you after the next decided hand.", [&] {
+                sim.dice().forceSore = true;
+                frontEnd.dev().notify("Somebody's about to lose it");
+            });
+            dev.addButton("STREET DICE", "Walk away: get jumped", "The next time you leave a game, you're followed.", [&] {
+                sim.dice().forceJump = true;
+                frontEnd.dev().notify("Watch your back when you leave");
+            });
+            dev.addButton("STREET DICE", "Give me loaded dice", "Use them when it's your throw.", [&] {
+                sim.dice().giveLoadedDice();
+                frontEnd.dev().notify("A crooked pair in your pocket");
             });
             // City services (city/CityServices.h): garbage, sweeping, parking tickets, tows, the impound.
             dev.addToggle("CITY SERVICES", "City crews", "Garbage trucks, street sweepers, parking aides, tow trucks, pothole crews and animal control.",
@@ -3321,6 +3378,15 @@ int run(int argc, char** argv)
             camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
             camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
         }
+        if (opt.hasDiceCam)
+            for (const auto& g : sim.dice().games()) {
+                // Screenshot helper: frame the dice game.
+                const float a = glm::radians(opt.diceCam[1]), d = opt.diceCam[0];
+                camera.position = g->site.toWorld({std::sin(a) * d, opt.diceCam[2], 0.9f + std::cos(a) * d});
+                camera.lookAt(g->site.toWorld({0.0f, 0.5f, 0.9f}));
+                shotCam = true;
+                break;
+            }
         if (frame == opt.flyAt && opt.hasCamera) {
             flying = true;
             camera.position = {opt.cam[0], opt.cam[1], opt.cam[2]};
@@ -3481,6 +3547,39 @@ int run(int argc, char** argv)
         }
         if (opt.hasGo && frame == 2)
             sim.dropPlayerAt(opt.goX, opt.goZ, sim.player().yaw());
+        if (opt.diceAt >= 0 && frame >= opt.diceAt) {
+            // Screenshot helper: a game, Teo beside it, and (mode 1 up) playing it by himself.
+            static uint32_t id = 0;
+            static long since = 0;
+            const sandbox::dice::DiceSystem& dice = sim.dice();
+            if (frame == opt.diceAt) {
+                id = sim.startDiceGame(165.0f, opt.diceMode == 5 ? 1 : -1);
+                redline::log::info(id ? "Dice game started" : "Dice game: nowhere near here");
+                for (const auto& g : dice.games())
+                    if (g->id == id) {
+                        const glm::vec3 p = g->site.toWorld({1.9f, 0.0f, 2.5f});
+                        sim.dropPlayerAt(p.x, p.z, g->site.yawToward({1.9f, 0.0f, 2.5f}, {0.0f, 0.0f, 0.5f}), g->site.wall.y + 2.0f);
+                        faceCameraBehindPlayer();
+                        redline::log::info("Dice game at " + std::to_string(p.x) + " " + std::to_string(p.z) + (g->site.stoop ? ", by a stoop" : ""));
+                    }
+                sim.dice().forceSore = opt.diceMode == 2;
+                sim.dice().forceJump = opt.diceMode == 3;
+            }
+            if (opt.diceMode > 0 && id) {
+                in.cash = places->cash();
+                since = dice.playerIn() ? since + 1 : 0;
+                if (!dice.playerIn())
+                    in.diceAct = (frame - opt.diceAt) < 600 && frame % 30 == 0 && dice.jump().stage != sandbox::dice::DiceSystem::Jump::Stage::Demand;
+                else if (!dice.choices().empty())
+                    in.diceAct = frame % 60 == 0;
+                if (dice.myThrow())
+                    in.combat.fire = frame % 110 < 70;
+                if (opt.diceMode == 3 && since == 900)
+                    in.enterExit = true;
+                if (opt.diceMode == 4 && since == 900)
+                    sim.scatterDiceGame();
+            }
+        }
         if (opt.cityCrew >= 0 && frame == opt.cityCrewAt) {
             const bool ok = sim.sendCityCrew(sandbox::city::CrewKind(std::clamp(opt.cityCrew, 0, int(sandbox::city::CrewKind::Count) - 1)));
             redline::log::info(std::string("City crew ") + std::to_string(opt.cityCrew) + (ok ? " sent" : " could not be sent"));
@@ -3611,6 +3710,15 @@ int run(int argc, char** argv)
             in.cityAct = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             placeIn.interact = placeIn.interactHeld = false;
             in.hunting.interact = in.hunting.interactHeld = false;
+        }
+        // A dice game: E gets in and does what's picked (A/D, W/S pick; fire shakes and throws; F walks away).
+        if (!flying && !driving && sim.dice().takesKeys() && sim.payphonePrompt().empty() && !sim.grid().keysTaken()) {
+            in.diceAct |= window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            placeIn.interact = placeIn.interactHeld = false;
+            in.hunting.interact = in.hunting.interactHeld = false;
+            in.combat.cycle = std::min(in.combat.cycle, 0);
+            if (sim.dice().playerIn() && window.wasKeyPressed(redline::Key::C))
+                diceView.ownCamera = !diceView.ownCamera;
         }
         // Unit 0's annex door: E opens the emergency cooling valve.
         if (!flying && !driving && !sim.reactorPrompt().empty()) {
@@ -3857,8 +3965,19 @@ int run(int argc, char** argv)
             dashCamera.lookAt(dashAt);
         }
         const bool freeCamera = flying || shotCam || titleShot;
-        const glm::vec3 playPos = dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
-        const glm::vec3 playFwd = dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
+        bool diceNow = !freeCamera && !dashNow && !chasing;
+        if (diceNow) {
+            glm::vec3 at = follow.position(), look = at + follow.forward() * 3.0f;
+            float fov = follow.currentFov();
+            diceNow = diceView.camera(sim, sim.blend(), paused ? 0.0f : dt, at, look, fov);
+            if (diceNow) {
+                diceCamera.position = at;
+                diceCamera.lookAt(look);
+                diceCamera.fovY = fov;
+            }
+        }
+        const glm::vec3 playPos = diceNow ? diceCamera.position : dashNow ? dashCamera.position : freeCamera ? camera.position : chasing ? chase.position() : follow.position();
+        const glm::vec3 playFwd = diceNow ? diceCamera.forward() : dashNow ? dashCamera.forward() : freeCamera ? camera.forward() : chasing ? chase.forward() : follow.forward();
         // Cutscenes and scripted shots: the virtual camera operator takes over (and hands back).
         {
             // Action beats, unless something else has the camera or the moment is wrong.
@@ -3948,6 +4067,7 @@ int run(int argc, char** argv)
         const glm::ivec2 size = window.framebufferSize();
         const float aspect = size.y > 0 ? float(size.x) / float(size.y) : 1.0f;
         const redline::CameraView viewUnshaken = cinematic ? redline::CameraView{cinema.view(), cinema.projection(aspect), cinema.position()}
+            : diceNow ? redline::CameraView{diceCamera.view(), diceCamera.projection(aspect), diceCamera.position}
             : dashNow ? redline::CameraView{dashCamera.view(), dashCamera.projection(aspect), dashCamera.position}
             : freeCamera
             ? redline::CameraView{camera.view(), camera.projection(aspect), camera.position}
@@ -4016,6 +4136,8 @@ int run(int argc, char** argv)
                     g = sandbox::motion::gripsForWeapon(int(sim.combat().current()));
                 else if (pl.fightStance.mode != sandbox::fight::Stance::Mode::Off)
                     g = {redline::anim::Grip::Fist, redline::anim::Grip::Fist};
+                else if (pl.diceStance.blend > 0.2f)
+                    g = sandbox::dice::gripsFor(pl.diceStance);
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -4271,6 +4393,8 @@ int run(int argc, char** argv)
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
+        // Dice on the kerb, the money down, the stoops.
+        diceView.draw(sim, blend, viewPos, instances);
         for (const auto& t : cityView.towedCars(sim, blend)) {
             const sandbox::CarPaint paint = sandbox::carPaint(sandbox::carCatalogue()[size_t(t.model)], t.paint);
             drawCar(t.model, nullptr, t.position, t.rotation, carParams(paint, 0), nullptr, nullptr);
@@ -4504,6 +4628,17 @@ int run(int argc, char** argv)
             std::snprintf(stamp, sizeof stamp, "[%.0f s, frame %ld] city: ", double(sim.time()), long(frame));
             redline::log::info(stamp + line);
         }
+        // Dice games: what's won, lost, dropped and robbed is the wallet's.
+        for (const sandbox::dice::DiceEvent& e : sim.dice().takeEvents()) {
+            if (e.cash > 0)
+                places->addCash(e.cash);
+            else if (e.cash < 0)
+                places->spend(std::min(-e.cash, places->cash()));
+            if (!e.text.empty()) {
+                diceView.notice(e.text, float(sim.time()));
+                redline::log::info("dice: " + e.text + " (wallet $" + std::to_string(places->cash()) + ")");
+            }
+        }
         // The main HUD (hud/Hud.h), under the rest of the HUD so prompts and menus sit on top of its glows.
         {
             // One wallet: whatever hunting earned or spent goes through the main one.
@@ -4563,6 +4698,8 @@ int run(int argc, char** argv)
         serviceView.healthBar = false; // (the main HUD's bars)
         serviceView.drawHud(combatView.hud(), size, sim, float(sim.time()), (flying && !shotCam) || warming || hideHud);
         cityView.drawHud(combatView.hud(), size, float(sim.time()), (flying && !shotCam) || warming || hideHud);
+        diceView.update(sim, flying ? viewPos : sim.player().feet());
+        diceView.drawHud(combatView.hud(), size, sim, places->cash(), frontEnd.usingPad(), (flying && !shotCam) || warming || hideHud || dashNow);
         {
             // Traffic stops: tickets come out of the wallet (what it can't cover is owed), bail too.
             if (const int due = sim.takeTickets(); due > 0) {
@@ -4593,7 +4730,7 @@ int run(int argc, char** argv)
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
-        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow);
+        fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
@@ -4678,6 +4815,15 @@ int run(int argc, char** argv)
                 }
                 live.blips.push_back(mb);
             }
+            for (const auto& g : sim.dice().games())
+                if (g->phase != sandbox::dice::Game::Phase::Over &&
+                    glm::length(glm::vec2(g->site.wall.x, g->site.wall.z) - live.player) < 90.0f) { // word gets round the block
+                    sandbox::map::MapBlip mb;
+                    mb.at = {g->site.wall.x, g->site.wall.z};
+                    mb.colour = {0.90f, 0.20f, 0.22f, 1.0f};
+                    mb.label = "DICE GAME";
+                    live.blips.push_back(mb);
+                }
             const sandbox::WantedLevel& wl = sim.services().wanted();
             live.stars = wl.stars();
             if (live.stars > 0) {
@@ -4816,6 +4962,7 @@ int run(int argc, char** argv)
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             cityAudio.update(sim, viewPos, right, paused, dt);
+            diceAudio.update(sim, viewPos, right, paused);
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});

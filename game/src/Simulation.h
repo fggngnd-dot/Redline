@@ -12,6 +12,7 @@
 #include "Traffic.h"
 #include "body/Body.h"
 #include "city/CityServices.h"
+#include "dice/DiceSystem.h"
 #include "World.h"
 #include "combat/Combat.h"
 #include "destruction/DestructionSystem.h"
@@ -58,6 +59,7 @@ struct SimInput : PlayerInput {
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
     bool cityAct = false;                // E at the impound gate: pay and get your car back
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
+    bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -260,6 +262,13 @@ public:
     const city::CityServices& city() const { return *m_city; }
     std::vector<city::CityEvent> takeCityEvents() { std::vector<city::CityEvent> o; o.swap(m_cityEvents); return o; }
     bool cityEnabled = true;
+    // Street dice (dice/DiceSystem.h): the games on the corners, and Teo's place in one.
+    dice::DiceSystem& dice() { return *m_dice; }
+    const dice::DiceSystem& dice() const { return *m_dice; }
+    bool diceEnabled = true;
+    // Dev menu, --dice and tests: a game near the player (0 = nowhere for one); somebody shouts "cops!".
+    uint32_t startDiceGame(float reach = 90.0f, int wantStoop = -1);
+    bool scatterDiceGame();
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
@@ -363,6 +372,11 @@ private:
     std::unique_ptr<city::CityServices> m_city;
     std::vector<city::CityEvent> m_cityEvents;
     void stepCity(const SimInput& input);
+    std::unique_ptr<dice::DiceSystem> m_dice;
+    dice::DiceInput m_diceIn;
+    dice::DiceContext diceContext();
+    void readDice(SimInput& input); // (dice/DiceSim.cpp)
+    void stepDice();
     std::unique_ptr<destruction::DestructionSystem> m_destruction;
     std::vector<redline::ChunkCoord> m_chunkRebuilds;
     void makeDestruction();

@@ -5,6 +5,8 @@ only the police radio voices are text-to-speech). The recordings come from
 [Freesound](https://freesound.org) under **CC0** (public domain) or **CC BY** (free for
 commercial use, with credit). Never NC. They were cut, levelled and looped by
 `tools/sounds/build_sounds.py` from the Freesound high-quality previews.
+The street dice sounds are the exception: they come from two CC0 packs (the last rows) and are
+cut by `tools/sounds/build_dice_sounds.py`.
 
 | Used for | Recording | By | Licence |
 |---|---|---|---|
@@ -242,3 +244,5 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | construction/framing | [hammering nail](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378684/) | 13FPanská_Tolar_David | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| dice/bills (playing cards sliding, standing in for banknotes) | [Casino Audio](https://kenney.nl/assets/casino-audio) | Kenney | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

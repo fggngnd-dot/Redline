@@ -1783,6 +1783,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         case A::Notepad: if (!moving) writeNotes(pose); break;
         case A::Cuff: reachToCuff(pose, p.loco.time); break;
         case A::Radio: shoulderRadio(pose); break;
+        case A::Dice: dice::applyDiceStance(pose, p.dice, *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)]); break;
         case A::Work:
             // A job done with motion capture (sweeping, hammering, waving traffic on): the
             // whole body standing still, just the arms on the move.
