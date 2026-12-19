@@ -135,3 +135,8 @@ target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
 # and dries, the rain-visibility and road-film physics, saving.
 add_executable(RedlineWeatherChecks WeatherChecks.cpp)
 target_link_libraries(RedlineWeatherChecks PRIVATE RedlineGame)
+
+# Character packs built in Blender (tools/characters): Teo's pack loads with
+# its own shape and skin maps on the shared skeleton.
+add_executable(RedlineCharacterChecks CharacterChecks.cpp)
+target_link_libraries(RedlineCharacterChecks PRIVATE RedlineGame)
