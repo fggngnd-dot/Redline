@@ -183,34 +183,41 @@ MapGeometry::MapGeometry(const World& world)
         flush(nb);
     }
 
-    // Roads: runs of the same kind along each grid line, junction to junction.
+    // Roads: runs of the same kind and class along each grid line, junction to junction.
+    const roads::RoadNetwork& net = world.roads();
     for (int lz = 0; lz <= nb; ++lz) {
         int start = -1;
         RoadKind kind = RoadKind::None;
+        roads::StreetClass cls = roads::StreetClass::None;
         for (int bx = 0; bx <= nb; ++bx) {
             const RoadKind k = bx < nb ? world.roadX(bx, lz) : RoadKind::None;
-            if (start >= 0 && k != kind) {
-                m_roads.push_back({streets::junctionCentre(world, start, lz), streets::junctionCentre(world, bx, lz), kind});
+            const roads::StreetClass c = k != RoadKind::None ? net.classX(bx, lz) : roads::StreetClass::None;
+            if (start >= 0 && (k != kind || c != cls)) {
+                m_roads.push_back({streets::junctionCentre(world, start, lz), streets::junctionCentre(world, bx, lz), kind, cls});
                 start = -1;
             }
             if (k != RoadKind::None && start < 0) {
                 start = bx;
                 kind = k;
+                cls = c;
             }
         }
     }
     for (int lx = 0; lx <= nb; ++lx) {
         int start = -1;
         RoadKind kind = RoadKind::None;
+        roads::StreetClass cls = roads::StreetClass::None;
         for (int bz = 0; bz <= nb; ++bz) {
             const RoadKind k = bz < nb ? world.roadZ(lx, bz) : RoadKind::None;
-            if (start >= 0 && k != kind) {
-                m_roads.push_back({streets::junctionCentre(world, lx, start), streets::junctionCentre(world, lx, bz), kind});
+            const roads::StreetClass c = k != RoadKind::None ? net.classZ(lx, bz) : roads::StreetClass::None;
+            if (start >= 0 && (k != kind || c != cls)) {
+                m_roads.push_back({streets::junctionCentre(world, lx, start), streets::junctionCentre(world, lx, bz), kind, cls});
                 start = -1;
             }
             if (k != RoadKind::None && start < 0) {
                 start = bz;
                 kind = k;
+                cls = c;
             }
         }
     }

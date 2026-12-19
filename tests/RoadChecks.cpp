@@ -1,0 +1,309 @@
+// Headless checks for Kaskaw's road network (roads/RoadNetwork.h):
+//
+//   * every route in the plan is built, starts and ends on dry land, and is
+//     long enough to be a road;
+//   * curves are no tighter than the road's design speed allows (where the
+//     plan leaves room) and slopes stay within its maximum grade;
+//   * trenches only in Shy Town, bridges only over water, and the Kaskaw
+//     Narrows Bridge high enough for ships;
+//   * the named interchanges (The Tangle, The Junction) and service exits
+//     onto the mile arterials are found;
+//   * the street hierarchy: Stake and Madcap Streets are mile arterials,
+//     about one line in eight is a mile arterial, about 9 in 10 residential
+//     blocks have an alley.
+//
+// REDLINE_ROADS_PPM=file.ppm also writes a picture of the island with every
+// route drawn by form (for checking the plan by eye); REDLINE_ROADS_JS=file.js
+// writes the network in map units for the "Kaskaw and Shy Town map" artifact.
+//
+// Run RedlineRoadChecks; it prints what happened and returns non-zero if any check failed.
+
+#include "World.h"
+#include "roads/RoadNetwork.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <glm/glm.hpp>
+#include <string>
+#include <vector>
+
+using namespace sandbox;
+using namespace sandbox::roads;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string& what, double value)
+{
+    std::printf("  [%s] %s (%.2f)\n", ok ? " ok " : "FAIL", what.c_str(), value);
+    if (!ok)
+        ++g_failures;
+}
+
+void writePicture(const World& w, const RoadNetwork& net, const char* path)
+{
+    const int size = 1250;
+    const float mpp = w.sizeMetres() / float(size);
+    std::vector<unsigned char> img(size_t(size) * size * 3);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            const glm::vec2 p = w.origin() + (glm::vec2(float(x), float(y)) + 0.5f) * mpp;
+            const float h = w.groundHeight(p);
+            unsigned char* c = &img[(size_t(y) * size + size_t(x)) * 3];
+            if (h < kWaterLevel + 0.3f || w.island().inLake(p)) {
+                c[0] = 30, c[1] = 52, c[2] = 84;
+            } else {
+                const float t = std::clamp(h / 700.0f, 0.0f, 1.0f);
+                const bool city = w.districtAt(p) != nullptr;
+                c[0] = (unsigned char)(city ? 70 : 52 + 120 * t);
+                c[1] = (unsigned char)(city ? 70 : 78 + 90 * t);
+                c[2] = (unsigned char)(city ? 76 : 50 + 110 * t);
+            }
+        }
+    auto plot = [&](glm::vec2 p, int r, unsigned char R, unsigned char G, unsigned char B) {
+        const glm::vec2 q = (p - w.origin()) / mpp;
+        for (int dy = -r; dy <= r; ++dy)
+            for (int dx = -r; dx <= r; ++dx) {
+                const int x = int(q.x) + dx, y = int(q.y) + dy;
+                if (x < 0 || y < 0 || x >= size || y >= size)
+                    continue;
+                unsigned char* c = &img[(size_t(y) * size + size_t(x)) * 3];
+                c[0] = R, c[1] = G, c[2] = B;
+            }
+    };
+    for (const Route& r : net.routes())
+        for (const RouteSample& s : r.samples) {
+            const bool big = r.spec.kind != RouteKind::Highway;
+            switch (s.form) {
+            case RouteForm::Trench: plot(s.p, big ? 1 : 0, 120, 200, 255); break;
+            case RouteForm::Elevated: plot(s.p, big ? 1 : 0, 255, 150, 60); break;
+            case RouteForm::Bridge: plot(s.p, big ? 1 : 0, 255, 90, 200); break;
+            case RouteForm::Tunnel: plot(s.p, big ? 1 : 0, 40, 40, 40); break;
+            case RouteForm::Cut: plot(s.p, big ? 1 : 0, 200, 200, 120); break;
+            default: plot(s.p, big ? 1 : 0, big ? 255 : 240, big ? 220 : 240, big ? 60 : 240); break;
+            }
+        }
+    for (const Interchange& ic : net.interchanges())
+        plot(ic.at, ic.system ? 4 : 2, ic.system ? 255 : 0, ic.system ? 40 : 230, ic.system ? 40 : 120);
+    FILE* f = std::fopen(path, "wb");
+    if (!f)
+        return;
+    std::fprintf(f, "P6\n%d %d\n255\n", size, size);
+    std::fwrite(img.data(), 1, img.size(), f);
+    std::fclose(f);
+    std::printf("  wrote %s\n", path);
+}
+
+// The network for the "Kaskaw and Shy Town map" artifact, in its map units:
+// const ROADS=[[name, shield, kind, lanes each way, median, [[x, y, form], ...]], ...];
+// const XCH=[[name, x, y, system], ...];
+void writeScript(const World& w, const RoadNetwork& net, const char* path)
+{
+    FILE* f = std::fopen(path, "w");
+    if (!f)
+        return;
+    auto esc = [](const std::string& t) {
+        std::string o;
+        for (char c : t)
+            o += c == '\'' ? std::string("\\'") : std::string(1, c);
+        return o;
+    };
+    std::fprintf(f, "const ROADS=[");
+    for (const Route& r : net.routes()) {
+        std::fprintf(f, "['%s','%s','%s',%d,'%s',[", esc(r.spec.name).c_str(), esc(r.spec.shortName).c_str(), toString(r.spec.kind),
+                     r.spec.lanesEachWay, esc(r.spec.median).c_str());
+        float next = 0.0f;
+        int lastForm = -1;
+        for (size_t i = 0; i < r.samples.size(); ++i) {
+            const RouteSample& s = r.samples[i];
+            const bool last = i + 1 == r.samples.size();
+            if (s.s < next && int(s.form) == lastForm && !last)
+                continue;
+            const glm::vec2 m = shytown::toMap(s.p, w.origin());
+            std::fprintf(f, "[%.0f,%.0f,%d]%s", m.x, m.y, int(s.form), last ? "" : ",");
+            next = s.s + 40.0f;
+            lastForm = int(s.form);
+        }
+        std::fprintf(f, "]],\n");
+    }
+    std::fprintf(f, "];\nconst XCH=[");
+    for (const Interchange& ic : net.interchanges()) {
+        const glm::vec2 m = shytown::toMap(ic.at, w.origin());
+        std::fprintf(f, "['%s',%.0f,%.0f,%d],", esc(ic.name).c_str(), m.x, m.y, ic.system ? 1 : 0);
+    }
+    std::fprintf(f, "];\n");
+    std::fclose(f);
+    std::printf("  wrote %s\n", path);
+}
+
+} // namespace
+
+int main()
+{
+    std::printf("Kaskaw road network checks\n");
+    const auto t0 = std::chrono::steady_clock::now();
+    World world{WorldSettings{}};
+    const auto t1 = std::chrono::steady_clock::now();
+    const RoadNetwork& net = world.roads();
+    // Build it again on its own, to time just the roads.
+    const auto t2 = std::chrono::steady_clock::now();
+    RoadNetwork again(world);
+    const auto t3 = std::chrono::steady_clock::now();
+    const double buildMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
+    std::printf("  world %.0f ms, road network alone %.0f ms\n",
+                std::chrono::duration<double, std::milli>(t1 - t0).count(), buildMs);
+    check(buildMs < 1500.0, "road network builds quickly (ms)", buildMs);
+
+    std::printf("Routes\n");
+    check(net.routes().size() == RoadNetwork::plan().size(), "every route in the plan is built", double(net.routes().size()));
+    float total = 0.0f;
+    for (const Route& r : net.routes()) {
+        total += r.length;
+        const RouteSample& a = r.samples.front();
+        const RouteSample& b = r.samples.back();
+        float tightest = 1e9f, steepest = 0.0f;
+        int tight = 0, trenchOutside = 0, bridgeDry = 0;
+        float bridgeTop = 0.0f;
+        for (size_t i = 0; i < r.samples.size(); ++i) {
+            const RouteSample& s = r.samples[i];
+            if (s.curvature > 0.0f) {
+                tightest = std::min(tightest, 1.0f / s.curvature);
+                tight += 1.0f / s.curvature < r.minRadius * 0.999f;
+            }
+            if (i > 0) {
+                const RouteSample& p = r.samples[i - 1];
+                steepest = std::max(steepest, std::abs(s.height - p.height) / std::max(s.s - p.s, 0.01f));
+            }
+            trenchOutside += s.form == RouteForm::Trench && world.districtAt(s.p) == nullptr;
+            const bool wet = s.ground < kWaterLevel + 0.6f || world.island().inLake(s.p);
+            bridgeDry += s.form == RouteForm::Bridge && !wet;
+            if (s.form == RouteForm::Bridge)
+                bridgeTop = std::max(bridgeTop, s.height);
+        }
+        const char* n = r.spec.name.c_str();
+        std::printf("  %s (%s, %s): %.1f km, %zu samples, tightest curve %.0f m (min %.0f), steepest %.1f%%, bridges up to %.0f m\n",
+                    n, r.spec.shortName.c_str(), toString(r.spec.kind), r.length / 1000.0f, r.samples.size(),
+                    tightest > 1e8f ? 0.0f : tightest, r.minRadius, steepest * 100.0f, bridgeTop);
+        check(r.length > 1500.0f, std::string(n) + ": long enough (km)", r.length / 1000.0f);
+        check(a.ground > kWaterLevel && b.ground > kWaterLevel, std::string(n) + ": both ends on dry land (m)",
+              std::min(a.ground, b.ground));
+        check(steepest <= r.maxGrade + 0.001f, std::string(n) + ": within its maximum grade (%)", steepest * 100.0f);
+        // Where the plan's corners are close together a curve can be tighter
+        // than ideal (each curve only uses up to half of each straight); keep
+        // that to a small share of the curves, and never below a third.
+        const int curved = int(std::count_if(r.samples.begin(), r.samples.end(), [](const RouteSample& s) { return s.curvature > 0.0f; }));
+        check(curved == 0 || tight <= curved / 3 + 2, std::string(n) + ": curves mostly as wide as its design speed wants (tight samples)", tight);
+        check(tightest > r.minRadius / 3.0f, std::string(n) + ": no curve below a third of its minimum radius (m)", tightest > 1e8f ? 0.0 : tightest);
+        check(trenchOutside == 0, std::string(n) + ": trenches only inside Shy Town", trenchOutside);
+        check(bridgeDry == 0, std::string(n) + ": bridges only over water", bridgeDry);
+    }
+    std::printf("  %.0f km of expressway, tollway, parkway and highway in all\n", total / 1000.0f);
+    check(total > 80000.0f, "a whole island's worth of main roads (km)", total / 1000.0f);
+
+    if (const Route* coast = net.find("Kaskaw Coast Highway"))
+        check(coast->length > 25000.0f, "the Coast Highway goes most of the way round the island (km)", coast->length / 1000.0f);
+    else
+        check(false, "the Coast Highway exists", 0);
+    if (const Route* north = net.find("North Shore Tollway")) {
+        float top = 0.0f;
+        for (const RouteSample& s : north->samples)
+            if (s.form == RouteForm::Bridge)
+                top = std::max(top, s.height);
+        check(top > 35.0f, "the Kaskaw Narrows Bridge stands high over the shipping channel (m)", top);
+    }
+    if (const Route* k = net.find("Kennerly Expressway")) {
+        int trench = 0;
+        for (const RouteSample& s : k->samples)
+            trench += s.form == RouteForm::Trench;
+        check(trench > int(k->samples.size()) / 2, "the Kennerly runs mostly in its trench through Shy Town (share)",
+              double(trench) / double(k->samples.size()));
+    }
+    if (const Route* sky = net.find("Calder Skyway")) {
+        int up = 0;
+        for (const RouteSample& s : sky->samples)
+            up += s.form == RouteForm::Elevated || s.form == RouteForm::Bridge;
+        check(up > int(sky->samples.size()) / 2, "the Calder Skyway is up on its viaduct (share)", double(up) / double(sky->samples.size()));
+    }
+
+    std::printf("Interchanges\n");
+    int system = 0, service = 0;
+    bool tangle = false, junction = false;
+    for (const Interchange& ic : net.interchanges()) {
+        system += ic.system;
+        service += !ic.system;
+        tangle = tangle || ic.name == "The Tangle";
+        junction = junction || ic.name == "The Junction";
+    }
+    for (const Interchange& ic : net.interchanges())
+        if (ic.system)
+            std::printf("  system: %s\n", ic.name.c_str());
+    std::printf("  %d system interchanges, %d service interchanges and junctions\n", system, service);
+    check(tangle, "The Tangle joins the Kennerly, Ironside and Ryland", tangle);
+    check(junction, "The Junction joins the Kennerly and the Edems", junction);
+    check(system >= 8, "the spokes, the beltway and the tollways meet at system interchanges", system);
+    int kennerlyExits = 0;
+    for (const Interchange& ic : net.interchanges())
+        kennerlyExits += !ic.system && ic.routeA >= 0 && net.routes()[size_t(ic.routeA)].spec.name == "Kennerly Expressway";
+    check(kennerlyExits >= 3, "the Kennerly has exits onto the mile arterials", kennerlyExits);
+
+    std::printf("Street hierarchy\n");
+    const int n = world.blocksPerSide();
+    const int zx = RoadNetwork::kZeroLineX, zz = RoadNetwork::kZeroLineZ;
+    const int ringX = world.blockX(shytown::toWorld({690, 630}, world.origin()).x);
+    const int ringZ = world.blockZ(shytown::toWorld({690, 630}, world.origin()).y);
+    check(net.classZ(zx, ringZ) == StreetClass::Mile, "Stake Street (the north-south zero line) is a mile arterial", 0);
+    check(net.classX(ringX, zz) == StreetClass::Mile, "Madcap Street (the east-west zero line) is a mile arterial", 0);
+    int counts[5] = {0, 0, 0, 0, 0};
+    for (int bz = 0; bz < n; ++bz)
+        for (int lx = 1; lx < n; ++lx) {
+            const glm::vec2 p = world.blockMin(lx, bz) - glm::vec2(world.roadWidth() * 0.5f, -world.settings().blockSize * 0.5f);
+            if (world.districtAt(p) == nullptr)
+                continue;
+            ++counts[int(net.classZ(lx, bz))];
+        }
+    const int streets = counts[1] + counts[2] + counts[3];
+    std::printf("  Shy Town north-south strips: %d side, %d half-mile, %d mile, %d county\n", counts[1], counts[2], counts[3], counts[4]);
+    check(streets > 0 && std::abs(double(counts[3]) / streets - 0.125) < 0.04, "about one street in eight is a mile arterial (share)",
+          streets ? double(counts[3]) / streets : 0.0);
+    check(streets > 0 && std::abs(double(counts[2]) / streets - 0.125) < 0.04, "and one in eight a half-mile arterial (share)",
+          streets ? double(counts[2]) / streets : 0.0);
+
+    int residential = 0, withAlley = 0, downtown = 0, downtownAlley = 0, alongX = 0;
+    for (int bz = 0; bz < n; ++bz)
+        for (int bx = 0; bx < n; ++bx) {
+            if (world.blockKind(bx, bz) != BlockKind::Urban)
+                continue;
+            const glm::vec2 c = world.blockMin(bx, bz) + glm::vec2(world.settings().blockSize * 0.5f);
+            const District* d = world.districtAt(c);
+            if (!d)
+                continue;
+            bool ax = false;
+            const bool has = net.alley(bx, bz, &ax);
+            if (d->kind == DistrictKind::Downtown) {
+                ++downtown;
+                downtownAlley += has;
+            } else if (d->kind != DistrictKind::Industrial) {
+                ++residential;
+                withAlley += has;
+                alongX += has && ax;
+            }
+        }
+    const double share = residential ? double(withAlley) / residential : 0.0;
+    std::printf("  %d of %d residential blocks have an alley (%d run east-west); %d of %d downtown blocks\n", withAlley,
+                residential, alongX, downtownAlley, downtown);
+    check(share > 0.85 && share < 0.95, "about 9 in 10 residential blocks have an alley (share)", share);
+    check(alongX > withAlley / 5 && alongX < withAlley * 4 / 5, "alleys run both ways across the city, by neighbourhood (east-west share)",
+          withAlley ? double(alongX) / withAlley : 0.0);
+
+    if (const char* ppm = std::getenv("REDLINE_ROADS_PPM"))
+        writePicture(world, net, ppm);
+    if (const char* js = std::getenv("REDLINE_ROADS_JS"))
+        writeScript(world, net, js);
+
+    std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll road checks passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

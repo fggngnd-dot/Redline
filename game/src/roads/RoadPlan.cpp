@@ -1,0 +1,80 @@
+// The Kaskaw road plan: every expressway, tollway, parkway and state highway,
+// as control points in Shy Town map units (1 unit = 4.875 m; The Ring at
+// 690, 630; the island spans x -1040..2032, y -800..2272). Same units as the
+// "Kaskaw and Shy Town map" artifact: move a point there, copy it here.
+//
+// Plan doc: "Kaskaw's roads and dense city: research and build plan", Part 5.
+// Names are playful parodies (GTA-style); the shields' numbers are Kaskaw's own.
+
+#include "RoadNetwork.h"
+
+namespace sandbox::roads {
+
+namespace {
+using V = std::vector<glm::vec2>;
+using K = RouteKind;
+using F = RouteForm;
+} // namespace
+
+const std::vector<RouteSpec>& RoadNetwork::plan()
+{
+    static const std::vector<RouteSpec> list = {
+        // ---- Expressways out of The Ring (the spokes) ----
+        // Kennedy: trenched, Blue Line and two reversible express lanes in the median.
+        {"Kennerly Expressway", "K-90", K::Expressway, 4, 90.0f, F::Trench, "Blue Line + reversible express lanes",
+         V{{552, 650}, {552, 598}, {500, 520}, {420, 420}, {300, 300}, {150, 160}, {80, 120}}},
+        // Jane Addams Tollway: on out of the city past O'Scare to Millbrook.
+        {"Northworst Tollway", "K-90", K::Tollway, 3, 110.0f, F::AtGrade, "grass",
+         V{{80, 120}, {-20, 60}, {-130, -60}, {-205, -150}}},
+        // Edens: north from The Junction to Wrenfield.
+        {"Edems Expressway", "K-94", K::Expressway, 3, 100.0f, F::AtGrade, "concrete wall",
+         V{{300, 300}, {290, 180}, {260, 40}, {220, -150}, {192, -282}}},
+        // Eisenhower: trenched west, Blue Line in the median, through the Old Post Orifice.
+        {"Ironside Expressway", "K-290", K::Expressway, 4, 90.0f, F::Trench, "Blue Line",
+         V{{552, 650}, {530, 640}, {300, 640}, {-20, 640}, {-120, 632}, {-190, 616}}},
+        // Stevenson: southwest beside the river and canal, on to Garnet.
+        {"Steward Expressway", "K-55", K::Expressway, 3, 100.0f, F::AtGrade, "concrete wall",
+         V{{598, 800}, {540, 836}, {420, 866}, {300, 906}, {180, 955}, {-50, 1000}, {-200, 1110}, {-330, 1230},
+           {-400, 1258}}},
+        // Dan Ryan: fourteen lanes south, Crimson Line in the median, on to Cedar Falls.
+        {"Ryland Expressway", "K-94", K::Expressway, 4, 90.0f, F::Trench, "Crimson Line",
+         V{{552, 650}, {552, 700}, {600, 772}, {600, 1150}, {620, 1420}, {580, 1620}, {470, 1742}}},
+        // Chicago Skyway: the high toll bridge over Steel Harbor.
+        {"Calder Skyway", "K-90 Toll", K::Tollway, 3, 90.0f, F::Elevated, "concrete wall",
+         V{{600, 1150}, {800, 1260}, {1020, 1300}}},
+        // Round the south of Lake Kaskaw to the east shore.
+        {"Saltmarsh Tollway", "K-90", K::Tollway, 2, 110.0f, F::AtGrade, "grass",
+         V{{1020, 1300}, {1180, 1400}, {1400, 1380}, {1580, 1180}, {1660, 950}, {1690, 880}}},
+        // Tri-State: the western beltway linking every spoke outside the city.
+        {"Tri-Stake Tollway", "K-294", K::Tollway, 4, 110.0f, F::AtGrade, "grass",
+         V{{-58, 30}, {-45, 300}, {-40, 640}, {-35, 900}, {-25, 1170}, {40, 1450}, {250, 1640}, {525, 1690}}},
+        // North over the Kaskaw Narrows on the island's postcard bridge to the Saltmarsh spit,
+        // where it meets the Coast Highway down the east shore.
+        {"North Shore Tollway", "K-41", K::Tollway, 2, 110.0f, F::AtGrade, "grass",
+         V{{220, -150}, {400, -330}, {560, -450}, {700, -500}, {880, -500}, {1000, -456}}},
+        // Lake Shore Drive: the lakefront parkway, end to end.
+        {"Shore Parkway", "US-41", K::Parkway, 4, 70.0f, F::AtGrade, "landscaped",
+         V{{704, -10}, {718, 120}, {743, 260}, {773, 400}, {790, 500}, {788, 560}, {790, 690}, {812, 820},
+           {842, 950}, {872, 1080}, {915, 1170}}},
+
+        // ---- State highways: two lanes, following the land ----
+        // Round the island's ocean coast; its points are worked out from the coastline.
+        {"Kaskaw Coast Highway", "Route 1", K::Highway, 1, 65.0f, F::AtGrade, "", V{}},
+        // Over the Ironbacks from Fairhaven to the west coast: switchbacks, steep, snowy at the top.
+        {"Ironback Pass Road", "Route 20", K::Highway, 1, 50.0f, F::AtGrade, "",
+         V{{-380, 613}, {-460, 592}, {-520, 640}, {-600, 612}, {-700, 620}, {-770, 615}}},
+        // Along the eastern foot of the mountains, town to town.
+        {"Foothill Road", "Route 12", K::Highway, 1, 80.0f, F::AtGrade, "",
+         V{{-242, -207}, {-280, 100}, {-300, 400}, {-314, 613}, {-360, 900}, {-437, 1280}, {-330, 1500},
+           {-160, 1669}, {100, 1780}, {434, 1854}}},
+        // The old lake road north, the slow way to the Narrows.
+        {"Old Shore Road", "Route 41", K::Highway, 1, 70.0f, F::AtGrade, "",
+         V{{690, -10}, {675, -150}, {630, -290}, {575, -405}}},
+        // Down the river valley from Cedar Falls to Pike's Landing.
+        {"Pike Road", "Route 30", K::Highway, 1, 80.0f, F::AtGrade, "",
+         V{{434, 1854}, {650, 1820}, {850, 1740}, {1070, 1659}}},
+    };
+    return list;
+}
+
+} // namespace sandbox::roads

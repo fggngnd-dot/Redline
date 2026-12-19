@@ -2,6 +2,7 @@
 #include "Random.h"
 #include "map/MapPlaces.h"
 #include "power/Substations.h"
+#include "roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -124,7 +125,10 @@ World::World(const WorldSettings& s) : m_s(s)
     layRoads();
     layEl();
     findPlaceSites();
+    m_roads = std::make_unique<roads::RoadNetwork>(*this);
 }
+
+World::~World() = default;
 
 bool World::lotGrid(int bx, int bz, std::vector<float>& xs, std::vector<float>& zs, bool& houses, bool& industrial) const
 {

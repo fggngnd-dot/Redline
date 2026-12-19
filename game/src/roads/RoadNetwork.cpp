@@ -1,0 +1,622 @@
+#include "RoadNetwork.h"
+#include "../Random.h"
+#include "../Streets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+
+namespace sandbox::roads {
+
+const char* toString(RouteKind k)
+{
+    switch (k) {
+    case RouteKind::Expressway: return "expressway";
+    case RouteKind::Tollway: return "tollway";
+    case RouteKind::Parkway: return "parkway";
+    default: return "highway";
+    }
+}
+
+const char* toString(RouteForm f)
+{
+    switch (f) {
+    case RouteForm::AtGrade: return "at grade";
+    case RouteForm::Trench: return "trench";
+    case RouteForm::Cut: return "cut";
+    case RouteForm::Elevated: return "elevated";
+    case RouteForm::Bridge: return "bridge";
+    default: return "tunnel";
+    }
+}
+
+const char* toString(StreetClass c)
+{
+    switch (c) {
+    case StreetClass::None: return "none";
+    case StreetClass::Side: return "side street";
+    case StreetClass::HalfMile: return "half-mile arterial";
+    case StreetClass::Mile: return "mile arterial";
+    default: return "county road";
+    }
+}
+
+namespace {
+
+constexpr float kStep = 8.0f;           // sample spacing along a route (metres)
+constexpr float kLane = 3.7f;           // expressway lane (12 ft)
+constexpr float kTrenchDepth = -6.5f;   // trench floor below the city streets
+constexpr float kViaductHeight = 10.0f; // elevated deck above the city streets
+
+// AASHTO minimum curve radius at 6% superelevation (TxDOT Table 4-6), mph -> ft.
+float minRadiusFor(float kmh)
+{
+    static const float mph[] = {15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80};
+    static const float ft[] = {39, 81, 144, 231, 340, 485, 643, 833, 1060, 1330, 1660, 2040, 2500, 3050};
+    const float v = kmh / 1.609344f;
+    if (v <= mph[0])
+        return ft[0] * 0.3048f;
+    for (int i = 1; i < 14; ++i)
+        if (v <= mph[i]) {
+            const float t = (v - mph[i - 1]) / (mph[i] - mph[i - 1]);
+            return glm::mix(ft[i - 1], ft[i], t) * 0.3048f;
+        }
+    return ft[13] * 0.3048f;
+}
+
+float maxGradeFor(const RouteSpec& s)
+{
+    // Interstate standard: 4% level, 5% rolling, 6% mountainous. Two-lane
+    // state roads may go to 8%, a mountain pass to 10%.
+    if (s.kind != RouteKind::Highway)
+        return 0.05f;
+    return s.designSpeedKmh <= 55.0f ? 0.10f : 0.07f;
+}
+
+float halfWidthFor(const RouteSpec& s)
+{
+    if (s.kind == RouteKind::Highway)
+        return 3.6f + 2.4f; // a 3.6 m lane and a 2.4 m shoulder each side
+    // Lanes, a 3 m right shoulder, a 1.2 m left shoulder, half the median
+    // (a 3 m wall in the city and on parkways, grass in the country).
+    const float median = s.kind == RouteKind::Parkway ? 8.0f : s.cityForm == RouteForm::AtGrade ? 12.0f : 10.0f;
+    return float(s.lanesEachWay) * kLane + 3.0f + 1.2f + median * 0.5f;
+}
+
+float segmentDistance(glm::vec2 p, glm::vec2 a, glm::vec2 b, float* t)
+{
+    const glm::vec2 ab = b - a;
+    const float len2 = glm::dot(ab, ab);
+    const float u = len2 > 0.0f ? std::clamp(glm::dot(p - a, ab) / len2, 0.0f, 1.0f) : 0.0f;
+    *t = u;
+    return glm::length(p - (a + ab * u));
+}
+
+bool segmentsCross(glm::vec2 a, glm::vec2 b, glm::vec2 c, glm::vec2 d, glm::vec2* at)
+{
+    auto cross = [](glm::vec2 u, glm::vec2 v) { return u.x * v.y - u.y * v.x; };
+    const glm::vec2 r = b - a, s = d - c;
+    const float den = cross(r, s);
+    if (std::abs(den) < 1e-6f)
+        return false;
+    const float t = cross(c - a, s) / den, u = cross(c - a, r) / den;
+    if (t < 0.0f || t > 1.0f || u < 0.0f || u > 1.0f)
+        return false;
+    *at = a + r * t;
+    return true;
+}
+
+// The coast road: about 350 m in from the ocean shore all round the island.
+// Short gaps (a river mouth, the break in the Saltmarsh crescent) are bridged;
+// the one open end is at the Kaskaw Narrows, where the North Shore Tollway's
+// bridge comes over. World metres.
+std::vector<glm::vec2> coastLine(const World& w)
+{
+    const Island& island = w.island();
+    struct P { glm::vec2 p; bool ok; float a; };
+    std::vector<P> ring;
+    const int steps = 120;
+    for (int k = 0; k < steps; ++k) {
+        const float a = float(k) / float(steps) * glm::two_pi<float>();
+        const glm::vec2 dir(std::cos(a), std::sin(a));
+        P best{{0, 0}, false, a};
+        // March in from the open sea to the first land, then on inland.
+        float landAt = -1.0f;
+        for (float r = 7400.0f; r > 2000.0f; r -= 20.0f) {
+            const glm::vec2 p = dir * r;
+            const bool land = island.heightAt(p) > 0.5f && !island.inLake(p);
+            if (landAt < 0.0f && land)
+                landAt = r;
+            if (landAt > 0.0f && (landAt - r >= 350.0f || !land)) {
+                // A thin spit: keep to its middle.
+                const glm::vec2 q = land ? p : dir * ((landAt + r) * 0.5f);
+                best = {q, landAt > 5000.0f && island.shoreDistance(q) > 60.0f, a};
+                break;
+            }
+        }
+        ring.push_back(best);
+    }
+    const int n = int(ring.size());
+    // The open end: the gap nearest the Narrows (north-north-east of the island's middle).
+    const float narrows = std::atan2(-6000.0f, 1400.0f) + glm::two_pi<float>();
+    int openAt = -1;
+    float bestOff = 1e9f;
+    for (int i = 0; i < n; ++i) {
+        if (ring[size_t(i)].ok)
+            continue;
+        float off = std::abs(ring[size_t(i)].a - narrows);
+        off = std::min(off, glm::two_pi<float>() - off);
+        if (off < bestOff) {
+            bestOff = off;
+            openAt = i;
+        }
+    }
+    std::vector<glm::vec2> out;
+    if (openAt < 0) {
+        for (const P& p : ring)
+            out.push_back(p.p);
+        return out;
+    }
+    // Walk round from just after the open gap; drop the points in other gaps
+    // (the straight between their neighbours becomes a bridge) unless a gap
+    // runs on for more than about 3 km.
+    int start = openAt;
+    while (!ring[size_t(start % n)].ok)
+        ++start;
+    int gap = 0;
+    for (int k = 0; k < n; ++k) {
+        const P& p = ring[size_t((start + k) % n)];
+        if (p.ok) {
+            out.push_back(p.p);
+            gap = 0;
+        } else if (++gap > 8 || (start + k) % n == openAt) {
+            break;
+        }
+    }
+    // Ease the wiggles of the bays: a light average along the line.
+    std::vector<glm::vec2> smooth = out;
+    for (size_t i = 1; i + 1 < out.size(); ++i)
+        smooth[i] = out[i] * 0.5f + (out[i - 1] + out[i + 1]) * 0.25f;
+    return smooth;
+}
+
+} // namespace
+
+RouteSample Route::at(float s) const
+{
+    if (samples.empty())
+        return {};
+    if (s <= 0.0f)
+        return samples.front();
+    if (s >= length)
+        return samples.back();
+    const auto it = std::lower_bound(samples.begin(), samples.end(), s,
+                                     [](const RouteSample& a, float v) { return a.s < v; });
+    const RouteSample& b = *it;
+    const RouteSample& a = *(it - 1);
+    const float t = (s - a.s) / std::max(b.s - a.s, 1e-4f);
+    RouteSample r = t < 0.5f ? a : b;
+    r.p = glm::mix(a.p, b.p, t);
+    r.dir = glm::normalize(glm::mix(a.dir, b.dir, t));
+    r.s = s;
+    r.ground = glm::mix(a.ground, b.ground, t);
+    r.height = glm::mix(a.height, b.height, t);
+    r.curvature = glm::mix(a.curvature, b.curvature, t);
+    return r;
+}
+
+RoadNetwork::RoadNetwork(const World& world) : m_world(world)
+{
+    for (const RouteSpec& spec : plan())
+        buildRoute(spec);
+    findInterchanges();
+}
+
+const Route* RoadNetwork::find(const std::string& name) const
+{
+    for (const Route& r : m_routes)
+        if (r.spec.name == name)
+            return &r;
+    return nullptr;
+}
+
+void RoadNetwork::buildRoute(const RouteSpec& spec)
+{
+    Route route;
+    route.spec = spec;
+    route.minRadius = minRadiusFor(spec.designSpeedKmh);
+    route.maxGrade = maxGradeFor(spec);
+    route.halfWidth = halfWidthFor(spec);
+
+    // Control points in world metres.
+    std::vector<glm::vec2> pts;
+    if (spec.map.empty() && spec.shortName == "Route 1")
+        pts = coastLine(m_world);
+    for (const glm::vec2& m : spec.map)
+        pts.push_back(shytown::toWorld(m, m_world.origin()));
+    if (pts.size() < 2)
+        return;
+
+    // Straights joined by circular curves: at each corner the curve is as wide
+    // as the design speed wants, or as wide as half of each straight allows.
+    struct Piece { glm::vec2 a, b; bool arc; glm::vec2 centre; float radius, a0, sweep; };
+    std::vector<Piece> pieces;
+    glm::vec2 cursor = pts.front();
+    for (size_t i = 1; i + 1 < pts.size(); ++i) {
+        const glm::vec2 inDir = glm::normalize(pts[i] - pts[i - 1]);
+        const glm::vec2 outDir = glm::normalize(pts[i + 1] - pts[i]);
+        const float turn = std::acos(std::clamp(glm::dot(inDir, outDir), -1.0f, 1.0f));
+        if (turn < glm::radians(0.5f))
+            continue;
+        const float lenIn = glm::length(pts[i] - pts[i - 1]) * (i == 1 ? 1.0f : 0.5f);
+        const float lenOut = glm::length(pts[i + 1] - pts[i]) * (i + 2 == pts.size() ? 1.0f : 0.5f);
+        const float tanHalf = std::tan(turn * 0.5f);
+        float tangent = std::min({route.minRadius * 1.25f * tanHalf, lenIn * 0.98f, lenOut * 0.98f});
+        tangent = std::min(tangent, glm::length(pts[i] - cursor) * 0.98f);
+        const float radius = tangent / tanHalf;
+        const glm::vec2 start = pts[i] - inDir * tangent, end = pts[i] + outDir * tangent;
+        const float side = inDir.x * outDir.y - inDir.y * outDir.x; // > 0: turning toward +90 degrees
+        const glm::vec2 normal = side > 0.0f ? glm::vec2(-inDir.y, inDir.x) : glm::vec2(inDir.y, -inDir.x);
+        const glm::vec2 centre = start + normal * radius;
+        const glm::vec2 r0 = start - centre;
+        pieces.push_back({cursor, start, false, {}, 0, 0, 0});
+        pieces.push_back({start, end, true, centre, radius, std::atan2(r0.y, r0.x), side > 0.0f ? turn : -turn});
+        cursor = end;
+    }
+    pieces.push_back({cursor, pts.back(), false, {}, 0, 0, 0});
+
+    // Sample every few metres.
+    std::vector<RouteSample>& out = route.samples;
+    auto add = [&](glm::vec2 p, glm::vec2 dir, float curvature) {
+        RouteSample s;
+        s.p = p;
+        s.dir = dir;
+        s.curvature = curvature;
+        s.s = out.empty() ? 0.0f : out.back().s + glm::length(p - out.back().p);
+        if (!out.empty() && s.s - out.back().s < 0.05f)
+            return;
+        out.push_back(s);
+    };
+    for (const Piece& pc : pieces) {
+        if (!pc.arc) {
+            const float len = glm::length(pc.b - pc.a);
+            if (len < 0.01f)
+                continue;
+            const glm::vec2 dir = (pc.b - pc.a) / len;
+            const int n = std::max(1, int(std::ceil(len / kStep)));
+            for (int k = out.empty() ? 0 : 1; k <= n; ++k)
+                add(pc.a + dir * (len * float(k) / float(n)), dir, 0.0f);
+        } else {
+            const float arcLen = std::abs(pc.sweep) * pc.radius;
+            const int n = std::max(2, int(std::ceil(arcLen / kStep)));
+            for (int k = 1; k <= n; ++k) {
+                const float a = pc.a0 + pc.sweep * float(k) / float(n);
+                const glm::vec2 radial(std::cos(a), std::sin(a));
+                const glm::vec2 tangent = pc.sweep > 0.0f ? glm::vec2(-radial.y, radial.x) : glm::vec2(radial.y, -radial.x);
+                add(pc.centre + radial * pc.radius, tangent, 1.0f / pc.radius);
+            }
+        }
+    }
+    if (out.size() < 2)
+        return;
+    route.length = out.back().s;
+
+    // Heights. Ground under the centre line, then what the road wants there:
+    // sunk into its trench or up on its viaduct through Shy Town, lifted
+    // clear of water, and otherwise riding a smoothed version of the land.
+    const Island& island = m_world.island();
+    const size_t n = out.size();
+    std::vector<float> ground(n), want(n);
+    std::vector<uint8_t> city(n), water(n);
+    for (size_t i = 0; i < n; ++i) {
+        const glm::vec2 p = out[i].p;
+        ground[i] = island.heightAt(p);
+        water[i] = ground[i] < kWaterLevel + 0.6f || island.inLake(p);
+        city[i] = m_world.districtAt(p) != nullptr && std::abs(ground[i]) < 0.6f;
+        out[i].ground = ground[i];
+    }
+    const int window = int(80.0f / kStep);
+    for (size_t i = 0; i < n; ++i) {
+        float sum = 0.0f;
+        int count = 0;
+        for (int k = -window; k <= window; ++k) {
+            const long j = long(i) + k;
+            if (j < 0 || j >= long(n))
+                continue;
+            sum += std::max(ground[size_t(j)], 0.0f);
+            ++count;
+        }
+        float h = sum / float(count);
+        if (city[i] && !water[i]) {
+            if (spec.cityForm == RouteForm::Trench)
+                h = kTrenchDepth;
+            else if (spec.cityForm == RouteForm::Elevated)
+                h = kViaductHeight;
+            else
+                h = 0.0f;
+        }
+        if (water[i]) {
+            // Clearance over the water: a ship channel at the Narrows, river boats elsewhere.
+            const bool open = island.inLake(out[i].p);
+            h = std::max(h, kWaterLevel + (open ? 42.0f : 10.0f));
+        }
+        want[i] = h;
+    }
+    // Keep within the grade: a forward and a backward pass that each only
+    // let the height change by maxGrade per metre.
+    std::vector<float> h = want;
+    for (int pass = 0; pass < 2; ++pass) {
+        for (size_t i = 1; i < n; ++i) {
+            const float ds = out[i].s - out[i - 1].s, g = route.maxGrade * ds;
+            h[i] = std::clamp(h[i], h[i - 1] - g, h[i - 1] + g);
+        }
+        for (size_t i = n - 1; i-- > 0;) {
+            const float ds = out[i + 1].s - out[i].s, g = route.maxGrade * ds;
+            h[i] = std::clamp(h[i], h[i + 1] - g, h[i + 1] + g);
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        RouteSample& s = out[i];
+        s.height = h[i];
+        const float rise = h[i] - ground[i];
+        if (water[i])
+            s.form = RouteForm::Bridge;
+        else if (rise > 6.0f)
+            s.form = RouteForm::Elevated;
+        else if (rise < -4.0f && city[i])
+            s.form = RouteForm::Trench;
+        else if (rise < -24.0f)
+            s.form = RouteForm::Tunnel;
+        else if (rise < -4.0f)
+            s.form = RouteForm::Cut;
+        else
+            s.form = RouteForm::AtGrade;
+    }
+
+    route.min = glm::vec2(1e9f);
+    route.max = glm::vec2(-1e9f);
+    for (const RouteSample& s : out) {
+        route.min = glm::min(route.min, s.p - glm::vec2(route.halfWidth));
+        route.max = glm::max(route.max, s.p + glm::vec2(route.halfWidth));
+    }
+    m_routes.push_back(std::move(route));
+}
+
+void RoadNetwork::findInterchanges()
+{
+    struct Named { const char* name; glm::vec2 map; };
+    static const Named kNamed[] = {{"The Tangle", {580, 650}}, {"The Junction", {300, 300}}};
+    auto nameFor = [&](glm::vec2 at, const Route& a, const Route& b) {
+        for (const Named& nm : kNamed)
+            if (glm::distance(at, shytown::toWorld(nm.map, m_world.origin())) < 400.0f)
+                return std::string(nm.name);
+        return a.spec.name + " / " + b.spec.name;
+    };
+    auto limited = [](const Route& r) { return r.spec.kind != RouteKind::Highway; };
+    auto nearSystem = [&](glm::vec2 at, float within) {
+        for (const Interchange& ic : m_interchanges)
+            if (glm::distance(ic.at, at) < within)
+                return true;
+        return false;
+    };
+
+    // System interchanges: where one route ends on another, or two cross.
+    for (int ia = 0; ia < int(m_routes.size()); ++ia)
+        for (int ib = 0; ib < int(m_routes.size()); ++ib) {
+            if (ia == ib)
+                continue;
+            const Route& a = m_routes[size_t(ia)];
+            const Route& b = m_routes[size_t(ib)];
+            const bool system = limited(a) && limited(b);
+            // a's ends onto b.
+            for (int end = 0; end < 2; ++end) {
+                const RouteSample& e = end == 0 ? a.samples.front() : a.samples.back();
+                const Hit hit = [&] {
+                    Hit best;
+                    for (size_t k = 0; k + 1 < b.samples.size(); ++k) {
+                        float t;
+                        const float d = segmentDistance(e.p, b.samples[k].p, b.samples[k + 1].p, &t);
+                        if (d < best.distance) {
+                            best.distance = d;
+                            best.s = glm::mix(b.samples[k].s, b.samples[k + 1].s, t);
+                            best.point = glm::mix(b.samples[k].p, b.samples[k + 1].p, t);
+                            best.route = ib;
+                        }
+                    }
+                    return best;
+                }();
+                if (hit.distance < 120.0f && !nearSystem(e.p, 300.0f)) {
+                    Interchange ic;
+                    ic.at = hit.point;
+                    ic.system = system;
+                    ic.routeA = ia;
+                    ic.routeB = ib;
+                    ic.sA = e.s;
+                    ic.sB = hit.s;
+                    ic.name = system ? nameFor(hit.point, a, b) : a.spec.name + " at " + b.spec.name;
+                    m_interchanges.push_back(ic);
+                }
+            }
+            // Crossings (each pair once).
+            if (ib < ia)
+                continue;
+            for (size_t i = 0; i + 1 < a.samples.size(); i += 1) {
+                const glm::vec2 p0 = a.samples[i].p, p1 = a.samples[i + 1].p;
+                if (std::max(p0.x, p1.x) < b.min.x || std::min(p0.x, p1.x) > b.max.x ||
+                    std::max(p0.y, p1.y) < b.min.y || std::min(p0.y, p1.y) > b.max.y)
+                    continue;
+                for (size_t k = 0; k + 1 < b.samples.size(); ++k) {
+                    if (k % 16 == 0) {
+                        // Skip 16 samples at a time when this step is nowhere near them.
+                        const size_t e = std::min(k + 16, b.samples.size() - 1);
+                        glm::vec2 lo(1e9f), hi(-1e9f);
+                        for (size_t q = k; q <= e; ++q) {
+                            lo = glm::min(lo, b.samples[q].p);
+                            hi = glm::max(hi, b.samples[q].p);
+                        }
+                        if (std::max(p0.x, p1.x) < lo.x || std::min(p0.x, p1.x) > hi.x ||
+                            std::max(p0.y, p1.y) < lo.y || std::min(p0.y, p1.y) > hi.y) {
+                            k = e - 1;
+                            continue;
+                        }
+                    }
+                    glm::vec2 at;
+                    if (!segmentsCross(p0, p1, b.samples[k].p, b.samples[k + 1].p, &at))
+                        continue;
+                    if (nearSystem(at, 300.0f))
+                        continue;
+                    Interchange ic;
+                    ic.at = at;
+                    ic.system = system;
+                    ic.routeA = ia;
+                    ic.routeB = ib;
+                    ic.sA = a.samples[i].s;
+                    ic.sB = b.samples[k].s;
+                    ic.name = system ? nameFor(at, a, b) : b.spec.name + " at " + a.spec.name;
+                    m_interchanges.push_back(ic);
+                }
+            }
+        }
+
+    // Service interchanges onto the street grid: the mile and half-mile
+    // arterials in Shy Town (at least 400 m apart),
+    // each town the route passes, and county roads every 3 km or so outside.
+    const float p = m_world.pitch(), rw = m_world.roadWidth();
+    for (int ir = 0; ir < int(m_routes.size()); ++ir) {
+        const Route& r = m_routes[size_t(ir)];
+        if (!limited(r))
+            continue;
+        float last = -1e9f;
+        for (size_t i = 0; i + 1 < r.samples.size(); ++i) {
+            const RouteSample& s0 = r.samples[i];
+            const RouteSample& s1 = r.samples[i + 1];
+            // Which grid lines does this step cross?
+            const glm::vec2 g0 = (s0.p - m_world.origin() - glm::vec2(rw * 0.5f)) / p;
+            const glm::vec2 g1 = (s1.p - m_world.origin() - glm::vec2(rw * 0.5f)) / p;
+            for (int axis = 0; axis < 2; ++axis) {
+                const int l0 = int(std::floor(g0[axis])), l1 = int(std::floor(g1[axis]));
+                if (l0 == l1)
+                    continue;
+                const int line = std::max(l0, l1);
+                const glm::vec2 at = glm::mix(s0.p, s1.p, 0.5f);
+                const bool inCity = m_world.districtAt(at) != nullptr;
+                const int along = axis == 0 ? m_world.blockZ(at.y) : m_world.blockX(at.x);
+                // axis 0: crossing a line of constant X (a street running along Z).
+                const StreetClass c = axis == 0 ? classZ(line, along) : classX(along, line);
+                const bool wanted = inCity ? (c == StreetClass::Mile || c == StreetClass::HalfMile)
+                                           : (c == StreetClass::County || c == StreetClass::Mile) &&
+                                                 (m_world.settlementAt(at) != nullptr || s0.s - last > 3000.0f);
+                // Chicago's expressways exit about every half mile in the city.
+                const float spacing = inCity ? 400.0f : 1500.0f;
+                if (!wanted || s0.s - last < spacing || nearSystem(at, 500.0f))
+                    continue;
+                if (s0.form == RouteForm::Bridge || s0.form == RouteForm::Tunnel)
+                    continue;
+                Interchange ic;
+                ic.at = at;
+                ic.system = false;
+                ic.routeA = ir;
+                ic.sA = s0.s;
+                ic.name = r.spec.shortName + " exit " + std::to_string(int(s0.s / 1609.344f) + 1);
+                m_interchanges.push_back(ic);
+                last = s0.s;
+            }
+        }
+    }
+}
+
+StreetClass RoadNetwork::lineClass(int line, bool lineAlongX, int along) const
+{
+    const RoadKind kind = lineAlongX ? m_world.roadX(along, line) : m_world.roadZ(line, along);
+    if (kind == RoadKind::None)
+        return StreetClass::None;
+    if (kind == RoadKind::Country)
+        return StreetClass::County;
+    // A point in the middle of the strip, to ask which district or town it's in.
+    const glm::vec2 mid = lineAlongX ? glm::vec2(m_world.origin().x + (float(along) + 0.5f) * m_world.pitch() + m_world.roadWidth() * 0.5f,
+                                                 m_world.origin().y + float(line) * m_world.pitch() + m_world.roadWidth() * 0.5f)
+                                     : glm::vec2(m_world.origin().x + float(line) * m_world.pitch() + m_world.roadWidth() * 0.5f,
+                                                 m_world.origin().y + (float(along) + 0.5f) * m_world.pitch() + m_world.roadWidth() * 0.5f);
+    auto byOffset = [](int k) {
+        k = std::abs(k);
+        return k % 8 == 0 ? StreetClass::Mile : k % 4 == 0 ? StreetClass::HalfMile : StreetClass::Side;
+    };
+    if (m_world.districtAt(mid) != nullptr)
+        return byOffset(line - (lineAlongX ? kZeroLineZ : kZeroLineX));
+    if (const Settlement* town = m_world.settlementAt(mid)) {
+        // A town's main streets cross at its centre.
+        const int centreLine = lineAlongX ? int(std::lround((town->centre.y - m_world.origin().y) / m_world.pitch()))
+                                          : int(std::lround((town->centre.x - m_world.origin().x) / m_world.pitch()));
+        const int k = line - centreLine;
+        return k == 0 ? StreetClass::Mile : k % 4 == 0 ? StreetClass::HalfMile : StreetClass::Side;
+    }
+    // Shy Town's grid runs on past its districts into the suburbs.
+    return byOffset(line - (lineAlongX ? kZeroLineZ : kZeroLineX));
+}
+
+StreetClass RoadNetwork::classX(int bx, int lineZ) const { return lineClass(lineZ, true, bx); }
+StreetClass RoadNetwork::classZ(int lineX, int bz) const { return lineClass(lineX, false, bz); }
+
+bool RoadNetwork::alley(int bx, int bz, bool* alongX) const
+{
+    if (m_world.blockKind(bx, bz) != BlockKind::Urban)
+        return false;
+    const glm::vec2 c = m_world.blockMin(bx, bz) + glm::vec2(m_world.settings().blockSize * 0.5f);
+    Random rng(hashOf(m_world.settings().seed, 0xA11E7, bx, bz));
+    uint64_t areaHash = 0;
+    float share = 0.0f;
+    if (const District* d = m_world.districtAt(c)) {
+        // About 9 in 10 of Chicago's residential blocks have an alley; the
+        // Loop has service alleys behind some towers; the yards have none.
+        switch (d->kind) {
+        case DistrictKind::Downtown: share = 0.45f; break;
+        case DistrictKind::Industrial: share = 0.0f; break;
+        default: share = 0.9f; break;
+        }
+        for (const char* q = d->id; *q; ++q)
+            areaHash = areaHash * 131u + uint64_t(*q);
+    } else if (const Settlement* town = m_world.settlementAt(c)) {
+        share = m_world.density(c) > 0.3f ? 0.7f : 0.35f;
+        for (char q : town->name)
+            areaHash = areaHash * 131u + uint64_t(q);
+    } else {
+        share = 0.6f; // Shy Town's grid running on into the suburbs
+        areaHash = 7;
+    }
+    if (!rng.chance(share))
+        return false;
+    if (alongX) {
+        // One direction per neighbourhood, so the alleys line up block to block.
+        *alongX = (hashOf(m_world.settings().seed, areaHash) & 1u) != 0;
+    }
+    return true;
+}
+
+RoadNetwork::Hit RoadNetwork::nearest(glm::vec2 p, float maxDistance) const
+{
+    Hit best;
+    best.distance = maxDistance;
+    for (int ir = 0; ir < int(m_routes.size()); ++ir) {
+        const Route& r = m_routes[size_t(ir)];
+        if (p.x < r.min.x - maxDistance || p.x > r.max.x + maxDistance || p.y < r.min.y - maxDistance ||
+            p.y > r.max.y + maxDistance)
+            continue;
+        for (size_t k = 0; k + 1 < r.samples.size(); ++k) {
+            float t;
+            const float d = segmentDistance(p, r.samples[k].p, r.samples[k + 1].p, &t);
+            if (d < best.distance) {
+                best.distance = d;
+                best.route = ir;
+                best.s = glm::mix(r.samples[k].s, r.samples[k + 1].s, t);
+                best.point = glm::mix(r.samples[k].p, r.samples[k + 1].p, t);
+            }
+        }
+    }
+    if (best.route < 0)
+        best.distance = 1e9f;
+    return best;
+}
+
+} // namespace sandbox::roads

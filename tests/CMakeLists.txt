@@ -116,3 +116,9 @@ target_link_libraries(RedlineDestructionChecks PRIVATE RedlineGame)
 # cuts and blends, the 180-degree line, riding on fast cars, walls, `shot` steps.
 add_executable(RedlineCameraChecks CameraChecks.cpp)
 target_link_libraries(RedlineCameraChecks PRIVATE RedlineGame)
+
+# Kaskaw's road network: every planned expressway, tollway and highway built
+# with curves and grades its design speed allows, trenches and bridges where
+# they belong, the named interchanges, and the city's street hierarchy and alleys.
+add_executable(RedlineRoadChecks RoadChecks.cpp)
+target_link_libraries(RedlineRoadChecks PRIVATE RedlineGame)
