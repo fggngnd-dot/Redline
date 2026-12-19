@@ -292,6 +292,8 @@ bool writeRadioDemo(const std::string& path)
 //                              MODEL = 0..11 or part of its name (e.g. tug, taxi, canoe): one not tied up
 //                              in the marina waits in open water off the end of the pier
 //   --no-boat-traffic          no boats out on the lake round the player
+//   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
+//                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -522,6 +524,7 @@ struct Options {
     bool boat = false;                 // --boat
     std::string boatModel;             // --boat MODEL
     bool boatTraffic = true;           // --no-boat-traffic
+    int boatHoles = 0;                 // --boat-holes N
     float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
@@ -963,6 +966,8 @@ Options parseOptions(int argc, char** argv)
             o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--boat-holes") && i + 1 < argc) {
+            o.boatHoles = std::max(std::atoi(argv[++i]), 0);
         } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
             o.boatTraffic = false;
         } else if (!std::strcmp(argv[i], "--boat")) {
@@ -2964,6 +2969,16 @@ int run(int argc, char** argv)
         if (sandbox::water::Boat* b = sim.boatOffPier(model)) {
             sim.putPlayerInBoat(*b);
             flying = false;
+            // Rounds straight down through the cockpit, spread along it.
+            const sandbox::water::HullModel& hull = sandbox::water::boatHull(model);
+            for (int k = 0; k < opt.boatHoles; ++k) {
+                const float t = 0.2f + 0.6f * (float(k) + 0.5f) / float(opt.boatHoles);
+                const sandbox::water::HullModel::Station st = hull.station(t);
+                const glm::vec3 local((k % 2 ? 0.3f : -0.3f) * st.chine, st.sheerY + 0.01f, st.z);
+                sim.boats().shoot(*b, b->current.position + b->current.rotation * local,
+                                  b->current.rotation * glm::normalize(glm::vec3(0.05f, -1.0f, 0.1f)),
+                                  sandbox::water::BoatRound::Rifle, sim.water());
+            }
         } else {
             redline::log::warn("--boat: this map has no marina (no Navel Pier)");
         }
