@@ -133,6 +133,7 @@ struct ServiceUnit {
     float spawnIn = 0.0f;        // Dispatched: seconds until it pulls out of the station
     int station = -1;            // where it's based (index into services::stations)
     bool k9 = false;             // a dog handler's car (with the dog in the back)
+    bool army = false;           // the National Guard (six stars): soldiers with rifles, a troop truck or armoured car
     bool trap = false;           // on patrol: parked by a corner with the radar on (a speed trap)
     float trapFor = 0.0f;        // seconds left sitting there
     glm::vec2 trapAt{0.0f};
@@ -180,6 +181,9 @@ struct Incident {
 // What came out of a step, for the simulation to act on.
 struct ServiceEvents {
     std::vector<glm::vec3> shots;        // officers firing (sound, panic)
+    // Soldiers firing rifles: muzzle and where the round went (sound and tracers through combat/).
+    struct RifleShot { glm::vec3 muzzle{0.0f}, end{0.0f}; };
+    std::vector<RifleShot> rifleShots;
     float playerDamage = 0.0f;           // hit points lost this step
     // Each hit on the player: damage before Teo's toughness, and where it
     // landed (body::HitZone: 0 head, 1 torso, 2 arm, 3 leg).
@@ -338,6 +342,8 @@ public:
     int engineModel() const { return m_engineModel; }
 
     int maxPolice = 7, maxAmbulances = 3, maxEngines = 2;
+    // Six stars: National Guard trucks and armoured cars hunting at once (on top of maxPolice).
+    static constexpr int kArmyUnits = 4;
     bool k9Enabled = true;
     // A fake 911 call from a payphone: shots fired right there. Ties up police
     // cars for a few minutes (fewer for the same phone again). Returns what happened, for the screen.
@@ -400,7 +406,9 @@ public:
     ScentTrail& scent() { return m_scent; }
     // How many vehicles each station has (a finite pool: units tied up at one
     // call can't answer the next, so help comes from further away).
-    static int roster(const Station& s, UnitKind kind, bool k9 = false);
+    static int roster(const Station& s, UnitKind kind, bool k9 = false, bool army = false);
+    // The vehicle a unit drives (police car, ambulance, engine, troop truck, armoured car).
+    int modelOf(const ServiceUnit& u) const;
     // Vehicles of a kind not out on a call, island-wide and at one station.
     int freeUnits(const World& world, UnitKind kind) const;
 
@@ -413,6 +421,7 @@ public:
         };
         Task task = Task::Idle;
         float timer = 0.0f;
+        int burst = 0;  // soldiers: rounds into the current three-round burst
         glm::vec2 point{0.0f};
         uint32_t other = 0;       // a witness, a patient
         float shootIn = 1.0f;
@@ -475,7 +484,8 @@ private:
     uint32_t m_seenSeed = 1;
     int m_stopRequest = 0; // requestTrafficStop: 1 a stop, 2 a felony stop
 
-    ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time, bool k9 = false);
+    ServiceUnit* dispatch(const World& world, UnitKind kind, glm::vec2 scene, uint32_t incident, bool siren, float time, bool k9 = false,
+                          bool army = false);
     void k9Unit(const World& world, TrafficSystem& traffic, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u,
                 float time, float dt, ServiceEvents& out);
     void stepDog(const World& world, PedestrianSystem& people, const PlayerStatus& player, ServiceUnit& u, K9Dog& dog, float time,
@@ -520,6 +530,8 @@ private:
 
     const std::vector<CarModelData>& m_models;
     int m_policeModel, m_ambulanceModel, m_engineModel;
+    int m_armyTruckModel = -1, m_armyApcModel = -1; // the National Guard's (six stars)
+    float m_armyOnAirAt = -1e9f;
     WantedLevel m_wanted;
     std::vector<std::unique_ptr<ServiceUnit>> m_units;
     std::vector<CarFire> m_fires;

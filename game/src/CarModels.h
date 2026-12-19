@@ -41,7 +41,11 @@ enum class Livery {
     Coroner,    // the Crook County Medical Examiner's removal van: dark navy, a thin silver band, no windows behind the cab
     Mail,       // the U.S. Postal Disservice delivery truck: white, a red and blue stripe low down the sides
     SchoolBus,  // a Type C school bus: school bus yellow, black rub rails, the stop arm and 8-way lights (drawn by the game)
+    // The Kaskaw National Guard (six stars): olive drab, no light bars.
+    Army,       // a troop truck: the medium-duty cab with a canvas-covered cargo body, soldiers on benches
+    ArmyApc,    // an armoured car: slab-sided, small windows, a gun turret on the roof
 };
+inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
 inline bool cityLivery(Livery l)
 {
@@ -50,7 +54,7 @@ inline bool cityLivery(Livery l)
            l == Livery::BoomTruck || l == Livery::Coroner || l == Livery::Mail || l == Livery::SchoolBus;
 }
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
-inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l); }
+inline bool heavyLivery(Livery l) { return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l); }
 
 // Which real engine recordings the car plays (CarAudio reads this).
 enum class EngineSound { Inline4, V6, V8, Flat6, Inline6, Electric };

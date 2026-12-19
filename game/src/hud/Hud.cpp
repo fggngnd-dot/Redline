@@ -332,14 +332,20 @@ void Hud::star(glm::vec2 c, float r, Rgba fill, Rgba outline, float outlineWidth
 
 void Hud::drawTopRight(const HudFrame& f, float W, float u, float t)
 {
-    // Five stars, right-aligned: hollow until earned.
+    // Six stars, right-aligned: hollow until earned. The sixth (the army) is drawn red.
     const float r = 15.0f * u, gap = 37.0f * u;
     const float y = 48.0f * u;
     const float last = W - 42.0f * u - r;
     const bool blinkOff = f.searching && std::fmod(t, 0.8f) < 0.36f;
-    for (int i = 0; i < 5; ++i) {
-        const glm::vec2 c(last - gap * float(4 - i), y);
+    constexpr int kSlots = 6;
+    for (int i = 0; i < kSlots; ++i) {
+        const glm::vec2 c(last - gap * float(kSlots - 1 - i), y);
         const bool lit = i < f.stars;
+        if (lit && i == kSlots - 1) {
+            const float scale = f.stars - 1 == i ? 1.0f + 0.6f * m_starPop * m_starPop : 1.0f;
+            star(c, r * scale, blinkOff ? Rgba{1.0f, 0.3f, 0.25f, 0.35f} : Rgba{0.95f, 0.16f, 0.12f, 1.0f}, Rgba::black(0.7f), 2.2f * u);
+            continue;
+        }
         if (!lit) {
             star(c, r, Rgba::black(0.3f), Rgba::white(0.78f), 1.8f * u);
             continue;

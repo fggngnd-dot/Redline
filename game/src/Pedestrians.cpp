@@ -102,6 +102,11 @@ void addResponderLooks(std::vector<PedLook>& out)
         // A lawn crew: lime hi-vis tees, khaki work trousers or jeans, boots.
         {"caucasian-male-young", false, srgb(0.70f, 0.52f, 0.38f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, lime, lime, khaki, boots, false, true},
         {"caucasian-male-old", false, srgb(0.62f, 0.45f, 0.32f), srgb(0.20f, 0.18f, 0.16f), 0.0f, 3, lime, lime, jeans, boots, false, true},
+        // The National Guard: a dark olive tee under a camouflage-tan blouse and trousers (one
+        // mottled colour from a distance), tan combat boots.
+        {"caucasian-male-young", false, srgb(0.80f, 0.61f, 0.48f), srgb(0.20f, 0.14f, 0.09f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        {"african-male-young", false, srgb(0.40f, 0.27f, 0.18f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 4, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
+        {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.30f, 0.20f, 0.11f), 0.3f, 1, srgb(0.22f, 0.24f, 0.16f), srgb(0.42f, 0.40f, 0.30f), srgb(0.40f, 0.38f, 0.28f), srgb(0.55f, 0.45f, 0.30f), true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;

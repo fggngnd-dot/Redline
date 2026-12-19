@@ -223,8 +223,10 @@ SuspectDescription witnessed(const SuspectDescription& truth, float distance, bo
 
 float WantedLevel::heatFor(int stars)
 {
-    static const float kHeat[6] = {0.0f, 1.0f, 3.0f, 6.0f, 12.0f, 22.0f};
-    return kHeat[std::clamp(stars, 0, 5)];
+    // Six stars: the army. Only a long, bloody spree gets there (no single crime is above
+    // five): roughly a five-star manhunt that keeps going, officers shot, more killed.
+    static const float kHeat[kMaxStars + 1] = {0.0f, 1.0f, 3.0f, 6.0f, 12.0f, 22.0f, 48.0f};
+    return kHeat[std::clamp(stars, 0, kMaxStars)];
 }
 
 void WantedLevel::absorb(const SuspectDescription& r, float time)
@@ -278,7 +280,7 @@ void WantedLevel::crime(int stars, const glm::vec3& where, float time, const Sus
     }
     m_heat = std::max(m_heat, heatFor(stars));
     int level = 0;
-    for (int s = 1; s <= 5; ++s)
+    for (int s = 1; s <= kMaxStars; ++s)
         if (m_heat >= heatFor(s))
             level = s;
     m_stars = std::max({m_stars, stars, level});
