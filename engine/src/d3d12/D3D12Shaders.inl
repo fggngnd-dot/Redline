@@ -780,7 +780,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -850,6 +850,41 @@ float fresnelSchlick(float f0, float cosTheta)
 
 // How much of the surroundings a surface mirrors, averaged over its
 // roughness (an analytic fit of the usual pre-computed table).
+// An eyeball's colour at e (across, up; in eyeball radii, seen from the
+// front): pupil, a fibrous iris with a lighter ring round the pupil and a
+// dark limbal ring at its edge, then the white, pinker toward the corners.
+// occ: how much light the lids and the socket let reach it.
+float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
+{
+    float r = length(e) * 1.15; // iris radius 0.43 of the eyeball's (6 of 14 mm with the cornea)
+    float ang = atan2(e.y, e.x);
+    float fib = valueNoise(float2(ang * 9.0, r * 5.0)) * 0.55 + valueNoise(float2(ang * 31.0, r * 14.0)) * 0.45;
+    float3 iris = irisColor * (0.55 + 0.9 * fib);
+    iris *= lerp(1.45, 1.0, smoothstep(0.17, 0.3, r));                          // the lighter ring round the pupil
+    iris *= lerp(1.0, 0.35, smoothstep(0.36, 0.48, r));                         // the limbal ring
+    iris = lerp(float3(0.008, 0.008, 0.008), iris, smoothstep(0.14, 0.165, r)); // the pupil
+    float corner = smoothstep(0.45, 0.95, abs(e.x));
+    float veins = smoothstep(0.62, 0.8, valueNoise(e * 23.0)) * corner;
+    float3 white = lerp(float3(0.80, 0.77, 0.73), float3(0.78, 0.58, 0.55), corner * 0.45 + veins * 0.4);
+    occ = (1.0 - 0.6 * smoothstep(-0.05, 0.55, e.y)) * (1.0 - 0.3 * smoothstep(0.45, 0.85, abs(e.x))) *
+          (1.0 - 0.15 * smoothstep(-0.2, -0.6, e.y));
+    return lerp(iris, white, smoothstep(0.47, 0.51, r)) * occ;
+}
+
+// Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
+// scattering): each colour wraps past the shadow line by how far it travels
+// in skin, and red and green see a smoother normal (the bumps blur in them).
+float3 skinScatter(float3 Ngeo, float3 N, float3 L)
+{
+    float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
+    float3 nl = float3(lerp(nlGeo, nlBump, 0.35), lerp(nlGeo, nlBump, 0.75), nlBump);
+    float3 w = float3(0.55, 0.3, 0.22);
+    float3 d = saturate((nl + w) / (1.0 + w));
+    d *= d * (1.0 + w) / (1.0 + w * 0.5); // squared wrap, roughly energy-kept
+    float edge = saturate(1.0 - abs(nlGeo) * 2.2);
+    return d + float3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
+}
+
 float2 envBRDF(float NdotV, float roughness)
 {
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
@@ -1411,6 +1446,18 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (i.mat == MAT_EYE) {
+        // An eyeball, painted from where the pixel sits on it (uv: across and
+        // up, in eyeball radii) under a wet, mirror-smooth cornea that
+        // catches the sky and the lights. The vertex colour is the iris's.
+        float occ;
+        albedo = eyeAlbedo(i.uv, i.albedo, occ);
+        texAO = occ;
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.025;
+        mirror = 0.6 * occ;
+        textured = false;
     } else if (i.mat == MAT_HAIR) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1543,9 +1590,13 @@ LitOut LitPS(LitVSOut i)
         float3 radiance = gSunColor * gSunIntensity * PI;
         float3 diffuse = diffuseColor / PI * (1.0 - F);
         if (i.mat == MAT_SKIN) {
-            // Light bleeds a little past the shadow line, reddened by blood under the skin.
-            float wrap = saturate((NdotLraw + 0.45) / 1.45);
-            diffuse = diffuseColor / PI * (wrap * float3(1.0, 0.92, 0.88) + float3(0.10, 0.02, 0.0) * saturate(1.0 - abs(NdotLraw) * 2.0));
+            // Subsurface scattering: light enters the skin and comes out a
+            // little further on, red travelling furthest (blood), so the
+            // shadow line is soft and warm and the fine bumps soften in red.
+            diffuse = diffuseColor / PI * skinScatter(normalize(i.nrm), N, L);
+            NdotL = 1.0;
+        } else if (i.mat == MAT_EYE) {
+            diffuse = diffuseColor / PI * saturate((NdotLraw + 0.2) / 1.2);
             NdotL = 1.0;
         }
         if (leaves) {
@@ -1558,6 +1609,12 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (i.mat == MAT_SKIN) {
+            // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
+            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.55 +
+                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.45) * F * saturate(NdotLraw);
+        }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1577,8 +1634,10 @@ LitOut LitPS(LitVSOut i)
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // Skin's creases stay warm (light bounces around inside them: red survives).
+        float3 ao3 = i.mat == MAT_SKIN ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }
 
