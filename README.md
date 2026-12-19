@@ -12,7 +12,7 @@ Drawn on 2026-12-19 by the README shots job (Linux, software OpenGL), redrawn ev
 <tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
 <tr><td width="50%"><img src="docs/screenshots/latest/cooling-tower-collapse.jpg" alt="A Kaskaw Point cooling tower coming down, three seconds in"><br><sub>A Kaskaw Point cooling tower coming down, three seconds in</sub></td><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/ironback-forest.jpg" alt="Pine woods in the Ironback foothills, drawn from the shared tree library"><br><sub>Pine woods in the Ironback foothills, drawn from the shared tree library</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/ironback-forest.jpg" alt="Spruce and pine woods in the Ironback foothills, drawn from the shared tree library"><br><sub>Spruce and pine woods in the Ironback foothills, drawn from the shared tree library</sub></td></tr>
 </table>
 <!-- latest-shots:end -->
 
@@ -69,6 +69,30 @@ and look at.
 ![Walk up to a shop](docs/screenshots/shop-front.jpg)
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+
+## Teo's phone
+
+Teo carries a **Plumm Ego**, and he really holds it: press the **Up arrow** (D-pad up on a pad) and he
+takes it out and looks at the screen, or lifts it to his ear for a call. The arrows move around it,
+**Enter** opens things and **Backspace** goes back (on the home screen it puts the phone away). While the
+phone is out those keys belong to it, so nothing else fires.
+
+- **Phone**: call Ma, and later Roz, Pop and Chuy as the story unlocks them. People call you too: the
+  ringtone plays, a banner shows who it is, Up answers, Backspace declines. A missed call turns into a text.
+  Calls pause while you're in danger (wanted, or a fight) and come through after.
+- **Yapp**: texts. Read threads and send quick replies; texts come in after a chase and now and then from
+  Ma.
+- **911**: police, ambulance or fire. The dispatcher answers with a real line, and help is sent to you.
+  Call the police with nothing going on three times in fifteen minutes and the call gets traced (one star).
+- **Settings**: ringtone, notification sound, silent, do not disturb, wallpaper and text size.
+
+Signal depends on where you are: full bars downtown, fewer out in the country, on the lake and high up,
+none underground. Holding the phone while driving is a $75 ticket if the police see it. Every ring,
+buzz and tap is a real recording (CC0, credited in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md)).
+Camera, news, social apps, rideshare and car delivery come in later milestones.
+
+![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
+![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
 
 ## Water and boats
 
@@ -975,6 +999,8 @@ press Ctrl+F5 again in Visual Studio.
 | M | The map (pauses the game). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace to clear it, M or Esc to close |
 | , (comma) | Minimap: flat or 3D buildings (also in Settings, Gameplay) |
 | N (hold, driving) | Cinematic camera: auto-directed angles on your car (tracking, long lens up the road, chase, hood, bumper) |
+| Up arrow (D-pad up) | Take out the phone (on foot or driving); Up again answers a ringing call |
+| Arrows, Enter, Backspace (D-pad, A, B) | With the phone out: move, open, back. Backspace on the home screen puts it away |
 
 On foot:
 

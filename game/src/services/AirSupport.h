@@ -10,6 +10,11 @@
 // roof, so that what comes out isn't what they were following. At night it
 // hunts with a searchlight, and outside the beam it's half blind. High wind
 // keeps it on the ground.
+//
+// At six stars the National Guard puts up its own: Guard Six, an olive
+// gunship off the pad at Fort Ironclad. It hunts the same way (it shares
+// the code), flies higher and wider round the police machine, and the door
+// gunner fires rifle bursts whenever the crew has the suspect in sight.
 // Pure simulation: ServiceView draws it.
 
 #include <glm/vec2.hpp>
@@ -43,6 +48,10 @@ struct AirUnit {
     float fuel = 0.0f;                    // seconds left on station
     float nextAt = 0.0f;                  // can't go up again before this
     int sorties = 0;
+
+    bool army = false;                    // Guard Six, the National Guard's gunship (six stars)
+    float shootIn = 0.0f;                 // the door gunner: until the next round
+    int burst = 0, shotsFired = 0;
 
     static constexpr float kLightRadius = 7.0f; // the pool on the ground
     static constexpr float kFuel = 420.0f, kRefuel = 150.0f;

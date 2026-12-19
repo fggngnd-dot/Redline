@@ -102,6 +102,7 @@ struct Crew {
         int count = 0; // ... and how many times round (cones placed, loads shovelled)
         uint64_t cart = 0;
         float time = 0.0f;
+        float held = 0.0f;        // seconds settled in place (the coroner's camera up before each shot)
         glm::vec2 cartHome{0.0f}; // where to put it back
         float cartYaw = 0.0f;
     };

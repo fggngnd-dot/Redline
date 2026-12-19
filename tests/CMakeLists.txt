@@ -179,3 +179,8 @@ target_link_libraries(RedlineIslandChecks PRIVATE RedlineGame)
 # library's levels of detail get lighter and hand over without gaps.
 add_executable(RedlineTreeChecks TreeChecks.cpp)
 target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
+# Teo's phone: calls in and out, texts, missed calls, busy and silent, 911
+# sending real units (and tracing false calls), the phone-at-the-wheel ticket,
+# the keys while it's up, saving, and its real recorded sounds.
+add_executable(RedlinePhoneChecks PhoneChecks.cpp)
+target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
