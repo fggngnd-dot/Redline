@@ -53,6 +53,9 @@ public:
     // Which island this point is on (its index in isles()), or -1: the
     // mainland or the water. `margin` metres of its shore count too.
     int isleAt(glm::vec2 p, float margin = 0.0f) const;
+    // How tall a sea cliff or bluff stands on the ocean coast here (0: none),
+    // and how rocky that shore is (0 sand .. 1 rock).
+    float cliffHeight(glm::vec2 p, float* rocky = nullptr) const;
     // Signed distance to the mainland's ocean coast alone (no islands, no
     // lake): positive inside the mainland's outline.
     float mainlandDistance(glm::vec2 p) const;

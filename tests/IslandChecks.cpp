@@ -14,6 +14,7 @@
 
 #include "ShyTown.h"
 #include "World.h"
+#include "coast/CoastFeatures.h"
 #include "roads/RoadNetwork.h"
 
 #include <algorithm>
@@ -224,6 +225,52 @@ int main()
                     south = std::max(south, y);
             }
         check(south > 6400.0f, "the toe reaches far south (southernmost mainland, metres)", south);
+    }
+
+    {
+        // Coast landmarks (milestone 3).
+        const coast::Coast& c = world.coast();
+        int lights = 0, piers = 0, arches = 0, caves = 0;
+        for (const coast::Feature& f : c.features()) {
+            std::printf("  %-32s kind %d at (%.0f, %.0f) ground %.1f size %.0f\n", f.name.c_str(), int(f.kind), f.at.x, f.at.y, f.ground, f.size);
+            switch (f.kind) {
+            case coast::FeatureKind::Lighthouse:
+                ++lights;
+                check(is.heightAt(f.at) > kWaterLevel + 0.5f && world.roads().onCorridor(f.at, 6.0f) == false,
+                      f.name + " stands on dry land, ground", is.heightAt(f.at));
+                break;
+            case coast::FeatureKind::Pier:
+                ++piers;
+                check(is.heightAt(f.at + f.seaward * f.size) < kWaterLevel - 1.0f, f.name + " ends in deep enough water, bed",
+                      is.heightAt(f.at + f.seaward * f.size));
+                break;
+            case coast::FeatureKind::SeaArch:
+                ++arches;
+                check(is.heightAt(f.at) < kWaterLevel, f.name + " (arch) stands in the sea, bed", is.heightAt(f.at));
+                break;
+            case coast::FeatureKind::SeaCave: {
+                ++caves;
+                const glm::vec2 inside = f.at - f.seaward * (f.size * 0.6f);
+                check(is.heightAt(inside) < kWaterLevel - 1.0f, f.name + " (cave) has water inside, bed", is.heightAt(inside));
+                check(f.ground > kWaterLevel + 20.0f, f.name + " is under a tall cliff, top", f.ground);
+                break;
+            }
+            }
+        }
+        check(lights >= 4, "lighthouses on the capes and islands", lights);
+        check(piers >= 3, "piers at the island harbours", piers);
+        check(arches >= 2, "sea arches", arches);
+        check(caves == 1, "the sea cave", caves);
+        size_t columns = 0;
+        float tallest = 0.0f;
+        for (const coast::CliffWall& w : c.walls()) {
+            columns += w.points.size();
+            for (float t : w.top)
+                tallest = std::max(tallest, t);
+        }
+        std::printf("  %zu cliff walls, %zu columns (%.1f km of rock face), tallest %.0f m\n", c.walls().size(), columns, columns * 0.005, tallest);
+        check(columns > 400, "sheer rock faces along the cliffs (columns, 5 m apart)", double(columns));
+        check(tallest > 30.0f, "the tallest cliff face (metres)", tallest);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll island checks passed\n", g_failures);
