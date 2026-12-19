@@ -238,6 +238,24 @@ int main()
         }
     }
 
+    // --- C4: skin and eyes shade as themselves ---
+    {
+        int skin = 0, eyes = 0;
+        float far = 0.0f, lo = 1.0f, hi = -1.0f;
+        for (const redline::Vertex& v : packBody.bindPose.vertices) {
+            const int m = int(v.material + 0.5f);
+            skin += m == int(redline::Material::Skin);
+            if (m == int(redline::Material::Eye)) {
+                ++eyes;
+                far = std::max(far, glm::length(v.uv));
+                lo = std::min(lo, v.uv.y);
+                hi = std::max(hi, v.uv.y);
+            }
+        }
+        check(skin > 1000 && eyes > 100, "skin and eyeballs get their own materials", double(eyes));
+        check(far <= 1.001f && lo < -0.8f && hi > 0.8f, "each eye knows where its iris and lids are (uv in eyeball radii)", far);
+    }
+
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
     return g_failed ? 1 : 0;
 }

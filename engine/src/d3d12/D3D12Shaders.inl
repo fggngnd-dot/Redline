@@ -63,6 +63,13 @@ cbuffer FrameConstants : register(b0)
     float4 gLightGrid;       // clustered lights (Renderer::LightGrid): header row, index row, slice scale, 1 = any
     float4 gBlackout[8];     // districts without power: xy min corner, zw max corner (world X/Z)
     float4 gBlackoutLevel[2]; // how dark each one is (0 none .. 1 out)
+    float4 gWaves[16];       // water milestone 1: per wave direction (rad), k, amplitude (m), phase at the grid origin
+    float4 gWaveInfo;        // x waves, y steepness Q, z seconds ahead of the phases, w 1 = wave patch drawn
+    float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
+    float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
+    float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+    float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
+    float4 gWakeInfo;        // x rings
     TextureLayerParams gLayers[128];
 };
 
@@ -588,41 +595,100 @@ float2 rainRipples(float2 p, float time)
     return g;
 }
 
-// Lake waves (look step 13): six Gerstner waves fanned round the wind, long
-// swell to short chop, each moving at deep-water speed for its length; their
-// height grows with the wind. Returns how far a point on the still surface
-// moves (y never below the still level: the flat far water sits under it),
-// with the surface normal and how near a crest it is (0..1, for whitecaps).
-// `detail` fades the short waves with distance (they would shimmer).
-float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest)
+// Lake and sea waves (water milestone 1): the game's own wave function
+// (game/src/water/Waves.cpp displacement()), evaluated the same way here so a
+// boat rides exactly the wave you see. gWaves: direction, k, amplitude, phase
+// at the grid origin; gWaveGrid: how much of the sea reaches each 80 m cell.
+// Returns how far a point on the still surface moves, with the surface normal
+// and how near a crest it is (0..1, for whitecaps). `detail` fades waves
+// shorter than ~10 m with distance (they would shimmer).
+float waveExposure(float2 xz)
 {
-    float s = length(gWind.xy);
-    float2 wd = s > 0.05 ? gWind.xy / s : float2(1.0, 0.0);
-    float A = 0.02 + 0.012 * min(s, 14.0);
-    const float angle[6] = {0.0, 0.5, -0.6, 1.1, -1.3, 0.25};
-    const float len[6] = {38.0, 23.0, 15.0, 9.5, 6.0, 3.7};
-    const float amp[6] = {1.0, 0.6, 0.4, 0.25, 0.15, 0.08};
+    float2 g = clamp((xz - gWaveGridInfo.xy) * gWaveGridInfo.z - 0.5, 0.0, 9.0);
+    int2 i0 = min((int2)floor(g), int2(8, 8));
+    float2 t = g - (float2)i0;
+    int n00 = i0.y * 10 + i0.x;
+    float a = gWaveGrid[n00 / 4][n00 % 4];
+    float b = gWaveGrid[(n00 + 1) / 4][(n00 + 1) % 4];
+    float c = gWaveGrid[(n00 + 10) / 4][(n00 + 10) % 4];
+    float d = gWaveGrid[(n00 + 11) / 4][(n00 + 11) % 4];
+    return lerp(lerp(a, b, t.x), lerp(c, d, t.x), t.y);
+}
+
+// Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()).
+void wakeFamily(float r, float k, float R, float phase, float amp, inout float h, inout float dhdr)
+{
+    float w = 3.14159265 / k + 0.1 * R;
+    float s = (r - R) / w;
+    float e = exp(-s * s);
+    float ph = k * r - phase;
+    float c = cos(ph);
+    h += amp * e * c;
+    dhdr += amp * e * (-2.0 * s / w * c - k * sin(ph));
+}
+
+float boatWakes(float2 xz, out float2 slope, out float foam)
+{
+    float h = 0.0;
+    slope = 0.0;
+    foam = 0.0;
+    int n = (int)(gWakeInfo.x + 0.5);
+    [loop] for (int i = 0; i < 40; ++i) {
+        if (i >= n)
+            break;
+        float4 a = gWakes[3 * i], b = gWakes[3 * i + 1], c = gWakes[3 * i + 2];
+        float2 d = xz - a.xy;
+        float r2 = dot(d, d);
+        float r = sqrt(r2) + 1e-3;
+        // Churned water: a strip along the track from this sample back to the one before.
+        float2 seg = c.xy - a.xy;
+        float2 off = d - seg * clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        foam += c.z * exp(-dot(off, off) / max(c.w * c.w, 0.01));
+        float dr = 0.0;
+        if (b.x > 0.0)
+            wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);
+        wakeFamily(r, b.z, 0.5 * sqrt(9.81 / b.z) * a.w, sqrt(9.81 * b.z) * a.w, b.y, h, dr);
+        slope += d / r * dr;
+    }
+    foam = min(foam, 1.0);
+    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
+    float t = tanh(h / 1.5);
+    slope *= 1.0 - t * t;
+    return 1.5 * t;
+}
+
+float3 lakeWaves(float2 xz, float time, float detail, out float3 normal, out float crest, out float wake)
+{
+    float e = saturate(waveExposure(xz));
+    float slope = gWaveGridInfo.w * e;
+    float side = slope > gWaveInfo.y ? gWaveInfo.y / slope : 1.0;
+    float2 rel = xz - gWaveGridInfo.xy;
+    int count = (int)(gWaveInfo.x + 0.5);
     float3 disp = 0.0;
     float3 n = float3(0.0, 1.0, 0.0);
-    float total = 0.0, height = 0.0;
-    [unroll] for (int k = 0; k < 6; ++k) {
-        float c = cos(angle[k]), sn = sin(angle[k]);
-        float2 d = float2(wd.x * c - wd.y * sn, wd.x * sn + wd.y * c);
-        float w = 6.2832 / len[k];
-        float speed = sqrt(9.8 / w);
-        float a = A * amp[k] * (k >= 3 ? detail : 1.0);
-        float ph = w * (dot(d, xz) - speed * time) + float(k) * 1.7;
-        float q = 0.55; // steepness: sharper crests, wider troughs
-        disp.xz += q * a * d * cos(ph);
-        disp.y += a * sin(ph);
-        n.xz -= d * w * a * cos(ph);
-        n.y -= q * w * a * sin(ph);
-        total += a;
-        height += a * sin(ph);
+    float3 jac = 0.0; // how the sideways motion squeezes the surface: dX/dx, dZ/dz, dX/dz
+    [loop] for (int i = 0; i < 16; ++i) {
+        if (i >= count)
+            break;
+        float4 w = gWaves[i];
+        float2 d = float2(cos(w.x), sin(w.x));
+        float a = w.z * e * (w.y > 0.6 ? detail : 1.0);
+        float h = a * side;
+        float ph = w.y * dot(d, rel) + w.w - sqrt(9.81 * w.y) * gWaveInfo.z;
+        float c = cos(ph), sn = sin(ph);
+        disp.xz += h * d * c;
+        disp.y += a * sn;
+        n.xz -= d * w.y * a * c;
+        n.y -= w.y * h * sn;
+        jac -= w.y * h * sn * float3(d.x * d.x, d.y * d.y, d.x * d.y);
     }
-    disp.y += total;
+    float2 wakeSlope;
+    disp.y += boatWakes(xz, wakeSlope, wake);
+    n.xz -= wakeSlope;
     normal = normalize(n);
-    crest = total > 1e-4 ? saturate(height / total) : 0.0;
+    // Crests are where the surface bunches up (the Jacobian falls below 1): whitecaps break there.
+    float squeeze = 1.0 - ((1.0 + jac.x) * (1.0 + jac.y) - jac.z * jac.z);
+    crest = saturate(squeeze * 2.0);
     return disp;
 }
 )HLSL";
@@ -750,10 +816,10 @@ LitVSOut LitVS(VSIn i)
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
-        float edge = 1.0 - smoothstep(200.0, 290.0, length(o.rel.xz));
+        float edge = 1.0 - smoothstep(170.0, 250.0, length(o.rel.xz));
         float3 wn;
-        float crest;
-        o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest) * edge;
+        float crest, wake;
+        o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest, wake) * edge;
     }
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
@@ -807,7 +873,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -877,6 +943,41 @@ float fresnelSchlick(float f0, float cosTheta)
 
 // How much of the surroundings a surface mirrors, averaged over its
 // roughness (an analytic fit of the usual pre-computed table).
+// An eyeball's colour at e (across, up; in eyeball radii, seen from the
+// front): pupil, a fibrous iris with a lighter ring round the pupil and a
+// dark limbal ring at its edge, then the white, pinker toward the corners.
+// occ: how much light the lids and the socket let reach it.
+float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
+{
+    float r = length(e) * 1.15; // iris radius 0.43 of the eyeball's (6 of 14 mm with the cornea)
+    float ang = atan2(e.y, e.x);
+    float fib = valueNoise(float2(ang * 9.0, r * 5.0)) * 0.55 + valueNoise(float2(ang * 31.0, r * 14.0)) * 0.45;
+    float3 iris = irisColor * (0.55 + 0.9 * fib);
+    iris *= lerp(1.45, 1.0, smoothstep(0.17, 0.3, r));                          // the lighter ring round the pupil
+    iris *= lerp(1.0, 0.35, smoothstep(0.36, 0.48, r));                         // the limbal ring
+    iris = lerp(float3(0.008, 0.008, 0.008), iris, smoothstep(0.14, 0.165, r)); // the pupil
+    float corner = smoothstep(0.45, 0.95, abs(e.x));
+    float veins = smoothstep(0.62, 0.8, valueNoise(e * 23.0)) * corner;
+    float3 white = lerp(float3(0.80, 0.77, 0.73), float3(0.78, 0.58, 0.55), corner * 0.45 + veins * 0.4);
+    occ = (1.0 - 0.6 * smoothstep(-0.05, 0.55, e.y)) * (1.0 - 0.3 * smoothstep(0.45, 0.85, abs(e.x))) *
+          (1.0 - 0.15 * smoothstep(-0.2, -0.6, e.y));
+    return lerp(iris, white, smoothstep(0.47, 0.51, r)) * occ;
+}
+
+// Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
+// scattering): each colour wraps past the shadow line by how far it travels
+// in skin, and red and green see a smoother normal (the bumps blur in them).
+float3 skinScatter(float3 Ngeo, float3 N, float3 L)
+{
+    float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
+    float3 nl = float3(lerp(nlGeo, nlBump, 0.35), lerp(nlGeo, nlBump, 0.75), nlBump);
+    float3 w = float3(0.55, 0.3, 0.22);
+    float3 d = saturate((nl + w) / (1.0 + w));
+    d *= d * (1.0 + w) / (1.0 + w * 0.5); // squared wrap, roughly energy-kept
+    float edge = saturate(1.0 - abs(nlGeo) * 2.2);
+    return d + float3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
+}
+
 float2 envBRDF(float NdotV, float roughness)
 {
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
@@ -1309,6 +1410,11 @@ LitOut LitPS(LitVSOut i)
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
     } else if (i.mat == MAT_WATER) {
+        // The flat far water gives way to the moving wave patch round the camera
+        // (troughs reach below the still level now the waves are real size).
+        if (gWaveInfo.w > 0.5 && (((uint)(max(drawParams.w, 0.0) + 0.5)) & 512u) == 0u && P.y < -0.9 &&
+            length(i.rel.xz) < 250.0)
+            discard;
         // Three sets of moving ripples, calmer in the distance (where they would shimmer).
         float fade = 1.0 / (1.0 + dist * 0.006);
         float2 q = P.xz;
@@ -1318,20 +1424,25 @@ LitOut LitPS(LitVSOut i)
         float3 ripple = float3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
         // The wind's waves underneath (look step 13), the ripples riding on them.
         float3 wn;
-        float crest;
-        lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest);
+        float crest, wake;
+        lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, dist);
         wn = normalize(lerp(float3(0.0, 1.0, 0.0), wn, waveFade));
         N = normalize(wn + float3(ripple.x, 0.0, ripple.z));
-        albedo = float3(0.010, 0.030, 0.040);
-        roughness = 0.05;
+        // Rough water is churned full of bubbles and silt: lighter, greener.
+        albedo = lerp(float3(0.010, 0.030, 0.040), float3(0.030, 0.055, 0.050), gWaveLook.y);
+        roughness = 0.05 + 0.1 * gWaveLook.y;
         metal = 0.0;
         f0s = 0.02;
         mirror = 1.0;
-        // Whitecaps when it blows: foam on the crests, broken up, near enough to see.
-        float windy = smoothstep(6.0, 11.0, length(gWind.xy));
-        float foam = smoothstep(0.62, 0.95, crest) * windy * waveFade *
+        // Whitecaps (water milestone 1): cover from the wind over the water (Monahan's law),
+        // on the crests where the surface bunches up, broken up.
+        float cover = gWaveLook.x;
+        float top = 1.0 - clamp(cover * 3.0, 0.0, 0.55);
+        float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + float2(gTime * 0.2, -gTime * 0.15)));
+        // A boat's wake: white churned water along its track, breaking up as it spreads.
+        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + float2(gTime * 0.3, -gTime * 0.2)))) * waveFade);
         albedo = lerp(albedo, float3(0.75, 0.78, 0.78), foam);
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
@@ -1430,6 +1541,18 @@ LitOut LitPS(LitVSOut i)
         albedo *= 0.94 + 0.12 * valueNoise(i.uv * 60.0);
         roughness = textured ? roughness : 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (i.mat == MAT_EYE) {
+        // An eyeball, painted from where the pixel sits on it (uv: across and
+        // up, in eyeball radii) under a wet, mirror-smooth cornea that
+        // catches the sky and the lights. The vertex colour is the iris's.
+        float occ;
+        albedo = eyeAlbedo(i.uv, i.albedo, occ);
+        texAO = occ;
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.025;
+        mirror = 0.6 * occ;
+        textured = false;
     } else if (i.mat == MAT_HAIR) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1562,9 +1685,13 @@ LitOut LitPS(LitVSOut i)
         float3 radiance = gSunColor * gSunIntensity * PI;
         float3 diffuse = diffuseColor / PI * (1.0 - F);
         if (i.mat == MAT_SKIN) {
-            // Light bleeds a little past the shadow line, reddened by blood under the skin.
-            float wrap = saturate((NdotLraw + 0.45) / 1.45);
-            diffuse = diffuseColor / PI * (wrap * float3(1.0, 0.92, 0.88) + float3(0.10, 0.02, 0.0) * saturate(1.0 - abs(NdotLraw) * 2.0));
+            // Subsurface scattering: light enters the skin and comes out a
+            // little further on, red travelling furthest (blood), so the
+            // shadow line is soft and warm and the fine bumps soften in red.
+            diffuse = diffuseColor / PI * skinScatter(normalize(i.nrm), N, L);
+            NdotL = 1.0;
+        } else if (i.mat == MAT_EYE) {
+            diffuse = diffuseColor / PI * saturate((NdotLraw + 0.2) / 1.2);
             NdotL = 1.0;
         }
         if (leaves) {
@@ -1577,6 +1704,12 @@ LitOut LitPS(LitVSOut i)
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         float3 spec = D_GGX(NdotH, min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, saturate(NdotLraw), a) * F * saturate(NdotLraw);
+        if (i.mat == MAT_SKIN) {
+            // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
+            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(NdotH, a1 + 0.0016) * V_SmithGGX(NdotV, saturate(NdotLraw), a1) * 0.55 +
+                    D_GGX(NdotH, a2) * V_SmithGGX(NdotV, saturate(NdotLraw), a2) * 0.45) * F * saturate(NdotLraw);
+        }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1596,8 +1729,10 @@ LitOut LitPS(LitVSOut i)
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
         float3 hemi = lerp(gGroundBounce, gSkyZenith * 0.6 + gSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // Skin's creases stay warm (light bounces around inside them: red survives).
+        float3 ao3 = i.mat == MAT_SKIN ? pow(float3(ao, ao, ao) + 1e-4, float3(0.5, 0.85, 1.0)) : float3(ao, ao, ao);
+        float3 ambient = diffuseColor * hemi * gAmbientIntensity * ao3;
+        color = direct + ambient + emissive + localLights(i.rel, i.svPos.xy, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }
 

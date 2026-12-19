@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "roads/RoadNetwork.h"
 #include "Random.h"
 #include "Weather.h"
 #include "vehicles/Handling.h"
@@ -10,6 +11,7 @@
 #include "Streets.h"
 #include "damage/Scene.h"
 #include "gore/GoreSettings.h"
+#include "water/BoatMeshes.h"
 
 #include <redline/Log.h>
 
@@ -19,7 +21,9 @@
 #include <iterator>
 #include <cstdio>
 #include <cmath>
+#include <cstdlib>
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 
 namespace sandbox {
 
@@ -351,6 +355,21 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
         geo.groundHeight = [w](glm::vec2 p) { return std::max(w->island().heightAt(p), 0.0f); };
         m_weather = std::make_unique<weather::WeatherSystem>(mixHash(m_world->settings().seed, 0x7EA7E3ULL), std::move(geo));
     }
+    {
+        // The water knows where the lake, the sea and the rivers are.
+        water::WaterGeography geo;
+        const World* w = m_world.get();
+        geo.shoreDistance = [w](glm::vec2 p) { return w->island().shoreDistance(p); };
+        geo.inRiver = [w](glm::vec2 p) {
+            const RiverInfo r = w->island().river(p);
+            return r.distance < r.halfWidth;
+        };
+        geo.halfSize = w->sizeMetres() * 0.5f;
+        geo.stillLevel = kWaterLevel;
+        m_water = std::make_unique<water::WaterSystem>(mixHash(m_world->settings().seed, 0x3A7E5ULL), std::move(geo));
+    }
+    m_boats = std::make_unique<water::BoatSystem>(*m_physics);
+    placeMarina();
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     m_dice = std::make_unique<dice::DiceSystem>();
@@ -381,6 +400,10 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
 Simulation::~Simulation()
 {
     m_playerCar = nullptr;
+    m_playerBoat = nullptr;
+    m_marina.clear();
+    m_boatTraffic.clear();
+    m_boats.reset();
     streets::setPowerQuery(nullptr, nullptr);
     setParkingFilter(nullptr, nullptr);
     m_city->clear(m_traffic.get(), m_peds.get());
@@ -438,7 +461,12 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_reactorEvents.clear();
     m_dose = m_doseRate = 0.0f;
     m_doseStage = 0;
+    m_playerBoat = nullptr;
+    m_marina.clear();
+    m_boatTraffic.clear();
+    m_boats->clear();
     m_world = std::move(world);
+    placeMarina();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -460,6 +488,13 @@ void Simulation::resetAfterStressTest()
     glm::vec3 feet = m_player->feet();
     if (m_playerCar)
         feet = m_playerCar->current.position + glm::vec3(0.0f, 0.5f, 0.0f);
+    if (m_playerBoat) {
+        // Ashore: the nearest dry land (no swimming yet).
+        const glm::vec3 land = m_world->nearestDryLand({feet.x, feet.z});
+        feet = {land.x, std::max(land.y, 0.0f) + 0.5f, land.z};
+        m_boats->leave(*m_playerBoat);
+        m_playerBoat = nullptr;
+    }
     const float yaw = m_player->yaw();
     for (const Prop& p : m_props)
         m_physics->removeAndDestroy(p.body);
@@ -503,6 +538,10 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
     }
+    if (m_playerBoat) {
+        m_boats->leave(*m_playerBoat);
+        m_playerBoat = nullptr;
+    }
     m_collision->preload(feet, 60.0f);
     m_player->teleport(feet, yaw);
     for (int b = 0; b < BoneCount; ++b)
@@ -541,6 +580,10 @@ void Simulation::putPlayerInCar(Car& car)
 {
     if (m_playerCar == &car)
         return;
+    if (m_playerBoat) {
+        m_boats->leave(*m_playerBoat);
+        m_playerBoat = nullptr;
+    }
     if (m_playerCar) {
         m_playerCar = nullptr;
         m_cars->playerCarId = 0;
@@ -565,8 +608,286 @@ void Simulation::setWanted(int stars)
     reportPlayer(stars);
 }
 
+void Simulation::putPlayerInBoat(water::Boat& boat)
+{
+    if (m_playerBoat == &boat)
+        return;
+    if (m_playerCar) {
+        m_playerCar = nullptr;
+        m_cars->playerCarId = 0;
+    }
+    if (m_playerBoat)
+        m_boats->leave(*m_playerBoat);
+    m_player->enterCar();
+    m_playerBoat = &boat;
+    m_boats->take(boat);
+    m_player->sitIn(m_boats->helmPosition(boat), boat.current.rotation);
+    for (int b = 0; b < BoneCount; ++b)
+        m_playerBones[size_t(b)].previous = m_playerBones[size_t(b)].current = m_player->bones()[size_t(b)];
+    const water::BoatDesign& d = m_boats->design(boat);
+    redline::log::info("At the helm of a " + d.name);
+}
+
+void Simulation::placeMarina()
+{
+    // Navel Pier's south side: slips along the pier wall, out where the lake is deep enough.
+    m_marina.clear();
+    m_boatTraffic.clear();
+    const LandmarkPlacement* pier = nullptr;
+    for (const LandmarkPlacement& l : m_world->landmarks())
+        if (l.id == LandmarkId::NavelPier)
+            pier = &l;
+    if (!pier)
+        return;
+    // A mixed line-up, small boats nearest the shore end, the cruiser out where it's deepest.
+    using water::BoatModel;
+    const BoatModel lineUp[] = {BoatModel::Muskrat14,    BoatModel::WaveWeasel,     BoatModel::BigShoulders25, BoatModel::Largemouth20,
+                                BoatModel::LazySusan22,  BoatModel::MarineUnitRib,  BoatModel::GoldCoast42};
+    const float zc = (pier->min.y + pier->max.y) * 0.5f;
+    float x0 = pier->min.x;
+    for (float x = pier->min.x - 60.0f; x < pier->max.x; x += 2.0f)
+        if (m_world->island().heightAt({x, zc}) < -0.2f) {
+            x0 = x - 12.0f;
+            break;
+        }
+    size_t next = 0;
+    for (float x = x0 + 30.0f; x < pier->max.x - 20.0f && next < std::size(lineUp);) {
+        const int model = int(lineUp[next]);
+        const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+        const float half = d.hull.length * 0.5f;
+        const float z = pier->min.y + 2.0f - water::overallBeam(d.hull) * 0.5f - 0.7f; // the pier's south wall, plus fenders
+        const float draft = water::boatRestWaterline(model);
+        bool deep = true;
+        for (float dx : {-half, 0.0f, half})
+            deep = deep && m_world->island().heightAt({x + half + dx, z}) < kWaterLevel - std::max(draft + 0.8f, 1.6f);
+        if (!deep) {
+            x += 2.0f; // too shallow for the keel
+            continue;
+        }
+        const glm::vec3 at(x + half, kWaterLevel - draft, z);
+        m_marina.push_back(m_boats->spawnMoored(model, at, glm::half_pi<float>()));
+        x += d.hull.length + 4.0f;
+        ++next;
+    }
+    if (!m_marina.empty())
+        redline::log::info("Marina: " + std::to_string(m_marina.size()) + " boats along Navel Pier, x " +
+                           std::to_string(int(m_marina.front()->current.position.x)) + ".." +
+                           std::to_string(int(m_marina.back()->current.position.x)) + ", z " +
+                           std::to_string(int(m_marina.front()->current.position.z)));
+}
+
+water::Boat* Simulation::boatOffPier(int model)
+{
+    for (water::Boat* b : m_marina)
+        if (b->model == model)
+            return b;
+    const LandmarkPlacement* pier = nullptr;
+    for (const LandmarkPlacement& l : m_world->landmarks())
+        if (l.id == LandmarkId::NavelPier)
+            pier = &l;
+    if (!pier)
+        return nullptr;
+    const water::BoatDesign& d = water::boatCatalogue()[size_t(model)];
+    const glm::vec3 at(pier->max.x + 40.0f + d.hull.length * 0.5f, kWaterLevel - water::boatRestWaterline(model),
+                       (pier->min.y + pier->max.y) * 0.5f);
+    return m_boats->spawn(model, at, glm::half_pi<float>());
+}
+
+bool Simulation::deepWater(glm::vec2 p, float depth) const
+{
+    return m_world->island().heightAt(p) < kWaterLevel - depth && m_water->isWater(p);
+}
+
+bool Simulation::clearRun(glm::vec2 a, glm::vec2 b, float depth) const
+{
+    const float len = glm::length(b - a);
+    const int n = std::max(int(len / 20.0f), 1);
+    for (int i = 0; i <= n; ++i)
+        if (!deepWater(glm::mix(a, b, float(i) / float(n)), depth))
+            return false;
+    return true;
+}
+
+void Simulation::stepBoatTraffic(glm::vec3 me)
+{
+    using water::BoatModel;
+    const glm::vec2 here(me.x, me.z);
+    // Gone too far from the player, or sunk out of sight: tied off and taken away.
+    for (size_t i = 0; i < m_boatTraffic.size();) {
+        BoatTraffic& t = m_boatTraffic[i];
+        const glm::vec2 at(t.boat->current.position.x, t.boat->current.position.z);
+        if (!boatTrafficEnabled || glm::length(at - here) > 1800.0f || t.stuck > 30.0f) {
+            if (m_playerBoat != t.boat)
+                m_boats->remove(t.boat);
+            m_boatTraffic[i] = m_boatTraffic.back();
+            m_boatTraffic.pop_back();
+            continue;
+        }
+        ++i;
+    }
+    if (!boatTrafficEnabled)
+        return;
+
+    // A new boat now and then, out of sight on open water round the player.
+    m_boatTrafficTimer -= kStep;
+    if (m_boatTrafficTimer <= 0.0f && int(m_boatTraffic.size()) < kMaxBoatTraffic) {
+        m_boatTrafficTimer = 4.0f;
+        Random rng(hashOf(m_boatTrafficSeed++, 0xB0A7));
+        const float a = rng.range(0.0f, 6.2831853f), r = rng.range(600.0f, 1200.0f);
+        const glm::vec2 p = here + glm::vec2(std::cos(a), std::sin(a)) * r;
+        // What's about: mostly pleasure boats, a working boat now and then.
+        struct Pick { BoatModel model; float weight; float cruiseLo, cruiseHi; };
+        static const Pick picks[] = {
+            {BoatModel::BigShoulders25, 3.0f, 0.4f, 0.9f}, {BoatModel::Largemouth20, 2.0f, 0.3f, 1.0f},
+            {BoatModel::LazySusan22, 2.0f, 0.4f, 0.8f},    {BoatModel::GoldCoast42, 2.0f, 0.3f, 0.8f},
+            {BoatModel::Muskrat14, 1.0f, 0.5f, 1.0f},      {BoatModel::WaveWeasel, 1.0f, 0.5f, 1.0f},
+            {BoatModel::WaterTaxi, 1.0f, 0.7f, 0.9f},      {BoatModel::OreDog, 0.6f, 0.6f, 0.8f},
+            {BoatModel::MarineUnitRib, 0.5f, 0.4f, 0.7f},  {BoatModel::Lightning39, 0.4f, 0.4f, 0.8f},
+            {BoatModel::Brannigan, 0.2f, 0.5f, 0.7f},
+        };
+        float total = 0.0f;
+        for (const Pick& k : picks)
+            total += k.weight;
+        float roll = rng.range(0.0f, total);
+        const Pick* pick = &picks[0];
+        for (const Pick& k : picks) {
+            if (roll < k.weight) {
+                pick = &k;
+                break;
+            }
+            roll -= k.weight;
+        }
+        const int model = int(pick->model);
+        const float draft = water::boatRestWaterline(model);
+        const float needs = std::max(draft + 1.5f, 3.0f);
+        bool roomy = deepWater(p, needs);
+        for (const auto& b : m_boats->boats())
+            roomy = roomy && glm::length(glm::vec2(b->current.position.x, b->current.position.z) - p) > 60.0f;
+        if (roomy) {
+            const float yaw = rng.range(0.0f, 6.2831853f);
+            water::Boat* b = m_boats->spawn(model, {p.x, kWaterLevel - draft, p.y}, yaw);
+            b->driven = true;
+            BoatTraffic t;
+            t.boat = b;
+            t.target = p;
+            t.cruise = rng.range(pick->cruiseLo, pick->cruiseHi);
+            m_boatTraffic.push_back(t);
+            if (std::getenv("REDLINE_WATER_DEBUG"))
+                redline::log::info("Boat traffic: " + m_boats->design(*b).name + " out at " + std::to_string(int(p.x)) + ", " +
+                                   std::to_string(int(p.y)));
+        }
+    }
+
+    // Each helmsman: head for the waypoint, pick another deep-water one on arrival,
+    // ease off near other boats, steer round them.
+    for (BoatTraffic& t : m_boatTraffic) {
+        water::Boat& b = *t.boat;
+        if (&b == m_playerBoat)
+            continue;
+        const water::BoatDesign& d = m_boats->design(b);
+        const glm::vec2 at(b.current.position.x, b.current.position.z);
+        const float needs = std::max(water::boatRestWaterline(b.model) + 1.5f, 3.0f);
+        if (glm::length(t.target - at) < 40.0f + d.hull.length) {
+            Random rng(hashOf(m_boatTrafficSeed++, b.id, 0x7A7));
+            for (int k = 0; k < 12; ++k) {
+                const float a = rng.range(0.0f, 6.2831853f), r = rng.range(250.0f, 700.0f);
+                const glm::vec2 next = at + glm::vec2(std::cos(a), std::sin(a)) * r;
+                if (clearRun(at, next, needs)) {
+                    t.target = next;
+                    break;
+                }
+            }
+        }
+        const glm::vec3 fwd3 = b.current.rotation * glm::vec3(0, 0, 1);
+        const glm::vec2 fwd = glm::normalize(glm::vec2(fwd3.x, fwd3.z) + glm::vec2(1e-6f, 0.0f));
+        glm::vec2 want = glm::normalize(t.target - at + glm::vec2(1e-4f, 0.0f));
+        float throttle = t.cruise;
+        // Shallows ahead: turn back toward deep water.
+        const float look = 30.0f + 4.0f * glm::length(glm::vec2(b.velocity.x, b.velocity.z));
+        if (!clearRun(at, at + fwd * look, needs)) {
+            want = -fwd;
+            throttle = std::min(throttle, 0.25f);
+        }
+        // Other boats ahead (the player's included): steer away and slow.
+        for (const auto& o : m_boats->boats()) {
+            if (o.get() == &b)
+                continue;
+            const glm::vec2 rel(o->current.position.x - at.x, o->current.position.z - at.y);
+            const float dist = glm::length(rel);
+            const float ahead = glm::dot(rel, fwd);
+            if (dist < 70.0f && ahead > 0.0f) {
+                // Turn to the side it isn't on ((fwd.y, -fwd.x) is the side the heading grows toward).
+                const float side = fwd.x * rel.y - fwd.y * rel.x;
+                want = glm::normalize(want + glm::vec2(fwd.y, -fwd.x) * (side > 0.0f ? 1.0f : -1.0f) * 1.5f);
+                throttle = std::min(throttle, 0.15f + 0.6f * dist / 70.0f);
+            }
+        }
+        // The wheel: + steers right, turning the heading (atan2(x, z)) down; cross < 0 when
+        // the way it wants to go has a bigger heading than the way it points.
+        const float cross = fwd.x * want.y - fwd.y * want.x;
+        const float dot = glm::dot(fwd, want);
+        const float steer = std::clamp(2.0f * std::atan2(cross, dot), -1.0f, 1.0f);
+        b.controls.throttle = dot < 0.0f ? std::min(throttle, 0.3f) : throttle;
+        b.controls.steer = steer;
+        t.stuck = glm::length(glm::vec2(b.velocity.x, b.velocity.z)) < 0.5f ? t.stuck + kStep : 0.0f;
+    }
+    if (std::getenv("REDLINE_WATER_DEBUG") && ++m_boatTrafficLog % 300 == 0)
+        for (const BoatTraffic& t : m_boatTraffic) {
+            char line[200];
+            std::snprintf(line, sizeof line, "Boat traffic: %s at %.0f, %.0f doing %.1f m/s, %.0f m to its waypoint",
+                          m_boats->design(*t.boat).name.c_str(), double(t.boat->current.position.x), double(t.boat->current.position.z),
+                          double(m_boats->speed(*t.boat)),
+                          double(glm::length(t.target - glm::vec2(t.boat->current.position.x, t.boat->current.position.z))));
+            redline::log::info(line);
+        }
+}
+
+bool Simulation::getOffBoat()
+{
+    // Onto a dock or the shore beside the boat, if there's one within a step.
+    water::Boat& boat = *m_playerBoat;
+    const water::BoatDesign& d = m_boats->design(boat);
+    const glm::quat rot = boat.current.rotation;
+    const glm::vec3 helm = m_boats->helmPosition(boat);
+    const glm::vec3 tries[] = {{water::overallBeam(d.hull) * 0.5f + 0.6f, 0.0f, -0.5f}, {-(water::overallBeam(d.hull) * 0.5f + 0.6f), 0.0f, -0.5f},
+                               {water::overallBeam(d.hull) * 0.5f + 0.6f, 0.0f, 1.5f},  {-(water::overallBeam(d.hull) * 0.5f + 0.6f), 0.0f, 1.5f},
+                               {0.0f, 0.0f, d.hull.length * 0.5f + 0.8f}, {water::overallBeam(d.hull) * 0.5f + 1.1f, 0.0f, -2.0f},
+                               {-(water::overallBeam(d.hull) * 0.5f + 1.1f), 0.0f, -2.0f}};
+    for (const glm::vec3& t : tries) {
+        glm::vec3 at = boat.current.position + rot * (t + glm::vec3(0.0f, d.hull.depth, 0.0f));
+        at.y = boat.current.position.y + d.hull.depth;
+        m_collision->preload(at, 20.0f);
+        const RayHit hit = m_physics->castRay(at + glm::vec3(0, 2.5f, 0), at - glm::vec3(0, 3.5f, 0));
+        if (!hit.hit)
+            continue;
+        const float water = m_water->heightAt({hit.point.x, hit.point.z});
+        if (hit.point.y < water + 0.15f || hit.point.y > helm.y + 1.6f)
+            continue;
+        const glm::vec3 feet = hit.point + glm::vec3(0.0f, 0.03f, 0.0f);
+        const glm::vec3 fwd = rot * glm::vec3(0, 0, 1);
+        m_player->exitCar(feet, std::atan2(fwd.x, fwd.z), boat.velocity);
+        m_boats->leave(boat);
+        m_playerBoat = nullptr;
+        redline::log::info("Off the boat");
+        return true;
+    }
+    m_messages.push_back("Nowhere to step off here: bring her alongside a dock or the shore.");
+    return false;
+}
+
 void Simulation::getInOrOut()
 {
+    if (m_playerBoat) {
+        getOffBoat();
+        return;
+    }
+    if (m_player->state() == Player::State::OnFoot && !m_playerCar) {
+        // A boat alongside wins over a car only if no car is in reach.
+        if (water::Boat* boat = m_boats->nearest(m_player->feet(), 1.8f); boat && !m_cars->nearest(m_player->feet(), 2.6f)) {
+            putPlayerInBoat(*boat);
+            return;
+        }
+    }
     if (m_playerCar) {
         // Out through the driver's door (or the other one if that side is blocked).
         const Car& car = *m_playerCar;
@@ -1175,6 +1496,13 @@ void Simulation::step(const SimInput& rawInput)
     SimInput input = rawInput;
     m_wakePressed = m_wakePressed || (rawInput.wakeUp && wastedWaiting());
     m_weather->step(kStep, m_hourOfDay, glm::vec3(0.0f));
+    {
+        // The waves follow the weather over the water near the camera.
+        const glm::vec3 focus = m_waterFocusSet ? m_waterFocus : m_player->feet();
+        const weather::WeatherHere here = m_weather->at(focus);
+        m_water->step(kStep, {here.wind.x, here.wind.z}, here.severity, focus);
+        m_waterWind = m_water->wind();
+    }
     if (m_bustedTimer > 0.0f || m_wastedTimer > 0.0f) {
         input = SimInput{};
         input.cameraYaw = rawInput.cameraYaw;
@@ -1200,6 +1528,16 @@ void Simulation::step(const SimInput& rawInput)
     stepPower(input);
     stepWildlife(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
+    if (m_playerBoat) {
+        // W/S: throttle ahead and astern; A/D: the wheel.
+        m_playerBoat->controls.throttle = std::clamp(input.drive.throttle - input.drive.brake, -1.0f, 1.0f);
+        m_playerBoat->controls.steer = input.drive.steer;
+    }
+    {
+        const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
+        stepBoatTraffic(me);
+        m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
+    }
     {
         // How the body is doing changes how you move and shoot.
         const body::Effects fx = bodyEnabled ? m_body->effects() : body::Effects{};
@@ -1238,22 +1576,34 @@ void Simulation::step(const SimInput& rawInput)
     if (m_playerCar) {
         const glm::vec3 p = m_playerCar->current.position, v = m_playerCar->vehicle->state().velocity;
         m_collision->update({p, p + v * 1.5f});
+    } else if (m_playerBoat) {
+        const glm::vec3 p = m_playerBoat->current.position, v = m_playerBoat->velocity;
+        m_collision->update({p, p + v * 1.5f});
     } else {
         m_collision->update({m_player->feet()});
     }
 
+    if (beforePhysicsStep)
+        beforePhysicsStep(kStep);
     m_physics->step(kStep);
     m_player->afterPhysics();
     m_peds->afterPhysics();
     m_wildlife->afterPhysics();
     m_combat->afterPhysics(*m_player);
     stepFight(input, false, true);
-    if (!m_playerCar) {
+    m_boats->afterPhysics(kStep);
+    if (m_playerBoat)
+        m_player->sitIn(m_boats->helmPosition(*m_playerBoat), m_playerBoat->current.rotation);
+    m_boatPrompt.clear();
+    if (!m_playerCar && !m_playerBoat && m_player->state() == Player::State::OnFoot)
+        if (const water::Boat* b = m_boats->nearest(m_player->feet(), 1.8f); b && !m_cars->nearest(m_player->feet(), 2.6f))
+            m_boatPrompt = "F: take the " + m_boats->design(*b).name;
+    if (!m_playerCar && !m_playerBoat) {
         // Fell through the world before its collision loaded, or waded out
         // into deep water (no swimming yet): back to the nearest dry land.
         const glm::vec3 f = m_player->feet();
         const float ground = m_world->groundHeight({f.x, f.z});
-        if (f.y < ground - 4.0f || f.y < kWaterLevel - 1.6f) {
+        if (f.y < ground - 4.0f || (f.y < kWaterLevel - 1.6f && !m_world->roads().dryBelowSea({f.x, f.z}))) {
             const glm::vec3 land = m_world->nearestDryLand({f.x, f.z});
             m_collision->preload(land, 60.0f);
             const RayHit hit = m_physics->castRay(land + glm::vec3(0, 40.0f, 0), land - glm::vec3(0, 10.0f, 0));
@@ -1687,7 +2037,7 @@ void Simulation::serviceStep(const std::vector<Disturbance>& seen)
         float level = kWaterLevel;
         const bool inland = m_world->island().inlandWater(at, &level);
         ps.inWater = !inCar && (ps.feet.y < (inland ? level : kWaterLevel) + 0.15f) &&
-                     (inland || m_world->groundHeight(at) < kWaterLevel);
+                     (inland || (m_world->groundHeight(at) < kWaterLevel && !m_world->roads().dryBelowSea(at)));
         ps.wind = m_wildlife->wind();
     }
     ps.visibility = stealthEnabled ? m_stealth->visibility() : 1.0f;

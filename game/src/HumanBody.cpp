@@ -458,6 +458,20 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             }
     for (int e = 0; e < 2; ++e)
         eyeCentre[e] /= float(std::max(1, eyeCount[e]));
+    float eyeRadius[2] = {1e-3f, 1e-3f};
+    for (const Face& f : faces)
+        if (f.group == EyeL || f.group == EyeR)
+            for (int k = 0; k < f.count; ++k)
+                eyeRadius[f.group - EyeL] = std::max(eyeRadius[f.group - EyeL],
+                                                     glm::length(pos[size_t(f.c[size_t(k)].v)] - eyeCentre[f.group - EyeL]));
+    // Where a point sits on its eyeball, seen from the front: (-1..1, -1..1)
+    // across and up, in eyeball radii. The shader paints the iris, pupil and
+    // the lids' shadow from it (Material::Eye).
+    auto eyeSpot = [&](const glm::vec3& p) {
+        const int e = glm::length(p - eyeCentre[0]) < glm::length(p - eyeCentre[1]) ? 0 : 1;
+        const glm::vec3 d = (p - eyeCentre[e]) / eyeRadius[e];
+        return glm::vec2(e == 0 ? d.x : -d.x, d.y); // x: toward the nose's other side, mirrored
+    };
 
     // Short hair, painted on the scalp: above the hairline, and down the back of the head.
     float headBackZ = 1e9f, headFrontZ = -1e9f;
@@ -572,8 +586,7 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         {look.shoes, sf.leather, redline::Material::Plain, 1.0f},
         {look.soles, -1, redline::Material::Plain, 1.0f},
         {look.hair * (ht.hair >= 0 ? 0.7f : 1.0f), -1, redline::Material::Hair, 1.0f}, // the scalp, under the hair cards
-        skinLayer >= 0 ? ClothLook{glm::vec3(1.0f), skinLayer, redline::Material::Plain, 1.0f}
-                       : ClothLook{glm::vec3(0.85f, 0.82f, 0.8f), -1, redline::Material::Plain, 1.0f},
+        {look.iris, -1, redline::Material::Eye, 1.0f},
         skinLayer >= 0 ? ClothLook{glm::vec3(0.035f, 0.03f, 0.027f), skinLayer, redline::Material::Strands, 1.0f}
                        : ClothLook{glm::vec3(0.03f), -1, redline::Material::Hair, 1.0f},
     };
@@ -604,6 +617,11 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
         v.material = float(cl.material);
         v.uv = (c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f)) * cl.uvScale;
         v.layer = float(cl.layer);
+        if (cloth == Cloth::Eye) {
+            v.uv = eyeSpot(pos[size_t(c.v)]);
+            v.layer = -1.0f;
+            v.color = look.iris;
+        }
         if (packSkin) {
             // The pack's maps carry the skin tone; image rows run top-down (v flipped).
             const glm::vec2 uv = c.vt >= 0 && size_t(c.vt) < uvs.size() ? uvs[size_t(c.vt)] : glm::vec2(0.0f);

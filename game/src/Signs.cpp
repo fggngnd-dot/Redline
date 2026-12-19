@@ -91,6 +91,22 @@ const Brand kBrands[] = {
     {"KASKAW POINT NUCLEAR GENERATING STATION", SignKind::Landmark, 0xF2F2EE, 0x1D3557, Face::Wide, 0xC8102E},
     {"ComEdy Electric", SignKind::Landmark, 0x1D3557, 0xFFFFFF, Face::Bold},
     {"PROTECTED AREA - AUTHORIZED PERSONNEL ONLY", SignKind::Landmark, 0xF4F1E8, 0xB00020, Face::Tall},
+    // Wheelie's Tower (buildings/WheeliesTower.cpp).
+    {"WHEELIE'S TOWER", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Wide, 0xC8102E},
+    {"SKYDECK SHY TOWN", SignKind::Landmark, 0x16181C, 0xF2F2F2, Face::Tall, 0xC8102E},
+    {"THE LEDGE", SignKind::Landmark, 0x111111, 0xFFFFFF, Face::Wide},
+    {"SKY LOBBY 33", SignKind::Landmark, 0x2A2C30, 0xE9E6DF, Face::Tall},
+    {"SKY LOBBY 66", SignKind::Landmark, 0x2A2C30, 0xE9E6DF, Face::Tall},
+    {"BRINKLEY & VANE LLP", SignKind::Landmark, 0x1E2530, 0xD9C58A, Face::Serif},
+    {"TRIPLE WITCHING TRADING", SignKind::Landmark, 0x0D1B2A, 0x5FD3F3, Face::Wide},
+    {"THE SKY ROOM", SignKind::Landmark, 0x1A1410, 0xE7C77B, Face::Script},
+    {"THE GREAT FIRE", SignKind::Landmark, 0x2B1A12, 0xF0C27A, Face::Serif},
+    {"BLUES ON THE SOUTH SIDE", SignKind::Landmark, 0x0F2240, 0xE8E3D3, Face::Script},
+    {"THE TALLEST IN THE WORLD", SignKind::Landmark, 0x16181C, 0xFFFFFF, Face::Tall},
+    // Marina Pity (buildings/MarinaPity.cpp).
+    {"MARINA PITY", SignKind::Landmark, 0xF3EFE6, 0x2B2B2B, Face::Wide, 0xD9A400},
+    {"THE COLLECTION", SignKind::Landmark, 0x111111, 0xE2B13C, Face::Serif},
+    {"THE HUSK", SignKind::Landmark, 0x1A1712, 0xE2B13C, Face::Script},
     // The wild country.
     {"BASS ACKWARDS OUTDOOR WORLD", SignKind::Landmark, 0x2E3B1F, 0xF2E3B3, Face::Wide, 0xC8102E},
     {"IRONBACK STATE FOREST", SignKind::Landmark, 0x5B3A1E, 0xF3E7C9, Face::Serif},

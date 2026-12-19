@@ -2,9 +2,11 @@
 #include "Foliage.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "roads/RoadNetwork.h"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <glm/glm.hpp>
 #include <vector>
 
@@ -710,8 +712,17 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
             mb.texture = sf.asphalt;
             mb.quadXZ(p.lo.x, p.lo.y, p.hi.x, p.hi.y, 0.0f, glm::vec3(1.0f), Material::Asphalt);
             mb.texture = -1;
-            // Over water (where a street crosses a river bend): a slab underneath.
-            if (groundAt(w, mid) < -0.3f) {
+            // Over water (where a street crosses a river bend) or over an
+            // expressway's trench: a slab underneath.
+            bool overHole = groundAt(w, mid) < -0.3f;
+            for (int q = 0; q <= 6 && !overHole; ++q) {
+                const float t = float(q) / 6.0f;
+                const glm::vec2 at = p.axis == 0 ? glm::vec2(glm::mix(p.lo.x, p.hi.x, t), mid.y)
+                                     : p.axis == 1 ? glm::vec2(mid.x, glm::mix(p.lo.y, p.hi.y, t))
+                                                   : glm::mix(p.lo, p.hi, t);
+                overHole = groundAt(w, at) < -1.0f;
+            }
+            if (overHole) {
                 mb.texture = sf.concrete;
                 mb.box({p.lo.x, -0.8f, p.lo.y}, {p.hi.x, -0.02f, p.hi.y}, glm::vec3(0.85f), Material::Concrete, false);
                 mb.texture = -1;
@@ -857,13 +868,34 @@ redline::MeshData buildWaterPlane(const World& w)
     MeshBuilder mb;
     const glm::vec2 c = w.origin() + glm::vec2(w.sizeMetres() * 0.5f);
     const float r = 60000.0f;
-    // A grid rather than one quad, so the far edge isn't one enormous triangle.
+    // A grid rather than one quad, so the far edge isn't one enormous triangle,
+    // split finer round the city's trenches, which are dug below the lake's
+    // level and get holes (roads::RoadNetwork::dryBelowSea).
+    const roads::RoadNetwork& net = w.roads();
+    std::function<void(float, float, float, float)> cell = [&](float x0, float z0, float x1, float z1) {
+        const glm::vec2 lo{x0, z0}, hi{x1, z1}, mid = (lo + hi) * 0.5f;
+        if (!net.trenchNear(mid, glm::length(hi - lo) * 0.5f)) {
+            mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            return;
+        }
+        if (x1 - x0 <= 8.5f) {
+            if (!net.dryBelowSea(mid) && !net.dryBelowSea(lo) && !net.dryBelowSea(hi) && !net.dryBelowSea({x0, z1}) &&
+                !net.dryBelowSea({x1, z0}))
+                mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            return;
+        }
+        const float hx = (x0 + x1) * 0.5f, hz = (z0 + z1) * 0.5f;
+        cell(x0, z0, hx, hz);
+        cell(hx, z0, x1, hz);
+        cell(x0, hz, hx, z1);
+        cell(hx, hz, x1, z1);
+    };
     const int n = 12;
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < n; ++i) {
             const float x0 = c.x - r + 2.0f * r * float(i) / float(n), x1 = c.x - r + 2.0f * r * float(i + 1) / float(n);
             const float z0 = c.y - r + 2.0f * r * float(j) / float(n), z1 = c.y - r + 2.0f * r * float(j + 1) / float(n);
-            mb.quadXZ(x0, z0, x1, z1, kWaterLevel, glm::vec3(1.0f), Material::Water);
+            cell(x0, z0, x1, z1);
         }
     // Mountain lakes, each at its own level, and the streams running out of them.
     const Island& island = w.island();

@@ -251,7 +251,7 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | construction/framing | [Nail gun bangs distant urban construction 77mel 190917.flac](https://freesound.org/people/TRP/sounds/574283/) | TRP | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | construction/site_bed | [R05-20-Construction Site.wav](https://freesound.org/people/craigsmith/sounds/479535/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | dice/clack, dice/shake, dice/grab | [2 dice roll (29 throws)](https://opengameart.org/content/2-dice-roll-29-throws) | RPG | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| dice/bills (playing cards sliding, standing in for banknotes) | [Casino Audio](https://kenney.nl/assets/casino-audio) | Kenney | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| dice/bills | [Counting Money faster (bills).wav](https://freesound.org/people/contadordehistoriascast/sounds/407137/) | contadordehistoriascast | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_light | [AMB_Ext_Rain_Residential_002.wav](https://freesound.org/people/conleec/sounds/149240/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_heavy | [AMB_M_City_Rain_Heavy.wav](https://freesound.org/people/conleec/sounds/171981/) | conleec | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/rain_leaves | [Rain on leaves.m4a](https://freesound.org/people/Damascus8/sounds/671244/) | Damascus8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

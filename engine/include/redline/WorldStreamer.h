@@ -125,6 +125,10 @@ public:
             m_settings.lodRanges[size_t(lod)] = range;
     }
 
+    // Height (world Y) of the ground the viewer stands on: height only starts
+    // to count 60 m above it. Raise it for someone up a skyscraper (the city
+    // round them stays detailed); leave it at 0 for an aircraft.
+    float groundLevel = 0.0f;
     // How much of a chunk is drawn at detail level `lod` or finer this frame
     // (as collectMeshes picks it): 1 = all of it, 0 = none (coarser, or not
     // loaded), in between = cross-fading out to the next level, drawn on that

@@ -484,11 +484,13 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
                 for (size_t i = 0; i < r.samples.size(); i += size_t(step))
                     pts.push_back(r.samples[i].p);
                 pts.push_back(r.samples.back().p);
-                const bool big = r.spec.kind != roads::RouteKind::Highway;
+                // A ramp takes its route's colour, drawn thin.
+                const roads::RouteKind kind = r.parent >= 0 ? net.routes()[size_t(r.parent)].spec.kind : r.spec.kind;
+                const bool big = r.spec.kind != roads::RouteKind::Highway && r.spec.kind != roads::RouteKind::Ramp;
                 const float w = std::max(big ? 2.6f : 1.8f, 2.0f * r.halfWidth * s);
-                Rgba col = r.spec.kind == roads::RouteKind::Expressway ? Rgba{0.949f, 0.722f, 0.294f, 1.0f}
-                         : r.spec.kind == roads::RouteKind::Tollway    ? Rgba{0.906f, 0.533f, 0.290f, 1.0f}
-                         : r.spec.kind == roads::RouteKind::Parkway    ? Rgba{0.498f, 0.812f, 0.561f, 1.0f}
+                Rgba col = kind == roads::RouteKind::Expressway ? Rgba{0.949f, 0.722f, 0.294f, 1.0f}
+                         : kind == roads::RouteKind::Tollway    ? Rgba{0.906f, 0.533f, 0.290f, 1.0f}
+                         : kind == roads::RouteKind::Parkway    ? Rgba{0.498f, 0.812f, 0.561f, 1.0f}
                                                                        : Rgba{0.914f, 0.886f, 0.812f, 1.0f};
                 if (pass == 0)
                     p.polylineWorld(pts, w + 2.0f, kCasing);

@@ -534,6 +534,65 @@ int main()
         check(car->crash && car->crash->leaking() && !car->crash->puddles.empty(), "a shot tank leaks fuel onto the road",
               car->crash ? double(car->crash->puddles.size()) : 0.0);
     }
+    // A pile-up (vvslov's playtest: 12 cars dropped in a heap, over and over):
+    // no node folds past the cap (no spikes), the heap stops re-crushing once it
+    // settles, and leaking fuel lands on the road, not in the air.
+    {
+        Site site;
+        std::vector<Car*> heap;
+        for (int i = 0; i < 12; ++i) {
+            Car* c = site.cars->spawn(i % int(cat.size()), uint32_t(i * 13 + 1),
+                                      {-200.0f + std::sin(float(i)) * 1.5f, 3.0f + float(i) * 1.6f, std::cos(float(i)) * 2.0f},
+                                      float(i) * 0.5f);
+            heap.push_back(c);
+            site.steps(nullptr, 15);
+        }
+        site.steps(nullptr, 300);
+        const int solvedAt = site.cars->crashes().crashesSolved();
+        site.steps(nullptr, 300);
+        const int lateSolves = site.cars->crashes().crashesSolved() - solvedAt;
+        float worst = 0.0f;
+        int crashed = 0;
+        for (Car* c : heap) {
+            if (!c->crash)
+                continue;
+            ++crashed;
+            const CarStructure& st = c->crash->structure();
+            const DamageSnapshot& v = c->crash->view();
+            for (size_t n = 0; n < v.pos.size() && n < st.lattice.nodes.size(); ++n) {
+                const int part = st.lattice.nodes[n].part;
+                if (part >= 0 && size_t(part) < v.parts.size() && v.parts[size_t(part)] != PartState::Shut)
+                    continue; // swinging or gone
+                bool wheelNode = false;
+                for (const WheelDef& w : st.wheels)
+                    wheelNode |= n == w.hub || n == w.knuckle;
+                if (wheelNode)
+                    continue; // a torn-off wheel's hub goes with it
+                worst = std::max(worst, glm::length(v.pos[n] - st.lattice.nodes[n].rest));
+            }
+        }
+        std::printf("  pile-up: %d of 12 cars crashed, %d crash solves in the last 5 s, deepest fold %.2f m\n", crashed,
+                    lateSolves, double(worst));
+        check(crashed >= 6, "pile-up: the heap crumples", crashed);
+        check(worst <= CarCrash::kMaxPanelFold + 0.05f, "pile-up: no part folds past the cap (no spikes)", worst);
+        check(lateSolves <= 12, "pile-up: once it settles the heap stops re-crushing itself", lateSolves);
+        // A shot tank on the heap: any puddle is on the floor (y = 0), never in the air.
+        for (Car* c : heap) {
+            const CarStructure& st = site.cars->crashes().structure(c->model);
+            site.cars->bulletHit(*c, st.lattice.nodes[st.tank].rest + glm::vec3(0.2f, 0.0f, 0.0f));
+        }
+        site.steps(nullptr, 240);
+        float highest = -1.0f;
+        int puddles = 0;
+        for (Car* c : heap)
+            if (c->crash)
+                for (const glm::vec3& p : c->crash->puddles) {
+                    highest = std::max(highest, p.y);
+                    ++puddles;
+                }
+        std::printf("  pile-up: %d fuel puddles, highest at y %.2f m\n", puddles, double(highest));
+        check(puddles > 0 && highest < 0.1f, "pile-up: leaking fuel lies on the road, not in mid-air", highest);
+    }
     // Cost: twenty cars crashing in the same step, and a step with loose panels swinging.
     {
         Site site;

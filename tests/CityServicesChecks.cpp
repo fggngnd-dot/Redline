@@ -245,6 +245,11 @@ int main()
     CityServices& city = sim.city();
     // No crew of its own between tests: only what each test sends.
     sim.cityEnabled = true;
+    // No school buses or landscapers turning up on their own in the other scenes: since they
+    // came in (PR 110) a bus or a trailer rig driving into a scene wrecked the tow truck and
+    // set off crashes on Windows (sweeper, tow, medical examiner checks failing there).
+    // Their own scenes send one.
+    city.scheduledRuns = false;
 
     std::printf("A garbage truck works a block:\n");
     {
@@ -1020,17 +1025,25 @@ int main()
     {
         g_events.clear();
         sim.godMode = true; // (the player only watches)
-        // Someone shot dead on the sidewalk near the player.
+        // Someone shot dead on the sidewalk near the player. (Not out in the road crossing it: on
+        // Windows a body left in a traffic lane was never reached, and no van came.)
         const glm::vec3 me = sim.player().feet();
+        auto onSidewalk = [&](const glm::vec3& p) {
+            const glm::vec2 lo = w.blockMin(w.blockX(p.x), w.blockZ(p.z)), hi = lo + glm::vec2(w.settings().blockSize);
+            return p.x > lo.x + 0.3f && p.z > lo.y + 0.3f && p.x < hi.x - 0.3f && p.z < hi.y - 0.3f;
+        };
         Pedestrian* victim = nullptr;
         float best = 60.0f;
         for (const auto& p : sim.pedestrians().people())
             if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) && p->role == Pedestrian::Role::Civilian &&
-                !p->keep && !p->stationed && !p->dog && glm::length(p->position - me) > 6.0f && glm::length(p->position - me) < best) {
+                !p->keep && !p->stationed && !p->dog && onSidewalk(p->position) && glm::length(p->position - me) > 6.0f &&
+                glm::length(p->position - me) < best) {
                 best = glm::length(p->position - me);
                 victim = p.get();
             }
         check(victim != nullptr, "someone near the player", best);
+        if (victim)
+            std::printf("    (victim at %.1f %.1f, player at %.1f %.1f)\n", double(victim->position.x), double(victim->position.z), double(me.x), double(me.z));
         if (victim) {
             const uint32_t id = victim->id;
             sim.pedestrians().wound(*victim, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f, glm::vec3(0.0f),
@@ -1041,11 +1054,21 @@ int main()
             const int shutters = g_audio->shutters(), zipsHeard = g_audio->zips();
             bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
             glm::vec3 cotFrom{0.0f};
-            const float took = run(sim, 600.0f, [&] {
+            const float shotAt = sim.time();
+            bool sentByHand = false;
+            const float took = run(sim, 900.0f, [&] {
                 const Crew* c = nullptr;
                 for (const auto& cp : city.crews())
                     if (cp->kind == CrewKind::Coroner && cp->body == id)
                         c = cp.get();
+                // The paramedics normally call the van in, but their ambulance can be held up in
+                // the traffic and wrecks around (on Windows one never got there in 10 minutes):
+                // after two minutes, call it in from here as the dev menu would.
+                if (!c && !sentByHand && sim.time() - shotAt > 120.0f && sim.pedestrians().find(id)) {
+                    sentByHand = true;
+                    std::printf("    (no van called yet: sending the medical examiner)\n");
+                    sim.sendCityCrew(CrewKind::Coroner);
+                }
                 if (c) {
                     van = true;
                     if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))

@@ -464,41 +464,112 @@ vec2 rainRipples(vec2 p, float time)
     return g;
 }
 
-// Lake waves (look step 13): six Gerstner waves fanned round the wind, long
-// swell to short chop, each moving at deep-water speed for its length; their
-// height grows with the wind. Returns how far a point on the still surface
-// moves (y never below the still level: the flat far water sits under it),
-// with the surface normal and how near a crest it is (0..1, for whitecaps).
-// `detail` fades the short waves with distance (they would shimmer).
-vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float crest)
+// Lake and sea waves (water milestone 1): the game's own wave function
+// (game/src/water/Waves.cpp displacement()), evaluated the same way here so a
+// boat rides exactly the wave you see. uWaves: direction, k, amplitude, phase
+// at the grid origin; uWaveGrid: how much of the sea reaches each 80 m cell.
+// Returns how far a point on the still surface moves, with the surface normal
+// and how near a crest it is (0..1, for whitecaps). `detail` fades waves
+// shorter than ~10 m with distance (they would shimmer).
+uniform vec4 uWaves[16];
+uniform vec4 uWaveInfo;    // x waves, y steepness Q, z seconds ahead of the phases, w 1 = patch drawn
+uniform vec4 uWaveGrid[25];
+uniform vec4 uWaveGridInfo; // xy grid origin (world X/Z), z 1 / cell, w sum of k * amplitude
+uniform vec4 uWaveLook;     // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
+// Boats' wakes (water milestone 3, game/src/water/Wakes.cpp wakeHeight()): rings of
+// waves left along each boat's track, three rows each: (x, z, k, seconds since),
+// (transverse height, diverging height, diverging k, 0), (the sample before's x, z,
+// foam, foam half width). Two families per ring: transverse waves (k) and the
+// shorter diverging waves (k2).
+uniform vec4 uWakes[120];
+uniform vec4 uWakeInfo;     // x rings
+
+void wakeFamily(float r, float k, float R, float phase, float amp, inout float h, inout float dhdr)
 {
-    float s = length(uWind.xy);
-    vec2 wd = s > 0.05 ? uWind.xy / s : vec2(1.0, 0.0);
-    float A = 0.02 + 0.012 * min(s, 14.0);
-    const float angle[6] = float[6](0.0, 0.5, -0.6, 1.1, -1.3, 0.25);
-    const float len[6] = float[6](38.0, 23.0, 15.0, 9.5, 6.0, 3.7);
-    const float amp[6] = float[6](1.0, 0.6, 0.4, 0.25, 0.15, 0.08);
+    float w = 3.14159265 / k + 0.1 * R;
+    float s = (r - R) / w;
+    float e = exp(-s * s);
+    float ph = k * r - phase;
+    float c = cos(ph);
+    h += amp * e * c;
+    dhdr += amp * e * (-2.0 * s / w * c - k * sin(ph));
+}
+
+float boatWakes(vec2 xz, out vec2 slope, out float foam)
+{
+    float h = 0.0;
+    slope = vec2(0.0);
+    foam = 0.0;
+    int n = int(uWakeInfo.x + 0.5);
+    for (int i = 0; i < 40; ++i) {
+        if (i >= n)
+            break;
+        vec4 a = uWakes[3 * i], b = uWakes[3 * i + 1], c = uWakes[3 * i + 2];
+        vec2 d = xz - a.xy;
+        float r2 = dot(d, d);
+        float r = sqrt(r2) + 1e-3;
+        // Churned water: a strip along the track from this sample back to the one before.
+        vec2 seg = c.xy - a.xy;
+        vec2 off = d - seg * clamp(dot(d, seg) / max(dot(seg, seg), 1e-4), 0.0, 1.0);
+        foam += c.z * exp(-dot(off, off) / max(c.w * c.w, 0.01));
+        float dr = 0.0;
+        if (b.x > 0.0)
+            wakeFamily(r, a.z, 0.5 * sqrt(9.81 / a.z) * a.w, sqrt(9.81 * a.z) * a.w, b.x, h, dr);
+        wakeFamily(r, b.z, 0.5 * sqrt(9.81 / b.z) * a.w, sqrt(9.81 * b.z) * a.w, b.y, h, dr);
+        slope += d / r * dr;
+    }
+    foam = min(foam, 1.0);
+    // Soft limit, as Wakes.cpp: waves break before they stack higher than 1.5 m.
+    float t = tanh(h / 1.5);
+    slope *= 1.0 - t * t;
+    return 1.5 * t;
+}
+
+float waveExposure(vec2 xz)
+{
+    vec2 g = clamp((xz - uWaveGridInfo.xy) * uWaveGridInfo.z - 0.5, vec2(0.0), vec2(9.0));
+    ivec2 i0 = min(ivec2(floor(g)), ivec2(8));
+    vec2 t = g - vec2(i0);
+    int n00 = i0.y * 10 + i0.x;
+    float a = uWaveGrid[n00 / 4][n00 % 4];
+    float b = uWaveGrid[(n00 + 1) / 4][(n00 + 1) % 4];
+    float c = uWaveGrid[(n00 + 10) / 4][(n00 + 10) % 4];
+    float d = uWaveGrid[(n00 + 11) / 4][(n00 + 11) % 4];
+    return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+}
+
+vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float crest, out float wake)
+{
+    float e = clamp(waveExposure(xz), 0.0, 1.0);
+    float slope = uWaveGridInfo.w * e;
+    float side = slope > uWaveInfo.y ? uWaveInfo.y / slope : 1.0;
+    vec2 rel = xz - uWaveGridInfo.xy;
+    int count = int(uWaveInfo.x + 0.5);
     vec3 disp = vec3(0.0);
     vec3 n = vec3(0.0, 1.0, 0.0);
-    float total = 0.0, height = 0.0;
-    for (int k = 0; k < 6; ++k) {
-        float c = cos(angle[k]), sn = sin(angle[k]);
-        vec2 d = vec2(wd.x * c - wd.y * sn, wd.x * sn + wd.y * c);
-        float w = 6.2832 / len[k];
-        float speed = sqrt(9.8 / w);
-        float a = A * amp[k] * (k >= 3 ? detail : 1.0);
-        float ph = w * (dot(d, xz) - speed * time) + float(k) * 1.7;
-        float q = 0.55; // steepness: sharper crests, wider troughs
-        disp.xz += q * a * d * cos(ph);
-        disp.y += a * sin(ph);
-        n.xz -= d * w * a * cos(ph);
-        n.y -= q * w * a * sin(ph);
-        total += a;
-        height += a * sin(ph);
+    vec3 jac = vec3(0.0); // how the sideways motion squeezes the surface: dX/dx, dZ/dz, dX/dz
+    for (int i = 0; i < 16; ++i) {
+        if (i >= count)
+            break;
+        vec4 w = uWaves[i];
+        vec2 d = vec2(cos(w.x), sin(w.x));
+        float a = w.z * e * (w.y > 0.6 ? detail : 1.0);
+        float h = a * side;
+        float ph = w.y * dot(d, rel) + w.w - sqrt(9.81 * w.y) * uWaveInfo.z;
+        float c = cos(ph), sn = sin(ph);
+        disp.xz += h * d * c;
+        disp.y += a * sn;
+        n.xz -= d * w.y * a * c;
+        n.y -= w.y * h * sn;
+        jac -= w.y * h * sn * vec3(d.x * d.x, d.y * d.y, d.x * d.y);
     }
-    disp.y += total;
+    vec2 wakeSlope;
+    disp.y += boatWakes(xz, wakeSlope, wake);
+    n.xz -= wakeSlope;
     normal = normalize(n);
-    crest = total > 1e-4 ? clamp(height / total, 0.0, 1.0) : 0.0;
+    // Crests are where the surface bunches up (the Jacobian falls below 1): whitecaps break there.
+    float squeeze = 1.0 - ((1.0 + jac.x) * (1.0 + jac.y) - jac.z * jac.z);
+    crest = clamp(squeeze * 2.0, 0.0, 1.0);
     return disp;
 }
 )GLSL";
@@ -576,10 +647,10 @@ void main()
     if (int(aMaterial + 0.5) == 16 && (int(max(aInstParams.w, 0.0) + 0.5) & 512) != 0) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
-        float edge = 1.0 - smoothstep(200.0, 290.0, length(worldPos.xz - uSpriteCamera.xz));
+        float edge = 1.0 - smoothstep(170.0, 250.0, length(worldPos.xz - uSpriteCamera.xz));
         vec3 wn;
-        float crest;
-        worldPos += lakeWaves(worldPos.xz, uTime, 1.0, wn, crest) * edge;
+        float crest, wake;
+        worldPos += lakeWaves(worldPos.xz, uTime, 1.0, wn, crest, wake) * edge;
     }
     if (int(aMaterial + 0.5) == 23) {
         // A raindrop: falls with the wind through a box round the camera
@@ -678,7 +749,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
           MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
           MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23;
+          MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 const float PI = 3.14159265;
@@ -761,6 +832,41 @@ vec3 localLights(vec3 P, vec3 N, vec3 V, vec3 diffuseColor, vec3 f0, float a, fl
         sum += (diffuseColor / PI * (1.0 - F) + spec) * NdotL * radiance;
     }
     return sum;
+}
+
+// An eyeball's colour at e (across, up; in eyeball radii, seen from the
+// front): pupil, a fibrous iris with a lighter ring round the pupil and a
+// dark limbal ring at its edge, then the white, pinker toward the corners.
+// occ: how much light the lids and the socket let reach it.
+vec3 eyeAlbedo(vec2 e, vec3 irisColor, out float occ)
+{
+    float r = length(e) * 1.15; // iris radius 0.43 of the eyeball's (6 of 14 mm with the cornea)
+    float ang = atan(e.y, e.x);
+    float fib = valueNoise(vec2(ang * 9.0, r * 5.0)) * 0.55 + valueNoise(vec2(ang * 31.0, r * 14.0)) * 0.45;
+    vec3 iris = irisColor * (0.55 + 0.9 * fib);
+    iris *= mix(1.45, 1.0, smoothstep(0.17, 0.3, r));                            // the lighter ring round the pupil
+    iris *= mix(1.0, 0.35, smoothstep(0.36, 0.48, r));                           // the limbal ring
+    iris = mix(vec3(0.008), iris, smoothstep(0.14, 0.165, r));                   // the pupil
+    float corner = smoothstep(0.45, 0.95, abs(e.x));
+    float veins = smoothstep(0.62, 0.8, valueNoise(e * 23.0)) * corner;
+    vec3 white = mix(vec3(0.80, 0.77, 0.73), vec3(0.78, 0.58, 0.55), corner * 0.45 + veins * 0.4);
+    occ = (1.0 - 0.6 * smoothstep(-0.05, 0.55, e.y)) * (1.0 - 0.3 * smoothstep(0.45, 0.85, abs(e.x))) *
+          (1.0 - 0.15 * smoothstep(-0.2, -0.6, e.y));
+    return mix(iris, white, smoothstep(0.47, 0.51, r)) * occ;
+}
+
+// Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
+// scattering): each colour wraps past the shadow line by how far it travels
+// in skin, and red and green see a smoother normal (the bumps blur in them).
+vec3 skinScatter(vec3 Ngeo, vec3 N, vec3 L)
+{
+    float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
+    vec3 nl = vec3(mix(nlGeo, nlBump, 0.35), mix(nlGeo, nlBump, 0.75), nlBump);
+    vec3 w = vec3(0.55, 0.3, 0.22);
+    vec3 d = clamp((nl + w) / (1.0 + w), 0.0, 1.0);
+    d *= d * (vec3(1.0) + w) / (vec3(1.0) + w * 0.5); // squared wrap, roughly energy-kept
+    float edge = clamp(1.0 - abs(nlGeo) * 2.2, 0.0, 1.0);
+    return d + vec3(0.09, 0.015, 0.0) * edge; // the warm band at the shadow line
 }
 
 vec2 envBRDF(float NdotV, float roughness)
@@ -1025,6 +1131,7 @@ void main()
     float wet = uWetness * (wall ? 0.35 : 1.0);
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN;
+    vec3 Ngeo = N; // before the normal map: skin's red light scatters past the fine bumps
     bool leaves = vMaterial == MAT_LEAVES;
     bool strands = vMaterial == MAT_STRANDS;
     if (textured) {
@@ -1145,6 +1252,11 @@ void main()
         emissive = albedo * mix(0.3, 2.4, uNightLights);
         roughness = 0.3;
     } else if (vMaterial == MAT_WATER) {
+        // The flat far water gives way to the moving wave patch round the camera
+        // (troughs reach below the still level now the waves are real size).
+        if (uWaveInfo.w > 0.5 && (int(max(vDrawParams.w, 0.0) + 0.5) & 512) == 0 && P.y < -0.9 &&
+            length(P.xz - uCameraPos.xz) < 250.0)
+            discard;
         // Three sets of moving ripples, calmer in the distance (where they would shimmer).
         float d = length(uCameraPos - P);
         float fade = 1.0 / (1.0 + d * 0.006);
@@ -1155,20 +1267,25 @@ void main()
         vec3 ripple = vec3(-g.x * (0.08 + 0.3 * fade), 1.0, -g.y * (0.08 + 0.3 * fade));
         // The wind's waves underneath (look step 13), the ripples riding on them.
         vec3 wn;
-        float crest;
-        lakeWaves(P.xz, uTime, 1.0 - smoothstep(60.0, 200.0, d), wn, crest);
+        float crest, wake;
+        lakeWaves(P.xz, uTime, 1.0 - smoothstep(60.0, 200.0, d), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, d);
         wn = normalize(mix(vec3(0.0, 1.0, 0.0), wn, waveFade));
         N = normalize(wn + vec3(ripple.x, 0.0, ripple.z));
-        albedo = vec3(0.010, 0.030, 0.040);
-        roughness = 0.05;
+        // Rough water is churned full of bubbles and silt: lighter, greener.
+        albedo = mix(vec3(0.010, 0.030, 0.040), vec3(0.030, 0.055, 0.050), uWaveLook.y);
+        roughness = 0.05 + 0.1 * uWaveLook.y;
         metal = 0.0;
         f0s = 0.02;
         mirror = 1.0;
-        // Whitecaps when it blows: foam on the crests, broken up, near enough to see.
-        float windy = smoothstep(6.0, 11.0, length(uWind.xy));
-        float foam = smoothstep(0.62, 0.95, crest) * windy * waveFade *
+        // Whitecaps (water milestone 1): cover from the wind over the water (Monahan's law),
+        // on the crests where the surface bunches up, broken up.
+        float cover = uWaveLook.x;
+        float top = 1.0 - clamp(cover * 3.0, 0.0, 0.55);
+        float foam = smoothstep(top - 0.05, top + 0.2, crest) * min(cover * 25.0, 1.0) * waveFade *
                      smoothstep(0.45, 0.75, valueNoise(P.xz * 0.35 + vec2(uTime * 0.2, -uTime * 0.15)));
+        // A boat's wake: white churned water along its track, breaking up as it spreads.
+        foam = max(foam, smoothstep(0.08, 0.6, wake * (0.55 + 0.9 * valueNoise(P.xz * 0.6 + vec2(uTime * 0.3, -uTime * 0.2)))) * waveFade);
         albedo = mix(albedo, vec3(0.75, 0.78, 0.78), foam);
         roughness = mix(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
@@ -1266,6 +1383,18 @@ void main()
         albedo *= 0.94 + 0.12 * valueNoise(vUV * 60.0);
         if (!textured) roughness = 0.48 + pores * 0.1;
         f0s = 0.028;
+    } else if (vMaterial == MAT_EYE) {
+        // An eyeball, painted from where the pixel sits on it (uv: across and
+        // up, in eyeball radii) under a wet, mirror-smooth cornea that
+        // catches the sky and the lights. The vertex colour is the iris's.
+        float occ;
+        albedo = eyeAlbedo(vUV, vAlbedo, occ);
+        texAO = occ;
+        roughness = 0.05;
+        metal = 0.0;
+        f0s = 0.025;
+        mirror = 0.6 * occ;
+        textured = false;
     } else if (vMaterial == MAT_HAIR) {
         float strands = valueNoise(vec2(vUV.x * 900.0, vUV.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -1394,8 +1523,12 @@ void main()
         vec3 radiance = uSunColor * uSunIntensity * PI;
         vec3 diffuse = diffuseColor / PI * (1.0 - F) * NdotL;
         if (vMaterial == MAT_SKIN) {
-            float wrap = clamp((NdotLraw + 0.45) / 1.45, 0.0, 1.0);
-            diffuse = diffuseColor / PI * (wrap * vec3(1.0, 0.92, 0.88) + vec3(0.10, 0.02, 0.0) * clamp(1.0 - abs(NdotLraw) * 2.0, 0.0, 1.0));
+            // Subsurface scattering: light enters the skin and comes out a
+            // little further on, red travelling furthest (blood), so the
+            // shadow line is soft and warm and the fine bumps soften in red.
+            diffuse = diffuseColor / PI * skinScatter(Ngeo, N, L);
+        } else if (vMaterial == MAT_EYE) {
+            diffuse = diffuseColor / PI * clamp((NdotLraw + 0.2) / 1.2, 0.0, 1.0);
         }
         if (leaves) {
             // Light passes through thin leaves: a soft glow on the shaded
@@ -1406,6 +1539,12 @@ void main()
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
+        if (vMaterial == MAT_SKIN) {
+            // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
+            float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
+            spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
+                    D_GGX(clamp(dot(N, H), 0.0, 1.0), a2) * V_SmithGGX(NdotV, NdotL, a2) * 0.45) * F * NdotL;
+        }
         if (strands) {
             // Hair: a sharp white sheen and a softer tinted one, both running
             // across the strands (Kajiya-Kay), and light that wraps around.
@@ -1423,8 +1562,10 @@ void main()
         }
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
-        vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao;
-        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao;
+        // Skin's creases stay warm (light bounces around inside them: red survives).
+        vec3 ao3 = vMaterial == MAT_SKIN ? pow(vec3(ao), vec3(0.5, 0.85, 1.0)) : vec3(ao);
+        vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
+        color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;
     }
 

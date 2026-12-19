@@ -569,7 +569,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
             a->hold = false;
             if (kind != UnitKind::Police && !sceneSafe(scene, time))
                 u->staging = stagingPoint(w, scene, {a->position.x, a->position.z});
-            m_traffic->setDestination(w, *a, u->staging.x != 0.0f || u->staging.y != 0.0f ? u->staging : scene);
+            m_traffic->setDestination(w, *a, u->staging.x != 0.0f || u->staging.y != 0.0f ? u->staging : drawUpAt(w, kind, scene));
             a->orders.siren = siren;
         }
     }
@@ -579,7 +579,7 @@ ServiceUnit* EmergencyServices::dispatch(const World& w, UnitKind kind, glm::vec
 void EmergencyServices::spawnVehicle(const World& w, TrafficSystem& traffic, ServiceUnit& u)
 {
     const int model = u.kind == UnitKind::Police ? m_policeModel : u.kind == UnitKind::Ambulance ? m_ambulanceModel : m_engineModel;
-    const glm::vec2 dest = u.staged || !u.staging.x ? u.scene : u.staging;
+    const glm::vec2 dest = u.staged || !u.staging.x ? drawUpAt(w, u.kind, u.scene) : u.staging;
     TrafficAgent* a = traffic.spawnService(w, model, u.id * 31u, u.spawnAt, dest, u.id);
     if (!a)
         return;
@@ -605,6 +605,32 @@ bool EmergencyServices::vehiclePose(TrafficSystem& traffic, const ServiceUnit& u
         rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
     }
     return true;
+}
+
+glm::vec2 EmergencyServices::drawUpAt(const World& w, UnitKind kind, glm::vec2 scene) const
+{
+    if (kind != UnitKind::FireEngine)
+        return scene;
+    // The nearest of the streets round the block.
+    const int bx = w.blockX(scene.x), bz = w.blockZ(scene.y);
+    glm::vec2 best = scene;
+    float bestD = 1e9f;
+    auto side = [&](int lx, int lz, Heading h) {
+        if (streets::roadFrom(w, lx, lz, h) == RoadKind::None)
+            return;
+        const glm::vec2 from = streets::junctionCentre(w, lx, lz), d = headingDir(h);
+        const glm::vec2 at = from + d * std::clamp(glm::dot(scene - from, d), 16.0f, w.pitch() - 16.0f);
+        if (const float dist = glm::length(at - scene); dist < bestD) {
+            bestD = dist;
+            best = at;
+        }
+    };
+    side(bx, bz, Heading::PosX);
+    side(bx, bz + 1, Heading::PosX);
+    side(bx, bz, Heading::PosZ);
+    side(bx + 1, bz, Heading::PosZ);
+    // Near enough to the road already: right there. (No street at all: as near as they can get.)
+    return bestD > 14.0f && bestD < 1e8f ? best : scene;
 }
 
 glm::vec2 EmergencyServices::stagingPoint(const World& w, glm::vec2 scene, glm::vec2 from) const
@@ -1645,10 +1671,29 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
         // Backwards to cover, bent over, hauling them along the ground: the rescuer
         // backs up past the cover spot so it's the wounded officer who ends up in it.
         o.hasGoal = true;
+        bool towardCover = true;
         {
-            const glm::vec2 toCover = cover - xz(pelvis);
-            const float gap = glm::length(toCover);
-            o.goal = gap > 0.05f ? cover + toCover / gap * 1.5f : cover;
+            // Round the car, not through it: when the straight way to cover runs past the
+            // bodywork, haul them to its end first (backing into the car, the rescuer stuck
+            // there and the 20 s ran out with them still out in the open).
+            glm::vec2 target = cover;
+            const glm::vec2 car = xz(carPos), from = xz(pelvis), seg = cover - from;
+            const float len2 = glm::dot(seg, seg);
+            const float t = len2 > 1e-4f ? std::clamp(glm::dot(car - from, seg) / len2, 0.0f, 1.0f) : 0.0f;
+            constexpr float kCarClear = 2.6f; // half a patrol car's length, and a little
+            if (t > 0.05f && t < 0.95f && glm::length(from + seg * t - car) < kCarClear) {
+                const glm::vec2 along = seg / std::sqrt(len2);
+                glm::vec2 side{-along.y, along.x};
+                if (glm::dot(from - car, side) < 0.0f)
+                    side = -side; // the end of the car on their side
+                target = car + side * 3.2f;
+                towardCover = glm::length(from - target) < 1.0f;
+                if (towardCover)
+                    target = cover; // round it: on to cover
+            }
+            const glm::vec2 toTarget = target - from;
+            const float gap = glm::length(toTarget);
+            o.goal = gap > 0.05f ? target + toTarget / gap * 1.5f : target;
         }
         o.speed = 1.3f;
         o.arriveWithin = 0.4f;
@@ -1667,7 +1712,7 @@ uint32_t EmergencyServices::rescueOfficers(const World& w, PedestrianSystem& peo
                 b.position += d;
             hurt->position += glm::vec3(d.x, 0.0f, d.z);
         }
-        if (glm::length(xz(pelvis) - cover) < 0.8f || helper->atGoal() || cs.timer > 20.0f) {
+        if (glm::length(xz(pelvis) - cover) < 0.8f || (helper->atGoal() && towardCover) || cs.timer > 30.0f) {
             hurt->state = Pedestrian::State::Down;
             hurt->stateTime = 0.0f;
             m_crew[hurt->id].inCover = true;
@@ -2274,7 +2319,7 @@ void EmergencyServices::fireEngine(const World& w, TrafficSystem& traffic, Pedes
             a->hold = false;
             u.staged = false;
             u.staging = {0.0f, 0.0f};
-            traffic.setDestination(w, *a, u.scene);
+            traffic.setDestination(w, *a, drawUpAt(w, u.kind, u.scene));
             u.phase = P::Driving;
             u.phaseTime = 0.0f;
         }

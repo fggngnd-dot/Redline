@@ -29,11 +29,14 @@
 #include "services/Services.h"
 #include "wildlife/Wildlife.h"
 #include "weather/WeatherSystem.h"
+#include "water/Boats.h"
+#include "water/WaterSystem.h"
 #include <redline/physics/CollisionStreamer.h>
 #include <redline/physics/Humanoid.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -315,6 +318,30 @@ public:
     // Kaskaw's weather (weather/): regimes, storm cells, lightning, the ground's water.
     weather::WeatherSystem& weather() { return *m_weather; }
     const weather::WeatherSystem& weather() const { return *m_weather; }
+    // The lake and sea's waves (water/): what boats, swimmers and the picture all read.
+    water::WaterSystem& water() { return *m_water; }
+    const water::WaterSystem& water() const { return *m_water; }
+    // Where the waves are worked out in most detail (the camera); the player's feet by default.
+    void setWaterFocus(glm::vec3 p) { m_waterFocus = p; m_waterFocusSet = true; }
+    // Boats (water/Boats.h): the ones in the water and the player's, if aboard one.
+    water::BoatSystem& boats() { return *m_boats; }
+    const water::BoatSystem& boats() const { return *m_boats; }
+    const water::Boat* playerBoat() const { return m_playerBoat; }
+    // At the helm of this boat, wherever the player is.
+    void putPlayerInBoat(water::Boat& boat);
+    // The marina's boats tied up along Navel Pier's south side (empty on a map without the pier).
+    const std::vector<water::Boat*>& marinaBoats() const { return m_marina; }
+    // A boat of this model in open water just off the end of Navel Pier, heading out (--boat MODEL),
+    // or the marina's own if one of that model is tied up there. Null on a map without the pier.
+    water::Boat* boatOffPier(int model);
+    // Boats out on the lake round the player (water milestone 3): fishermen, cruisers, a tug,
+    // the water taxi, now and then a police RIB, each with its own helmsman wandering between
+    // deep-water waypoints. Off by default (the checks); the game turns it on.
+    bool boatTrafficEnabled = false;
+    static constexpr int kMaxBoatTraffic = 4;
+    size_t boatTrafficCount() const { return m_boatTraffic.size(); }
+    // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
+    const std::string& boatPrompt() const { return m_boatPrompt; }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
     void setHourOfDay(float hour) { m_hourOfDay = hour; }
     float hourOfDay() const { return m_hourOfDay; }
@@ -346,6 +373,9 @@ public:
     const std::vector<std::pair<glm::vec3, float>>& powerSparks() const { return m_powerSparks; }
 
     redline::physics::PhysicsWorld& physics() { return *m_physics; }
+    // Called every fixed step just before physics runs (things the game moves
+    // by hand, such as lift cars, move their bodies here). Gets the step's seconds.
+    std::function<void(float)> beforePhysicsStep;
     const redline::physics::PhysicsWorld& physics() const { return *m_physics; }
     const World& world() const { return *m_world; }
     redline::physics::CollisionStats collisionStats() const { return m_collision->stats(); }
@@ -398,6 +428,29 @@ private:
     void stepFuel(const std::vector<CrashEvent>& crashes);
     std::unique_ptr<nuclear::Reactor> m_reactor;
     std::unique_ptr<weather::WeatherSystem> m_weather;
+    std::unique_ptr<water::WaterSystem> m_water;
+    std::unique_ptr<water::BoatSystem> m_boats;
+    water::Boat* m_playerBoat = nullptr;
+    std::vector<water::Boat*> m_marina;
+    struct BoatTraffic {
+        water::Boat* boat = nullptr;
+        glm::vec2 target{0.0f};
+        float cruise = 0.5f;  // throttle it holds
+        float stuck = 0.0f;   // seconds making no way
+    };
+    std::vector<BoatTraffic> m_boatTraffic;
+    uint64_t m_boatTrafficSeed = 1;
+    float m_boatTrafficTimer = 0.0f;
+    int m_boatTrafficLog = 0;
+    void stepBoatTraffic(glm::vec3 me);
+    bool deepWater(glm::vec2 p, float depth) const;
+    bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
+    std::string m_boatPrompt;
+    glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
+    void placeMarina();
+    bool getOffBoat();
+    glm::vec3 m_waterFocus{0.0f};
+    bool m_waterFocusSet = false;
     float m_hourOfDay = 12.0f;
     std::unique_ptr<construction::ConstructionSystem> m_construction;
     std::vector<construction::ConstructionEvent> m_constructionEvents;
