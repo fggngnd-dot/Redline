@@ -807,6 +807,8 @@ bool PlaceSystem::load(const std::string& path)
 
 void PlaceSystem::beginLoad()
 {
+    if (onBeginLoad)
+        onBeginLoad();
     for (PlaceState& p : m_places) {
         p.owned = false;
         p.furniture.clear();

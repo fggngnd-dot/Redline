@@ -243,6 +243,16 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/empire/Empire.cpp
+    src/empire/Empire.h
+    src/empire/EmpireApps.cpp
+    src/empire/EmpireApps.h
+    src/empire/EmpireView.cpp
+    src/empire/EmpireView.h
+    src/empire/Holdings.cpp
+    src/empire/Holdings.h
+    src/empire/Properties.cpp
+    src/empire/Properties.h
     src/phone/Phone.cpp
     src/phone/Phone.h
     src/phone/PhoneContent.cpp

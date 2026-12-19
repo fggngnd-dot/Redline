@@ -144,6 +144,9 @@ public:
     // places' own, and every line of the file is offered on load.
     std::function<void(std::ostream&)> saveExtra;
     std::function<void(const std::string&)> loadExtra;
+    // Called as a load starts (before any line), so other systems kept in the
+    // same file forget what they had (the property empire).
+    std::function<void()> onBeginLoad;
 
 private:
     void updateDoors(Simulation& sim, PlaceState& p, int index, const glm::vec3& player, bool inCar, float dt);

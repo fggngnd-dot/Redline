@@ -1,8 +1,11 @@
 #include "phone/Phone.h"
 
+#include <cctype>
+
 #include "phone/PhoneContent.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <ostream>
@@ -247,7 +250,15 @@ void Phone::dial911(int kind, const PhoneContext& ctx, PhoneOutput& out)
 int Phone::itemCount(const PhoneContext& ctx) const
 {
     switch (m_screen) {
-    case Screen::Home: return int(apps().size());
+    case Screen::Home: return int(apps().size() + m_extraApps.size());
+    case Screen::App: {
+        if (const PhoneApp* a = openApp()) {
+            std::vector<AppRow> rows;
+            a->rows(rows);
+            return int(rows.size());
+        }
+        return 0;
+    }
     case Screen::Contacts: return int(knownContacts(ctx).size());
     case Screen::Emergency: return 3;
     case Screen::Messages: return int(m_threads.size());
@@ -275,6 +286,24 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
         if (columns > 1 && in.left)
             m_cursor = std::max(0, m_cursor - 1);
         m_cursor = std::clamp(m_cursor, 0, count - 1);
+        // An app's section headings can't be picked: step over them.
+        if (PhoneApp* a = openApp()) {
+            std::vector<AppRow> rows;
+            a->rows(rows);
+            const int dir = m_cursor < before ? -1 : 1;
+            for (int guard = 0; guard < count && m_cursor >= 0 && m_cursor < count && rows[size_t(m_cursor)].header; ++guard)
+                m_cursor += dir;
+            if (m_cursor < 0 || m_cursor >= count || rows[size_t(std::clamp(m_cursor, 0, count - 1))].header) {
+                // Nothing to land on that way: the first row that isn't a heading.
+                m_cursor = 0;
+                while (m_cursor < count - 1 && rows[size_t(m_cursor)].header)
+                    ++m_cursor;
+            }
+            if ((in.left || in.right) && !rows[size_t(m_cursor)].header) {
+                a->side(m_cursor, in.left ? -1 : 1);
+                out.sounds.push_back(PhoneSound::Tap);
+            }
+        }
     } else {
         m_cursor = 0;
     }
@@ -314,6 +343,32 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
                 open(s);
                 if (s == Screen::Contacts)
                     m_missed = 0;
+            } else if (m_cursor < int(apps().size() + m_extraApps.size())) {
+                out.sounds.push_back(PhoneSound::Tap);
+                m_app = size_t(m_cursor) - apps().size();
+                open(Screen::App);
+                m_extraApps[m_app]->opened();
+                m_cursor = 0;
+                std::vector<AppRow> rows;
+                m_extraApps[m_app]->rows(rows);
+                while (m_cursor + 1 < int(rows.size()) && rows[size_t(m_cursor)].header)
+                    ++m_cursor;
+            }
+            break;
+        case Screen::App:
+            if (PhoneApp* a = openApp()) {
+                std::vector<AppRow> rows;
+                a->rows(rows);
+                if (m_cursor < int(rows.size()) && !rows[size_t(m_cursor)].header) {
+                    out.sounds.push_back(PhoneSound::Tap);
+                    a->select(m_cursor);
+                    // The page may have changed under the cursor.
+                    rows.clear();
+                    a->rows(rows);
+                    m_cursor = std::clamp(m_cursor, 0, std::max(0, int(rows.size()) - 1));
+                    while (m_cursor + 1 < int(rows.size()) && rows[size_t(m_cursor)].header)
+                        ++m_cursor;
+                }
             }
             break;
         case Screen::Contacts: {
@@ -374,6 +429,13 @@ void Phone::stepScreens(const PhoneInput& in, const PhoneContext& ctx, PhoneOutp
                 m_backCursor.clear();
             }
             // (on a call, Back hangs up: stepCall)
+        } else if (PhoneApp* a = openApp(); a && a->back()) {
+            // Up a page inside the app.
+            m_cursor = 0;
+            std::vector<AppRow> rows;
+            a->rows(rows);
+            while (m_cursor + 1 < int(rows.size()) && rows[size_t(m_cursor)].header)
+                ++m_cursor;
         } else {
             m_screen = m_screen == Screen::Thread ? Screen::Messages : Screen::Home;
             m_cursor = m_backCursor.empty() ? 0 : m_backCursor.back();
@@ -649,8 +711,35 @@ void Phone::showForTest(const std::string& name)
         m_thread = m_threads.front().contact;
         threadFor(m_thread).unread = 0;
         m_screen = Screen::Thread;
-    } else
+    } else if (!openAppByName(name))
         m_screen = Screen::Home;
+}
+
+bool Phone::openAppByName(const std::string& name)
+{
+    for (size_t i = 0; i < m_extraApps.size(); ++i) {
+        std::string n = m_extraApps[i]->name();
+        for (char& c : n)
+            c = char(std::tolower((unsigned char)c));
+        std::string want = name;
+        for (char& c : want)
+            c = char(std::tolower((unsigned char)c));
+        if (n != want)
+            continue;
+        m_up = true;
+        m_raise = std::max(m_raise, 0.01f);
+        m_app = i;
+        m_backCursor.clear();
+        m_screen = Screen::App;
+        m_extraApps[i]->opened();
+        m_cursor = 0;
+        std::vector<AppRow> rows;
+        m_extraApps[i]->rows(rows);
+        while (m_cursor + 1 < int(rows.size()) && rows[size_t(m_cursor)].header)
+            ++m_cursor;
+        return true;
+    }
+    return false;
 }
 
 void Phone::dialForTest911(int kind, const PhoneContext& ctx)

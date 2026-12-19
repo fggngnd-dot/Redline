@@ -30,7 +30,35 @@
 
 namespace sandbox::phone {
 
-enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, Count };
+enum class Screen : uint8_t { Home, Contacts, Call, Emergency, Messages, Thread, Settings, App, Count };
+
+// A row on a page of an app another part of the game runs (PhoneApp).
+struct AppRow {
+    std::string title;   // the big line
+    std::string detail;  // a small line under it ("" none)
+    std::string right;   // right-aligned on the title line (a price, a count)
+    uint32_t color = 0;  // a dot on the left, 0xRRGGBB (0: none)
+    bool header = false; // a section heading: drawn small, skipped by the cursor
+};
+
+// An app the rest of the game runs (the empire's Zellout and Chased Bank, the
+// heists' crew app...): the phone puts its icon on the home screen, draws its
+// pages as lists and hands it the keys. Register with Phone::addApp.
+class PhoneApp {
+public:
+    virtual ~PhoneApp() = default;
+    virtual const char* name() const = 0;   // under the icon
+    virtual uint32_t color() const = 0;     // icon colour, 0xRRGGBB
+    virtual const char* glyph() const = 0;  // one or two letters on the icon
+    virtual int badge() const { return 0; } // a red count on the icon
+    virtual std::string title() const = 0;  // the page's heading
+    virtual void rows(std::vector<AppRow>& out) const = 0;
+    virtual std::string footer() const { return {}; } // a line pinned to the bottom (balances)
+    virtual void opened() {}                     // brought up from the home screen
+    virtual void select(int row) = 0;            // Enter / A on a row
+    virtual void side(int /*row*/, int /*dir*/) {} // left / right on a row
+    virtual bool back() = 0;                     // true: handled (went up a page); false: close the app
+};
 
 // One app on the home screen.
 struct AppInfo {
@@ -168,6 +196,12 @@ public:
 
     // ---- Screens ----
     Screen screen() const { return m_screen; }
+    // Apps the rest of the game runs (after the built-in ones on the home screen).
+    void addApp(PhoneApp* app) { m_extraApps.push_back(app); }
+    const std::vector<PhoneApp*>& extraApps() const { return m_extraApps; }
+    PhoneApp* openApp() const { return m_screen == Screen::App && m_app < m_extraApps.size() ? m_extraApps[m_app] : nullptr; }
+    // Opens an app by name (checks, screenshots, a notification's tap).
+    bool openAppByName(const std::string& name);
     int cursor() const { return m_cursor; }
     const std::string& openThread() const { return m_thread; }
     const Call& call() const { return m_call; }
@@ -263,6 +297,8 @@ private:
     int m_lastWanted = 0;
     float m_wantedSince = 0.0f;
     std::vector<QueuedText> m_queued;
+    std::vector<PhoneApp*> m_extraApps;
+    size_t m_app = 0;
 };
 
 // Seconds a line takes to say (for pacing calls when there's no voice).

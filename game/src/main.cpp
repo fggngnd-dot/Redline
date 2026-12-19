@@ -161,6 +161,8 @@
 #include "hud/Hud.h"
 #include "story/MissionView.h"
 #include "story/MissionVoice.h"
+#include "empire/Empire.h"
+#include "empire/EmpireView.h"
 #include "phone/Phone.h"
 #include "phone/PhoneContent.h"
 #include "phone/PhoneProp.h"
@@ -376,7 +378,12 @@ bool writeRadioDemo(const std::string& path)
 //   --lineup A,B,C [D H]       stand these people looks in a row by the start, camera D m away at H m (screenshots)
 //   --emote E FRAME            Teo starts emote E (motion/Emotes.h order) at FRAME
 //   --phone FRAME              Teo takes his phone out at FRAME
-//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings (thread: Ma's texts)
+//   --phone-app NAME           ... and opens home|contacts|911|yapp|thread|settings (thread: Ma's texts),
+//                              or another app by name (zellout, chased)
+//   --empire-open-all          every property on the market now (none is until its building has an interior)
+//   --empire-give N            the first N properties of each kind (homes, bars, clubs...) are Teo's
+//   --empire-bank D            D dollars in Teo's Chased account (clean money)
+//   --empire-dirty D           D dirty dollars in the stash
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
 //   --phone-911 KIND FRAME     Teo calls 911 at FRAME: 1 police, 2 ambulance, 3 fire
 //   --lineup-grips G           the lineup holds its hands up showing grips (person i: grip G + i, anim/Skeleton.h)
@@ -694,6 +701,10 @@ struct Options {
     float legendDistance = 40.0f;
     bool sense = false;
     long pressEAt = -1, holdEFrom = -1;
+    bool empireOpenAll = false;  // --empire-open-all: every property on the market (before its interior exists)
+    int empireGive = 0;          // --empire-give N: the first N properties of each kind are Teo's
+    long long empireBank = 0;    // --empire-bank D: dollars in the bank
+    long long empireDirty = 0;   // --empire-dirty D: dirty dollars in the stash
     long storePickAt = -1;
     int storePick = 0;
     bool licence = false;
@@ -1203,6 +1214,14 @@ Options parseOptions(int argc, char** argv)
             o.sense = true;
         } else if (!std::strcmp(argv[i], "--press-e-at") && i + 1 < argc) {
             o.pressEAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--empire-open-all")) {
+            o.empireOpenAll = true;
+        } else if (!std::strcmp(argv[i], "--empire-give") && i + 1 < argc) {
+            o.empireGive = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--empire-bank") && i + 1 < argc) {
+            o.empireBank = std::atoll(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--empire-dirty") && i + 1 < argc) {
+            o.empireDirty = std::atoll(argv[++i]);
         } else if (!std::strcmp(argv[i], "--hold-e-from") && i + 1 < argc) {
             o.holdEFrom = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--store-pick-at") && i + 2 < argc) {
@@ -1852,6 +1871,17 @@ int run(int argc, char** argv)
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
+    // The property empire (empire/Empire.h): buy almost anything on the map, the bank,
+    // dirty money. Its phone apps go on the home screen after the built-in ones.
+    sandbox::empire::Empire empire(*world.world);
+    sandbox::empire::EmpireView empireView;
+    empireView.loadHud();
+    if (opt.empireOpenAll)
+        empire.properties().openAll();
+    // Zellout only once something is on the market (a building with a real interior).
+    if (empire.properties().openCount() > 0)
+        phone.addApp(empire.zelloutApp());
+    phone.addApp(empire.chasedApp());
     uint32_t phoneSerial = 0x50000000u;
     if (opt.phoneAt >= 0 || opt.phoneRingAt >= 0 || opt.phone911At >= 0)
         phone.ambientCalls = false; // test runs: only what the flags ask for
@@ -1867,11 +1897,22 @@ int run(int argc, char** argv)
         if (bodyShops)
             bodyShops->shutdown(sim);
         placesView.reset();
+        empire.shutdown(sim);
+        empire.holdings().reset();
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
+        // The empire's money sits beside the wallet the places keep.
+        empire.setWallet({[&places] { return (long long)places->cash(); },
+                          [&places](long long d) { return d <= 0 || (d <= places->cash() && places->spend(int(d))); },
+                          [&places](long long d) { places->addCash(int(d)); }});
+        places->onBeginLoad = [&empire, &sim] {
+            empire.shutdown(sim);
+            empire.holdings().reset();
+        };
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &empire](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            empire.holdings().save(f);       // properties, the bank, the stash
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -1882,8 +1923,8 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+        places->loadExtra = [&sim, &phone, &empire](const std::string& line) {
+            if (phone.loadLine(line) || empire.holdings().loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
@@ -1928,6 +1969,27 @@ int run(int argc, char** argv)
         missions->load(redline::assetPath("missions"));
     };
     makePlaces();
+    empire.onPersist = [&places] { places->persist(); };
+    empire.onWaypoint = [&mapUi](glm::vec2 at) {
+        if (mapUi)
+            mapUi->setWaypoint(at);
+    };
+    empire.onRest = [&sim, &places, &empire](const sandbox::empire::Property&) {
+        const std::string slept = sim.body().sleep(8.0f);
+        empire.say(slept + (places->persist() ? " Game saved." : " (Couldn't write the save file.)"));
+    };
+    for (int i = 0; i < opt.empireGive; ++i) {
+        // Screenshots and testing: the first N properties of each kind are Teo's.
+        const auto& all = empire.properties().all();
+        std::vector<int> perKind(size_t(sandbox::empire::kKindCount), 0);
+        for (const auto& p : all)
+            if (perKind[size_t(p.kind)]++ == i)
+                empire.holdings().giveForTest(p.id);
+    }
+    if (opt.empireBank > 0)
+        empire.holdings().addBank(opt.empireBank, "Opening balance");
+    if (opt.empireDirty > 0)
+        empire.holdings().addDirty(opt.empireDirty, "A bag from somewhere");
     // Saving: the autosave (slot 0) after a mission, buying a home, sleeping...; slots 1-5 from the pause menu.
     auto storyProgress = [&]() -> std::string {
         if (!missions)
@@ -4360,6 +4422,16 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            {
+                sandbox::empire::EmpireInput empireIn;
+                empireIn.keyFree = !places->interactKeyTaken() && !towerKeysTaken() && sim.payphonePrompt().empty() &&
+                                   sim.reactorPrompt().empty() && !sim.grid().keysTaken() && !sim.dice().takesKeys() &&
+                                   !sim.city().keysTaken() && !bodyShops->keysTaken();
+                empireIn.interact = empireIn.keyFree && (placeIn.interact || frame == opt.pressEAt);
+                empire.update(sim, empireIn, step);
+                for (const sandbox::empire::EmpireNote& n : empire.takeNotes())
+                    phone.notify(n.title, n.text);
+            }
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
             if (collection) {
@@ -5092,6 +5164,7 @@ int run(int argc, char** argv)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        empireView.draw(empire, viewPos, placesView->saleSignMesh(false), placesView->saleSignMesh(true), instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
@@ -5469,6 +5542,7 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        empireView.drawHud(empire, renderer, size, flying || warming || hideHud || dashNow);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
         if (collection)

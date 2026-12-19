@@ -377,8 +377,10 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         m_hud.text(ctx.date.empty() ? std::string("PLUMM EGO") : ctx.date, {at.x + body.x * 0.5f, y + 96.0f * s}, 20.0f * s, soft,
                    TextAlign::Center);
         const auto& list = apps();
+        const auto& extra = phone.extraApps();
         const float cell = width / 4.0f;
-        const float gy = scrAt.y + scr.y - 170.0f * s;
+        const size_t iconCount = list.size() + extra.size();
+        const float gy = scrAt.y + scr.y - 170.0f * s - float((iconCount + 3) / 4 - 1) * 100.0f * s;
         for (size_t i = 0; i < list.size(); ++i) {
             const glm::vec2 c(left + cell * (float(i % 4) + 0.5f), gy + float(i / 4) * 100.0f * s);
             if (int(i) == phone.cursor())
@@ -395,6 +397,89 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
                 m_hud.disc(c + glm::vec2(27.0f * s, -27.0f * s), 12.0f * s, Rgba{0.9f, 0.15f, 0.15f, a});
                 m_hud.text(std::to_string(badge), c + glm::vec2(27.0f * s, -21.0f * s), 18.0f * s, Rgba::white(a), TextAlign::Center);
             }
+        }
+        // The rest of the game's apps, after the built-in ones.
+        for (size_t j = 0; j < extra.size(); ++j) {
+            const size_t i = list.size() + j;
+            const glm::vec2 c(left + cell * (float(i % 4) + 0.5f), gy + float(i / 4) * 100.0f * s);
+            if (int(i) == phone.cursor())
+                roundRect(m_hud, c - glm::vec2(34.0f * s), glm::vec2(68.0f * s), 18.0f * s, Rgba::white(0.85f * a));
+            roundRect(m_hud, c - glm::vec2(29.0f * s), glm::vec2(58.0f * s), 15.0f * s, hex(extra[j]->color(), a));
+            m_hud.text(extra[j]->glyph(), c + glm::vec2(0.0f, 10.0f * s), 30.0f * s, Rgba::white(a), TextAlign::Center);
+            m_hud.text(extra[j]->name(), c + glm::vec2(0.0f, 52.0f * s), 18.0f * s, ink, TextAlign::Center);
+            if (const int badge = extra[j]->badge(); badge > 0) {
+                m_hud.disc(c + glm::vec2(27.0f * s, -27.0f * s), 12.0f * s, Rgba{0.9f, 0.15f, 0.15f, a});
+                m_hud.text(std::to_string(badge), c + glm::vec2(27.0f * s, -21.0f * s), 18.0f * s, Rgba::white(a), TextAlign::Center);
+            }
+        }
+        break;
+    }
+    case Screen::App: {
+        // An app the rest of the game runs: its page as a list, scrolled to keep the cursor in view.
+        const PhoneApp* app = phone.openApp();
+        if (!app)
+            break;
+        // The app's colour as a band behind the title.
+        m_hud.rect({scrAt.x, scrAt.y + 40.0f * s}, {scr.x, 70.0f * s}, hex(app->color(), a));
+        m_hud.text(clip(m_hud, app->title(), width, 34.0f * s), {left, y + 18.0f * s}, 34.0f * s, Rgba::white(a));
+        y += 52.0f * s;
+        std::vector<AppRow> rows;
+        app->rows(rows);
+        const std::string foot = app->footer();
+        const float bottom = scrAt.y + scr.y - (foot.empty() ? 48.0f : 92.0f) * s;
+        auto rowHeight = [&](const AppRow& r) {
+            return r.header ? 34.0f * s : (r.detail.empty() ? 46.0f : 64.0f) * s * big;
+        };
+        // First row drawn: far enough down that the cursor's row fits.
+        size_t first = 0;
+        {
+            const int cur = std::clamp(phone.cursor(), 0, std::max(0, int(rows.size()) - 1));
+            float span = 0.0f;
+            for (int k = cur; k >= 0; --k) {
+                span += rowHeight(rows[size_t(k)]);
+                if (y + span > bottom) {
+                    first = size_t(k + 1);
+                    break;
+                }
+            }
+        }
+        if (first > 0)
+            m_hud.text("...", {left + width * 0.5f, y + 4.0f * s}, 18.0f * s, soft, TextAlign::Center);
+        for (size_t i = first; i < rows.size(); ++i) {
+            const AppRow& r = rows[i];
+            const float h = rowHeight(r);
+            if (y + h > bottom) {
+                m_hud.text("...", {left + width * 0.5f, bottom + 14.0f * s}, 18.0f * s, soft, TextAlign::Center);
+                break;
+            }
+            if (r.header) {
+                m_hud.text(clip(m_hud, r.title, width, 17.0f * s), {left, y + 26.0f * s}, 17.0f * s, soft);
+                y += h;
+                continue;
+            }
+            row(int(i), h);
+            float tx = left;
+            if (r.color) {
+                m_hud.disc({left + 9.0f * s, y + 23.0f * s * big}, 7.0f * s, hex(r.color, a));
+                tx += 24.0f * s;
+            }
+            const float rightW = r.right.empty() ? 0.0f : m_hud.textWidth(r.right, 20.0f * s * big) + 10.0f * s;
+            m_hud.text(clip(m_hud, r.title, width - (tx - left) - rightW, 24.0f * s * big), {tx, y + 30.0f * s * big}, 24.0f * s * big, ink);
+            if (!r.right.empty())
+                m_hud.text(r.right, {left + width, y + 30.0f * s * big}, 20.0f * s * big, ink, TextAlign::Right);
+            if (!r.detail.empty()) {
+                m_hud.setFont(1);
+                m_hud.text(clip(m_hud, r.detail, width - (tx - left), 16.0f * s * big), {tx, y + 52.0f * s * big}, 16.0f * s * big, soft);
+                m_hud.setFont(0);
+            }
+            y += h;
+        }
+        if (!foot.empty()) {
+            const float fy = scrAt.y + scr.y - 86.0f * s;
+            m_hud.rect({left - 8.0f * s, fy}, {width + 16.0f * s, 1.5f * s}, soft.withAlpha(0.4f * a));
+            m_hud.setFont(1);
+            m_hud.text(clip(m_hud, foot, width, 17.0f * s), {left, fy + 28.0f * s}, 17.0f * s, ink);
+            m_hud.setFont(0);
         }
         break;
     }
@@ -573,6 +658,8 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         hint = phone.ringing() ? "ENTER ANSWER   BACKSPACE DECLINE" : phone.onCall() ? "BACKSPACE HANG UP" : "";
     else if (screen == Screen::Settings)
         hint = "ARROWS CHANGE   BACKSPACE BACK";
+    else if (screen == Screen::App)
+        hint = "ARROWS   ENTER SELECT   LEFT/RIGHT CHANGE   BACKSPACE BACK";
     else if (screen == Screen::Home)
         hint = "ARROWS   ENTER OPEN   BACKSPACE PUT AWAY";
     else

@@ -27,6 +27,8 @@ public:
         return id >= 0 && size_t(id) < m_furniture.size() ? m_furniture[size_t(id)].get() : nullptr;
     }
     void draw(const PlaceSystem& places, const glm::vec3& viewPos, std::vector<redline::MeshInstance>& out);
+    // The yard sign (for sale, or sold), for other systems' listings (empire/Empire.h).
+    const redline::Mesh* saleSignMesh(bool sold) const { return (sold ? m_soldSign : m_saleSign).get(); }
     // Adds the HUD to renderer.overlay (after the other HUDs have filled it).
     void drawHud(const PlaceSystem& places, redline::Renderer& renderer, glm::ivec2 size, bool hidden);
 

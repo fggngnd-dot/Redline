@@ -186,3 +186,6 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 # the keys while it's up, saving, and its real recorded sounds.
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+add_executable(RedlineEmpireChecks EmpireChecks.cpp)
+target_link_libraries(RedlineEmpireChecks PRIVATE RedlineGame)
