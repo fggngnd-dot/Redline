@@ -278,6 +278,7 @@ bool writeRadioDemo(const std::string& path)
 //   --month M                  the month the weather plays to, 1..12 (default 7)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
+//   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
 //   --reflection-strength S    how strongly glass/water/paint mirror (1 = true to life, 0..2)
 //   --grime S / --no-grime     weathering strength on walls and pavement (1 = normal)
 //   --novsync                  don't wait for the monitor (shows the real FPS)
@@ -491,6 +492,7 @@ struct Options {
     float weatherSkip = 0.0f;          // --weather-skip S
     int month = 0;                     // --month M
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
     bool rayTracing = false;           // --ray-tracing (ray-traced AO, Direct3D 12 + DXR only)
     float grimeStrength = 1.0f;        // --grime S
@@ -723,6 +725,8 @@ Options parseOptions(int argc, char** argv)
             o.grime = false;
         } else if (!std::strcmp(argv[i], "--ray-tracing")) {
             o.rayTracing = true;
+        } else if (!std::strcmp(argv[i], "--police-lights") && i + 1 < argc) {
+            o.policeLights = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 3.0f);
         } else if (!std::strcmp(argv[i], "--reflection-strength") && i + 1 < argc) {
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
@@ -4285,6 +4289,8 @@ int run(int argc, char** argv)
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
+        serviceView.darkness = std::clamp(environment.nightLights, 0.0f, 1.0f);
+        serviceView.policeLightStrength = opt.policeLights;
         serviceView.draw(sim, blend, viewPos, float(sim.time()), instances, &renderer.localLights);
         // Garbage carts, no-parking signs, tickets, sweeper brooms; cars riding on tow trucks.
         cityView.draw(sim, blend, viewPos, float(sim.time()), instances);
