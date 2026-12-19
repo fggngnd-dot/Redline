@@ -89,7 +89,10 @@ phone is out those keys belong to it, so nothing else fires.
 Signal depends on where you are: full bars downtown, fewer out in the country, on the lake and high up,
 none underground. Holding the phone while driving is a $75 ticket if the police see it. Every ring,
 buzz and tap is a real recording (CC0, credited in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md)).
-Camera, news, social apps, rideshare and car delivery come in later milestones (plan in the research doc).
+Camera, news, social apps, rideshare and car delivery come in later milestones.
+
+![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
+![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
 
 ## Water and boats
 
