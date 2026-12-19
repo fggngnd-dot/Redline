@@ -93,6 +93,12 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"caucasian-male-old", false, srgb(0.84f, 0.64f, 0.52f), srgb(0.45f, 0.42f, 0.38f), 0.0f, 4, srgb(0.42f, 0.14f, 0.10f), lime, jeans, boots, true, false},
         {"caucasian-male-young", false, srgb(0.66f, 0.47f, 0.33f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, workGrey, orange, jeans, boots, true, true},
         {"caucasian-female-young", true, srgb(0.84f, 0.65f, 0.53f), srgb(0.45f, 0.30f, 0.14f), 0.4f, 1, srgb(0.16f, 0.24f, 0.36f), lime, jeans, boots, true, false},
+        // The medical examiner's removal crew: a navy windbreaker over a white shirt, khaki trousers.
+        {"african-male-young", false, srgb(0.40f, 0.27f, 0.19f), srgb(0.30f, 0.29f, 0.28f), 0.0f, 3, srgb(0.90f, 0.90f, 0.88f), navy, khaki, black, true, false},
+        {"caucasian-female-young", true, srgb(0.83f, 0.64f, 0.52f), srgb(0.10f, 0.07f, 0.05f), 0.45f, 1, srgb(0.90f, 0.90f, 0.88f), navy, khaki, black, true, false},
+        // Mail carriers: the pale blue-grey uniform shirt, navy-grey trousers, black shoes.
+        {"caucasian-male-young", false, srgb(0.68f, 0.50f, 0.36f), srgb(0.05f, 0.04f, 0.03f), 0.0f, 3, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
+        {"african-female-young", true, srgb(0.47f, 0.32f, 0.22f), srgb(0.05f, 0.04f, 0.03f), 0.4f, 1, srgb(0.60f, 0.68f, 0.78f), navy, srgb(0.14f, 0.17f, 0.26f), black, false, true},
     };
     for (const Uniform& x : u) {
         PedLook l;
