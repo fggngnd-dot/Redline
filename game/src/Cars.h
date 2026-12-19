@@ -105,6 +105,11 @@ struct Car {
     bool aiDriving = false;
     redline::physics::DriverInput aiInput;
     bool keep = false;          // a mission's car (story/Missions.h): never tidied away, however far
+    // The doors (front left, front right, rear left, rear right, as softbody::PartKind): how far
+    // open (0 shut .. 1 wide), where each is going and how long it's held open before it swings shut.
+    std::array<float, 4> door{}, doorSpeed{}, doorTarget{}, doorHold{};
+    void openDoor(int which, float hold) { if (which >= 0 && which < 4) { doorTarget[size_t(which)] = 1.0f; doorHold[size_t(which)] = hold; } }
+    bool anyDoorOpen() const { return door[0] > 0.002f || door[1] > 0.002f || door[2] > 0.002f || door[3] > 0.002f; }
     bool someoneIn = false;     // someone sitting in it though it isn't being driven (waiting at the kerb): drawn in the seat
 
     // Soft-body crash damage (vehicles/softbody/CrashSystem.h): made the first time it's hit hard.

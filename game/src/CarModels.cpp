@@ -4244,6 +4244,7 @@ CarModelData buildCarModel(const CarDesign& d)
     const float seatX = 0.37f; // (the interior's seats: CarModels interior)
     out.driverSeat = {seatX, seatY, seatZ - 0.06f}; // hips a hand's width in front of the seat back's crease
     out.driverDoor = {d.width * 0.5f + 0.55f, 0.0f, seatZ + 0.15f};
+    out.scissorDoors = d.scissorDoors;
     out.seats = {out.driverSeat, {-seatX, seatY, seatZ - 0.06f}};
     // The back seat: behind the front ones, a touch higher (stadium seating), where there is one.
     // (Where the cabin's back row is: CarModels' interior, the same test.)

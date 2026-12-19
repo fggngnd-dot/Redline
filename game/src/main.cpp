@@ -337,6 +337,8 @@ bool writeRadioDemo(const std::string& path)
 //   --runtime-body             Teo without his Blender-built character pack (the body made at startup)
 //   --textures N               texture size in pixels (512, 1024, 2048; 0 = flat colours only)
 //   --occupied-car M           a car of model M at the kerb by the start with people sitting in it
+//   --doors-open F             ... with its doors held open F (0..1)
+//   --scissor-doors            every car's doors swing up and forward (supercar doors, for a look)
 //   --drive M                  start at the wheel of car model M (0-7) on the road by the start
 //   --throttle T --steer S     hold the pedal (0..1) and the wheel (-1 left .. 1 right) while driving
 //   --brake-at N               stamp on the brakes from frame N
@@ -525,6 +527,8 @@ struct Options {
     int drive = -1;
     int semi = 0; // --semi K: the trailer behind a tractor driven with --drive (0 dry van, 1 tanker, 2 flatbed)
     int occupiedCar = -1; // --occupied-car M: a car of model M at the kerb with people sitting in it
+    float doorsOpen = 0.0f; // --doors-open F: that car's doors held this far open (0..1)
+    bool scissorDoors = false; // --scissor-doors: every model's doors swing up (a look at supercar doors)
     float throttle = 0.0f;
     float steer = 0.0f;
     long brakeAt = -1;
@@ -777,6 +781,10 @@ Options parseOptions(int argc, char** argv)
             o.textureSize = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--drive") && i + 1 < argc) {
             o.drive = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--doors-open") && i + 1 < argc) {
+            o.doorsOpen = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--scissor-doors")) {
+            o.scissorDoors = true;
         } else if (!std::strcmp(argv[i], "--occupied-car") && i + 1 < argc) {
             o.occupiedCar = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--semi") && i + 1 < argc) {
@@ -2031,6 +2039,9 @@ int run(int argc, char** argv)
     dashCamera.nearPlane = 0.08f;
     bool patrolsOn = true;
     // Crashed cars: bent bodies, swinging and fallen-off panels, smoke, fuel (vehicles/softbody).
+    if (opt.scissorDoors) // (drawing only: the models' doors swing up instead of out)
+        for (const sandbox::CarModelData& m : sim.carModels())
+            const_cast<sandbox::CarModelData&>(m).scissorDoors = true;
     sandbox::softbody::DamageView damageView(sim.carModels(), sim.cars().crashes());
     std::vector<const redline::Mesh*> debrisWheels;
     for (const CarMeshes& cm : carMeshes)
@@ -3212,6 +3223,12 @@ int run(int argc, char** argv)
         if (sandbox::Car* c = sim.cars().spawn(model, 7u, at, yaw)) {
             c->someoneIn = true;
             c->keep = true;
+            if (opt.doorsOpen > 0.0f)
+                for (int k = 0; k < 4; ++k) {
+                    c->openDoor(k, 1e9f);
+                    c->door[size_t(k)] = opt.doorsOpen;
+                    c->doorTarget[size_t(k)] = opt.doorsOpen;
+                }
             redline::log::info("--occupied-car: model " + std::to_string(model) + " at " + std::to_string(at.x) + " " +
                                std::to_string(at.y) + " " + std::to_string(at.z) + " yaw " + std::to_string(yaw));
         }
@@ -5059,7 +5076,7 @@ int run(int argc, char** argv)
                 params = glm::vec4(glm::mix(glm::vec3(params), glm::vec3(0.022f, 0.02f, 0.018f), burnt * 0.94f),
                                    burnt > 0.5f ? float(lights) : params.w);
             }
-            if (c->crash) {
+            if (c->crash || c->anyDoorOpen()) {
                 const float dist = glm::length(pos - viewPos);
                 bodyDrawn = damageView.drawBody(*c, pos, rot, params, dist < kCarDetailDistance, viewPos, float(sim.time()), instances);
                 drawCar(c->model, nullptr, pos, rot, params, &c->wheels, &c->previousWheels);

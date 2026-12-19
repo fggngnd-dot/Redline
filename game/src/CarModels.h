@@ -76,6 +76,7 @@ struct CarDesign {
 
     // Size (metres)
     float length = 4.88f, width = 1.84f;
+    bool scissorDoors = false; // doors that swing up and forward from the A-pillar (supercars), not out
     float frontOverhang = 0.95f, wheelbase = 2.83f;
     float wheelRadius = 0.335f, tyreWidth = 0.225f, rimRadius = 0.23f;
     float frontTrack = 1.58f, rearTrack = 1.58f;
@@ -175,6 +176,7 @@ struct CarModelData {
     float lightBarHalfWidth = 0.0f;
     // Semis (see CarDesign): the coupling point (car frame: the fifth wheel's pivot on a tractor, the
     // kingpin on a trailer), how the rear wheels are drawn, and a tanker's load for the slosh.
+    bool scissorDoors = false;           // the doors swing up and forward (CarDesign::scissorDoors)
     bool tractor = false, trailer = false;
     glm::vec3 coupling{0.0f};
     float tandemSpread = 0.0f;

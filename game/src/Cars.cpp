@@ -475,6 +475,17 @@ void CarSystem::afterPhysics(float dt)
         const VehicleState& s = c->vehicle->state();
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
+        // The doors: a damped swing toward open or shut (a hand pushing it, the check strap
+        // slowing it at the end), then held a moment before swinging shut again.
+        for (size_t k = 0; k < 4; ++k) {
+            if (c->doorHold[k] > 0.0f && (c->doorHold[k] -= dt) <= 0.0f)
+                c->doorTarget[k] = 0.0f;
+            const float stiff = 38.0f, damp = 2.0f * 0.85f * std::sqrt(stiff);
+            c->doorSpeed[k] += ((c->doorTarget[k] - c->door[k]) * stiff - c->doorSpeed[k] * damp) * dt;
+            c->door[k] = std::clamp(c->door[k] + c->doorSpeed[k] * dt, 0.0f, 1.0f);
+            if (c->door[k] <= 0.0f && c->doorSpeed[k] < 0.0f)
+                c->doorSpeed[k] = 0.0f; // shut: it lands on the latch
+        }
         for (const redline::physics::TyreEvent& e : c->vehicle->takeTyreEvents())
             if (m_tyreEvents.size() < 64)
                 m_tyreEvents.push_back({c->id, e});
