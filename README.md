@@ -70,6 +70,27 @@ and look at.
 ![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
 ![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
 
+## Teo's phone
+
+Teo carries a **Plumm Ego**, and he really holds it: press the **Up arrow** (D-pad up on a pad) and he
+takes it out and looks at the screen, or lifts it to his ear for a call. The arrows move around it,
+**Enter** opens things and **Backspace** goes back (on the home screen it puts the phone away). While the
+phone is out those keys belong to it, so nothing else fires.
+
+- **Phone**: call Ma, and later Roz, Pop and Chuy as the story unlocks them. People call you too: the
+  ringtone plays, a banner shows who it is, Up answers, Backspace declines. A missed call turns into a text.
+  Calls pause while you're in danger (wanted, or a fight) and come through after.
+- **Yapp**: texts. Read threads and send quick replies; texts come in after a chase and now and then from
+  Ma.
+- **911**: police, ambulance or fire. The dispatcher answers with a real line, and help is sent to you.
+  Call the police with nothing going on three times in fifteen minutes and the call gets traced (one star).
+- **Settings**: ringtone, notification sound, silent, do not disturb, wallpaper and text size.
+
+Signal depends on where you are: full bars downtown, fewer out in the country, on the lake and high up,
+none underground. Holding the phone while driving is a $75 ticket if the police see it. Every ring,
+buzz and tap is a real recording (CC0, credited in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md)).
+Camera, news, social apps, rideshare and car delivery come in later milestones (plan in the research doc).
+
 ## Water and boats
 
 Lake Kaskaw is one shared sea: the waves the boats ride are the waves you see, built from the wind
@@ -975,6 +996,8 @@ press Ctrl+F5 again in Visual Studio.
 | M | The map (pauses the game). Drag or W A S D to move, wheel or Q / E to zoom, right-click or Enter for a waypoint, Backspace to clear it, M or Esc to close |
 | , (comma) | Minimap: flat or 3D buildings (also in Settings, Gameplay) |
 | N (hold, driving) | Cinematic camera: auto-directed angles on your car (tracking, long lens up the road, chase, hood, bumper) |
+| Up arrow (D-pad up) | Take out the phone (on foot or driving); Up again answers a ringing call |
+| Arrows, Enter, Backspace (D-pad, A, B) | With the phone out: move, open, back. Backspace on the home screen puts it away |
 
 On foot:
 

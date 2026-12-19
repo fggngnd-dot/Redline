@@ -32,6 +32,7 @@ const std::array<OffenceInfo, kOffences> kInfo = {{
     {"Weapon displayed at a traffic stop", "a driver with a gun", 0, true, false, 2},
     {"Fleeing and eluding a peace officer", "a vehicle failing to yield", 0, true, false, 1},
     {"Aggravated battery to a peace officer (vehicle)", "a vehicle that rammed a patrol car", 0, true, false, 3},
+    {"Handheld phone while driving", "a driver on a cell phone", 75, false, false, 0},
 }};
 
 float decay(float age) { return age < 0.0f ? 1.0f : std::exp(-age * 0.6931f / Record::kGameDay); }
@@ -61,6 +62,7 @@ bool moving(Offence o)
     case Offence::Reckless:
     case Offence::NoHeadlights:
     case Offence::Unsafe:
+    case Offence::PhoneDriving:
         return true;
     default:
         return false;
@@ -202,6 +204,13 @@ std::vector<Happened> DrivingWatch::step(const World& w, const DrivingSample& s)
             out.push_back({Offence::Unsafe, 0, m_limitMph});
             m_nextUnsafe = s.time + 6.0f;
         }
+    }
+
+    // A phone in the hand at the wheel, for more than a glance.
+    m_phoneFor = s.onPhone && speed > 3.0f ? m_phoneFor + s.dt : 0.0f;
+    if (m_phoneFor > 3.0f && s.time >= m_nextPhone) {
+        out.push_back({Offence::PhoneDriving, 0, m_limitMph});
+        m_nextPhone = s.time + 20.0f;
     }
 
     // Reckless: three separate offences inside twenty seconds.
