@@ -392,6 +392,41 @@ void WorldStreamer::collectMeshes(const glm::vec3& cameraPos, std::vector<const 
     }
 }
 
+float WorldStreamer::shareAtOrFiner(ChunkCoord c, const glm::vec3& cameraPos, int lod) const
+{
+    const auto it = m_loaded.find(key(c));
+    if (it == m_loaded.end())
+        return 0.0f;
+    const LoadedChunk& chunk = it->second;
+    const int lods = int(m_settings.lodRanges.size());
+    const float d = distanceToChunk(cameraPos, c);
+    if (d >= m_settings.lodRanges.back() + m_settings.unloadMargin)
+        return 0.0f;
+    // The same choice as collectMeshes.
+    int want = lods - 1;
+    for (int l = 0; l < lods; ++l)
+        if (d < m_settings.lodRanges[size_t(l)]) {
+            want = l;
+            break;
+        }
+    int pick = -1;
+    for (int l = want; l < lods && pick < 0; ++l)
+        if (chunk.loaded[size_t(l)])
+            pick = l;
+    for (int l = want - 1; l >= 0 && pick < 0; --l)
+        if (chunk.loaded[size_t(l)])
+            pick = l;
+    const float band = m_settings.lodFadeBand;
+    if (band > 0.0f && pick == want && want + 1 < lods && chunk.loaded[size_t(want + 1)]) {
+        const float t = (d - (m_settings.lodRanges[size_t(want)] - band)) / band;
+        if (t > 0.03f && t < 0.97f)
+            return want + 1 <= lod ? 1.0f : want <= lod ? 1.0f - t : 0.0f;
+        if (t >= 0.97f)
+            pick = want + 1;
+    }
+    return pick >= 0 && pick <= lod ? 1.0f : 0.0f;
+}
+
 void WorldStreamer::collectCoarse(const glm::vec3& cameraPos, int minLod, float coarsestBeyond, std::vector<const Mesh*>& out,
                                   std::vector<const Mesh*>& replaced) const
 {
