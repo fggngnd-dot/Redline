@@ -292,6 +292,7 @@ bool writeRadioDemo(const std::string& path)
 //                              MODEL = 0..11 or part of its name (e.g. tug, taxi, canoe): one not tied up
 //                              in the marina waits in open water off the end of the pier
 //   --no-boat-traffic          no boats out on the lake round the player
+//   --swim                     with --player-at out on the lake: start in the water, swimming
 //   --boat-holes N             with --boat: N rifle rounds fired down through its cockpit at the start
 //                              (out through the bottom: it takes on water and, given time, sinks)
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
@@ -525,6 +526,7 @@ struct Options {
     std::string boatModel;             // --boat MODEL
     bool boatTraffic = true;           // --no-boat-traffic
     int boatHoles = 0;                 // --boat-holes N
+    bool swim = false;                 // --swim
     float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
@@ -966,6 +968,8 @@ Options parseOptions(int argc, char** argv)
             o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--swim")) {
+            o.swim = true;
         } else if (!std::strcmp(argv[i], "--boat-holes") && i + 1 < argc) {
             o.boatHoles = std::max(std::atoi(argv[++i]), 0);
         } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
@@ -2938,7 +2942,10 @@ int run(int argc, char** argv)
         float castFrom = 1500.0f;
         if (opt.poi == 0 && opt.poiDistance < 0.0f)
             castFrom = sandbox::wild::wildCountry(*world.world).storeCounter().y + 1.5f; // under the store's roof
-        sim.dropPlayerAt(at.x, at.y, glm::radians(180.0f - yawDeg), castFrom);
+        if (opt.swim)
+            sim.putPlayerInWater(at.x, at.y, glm::radians(180.0f - yawDeg));
+        else
+            sim.dropPlayerAt(at.x, at.y, glm::radians(180.0f - yawDeg), castFrom);
         // (--view turns the camera from there: its yaw is added to the way the player faces.)
         follow.yaw = yawDeg + (opt.hasView ? opt.view[0] : 0.0f);
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;

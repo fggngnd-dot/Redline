@@ -92,9 +92,11 @@ public:
     // starts again at the world's spawn.
     void setWorld(std::shared_ptr<const World> world);
     void spawnPlayer(const glm::vec3& feet, float yaw);
-    // Puts the player on the ground under (x, z), loading collision first.
-    // `castFrom`: look for the floor below this height (indoors: under the roof).
+    // Puts the player on the ground under (x, z), loading collision first (out in the lake: on the
+    // nearest dry land). `castFrom`: look for the floor below this height (indoors: under the roof).
     void dropPlayerAt(float x, float z, float yaw, float castFrom = 1500.0f);
+    // In the lake at (x, z), swimming (if there's water there; else on the ground).
+    void putPlayerInWater(float x, float z, float yaw);
     void spawnProp(PropKind kind, const glm::vec3& position, float yaw, const glm::vec3& velocity = glm::vec3(0.0f));
     void spawnPlayground(); // a few props next to the player
     // Dev menu "Stop and reset stress test": clears what stress tests (and

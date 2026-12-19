@@ -551,11 +551,31 @@ void Simulation::spawnPlayer(const glm::vec3& feet, float yaw)
 
 void Simulation::dropPlayerAt(float x, float z, float yaw, float castFrom)
 {
-    const float ground = m_world->groundHeight({x, z});
+    float ground = m_world->groundHeight({x, z});
+    // Out in the lake: onto the nearest dry land instead (on foot; swimming starts from the shore).
+    if (m_water && ground < m_water->heightAt({x, z}) - 1.45f && !m_world->roads().dryBelowSea({x, z})) {
+        const glm::vec3 land = m_world->nearestDryLand({x, z});
+        x = land.x;
+        z = land.z;
+        ground = m_world->groundHeight({x, z});
+    }
     m_collision->preload({x, ground, z}, 40.0f);
     // Find the top surface under that spot (a roof, a kerb, the road, a hilltop...).
     const RayHit hit = m_physics->castRay({x, castFrom, z}, {x, -59.0f, z});
     spawnPlayer({x, hit.hit ? hit.point.y + 0.05f : std::max(ground, 0.0f) + 0.5f, z}, yaw);
+}
+
+void Simulation::putPlayerInWater(float x, float z, float yaw)
+{
+    const float ground = m_world->groundHeight({x, z});
+    const float surface = m_water ? m_water->heightAt({x, z}) : kWaterLevel;
+    if (ground > surface - 1.45f) {
+        dropPlayerAt(x, z, yaw);
+        return;
+    }
+    m_collision->preload({x, surface, z}, 40.0f);
+    spawnPlayer({x, surface - 1.6f, z}, yaw);
+    m_player->startSwimming();
 }
 
 glm::vec3 Simulation::seatPosition(const Car& car) const
@@ -2868,13 +2888,15 @@ void Simulation::stepSwimming(const SimInput& input)
     switch (m_player->state()) {
     case S::OnFoot:
         // Waded out past chest depth, or came down into it (off the pier, off a sinking boat).
-        if (wet && deep > 1.45f && f.y < surface - 1.05f)
+        if (wet && deep > 1.45f && f.y < surface - 1.05f) {
             m_player->startSwimming();
+        }
         break;
     case S::Ragdoll:
         // Knocked into the water: the body comes round and swims.
-        if (wet && deep > 1.3f && m_player->bones()[redline::physics::Chest].position.y < surface - 0.2f && !m_player->stayDown)
+        if (wet && deep > 1.3f && m_player->bones()[redline::physics::Chest].position.y < surface - 0.2f && !m_player->stayDown) {
             m_player->startSwimming();
+        }
         break;
     case S::Swimming: {
         const water::Swimmer& sw = m_player->swimmer();
