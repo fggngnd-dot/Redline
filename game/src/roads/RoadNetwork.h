@@ -31,6 +31,7 @@ enum class RouteKind : uint8_t {
     Tollway,    // the same, with toll plazas
     Parkway,    // Shore Parkway: landscaped median, a few signals, no trucks
     Highway,    // state highway: two lanes, follows the land
+    Ramp,       // one-lane slip road between a route and a street (an exit or entrance)
     Rail,       // railway track (RoadNetwork::rail(), never in routes())
 };
 
@@ -85,6 +86,10 @@ struct RouteSample {
     float groundLo = 0.0f;
     bool raised = false;  // on a viaduct or bridge: barriers, slab, piers
     bool carved = false;  // in the country: the ground is cut and filled to meet it
+    // In a trench below the city streets (R2): retaining walls rise from the
+    // pavement to `street`, the streets cross over on slabs.
+    bool sunk = false;
+    float street = 0.0f;
 };
 
 struct Route {
@@ -95,6 +100,7 @@ struct Route {
     float minRadius = 0.0f;          // the tightest curve its design speed allows
     float maxGrade = 0.0f;           // steepest slope allowed
     glm::vec2 min{0.0f}, max{0.0f};  // bounding box (with the half width)
+    int parent = -1;                 // a ramp: the route it leaves or joins
 
     // The sample at distance s (clamped), interpolated.
     RouteSample at(float s) const;
@@ -134,6 +140,10 @@ struct Interchange {
     bool system = false;   // expressway to expressway (free flowing) vs onto a street
     int routeA = -1, routeB = -1; // routeB = -1 for a street
     float sA = 0.0f, sB = 0.0f;
+    // A service interchange: the street it meets (0: a street running along Z
+    // at x = streetAt, 1: along X at z = streetAt; world metres, its centre line).
+    int streetAxis = -1;
+    float streetAt = 0.0f;
 };
 
 class RoadNetwork {
@@ -162,6 +172,30 @@ public:
         glm::vec2 point{0.0f};
     };
     Hit nearest(glm::vec2 p, float maxDistance) const;
+    // The route whose pavement edge is nearest p (distance past the edge,
+    // negative on the pavement), other than `exclude`, from the block index.
+    struct Edge {
+        int route = -1;
+        float distance = 1e9f;
+        float deck = 0.0f; // that route's surface height there
+        float street = 0.0f;
+        bool sunk = false;
+        glm::vec2 dir{1, 0};
+    };
+    Edge nearestEdge(glm::vec2 p, int exclude = -1) const;
+    // Is p in one of the grid's street strips (not inside a block)? Which
+    // way does the strip run (both in a crossing)?
+    bool inStreetStrip(glm::vec2 p, bool* alongX = nullptr, bool* alongZ = nullptr) const;
+    // A grid street over a city trench: it crosses on a slab (Bridge) where
+    // there's room for a truck underneath and it crosses rather than runs
+    // along the trench; otherwise it's closed off at the trench (Cut).
+    enum class Over : uint8_t { None, Bridge, Cut };
+    Over streetOverTrench(glm::vec2 p) const;
+    // A city trench is dug below the lake's level: no water there (the
+    // water plane has holes, the moving lake isn't drawn near one, and
+    // nobody wades or drowns in one).
+    bool dryBelowSea(glm::vec2 p) const;
+    bool trenchNear(glm::vec2 p, float radius) const;
 
     // Is p on a route's pavement, or within `margin` metres of its edge
     // (margin up to kCorridorPad)? Trees, rocks and buildings keep off it.
@@ -192,6 +226,7 @@ private:
     void buildRoute(const RouteSpec& spec, std::vector<Route>& into);
     void buildRail();
     void findInterchanges();
+    void buildRamps();
     void computeDecks(Route& route) const;
     void buildIndex();
     const std::vector<SegRef>* cell(int bx, int bz) const;
@@ -201,6 +236,7 @@ private:
     std::vector<Route> m_routes;
     std::vector<Interchange> m_interchanges;
     std::vector<RailLine> m_rail;
+    std::vector<glm::vec2> m_sunkPoints; // every few samples down in a trench
     std::vector<std::vector<SegRef>> m_cells; // per block: segments whose corridor reaches it
     int m_cellsPerSide = 0;
 };

@@ -96,6 +96,13 @@ public:
     // mass <= 0 uses the shape's volume with a density of 1000 kg/m³.
     JPH::BodyID addDynamic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation, float mass,
                            float friction = 0.6f, float restitution = 0.1f, JPH::ObjectLayer layer = Layers::Moving);
+    // A body moved by the game, not by forces (a lift car, a sliding door):
+    // pushes dynamic bodies and carries characters standing on it. Move it
+    // with moveKinematic() each step so it has a velocity to carry them with.
+    JPH::BodyID addKinematic(const JPH::Shape* shape, const glm::vec3& position,
+                             const glm::quat& rotation = glm::quat(1, 0, 0, 0));
+    // Sets the velocity that takes the body to `position` over the next `dt`.
+    void moveKinematic(JPH::BodyID id, const glm::vec3& position, const glm::quat& rotation, float dt);
     void removeAndDestroy(JPH::BodyID id);
 
     // Casts a ray from `from` to `to` against the world only (Layers::Static)
@@ -107,8 +114,8 @@ public:
     RayHit castBullet(const glm::vec3& from, const glm::vec3& to, const std::vector<JPH::BodyID>& ignore = {}) const;
     // Sweeps a sphere from `from` to `to` against the static world. Returns
     // how far it got (0..1) before touching something. Used to keep the
-    // camera out of walls.
-    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius) const;
+    // camera out of walls. `staticOnly` false: cars, wrecks and props count too.
+    float sphereCast(const glm::vec3& from, const glm::vec3& to, float radius, bool staticOnly = true) const;
 
     // Collisions since the last call where something heavier than
     // `impactMinMass` (a car) hit anything at more than impactMinSpeed.

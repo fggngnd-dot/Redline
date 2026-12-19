@@ -28,6 +28,7 @@ const Rgba kCash{0.56f, 0.92f, 0.60f, 1.0f};
 const Rgba kCopRed{1.0f, 0.10f, 0.12f, 1.0f};
 const Rgba kCopBlue{0.14f, 0.32f, 1.0f, 1.0f};
 const Rgba kCaller{1.0f, 0.80f, 0.16f, 1.0f};
+const Rgba kShooterRed{0.92f, 0.04f, 0.04f, 1.0f}; // gunfire: deep solid red, no blue swap
 const Rgba kGunArrow{0.96f, 0.10f, 0.10f, 1.0f};
 const Rgba kFistArrow{1.0f, 0.80f, 0.14f, 1.0f};
 
@@ -65,11 +66,14 @@ std::string distanceText(float metres, bool metric)
 
 // ------------------------------------------------------------------ threats
 
+constexpr float kShotMemory = 2.5f; // seconds a shot keeps its shooter on the edge
+constexpr float kAimedAtYou = 6.0f; // metres: aiming this close to you counts as shooting at you
+
 void gatherThreats(const Simulation& sim, glm::vec2 me, std::vector<Threat>& out)
 {
     out.clear();
     using State = Pedestrian::State;
-    const float reach = std::max(kPoliceRange, kCallerRange) + 10.0f;
+    const float reach = std::max({kPoliceRange, kCallerRange, kShooterRange}) + 10.0f;
     auto near = [&](glm::vec2 p) { return glm::distance(p, me) < reach; };
 
     for (const auto& pp : sim.pedestrians().people()) {
@@ -79,6 +83,11 @@ void gatherThreats(const Simulation& sim, glm::vec2 me, std::vector<Threat>& out
             continue;
         if (p.state == State::Down || p.state == State::Ragdoll || p.state == State::Carried)
             continue;
+        // Anyone who fired at you in the last couple of seconds: red, whoever they are.
+        const float sinceShot = float(sim.time()) - p.orders.lastShot;
+        if (sinceShot >= 0.0f && sinceShot < kShotMemory && p.orders.hasFace &&
+            glm::distance(glm::vec2(p.orders.face.x, p.orders.face.z), me) < kAimedAtYou && glm::distance(at, me) < kShooterRange)
+            out.push_back({at, ThreatKind::Shooter, 1.0f - 0.5f * sinceShot / kShotMemory});
         if (p.role == Pedestrian::Role::Officer)
             out.push_back({at, ThreatKind::Police, 1.0f});
         else if (p.role == Pedestrian::Role::Civilian && p.state == State::CallingPolice)
@@ -143,6 +152,7 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
 {
     const float dt = m_lastTime < 0.0f ? 0.0f : std::clamp(realTime - m_lastTime, 0.0f, 0.25f);
     m_lastTime = realTime;
+    m_now = gameTime;
     m_damage.prune(gameTime);
     if (hidden || !m_ready || size.x <= 0 || size.y <= 0) {
         m_edgeShown.clear();
@@ -156,6 +166,7 @@ void Hud::draw(const HudFrame& frame, redline::Renderer& renderer, glm::ivec2 si
         const glm::vec2 right(-fw.y, fw.x);
         f.threats.push_back({f.me - fw * 18.0f - right * 9.0f, ThreatKind::Police, 1.0f});
         f.threats.push_back({f.me - fw * 4.0f + right * 16.0f, ThreatKind::Caller, 1.0f});
+        f.threats.push_back({f.me - fw * 25.0f + right * 3.0f, ThreatKind::Shooter, 1.0f});
     }
 
     // Health: a hit holds the lost part up pale for a moment, then drains it.
@@ -403,7 +414,16 @@ void Hud::drawCompass(const HudFrame& f, float W, float u)
 
 void Hud::drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t)
 {
-    edgeGlow(f.threats, f.me, f.forward, kEdgeSamples, m_edge);
+    // Whoever shot you lately (the red damage arrows) is a shooter too, even
+    // if the sim no longer has them aiming at you.
+    std::vector<Threat> threats = f.threats;
+    for (const DamageIndicators::Arrow& ar : m_damage.arrows())
+        if (ar.attack.kind == AttackKind::Gun) {
+            const float left = 1.0f - std::clamp((m_now - ar.time) / DamageIndicators::kLife, 0.0f, 1.0f);
+            if (left > 0.0f)
+                threats.push_back({{ar.attack.from.x, ar.attack.from.z}, ThreatKind::Shooter, left});
+        }
+    edgeGlow(threats, f.me, f.forward, kEdgeSamples, m_edge);
     if (m_edgeShown.size() != m_edge.size())
         m_edgeShown.assign(m_edge.size(), EdgeSample{});
     const float k = 1.0f - std::exp(-6.0f * std::max(m_frameDt, 1.0f / 240.0f));
@@ -411,7 +431,11 @@ void Hud::drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t)
     for (size_t i = 0; i < m_edge.size(); ++i) {
         m_edgeShown[i].police += (m_edge[i].police - m_edgeShown[i].police) * k;
         m_edgeShown[i].caller += (m_edge[i].caller - m_edgeShown[i].caller) * k;
-        any = any || m_edgeShown[i].police > 0.01f || m_edgeShown[i].caller > 0.01f;
+        // Gunfire snaps on (no easing in), then eases out like the rest.
+        m_edgeShown[i].shooter = m_edge[i].shooter > m_edgeShown[i].shooter
+                                     ? m_edge[i].shooter
+                                     : m_edgeShown[i].shooter + (m_edge[i].shooter - m_edgeShown[i].shooter) * k;
+        any = any || m_edgeShown[i].police > 0.01f || m_edgeShown[i].caller > 0.01f || m_edgeShown[i].shooter > 0.01f;
     }
     if (!any)
         return;
@@ -430,16 +454,22 @@ void Hud::drawEdgeGlow(const HudFrame& f, float W, float H, float u, float t)
         edge[size_t(i)] = edgePoint(screen, screenDirection(a));
         inward[size_t(i)] = glm::normalize(centre - edge[size_t(i)]);
     }
-    for (int pass = 0; pass < 2; ++pass) {
+    const float throb = 0.85f + 0.15f * std::sin(t * 2.0f * kPi * 3.0f);
+    const float depthShooter = 135.0f * u;
+    auto value = [&](int pass, int i) {
+        const EdgeSample& e = m_edgeShown[size_t(i)];
+        return pass == 0 ? e.caller : pass == 1 ? e.police : e.shooter;
+    };
+    for (int pass = 0; pass < 3; ++pass) {
         for (int i = 0; i < n; ++i) {
             const int j = (i + 1) % n;
-            const float vi = pass == 0 ? m_edgeShown[size_t(i)].caller : m_edgeShown[size_t(i)].police;
-            const float vj = pass == 0 ? m_edgeShown[size_t(j)].caller : m_edgeShown[size_t(j)].police;
+            const float vi = value(pass, i);
+            const float vj = value(pass, j);
             if (vi < 0.01f && vj < 0.01f)
                 continue;
-            const Rgba base = pass == 0 ? kCaller : cop;
-            const float strength = pass == 0 ? 0.62f * breathe : 0.78f;
-            const float depth = pass == 0 ? depthCaller : depthCop;
+            const Rgba base = pass == 0 ? kCaller : pass == 1 ? cop : kShooterRed;
+            const float strength = pass == 0 ? 0.62f * breathe : pass == 1 ? 0.78f : 0.9f * throb;
+            const float depth = pass == 0 ? depthCaller : pass == 1 ? depthCop : depthShooter;
             const glm::vec2 a = edge[size_t(i)], b = edge[size_t(j)];
             const glm::vec2 ai = a + inward[size_t(i)] * depth * (0.4f + 0.6f * vi);
             const glm::vec2 bi = b + inward[size_t(j)] * depth * (0.4f + 0.6f * vj);
