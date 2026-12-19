@@ -60,6 +60,7 @@
 #include "CarModels.h"
 #include "Cars.h"
 #include "ChaseCamera.h"
+#include "water/BoatMeshes.h"
 #include "camera/ActionBeats.h"
 #include "camera/CinematicCamera.h"
 #include "camera/CinematicDriving.h"
@@ -279,6 +280,10 @@ bool writeRadioDemo(const std::string& path)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
 //   --month M                  the month the weather plays to, 1..12 (default 7)
+//   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
+//                              from, default 280) and start with the sea it would have built
+//   --boat                     start at the helm of a boat at the Navel Pier marina (W/S throttle,
+//                              A/D wheel, F steps off onto a dock or the shore); --throttle/--steer drive it
 //   --ray-tracing              ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 card)
 //   --render-scale S           draw the world at S x the window's pixels (0.5..1), then upscale
 //   --police-lights S          brightness of the light bars' wash on the street (1 = normal, 0..3)
@@ -502,6 +507,9 @@ struct Options {
     float rain = 0.0f;                 // --rain R (0..1)
     std::string weather;               // --weather NAME
     int stormHere = 0;                 // --storm-here (1), --supercell-here (2)
+    float seaWind = -1.0f;             // --sea WIND [FROM]
+    bool boat = false;                 // --boat
+    float seaFrom = 280.0f;
     float weatherSpeed = -1.0f;        // --weather-speed S
     bool weatherFreeze = false;        // --weather-freeze
     float weatherSkip = 0.0f;          // --weather-skip S
@@ -934,6 +942,12 @@ Options parseOptions(int argc, char** argv)
             o.weather = argv[++i];
         } else if (!std::strcmp(argv[i], "--storm-here")) {
             o.stormHere = 1;
+        } else if (!std::strcmp(argv[i], "--sea") && i + 1 < argc) {
+            o.seaWind = std::max(0.0f, std::strtof(argv[++i], nullptr));
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.seaFrom = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--boat")) {
+            o.boat = true;
         } else if (!std::strcmp(argv[i], "--supercell-here")) {
             o.stormHere = 2;
         } else if (!std::strcmp(argv[i], "--weather-speed") && i + 1 < argc) {
@@ -1498,6 +1512,11 @@ int run(int argc, char** argv)
             wx.settleGround();
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
+    bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
+    if (seaPending) {
+        const float b = glm::radians(opt.seaFrom);
+        sim.water().forceWind(opt.seaWind, {-std::sin(b), std::cos(b)});
+    }
     crowd.bonePalette = &renderer.bonePalette; // GPU skinning
     crowd.gpuSkinning = opt.gpuSkinning;
     sim.pedestrians().animationLod = opt.animationLod;
@@ -1567,6 +1586,16 @@ int run(int argc, char** argv)
     std::vector<std::unique_ptr<redline::Mesh>> propMeshes;
     for (int k = 0; k < int(sandbox::PropKind::Count); ++k)
         propMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::propMesh(sandbox::PropKind(k))));
+    // Boats (water/): hull and outboard per model.
+    struct BoatMeshSet {
+        std::unique_ptr<redline::Mesh> hull, engine;
+        glm::vec3 pivot{0.0f};
+    };
+    std::vector<BoatMeshSet> boatMeshes;
+    for (size_t m = 0; m < sandbox::water::boatCatalogue().size(); ++m) {
+        sandbox::water::BoatMeshes bm = sandbox::water::boatMeshes(int(m));
+        boatMeshes.push_back({std::make_unique<redline::Mesh>(bm.hull), std::make_unique<redline::Mesh>(bm.engine), bm.enginePivot});
+    }
 
     // Cars: one set of meshes per model (each car on the street is drawn with
     // its own paint colour), plus a private copy for each dented car.
@@ -2326,6 +2355,18 @@ int run(int argc, char** argv)
                               [&] { sim.weather().advance(3600.0f, peopleHour(), sim.player().feet()); });
                 dev.addToggle("WORLD", "Hold the weather still", "Stops the weather where it is (storms stay put).",
                               [&] { return sim.weather().frozen; }, [&](bool v) { sim.weather().frozen = v; });
+                // The waves (water/): the weather's wind builds them; these force a sea for testing.
+                dev.addChoice("WORLD", "Sea", "The wind over the water: the weather's own, or a forced breeze, gale or storm from the west.",
+                              {"Weather's own", "Calm", "Breeze (8 m/s)", "Gale (18 m/s)", "Storm (28 m/s)"},
+                              [&] {
+                                  const float f = sim.water().forcedWind();
+                                  return f < 0.0f ? 0 : f < 1.0f ? 1 : f < 12.0f ? 2 : f < 23.0f ? 3 : 4;
+                              },
+                              [&](int v) {
+                                  static const float speeds[] = {-1.0f, 0.0f, 8.0f, 18.0f, 28.0f};
+                                  const float b = glm::radians(280.0f);
+                                  sim.water().forceWind(speeds[v], {-std::sin(b), std::cos(b)});
+                              });
             }
             dev.addChoice("WORLD", "Rain", "Forces falling rain whatever the weather (wets the streets).", {"Weather's own", "Light", "Steady", "Downpour"},
                           [&] { return rain <= 0.0f ? 0 : rain < 0.5f ? 1 : rain < 0.9f ? 2 : 3; },
@@ -2653,12 +2694,23 @@ int run(int argc, char** argv)
             });
             dev.addButton("STRESS TESTS", "Car pile-up", "Twelve cars dropped in a heap on the road: crumpling, glass, tyres.", [&, stress] {
                 stress("Car pile-up");
+                // Pressing it again replaces the last heap instead of dropping a new
+                // one on top of it (31 heaps on one spot ran the game down to 2 fps).
+                static std::vector<uint32_t> lastHeap;
+                for (uint32_t id : lastHeap)
+                    for (const auto& c : sim.cars().cars())
+                        if (c->id == id && !c->driven) {
+                            sim.cars().remove(c.get());
+                            break;
+                        }
+                lastHeap.clear();
                 float yaw = 0.0f;
                 const glm::vec3 at = roadStartNear(*world.world, playerAhead(15.0f), yaw);
                 for (int i = 0; i < 12; ++i)
                     devSchedule.push_back({float(i) * 0.25f, [&, at, yaw, i] {
-                        sim.cars().spawn(i % int(sim.carModels().size()), uint32_t(i * 13 + 1),
-                                         at + glm::vec3(std::sin(float(i)) * 1.5f, 3.0f + float(i) * 1.6f, std::cos(float(i)) * 2.0f), yaw + float(i) * 0.5f);
+                        if (sandbox::Car* c = sim.cars().spawn(i % int(sim.carModels().size()), uint32_t(i * 13 + 1),
+                                                               at + glm::vec3(std::sin(float(i)) * 1.5f, 3.0f + float(i) * 1.6f, std::cos(float(i)) * 2.0f), yaw + float(i) * 0.5f))
+                            lastHeap.push_back(c->id);
                     }});
             });
             dev.addHeader("STRESS TESTS", "RENDERING");
@@ -2840,6 +2892,14 @@ int run(int argc, char** argv)
         follow.yaw = yawDeg + (opt.hasView ? opt.view[0] : 0.0f);
         follow.pitch = opt.hasView ? opt.view[1] : -8.0f;
         follow.snapTo(sim.player().focus());
+    }
+    if (opt.boat) {
+        if (!sim.marinaBoats().empty()) {
+            sim.putPlayerInBoat(*sim.marinaBoats().front());
+            flying = false;
+        } else {
+            redline::log::warn("--boat: this map has no marina (no Navel Pier)");
+        }
     }
     if (opt.drive >= 0) {
         float yaw = 0.0f;
@@ -3492,8 +3552,17 @@ int run(int argc, char** argv)
         // --- Simulation ---
         sandbox::SimInput in;
         const bool driving = sim.playerCar() != nullptr;
+        const bool boating = sim.playerBoat() != nullptr;
         bool horn = false;
         static bool headlightsManual = false, headlightsOn = false;
+        if (!flying && boating) {
+            redline::physics::DriverInput& d = in.drive;
+            d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : std::max(opt.throttle, 0.0f);
+            d.brake = window.isKeyDown(redline::Key::S) ? 1.0f : std::max(-opt.throttle, 0.0f);
+            d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
+            if (d.steer == 0.0f)
+                d.steer = opt.steer;
+        }
         if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
             d.throttle = window.isKeyDown(redline::Key::W) ? 1.0f : opt.throttle;
@@ -3517,7 +3586,7 @@ int run(int argc, char** argv)
             in.enterExit = true;
         // Weapons (the camera this frame starts from is where the last frame's was).
         {
-            const bool chasingNow = !flying && driving;
+            const bool chasingNow = !flying && (driving || boating);
             const glm::vec3 camPos = chasingNow ? chase.position() : follow.position();
             const glm::vec3 camDir = chasingNow ? chase.forward() : follow.forward();
             in.combat = combatView.readInput(window, sim.combat(), !flying && !driving, !flying && driving, camPos, camDir);
@@ -3977,6 +4046,26 @@ int run(int argc, char** argv)
                 const glm::vec3 f = camera.forward();
                 camera.position += glm::normalize(glm::vec3(f.x, 0.0f, f.z)) * opt.autopilot * dt;
             }
+        } else if (const sandbox::water::Boat* boat = sim.playerBoat()) {
+            const sandbox::water::BoatDesign& d = sim.boats().design(*boat);
+            const glm::vec3 pos = glm::mix(boat->previous.position, boat->current.position, blend);
+            const glm::quat rot = glm::slerp(boat->previous.rotation, boat->current.rotation, blend);
+            const bool jumped = glm::length(pos - lastFollowed) > 40.0f;
+            lastFollowed = pos;
+            if (jumped)
+                streamer.preload(pos, 400.0f);
+            // The chase camera follows the boat's heading, not its every roll and pitch in the waves.
+            const glm::vec3 f = rot * glm::vec3(0, 0, 1);
+            const glm::quat level = glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0));
+            const uint32_t chaseId = 0x80000000u | boat->id;
+            if (chaseCar != chaseId || jumped) {
+                chase.snapBehind(pos, level, {d.hull.length * 1.15f, d.hull.depth + 1.0f});
+                chaseCar = chaseId;
+            }
+            chase.update(window, paused ? 0.0f : dt, pos + glm::vec3(0.0f, 0.4f, 0.0f), level, boat->velocity,
+                         {d.hull.length * 1.15f, d.hull.depth + 1.0f}, sim.physics());
+            if (boat->slamShake > 0.25f && !paused)
+                chase.kick(-std::min(boat->slamShake, 2.0f) * 0.8f, 0.0f);
         } else if (const sandbox::Car* car = sim.playerCar()) {
             const sandbox::CarDesign& d = sandbox::carCatalogue()[size_t(car->model)];
             const glm::vec3 pos = glm::mix(car->previous.position, car->current.position, blend);
@@ -4036,7 +4125,7 @@ int run(int argc, char** argv)
             }
             follow.update(window, paused ? 0.0f : dt, focus, sim.physics());
         }
-        const bool chasing = !flying && !shotCam && sim.playerCar() != nullptr;
+        const bool chasing = !flying && !shotCam && (sim.playerCar() != nullptr || sim.playerBoat() != nullptr);
         // Pulled over: the patrol car's dash cam (C switches back to the normal camera).
         stopView.update(sim, !flying && !paused && window.wasKeyPressed(redline::Key::C) && sim.services().trafficStop().active());
         bool dashNow = !flying && !shotCam && !titleShot && stopView.showing(sim);
@@ -4291,6 +4380,18 @@ int run(int argc, char** argv)
         for (const sandbox::Simulation::Prop& p : sim.props()) {
             const redline::physics::BoneTransform t = p.motion.at(blend);
             instances.push_back({propMeshes[size_t(p.kind)].get(), glm::mat3_cast(t.rotation), t.position});
+        }
+        // --- Boats: the hull, and the outboard turned by the helm ---
+        for (const auto& b : sim.boats().boats()) {
+            const glm::vec3 pos = glm::mix(b->previous.position, b->current.position, blend);
+            if (glm::dot(pos - viewPos, pos - viewPos) > 1500.0f * 1500.0f)
+                continue;
+            const glm::quat rot = glm::slerp(b->previous.rotation, b->current.rotation, blend);
+            const BoatMeshSet& m = boatMeshes[size_t(b->model)];
+            const glm::vec4 gelcoat(1.0f, 1.0f, 1.0f, 0.0f);
+            instances.push_back({m.hull.get(), glm::mat3_cast(rot), pos, gelcoat});
+            const glm::quat engineRot = rot * glm::angleAxis(b->steer, glm::vec3(0, 1, 0));
+            instances.push_back({m.engine.get(), glm::mat3_cast(engineRot), pos + rot * m.pivot, gelcoat});
         }
         // --- Cars ---
         const bool night = timeOfDay >= int(TimeOfDay::Dusk);
@@ -5034,6 +5135,32 @@ int run(int argc, char** argv)
                     sandbox::applyRegionalSky(viewPos, frameEnv, &here);
                 } else {
                     sandbox::applyRegionalSky(viewPos, frameEnv);
+                }
+            }
+            {
+                // The lake and sea's waves (water/): the same ones boats and swimmers ride.
+                sandbox::water::WaterSystem& wtr = sim.water();
+                sim.setWaterFocus(viewPos);
+                if (seaPending) {
+                    seaPending = false;
+                    const sandbox::weather::WeatherHere here = sim.weather().at(viewPos);
+                    wtr.settle({here.wind.x, here.wind.z}, here.severity, viewPos);
+                }
+                wtr.renderAhead = blend * sandbox::Simulation::kStep;
+                wtr.patchOn = viewPos.y < sandbox::kWaterLevel + 400.0f;
+                const sandbox::water::Packed pk = wtr.pack();
+                for (int w = 0; w < 16; ++w)
+                    frameEnv.water.waves[w] = pk.waves[size_t(w)];
+                frameEnv.water.info = pk.info;
+                for (int c = 0; c < 25; ++c)
+                    frameEnv.water.grid[c] = pk.grid[size_t(c)];
+                frameEnv.water.gridInfo = pk.gridInfo;
+                frameEnv.water.look = pk.look;
+                if (std::getenv("REDLINE_WATER_DEBUG") && frame % 10 == 0) {
+                    char line[256];
+                    std::snprintf(line, sizeof line, "%s; exposure here %.2f, height %.2f m", wtr.describe().c_str(),
+                                  double(wtr.exposureAt({viewPos.x, viewPos.z})), double(wtr.heightAt({viewPos.x, viewPos.z}, nullptr, wtr.renderAhead)));
+                    redline::log::info(line);
                 }
             }
             {

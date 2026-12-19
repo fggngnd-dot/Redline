@@ -50,6 +50,8 @@ enum class Material : uint32_t {
                   // camera-centred box (position, metres from the box centre); uv = its corner (x -1..1
                   // across, y 0..1 along). The vertex shader drops it with the wind and wraps it round the
                   // camera; colour red = when it shows (drops show while red < rain). See-through
+    Eye = 24,     // an eyeball: its texture (sclera, iris, pupil) under a wet, mirror-smooth cornea
+                  // that catches the sky and lights. Colour darkens it where the lids shade it
 };
 
 // One corner of a triangle. 52 bytes.
