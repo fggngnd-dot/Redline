@@ -1,6 +1,6 @@
 #include "Player.h"
-#include "motion/Activities.h"
 #include "Cars.h"
+#include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
 
 #include <redline/Log.h>
@@ -621,6 +621,7 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = blendPoses(pose, held, w);
         }
     }
+    motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
