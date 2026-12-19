@@ -665,6 +665,7 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
         const glm::vec3 toSite = glm::inverse(tRot) * (siteAt - turret);
         const float siteSlew = std::atan2(toSite.x, toSite.z);
         const glm::vec2 signalSpot = glm::mix(flat(a->position), glm::vec2(siteAt.x, siteAt.z), 0.45f);
+        bool riggerUp = false; // (no load leaves the deck without a signal person watching it)
         for (size_t i = 0; i < c.people.size(); ++i) {
             Pedestrian* p = people.find(c.people[i]);
             Crew::Job& j = c.jobs[i];
@@ -686,6 +687,7 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
                 p->orders.hasGoal = false;
                 faceTo(*p, turret + tRot * glm::vec3(std::sin(c.slew) * 6.0f, 0.0f, std::cos(c.slew) * 6.0f));
                 doing(*p, Pedestrian::Action::Work, motion::Activity::DirectTraffic);
+                riggerUp = true;
                 if (c.marked && c.rise <= 0.05f) {
                     j.stage = DriverBack;
                     j.time = 0.0f;
@@ -699,7 +701,10 @@ void CityServices::stepSite(const World& w, Crew& c, TrafficSystem& traffic, Ped
             c.outriggers = approach(c.outriggers, 1.0f, dt / 4.0f);
             if (c.outriggers >= 1.0f) {
                 c.rise = approach(c.rise, 1.0f, dt / 10.0f);
-                if (c.rise > 0.3f) {
+                // Without the rigger (knocked down, lost) the operator waits a while, then works blind.
+                if (!riggerUp && c.phaseTime > 120.0f && c.phaseTime - dt <= 120.0f)
+                    std::printf("[city] boom truck lifting without its rigger (not signalling after 120 s)\n");
+                if (c.rise > 0.3f && (riggerUp || c.phaseTime > 120.0f)) {
                     // Round to the deck to hook on, round over the lot to set it down: a lift a cycle.
                     const bool toDeck = !c.hookLoaded;
                     const float want = toDeck ? kPi : siteSlew;
