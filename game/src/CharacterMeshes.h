@@ -34,6 +34,10 @@ struct CharacterLook {
     float hairLength = 0.0f;   // 0 short .. 1 down to the neck
     bool female = false;       // which skin texture (HumanDetail.h): a woman's, or a man's
     bool stubble = true;       // a man's: with stubble
+    // A character built offline in Blender (assets/characters/<pack>/, see
+    // HumanDetail.h): when found, its shape and skin maps replace `body`,
+    // `skin`, `female` and `stubble`. Empty: built from the fields above.
+    std::string pack;
 };
 
 std::array<redline::MeshData, redline::physics::BoneCount> buildCharacterMeshes(const redline::physics::HumanoidRig& rig,
