@@ -269,6 +269,11 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/RoadMeshes.cpp
+    src/roads/RoadMeshes.h
+    src/roads/RoadNetwork.cpp
+    src/roads/RoadNetwork.h
+    src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
     src/hud/Hud.cpp
     src/hud/Hud.h

@@ -30,6 +30,7 @@ const Rgba kLandmark{0.215f, 0.200f, 0.255f, 1.0f};
 const Rgba kStreet{0.345f, 0.380f, 0.416f, 1.0f};
 const Rgba kStreetNear{0.420f, 0.455f, 0.490f, 1.0f};
 const Rgba kCountry{0.470f, 0.445f, 0.380f, 1.0f};
+const Rgba kArterial{0.560f, 0.540f, 0.470f, 1.0f}; // mile and half-mile arterials: a warmer, brighter grey
 const Rgba kCasing{0.06f, 0.07f, 0.08f, 1.0f};
 const Rgba kRoute{0.70f, 0.42f, 1.0f, 1.0f};
 const Rgba kWaypoint{0.98f, 0.80f, 0.22f, 1.0f};
@@ -436,29 +437,78 @@ void MapUi::drawTerrain(MapPainter& p, bool full)
         p.polylineWorld(w.points, std::max(width, w.halfWidth < 5.0f ? 1.0f : 1.6f), kWater);
     }
 
-    // Roads: country roads always; city streets once the blocks are big enough to see between.
+    // Roads: country roads always; the city's mile arterials soon after, then
+    // the half-mile arterials; side streets once the blocks are big enough to
+    // see between (the street hierarchy, roads/RoadNetwork.h).
     const float pitchPx = m_world.pitch() * s;
     const bool streets = pitchPx >= 5.0f;
+    const bool miles = pitchPx >= 1.6f, halfMiles = pitchPx >= 3.0f;
     const bool casing = s > 0.22f;
     const float streetW = std::max(1.2f, 14.0f * s * 0.85f);
+    const float arterialW = std::max(1.4f, 14.0f * s * 1.05f);
     const float countryW = std::max(full ? 1.5f : 1.8f, 9.0f * s);
     auto visible = [&](const MapRoad& r) {
         return std::max(r.a.x, r.b.x) >= mn.x - 20.0f && std::min(r.a.x, r.b.x) <= mx.x + 20.0f &&
                std::max(r.a.y, r.b.y) >= mn.y - 20.0f && std::min(r.a.y, r.b.y) <= mx.y + 20.0f;
     };
-    for (int pass = casing ? 0 : 1; pass < 2; ++pass)
-        for (const MapRoad& r : g.roads()) {
-            const bool country = r.kind == RoadKind::Country;
-            if (!country && !streets && r.kind != RoadKind::Bridge)
-                continue;
-            if (!visible(r))
-                continue;
-            const float w = country ? countryW : streetW;
-            if (pass == 0)
-                p.lineWorld(r.a, r.b, w + 2.0f, kCasing);
-            else
-                p.lineWorld(r.a, r.b, w, country ? kCountry : (s > 0.4f ? kStreetNear : kStreet));
-        }
+    using roads::StreetClass;
+    // Side streets first, arterials over them.
+    for (int layer = 0; layer < 2; ++layer)
+        for (int pass = casing ? 0 : 1; pass < 2; ++pass)
+            for (const MapRoad& r : g.roads()) {
+                const bool country = r.kind == RoadKind::Country;
+                const bool arterial = !country && (r.cls == StreetClass::Mile || r.cls == StreetClass::HalfMile);
+                if (int(arterial) != layer)
+                    continue;
+                const bool shown = country || r.kind == RoadKind::Bridge || streets ||
+                                   (r.cls == StreetClass::Mile && miles) || (r.cls == StreetClass::HalfMile && halfMiles);
+                if (!shown || !visible(r))
+                    continue;
+                const float w = country ? countryW : arterial ? arterialW : streetW;
+                if (pass == 0)
+                    p.lineWorld(r.a, r.b, w + 2.0f, kCasing);
+                else
+                    p.lineWorld(r.a, r.b, w, country ? kCountry : arterial ? kArterial : (s > 0.4f ? kStreetNear : kStreet));
+            }
+
+    // Expressways, tollways, the parkway and the state highways, over everything.
+    {
+        const roads::RoadNetwork& net = m_world.roads();
+        std::vector<glm::vec2> pts;
+        for (int pass = 0; pass < 2; ++pass)
+            for (const roads::Route& r : net.routes()) {
+                if (r.max.x < mn.x - 50.0f || r.min.x > mx.x + 50.0f || r.max.y < mn.y - 50.0f || r.min.y > mx.y + 50.0f)
+                    continue;
+                const int step = s > 0.5f ? 1 : s > 0.15f ? 2 : 4;
+                pts.clear();
+                for (size_t i = 0; i < r.samples.size(); i += size_t(step))
+                    pts.push_back(r.samples[i].p);
+                pts.push_back(r.samples.back().p);
+                const bool big = r.spec.kind != roads::RouteKind::Highway;
+                const float w = std::max(big ? 2.6f : 1.8f, 2.0f * r.halfWidth * s);
+                Rgba col = r.spec.kind == roads::RouteKind::Expressway ? Rgba{0.949f, 0.722f, 0.294f, 1.0f}
+                         : r.spec.kind == roads::RouteKind::Tollway    ? Rgba{0.906f, 0.533f, 0.290f, 1.0f}
+                         : r.spec.kind == roads::RouteKind::Parkway    ? Rgba{0.498f, 0.812f, 0.561f, 1.0f}
+                                                                       : Rgba{0.914f, 0.886f, 0.812f, 1.0f};
+                if (pass == 0)
+                    p.polylineWorld(pts, w + 2.0f, kCasing);
+                else
+                    p.polylineWorld(pts, w, col);
+            }
+    }
+
+    // Scamtrak's line round the island (planned: no trains yet).
+    for (const roads::RailLine& line : m_world.roads().rail()) {
+        if (!line.intercity)
+            continue;
+        std::vector<glm::vec2> pts;
+        const int step = s > 0.15f ? 2 : 6;
+        for (size_t i = 0; i < line.track.samples.size(); i += size_t(step))
+            pts.push_back(line.track.samples[i].p);
+        pts.push_back(line.track.samples.back().p);
+        p.polylineWorld(pts, 4.0f, kCasing);
+        p.polylineWorld(pts, 2.2f, Rgba{0.710f, 0.549f, 1.0f, 1.0f});
+    }
 
     // The El, on the full map.
     if (full && s > 0.09f)

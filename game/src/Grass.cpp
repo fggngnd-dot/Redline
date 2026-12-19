@@ -2,6 +2,7 @@
 #include "GroundMeshes.h"
 #include "Random.h"
 #include "Surfaces.h"
+#include "roads/RoadNetwork.h"
 #include "wild/WildCountry.h"
 
 #include <algorithm>
@@ -380,6 +381,8 @@ float amountAt(const World& w, glm::vec2 p, float& height, std::unordered_map<ui
     for (const LandmarkPlacement& l : w.landmarks())
         if (p.x > l.min.x - 2.0f && p.y > l.min.y - 2.0f && p.x < l.max.x + 2.0f && p.y < l.max.y + 2.0f)
             return 0.0f;
+    if (w.roads().onCorridor(p, 0.5f))
+        return 0.0f; // under an expressway or highway
     const Island& isl = w.island();
     const RiverInfo river = isl.river(p);
     if (river.walled && river.distance < river.halfWidth + 30.0f)
