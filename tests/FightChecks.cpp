@@ -52,6 +52,18 @@ void run(Simulation& sim, const SimInput& in, float seconds)
 // Someone standing `dist` metres in front of the player, facing them.
 // With `fighter`, only someone with the temper to fight (a hothead or trained), so the
 // checks don't hang on who happens to walk by (it differs between builds).
+// Ends every fight and clears guns lying about, so one scene can't spill into the next.
+void calmFights(Simulation& sim)
+{
+    sim.fight().clear();
+    for (auto& pp : sim.pedestrians().people())
+        if (pp->inFight) {
+            pp->inFight = false;
+            pp->state = Pedestrian::State::Walking;
+            pp->stateTime = 0.0f;
+        }
+}
+
 Pedestrian* standInFront(Simulation& sim, float dist, uint32_t skip = 0, bool fighter = false)
 {
     const glm::vec3 feet = sim.player().feet();
@@ -180,6 +192,24 @@ int main()
         run(sim, idle, 3.0f);
     }
 
+    // --- A swing that misses someone right there is still an assault: they react ---
+    {
+        Pedestrian* p = standInFront(sim, 2.0f); // just out of reach
+        check(p != nullptr, "someone just out of reach", p ? 1 : 0);
+        if (p) {
+            const uint32_t id = p->id;
+            SimInput in;
+            in.fight.strike = true;
+            sim.update(in, Simulation::kStep);
+            run(sim, idle, 1.5f);
+            Pedestrian* q = sim.pedestrians().find(id);
+            check(q && !q->wounds.hurt(), "the punch misses", q ? double(q->wounds.wounds.size()) : -1.0);
+            check(q && q->witnessed != 0 && q->witnessedCrime, "but they saw an assault (and can call it in)",
+                  q ? double(q->witnessed) : -1.0);
+        }
+        run(sim, idle, 3.0f);
+    }
+
     // --- Someone picks a fight: yellow arrows, health down; a guard takes less ---
     {
         sim.changeHealth(100.0f);
@@ -251,6 +281,9 @@ int main()
     // --- A held person slammed into a car ---
     {
         // Bare hands (if the gun was kept, F would not grab), and well away from the last fight.
+        // The brawler who took the pistol is let go and guns lying about are picked up, so
+        // a dropped pistol going off (an 18% chance) can't break up the grab.
+        calmFights(sim);
         sim.combat().select(combat::WeaponId::Fists);
         sim.combat().take(combat::WeaponId::Pistol);
         sim.dropPlayerAt(sim.player().feet().x + 40.0f, sim.player().feet().z + 40.0f, sim.player().yaw());
@@ -352,8 +385,38 @@ int main()
         check(watching > 0, "people stop to watch (and film)", watching);
     }
 
+    // --- A weapon out: tough guys close by go for it, everyone else runs ---
+    {
+        const glm::vec3 feet = sim.player().feet();
+        Pedestrian *tough = nullptr, *coward = nullptr;
+        for (auto& pp : sim.pedestrians().people()) {
+            Pedestrian& p = *pp;
+            if (p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || p.inFight || p.state != Pedestrian::State::Walking)
+                continue;
+            const Temper t = sim.fight().temper(p);
+            if (!tough && t == Temper::Trained)
+                tough = &p;
+            if (!coward && t == Temper::Coward)
+                coward = &p;
+        }
+        check(tough && coward, "a trained fighter and a coward about", tough && coward);
+        if (tough && coward) {
+            tough->position = feet + glm::vec3(4.0f, 0.0f, 0.0f);
+            coward->position = feet + glm::vec3(-4.0f, 0.0f, 0.0f);
+            check(!sim.fight().tryDisarm(*tough, feet, true, true), "aimed at, even a tough guy doesn't rush you", 0);
+            check(!sim.fight().tryDisarm(*coward, feet, false, true), "a coward never goes for your gun", 0);
+            tough->position = feet + glm::vec3(30.0f, 0.0f, 0.0f);
+            check(!sim.fight().tryDisarm(*tough, feet, false, true), "nor does anyone 30 m off", 0);
+            tough->position = feet + glm::vec3(4.0f, 0.0f, 0.0f);
+            const bool went = sim.fight().tryDisarm(*tough, feet, false, true);
+            check(went && tough->inFight, "a trained fighter 4 m away goes for the gun", went);
+        }
+        run(sim, idle, 3.0f);
+    }
+
     // --- Dropped guns go off now and then ---
     {
+        calmFights(sim); // (the tough guy who went for the gun above would pick them up)
         int misfires = 0;
         const glm::vec3 at = sim.player().feet() + glm::vec3(3.0f, 1.6f, 0.0f);
         for (int i = 0; i < 40; ++i) {

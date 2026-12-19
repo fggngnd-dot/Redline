@@ -65,6 +65,7 @@ struct Disturbance {
     std::string what;       // for the police report, e.g. "a man waving a gun"
     uint8_t hops = 0;       // panic passed on from runner to runner: how many times (it dies out after 2)
     uint32_t onlyFor = 0;   // non-zero: only this person noticed it (stealth/: their detection meter filled)
+    uint8_t stars = 0;      // wanted stars an officer who sees it gives (0: by kind)
 };
 
 // A call to the police: what a witness reported, where and when.

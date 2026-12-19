@@ -84,6 +84,8 @@ const char* const kArgue[] = {"You spilled my Drunkin' Donuts coffee!", "That wa
 const char* const kArgueBack[] = {"Get outta my face!", "Make me!", "You want some of this?", "Oh, you're gonna do something?"};
 const char* const kWon[] = {"Stay down!", "Shy Town, baby!", "Don't get up.", "Next time watch your mouth."};
 const char* const kGunGrab[] = {"Gimme that!", "Not so tough without it, huh?", "Drop it!"};
+const char* const kPutItDown[] = {"Put that down, man!", "You gonna use that? Come on then!", "Drop it!"};
+constexpr float kDisarmRange = 9.0f; // metres: further than this even a tough guy runs
 
 template <size_t N>
 const char* pick(const char* const (&lines)[N], uint64_t r) { return lines[r % N]; }
@@ -276,6 +278,23 @@ void FightSystem::armFighter(Fighter& f, Pedestrian& p, uint8_t weapon)
     p.carried = weapon;
     p.carriedRounds = WeaponId(weapon) == WeaponId::Pistol ? 12 : 0;
     f.stance.weapon = stanceWeapon(weapon);
+}
+
+bool FightSystem::tryDisarm(Pedestrian& p, const glm::vec3& playerFeet, bool aimedAt, bool gun)
+{
+    if (!enabled || aimedAt || p.role != Pedestrian::Role::Civilian || p.stationed || p.hidden || !upright(p) || p.inFight)
+        return false;
+    if (flatDist(p.position, playerFeet) > kDisarmRange)
+        return false;
+    const Temper t = temper(p);
+    const bool tough = t == Temper::Trained || (t == Temper::Hothead && ((p.seed >> 5) & 1u) == 0u);
+    if (!tough)
+        return false;
+    engage(p, 0, true, false);
+    if (!npc(p.id))
+        return false;
+    bark(p.id, gun ? pick(kGunGrab, p.seed + uint64_t(m_time)) : pick(kPutItDown, p.seed + uint64_t(m_time)), m_time);
+    return true;
 }
 
 void FightSystem::engage(Pedestrian& p, uint32_t target, bool targetIsPlayer, bool argueFirst)
@@ -1327,8 +1346,30 @@ void FightSystem::land(Fighter& f, Context& ctx, FightEvents& out)
                 best = &p;
             }
         }
-        if (!best)
+        if (!best) {
+            // A whiff at someone right there is still an attempted assault: anyone who saw it
+            // (police included) reacts, not just to blows that land.
+            if (f.move != MoveId::Shove)
+                for (auto& pp : ctx.peds.people()) {
+                    const Pedestrian& p = *pp;
+                    if (!upright(p) || p.state == S::Watching)
+                        continue;
+                    const float d = flatDist(p.position, feet);
+                    if (d > reach + 1.2f || std::abs(p.position.y - feet.y) > 1.0f ||
+                        glm::dot(flatDir(feet, p.position, fwd), fwd) < 0.2f)
+                        continue;
+                    Disturbance dist;
+                    dist.kind = Disturbance::Kind::PersonHit;
+                    dist.position = p.position;
+                    dist.radius = 12.0f;
+                    dist.crime = true;
+                    dist.stars = 1;
+                    dist.what = mi.limb == Limb::Weapon ? "someone swinging a weapon at a person" : "someone throwing punches at a person";
+                    out.disturbances.push_back(dist);
+                    break;
+                }
             return; // whiff
+        }
         if (f.move == MoveId::DoubleLeg) {
             // The shot: grab the legs and drive them down.
             engage(*best, 0, true, false);
