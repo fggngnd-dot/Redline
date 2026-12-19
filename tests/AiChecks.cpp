@@ -17,6 +17,7 @@
 #include "World.h"
 #include "ai/AiScheduler.h"
 #include "ai/CombatBrain.h"
+#include "ai/SearchMap.h"
 #include "ai/TacticalQuery.h"
 #include "services/Services.h"
 
@@ -208,11 +209,51 @@ void squadChecks()
     check(nowBounding == 2, "the other half moves now", nowBounding);
 }
 
+void searchMapChecks()
+{
+    std::printf("Search map\n");
+    // A 40 m building square just east of where the suspect was lost.
+    auto blocked = [](glm::vec2 p) { return p.x > 10.0f && p.x < 50.0f && p.y > -20.0f && p.y < 20.0f; };
+    ai::SearchMap map;
+    map.start({0.0f, 0.0f}, {0.0f, 0.0f}, 0.0f, blocked);
+    check(map.probabilityAt({0.0f, 0.0f}) > map.probabilityAt({8.0f, 8.0f}), "most likely where they were last seen", map.probabilityAt({0, 0}));
+    for (float t = 0.0f; t <= 12.0f; t += 0.1f)
+        map.step(t);
+    check(map.probabilityAt({30.0f, 0.0f}) == 0.0f, "never inside a building", map.probabilityAt({30.0f, 0.0f}));
+    check(map.probabilityAt({-20.0f, 0.0f}) > 0.0f, "spreads out the open way at their pace", map.probabilityAt({-20.0f, 0.0f}));
+    check(map.probabilityAt({-120.0f, 0.0f}) == 0.0f, "but no further than they could have run", map.probabilityAt({-120.0f, 0.0f}));
+    // Behind the building (east side, x 55) is reachable only round it: later than the open side at the same distance.
+    const float behind = map.probabilityAt({56.0f, 0.0f}), open = map.probabilityAt({-56.0f, 0.0f});
+    check(behind < open, "round a building takes longer than the open street", double(behind / std::max(open, 1e-12f)));
+    // Look west from the start: that wedge is cleared and the rest gains.
+    ai::VisionFan fan;
+    fan.eye = {0.0f, 0.0f};
+    fan.dir = {-1.0f, 0.0f};
+    fan.halfAngle = 0.6f;
+    fan.range = 30.0f;
+    fan.reach.assign(7, 30.0f);
+    fan.reach[3] = 8.0f; // a lamp post... no: something solid dead ahead, 8 m out
+    const float eastBefore = map.probabilityAt({0.0f, 24.0f});
+    map.observe(fan);
+    check(map.probabilityAt({-20.0f, 6.0f}) == 0.0f, "what they looked at is cleared", map.probabilityAt({-20.0f, 6.0f}));
+    check(map.probabilityAt({-20.0f, 0.0f}) > 0.0f, "but not behind what blocked the look", map.probabilityAt({-20.0f, 0.0f}));
+    check(map.probabilityAt({0.0f, 24.0f}) > eastBefore, "and the rest gets likelier", double(map.probabilityAt({0.0f, 24.0f}) / std::max(eastBefore, 1e-12f)));
+    check(map.clearedShare() > 0.02f, "some of the area counts as searched (share)", map.clearedShare());
+    // Three searchers go three different ways.
+    glm::vec2 a, b, c;
+    const bool ok = map.pick(1, {0, 0}, a) && map.pick(2, {0, 0}, b) && map.pick(3, {0, 0}, c);
+    const float spread = std::min({glm::length(a - b), glm::length(b - c), glm::length(a - c)});
+    check(ok && spread >= map.settings().claimRadius - 0.01f, "searchers fan out to different spots (closest pair, m)", spread);
+    const glm::vec2 look = map.likelyDirection({0.0f, 0.0f}, 20.0f);
+    check(look.x > -0.3f, "on arrival they look toward where's left, not where was just cleared", look.x);
+}
+
 int main()
 {
     schedulerChecks();
     detourChecks();
     squadChecks();
+    searchMapChecks();
 
     std::printf("Gunfight downtown\n");
     WorldSettings settings;
@@ -339,6 +380,40 @@ int main()
         const ai::Fighter* f = brain->find(target);
         const bool moved = !f || !f->hasCover || glm::length(f->cover.at - coverAt) > 0.5f;
         check(brain->stats().flanked > flankedBefore && moved, "flanked: the officer drops that cover for another", brain->stats().flanked - flankedBefore);
+    }
+
+    // Lose them: Teo is suddenly 250 m away out of sight. The search map takes over.
+    std::printf("Search after losing Teo\n");
+    {
+        const glm::vec3 lostAt = sim.services().wanted().lastKnown();
+        sim.dropPlayerAt(lostAt.x - 250.0f, lostAt.z + 160.0f, 0.0f);
+        int eyesSeen = 0, sweeps = 0, cones = 0;
+        float cleared = 0.0f, widest = 0.0f;
+        bool active = false;
+        std::map<uint32_t, glm::vec2> where;
+        run(sim, idle, 45.0f, [&] {
+            const auto& sv = sim.services();
+            active = active || sv.searchMap().active();
+            cleared = std::max(cleared, sv.searchMap().clearedShare());
+            eyesSeen = std::max(eyesSeen, int(sv.searchEyes().size()));
+            for (const auto& e : sv.searchEyes()) {
+                sweeps += e.sweeping ? 1 : 0;
+                cones += e.fan.reach.size() >= 2 ? 1 : 0;
+                if (const Pedestrian* p = sim.pedestrians().find(e.id))
+                    where[e.id] = glm::vec2(p->position.x, p->position.z);
+            }
+        });
+        for (const auto& [i, pi] : where)
+            for (const auto& [j, pj] : where)
+                widest = std::max(widest, glm::length(pi - pj));
+        std::printf("    searchers %d, cleared %.0f%%, sweeping steps %d, officers spread over %.0f m\n", eyesSeen, double(cleared * 100.0f), sweeps,
+                    double(widest));
+        check(active, "the search map starts once they've lost him", active);
+        check(eyesSeen >= 2, "officers out searching with vision cones", eyesSeen);
+        check(cones > 0, "their cones are cast (rays)", cones);
+        check(cleared > 0.05f, "they clear ground as they look (share of the reachable area)", cleared);
+        check(sweeps > 0, "they stop and look round at each spot", sweeps);
+        check(widest > 15.0f, "they fan out instead of bunching (m between the furthest two)", widest);
     }
 
     if (g_failures)

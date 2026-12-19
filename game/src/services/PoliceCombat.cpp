@@ -121,6 +121,11 @@ void EmergencyServices::squadChatter(ServiceEvents& out, float time)
     // What the squads' coordinators decided, shouted across the street: the
     // player hears the flank coming if they're listening (F.E.A.R.'s squad
     // dialogue did the same job: it tells you the AI is thinking).
+    if (!m_pendingShout.empty() && time - m_lastSquadShout > 3.0f) {
+        m_lastSquadShout = time;
+        say(out, "Officer: \"" + m_pendingShout + "\"");
+        m_pendingShout.clear();
+    }
     if (!m_brain)
         return;
     for (const auto& [squad, e] : m_brain->takeSquadEvents()) {

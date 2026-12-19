@@ -577,6 +577,27 @@ void MapUi::drawWanted(MapPainter& p, const MapLive& live)
         p.discScreen(c, r, col.withAlpha(0.07f), 64);
         p.ringScreen(c, r, 2.0f, col.withAlpha(0.75f), 64);
     }
+    // Vision cones first (under the dots): a soft wedge per searching officer.
+    for (const MapLive::VisionCone& vc : live.cones) {
+        const int rays = int(vc.reach.size());
+        if (rays < 2)
+            continue;
+        const glm::vec2 c = p.view().toScreen(vc.eye);
+        if (p.view().clip && !p.view().inside(c, -60.0f))
+            continue;
+        const float base = std::atan2(vc.dir.y, vc.dir.x);
+        const Rgba fill = vc.torch ? Rgba{1.0f, 0.95f, 0.7f, 0.30f} : col.withAlpha(0.26f);
+        auto rim = [&](int i) {
+            const float a = base - vc.halfAngle + 2.0f * vc.halfAngle * float(i) / float(rays - 1);
+            return p.view().toScreen(vc.eye + glm::vec2(std::cos(a), std::sin(a)) * vc.reach[size_t(i)]);
+        };
+        glm::vec2 prev = rim(0);
+        for (int i = 1; i < rays; ++i) {
+            const glm::vec2 next = rim(i);
+            p.canvas().triangle(c, prev, next, fill);
+            prev = next;
+        }
+    }
     const float dot = 4.5f * std::max(p.view().scale / 0.7f, 1.0f);
     for (const glm::vec2& pos : live.police) {
         const glm::vec2 c = p.view().toScreen(pos);
