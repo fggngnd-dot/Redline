@@ -143,6 +143,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
+    add("gameplay.season_mode", &s.seasonMode);
+    add("gameplay.season_days", &s.seasonDays);
+    add("gameplay.season_month", &s.seasonMonth);
     add("gameplay.action_cameras", &s.actionCameras);
     add("accessibility.subtitles", &s.subtitles);
     add("accessibility.subtitle_size", &s.subtitleSize);

@@ -72,6 +72,7 @@
 #include "CrowdMeshes.h"
 #include "HumanDetail.h"
 #include "Weather.h"
+#include "weather/Seasons.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
@@ -290,7 +291,12 @@ bool writeRadioDemo(const std::string& path)
 //   --storm-here               a mature thunderstorm over the player at the start (--supercell-here: a supercell)
 //   --weather-speed S          the weather clock runs S x game time (default 8); --weather-freeze holds it still
 //   --weather-skip S           run the weather S seconds forward before the first frame
-//   --month M                  the month the weather plays to, 1..12 (default 7)
+//   --month M                  the month the weather plays to, 1..12 (default: the season setting;
+//                              screenshots: July)
+//   --date MM-DD               a fixed date instead (winter S1), e.g. --date 01-20
+//   --snow D                   start with D metres of snow on the ground wherever it is cold enough,
+//                              roads plowed and salted (0.05 a dusting, 0.15 a storm, 0.4 a big one)
+//   --cold C                   push the temperature C degrees (negative: a cold snap)
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
 //   --boat [MODEL]             start at the helm of a boat at the Navel Pier marina (W/S throttle,
@@ -541,6 +547,9 @@ struct Options {
     bool weatherFreeze = false;        // --weather-freeze
     float weatherSkip = 0.0f;          // --weather-skip S
     int month = 0;                     // --month M
+    float date = -1.0f;                // --date MM-DD (day of the year)
+    float snow = -1.0f;                // --snow D (metres)
+    float cold = 0.0f;                 // --cold C
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -1004,6 +1013,13 @@ Options parseOptions(int argc, char** argv)
             o.weatherSkip = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--month") && i + 1 < argc) {
             o.month = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--date") && i + 1 < argc) {
+            if (!sandbox::weather::parseDate(argv[++i], o.date))
+                redline::log::warn(std::string("--date: '") + argv[i] + "' isn't a date (try 01-20)");
+        } else if (!std::strcmp(argv[i], "--snow") && i + 1 < argc) {
+            o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
+        } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
+            o.cold = std::strtof(argv[++i], nullptr);
         } else if ((!std::strcmp(argv[i], "--rebuild") || !std::strcmp(argv[i], "--rebuild-gas")) && i + 2 < argc) {
             o.rebuildGas = !std::strcmp(argv[i], "--rebuild-gas");
             o.rebuildAt = std::strtol(argv[++i], nullptr, 10);
@@ -1537,13 +1553,32 @@ int run(int argc, char** argv)
         }
         return hours[std::clamp(timeOfDay, 0, 3)];
     };
+    // The season clock (weather/Seasons.h): Settings > Gameplay > Seasons.
+    sandbox::weather::SeasonClock seasons;
+    int devMonth = 0; // dev menu: 0 = the setting, 1..12 = that month
+    seasons.mode = sandbox::weather::SeasonMode(std::clamp(settings.seasonMode, 0, 2));
+    seasons.fastGameDaysPerSeason = settings.seasonDays;
+    seasons.fixedMonth = settings.seasonMonth + 1;
     // Kaskaw's weather (weather/WeatherSystem): the sky, rain, fog, wind and
     // lightning come from it. Screenshots hold a fair sky still unless --weather says otherwise.
     {
         sandbox::weather::WeatherSystem& wx = sim.weather();
         sandbox::setActiveWeather(&wx);
-        if (opt.month > 0)
-            wx.setMonth(opt.month);
+        // The date (winter S1): the season setting (your computer's date by
+        // default), unless --month / --date pin it; screenshots stay in July.
+        if (opt.date >= 0.0f) {
+            seasons.mode = sandbox::weather::SeasonMode::Fixed;
+            seasons.fixedDay = opt.date;
+        } else if (opt.month > 0) {
+            seasons.mode = sandbox::weather::SeasonMode::Fixed;
+            seasons.fixedMonth = opt.month;
+        } else if (!opt.screenshots.empty()) {
+            seasons.mode = sandbox::weather::SeasonMode::Fixed;
+            seasons.fixedMonth = 7;
+        }
+        wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
+        if (opt.cold != 0.0f)
+            wx.pushAnomaly(opt.cold);
         if (opt.weatherSpeed >= 0.0f)
             wx.timeScale = opt.weatherSpeed;
         sandbox::weather::Regime regime = sandbox::weather::Regime::Fair;
@@ -1562,6 +1597,12 @@ int run(int argc, char** argv)
             wx.frozen = true;
         if (!opt.weather.empty())
             wx.settleGround();
+        // Snow on the ground: --snow, or for a new game in winter, what a typical
+        // winter day would have lying (a saved game brings its own back).
+        if (opt.snow >= 0.0f)
+            wx.settleSnow(opt.snow);
+        else if (opt.screenshots.empty())
+            wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
     }
     bool stormPending = opt.stormHere > 0; // placed over the player on the first frame (after --player-at)
     bool seaPending = opt.seaWind >= 0.0f;  // --sea: the waves settle round the first frame's camera
@@ -2446,6 +2487,24 @@ int run(int argc, char** argv)
                 dev.addButton("WORLD", "Supercell on me", "A severe, green-black supercell overhead.", [&] {
                     const glm::vec3 f = sim.player().feet();
                     sim.weather().spawnStorm({f.x, f.z}, sandbox::weather::CellKind::Supercell, 0.95f);
+                });
+                // Winter (S1): the date, snow on the ground, cold snaps.
+                dev.addChoice("WORLD", "Month", "The time of year the weather plays to (Settings: the Seasons setting).",
+                              {"Settings", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                               "November", "December"},
+                              [&] { return devMonth; }, [&](int v) { devMonth = v; });
+                dev.addChoice("WORLD", "Snow on the ground", "Puts snow down wherever it's cold enough, with the roads plowed and salted.",
+                              {"Leave it", "None", "A dusting (2 cm)", "A storm's worth (15 cm)", "A big one (40 cm)"}, [] { return 0; },
+                              [&](int v) {
+                                  static const float depths[] = {0.0f, 0.0f, 0.02f, 0.15f, 0.4f};
+                                  if (v > 0)
+                                      sim.weather().settleSnow(depths[std::clamp(v, 0, 4)]);
+                              });
+                dev.addButton("WORLD", "Cold snap", "Arctic air: 8 C colder for a couple of days.", [&] { sim.weather().pushAnomaly(-8.0f); });
+                dev.addButton("WORLD", "Thaw", "A mild spell: 8 C warmer for a couple of days.", [&] { sim.weather().pushAnomaly(8.0f); });
+                dev.addButton("WORLD", "Blizzard", "A north-west gale with heavy snow, right now (colder, too).", [&] {
+                    sim.weather().pushAnomaly(-6.0f);
+                    sim.weather().setRegime(sandbox::weather::Regime::Blizzard, true);
                 });
                 dev.addButton("WORLD", "Skip an hour of weather", "Runs the weather an hour forward (storms move on, the ground dries or soaks).",
                               [&] { sim.weather().advance(3600.0f, peopleHour(), sim.player().feet()); });
@@ -5368,6 +5427,17 @@ int run(int argc, char** argv)
                 // storm darkness and lightning. --rain and the dev menu's Rain/Wet force their own on top.
                 sandbox::weather::WeatherSystem& wx = sim.weather();
                 sim.setHourOfDay(peopleHour());
+                if (devMonth > 0) {
+                    seasons.mode = sandbox::weather::SeasonMode::Fixed;
+                    seasons.fixedDay = -1.0f;
+                    seasons.fixedMonth = devMonth;
+                } else if (!opt.screenshots.empty() || opt.month > 0 || opt.date >= 0.0f) {
+                } else {
+                    seasons.mode = sandbox::weather::SeasonMode(std::clamp(settings.seasonMode, 0, 2));
+                    seasons.fastGameDaysPerSeason = settings.seasonDays;
+                    seasons.fixedMonth = settings.seasonMonth + 1;
+                }
+                wx.setDayOfYear(seasons.dayOfYear(sim.body().clock()));
                 if (stormPending) {
                     stormPending = false;
                     const glm::vec3 f = sim.player().feet();

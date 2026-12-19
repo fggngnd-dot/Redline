@@ -26,7 +26,17 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
 // ~800 m, like the storm reference). Grey: drops are far bigger than light's
 // wavelengths, so every colour fades alike.
-float rainSigma() { return uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0; }
+// Snow (winter S1) hides far more for the same water: NWS calls snow heavy
+// when sight drops under ~400 m, which comes with ~2.5 mm/h of water; light
+// snow (~0.5 mm/h) leaves ~1.5 km. Fitted: 0.0035 S^0.82 per metre.
+uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
+uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+float rainSigma()
+{
+    float s = uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0;
+    if (uSnow.x > 0.02) s += 0.0035 * pow(uSnow.x, 0.82);
+    return s;
+}
 
 // The clustered light grid (Renderer::LightGrid): street lamps, headlights,
 // signs... Each cluster lists the lights that can reach it.
@@ -582,6 +592,7 @@ flat out int vLayer;
 out float vClipW; // distance along the view axis, for the logarithmic depth below
 flat out vec4 vDrawParams;
 flat out float vFade;
+flat out float vNoSnow;
 uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 out vec4 vCurClip;  // unjittered, this frame (motion vectors)
 out vec4 vPrevClip; // where this point was on last frame's screen
@@ -594,6 +605,7 @@ void main()
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
     vFade = aInstExtra.y;
     vec3 position = aPosition, modelNormal = aNormal;
+    vec2 uvOut = aUV;
     if (uSkinned != 0)
         skinVertex(position, modelNormal);
     vec3 worldPos = rotation * position + vec3(aInst0.w, aInst1.w, aInst2.w);
@@ -611,15 +623,28 @@ void main()
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
         const vec3 box = vec3(36.0, 24.0, 36.0);
-        vec3 vel = vec3(uWind.x * 0.8, -9.5, uWind.y * 0.8);
+        // Winter S1: a share of them (uSnow.w) are snowflakes instead, drifting
+        // down at ~1 m/s, tumbling side to side, drawn as soft round flakes.
+        bool flake = fract(aColor.r * 97.13 + 0.31) < uSnow.w;
+        vec3 vel = flake ? vec3(uWind.x * 0.9, -1.1, uWind.y * 0.9) : vec3(uWind.x * 0.8, -9.5, uWind.y * 0.8);
         vec3 seed = aPosition / box + 0.5;
         vec3 p = uSpriteCamera + (fract(seed + (vel * uTime - uSpriteCamera) / box) - 0.5) * box;
-        vec3 dir = normalize(vel);
         vec3 toCam = normalize(uSpriteCamera - p);
-        vec3 side = cross(dir, toCam);
-        side = length(side) > 1e-4 ? normalize(side) : vec3(1.0, 0.0, 0.0);
         float d = length(uSpriteCamera - p);
-        worldPos = p + dir * (0.55 * aUV.y) + side * (0.006 + d * 0.0012) * aUV.x;
+        if (flake) {
+            float ph = aColor.r * 61.7;
+            p += vec3(sin(uTime * 1.3 + ph), 0.0, cos(uTime * 1.1 + ph * 1.7)) * 0.35;
+            vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + vec3(1e-4, 0.0, 0.0));
+            vec3 up = cross(toCam, right);
+            float size = 0.016 + 0.012 * fract(ph) + d * 0.0016; // clumped flakes (2-3 cm, blurred by their fall), never under ~2 pixels
+            worldPos = p + (right * aUV.x + up * (aUV.y * 2.0 - 1.0)) * size;
+            uvOut = vec2(aUV.x, aUV.y * 2.0 - 1.0 + 10.0); // y > 5 tells the pixel shader it's a flake
+        } else {
+            vec3 dir = normalize(vel);
+            vec3 side = cross(dir, toCam);
+            side = length(side) > 1e-4 ? normalize(side) : vec3(1.0, 0.0, 0.0);
+            worldPos = p + dir * (0.55 * aUV.y) + side * (0.006 + d * 0.0012) * aUV.x;
+        }
         normal = toCam;
         if (aColor.r >= uWind.z)
             worldPos = uSpriteCamera - vec3(0.0, 1000.0, 0.0); // not raining this hard: put away
@@ -643,7 +668,8 @@ void main()
     vNormal = normal;
     vAlbedo = pow(aColor, vec3(2.2)); // sRGB -> linear
     vRawColor = aColor;
-    vUV = aUV;
+    vUV = uvOut;
+    vNoSnow = float(uSkinned); // people (skinned) don't wear the ground's snow
     vMaterial = int(aMaterial + 0.5);
     vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
@@ -707,6 +733,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
           MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24;
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
+flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
 const float PI = 3.14159265;
 
 // The scene probe (Renderer::sceneProbe): six square faces of the world
@@ -1306,8 +1333,8 @@ void main()
         roughness = mix(roughness, 0.02, puddle);
         N = normalize(mix(N, vec3(0, 1, 0), puddle));
     } else if (vMaterial == MAT_RAIN) {
-        albedo = vec3(0.55, 0.58, 0.62);
-        roughness = 0.2;
+        albedo = vUV.y > 5.0 ? vec3(0.9, 0.92, 0.95) : vec3(0.55, 0.58, 0.62); // snowflake or raindrop
+        roughness = vUV.y > 5.0 ? 0.9 : 0.2;
         textured = false;
     } else if (vMaterial == MAT_CONCRETE) {
         if (!textured) {
@@ -1416,6 +1443,62 @@ void main()
             applyGrime(albedo, roughness, groundGrime(P));
         }
     }
+    // Winter (S1): slush and black ice on the roads, then snow on whatever faces
+    // up outdoors (not people, glass, lights or water). Deeper snow buries more:
+    // a dusting leaves the grass and dark ground showing in drifts, ~8 cm covers it.
+    if (vMaterial == MAT_ASPHALT && !wall && (uWinter.y > 0.001 || uWinter.z > 0.001)) {
+        float n = valueNoise(P.xz * 0.5);
+        float sl = uWinter.y * smoothstep(0.2, 0.6, n * 0.6 + valueNoise(P.xz * 2.3) * 0.4 + uWinter.y * 0.3);
+        albedo = mix(albedo, vec3(0.2, 0.18, 0.16), sl * 0.85); // grey-brown slush
+        roughness = mix(roughness, 0.18, sl);
+        mirror = max(mirror, sl * 0.35);
+        wet = max(wet, sl);
+        float ic = uWinter.z * smoothstep(0.35, 0.65, valueNoise(P.xz * 0.3) + 0.3 * uWinter.z);
+        albedo *= 1.0 - 0.35 * ic; // black ice: the dark road under a glaze
+        roughness = mix(roughness, 0.04, ic);
+        mirror = max(mirror, ic * 0.7);
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), ic));
+    }
+    bool snowable = vNoSnow < 0.5 && !pane && !grassDraw &&
+        (vMaterial == MAT_PLAIN || vMaterial == MAT_FACADE || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE ||
+         vMaterial == MAT_FOLIAGE || vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_TERRAIN || leaves);
+    if (snowable && N.y > 0.25 && (uSnow.y > 0.0005 || P.y > uWinter.w - 120.0) &&
+        !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
+        float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
+        // Up the Ironbacks it stays white above the season's snow line.
+        float mtn = smoothstep(uWinter.w, uWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
+        float depth = max(uSnow.y, mtn * 0.3);
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * smoothstep(0.5, 0.85, N.y);
+        bool road = vMaterial == MAT_ASPHALT;
+        // Pavements at street level get shovelled, salted and trodden: a wandering
+        // bare strip, grey trampled snow either side, white only along the edges.
+        if (vMaterial == MAT_CONCRETE && P.y < 30.0) {
+            float path = smoothstep(0.35, 0.6, valueNoise(P.xz * 0.35) * 0.7 + n3 * 0.3);
+            cover *= mix(0.08, 1.0, path);
+        }
+        if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
+            cover = min(cover, uWinter.x * smoothstep(0.25, 0.75, n1 * 0.7 + n3 * 0.3 + uWinter.x * 0.5));
+        float fresh = clamp(uSnow.z, 0.0, 1.0);
+        vec3 snowCol = mix(vec3(0.62, 0.63, 0.66), vec3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
+        if (road) snowCol = mix(vec3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
+        // Trees: snow sits on the tops of the boughs, the dark needles and
+        // leaves show beneath (the trees' own snow-laden look comes with them).
+        if (leaves || vMaterial == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
+        if (road) cover *= 0.85;
+        // Fresh snow glitters: single ice crystals catch the light as you move.
+        float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, vec3(13.1, 7.7, 3.3)) * 3.0)));
+        albedo = mix(albedo, snowCol, cover);
+        roughness = mix(roughness, mix(0.72, 0.2, glint), cover);
+        metal = mix(metal, 0.0, cover);
+        mirror *= 1.0 - cover;
+        f0s = mix(f0s, 0.02 + 0.4 * glint, cover);
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), cover * 0.6));
+        texAO = mix(texAO, 1.0, cover * 0.5);
+        wet *= 1.0 - cover;
+    }
+    // Wild grass sinks into deep snow.
+    if (grassDraw && uSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, uSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
     if (uWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
         float d = length(uCameraPos - P);
@@ -1576,7 +1659,9 @@ void main()
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
-        if (vMaterial == MAT_RAIN) // a streak: soft across, fading at both ends
+        if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
+            paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
+        else if (vMaterial == MAT_RAIN) // a streak: soft across, fading at both ends
             paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * (1.0 - abs(vUV.x)) * sin(clamp(vUV.y, 0.0, 1.0) * 3.1416);
     } else if (pane) {
         float Fp = 0.04 + 0.96 * pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 5.0);

@@ -82,13 +82,14 @@ const WeatherSystem::RegimeInfo& WeatherSystem::info(Regime r)
         {"fog", 0.75f, 0.95f, 0.0f, 150.0f, 0.0f, 0.95f, 180.0f, 1.5f, 2.0f, 7.0f},
         {"lake effect", 0.75f, 0.5f, 0.15f, 700.0f, 0.0f, 0.1f, 40.0f, 9.0f, 6.0f, 18.0f},
         {"tropical", 0.9f, 0.6f, 0.3f, 600.0f, 0.5f, 0.2f, 160.0f, 9.0f, 8.0f, 14.0f},
+        {"blizzard", 1.0f, 0.95f, 0.05f, 400.0f, 4.5f, 0.3f, 315.0f, 14.0f, 4.0f, 12.0f},
     };
     return table[int(r)];
 }
 
 const char* regimeName(Regime r)
 {
-    static const char* names[] = {"Fair", "Overcast", "Showery", "Rainy", "Thunderstorms", "Squall line", "Fog", "Lake effect", "Tropical storm"};
+    static const char* names[] = {"Fair", "Overcast", "Showery", "Rainy", "Thunderstorms", "Squall line", "Fog", "Lake effect", "Tropical storm", "Blizzard"};
     return int(r) < int(Regime::Count) ? names[int(r)] : "?";
 }
 
@@ -109,6 +110,9 @@ bool regimeFromName(const std::string& name, Regime& out)
         {"fog", Regime::Fog}, {"foggy", Regime::Fog},
         {"lakeeffect", Regime::LakeEffect}, {"lake", Regime::LakeEffect},
         {"tropical", Regime::Tropical}, {"tropicalstorm", Regime::Tropical}, {"hurricane", Regime::Tropical},
+        // Winter: the same fronts and bands snow when it is cold enough.
+        {"snow", Regime::Rainy}, {"snowy", Regime::Rainy}, {"snowstorm", Regime::Rainy}, {"flurries", Regime::Showery},
+        {"blizzard", Regime::Blizzard}, {"whiteout", Regime::Blizzard},
     };
     for (const Alias& a : aliases)
         if (n == a.key) {
@@ -177,6 +181,142 @@ float WeatherSystem::mountains(glm::vec2 p) const
     return smooth(-3000.0f, -5500.0f, p.x);
 }
 
+// ---- Climate (winter S1) -----------------------------------------------------
+
+namespace {
+// Shy Town's normal daily mean temperature (C) by month, after Chicago's
+// 1991-2020 normals (January 31.6 F high / 18.8 F low, NWS Chicago), and the
+// normal half day-night swing. Indexed by month, centred mid-month.
+constexpr float kMeanC[12] = {-3.8f, -2.0f, 3.4f, 9.4f, 15.3f, 20.8f, 23.6f, 22.7f, 18.6f, 11.9f, 5.0f, -0.9f};
+constexpr float kSwingC[12] = {3.5f, 3.9f, 4.4f, 5.2f, 5.6f, 5.6f, 5.3f, 5.2f, 5.6f, 5.4f, 4.3f, 3.6f};
+constexpr float kMidDay[12] = {15.0f, 45.0f, 74.0f, 105.0f, 135.0f, 166.0f, 196.0f, 227.0f, 258.0f, 288.0f, 319.0f, 349.0f};
+
+float yearCurve(const float* table, float day)
+{
+    day = std::fmod(std::fmod(day, 365.0f) + 365.0f, 365.0f);
+    int hi = 0;
+    while (hi < 12 && kMidDay[hi] <= day)
+        ++hi;
+    const int lo = (hi + 11) % 12;
+    hi %= 12;
+    float span = kMidDay[hi] - kMidDay[lo];
+    float t = day - kMidDay[lo];
+    if (span <= 0.0f)
+        span += 365.0f;
+    if (t < 0.0f)
+        t += 365.0f;
+    const float u = std::clamp(t / span, 0.0f, 1.0f);
+    const float e = u * u * (3.0f - 2.0f * u);
+    return table[lo] + (table[hi] - table[lo]) * e;
+}
+
+int monthOfDay(float day)
+{
+    static const int starts[13] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
+    const int d = std::clamp(int(day), 0, 364);
+    int m = 0;
+    while (m < 11 && d >= starts[m + 1])
+        ++m;
+    return m + 1;
+}
+} // namespace
+
+float WeatherSystem::normalTemperature(float dayOfYear) { return yearCurve(kMeanC, dayOfYear); }
+
+void WeatherSystem::setMonth(int m)
+{
+    m = std::clamp(m, 1, 12);
+    setDayOfYear(kMidDay[m - 1]);
+}
+
+void WeatherSystem::setDayOfYear(float day)
+{
+    m_day = std::fmod(std::fmod(day, 365.0f) + 365.0f, 365.0f);
+    m_month = monthOfDay(m_day);
+}
+
+float WeatherSystem::urbanAt(glm::vec2 p) const
+{
+    if (m_geo.urban)
+        return std::clamp(m_geo.urban(p), 0.0f, 1.0f);
+    // Rough Shy Town: the lakeside stretch round the middle of the island.
+    return smooth(4500.0f, 1500.0f, glm::length(p - glm::vec2(-500.0f, -1500.0f)));
+}
+
+float WeatherSystem::coldFactor(float t) const
+{
+    // Clausius-Clapeyron: air holds ~7% more water per degree. Relative to a
+    // 10 C day, a -5 C day's front drops about a third as much (as snow).
+    return std::clamp(std::exp(0.07f * (t - 10.0f)), 0.25f, 1.0f);
+}
+
+float WeatherSystem::dryTemperature(glm::vec3 p3, float cloudCover) const
+{
+    const glm::vec2 p{p3.x, p3.z};
+    float t = yearCurve(kMeanC, m_day) + m_anomaly;
+    // The day: coldest just before sunrise (~6 AM), warmest mid afternoon
+    // (~3 PM); cloud halves the swing.
+    const float swing = yearCurve(kSwingC, m_day) * (1.0f - 0.55f * std::clamp(cloudCover, 0.0f, 1.0f));
+    const float phase = (m_hour - 15.0f) / 24.0f * 2.0f * kPi;
+    t += swing * (0.75f * std::cos(phase) + 0.25f * std::cos(2.0f * phase));
+    // The regime's air mass: arctic air behind a blizzard and over lake bands,
+    // mild, moist air ahead of a front.
+    {
+        const auto off = [](Regime r) {
+            switch (r) {
+            case Regime::Blizzard: return -6.0f;
+            case Regime::LakeEffect: return -3.5f;
+            case Regime::Rainy: return 1.0f;
+            case Regime::Tropical: return 2.0f;
+            default: return 0.0f;
+            }
+        };
+        const float b = m_next == m_regime ? 0.0f : m_blend;
+        t += glm::mix(off(m_regime), off(m_next), b);
+    }
+    // The lake: never below ~1 C at its surface, it keeps the shore a degree or
+    // two milder in winter and cooler on summer days.
+    const float sd = shore(p);
+    const float lakeside = smooth(3000.0f, 0.0f, std::abs(sd));
+    const float mean = yearCurve(kMeanC, m_day);
+    if (inLake(p) || sd < 0.0f)
+        t = glm::mix(t, std::max(mean + 1.5f, 1.0f), 0.5f);
+    else if (mean < 6.0f)
+        t += 1.4f * lakeside * smooth(6.0f, 0.0f, mean);
+    else
+        t -= 1.2f * lakeside * smooth(10.0f, 15.0f, m_hour) * (1.0f - smooth(19.0f, 21.0f, m_hour));
+    // The city's heat island: about a degree, most at night.
+    const float night = 1.0f - smooth(8.0f, 11.0f, m_hour) * (1.0f - smooth(18.0f, 21.0f, m_hour));
+    t += urbanAt(p) * (0.6f + 1.2f * night);
+    // Height: 6.5 C per km.
+    t -= 0.0065f * std::max(p3.y, 0.0f);
+    return t;
+}
+
+float WeatherSystem::temperatureAt(glm::vec3 p) const { return at(p).temperature; }
+
+float WeatherSystem::snowLine() const
+{
+    // Where the season's mean (with today's cold snap or thaw) drops below
+    // -1 C, at 6.5 C per km; the Ironbacks keep their small summer caps.
+    const float mean = yearCurve(kMeanC, m_day) + 0.5f * m_anomaly;
+    return std::clamp((mean + 1.0f) / 0.0065f, -200.0f, 580.0f);
+}
+
+void WeatherSystem::stepAnomaly(float dtw)
+{
+    // Cold snaps and thaws: a smooth wander over days (two octaves of noise on
+    // the weather clock, so it needs no random draws and stays deterministic),
+    // reaching 5-10 C either way, wider in winter; plus a push (a blizzard's
+    // arctic air, the dev menu) that fades over a couple of days.
+    const float days = m_clock / 86400.0f;
+    const float wander = (noise2(glm::vec2(days / 3.5f, 0.5f), uint32_t(m_seed)) - 0.5f) * 2.0f * 0.75f +
+                         (noise2(glm::vec2(days / 1.2f, 7.5f), uint32_t(m_seed >> 7)) - 0.5f) * 2.0f * 0.25f;
+    const float sigma = glm::mix(4.0f, 8.0f, smooth(15.0f, -2.0f, yearCurve(kMeanC, m_day)));
+    m_push *= std::exp(-std::min(dtw, 3600.0f) / (2.0f * 86400.0f));
+    m_anomaly = std::clamp(sigma * wander + m_push, -18.0f, 14.0f);
+}
+
 int WeatherSystem::tileOf(glm::vec2 p) const
 {
     const float h = m_geo.halfSize;
@@ -218,6 +358,7 @@ void WeatherSystem::step(float dt, float hourOfDay, glm::vec3 focus)
     stepCells(dt, hourOfDay);
     spawnCells(dtw, hourOfDay);
     stepLightning(dt);
+    stepAnomaly(dtw);
     m_groundTimer += dt;
     if (m_groundTimer >= 1.0f) {
         stepGround(m_groundTimer * timeScale, hourOfDay);
@@ -249,6 +390,8 @@ void WeatherSystem::stepRegime(float dtw, float hour)
             m_regimeLen = 3600.0f * range(info(m_regime).minHours, info(m_regime).maxHours);
             if (m_regime == Regime::Squall || m_regime == Regime::Rainy || m_regime == Regime::Tropical)
                 m_spawnDebt = 1.0f; // their system comes in right away
+            if (m_regime == Regime::Blizzard)
+                m_push = std::min(m_push, -5.0f); // arctic air pours in behind the low
         }
         return;
     }
@@ -272,6 +415,8 @@ Regime WeatherSystem::pickNext(float hour)
     const float lake = cold ? 1.0f : 0.0f;
     const float tropical = (m >= 8 && m <= 10) ? 1.0f : 0.0f;
     const float afternoon = (hour >= 11.0f && hour <= 19.0f) ? 1.5f : 0.7f;
+    // Blizzards need a deep winter: a normal daily mean below about -1 C (Dec-Feb in Shy Town).
+    const float deepWinter = smooth(0.0f, -3.0f, normalTemperature(m_day) + 0.5f * m_anomaly);
     float w[int(Regime::Count)] = {};
     switch (m_regime) {
     case Regime::Fair:
@@ -290,6 +435,7 @@ Regime WeatherSystem::pickNext(float hour)
         w[int(Regime::Fog)] = 1.0f * fogSeason;
         w[int(Regime::LakeEffect)] = 2.0f * lake;
         w[int(Regime::Tropical)] = 0.4f * tropical;
+        w[int(Regime::Blizzard)] = 0.6f * deepWinter;
         break;
     case Regime::Showery:
         w[int(Regime::Fair)] = 3.0f;
@@ -302,6 +448,7 @@ Regime WeatherSystem::pickNext(float hour)
         w[int(Regime::Showery)] = 2.0f;
         w[int(Regime::Fog)] = 1.0f * fogSeason;
         w[int(Regime::Fair)] = 0.5f;
+        w[int(Regime::Blizzard)] = 0.8f * deepWinter; // the low deepens behind the snow
         break;
     case Regime::Thunderstorms:
         w[int(Regime::Fair)] = 3.0f;
@@ -326,6 +473,12 @@ Regime WeatherSystem::pickNext(float hour)
         w[int(Regime::Overcast)] = 2.0f;
         w[int(Regime::Showery)] = 2.0f;
         w[int(Regime::Rainy)] = 1.0f;
+        break;
+    case Regime::Blizzard:
+        // Behind it: bitter, clear air, or lake-effect bands off the lake.
+        w[int(Regime::Fair)] = 2.5f;
+        w[int(Regime::Overcast)] = 1.5f;
+        w[int(Regime::LakeEffect)] = 2.0f * lake;
         break;
     default:
         break;
@@ -608,7 +761,9 @@ void WeatherSystem::stepGround(float dtw, float hour)
     for (int z = 0; z < kTiles; ++z)
         for (int x = 0; x < kTiles; ++x) {
             GroundWater& g = m_ground[z * kTiles + x];
-            const glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
+            glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
+            if (m_geo.groundHeight)
+                p.y = m_geo.groundHeight({p.x, p.z});
             const WeatherHere w = at(p);
             const float mm = w.rainRate / 3600.0f * dtw; // mm fallen this step
             // Drying: about 40 minutes in sun and a breeze, hours under cloud, slowest at night.
@@ -625,6 +780,174 @@ void WeatherSystem::stepGround(float dtw, float hour)
             const float target = roadFilmDepth(w.rainRate);
             g.film += (target - g.film) * std::min(1.0f, dtw / (target > g.film ? 90.0f : 240.0f));
             g.storage = std::max(0.0f, g.storage + mm - g.storage * dtw / (6.0f * 3600.0f) - 2.0f * dtw / 3600.0f);
+            stepSnow(g, w, urbanAt({p.x, p.z}), dtw, sun);
+        }
+}
+
+// ---- Snow on the ground and the roads (winter S1) -----------------------------
+//
+// Per tile, on the weather clock:
+//   - Open ground and roofs: snow falls at a density set by the temperature
+//     (Hedstrom & Pomeroy: 50 + 1.7 (T + 15)^1.5 kg/m3, ~12:1 on an average
+//     day, 5:1 wet, 20-30:1 in the cold), settles toward 250-450 kg/m3 over
+//     days, melts by degree-days (3.5 mm per C per day, more in sun and rain,
+//     faster on city pavement) and goes grey and crusted as it ages.
+//   - Roads: traffic packs the snow; plows push it to the kerbs past ~2 inches
+//     (Shy Town's crews: the city's arterials first; country roads less
+//     often); salt (spread as soon as it snows in the city) turns snow to
+//     slush down to about 15 F (-9.4 C); slush drains away or, when it gets
+//     cold again without enough salt, freezes into black ice. S4 replaces the
+//     abstract crews here with real trucks.
+void WeatherSystem::stepSnow(GroundWater& g, const WeatherHere& w, float urban, float dtw, float sun)
+{
+    const float T = w.temperature;
+    const float hours = dtw / 3600.0f;
+    const float snowMM = w.snowRate * hours;
+    const float rainMM = w.rainRate * hours;
+    // ---- Open ground ----
+    if (snowMM > 0.0f) {
+        const float rho = std::clamp(50.0f + 1.7f * std::pow(std::max(T + 15.0f, 0.0f), 1.5f), 50.0f, 250.0f);
+        g.snowDepth += snowMM / rho;
+        g.snowWater += snowMM;
+        g.fresh = std::min(1.0f, g.fresh + snowMM / 0.8f); // a millimetre of water (a centimetre of snow) whitens it again
+    }
+    if (g.snowWater > 0.0f) {
+        float rho = g.snowWater / std::max(g.snowDepth, 1e-4f);
+        // Settling: toward 250 kg/m3 in the cold, 450 when it is thawing, over a couple of days.
+        const float target = T > -1.0f ? 450.0f : 250.0f;
+        const float tau = (T > -1.0f ? 0.6f : 2.5f) * 86400.0f;
+        if (rho < target)
+            rho += (target - rho) * std::min(dtw / tau, 1.0f);
+        // Melt.
+        float melt = 0.0f;
+        if (T > 0.0f)
+            melt += 3.5f * T * dtw / 86400.0f * (1.0f + 0.6f * urban);
+        melt += 4.0f * sun * dtw / 86400.0f * smooth(-4.0f, 1.0f, T) * (1.0f - 0.5f * g.fresh); // old snow soaks up the sun
+        melt += rainMM * std::max(T, 0.0f) / 80.0f + rainMM * 0.15f; // rain on snow
+        melt = std::min(melt, g.snowWater);
+        g.snowWater -= melt;
+        if (g.snowWater < 0.02f && snowMM <= 0.0f) { // the last traces gone (not the first flakes of a new fall)
+            g.snowWater = g.snowDepth = 0.0f;
+        } else {
+            g.snowDepth = g.snowWater / rho;
+        }
+        if (melt > 0.0f) // melt water runs off: wet ground, puddles in the city
+            g.wet = std::min(1.0f, g.wet + melt / 0.5f);
+        // Ageing: grey and crusted in about a day and a half, faster in the city's grime.
+        g.fresh = std::max(0.0f, g.fresh - dtw / (86400.0f * (1.5f - 0.9f * urban)) - (T > 0.0f ? dtw / 43200.0f : 0.0f));
+    } else {
+        g.fresh = 0.0f;
+    }
+    // ---- Roads ----
+    const bool city = urban > 0.25f;
+    g.roadSnow += snowMM;
+    // Salt: the city's spreaders go out as soon as it snows (and onto ice);
+    // country roads see a little on the highways. It washes off over a day.
+    const float saltTarget = city ? 1.0f : 0.35f;
+    if ((snowMM > 0.0f && w.snowRate > 0.15f) || g.ice > 0.2f || (g.slush > 0.5f && T < 0.0f))
+        g.salt = std::min(saltTarget, g.salt + dtw / ((city ? 1.5f : 4.0f) * 3600.0f));
+    g.salt = std::max(0.0f, g.salt - dtw / (30.0f * 3600.0f) - rainMM * 0.03f);
+    // Plows: past ~2 inches (5 mm of water) in the city, ~4 inches out in the country.
+    {
+        const float trigger = city ? 5.0f : 10.0f;
+        const float every = (city ? 1.5f : 4.0f) * 3600.0f;
+        if (g.roadSnow > trigger) {
+            const float moved = (g.roadSnow - 1.0f) * std::min(dtw / every, 1.0f);
+            g.roadSnow -= moved;
+            g.berm += moved;
+        }
+    }
+    // Salt and warmth turn the snow on the road to slush.
+    {
+        float toSlush = 0.0f;
+        if (T > -9.4f)
+            toSlush += g.salt * (1.5f + 0.35f * (T + 9.4f)) * hours; // mm per hour
+        if (T > 0.0f)
+            toSlush += (3.5f * T * dtw / 86400.0f + 6.0f * sun * dtw / 86400.0f) * 2.0f; // dark asphalt in the sun
+        toSlush += 0.4f * urban * hours * smooth(-8.0f, -2.0f, T);                  // tyres churn it
+        toSlush = std::min(toSlush, g.roadSnow);
+        g.roadSnow -= toSlush;
+        g.slush += toSlush;
+    }
+    // Slush drains, splashes off and dries (hours); it keeps the road wet.
+    if (g.slush > 0.0f) {
+        const float gone = g.slush * std::min(dtw / ((T > 0.0f ? 2.0f : 5.0f) * 3600.0f), 1.0f) + 0.1f * hours * urban;
+        g.slush = std::max(0.0f, g.slush - gone);
+        g.wet = std::max(g.wet, smooth(0.0f, 0.6f, g.slush));
+    }
+    // Black ice: slush or a wet road freezing with too little salt to stop it.
+    {
+        const float brine = g.salt * smooth(-12.0f, -6.0f, T); // salt stops working below ~15 F
+        if (T < -0.5f && brine < 0.6f) {
+            const float water = g.slush + g.wet * 0.3f;
+            const float freeze = std::min(1.0f, hours * (0.5f + 0.15f * (-T))) * (1.0f - brine);
+            g.ice = std::min(1.0f, g.ice + smooth(0.0f, 0.8f, water) * freeze);
+            g.slush = std::max(0.0f, g.slush - g.slush * freeze);
+        }
+        if (T > 0.5f || brine > 0.6f)
+            g.ice = std::max(0.0f, g.ice - hours * (0.6f + 0.3f * std::max(T, 0.0f) + brine));
+    }
+    // Plowed ridges along the kerbs melt like the open ground (slowly: dense, dirty).
+    if (g.berm > 0.0f) {
+        float m = T > 0.0f ? 2.0f * T * dtw / 86400.0f : 0.0f;
+        m += 2.0f * sun * dtw / 86400.0f * smooth(-4.0f, 1.0f, T);
+        g.berm = std::max(0.0f, g.berm - m);
+    }
+    if (g.roadSnow < 0.01f && snowMM <= 0.0f)
+        g.roadSnow = 0.0f;
+}
+
+SnowHere WeatherSystem::snowAt(glm::vec3 p) const
+{
+    const GroundWater& g = groundAt(p);
+    SnowHere s;
+    s.depth = g.snowDepth;
+    // A dusting (under a centimetre) leaves grass and dark ground showing;
+    // about 8 cm buries it all.
+    s.cover = smooth(0.0f, 0.08f, g.snowDepth);
+    s.fresh = g.fresh;
+    s.roadCover = smooth(0.0f, 2.5f, g.roadSnow);
+    s.slush = smooth(0.0f, 1.5f, g.slush);
+    s.ice = std::clamp(g.ice, 0.0f, 1.0f);
+    // The ridges: a block's kerbs take the snow off ~7 m of road each side,
+    // packed to ~500 kg/m3, heaped about twice as high as it is wide.
+    s.berm = std::min(g.berm / 500.0f * 7.0f, 1.4f);
+    s.temperature = at(p).temperature;
+    return s;
+}
+
+void WeatherSystem::settleSnow(float depth)
+{
+    const float h = m_geo.halfSize;
+    const float tile = 2.0f * h / kTiles;
+    for (int z = 0; z < kTiles; ++z)
+        for (int x = 0; x < kTiles; ++x) {
+            GroundWater& g = m_ground[z * kTiles + x];
+            glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
+            if (m_geo.groundHeight)
+                p.y = m_geo.groundHeight({p.x, p.z});
+            const WeatherHere w = at(p);
+            if (depth <= 0.0f || (w.temperature > 3.0f && p.y < snowLine())) {
+                g.snowWater = g.snowDepth = g.fresh = g.roadSnow = g.slush = g.ice = g.salt = g.berm = 0.0f;
+                continue;
+            }
+            // More up the mountains (colder, more of it falls as snow and stays).
+            const float d = depth * (1.0f + 0.004f * std::max(p.y - 150.0f, 0.0f));
+            const float rho = 140.0f;
+            g.snowDepth = d;
+            g.snowWater = d * rho;
+            g.fresh = w.snowRate > 0.05f ? 1.0f : 0.6f;
+            const float urban = urbanAt({p.x, p.z});
+            const bool city = urban > 0.25f;
+            // The crews have been round: city streets plowed and salted to slush,
+            // country roads plowed once and packed.
+            const float onRoad = std::min(g.snowWater, city ? 1.0f : 4.0f);
+            g.roadSnow = city ? onRoad * (w.snowRate > 0.05f ? 1.0f : 0.3f) : onRoad;
+            g.slush = city && w.temperature > -9.4f ? 1.2f : 0.0f;
+            g.salt = city ? 0.9f : 0.3f;
+            g.berm = g.snowWater * (city ? 0.9f : 0.6f);
+            g.ice = 0.0f;
+            g.wet = std::max(g.wet, city ? 0.6f : 0.2f);
         }
 }
 
@@ -650,7 +973,7 @@ float WeatherSystem::groundWaterAt(glm::vec3 p) const { return smooth(15.0f, 50.
 
 // ---- What the weather is at a place ------------------------------------------
 
-void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore) const
+void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& rainCore, float cold, float lakeBoost) const
 {
     const float s = c.strength();
     if (s <= 0.0f)
@@ -753,6 +1076,10 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
             outflow += (d / dist) * (rainStage * s * smooth(0.9f * r, 0.2f * r, dist) * 0.35f * speed);
         }
     }
+    // Cold air holds little water: fronts and showers drop far less in winter
+    // (as snow). Lake bands are the exception: the colder the air over the
+    // open lake, the harder they snow.
+    rain *= c.kind == CellKind::LakeBand ? lakeBoost : cold;
     w.cloudCover = 1.0f - (1.0f - w.cloudCover) * (1.0f - std::clamp(cover, 0.0f, 1.0f));
     w.stratus = std::max(w.stratus, flat);
     w.towering = std::max(w.towering, tower);
@@ -811,9 +1138,26 @@ WeatherHere WeatherSystem::at(glm::vec3 p3) const
         wind += glm::vec2(sign * 4.0f, 0.0f) * afternoon * strip * (m_regime == Regime::Fair ? 1.0f - b : b);
     }
     w.wind = glm::vec3(wind.x, 0.0f, wind.y);
+    // The temperature before the precipitation (winter S1): it decides how much
+    // water the air can drop, and whether it falls as rain or snow.
+    const float t0 = dryTemperature(p3, w.cloudCover);
+    const float cold = coldFactor(t0);
+    const float lakeBoost = 1.0f + 0.8f * smooth(-2.0f, -12.0f, t0);
+    w.rainRate *= cold;
     float rainCore = 0.0f;
     for (const Cell& c : m_cells)
-        cellAt(c, p, w, rainCore);
+        cellAt(c, p, w, rainCore, cold, lakeBoost);
+    // Rain or snow: precipitation cools the air toward its wet-bulb temperature
+    // (melting and evaporating flakes take heat), so heavy precipitation turns
+    // over to snow a degree or two above freezing. All snow at or below about
+    // 0.3 C, all rain above about 2.2 C, sleet and wet snow between.
+    {
+        const float precip = w.rainRate;
+        w.temperature = t0 - 1.6f * smooth(0.3f, 6.0f, precip) * smooth(-3.0f, 1.0f, t0) * (1.0f - smooth(6.0f, 9.0f, t0));
+        w.snowFraction = smooth(2.2f, 0.3f, w.temperature); // what would fall here (0 with nothing falling too, by snowRate)
+        w.snowRate = precip * w.snowFraction;
+        w.rainRate = precip - w.snowRate;
+    }
     w.cloudCover = std::clamp(w.cloudCover, 0.0f, 1.0f);
     // Under heavy rain the cloud base comes right down.
     w.cloudBase = glm::mix(w.cloudBase, std::min(w.cloudBase, 450.0f), smooth(2.0f, 30.0f, w.rainRate));
@@ -873,7 +1217,7 @@ void WeatherSystem::save(std::ostream& f) const
 {
     const std::streamsize precision = f.precision(9);
     f << "weather " << int(m_regime) << ' ' << int(m_next) << ' ' << m_blend << ' ' << m_regimeAge << ' ' << m_regimeLen << ' '
-      << m_clock << ' ' << m_month << ' ' << m_rng << ' ' << m_nextId << '\n';
+      << m_clock << ' ' << m_month << ' ' << m_rng << ' ' << m_nextId << ' ' << m_day << ' ' << m_push << '\n';
     for (const Cell& c : m_cells)
         f << "wcell " << c.id << ' ' << int(c.kind) << ' ' << c.pos.x << ' ' << c.pos.y << ' ' << c.vel.x << ' ' << c.vel.y << ' '
           << c.axis.x << ' ' << c.axis.y << ' ' << c.radius << ' ' << c.length << ' ' << c.peakRain << ' ' << c.severity << ' '
@@ -882,6 +1226,9 @@ void WeatherSystem::save(std::ostream& f) const
         const GroundWater& g = m_ground[i];
         if (g.wet > 0.001f || g.puddles > 0.001f || g.storage > 0.01f || g.film > 0.001f)
             f << "wground " << i << ' ' << g.wet << ' ' << g.puddles << ' ' << g.film << ' ' << g.storage << '\n';
+        if (g.snowWater > 0.01f || g.roadSnow > 0.01f || g.slush > 0.01f || g.ice > 0.001f || g.salt > 0.001f || g.berm > 0.01f)
+            f << "wsnow " << i << ' ' << g.snowWater << ' ' << g.snowDepth << ' ' << g.fresh << ' ' << g.roadSnow << ' ' << g.slush << ' '
+              << g.ice << ' ' << g.salt << ' ' << g.berm << '\n';
     }
     f.precision(precision);
 }
@@ -899,6 +1246,13 @@ bool WeatherSystem::loadLine(const std::string& line)
         m_regime = Regime(std::clamp(r, 0, int(Regime::Count) - 1));
         m_next = Regime(std::clamp(n, 0, int(Regime::Count) - 1));
         m_rng = rng;
+        float day = 0.0f;
+        if (s >> day) {
+            setDayOfYear(day);
+            s >> m_push;
+        } else {
+            setMonth(m_month); // an older save: the middle of its month
+        }
         m_cells.clear();
         m_flashes.clear();
         for (GroundWater& g : m_ground)
@@ -919,8 +1273,21 @@ bool WeatherSystem::loadLine(const std::string& line)
     if (what == "wground") {
         int i = -1;
         GroundWater g;
-        if ((s >> i >> g.wet >> g.puddles >> g.film >> g.storage) && i >= 0 && i < kTiles * kTiles)
-            m_ground[i] = g;
+        if ((s >> i >> g.wet >> g.puddles >> g.film >> g.storage) && i >= 0 && i < kTiles * kTiles) {
+            GroundWater& t = m_ground[i];
+            t.wet = g.wet, t.puddles = g.puddles, t.film = g.film, t.storage = g.storage;
+        }
+        return true;
+    }
+    if (what == "wsnow") {
+        int i = -1;
+        GroundWater g;
+        if ((s >> i >> g.snowWater >> g.snowDepth >> g.fresh >> g.roadSnow >> g.slush >> g.ice >> g.salt >> g.berm) && i >= 0 &&
+            i < kTiles * kTiles) {
+            GroundWater& t = m_ground[i];
+            t.snowWater = g.snowWater, t.snowDepth = g.snowDepth, t.fresh = g.fresh, t.roadSnow = g.roadSnow;
+            t.slush = g.slush, t.ice = g.ice, t.salt = g.salt, t.berm = g.berm;
+        }
         return true;
     }
     return false;
