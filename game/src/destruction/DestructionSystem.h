@@ -58,7 +58,8 @@ struct DestructionEvent {
         SmokeAlarm, // its smoke alarm goes off
         Flashover,  // a room went up: the whole room alight
         GlassOut,   // windows failed in the heat
-        FireOut     // a room's fire is out
+        FireOut,    // a room's fire is out
+        Splash      // a water tower's tank burst on the ground (size: litres / 1000)
     };
     Kind kind = Kind::Snap;
     glm::vec3 position{0.0f};
@@ -167,6 +168,8 @@ public:
 
     void step(float dt, PedestrianSystem* people, const glm::vec3& playerPos, float& playerDamage, glm::vec3& playerPush);
     std::vector<DestructionEvent> takeEvents();
+    // Events from elsewhere (hero collapses: HeroSystem) for the same dust and sounds.
+    void addEvents(const std::vector<DestructionEvent>& events) { m_events.insert(m_events.end(), events.begin(), events.end()); }
     // Chunks of the city whose meshes and collision must be rebuilt (a building left them).
     std::vector<redline::ChunkCoord> takeChunkRebuilds();
 

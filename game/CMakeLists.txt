@@ -207,6 +207,14 @@ add_library(RedlineGame STATIC
     src/fuel/FuelSystem.h
     src/fuel/FuelView.cpp
     src/fuel/FuelView.h
+    src/destruction/HeroBake.cpp
+    src/destruction/HeroBake.h
+    src/destruction/HeroModels.cpp
+    src/destruction/HeroModels.h
+    src/destruction/HeroSystem.cpp
+    src/destruction/HeroSystem.h
+    src/destruction/HeroView.cpp
+    src/destruction/HeroView.h
     src/construction/Construction.cpp
     src/construction/Construction.h
     src/construction/ConstructionView.cpp
@@ -261,6 +269,11 @@ add_library(RedlineGame STATIC
     src/map/MapPlaces.h
     src/map/MapRoute.cpp
     src/map/MapRoute.h
+    src/roads/RoadMeshes.cpp
+    src/roads/RoadMeshes.h
+    src/roads/RoadNetwork.cpp
+    src/roads/RoadNetwork.h
+    src/roads/RoadPlan.cpp
     src/map/MapUi.cpp
     src/hud/Hud.cpp
     src/hud/Hud.h
@@ -350,3 +363,8 @@ endforeach()
 # The handling file is read from the repository while it exists (a build of a
 # local clone), so tuning a car there is live and kept by git.
 target_compile_definitions(RedlineGame PRIVATE REDLINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+# Bakes the hero collapses (destruction/HeroModels.h) into assets/collapses/ (run by hand, results committed).
+add_executable(RedlineBakeHeroes ${CMAKE_SOURCE_DIR}/tools/bake/BakeHeroes.cpp)
+target_link_libraries(RedlineBakeHeroes PRIVATE RedlineGame)
+set_target_properties(RedlineBakeHeroes PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
