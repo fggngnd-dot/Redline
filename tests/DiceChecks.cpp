@@ -509,15 +509,15 @@ void checkGame()
     if (Game* now = t.game(); now && t.sim->dice().playerIn()) {
         t.playing = false;
         t.until([&] { return !t.sim->dice().playerIn() || (now->pot.riding(100) == 0 && now->phase == Phase::Stake); }, 90.0f);
-        const int net = t.sim->dice().playerNet();
-        // (If the next hand's stake is already down when the wait ends, that money has left the
-        // wallet but isn't won or lost yet: the game counts it only when it's settled.)
-        const int down = t.sim->dice().playerIn() ? now->pot.riding(100) : 0;
-        if (t.wallet - had + down != net)
-            std::printf("      wallet %+d, game says %+d, still down %d\n", t.wallet - had, net, down);
-        check(t.wallet - had + down == net, "his wallet moved by what the game says he's up or down", net);
+        // Squared up once he's left: any stake still down when he walks off stays on the
+        // ground, and the game takes it off what he's up or down then (a stake put down
+        // mid-hand isn't counted until it's settled, so the books only agree at the end).
         const uint32_t jumpers = uint32_t(t.sim->dice().jump().who.size());
         t.leave();
+        const int net = t.sim->dice().playerNet();
+        if (t.wallet - had != net)
+            std::printf("      wallet %+d, game says %+d\n", t.wallet - had, net);
+        check(t.wallet - had == net, "his wallet moved by what the game says he's up or down", net);
         check(!t.sim->dice().playerIn(), "F walks away", jumpers);
         t.until([&] { return t.sim->player().diceStance.blend <= 0.0f; }, 3.0f);
         const glm::vec3 from = t.sim->player().feet();
