@@ -62,7 +62,9 @@ float HullModel::halfWidthAt(const Station& st, float y)
     return st.sheer;
 }
 
-HullModel buildHull(const HullShape& shape)
+namespace {
+
+HullModel buildSingleHull(const HullShape& shape)
 {
     HullModel h;
     h.shape = shape;
@@ -134,14 +136,53 @@ HullModel buildHull(const HullShape& shape)
     return h;
 }
 
+} // namespace
+
+HullModel buildHull(const HullShape& shape)
+{
+    HullModel one = buildSingleHull(shape);
+    if (shape.hulls <= 1)
+        return one;
+    // Catamarans and pontoons: the same hull side by side, `hullSpacing` apart.
+    HullModel h = one;
+    h.vertices.clear();
+    h.triangles.clear();
+    for (int k = 0; k < shape.hulls; ++k) {
+        const float x = (float(k) - float(shape.hulls - 1) * 0.5f) * shape.hullSpacing;
+        const uint16_t base = uint16_t(h.vertices.size());
+        for (const glm::vec3& v : one.vertices)
+            h.vertices.push_back(v + glm::vec3(x, 0.0f, 0.0f));
+        for (HullTriangle t : one.triangles) {
+            t.a = uint16_t(t.a + base), t.b = uint16_t(t.b + base), t.c = uint16_t(t.c + base);
+            h.triangles.push_back(t);
+        }
+    }
+    h.beam = shape.beam + shape.hullSpacing * float(shape.hulls - 1);
+    h.collisionPoints = h.vertices;
+    return h;
+}
+
 float ittcFriction(float reynolds)
 {
     const float l = std::log10(std::max(reynolds, 1.0e5f)) - 2.0f;
     return 0.075f / (l * l);
 }
 
-float SeaSampler::height(glm::vec2 xz) { return water.heightAt(xz); }
-glm::vec3 SeaSampler::velocity(glm::vec2 xz) { return water.velocityAt(xz); }
+float SeaSampler::height(glm::vec2 xz)
+{
+    if (!wakes)
+        return water.heightAt(xz);
+    return water.heightAt(xz, nullptr, 0.0f, false) + wakeHeight(wakes->data(), wakes->size(), xz);
+}
+
+glm::vec3 SeaSampler::velocity(glm::vec2 xz)
+{
+    if (!wakes)
+        return water.velocityAt(xz);
+    glm::vec3 w(0.0f);
+    wakeHeight(wakes->data(), wakes->size(), xz, nullptr, &w);
+    return water.velocityAt(xz, 0.0f, false) + w;
+}
 
 HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler& water, const HydroTuning& tuning,
                        HydroMemory& memory, float dt)
@@ -284,6 +325,18 @@ HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler
         memory.wetArea[t] = wetArea;
     }
     out.displaced = std::max(out.buoyancy.y, 0.0f) / rhoG;
+    {
+        // The waves the hull makes: drag along the way it moves through the water.
+        glm::vec3 v = pose.velocity - flowHere;
+        v.y = 0.0f;
+        const float speed = glm::length(v);
+        if (speed > 0.05f && out.displaced > 0.0f) {
+            const float fn = speed / std::sqrt(9.81f * hull.length);
+            const float x = fn / 0.55f;
+            const float share = tuning.waveMaking * fn * fn * fn * fn * std::exp(-x * x * x * x);
+            out.force -= v / speed * (share * rhoG * out.displaced);
+        }
+    }
     out.buoyancyCentre = buoyY > 1e-3f ? buoyMoment / buoyY : pose.centreOfMass;
     return out;
 }

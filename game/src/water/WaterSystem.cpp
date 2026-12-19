@@ -1,5 +1,7 @@
 #include "WaterSystem.h"
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -114,12 +116,30 @@ float WaterSystem::exposureAt(glm::vec2 xz)
     return glm::mix(glm::mix(a, b, t.x), glm::mix(c, d, t.x), t.y);
 }
 
-float WaterSystem::heightAt(glm::vec2 xz, glm::vec3* normal, float ahead)
+float WaterSystem::heightAt(glm::vec2 xz, glm::vec3* normal, float ahead, bool wakes)
 {
-    return m_geo.stillLevel + elevation(m_surface, xz, exposureAt(xz), ahead, normal);
+    float h = m_geo.stillLevel + elevation(m_surface, xz, exposureAt(xz), ahead, normal);
+    if (wakes && m_wakes.size() > 0) {
+        m_wakes.ringsNear(xz, 0.0f, 0, clock() + double(ahead), m_ringScratch);
+        glm::vec2 slope(0.0f);
+        h += wakeHeight(m_ringScratch.data(), m_ringScratch.size(), xz, normal ? &slope : nullptr);
+        if (normal && !m_ringScratch.empty())
+            *normal = glm::normalize(*normal / std::max(normal->y, 1e-3f) - glm::vec3(slope.x, 0.0f, slope.y));
+    }
+    return h;
 }
 
-glm::vec3 WaterSystem::velocityAt(glm::vec2 xz, float ahead) { return orbitalVelocity(m_surface, xz, exposureAt(xz), ahead); }
+glm::vec3 WaterSystem::velocityAt(glm::vec2 xz, float ahead, bool wakes)
+{
+    glm::vec3 v = orbitalVelocity(m_surface, xz, exposureAt(xz), ahead);
+    if (wakes && m_wakes.size() > 0) {
+        m_wakes.ringsNear(xz, 0.0f, 0, clock() + double(ahead), m_ringScratch);
+        glm::vec3 w(0.0f);
+        wakeHeight(m_ringScratch.data(), m_ringScratch.size(), xz, nullptr, &w);
+        v += w;
+    }
+    return v;
+}
 
 glm::vec2 WaterSystem::windOver(glm::vec2 wind) const
 {
@@ -155,6 +175,7 @@ void WaterSystem::step(float dt, glm::vec2 wind, float severity, glm::vec3 focus
     }
     m_target = seaTarget(wind, m_referenceFetch, severity);
     m_slots.step(dt, m_target);
+    m_wakes.expire(clock());
     m_origin = (glm::floor(f / kExposureCell) - float(kExposureGrid / 2)) * kExposureCell;
     m_surface = m_slots.surface(m_origin);
     m_refetchBudget = 12;
