@@ -6,7 +6,9 @@
 // riding on tow trucks' flatbeds (main.cpp draws those with the other cars),
 // potholes and their patches, a road crew's cones, hot patch and arrow board,
 // the animal control officer's catch pole, ComEdy line trucks' booms, bucket
-// and outriggers, and the rats, their burrows and the baiter's bait.
+// and outriggers, the rats, their burrows and the baiter's bait, and the
+// building sites' excavators and contractors' trucks (dump bodies, mixer
+// drums, boom truck cranes).
 
 #include <redline/Mesh.h>
 #include <redline/Overlay.h>
@@ -15,6 +17,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sandbox {
@@ -53,6 +56,13 @@ private:
     std::unique_ptr<redline::Mesh> m_cone, m_hole, m_patch, m_fill, m_arrow, m_pole;
     std::unique_ptr<redline::Mesh> m_turret, m_boomLower, m_boomUpper, m_bucket, m_outrigger, m_rat, m_burrow, m_bait;
     float potholeDistance = 120.0f;
+    // Building sites: the excavator, the contractors' trucks' moving parts.
+    void buildSiteMeshes();
+    void drawSites(const Simulation& sim, float blend, const glm::vec3& viewPos, float time, std::vector<redline::MeshInstance>& out);
+    std::unique_ptr<redline::Mesh> m_exTracks, m_exHouse, m_exBoom, m_exStick, m_exBucket, m_dirt;
+    std::unique_ptr<redline::Mesh> m_dumpBody, m_dumpLoad, m_drum, m_chute, m_craneTurret, m_craneBoom, m_hook, m_rope, m_liftLoad;
+    std::unordered_map<uint32_t, float> m_drumAngle; // by traffic agent id
+    float m_lastTime = 0.0f;
 };
 
 } // namespace sandbox::city

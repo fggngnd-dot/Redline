@@ -311,7 +311,7 @@ bool writeRadioDemo(const std::string& path)
 //   --showroom                 line every car model up along the street by the start
 //   --city-crew K N            at frame N send a city crew to where you stand: 0 garbage truck, 1 street sweeper,
 //                              2 parking aide, 3 tow truck for the nearest parked car, 4 pothole crew, 5 animal control
-//                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter (city/CityServices.h)
+//                              for the nearest dog left on its own, 6 ComEdy line crew, 7 rat baiter, 8 the nearest building site's crew (city/CityServices.h)
 //   --go X Z                   put the player on foot at X Z (world metres) at frame 2
 //   --city-cam F WHO D A H     from frame F, a screenshot camera on the newest city crew: WHO 0 its truck, 1 its
 //                              first worker; D metres away, A degrees round from its front, H metres up
@@ -529,7 +529,7 @@ struct Options {
     int wanted = 0;
     long carFireAt = -1;
     long crashDemo = -1;
-    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter
+    int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew
     long cityCrewAt = -1;
     bool hasGo = false;  // --go X Z: put the player here at frame 2 (screenshots)
     float goX = 0.0f, goZ = 0.0f;
@@ -2279,6 +2279,9 @@ int run(int argc, char** argv)
             });
             dev.addButton("CITY SERVICES", "Send the rat baiter", "Bureau of Rodent Relations baits the burrows on the rattiest block near you.", [&] {
                 frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Rodent) ? "Rat baiter on the way" : "No rat burrows near here");
+            });
+            dev.addButton("CITY SERVICES", "Send the building site crew", "Whatever the nearest building site's stage still needs: excavator, dump truck, ready-mix, boom truck, builders.", [&] {
+                frontEnd.dev().notify(sim.sendCityCrew(sandbox::city::CrewKind::Construction) ? "Site crew on the way" : "No building site near here");
             });
             dev.addButton("CITY SERVICES", "Tow the nearest parked car", "", [&] {
                 frontEnd.dev().notify(sim.towNearestCar() ? "Tow truck on its way" : "No parked car within 60 m");

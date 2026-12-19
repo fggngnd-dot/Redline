@@ -37,6 +37,11 @@
 #include <unordered_set>
 #include <vector>
 
+namespace sandbox::construction {
+class ConstructionSystem;
+struct Site;
+} // namespace sandbox::construction
+
 namespace sandbox::city {
 
 enum class CrewKind : uint8_t {
@@ -48,6 +53,7 @@ enum class CrewKind : uint8_t {
     AnimalControl, // Animal Scare & Control: a kennel van and an officer, for a dog left on its own
     LineCrew,    // ComEdy Electric: a bucket truck, a lineman up the pole and a groundman
     Rodent,      // Bureau of Rodent Relations: a pickup and a baiter, for a block with rats
+    Construction, // a building site's trucks and trades: dump truck, mixer, boom truck, builders' pickup
     Count
 };
 const char* crewName(CrewKind k);
@@ -139,7 +145,48 @@ struct Crew {
     // Rodent crew: the burrows on the block, and how many are baited.
     std::vector<glm::vec2> burrows;
     int burrowsDone = 0;
+
+    // Construction: the site (construction::Site::id), what this truck brings (a construction::Need
+    // bit: Haul dump truck, Pour mixer, Lift boom truck, Crew the builders' pickup), its place in
+    // the line of trucks at the gate, and how its work's going: buckets of debris in the dump body
+    // (0..kTruckLoads), the dump body tipped (0..1), the mixer's chute out (0..1), the crane's slew
+    // (radians, truck-local), rise (0..1) and the load on its hook.
+    uint32_t site = 0;
+    uint8_t bring = 0;
+    int slot = 0;
+    int loads = 0;
+    float tip = 0.0f, chute = 0.0f;
+    float slew = 0.0f, rise = 0.0f;
+    bool hookLoaded = false;
+    bool marked = false; // its need marked done at the site
 };
+
+// An excavator on a building site (it came on a lowboy; it stays while the site needs digging).
+// Pose angles (radians, in the arm's vertical plane): boom and stick measured up from level,
+// the bucket's teeth likewise; swing turns the house on the tracks.
+struct Excavator {
+    enum class Phase : uint8_t { Idle, Reach, Scoop, Lift, Swing, Dump, Return };
+    uint32_t site = 0;
+    glm::vec2 position{0.0f};
+    float yaw = 0.0f;         // the tracks
+    float swing = 0.0f;       // the house, relative to the tracks
+    float boom = 0.5f, stick = -1.3f, bucket = -2.2f;
+    Phase phase = Phase::Idle;
+    float timer = 0.0f;
+    int cycles = 0;           // buckets dug
+    glm::vec2 digAt{0.0f};    // where it digs (inside the fence)
+    glm::vec2 dumpAt{0.0f};   // where the bucket goes: the spoil heap or a dump truck's body
+    uint32_t truck = 0;       // the crew whose dump body it's loading (0: the spoil heap)
+    float ready = 0.0f;       // seconds the arm has been still
+};
+// The arm's joints in the excavator's own frame (origin on the ground under the middle of the
+// tracks, +Z the way the house faces): the boom foot, the boom tip, the stick tip (the bucket's
+// pivot) and the bucket's teeth.
+struct ExcavatorShape {
+    float footY = 1.85f, footZ = 0.95f, boomLen = 5.7f, stickLen = 2.9f, bucketLen = 1.45f;
+};
+void excavatorJoints(const ExcavatorShape& s, const Excavator& e, glm::vec3& foot, glm::vec3& boomTip, glm::vec3& stickTip,
+                     glm::vec3& teeth);
 
 // A rat (Norway rat: the city's), out foraging near the garbage carts or running for its burrow.
 struct Rat {
@@ -197,6 +244,7 @@ struct CityInput {
     const Car* playerCar = nullptr; // the car the player is in, if any
     bool interact = false;      // E pressed (the impound gate)
     int cash = 0;               // in the wallet (what the impound can take)
+    construction::ConstructionSystem* construction = nullptr; // building sites to send trucks and trades to
 };
 
 class CityServices {
@@ -295,7 +343,23 @@ public:
         for (auto& b : m_blockBaited)
             b.second -= days;
     }
-    // Empties every pending block now (dev menu).
+    // ---- Building sites (construction/: rebuilding what was wrecked, the city's own work) ----
+    // In working hours, the nearest sites in sight get real trucks and trades for what their
+    // stage needs; sites out of sight serve themselves (ConstructionSystem::selfServe).
+    const std::vector<Excavator>& excavators() const { return m_excavators; }
+    // A truck (or the builders, or the excavator) for one need of a site's current stage, now,
+    // working hours or not. False if it can't come (no such site, no road at its gate).
+    bool sendSiteCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, construction::ConstructionSystem& sites,
+                      uint32_t siteId, uint8_t need);
+    int siteLoadsHauled() const { return m_siteLoads; }   // dump trucks driven off full
+    int sitePours() const { return m_sitePours; }         // mixers emptied
+    int siteLifts() const { return m_siteLifts; }         // boom truck lifts finished
+    int siteNeedsMet() const { return m_siteNeedsMet; }   // needs marked done by real crews
+    int siteNeedsForced() const { return m_siteForced; }  // ... and by a crew that couldn't (logged why)
+    int bucketsDumped() const { return m_bucketsDumped; } // excavator buckets into a dump body (CityAudio)
+    static constexpr int kTruckLoads = 4;                 // buckets that fill a dump body
+    int maxSites = 2;                                     // sites acted out at once
+
     int crewsOut(CrewKind k) const;
     int cartsEmptied() const { return m_cartsEmptied; }
     int ticketsWritten() const { return m_ticketsWritten; }
@@ -334,6 +398,14 @@ private:
     void rodentDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     bool startRodentCrew(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepRats(const World& w, const CityInput& in, const PedestrianSystem* people, const TrafficSystem* traffic, float dt);
+    void siteDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startSiteTruck(const World& w, TrafficSystem& traffic, const construction::Site& site, uint8_t need);
+    bool startExcavator(const World& w, const construction::Site& site);
+    void stepSite(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void stepExcavators(const World& w, TrafficSystem& traffic, float dt);
+    void markSite(uint32_t siteId, uint8_t need, const char* forcedWhy = nullptr);
+    void releaseSites(); // every site back to serving itself
+    const construction::Site* siteById(uint32_t id) const;
     static uint64_t burrowKey(glm::vec2 b) { return (uint64_t(uint32_t(int32_t(std::floor(b.x * 4.0f)))) << 32) | uint32_t(int32_t(std::floor(b.y * 4.0f))); }
     // Crew members scared off or hurt: drop them, bring the calm ones back. Returns how many are on the job.
     size_t tendCrew(Crew& c, PedestrianSystem& people, glm::vec2 base);
@@ -346,6 +418,7 @@ private:
 
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
+    int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
     const World* m_world = nullptr;
     std::vector<std::unique_ptr<Crew>> m_crews;
     uint32_t m_nextCrew = 1;
@@ -403,6 +476,13 @@ private:
     std::unordered_set<uint64_t> m_burrowsBaited, m_ratBlocksClaimed;
     int m_burrowsBaitedTotal = 0, m_ratSqueaks = 0;
     glm::vec2 m_squeakAt[kSqueakRing]{};
+    // Building sites: the sites (this step), excavators on them, sites acted out now, when each
+    // need was asked for (site id << 8 | need -> seconds waiting), tallies.
+    construction::ConstructionSystem* m_sites = nullptr;
+    std::vector<Excavator> m_excavators;
+    std::unordered_set<uint32_t> m_sitesCrewed;
+    std::unordered_map<uint64_t, float> m_siteAsked;
+    int m_siteLoads = 0, m_sitePours = 0, m_siteLifts = 0, m_siteNeedsMet = 0, m_siteForced = 0, m_bucketsDumped = 0;
 };
 
 } // namespace sandbox::city

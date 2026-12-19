@@ -103,8 +103,10 @@ commercial use, with credit). Never NC. They were cut, levelled and looped by
 | city/pothole | [Interior Prius driving_some suspension bumps.wav](https://freesound.org/people/buddhafish/sounds/327712/) | buddhafish | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/rake | [03-1 Raking dirt, fast](https://freesound.org/people/16GPanskaKomarkova_Marina/sounds/496721/) | 16GPanskaKomarkova_Marina | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/hydraulic | [Machine_Electric_Stacker_Forks_Raising_Sequence_Stereo](https://freesound.org/people/Nox_Sound/sounds/877385/) | Nox_Sound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/mixer | [camion trompo/ mixer truck.wav](https://freesound.org/people/SergioJbs/sounds/686070/) | SergioJbs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/rat | [ratSqueak.wav](https://freesound.org/people/Zabuhailo/sounds/143125/) | Zabuhailo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/rat | [20240319_142259_1 distressed rat](https://freesound.org/people/macohibs/sounds/728086/) | macohibs | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/rubble_dump | [excavator tearing up cobblestone street, dumping](https://freesound.org/people/Petrosilia/sounds/698748/) | Petrosilia | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

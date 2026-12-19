@@ -302,6 +302,7 @@ add_library(RedlineGame STATIC
     src/city/CityServices.cpp
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
+    src/city/ConstructionCrews.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h

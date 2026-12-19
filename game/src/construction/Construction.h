@@ -81,6 +81,7 @@ struct Site {
     uint8_t needs = 0;          // what this stage wants
     uint8_t worked = 0;         // what's been brought (bits of needs)
     float waiting = 0.0f;       // self-serve: working hours waited for the needs
+    bool crewed = false;        // city services is acting this one out with real crews (no self-serve)
     uint32_t version = 1;       // bumps on a stage change (redraw)
     float progress() const { return stageHours > 0.0f ? std::min(1.0f, hours / stageHours) : 1.0f; }
 };
@@ -118,8 +119,11 @@ public:
     bool advance(uint32_t site);
     // City services: a need of a site's current stage has been seen to.
     void markWorkDone(uint32_t site, Need need);
-    // No crews yet: every stage covers its own needs after a short wait.
+    // No crews yet: every stage covers its own needs after a short wait. City services turns
+    // that off site by site (setCrewed) while its trucks and workers are there in sight; a site
+    // out of sight goes on serving itself.
     bool selfServe = true;
+    void setCrewed(uint32_t site, bool crewed);
     // Work speed (dev / tests): 1 = the times above.
     float speed = 1.0f;
 

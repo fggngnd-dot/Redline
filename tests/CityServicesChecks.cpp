@@ -21,6 +21,7 @@
 #include "city/CityAudio.h"
 #include "city/CitySchedule.h"
 #include "city/CityServices.h"
+#include "construction/Construction.h"
 
 #include <algorithm>
 #include <chrono>
@@ -53,7 +54,7 @@ std::vector<CityEvent> g_events;
 
 // The crews' sounds, heard from where Teo stands (a mixer with no device: nothing plays).
 CityAudio* g_audio = nullptr;
-float g_packer = 0.0f, g_brooms = 0.0f, g_winch = 0.0f, g_beeper = 0.0f;
+float g_packer = 0.0f, g_brooms = 0.0f, g_winch = 0.0f, g_beeper = 0.0f, g_mixer = 0.0f;
 
 bool heardEvent(CityEvent::Kind k)
 {
@@ -78,6 +79,7 @@ float run(Simulation& sim, float seconds, const std::function<bool()>& done = {}
             g_beeper = std::max(g_beeper, g_audio->beeperGain());
             g_rake = std::max(g_rake, g_audio->rakeGain());
             g_hydraulic = std::max(g_hydraulic, g_audio->hydraulicGain());
+            g_mixer = std::max(g_mixer, g_audio->mixerGain());
         }
         for (auto& e : sim.takeCityEvents()) {
             std::printf("    city event %d: %s ($%d)\n", int(e.kind), e.text.c_str(), e.amount);
@@ -753,6 +755,171 @@ int main()
             });
             check(later < out, "a week on, the rats have died off", later);
         }
+    }
+
+    std::printf("Building site crews rebuild a wrecked house:\n");
+    {
+        using construction::Site;
+        using construction::Stage;
+        construction::ConstructionSystem& sites = sim.construction();
+        sites.cityWork = false; // (just the one site: the city's own renovations wait)
+        // Earlier scenes leave wrecks burning round here: a car going up must not send the
+        // watcher to hospital (out of sight, the crews tidy up and the lift never happens).
+        sim.godMode = true;
+        // The next morning, just after seven.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(7.05f - hour + 24.0f, 24.0f), false);
+        auto watchSpot = [](const Site& s) {
+            const glm::vec2 out = s.gate - s.centre;
+            const glm::vec2 dir = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec2(0.0f, 1.0f);
+            const glm::vec2 lim = glm::max(s.halfSize - glm::vec2(1.0f), glm::vec2(0.5f));
+            return glm::clamp(s.centre + dir * 1000.0f, s.centre - lim, s.centre + lim);
+        };
+        auto siteOf = [&](uint32_t id) -> const Site* {
+            for (const Site& s : sites.sites())
+                if (s.id == id)
+                    return &s;
+            return nullptr;
+        };
+        const uint32_t id = sim.startRebuildNear(150.0f, int(Stage::Debris));
+        check(id != 0, "a wrecked house near here to rebuild", id);
+        const Site* site = siteOf(id);
+        if (site) {
+            // Watch from just inside the fence on the street side (out of the trucks' way).
+            const glm::vec2 at = watchSpot(*site);
+            sim.dropPlayerAt(at.x, at.y, 0.0f);
+        }
+        sites.speed = 150.0f; // (the stages' own working hours go by fast; the crews don't)
+        int maxStage = site ? int(site->stage) : 0;
+        bool crewedSeen = false, hammering = false, atSpot = false, kneeling = false, dumpTruck = false, fillTipped = false;
+        bool mixerCame = false, chuteOut = false, excavatorDug = false;
+        int maxLoads = 0, stagesSeen = 0, lastStage = -1;
+        const int needsBefore = city.siteNeedsMet(), forcedBefore = city.siteNeedsForced(), poursBefore = city.sitePours();
+        const int bucketsBefore = city.bucketsDumped(), dumpsHeardBefore = g_audio->rubbleDumps();
+        const float took = run(sim, 1150.0f, [&] {
+            const Site* s = siteOf(id);
+            if (!s || s->stage == Stage::Done)
+                return true;
+            if (int(s->stage) != lastStage) {
+                std::printf("    stage %s at %.0f s (%.2f h)\n", construction::stageName(s->stage), double(sim.time()),
+                            std::fmod(sim.body().clock(), 24.0));
+                lastStage = int(s->stage);
+                ++stagesSeen;
+            }
+            maxStage = std::max(maxStage, int(s->stage));
+            crewedSeen |= s->crewed;
+            for (const Excavator& e : city.excavators())
+                if (e.site == id && e.cycles >= 2)
+                    excavatorDug = true;
+            for (const auto& c : city.crews()) {
+                if (c->kind != CrewKind::Construction || c->site != id)
+                    continue;
+                const TrafficAgent* a = sim.traffic().findAgent(c->agent);
+                const Livery livery = a && a->model >= 0 ? carCatalogue()[size_t(a->model)].livery : Livery::None;
+                if (c->bring == construction::Haul && livery == Livery::DumpTruck) {
+                    dumpTruck |= c->phase == Crew::Phase::Working;
+                    if (!c->loaded)
+                        maxLoads = std::max(maxLoads, c->loads);
+                    fillTipped |= c->loaded && c->tip >= 0.9f;
+                }
+                if (c->bring == construction::Pour && livery == Livery::Mixer && c->phase == Crew::Phase::Working) {
+                    mixerCame = true;
+                    chuteOut |= c->chute >= 1.0f;
+                }
+                if (c->bring == construction::Crew)
+                    for (uint32_t pid : c->people)
+                        if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                            hammering |= p->activity == motion::Activity::Hammer && p->orders.action == Pedestrian::Action::Work;
+                            kneeling |= p->orders.action == Pedestrian::Action::Kneel;
+                            for (const glm::vec3& spot : s->workSpots)
+                                atSpot |= glm::length(glm::vec2(p->position.x - spot.x, p->position.z - spot.z)) < 3.0f;
+                        }
+            }
+            return false;
+        });
+        const Site* after = siteOf(id);
+        check(crewedSeen, "the site was crewed (no self-serve while the trucks are there)", crewedSeen);
+        check(excavatorDug, "an excavator dug out the ruin", excavatorDug);
+        check(dumpTruck, "a Mack-n-Cheese dump truck came for the debris", dumpTruck);
+        check(maxLoads >= CityServices::kTruckLoads, "the excavator filled its body, bucket by bucket", maxLoads);
+        check(city.bucketsDumped() > bucketsBefore, "buckets of debris swung into the truck", city.bucketsDumped() - bucketsBefore);
+        check(g_audio->rubbleDumps() > dumpsHeardBefore, "the debris heard crashing into the body (recorded)", g_audio->rubbleDumps() - dumpsHeardBefore);
+        check(atSpot, "builders went to the site's work spots", atSpot);
+        check(hammering, "and hammered away", hammering);
+        check(kneeling, "one down on a knee at the footings", kneeling);
+        check(mixerCame && chuteOut, "a ready-mix truck swung its chute out over the forms", chuteOut);
+        check(city.sitePours() > poursBefore, "the footings poured", city.sitePours() - poursBefore);
+        check(g_mixer > 0.2f, "the drum heard turning (recorded)", g_mixer);
+        check(fillTipped, "a dump truck tipped fill for the yard", fillTipped);
+        check(stagesSeen >= 6, "stage after stage", stagesSeen);
+        check(!after || after->stage == Stage::Done, "the house was built again (stages)", maxStage);
+        check(city.siteNeedsMet() - needsBefore >= 8, "every need met by a real crew", city.siteNeedsMet() - needsBefore);
+        check(city.siteNeedsForced() - forcedBefore <= 1, "hardly any done without them (logged why)", city.siteNeedsForced() - forcedBefore);
+        std::printf("    (%.0f s of game time)\n", double(took));
+
+        // A boom truck for a lift: outriggers, the boom up and round, loads swung off its deck.
+        const uint32_t liftSite = sim.startRebuildNear(150.0f, int(Stage::Debris));
+        const Site* ls = siteOf(liftSite);
+        if (ls) {
+            const glm::vec2 at = watchSpot(*ls);
+            sim.dropPlayerAt(at.x, at.y, 0.0f);
+        }
+        sites.speed = 0.0f; // (hold the stage: just the lift)
+        const int liftsBefore = city.siteLifts();
+        const bool sent = ls && city.sendSiteCrew(w, sim.traffic(), sim.pedestrians(), sites, liftSite, construction::Lift);
+        check(sent, "a boom truck was sent", sent);
+        float legs = 0.0f, rise = 0.0f;
+        bool hooked = false, signalled = false, boomTruck = false;
+        run(sim, 420.0f, [&] {
+            const Crew* c = nullptr;
+            for (const auto& cp : city.crews())
+                if (cp->kind == CrewKind::Construction && cp->site == liftSite && cp->bring == construction::Lift)
+                    c = cp.get();
+            if (!c)
+                return city.siteLifts() > liftsBefore;
+            if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                boomTruck |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::BoomTruck;
+            legs = std::max(legs, c->outriggers);
+            rise = std::max(rise, c->rise);
+            hooked |= c->hookLoaded;
+            for (uint32_t pid : c->people)
+                if (const Pedestrian* p = sim.pedestrians().find(pid))
+                    signalled |= p->activity == motion::Activity::DirectTraffic;
+            return c->phase == Crew::Phase::Leaving;
+        });
+        check(boomTruck, "the Mani-Tex-Mex boom truck", boomTruck);
+        check(legs >= 1.0f, "outriggers down", legs);
+        check(rise >= 1.0f, "the boom raised and run out", rise);
+        check(hooked, "loads hooked on off the deck", hooked);
+        check(signalled, "a rigger signalling the operator", signalled);
+        check(city.siteLifts() > liftsBefore, "the lifts set down on the lot", city.siteLifts() - liftsBefore);
+
+        // Out of sight, a site goes on by itself (no trucks are sent there). (In working hours.)
+        sites.speed = 0.0f;
+        const float nowHour = float(std::fmod(sim.body().clock(), 24.0));
+        if (nowHour > 15.0f || nowHour < 7.0f)
+            sim.body().passTime(std::fmod(8.0f - nowHour + 24.0f, 24.0f), false);
+        const glm::vec3 me = sim.player().feet();
+        sim.dropPlayerAt(me.x + 700.0f, me.z, 0.0f);
+        run(sim, 5.0f);
+        const Site* far = siteOf(liftSite);
+        const int farStage = far ? int(far->stage) : 0;
+        sites.speed = 40.0f;
+        bool crewsThere = false;
+        run(sim, 120.0f, [&] {
+            for (const auto& c : city.crews())
+                crewsThere |= c->kind == CrewKind::Construction && c->site == liftSite && c->phase != Crew::Phase::Leaving;
+            const Site* s = siteOf(liftSite);
+            return !s || s->stage == Stage::Done || int(s->stage) >= farStage + 2;
+        });
+        const Site* farAfter = siteOf(liftSite);
+        check(!farAfter || !farAfter->crewed, "out of sight it's no longer crewed", farAfter ? farAfter->crewed : 0);
+        check(!farAfter || farAfter->stage == Stage::Done || int(farAfter->stage) >= farStage + 2, "and it carries on serving itself",
+              farAfter ? int(farAfter->stage) - farStage : 9);
+        check(!crewsThere, "with no trucks sent to it", crewsThere);
+        sites.speed = 1.0f;
+        sites.cityWork = true;
+        sim.godMode = false;
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
