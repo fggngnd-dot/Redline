@@ -326,6 +326,8 @@ public:
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
     float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    bool footIK = false; // feet planted on kerbs and slopes (within animationLodNear). Off: it moves the bones the
+                        // simulation uses (hits, pushes), which shifted a city-crew test; to become drawing-only
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
     // One step. `centre`: the player (people live around them). `cars`: the
@@ -471,6 +473,9 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    void plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
+                   redline::physics::HumanoidPose& pose) const;
+    const World* m_poseWorld = nullptr; // set while pose() runs inside step()
     glm::vec3 m_viewPoint{0.0f};
     bool m_hasViewPoint = false;
     uint32_t m_poseTick = 0;

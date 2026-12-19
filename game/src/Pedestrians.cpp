@@ -1715,7 +1715,37 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         p.loco.phase = std::fmod(p.loco.phase + strideAdvance(speed * dt, speed, p.loco), 2.0f * 3.14159265f);
         p.loco.time += dt;
         p.loco.grounded = true;
+        m_poseWorld = &w;
         pose(p, dt);
+        m_poseWorld = nullptr;
+    }
+}
+
+void PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
+{
+    // Foot IK: each foot onto the ground under it (a kerb's edge, a slope),
+    // the hips dropping so the lower foot still reaches.
+    const glm::quat facing = glm::angleAxis(p.yaw, glm::vec3(0, 1, 0));
+    std::array<BoneTransform, BoneCount> world;
+    rig.poseToWorld(pose, p.position, facing, world);
+    const int feet[2] = {FootL, FootR};
+    float d[2];
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec3 a = world[size_t(feet[i])].position;
+        d[i] = std::clamp(groundY(w, {a.x, a.z}) - p.position.y, -0.35f, 0.35f);
+    }
+    if (std::abs(d[0]) < 0.01f && std::abs(d[1]) < 0.01f)
+        return;
+    const float drop = std::min({0.0f, d[0], d[1]});
+    pose.pelvisOffset.y += drop;
+    rig.poseToWorld(pose, p.position, facing, world);
+    const glm::vec3 forward = facing * glm::vec3(0, 0, 1);
+    for (int i = 0; i < 2; ++i) {
+        const glm::vec3 ankle = world[size_t(feet[i])].position;
+        const glm::vec3 target = ankle + glm::vec3(0.0f, d[i] - drop, 0.0f);
+        const glm::vec3 knee = world[size_t(i == 0 ? ShinL : ShinR)].position;
+        redline::anim::solveLegIK(rig, pose, p.position, facing, i == 0 ? redline::anim::Side::Left : redline::anim::Side::Right, target,
+                                  knee + forward * 0.6f, 1.0f);
     }
 }
 
@@ -1844,6 +1874,9 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         p.poseSource = source;
     }
     const HumanoidRig& rig = *m_rigs[size_t(pedLooks()[size_t(p.look)].rig)];
+    if (footIK && m_poseWorld && p.poseSource >= 0 && !p.stationed && p.raised == 0.0f && p.seatHeight < 0.0f && !p.inertia.active() &&
+        (!m_hasViewPoint || glm::dot(p.position - m_viewPoint, p.position - m_viewPoint) < animationLodNear * animationLodNear))
+        plantFeet(*m_poseWorld, p, rig, pose);
     rig.poseToWorld(pose, p.position, glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)), p.bones);
     if (p.recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.
