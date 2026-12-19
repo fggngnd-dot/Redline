@@ -1,7 +1,8 @@
 #pragma once
 // The HUD's sums, kept apart from drawing so they can be tested: which way
 // something is from where the camera looks, how strongly each part of the
-// screen's edge glows for the police and for people calling them, and the
+// screen's edge glows for the police, for people calling them and for anyone
+// shooting at you (only for threats you can't see: off screen or behind), and the
 // damage arrows (who hit you, from where, with what, fading out).
 //
 // Directions: angle 0 is straight ahead (the top of the screen), growing
@@ -30,6 +31,7 @@ glm::vec2 edgePoint(glm::vec2 screen, glm::vec2 dir, float inset = 0.0f);
 enum class ThreatKind : uint8_t {
     Police, // officers and patrol cars: the edge flashes red and blue
     Caller, // someone suspicious of you or on the phone to 911: yellow
+    Shooter, // someone firing at you right now: solid red, over the others
 };
 
 struct Threat {
@@ -41,6 +43,7 @@ struct Threat {
 // How far each kind is felt (metres): nothing beyond, full strength up close.
 inline constexpr float kPoliceRange = 85.0f;
 inline constexpr float kCallerRange = 60.0f;
+inline constexpr float kShooterRange = 160.0f;
 // Strength at a distance: 1 within a quarter of the range, then down to 0.
 float falloff(float distance, float range);
 
@@ -50,7 +53,12 @@ float falloff(float distance, float range);
 struct EdgeSample {
     float police = 0.0f;
     float caller = 0.0f;
+    float shooter = 0.0f;
 };
+// How much a threat at `angle` (relativeAngle) shows on the edge: nothing while
+// it is on screen (you can see it), fading up just past the view's edge, full
+// off to the side and behind.
+float hiddenWeight(float angle);
 void edgeGlow(const std::vector<Threat>& threats, glm::vec2 me, glm::vec2 forward, int samples,
               std::vector<EdgeSample>& out);
 
