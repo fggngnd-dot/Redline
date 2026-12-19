@@ -125,6 +125,11 @@ public:
             m_settings.lodRanges[size_t(lod)] = range;
     }
 
+    // Height (world Y) of the ground the viewer stands on: height only starts
+    // to count 60 m above it. Raise it for someone up a skyscraper (the city
+    // round them stays detailed); leave it at 0 for an aircraft.
+    float groundLevel = 0.0f;
+
     ChunkCoord chunkAt(const glm::vec3& worldPos) const;
     // True once some detail level of the chunk is on the GPU (it is drawn).
     bool chunkShown(ChunkCoord c) const;

@@ -138,7 +138,7 @@ float WorldStreamer::distanceToChunk(const glm::vec3& p, ChunkCoord c) const
     const float dx = std::max({x0 - p.x, 0.0f, p.x - (x0 + m_settings.chunkSize)});
     const float dz = std::max({z0 - p.z, 0.0f, p.z - (z0 + m_settings.chunkSize)});
     // Most detail is near the ground, so height only counts above rooftop level.
-    const float dy = std::max(0.0f, std::abs(p.y) - 60.0f);
+    const float dy = std::max(0.0f, std::abs(p.y - groundLevel) - 60.0f);
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 

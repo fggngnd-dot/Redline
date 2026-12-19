@@ -116,6 +116,9 @@
 #include "body/BodyShops.h"
 #include "body/BodyView.h"
 #include "places/PlacesView.h"
+#include "buildings/WheeliesTower.h"
+#include "buildings/TowerSystem.h"
+#include "buildings/TowerView.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
 #include "stealth/StealthView.h"
@@ -1658,6 +1661,9 @@ int run(int argc, char** argv)
     // The hand-built places: doors, staff, hold-ups, homes to buy.
     std::unique_ptr<sandbox::PlaceSystem> places;
     std::unique_ptr<sandbox::PlacesView> placesView;
+    // Wheelie's Tower: its lifts, landing doors, glass and furniture.
+    std::unique_ptr<sandbox::buildings::TowerSystem> tower;
+    std::unique_ptr<sandbox::buildings::TowerView> towerView;
     // The minimap and the full map (M): built from the world's layout.
     std::unique_ptr<sandbox::map::MapUi> mapUi;
     // The body: what you eat, smoke and drink, sleep, injuries... and where to get it all.
@@ -1731,6 +1737,17 @@ int run(int argc, char** argv)
         }
         placesView = std::make_unique<sandbox::PlacesView>(*places, furnitureData);
         placesView->loadHud();
+        sim.beforePhysicsStep = nullptr;
+        towerView.reset();
+        tower.reset();
+        tower = std::make_unique<sandbox::buildings::TowerSystem>(*world.world, sim.physics());
+        towerView = std::make_unique<sandbox::buildings::TowerView>(
+            *tower, [&placesView](int id) { return placesView ? placesView->furnitureMesh(id) : nullptr; });
+        towerView->loadHud();
+        sim.beforePhysicsStep = [&tower](float s) {
+            if (tower)
+                tower->step(s);
+        };
         mapUi = std::make_unique<sandbox::map::MapUi>(*world.world);
         mapUi->loadFont();
         if (opt.hasWaypoint)
@@ -3177,7 +3194,8 @@ int run(int argc, char** argv)
         // closes it. (M also browses furniture while decorating a home.)
         {
             using redline::input::key;
-            const bool mapKey = frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating();
+            const bool mapKey = frontEnd.playing() && window.rawPressed(key(redline::Key::M)) && !places->decorating() &&
+                                 !(tower && tower->keysTaken());
             if (mapUi->isOpen()) {
                 if (mapKey || window.rawPressed(key(redline::Key::Escape)) || !frontEnd.playing()) {
                     mapUi->close();
@@ -3607,7 +3625,7 @@ int run(int argc, char** argv)
             if (bench.running)
                 in.combat.fire = in.combat.aim = false;
             // E acts on the place prompt (not "next weapon") while one is up.
-            if (places->interactKeyTaken() && in.combat.cycle > 0)
+            if ((places->interactKeyTaken() || tower->keysTaken()) && in.combat.cycle > 0)
                 in.combat.cycle = 0;
             if (bodyShops->keysTaken() && in.combat.cycle > 0)
                 in.combat.cycle = 0; // E buys from the open shop menu
@@ -3634,7 +3652,11 @@ int run(int argc, char** argv)
             }
         }
         sandbox::PlaceInput placeIn;
+        sandbox::buildings::TowerInput towerIn;
         if (!flying) {
+            towerIn.interact = window.wasKeyPressed(redline::Key::E);
+            towerIn.interactHeld = window.isKeyDown(redline::Key::E);
+            towerIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
             placeIn.interact = window.wasKeyPressed(redline::Key::E);
             placeIn.interactHeld = window.isKeyDown(redline::Key::E);
             placeIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
@@ -3981,6 +4003,7 @@ int run(int argc, char** argv)
             redline::profile::Scope simScope("simulation");
             sim.update(in, step);
             places->update(sim, placeIn, step);
+            tower->update(sim.player(), towerIn, step);
             sim.services().setDispatchDesk(places->dispatchDesk(sim));
             bodyShops->update(sim, *places, shopIn, step);
             bodyView.update(sim, pocketIn, dt * speed);
@@ -4252,6 +4275,16 @@ int run(int argc, char** argv)
         // --- Streaming: load what's near, drop what's far ---
         if (!streamingFrozen) {
             redline::profile::Scope streamScope("streaming");
+            // Up Wheelie's Tower the city round you stays detailed (height counts from the floor you're on).
+            {
+                const glm::vec3 feet = sim.player().feet();
+                float ground = 0.0f;
+                if (sandbox::buildings::towerFloorAt(*world.world, feet) != 0)
+                    ground = feet.y;
+                if (sandbox::buildings::towerFloorAt(*world.world, viewPos) != 0)
+                    ground = std::max(ground, viewPos.y - 2.0f);
+                streamer.groundLevel = ground;
+            }
             streamer.update(viewPos, viewFwd);
         }
         const auto drawListStart = redline::profile::Clock::now();
@@ -4627,6 +4660,7 @@ int run(int argc, char** argv)
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
+        towerView->draw(*tower, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
@@ -4663,6 +4697,7 @@ int run(int argc, char** argv)
         {
             // The places' rooms first (nearest first): they matter most when you're in one.
             std::vector<redline::Bounds> placeRooms;
+            tower->litRooms(viewPos, 45.0f, placeRooms); // Wheelie's Tower's floors (lit day and night)
             places->litRooms(viewPos, 70.0f, placeRooms);
             for (const redline::Bounds& room : placeRooms)
                 if (renderer.indoorVolumes.size() < redline::Renderer::kMaxIndoorVolumes / 2 + 2) {
@@ -4969,6 +5004,7 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        towerView->drawHud(*tower, renderer, size, flying || warming || hideHud || dashNow);
         bodyView.ringsX = mapUi->minimapShown() ? sandbox::map::MapUi::kMinimapRight + 64.0f : 64.0f;
         stealthView.ringsX = bodyView.ringsX;
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);

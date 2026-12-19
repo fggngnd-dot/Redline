@@ -344,7 +344,9 @@ int main(int argc, char** argv)
         run(sim, 1.5f, Driver{sim, lane, dir, 11.0f});
         sim.reportPlayer(2);
         run(sim, 8.0f, Driver{sim, lane, dir, 9.0f});
-        const float took = run(sim, 60.0f, brakeInput, [&] { return sim.busted(); });
+        // (Up to two minutes: when no patrol happens to be near, the stop is answered from
+        // the district station, about a minute's drive, before the officers can walk up.)
+        const float took = run(sim, 120.0f, brakeInput, [&] { return sim.busted(); });
         check(heard("Out of the car"), "the officers got out and came up to the car", took);
         check(sim.busted(), "and pulled the driver out: busted at the wheel", took);
         sim.godMode = false;

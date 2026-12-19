@@ -96,6 +96,13 @@ public:
     // mass <= 0 uses the shape's volume with a density of 1000 kg/m³.
     JPH::BodyID addDynamic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation, float mass,
                            float friction = 0.6f, float restitution = 0.1f, JPH::ObjectLayer layer = Layers::Moving);
+    // A body moved by the game, not by forces (a lift car, a sliding door):
+    // pushes dynamic bodies and carries characters standing on it. Move it
+    // with moveKinematic() each step so it has a velocity to carry them with.
+    JPH::BodyID addKinematic(const JPH::Shape* shape, const glm::vec3& position,
+                             const glm::quat& rotation = glm::quat(1, 0, 0, 0));
+    // Sets the velocity that takes the body to `position` over the next `dt`.
+    void moveKinematic(JPH::BodyID id, const glm::vec3& position, const glm::quat& rotation, float dt);
     void removeAndDestroy(JPH::BodyID id);
 
     // Casts a ray from `from` to `to` against the world only (Layers::Static)

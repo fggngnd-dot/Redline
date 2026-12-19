@@ -426,7 +426,7 @@ const std::vector<DraftPlace>& draftPlaces()
         {PlaceCategory(7), "Secret", "The Owl's Cipher", "Each roof owl points at a shelf; their call numbers spell out a hidden stash location", 0, {662.0f, 618.0f}, 0, 15},
         {PlaceCategory(2), "Donuts", "Drunkin' Donuts, Statehouse", "", 1, {673.0f, 683.6f}, 0, 15},
         {PlaceCategory(2), "Coffee", "Fourbucks Coffee", "Five-dollar lattes", 1, {605.6f, 611.3f}, 0, 15},
-        {PlaceCategory(7), "Skyscraper", "Wheelie's Tower", "Tallest tower in the city; glass ledge 103 floors up", 0, {685.1f, 671.1f}, 0, 15},
+        {PlaceCategory(7), "Skyscraper", "Wheelie's Tower", "Shy Town's tallest (\"the Fears Tower\"): lifts to the Skydeck 103 floors up, five glass Ledge boxes, the Wheel crown lit red", 0, {577.0f, 625.0f}, 0, 15},
         {PlaceCategory(12), "Boat tour", "River Architecture Cruise", "Skyscraper tours down the Kessick River", 0, {690.0f, 560.0f}, 0, 15},
         {PlaceCategory(8), "Car storage", "Lower Kessick Private Garage", "Hidden below the double-deck street", 0, {570.2f, 679.2f}, 30, 15},
         {PlaceCategory(10), "Public garage", "Courtland Park Underground Garage", "", 0, {781.1f, 582.2f}, 0, 15},
