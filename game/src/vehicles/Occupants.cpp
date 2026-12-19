@@ -65,6 +65,10 @@ bool Occupants::wants(const Car& c, uint32_t playerCar, const glm::vec3& centre)
 {
     if (!enabled || c.id == playerCar || !((c.traffic && c.driven) || c.someoneIn) || c.isTrailer() || !c.vehicle)
         return false;
+    // The emergency services' and the city's trucks bring their own crews (city/, services/).
+    if (c.model >= 0 && size_t(c.model) < carCatalogue().size() && carCatalogue()[size_t(c.model)].livery != Livery::None &&
+        carCatalogue()[size_t(c.model)].livery != Livery::SemiTractor)
+        return false;
     const glm::vec3 d = c.current.position - centre;
     return glm::dot(d, d) < range * range;
 }
