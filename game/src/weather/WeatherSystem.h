@@ -87,7 +87,8 @@ struct WeatherHere {
     float towering = 0.0f;    // 0..1: cumulonimbus (storm towers, anvils)
     float cloudBase = 1500.0f;// m: where the cloud starts (drops in rain and fog)
     float rainRate = 0.0f;    // mm/h at the ground
-    float severity = 0.0f;    // 0..1: storm strength here (darkness, green light, alerts)
+    float severity = 0.0f;    // 0..1: storm strength here (darkness, alerts)
+    float tornadic = 0.0f;    // 0..1: under a strong supercell (the green-tinted sky before a tornado)
     float fog = 0.0f;         // 0..1: fog (1 = ~150 m of sight)
     glm::vec3 wind{0.0f};     // m/s, with gusts and storm outflow
     float gustFront = 0.0f;   // 0..1: inside a storm's gust front (a sudden, violent wind shift)

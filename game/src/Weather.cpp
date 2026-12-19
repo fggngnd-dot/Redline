@@ -64,15 +64,16 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
     // towers, murk from the rain rate, water on the roads.
     env.storm = glm::vec4(sev, std::clamp(here.towering, 0.0f, 1.0f), std::clamp(here.stratus, 0.0f, 1.0f), std::clamp(lightning, 0.0f, 1.0f));
     env.rainFx = glm::vec4(std::max(here.rainRate, 0.0f), here.cloudBase, std::clamp(ground.puddles, 0.0f, 1.0f), std::max(ground.film, 0.0f));
-    // Under a storm the whole sky closes into one dark dome, tinted green-grey: the
-    // light reaching the ground has come through kilometres of water-laden cloud,
-    // which soaks up red (and the low sun's light is already reddened) - what's left
-    // is the storm green. Reference: sky ~sRGB (80, 98, 85).
+    // Under a storm the whole sky closes into one dark, blue-grey dome, like a real
+    // thunderstorm. Only under a strong supercell (the sky before a tornado) does
+    // the light turn green: deep, water-laden cloud soaks up the red.
     // Steady rain under a grey deck (nimbostratus) gets a milder, greyer version.
     const float rainDeck = 0.6f * std::clamp(here.stratus, 0.0f, 1.0f) * smooth(1.0f, 12.0f, here.rainRate);
     const float dome = std::max(smooth(0.1f, 0.7f, sev), rainDeck) * smooth(0.5f, 0.9f, here.cloudCover);
     if (dome > 0.0f) {
-        const glm::vec3 tint = glm::mix(glm::vec3(0.9f, 0.97f, 1.0f), glm::vec3(0.7f, 1.0f, 0.68f), smooth(0.1f, 0.6f, sev));
+        const float green = smooth(0.2f, 0.8f, here.tornadic);
+        const glm::vec3 tint = glm::mix(glm::mix(glm::vec3(0.9f, 0.97f, 1.0f), glm::vec3(0.84f, 0.92f, 1.0f), smooth(0.1f, 0.6f, sev)),
+                                        glm::vec3(0.7f, 1.0f, 0.68f), green);
         const float lum = glm::dot(env.skyHorizon, glm::vec3(0.2126f, 0.7152f, 0.0722f));
         const glm::vec3 storm = tint * lum * glm::mix(0.42f, 0.17f, sev);
         env.skyHorizon = glm::mix(env.skyHorizon, storm, dome);
@@ -186,7 +187,7 @@ FogHere applyCloudFog(const glm::vec3& camera, redline::Environment& env)
     env.fogDensity *= 1.0f + 0.9f * overcast + 0.4f * rain; // the rain's own murk is in the shaders (rainSigma)
     env.fogHeightFalloff *= 1.0f - 0.45f * overcast;
     const float lum = glm::dot(env.skyHorizon, glm::vec3(0.3f, 0.59f, 0.11f));
-    const float calm = 1.0f - std::clamp(env.storm.x, 0.0f, 1.0f); // a storm's dome keeps its green-grey
+    const float calm = 1.0f - std::clamp(env.storm.x, 0.0f, 1.0f); // a storm's dome keeps its own colour
     env.skyHorizon = glm::mix(env.skyHorizon, glm::vec3(lum), 0.45f * overcast * calm);
     // Mist: dense at the ground, thinning fast with height (halves every ~25 m).
     env.fogDensity *= 1.0f + 5.0f * f.mist;
@@ -217,9 +218,9 @@ void gradeForWeather(const SkyHere& s, redline::Environment& env)
     g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(1.025f, 1.0f, 0.965f), hz * (1.0f - overcast));
     g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.975f, 0.995f, 1.03f), north);
     g.shadows = glm::mix(g.shadows, glm::vec3(0.97f, 0.995f, 1.04f), 0.5f * std::max(overcast, wet));
-    // A storm's light is green-grey and flat.
+    // A storm's light is cool and flat (the green before a tornado is in applyWeather's tint).
     const float storm = std::clamp(env.storm.x, 0.0f, 1.0f);
-    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.96f, 1.02f, 0.95f), storm);
+    g.whiteBalance *= glm::mix(glm::vec3(1.0f), glm::vec3(0.97f, 0.99f, 1.03f), storm);
     g.saturation *= 1.0f - 0.3f * storm;
     g.highlights = glm::mix(g.highlights, glm::vec3(1.0f), 0.5f * overcast);
 }
