@@ -96,7 +96,7 @@ HullModel buildSingleHull(const HullShape& shape)
     h.sheerAft = h.station(0.0f).sheerY;
     h.sheerFore = h.station(1.0f).sheerY;
 
-    bool transom = false;
+    bool transom = false, lid = false;
     auto add = [&](int a, int b, int c, const glm::vec3& inside) {
         const glm::vec3 pa = h.vertices[size_t(a)], pb = h.vertices[size_t(b)], pc = h.vertices[size_t(c)];
         glm::vec3 cr = glm::cross(pb - pa, pc - pa);
@@ -113,6 +113,7 @@ HullModel buildSingleHull(const HullShape& shape)
             std::swap(tri.b, tri.c);
         }
         tri.transom = transom;
+        tri.lid = lid;
         h.triangles.push_back(tri);
     };
     for (int r = 0; r < n; ++r)
@@ -131,6 +132,16 @@ HullModel buildSingleHull(const HullShape& shape)
         transom = true;
         for (int i = 0; i + 1 < 8; ++i)
             add(keel, ring[i], ring[i + 1], inside);
+    }
+    // The lid: gunwale to gunwale, station to station (closes the shell; see HullTriangle::lid).
+    transom = false;
+    lid = true;
+    for (int r = 0; r < n; ++r) {
+        const int a = r * kRow, b = r * kRow + kRow - 1, c = (r + 1) * kRow + kRow - 1, d = (r + 1) * kRow;
+        const glm::vec3 inside(0.0f, std::min(h.vertices[size_t(a)].y, h.vertices[size_t(d)].y) - 0.3f,
+                               (h.vertices[size_t(a)].z + h.vertices[size_t(d)].z) * 0.5f);
+        add(a, b, c, inside);
+        add(a, c, d, inside);
     }
     h.collisionPoints = h.vertices;
     return h;
@@ -208,7 +219,14 @@ HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler
     const float cf = ittcFriction(reynolds) * tuning.formFactor;
     constexpr float rhoG = kWaterDensity * 9.81f;
     // Past ~0.4 of hull speed the water leaves the transom clean: no pressure, no suction there.
-    const float transomWet = 1.0f - std::clamp((out.waterSpeed - 2.5f) / 3.5f, 0.0f, 1.0f);
+    // (Only while the transom breaks the surface: wholly under, as a sinking boat is, it's wet all over.)
+    bool transomBreaks = false;
+    for (const HullTriangle& tri : hull.triangles)
+        if (tri.transom && (above[tri.a] > 0.0f || above[tri.b] > 0.0f || above[tri.c] > 0.0f)) {
+            transomBreaks = true;
+            break;
+        }
+    const float transomWet = transomBreaks ? 1.0f - std::clamp((out.waterSpeed - 2.5f) / 3.5f, 0.0f, 1.0f) : 1.0f;
     glm::vec3 buoyMoment(0.0f);
     float buoyY = 0.0f;
 
@@ -285,7 +303,7 @@ HydroForces hullForces(const HullModel& hull, const HullPose& pose, WaterSampler
             wetArea += area;
             wetCentre += centre * area;
         }
-        if (wetArea <= 1e-8f) {
+        if (wetArea <= 1e-8f || tri.lid) {
             memory.wetArea[t] = 0.0f;
             continue;
         }

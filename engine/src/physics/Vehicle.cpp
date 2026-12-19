@@ -122,6 +122,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         w->mInertia = 0.5f * 20.0f * s.wheelRadius * s.wheelRadius; // a ~20 kg wheel and tyre
         m_wheelSettings[size_t(i)] = w.GetPtr();
         m_wheelRest[size_t(i)] = toGlm(w->mPosition);
+        m_fullRadius[size_t(i)] = s.wheelRadius;
         w->mAngularDamping = 0.25f; // rolling resistance
         // Tyre grip: peaks at a little slip, then falls off as it slides.
         m_peakLongitudinal = setCurve(w->mLongitudinalFriction, s.longitudinalGrip, VehicleSettings::defaultLongitudinalGrip());
@@ -185,7 +186,7 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
     m_controller = static_cast<JPH::WheeledVehicleController*>(m_constraint->GetController());
     // Tyre grip per axle, and a handbrake that lets the rear step out (for drifts and handbrake turns).
     m_controller->SetTireMaxImpulseCallback([this](JPH::uint wheel, float& outLong, float& outLat, float suspension,
-                                                   float longFriction, float latFriction, float, float, float) {
+                                                   float longFriction, float latFriction, float, float latSlip, float) {
         const bool front = wheel < 2;
         float grip = front ? m_settings.frontGrip : m_settings.rearGrip;
         float lateral = 1.0f;
@@ -196,12 +197,35 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
         // solves at 60 Hz, far too coarse to pulse the brakes for real).
         if (m_controller->GetBrakeInput() > 0.0f && m_controller->GetHandBrakeInput() == 0.0f)
             longFriction = std::max(longFriction, m_peakLongitudinal);
-        if (m_flat[wheel])
-            grip *= 0.42f; // a flat tyre: rim on rubber
+        // A hurt tyre: the folded sidewall has hardly any cornering stiffness,
+        // and a bare rim is metal skating on asphalt, until its edge bites.
+        TyreState& tyre = m_tyres[wheel];
+        float longTyre = 1.0f, latTyre = 1.0f;
+        switch (tyre.condition) {
+        case TyreCondition::Inflated: break;
+        case TyreCondition::Leaking:
+            longTyre = 0.55f + 0.45f * tyre.pressure;
+            latTyre = 0.35f + 0.65f * tyre.pressure;
+            break;
+        case TyreCondition::Flat: longTyre = 0.55f; latTyre = 0.35f; break;
+        case TyreCondition::Shredding: longTyre = 0.45f; latTyre = 0.3f; break;
+        case TyreCondition::Rim: {
+            longTyre = 0.4f;
+            latTyre = 0.45f;
+            // Sliding sideways on the rim at speed: the lip digs into the road and
+            // grips hard, low down. That is what trips a car into a roll.
+            const float v = glm::length(m_state.velocity);
+            const bool dig = std::abs(latSlip) > 0.24f && v > 9.0f;
+            tyre.digging = dig;
+            if (dig) // the faster it slides, the deeper it bites: at 100 km/h hard enough to roll a car
+                latTyre = 1.2f + 2.0f * std::clamp((v - 9.0f) / 20.0f, 0.0f, 1.0f);
+            break;
+        }
+        }
         if (m_detached[wheel])
             grip = 0.0f;   // nothing there: the hub drags on the road
-        outLong = longFriction * suspension * grip;
-        outLat = latFriction * suspension * grip * lateral;
+        outLong = longFriction * suspension * grip * longTyre;
+        outLat = latFriction * suspension * grip * lateral * latTyre;
     });
     // Grip comes from the tyre curves above, not from the friction of what
     // the wheel stands on (Jolt would otherwise blend in the road's friction).
@@ -226,16 +250,255 @@ Vehicle::~Vehicle()
     m_world.removeAndDestroy(m_body);
 }
 
+float Vehicle::rimRadius() const
+{
+    const float r = m_settings.rimRadius > 0.0f ? m_settings.rimRadius : m_settings.wheelRadius * 0.68f;
+    return std::clamp(r, 0.1f, m_settings.wheelRadius - 0.03f);
+}
+
+bool Vehicle::flat(int wheel) const
+{
+    if (wheel < 0 || wheel >= 4)
+        return false;
+    const TyreState& t = m_tyres[size_t(wheel)];
+    return t.condition >= TyreCondition::Flat || (t.condition == TyreCondition::Leaking && t.pressure < 0.5f);
+}
+
+std::vector<TyreEvent> Vehicle::takeTyreEvents()
+{
+    std::vector<TyreEvent> out;
+    out.swap(m_tyreEvents);
+    return out;
+}
+
+void Vehicle::shootTyre(int wheel)
+{
+    if (wheel < 0 || wheel >= 4 || m_detached[size_t(wheel)] || m_bulletproof)
+        return;
+    TyreState& t = m_tyres[size_t(wheel)];
+    if (t.condition == TyreCondition::Inflated) {
+        // Fast, the hot tyre is loaded right up: a hole lets go all at once.
+        if (glm::length(m_state.velocity) > 20.0f)
+            burst(wheel);
+        else
+            t.condition = TyreCondition::Leaking;
+    } else if (t.condition == TyreCondition::Leaking) {
+        t.pressure = std::max(0.0f, t.pressure - 0.3f); // another hole
+    }
+    m_world.bodies().ActivateBody(m_body);
+}
+
 void Vehicle::puncture(int wheel)
 {
-    if (wheel < 0 || wheel >= 4 || m_flat[size_t(wheel)] || !m_wheelSettings[size_t(wheel)])
+    if (wheel < 0 || wheel >= 4 || m_detached[size_t(wheel)] || !m_wheelSettings[size_t(wheel)])
         return;
-    m_flat[size_t(wheel)] = true;
-    // The tyre's sidewall folds: the rim drops most of the way to the road.
-    JPH::WheelSettingsWV& w = *m_wheelSettings[size_t(wheel)];
-    w.mRadius = std::max(w.mRadius - std::min(0.09f, w.mRadius * 0.3f), 0.12f);
+    if (m_tyres[size_t(wheel)].condition < TyreCondition::Flat)
+        burst(wheel);
+}
+
+void Vehicle::setTyreCondition(int wheel, TyreCondition condition)
+{
+    if (wheel < 0 || wheel >= 4 || m_detached[size_t(wheel)])
+        return;
+    TyreState& t = m_tyres[size_t(wheel)];
+    t.condition = condition;
+    t.pressure = condition == TyreCondition::Inflated ? 1.0f : condition == TyreCondition::Leaking ? 0.5f : 0.0f;
+    t.wear = condition == TyreCondition::Rim ? 1.0f : 0.0f;
+    m_world.bodies().ActivateBody(m_body);
+}
+
+void Vehicle::deflate(int wheel)
+{
+    if (wheel < 0 || wheel >= 4 || m_detached[size_t(wheel)])
+        return;
+    TyreState& t = m_tyres[size_t(wheel)];
+    if (t.condition >= TyreCondition::Flat)
+        return;
+    t.condition = TyreCondition::Flat;
+    t.pressure = 0.0f;
+    m_world.bodies().ActivateBody(m_body);
+}
+
+void Vehicle::burst(int wheel)
+{
+    TyreState& t = m_tyres[size_t(wheel)];
+    t.condition = TyreCondition::Flat;
+    t.pressure = 0.0f;
+    t.wear = std::max(t.wear, 0.15f);
     JPH::BodyInterface& bi = m_world.bodies();
     bi.ActivateBody(m_body);
+    const WheelState& ws = m_wheels[size_t(wheel)];
+    const float speed = glm::length(m_state.velocity);
+    TyreEvent e;
+    e.kind = TyreEventKind::Burst;
+    e.wheel = wheel;
+    e.position = ws.position;
+    e.velocity = m_state.velocity;
+    e.strength = speed;
+    m_tyreEvents.push_back(e);
+    if (speed < 3.0f)
+        return;
+    // The bang: the corner drops and the shredded tyre grabs, a sharp tug
+    // back on that corner (the car yaws toward it, worst at the back).
+    const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);
+    const glm::vec3 at = ws.onGround ? ws.contactPoint : ws.position;
+    const float m = m_settings.mass;
+    const glm::vec3 tug = -fwd * (m * 0.025f * std::min(speed, 45.0f)) + glm::vec3(0, -m * 0.35f, 0);
+    bi.AddImpulse(m_body, toJolt(tug), JPH::RVec3(toJolt(at)));
+}
+
+void Vehicle::updateTyres(float dt)
+{
+    JPH::BodyInterface& bi = m_world.bodies();
+    const float rim = rimRadius();
+    const float roll = std::abs(m_state.forwardSpeed);
+    const float load = m_settings.mass * 9.81f * 0.25f;
+    const glm::quat body = m_state.rotation;
+    const glm::vec3 side = body * glm::vec3(1, 0, 0); // toward the car's left
+    for (int i = 0; i < 4; ++i) {
+        TyreState& t = m_tyres[size_t(i)];
+        WheelState& ws = m_wheels[size_t(i)];
+        m_tripCooldown[size_t(i)] = std::max(0.0f, m_tripCooldown[size_t(i)] - dt);
+        if (m_detached[size_t(i)] || !m_wheelSettings[size_t(i)]) {
+            t.sparking = t.digging = false;
+            continue;
+        }
+        // Heat and damage from running on it: grows with the square of speed,
+        // so a flat survives a slow limp home but tears apart on the motorway.
+        const float heat = 0.02f * (roll / 10.0f) * (roll / 10.0f) * (ws.onGround ? 1.0f : 0.0f);
+        switch (t.condition) {
+        case TyreCondition::Inflated: break;
+        case TyreCondition::Leaking:
+            t.pressure -= dt * 0.45f;
+            t.wear += dt * heat * (1.0f - std::max(t.pressure, 0.0f));
+            if (t.pressure <= 0.04f) {
+                t.pressure = 0.0f;
+                t.condition = TyreCondition::Flat;
+            }
+            break;
+        case TyreCondition::Flat:
+            t.wear += dt * heat;
+            if (t.wear >= 1.0f) {
+                t.condition = TyreCondition::Shredding;
+                t.wear = 0.0f;
+            }
+            break;
+        case TyreCondition::Shredding: {
+            const int before = int(t.wear * 6.0f);
+            t.wear += dt * (0.06f + heat * 3.0f) * (ws.onGround ? 1.0f : 0.2f);
+            const int after = int(std::min(t.wear, 0.999f) * 6.0f);
+            if (after > before && roll > 2.0f) {
+                TyreEvent e;
+                e.kind = TyreEventKind::Shed;
+                e.wheel = i;
+                e.position = ws.position;
+                e.velocity = m_state.velocity;
+                e.strength = roll;
+                m_tyreEvents.push_back(e);
+            }
+            if (t.wear >= 1.0f) {
+                t.condition = TyreCondition::Rim;
+                t.wear = 1.0f;
+                TyreEvent e;
+                e.kind = TyreEventKind::RimDown;
+                e.wheel = i;
+                e.position = ws.position;
+                e.velocity = m_state.velocity;
+                e.strength = roll;
+                m_tyreEvents.push_back(e);
+            }
+            break;
+        }
+        case TyreCondition::Rim: break;
+        }
+
+        // How tall the wheel stands now.
+        const float full = m_fullRadius[size_t(i)];
+        float r = full;
+        switch (t.condition) {
+        case TyreCondition::Inflated: break;
+        case TyreCondition::Leaking:
+        case TyreCondition::Flat: r = rim + (full - rim) * (0.25f + 0.75f * std::max(t.pressure, 0.0f)); break;
+        case TyreCondition::Shredding: r = rim + (full - rim) * 0.25f * (1.0f - std::clamp(t.wear, 0.0f, 1.0f)); break;
+        case TyreCondition::Rim: r = rim; break;
+        }
+        JPH::WheelSettingsWV& w = *m_wheelSettings[size_t(i)];
+        if (std::abs(w.mRadius - r) > 0.001f)
+            w.mRadius = r;
+        ws.radius = r;
+        t.sparking = t.condition == TyreCondition::Rim && ws.onGround && roll > 3.0f;
+        if (t.condition != TyreCondition::Rim)
+            t.digging = false;
+
+        // Rolling drag of a hurt tyre (a folded sidewall, flailing rubber, a
+        // grinding rim), at that corner: it slows the car and pulls it toward
+        // the bad side.
+        float crr = 0.0f;
+        switch (t.condition) {
+        case TyreCondition::Inflated: break;
+        case TyreCondition::Leaking: crr = 0.015f + 0.085f * (1.0f - std::max(t.pressure, 0.0f)); break;
+        case TyreCondition::Flat: crr = 0.10f; break;
+        case TyreCondition::Shredding: crr = 0.16f; break;
+        case TyreCondition::Rim: crr = 0.30f; break;
+        }
+        if (crr > 0.0f && ws.onGround) {
+            const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);
+            const glm::vec3 pv = toGlm(bi.GetPointVelocity(m_body, JPH::RVec3(toJolt(ws.contactPoint))));
+            const float along = glm::dot(pv, fwd);
+            if (std::abs(along) > 0.3f) {
+                const float f = crr * load * std::clamp(std::abs(along) / 2.0f, 0.0f, 1.0f);
+                bi.AddForce(m_body, toJolt(-fwd * (along > 0.0f ? f : -f)), JPH::RVec3(toJolt(ws.contactPoint)));
+            }
+        }
+
+        // Tripped: sliding sideways into a kerb (or any low step), the tyre
+        // stops dead at road level while the body carries on above it, so the
+        // car rolls over the kerb. A wall that reaches up to the body isn't a
+        // trip: the body hits it instead.
+        if (!ws.onGround || m_tripCooldown[size_t(i)] > 0.0f)
+            continue;
+        const glm::vec3 pv = toGlm(bi.GetPointVelocity(m_body, JPH::RVec3(toJolt(ws.position))));
+        const float lat = glm::dot(pv, side);
+        if (std::abs(lat) < 2.5f)
+            continue;
+        const bool leftWheel = (i % 2) == 0;
+        if ((lat > 0.0f) != leftWheel)
+            continue; // only the leading side's wheels meet the kerb
+        glm::vec3 dir = side * (lat > 0.0f ? 1.0f : -1.0f);
+        dir.y = 0.0f;
+        if (glm::length(dir) < 0.3f)
+            continue; // already on its side
+        dir = glm::normalize(dir);
+        const float reach = m_settings.wheelWidth * 0.5f + std::abs(lat) * dt * 2.0f + 0.1f;
+        glm::vec3 low = ws.position;
+        low.y = ws.contactPoint.y + 0.06f;
+        const RayHit kerb = m_world.castRay(low, low + dir * reach);
+        if (!kerb.hit || kerb.fraction <= 0.0f || std::abs(kerb.normal.y) > 0.5f || glm::dot(kerb.normal, dir) > -0.5f)
+            continue;
+        glm::vec3 high = low;
+        high.y += 0.45f;
+        if (m_world.castRay(high, high + dir * (reach + 0.25f)).hit)
+            continue; // a wall, not a kerb
+        glm::vec3 n = kerb.normal;
+        n.y = 0.0f;
+        n = glm::normalize(n);
+        const float into = -glm::dot(pv, n);
+        if (into < 2.5f)
+            continue;
+        const float j = 0.45f * m_settings.mass * into;
+        bi.AddImpulse(m_body, toJolt(n * j), JPH::RVec3(toJolt(kerb.point)));
+        m_tripCooldown[size_t(i)] = 0.35f;
+        TyreEvent e;
+        e.kind = TyreEventKind::KerbTrip;
+        e.wheel = i;
+        e.position = kerb.point;
+        e.velocity = pv;
+        e.strength = into;
+        m_tyreEvents.push_back(e);
+        // A kerb hit that hard can pop the tyre off its bead.
+        if (into > 9.0f && t.condition == TyreCondition::Inflated)
+            burst(i);
+    }
 }
 
 void Vehicle::setHull(const std::vector<glm::vec3>& points)
@@ -419,13 +682,16 @@ void Vehicle::park()
     m_parked = true;
     m_steer = 0.0f;
     m_controller->SetDriverInput(0.0f, 0.0f, 0.0f, 1.0f);
+    updateTyres(m_lastDt);
 }
 
 void Vehicle::drive(const DriverInput& in, float dt)
 {
     m_parked = false;
+    m_lastDt = std::clamp(dt, 1e-4f, 0.1f);
     JPH::BodyInterface& bi = m_world.bodies();
     const float speed = m_state.forwardSpeed;
+    updateTyres(m_lastDt);
 
     // Keys are all-or-nothing, but a driver eases the wheel: turn in over
     // about a fifth of a second and centre a little quicker. Less lock at
@@ -500,6 +766,8 @@ void Vehicle::afterPhysics()
         ws.steerAngle = w->GetSteerAngle();
         ws.steering = body * m_wheelTilt[size_t(i)] * glm::angleAxis(ws.steerAngle, glm::vec3(0, 1, 0));
         ws.detached = m_detached[size_t(i)];
+        ws.tyre = m_tyres[size_t(i)];
+        ws.radius = w->GetSettings()->mRadius;
         ws.spinAngle = w->GetRotationAngle();
         const JPH::WheelSettings* st = w->GetSettings();
         ws.suspension = (w->GetSuspensionLength() - st->mSuspensionMinLength) /

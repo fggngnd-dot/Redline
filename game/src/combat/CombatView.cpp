@@ -268,6 +268,79 @@ void CombatView::tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocit
     }
 }
 
+void CombatView::tyreEvent(const redline::physics::TyreEvent& e)
+{
+    using redline::physics::TyreEventKind;
+    const glm::vec3 up{0.0f, 1.0f, 0.0f};
+    const float speed = glm::length(e.velocity);
+    const glm::vec3 back = speed > 0.5f ? -e.velocity / speed : glm::vec3(0.0f);
+    const glm::vec3 rubber{0.03f, 0.03f, 0.032f}, dust{0.42f, 0.41f, 0.39f};
+    switch (e.kind) {
+    case TyreEventKind::Burst: {
+        // The tyre lets go: a grey cloud of rubber dust and talc, and shreds of carcass.
+        const glm::vec3 low = e.position - glm::vec3(0.0f, 0.2f, 0.0f);
+        puff(low, up, 10, dust, 0.16f, 1.4f);
+        const size_t first = m_particles.size();
+        burst(low, up, back, 14, 4.0f + 0.15f * speed, rubber, 0.045f, 2.2f, false, 0.0f, 9.81f, 0.2f);
+        for (size_t i = first; i < m_particles.size(); ++i) {
+            m_particles[i].velocity += e.velocity * 0.6f;
+            m_particles[i].bounce = true;
+            m_particles[i].floor = e.position.y - 0.5f;
+        }
+        break;
+    }
+    case TyreEventKind::Shed: {
+        // A strip of tread flails off: a few big black shreds thrown up and back.
+        const size_t first = m_particles.size();
+        burst(e.position, up, back, 4, 3.0f + 0.1f * speed, rubber, 0.09f, 3.0f, false, 0.0f, 9.81f, 0.6f);
+        for (size_t i = first; i < m_particles.size(); ++i) {
+            m_particles[i].velocity += e.velocity * 0.5f;
+            m_particles[i].bounce = true;
+            m_particles[i].floor = e.position.y - 0.5f;
+        }
+        puff(e.position - glm::vec3(0.0f, 0.25f, 0.0f), up, 3, glm::vec3(0.3f, 0.3f, 0.3f), 0.12f, 1.0f); // hot rubber smoke
+        break;
+    }
+    case TyreEventKind::RimDown:
+        burst(e.position - glm::vec3(0.0f, 0.25f, 0.0f), up, back, 18, 5.0f, glm::vec3(3.0f, 1.6f, 0.5f), 0.012f, 0.35f, true,
+              0.06f, 9.81f, 0.1f);
+        break;
+    case TyreEventKind::KerbTrip:
+        puff(e.position, up, 8, dust, 0.18f, 1.2f);
+        break;
+    }
+}
+
+void CombatView::rimSparks(const glm::vec3& contact, const glm::vec3& carVelocity, bool digging, float dt)
+{
+    const float speed = glm::length(carVelocity);
+    if (speed < 3.0f || dt <= 0.0f)
+        return;
+    // Steel and alloy on asphalt: a fan of short orange streaks, more and
+    // brighter the faster it goes, a shower when the rim's edge is digging in.
+    float n = speed * (digging ? 9.0f : 4.5f) * dt;
+    const glm::vec3 back = -carVelocity / speed;
+    while (n > 0.0f && m_particles.size() + 200 < kMaxParticles) {
+        if (n < 1.0f && random() > n)
+            break;
+        n -= 1.0f;
+        Particle q;
+        q.position = contact + glm::vec3(0.0f, 0.02f, 0.0f) + randomDir() * 0.04f;
+        q.velocity = carVelocity * 0.55f + back * (1.5f + 2.5f * random()) + glm::vec3(0.0f, 0.6f + 1.6f * random(), 0.0f) +
+                     randomDir() * 1.2f;
+        q.color = glm::vec3(3.2f, 1.7f, 0.55f) * (0.7f + 0.6f * random());
+        q.size = 0.008f + 0.008f * random();
+        q.maxLife = 0.12f + 0.25f * random();
+        q.glow = true;
+        q.stretch = 0.05f;
+        q.gravity = 9.81f;
+        q.drag = 0.6f;
+        q.bounce = true;
+        q.floor = contact.y;
+        m_particles.push_back(q);
+    }
+}
+
 void CombatView::addDecal(const glm::vec3& p, const glm::vec3& n, float size)
 {
     if (m_decals.size() >= kMaxDecals)
@@ -465,6 +538,12 @@ glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos
         p.velocity.y -= p.gravity * dt;
         p.velocity *= std::exp(-p.drag * dt);
         p.position += p.velocity * dt;
+        if (p.bounce && p.position.y < p.floor) { // skitters along the road
+            p.position.y = p.floor;
+            p.velocity.y = std::abs(p.velocity.y) * 0.35f;
+            p.velocity.x *= 0.7f;
+            p.velocity.z *= 0.7f;
+        }
         p.size += p.grow * dt;
         ++i;
     }

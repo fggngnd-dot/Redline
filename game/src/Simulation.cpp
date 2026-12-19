@@ -1059,6 +1059,8 @@ void Simulation::blastAt(const glm::vec3& centre, float radius, float strength)
     }
     if (m_fuel)
         m_fuel->blast(centre, radius, strength);
+    if (m_boats)
+        m_boats->blast(centre, radius, strength);
     if (m_reactor)
         m_reactor->blast(centre, radius, strength);
     JPH::BodyInterface& bi = m_physics->bodies();
@@ -1526,6 +1528,7 @@ void Simulation::step(const SimInput& rawInput)
         getInOrOut();
     lookAround(input);
     stepPower(input);
+    stepBoatDamage();
     stepWildlife(input);
     m_cars->beforePhysics(m_playerCar, input.drive, kStep);
     if (m_playerBoat) {
@@ -2826,6 +2829,58 @@ void Simulation::stepStealth(const SimInput& /*input*/)
             break;
         }
         }
+    }
+}
+
+void Simulation::stepBoatDamage()
+{
+    using combat::WeaponClass;
+    // Rounds that struck a hull.
+    const combat::CombatNoise& noise = m_combat->noise();
+    double newest = m_boatShotsUpTo;
+    for (const combat::Gunshot& g : noise.recent) {
+        if (g.time <= m_boatShotsUpTo)
+            continue;
+        newest = std::max(newest, g.time);
+        water::BoatRound round;
+        switch (g.weapon) {
+        case WeaponClass::Handgun: round = water::BoatRound::Handgun; break;
+        case WeaponClass::Smg: round = water::BoatRound::Smg; break;
+        case WeaponClass::Rifle: round = water::BoatRound::Rifle; break;
+        case WeaponClass::Shotgun: round = water::BoatRound::Shotgun; break;
+        case WeaponClass::Bow: round = water::BoatRound::Arrow; break;
+        default: continue;
+        }
+        if (glm::length(g.direction) < 1e-4f)
+            continue;
+        if (water::Boat* b = m_boats->struck(g.hitPoint, 0.3f))
+            m_boats->shoot(*b, g.hitPoint, glm::normalize(g.direction), round, *m_water);
+    }
+    m_boatShotsUpTo = newest;
+
+    // The player's own boat: tell them it's leaking, that the engine's gone, and get them off as it goes under.
+    if (!m_playerBoat) {
+        m_toldLeak = m_toldEngine = false;
+        return;
+    }
+    water::Boat& boat = *m_playerBoat;
+    if (!m_toldLeak && boat.flood > 0.05f && boat.inflow > 0.0f) {
+        m_messages.push_back("She's taking on water.");
+        m_toldLeak = true;
+    }
+    if (!m_toldEngine && boat.engineDrowned) {
+        m_messages.push_back("The engine's drowned.");
+        m_toldEngine = true;
+    }
+    const glm::vec3 helm = m_boats->helmPosition(boat);
+    if (helm.y < m_water->heightAt({helm.x, helm.z}) - 0.25f) {
+        // Under at the helm: off the boat and into the water (no swimming yet: the wading rule takes you ashore).
+        const glm::vec3 fwd = boat.current.rotation * glm::vec3(0, 0, 1);
+        m_player->exitCar(helm, std::atan2(fwd.x, fwd.z), boat.velocity);
+        m_boats->leave(boat);
+        m_playerBoat = nullptr;
+        m_messages.push_back("She's going down.");
+        redline::log::info("Off a sinking boat");
     }
 }
 

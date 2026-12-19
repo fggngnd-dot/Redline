@@ -13,7 +13,9 @@
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <Jolt/Physics/Vehicle/VehicleDifferential.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <vector>
@@ -44,6 +46,7 @@ struct VehicleSettings {
     float frontTrack = 1.58f, rearTrack = 1.58f; // centre of left tyre to centre of right tyre
     float wheelRadius = 0.33f;
     float wheelWidth = 0.22f;
+    float rimRadius = 0.0f;               // the alloy's outer lip (what's left to roll on once the tyre is gone); 0 = 68% of wheelRadius
     float suspensionTravel = 0.24f;       // how far a wheel can move up and down
     float rideHeight = 0.10f;             // how far the springs sit compressed at rest
     float frontSpringHz = 1.45f, rearSpringHz = 1.55f; // stiffness, as a bounce frequency
@@ -86,6 +89,40 @@ struct DrivetrainDamage {
     bool operator==(const DrivetrainDamage&) const = default;
 };
 
+// A tyre's life after it's hurt, in the order it happens (tyres are real: a
+// bullet lets the air out over a couple of seconds, a flat run fast tears
+// itself to pieces, and then the car is on its metal rim).
+enum class TyreCondition : uint8_t {
+    Inflated,
+    Leaking,   // holed: the air going out over 1-4 s, the corner sinking
+    Flat,      // sidewall folded under the rim: little cornering grip, drags, pulls to that side
+    Shredding, // a flat run fast: rubber tearing off in strips
+    Rim,       // bare metal on asphalt: sparks, slides, and the edge can dig in and trip the car over
+};
+
+struct TyreState {
+    TyreCondition condition = TyreCondition::Inflated;
+    float pressure = 1.0f;  // 1 = inflated .. 0 = no air
+    float wear = 0.0f;      // flat: heat and damage building up (1 = starts to shred); shredding: how much rubber is gone
+    bool sparking = false;  // a bare rim grinding along the road right now
+    bool digging = false;   // the rim's edge gouging the road (a sideways slide on the rim)
+};
+
+// Something a tyre did this step, for sound and effects.
+enum class TyreEventKind : uint8_t {
+    Burst,     // a blowout: a bang and a jolt
+    Shed,      // a strip of tread flung off
+    RimDown,   // the last of the tyre gone: on the rim from here
+    KerbTrip,  // slid sideways into a kerb (or step) hard enough to be tripped
+};
+struct TyreEvent {
+    TyreEventKind kind = TyreEventKind::Burst;
+    int wheel = 0;
+    glm::vec3 position{0.0f};  // world
+    glm::vec3 velocity{0.0f};  // world: of the wheel (a flung strip of tread starts with it)
+    float strength = 0.0f;     // Burst: road speed m/s; KerbTrip: how fast it hit the kerb sideways (m/s)
+};
+
 // What one wheel is doing, for drawing and sound.
 struct WheelState {
     glm::vec3 position{0.0f};  // centre (world)
@@ -98,6 +135,8 @@ struct WheelState {
     float lateralSlip = 0.0f;      // radians: sliding sideways
     glm::vec3 contactPoint{0.0f};
     bool detached = false;     // torn off in a crash: don't draw it on the car
+    float radius = 0.0f;       // rolling radius now (smaller as the tyre goes down)
+    TyreState tyre;
 };
 
 struct VehicleState {
@@ -138,10 +177,24 @@ public:
 
     void teleport(const glm::vec3& position, const glm::quat& rotation);
 
-    // A tyre shot out (or torn on a kerb): it goes flat, so the car sits
-    // lower on that corner, grips far less, pulls to that side and drags.
+    // A bullet through a tyre: it leaks down over a couple of seconds, or
+    // bursts outright when the car is going fast (the hot, loaded tyre lets go).
+    void shootTyre(int wheel);
+    // A blowout (spike strip, crash, kerb): flat at once, with a bang and a
+    // tug toward that corner at speed.
     void puncture(int wheel);
-    bool flat(int wheel) const { return wheel >= 0 && wheel < 4 && m_flat[size_t(wheel)]; }
+    // Let down without a bang (spike-strip quills, a slashed tyre): flat, quietly.
+    void deflate(int wheel);
+    // Puts a tyre straight into a state (tests, screenshots, the dev menu).
+    void setTyreCondition(int wheel, TyreCondition condition);
+    // Down on that corner: leaking badly, flat, shredding or on the rim.
+    bool flat(int wheel) const;
+    const TyreState& tyre(int wheel) const { return m_tyres[size_t(std::clamp(wheel, 0, 3))]; }
+    // What the tyres did since the last call (bursts, flung tread, kerb trips).
+    std::vector<TyreEvent> takeTyreEvents();
+    // Bulletproof run-flats (armoured cars, a paid upgrade): bullets don't hole them.
+    void setBulletproofTyres(bool on) { m_bulletproof = on; }
+    bool bulletproofTyres() const { return m_bulletproof; }
 
     // Crash damage (game/src/vehicles/softbody). A new collision hull for a
     // crumpled body (car frame, same as VehicleSettings::hullPoints; the mass
@@ -184,7 +237,16 @@ private:
     VehicleState m_state;
     std::array<WheelState, 4> m_wheels{};
     std::array<JPH::WheelSettingsWV*, 4> m_wheelSettings{}; // owned by the constraint; changed when a tyre goes flat
-    std::array<bool, 4> m_flat{};
+    std::array<TyreState, 4> m_tyres{};
+    std::array<float, 4> m_fullRadius{};    // the tyre's radius when inflated
+    std::array<float, 4> m_tripCooldown{};
+    std::vector<TyreEvent> m_tyreEvents;
+    bool m_bulletproof = false;
+    float m_lastDt = 1.0f / 60.0f;
+    float rimRadius() const;
+    void burst(int wheel);
+    // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
+    void updateTyres(float dt);
     std::array<bool, 4> m_detached{};
     std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
     std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};

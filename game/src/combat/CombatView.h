@@ -15,6 +15,7 @@
 #include <redline/Overlay.h>
 #include <redline/Renderer.h>
 #include <redline/Skinning.h>
+#include <redline/physics/Vehicle.h>
 
 #include <deque>
 #include <map>
@@ -63,6 +64,12 @@ public:
     // water. `water` 0..1 (a wet road .. a running film / puddles); call each
     // frame per wheel on the ground. Leaves room in the particle budget for gunfights.
     void tyreSpray(const glm::vec3& contact, const glm::vec3& carVelocity, float water, float dt);
+    // A tyre's bad moment (vehicle V1): a blowout's puff of rubber dust and
+    // shreds, strips of tread flung off a shredding flat, a kerb hit's dust.
+    void tyreEvent(const redline::physics::TyreEvent& e);
+    // A bare rim grinding along the road: a stream of sparks off the back of
+    // the contact patch. Call each frame per sparking wheel.
+    void rimSparks(const glm::vec3& contact, const glm::vec3& carVelocity, bool digging, float dt);
 
     // Adds everything to draw.
     void draw(const Simulation& sim, float blend, const glm::vec3& viewPos, const glm::vec3& viewForward,
