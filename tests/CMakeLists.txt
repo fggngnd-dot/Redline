@@ -186,3 +186,9 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 # the keys while it's up, saving, and its real recorded sounds.
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+# Virtual geometry G1: clusters keep every triangle, culling never drops a
+# visible one (frustum, facing away, behind occluders), draw ranges stay few,
+# and a real downtown chunk: cluster count, build time, what a street camera skips.
+add_executable(RedlineClusterChecks ClusterChecks.cpp)
+target_link_libraries(RedlineClusterChecks PRIVATE RedlineGame)

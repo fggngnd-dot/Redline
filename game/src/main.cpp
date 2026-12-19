@@ -352,6 +352,7 @@ bool writeRadioDemo(const std::string& path)
 //   --no-probe                 reflections show only the sky (no scene probe; to compare)
 //   --no-live-stats            don't write bin/logs/live-stats.csv (one line of stats a second while playing)
 //   --no-occlusion             don't skip meshes hidden behind buildings (to measure what it saves)
+//   --no-clusters              draw every mesh whole: no per-cluster culling (virtual geometry G1; to compare)
 //   --no-auto-exposure         fixed exposure per time of day (no eye adaptation)
 //   --no-grade                 the plain filmic curve, no colour grade per time of day/weather (to compare)
 //   --motion-blur S            motion blur strength (0 off; default: the setting)
@@ -540,6 +541,7 @@ struct Options {
     bool clutter = true;               // --no-clutter: no street litter or wind-blown paper
     bool liveStats = true;             // --no-live-stats: no bin/logs/live-stats.csv
     bool occlusion = true;             // --no-occlusion: draw what's hidden behind buildings too (to compare)
+    bool clusters = true;              // --no-clusters: draw every mesh whole (no per-cluster culling; to compare)
     bool autoExposure = true;          // --no-auto-exposure
     bool grade = true;                 // --no-grade
     float motionBlur = -1.0f;          // --motion-blur S (below 0: the setting)
@@ -810,6 +812,8 @@ Options parseOptions(int argc, char** argv)
             o.liveStats = false;
         } else if (!std::strcmp(argv[i], "--no-occlusion")) {
             o.occlusion = false;
+        } else if (!std::strcmp(argv[i], "--no-clusters")) {
+            o.clusters = false;
         } else if (!std::strcmp(argv[i], "--no-taa")) {
             o.temporalAA = false;
         } else if (!std::strcmp(argv[i], "--no-auto-exposure")) {
@@ -1284,6 +1288,7 @@ LoadedWorld makeWorld(uint64_t seed)
                 const int tx = t % tiles, tz = t / tiles;
                 data[size_t(t)] = sandbox::buildSkylineTile(*w.world, tx * kSkylineTileBlocks, tz * kSkylineTileBlocks,
                                                             (tx + 1) * kSkylineTileBlocks - 1, (tz + 1) * kSkylineTileBlocks - 1);
+                redline::buildClusters(data[size_t(t)]); // only the parts of a tile in view get drawn
             }
         };
         std::vector<std::thread> threads;
@@ -1835,6 +1840,7 @@ int run(int argc, char** argv)
     mainHud.demo = opt.hudDemo;
     renderer.instancing = opt.instancing;
     renderer.occlusionCulling = opt.occlusion;
+    renderer.clusterCulling = opt.clusters;
     renderer.autoExposure = opt.autoExposure;
     sandbox::CityOccluders cityOccluders;
     if (opt.minimap3d)
@@ -2943,6 +2949,8 @@ int run(int argc, char** argv)
                           [&] { return renderer.instancing; }, [&](bool v) { renderer.instancing = v; });
             dev.addToggle("STRESS TESTS", "Occlusion culling", "Skips whatever is hidden behind the buildings near you. Turn off to compare.",
                           [&] { return renderer.occlusionCulling; }, [&](bool v) { renderer.occlusionCulling = v; });
+            dev.addToggle("STRESS TESTS", "Cluster culling", "Virtual geometry: big meshes are tested in small pieces, so the parts off screen, facing away or behind buildings aren't drawn. Turn off to compare.",
+                          [&] { return renderer.clusterCulling; }, [&](bool v) { renderer.clusterCulling = v; });
             dev.addToggle("STRESS TESTS", "GPU skinning", "People's bodies bent by their bones on the graphics card. Off = on the CPU, to compare.",
                           [&] { return crowd.gpuSkinning; }, [&](bool v) { crowd.gpuSkinning = v; });
             dev.addToggle("STRESS TESTS", "Live stats file", "A line of stats a second (frame times, GPU passes, draws, people, cars, where you are) to bin/logs/live-stats.csv, readable while the game runs.",
@@ -3018,6 +3026,14 @@ int run(int argc, char** argv)
                 char v[128];
                 std::snprintf(v, sizeof v, "Occlusion: %zu buildings tested against, %zu meshes (%.0fk tris) hidden", rs.occluders,
                               rs.meshesOccluded, double(rs.trianglesOccluded) / 1000.0);
+                out.push_back(v);
+            }
+            if (rs.clustersTested > 0) {
+                char v[160];
+                std::snprintf(v, sizeof v, "Clusters: %zu of %zu drawn in %zu runs (off screen %zu, facing away %zu, hidden %zu), %.0fk tris skipped (+%.0fk shadows)",
+                              rs.clustersDrawn, rs.clustersTested, rs.clusterRanges, rs.clustersOffScreen, rs.clustersBackface,
+                              rs.clustersOccluded, double(rs.clusterTrianglesCulled) / 1000.0,
+                              double(rs.clusterShadowTrianglesCulled) / 1000.0);
                 out.push_back(v);
             }
             if (rs.probeFaces > 0) {

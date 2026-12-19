@@ -134,6 +134,7 @@ and copy the console text into the chat.
 - [ ] `bin\logs` / the console says **Shaders: Shader Model 6.0 (DXC …)** at start (needs `dxcompiler.dll` + `dxil.dll` next to the game; set `REDLINE_SHADER_COMPILER=fxc` to force the old Shader Model 5.0 path and compare). Same picture both ways.
 - [ ] Settings → Graphics → *Ray-traced shading (experimental)*: the console says **Ray tracing available (DXR 1.1)**; shade under parked cars, in doorways and under awnings gets deeper and stays put when you turn the camera (screen-space AO fades at screen edges). Note the frame-rate cost.
 - [ ] ~ → STRESS TESTS → turn *Occlusion culling* off and on while looking down a street: nothing should pop in or vanish, only the triangle count changes.
+- [ ] Virtual geometry G1 (clusters): ~ → DEBUG → *Performance stats* shows a **Clusters** line (how many pieces of the city were drawn, skipped off screen, facing away or hidden, and the triangles saved). ~ → STRESS TESTS → turn *Cluster culling* off and on downtown: nothing may pop, flicker or show holes, only the triangle count and FPS change. Note the FPS both ways (`--no-clusters` turns it off from the start).
 - [ ] Video memory in the title bar stays under the budget (8 GB card).
 - [ ] V-sync on and off (Settings → Display): no tearing with it on, higher FPS with it off.
 

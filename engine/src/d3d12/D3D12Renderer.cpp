@@ -1943,14 +1943,20 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         if (!shadowsEnabled)
             continue;
         pickCascadeCasters(fit, c, m_picked);
+        // Clusters: only the pieces inside this cascade's box cast (shadows have no back faces to skip).
+        ClusterPass shadowClusters;
+        shadowClusters.view.frustum = Frustum(fit.lightViewProj[c]);
+        shadowClusters.view.ignoreNear = true;
+        m_clusterPass = &shadowClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     cascadeBatches[kCascades] = m_batches.size();
     if (shadowsEnabled)
         logCascadeCasters(fit);
     for (uint32_t c = 0; c < kCascades; ++c)
         for (size_t b = cascadeBatches[c]; b < cascadeBatches[c + 1]; ++b) {
-            const size_t t = m_batches[b].mesh->triangleCount() * m_batches[b].count;
+            const size_t t = batchTriangles(m_batches[b]);
             m_stats.shadowTriangles += t;
             if (c < 4)
                 m_stats.cascadeTriangles[c] += t;
@@ -1980,7 +1986,16 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
             }
             m_picked.push_back(i);
         }
+        // Clusters: skip the pieces off screen, facing away or behind the occluders.
+        ClusterPass mainClusters;
+        mainClusters.view.frustum = cameraFrustum;
+        mainClusters.view.cones = !wireframe;
+        mainClusters.view.camera = camera.position;
+        mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
+        mainClusters.main = true;
+        m_clusterPass = &mainClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
+        m_clusterPass = nullptr;
     }
     const size_t glassBegin = m_batches.size();
     // See-through glass: farthest first, one at a time (blending needs the order).
@@ -2086,7 +2101,14 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
                 cl->IASetVertexBuffers(2, 1, &gm->skinView);
             cl->IASetVertexBuffers(0, 1, &gm->vbv);
             cl->IASetIndexBuffer(&gm->ibv);
-            cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+            if (batch.rangeCount == 0) {
+                cl->DrawIndexedInstanced(gm->indexCount, batch.count, 0, 0, batch.first);
+            } else { // clusters: only the runs of the index buffer that show
+                for (uint32_t r = 0; r < batch.rangeCount; ++r) {
+                    const IndexRange& range = m_ranges[batch.firstRange + r];
+                    cl->DrawIndexedInstanced(range.count, 1, range.first, 0, batch.first);
+                }
+            }
         }
     };
 

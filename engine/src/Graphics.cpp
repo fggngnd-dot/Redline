@@ -49,6 +49,7 @@ Bounds MeshInstance::worldBounds() const
 void Renderer::gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances)
 {
     m_draws.clear();
+    m_ranges.clear();
     m_draws.reserve(meshes.size() + instances.size());
     for (const Mesh* m : meshes)
         if (m && m->gpu())
@@ -178,6 +179,27 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
     for (const Group& g : groups) {
         DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin),
                         skinned(picked[g.begin])};
+        // One copy of a clustered mesh: only the pieces this pass can see.
+        if (m_clusterPass && clusterCulling && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
+            const DrawEntry& d = m_draws[picked[g.begin]];
+            ClusterCounters cc;
+            batch.firstRange = uint32_t(m_ranges.size());
+            batch.rangeCount = uint32_t(cullClusters(batch.mesh->clusters(), d.rotation, d.origin, m_clusterPass->view, m_ranges, cc));
+            m_stats.clustersTested += cc.tested;
+            m_stats.clustersDrawn += cc.drawn;
+            m_stats.clustersOffScreen += cc.culledFrustum;
+            m_stats.clustersBackface += cc.culledBackface;
+            m_stats.clustersOccluded += cc.culledOccluded;
+            m_stats.clusterRanges += batch.rangeCount;
+            if (m_clusterPass->main) {
+                m_stats.clusterTrianglesCulled += cc.trianglesCulled;
+                m_stats.triangles -= std::min(m_stats.triangles, cc.trianglesCulled);
+            } else {
+                m_stats.clusterShadowTrianglesCulled += cc.trianglesCulled;
+            }
+            if (batch.rangeCount == 0)
+                continue; // nothing of it shows
+        }
         for (size_t k = g.begin; k < g.end; ++k)
             records.push_back(instanceRecord(m_draws[picked[k]], relativeTo));
         batches.push_back(batch);
@@ -185,6 +207,16 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         if (batch.count > 1)
             ++m_stats.batches;
     }
+}
+
+size_t Renderer::batchTriangles(const DrawBatch& b) const
+{
+    if (b.rangeCount == 0)
+        return b.mesh->triangleCount() * b.count;
+    size_t indices = 0;
+    for (uint32_t r = 0; r < b.rangeCount; ++r)
+        indices += m_ranges[b.firstRange + r].count;
+    return indices / 3;
 }
 
 namespace {
