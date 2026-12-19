@@ -759,10 +759,100 @@ redline::TextureLayerDesc hairAtlas()
 }
 
 HumanTextures g_textures;
+std::vector<CharacterPack> g_packs;
+
+// Reads assets/characters/<name>/<name>.char and registers its maps.
+void registerPack(redline::TextureLibrary& lib, const std::string& name)
+{
+    const std::string dir = "characters/" + name + "/";
+    std::string text;
+    if (!readText(dir + name + ".char", text))
+        return; // not built: the runtime body is used instead
+    CharacterPack pack;
+    pack.name = name;
+    std::vector<std::pair<std::string, int>> layerNames;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string key;
+        ls >> key;
+        if (key == "target") {
+            std::string file;
+            ls >> file;
+            pack.target = dir + file;
+        } else if (key == "faceuv") {
+            std::string file, uvText;
+            ls >> file;
+            if (readText(dir + file, uvText)) {
+                std::istringstream us(uvText);
+                std::string row;
+                while (std::getline(us, row)) {
+                    if (row.empty() || row[0] == '#')
+                        continue;
+                    std::istringstream rs(row);
+                    int face = -1;
+                    std::array<glm::vec2, 4> c{};
+                    rs >> face;
+                    for (glm::vec2& p : c)
+                        rs >> p.x >> p.y;
+                    if (face >= 0)
+                        pack.faceUV[face] = c;
+                }
+            }
+        } else if (key == "headisland") {
+            ls >> pack.headMinY >> pack.headUV.x >> pack.headUV.y >> pack.headUV.z >> pack.headUV.w >> pack.tiles >> pack.margin;
+        } else if (key == "layer") {
+            std::string tile, albedo, normal, arm;
+            ls >> tile >> albedo >> normal >> arm;
+            redline::TextureLayerDesc d;
+            d.name = "character_" + name + "_" + tile;
+            d.albedo = redline::assetPath(dir + albedo);
+            d.normal = redline::assetPath(dir + normal);
+            d.arm = redline::assetPath(dir + arm);
+            d.tileMetres = 1.0f;
+            d.normalStrength = 1.0f;
+            d.flatColor = glm::vec3(0.62f, 0.45f, 0.36f);
+            d.flatRoughness = 0.5f;
+            const int layer = lib.add(d);
+            if (tile == "body")
+                pack.bodyLayer = layer;
+            else if (tile == "face")
+                pack.faceLayer = layer;
+            else if (tile.rfind("head", 0) == 0)
+                layerNames.emplace_back(tile, layer);
+        }
+    }
+    std::sort(layerNames.begin(), layerNames.end());
+    for (const auto& [tile, layer] : layerNames)
+        pack.headLayers.push_back(layer);
+    std::string probe;
+    if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
+        redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
+        return;
+    }
+    redline::log::info("Character pack " + name + ": " + std::to_string(1 + pack.headLayers.size() + (pack.faceLayer >= 0)) +
+                       " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer");
+    g_packs.push_back(std::move(pack));
+}
 
 } // namespace
 
 const HumanTextures& humanTextures() { return g_textures; }
+
+const std::vector<const char*>& characterPackNames()
+{
+    static const std::vector<const char*> names{"teo"};
+    return names;
+}
+
+const CharacterPack* characterPack(const std::string& name)
+{
+    for (const CharacterPack& p : g_packs)
+        if (p.name == name)
+            return &p;
+    return nullptr;
+}
 
 void registerHumanTextures(redline::TextureLibrary& lib)
 {
@@ -789,6 +879,9 @@ void registerHumanTextures(redline::TextureLibrary& lib)
     g_textures.skinMale = layer("human_skin_male", bake.male);
     g_textures.skinMaleStubble = layer("human_skin_male_stubble", bake.stubble);
     g_textures.skinFemale = layer("human_skin_female", bake.female);
+    g_packs.clear();
+    for (const char* name : characterPackNames())
+        registerPack(lib, name);
     char msg[128];
     std::snprintf(msg, sizeof msg, "Skin and hair textures baked in %.1f s",
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

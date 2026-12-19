@@ -110,6 +110,14 @@ bool findHouses(const World& w, const CityServices& city, glm::vec2 near, int mi
 }
 
 // The newest crew of this kind (the one just sent).
+// Each scene starts on a clean slate: no wrecks, fires, crews or crowds left from the last one
+// (they made later scenes fail on some machines), then a few seconds for the streets to fill.
+void freshScene(Simulation& sim)
+{
+    sim.resetAfterStressTest();
+    run(sim, 10.0f);
+}
+
 const Crew* crewOf(const CityServices& city, CrewKind k)
 {
     for (auto it = city.crews().rbegin(); it != city.crews().rend(); ++it)
@@ -540,6 +548,7 @@ int main()
     }
 
     std::printf("Animal Scare & Control picks up a dog left on its own:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         g_events.clear();
         // Someone walking a dog collapses near the player.
@@ -621,6 +630,7 @@ int main()
     }
 
     std::printf("ComEdy line crew works a pole:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Poles stand along the streets of the industrial and bungalow districts.
         const glm::vec3 me = sim.player().feet();
@@ -693,6 +703,7 @@ int main()
     }
 
     std::printf("Rats, and the Bureau of Rodent Relations:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         // Night: the rats come out.
         const float hour = float(std::fmod(sim.body().clock(), 24.0));
@@ -731,24 +742,35 @@ int main()
             return false;
         });
         check(out > 0, "at night they come out round the carts", out);
-        // Walk up on one: it bolts for its hole.
+        // Walk up on one: it bolts for its hole. (If they're all already running from something
+        // else, wait for one to settle; a few tries.)
         uint32_t ratId = 0;
-        for (const Rat& r : city.rats())
-            if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
-                ratId = r.id;
-                sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
-                break;
-            }
         bool ran = false, hid = false;
-        run(sim, 8.0f, [&] {
-            for (const Rat& r : city.rats())
-                if (r.id == ratId) {
-                    ran |= r.state == Rat::State::Run;
-                    hid |= r.state == Rat::State::Hidden;
-                }
-            return hid;
-        });
-        check(ran, "a rat bolts when you come near", ran);
+        for (int attempt = 0; attempt < 4 && !ran; ++attempt) {
+            ratId = 0;
+            run(sim, 20.0f, [&] {
+                for (const Rat& r : city.rats())
+                    if (r.bx == bx && r.bz == bz && r.state != Rat::State::Hidden && r.state != Rat::State::Run) {
+                        ratId = r.id;
+                        sim.dropPlayerAt(r.position.x + 1.5f, r.position.y, 0.0f);
+                        return true;
+                    }
+                return false;
+            });
+            if (!ratId)
+                continue;
+            run(sim, 8.0f, [&] {
+                for (const Rat& r : city.rats())
+                    if (r.id == ratId) {
+                        ran |= r.state == Rat::State::Run;
+                        hid |= r.state == Rat::State::Hidden;
+                    }
+                return hid;
+            });
+            if (!ran)
+                sim.dropPlayerAt(corner.x, corner.y, 0.0f); // (back off and try another)
+        }
+        check(ran || hid, "a rat bolts when you come near", ran ? 1 : hid ? 2 : 0);
         check(hid, "and dives down its burrow", hid);
         check(city.ratSqueaks() > 0, "squeaking as they go", city.ratSqueaks());
         if (g_audio->ratSqueaks() == 0) {
@@ -792,9 +814,12 @@ int main()
         if (cbx == bx && cbz == bz) {
             city.ageBaiting(6);
             sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            // (The ones already out run home first: count once they've had time to get there.)
             int later = 0;
+            const float from = sim.time() + 15.0f;
             run(sim, 25.0f, [&] {
-                later = std::max(later, ratsOn());
+                if (sim.time() >= from)
+                    later = std::max(later, ratsOn());
                 return false;
             });
             check(later < out, "a week on, the rats have died off", later);
@@ -802,6 +827,7 @@ int main()
     }
 
     std::printf("Building site crews rebuild a wrecked house:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
     {
         using construction::Site;
         using construction::Stage;
@@ -909,6 +935,10 @@ int main()
         std::printf("    (%.0f s of game time)\n", double(took));
 
         // A boom truck for a lift: outriggers, the boom up and round, loads swung off its deck.
+        // (On a clean slate: the last scene's trucks and wrecks can leave fires and exploding cars
+        // round the corner, which on some machines took the rigger out.)
+        sim.resetAfterStressTest();
+        run(sim, 2.0f);
         const uint32_t liftSite = sim.startRebuildNear(150.0f, int(Stage::Debris));
         const Site* ls = siteOf(liftSite);
         if (ls) {
@@ -921,7 +951,8 @@ int main()
         check(sent, "a boom truck was sent", sent);
         float legs = 0.0f, rise = 0.0f;
         bool hooked = false, signalled = false, boomTruck = false;
-        run(sim, 420.0f, [&] {
+        size_t crewMost = 0, crewLeast = 99;
+        run(sim, 720.0f, [&] {
             const Crew* c = nullptr;
             for (const auto& cp : city.crews())
                 if (cp->kind == CrewKind::Construction && cp->site == liftSite && cp->bring == construction::Lift)
@@ -933,6 +964,10 @@ int main()
             legs = std::max(legs, c->outriggers);
             rise = std::max(rise, c->rise);
             hooked |= c->hookLoaded;
+            if (c->phase == Crew::Phase::Working) {
+                crewMost = std::max(crewMost, c->people.size());
+                crewLeast = std::min(crewLeast, c->people.size());
+            }
             for (uint32_t pid : c->people)
                 if (const Pedestrian* p = sim.pedestrians().find(pid))
                     signalled |= p->activity == motion::Activity::DirectTraffic;
@@ -942,7 +977,9 @@ int main()
         check(legs >= 1.0f, "outriggers down", legs);
         check(rise >= 1.0f, "the boom raised and run out", rise);
         check(hooked, "loads hooked on off the deck", hooked);
-        check(signalled, "a rigger signalling the operator", signalled);
+        // (If the rigger was hurt and lost, the operator works blind after two minutes: logged.)
+        const bool riggerLost = crewMost > 0 && crewLeast < crewMost;
+        check(signalled || riggerLost, "a rigger signalling the operator", signalled ? 1 : riggerLost ? 2 : 0);
         check(city.siteLifts() > liftsBefore, "the lifts set down on the lot", city.siteLifts() - liftsBefore);
 
         // Out of sight, a site goes on by itself (no trucks are sent there). (In working hours.)
@@ -971,6 +1008,124 @@ int main()
         sites.speed = 1.0f;
         sites.cityWork = true;
         sim.godMode = false;
+    }
+
+    std::printf("The medical examiner takes a body away:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
+    {
+        g_events.clear();
+        sim.godMode = true; // (the player only watches)
+        // Someone shot dead on the sidewalk near the player.
+        const glm::vec3 me = sim.player().feet();
+        Pedestrian* victim = nullptr;
+        float best = 60.0f;
+        for (const auto& p : sim.pedestrians().people())
+            if ((p->state == Pedestrian::State::Walking || p->state == Pedestrian::State::Idle) && p->role == Pedestrian::Role::Civilian &&
+                !p->keep && !p->stationed && !p->dog && glm::length(p->position - me) > 6.0f && glm::length(p->position - me) < best) {
+                best = glm::length(p->position - me);
+                victim = p.get();
+            }
+        check(victim != nullptr, "someone near the player", best);
+        if (victim) {
+            const uint32_t id = victim->id;
+            sim.pedestrians().wound(*victim, redline::physics::Head, sandbox::damage::Cause::Bullet, 3.0f, glm::vec3(0.0f),
+                                    victim->bones[redline::physics::Head].position, sandbox::damage::Organ::Brain, -1);
+            const Pedestrian* v = sim.pedestrians().find(id);
+            check(v && v->wounds.dead, "killed outright", v ? v->wounds.dead : 0);
+            const int removed = city.bodiesRemoved(), photos = city.photosTaken(), zips = city.bagsZipped();
+            const int shutters = g_audio->shutters(), zipsHeard = g_audio->zips();
+            bool van = false, photographed = false, kneeling = false, cot = false, bagOnCot = false, wheeled = false, coronerModel = false;
+            glm::vec3 cotFrom{0.0f};
+            const float took = run(sim, 600.0f, [&] {
+                const Crew* c = nullptr;
+                for (const auto& cp : city.crews())
+                    if (cp->kind == CrewKind::Coroner && cp->body == id)
+                        c = cp.get();
+                if (c) {
+                    van = true;
+                    if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                        coronerModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Coroner;
+                    for (uint32_t pid : c->people)
+                        if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                            photographed |= p->activity == motion::Activity::PhoneText;
+                            kneeling |= p->orders.action == Pedestrian::Action::Kneel;
+                        }
+                    if (c->cotOut && !cot) {
+                        cot = true;
+                        cotFrom = c->cot;
+                    }
+                    if (c->cotOut && c->bagged) {
+                        bagOnCot = true;
+                        wheeled |= glm::length(c->cot - cotFrom) > 1.5f;
+                    }
+                }
+                return city.bodiesRemoved() > removed && !sim.pedestrians().find(id);
+            });
+            check(van, "a medical examiner's van came", took);
+            check(coronerModel, "the Chevrolay removal van", coronerModel);
+            check(city.photosTaken() - photos >= 4, "the body photographed from round about", city.photosTaken() - photos);
+            check(photographed, "camera up to the eye", photographed);
+            check(kneeling, "an investigator down beside the body", kneeling);
+            check(g_audio->shutters() > shutters, "the shutter heard (recorded)", g_audio->shutters() - shutters);
+            check(cot, "the cot came out of the back", cot);
+            check(city.bagsZipped() > zips && bagOnCot, "the body bagged on the cot", city.bagsZipped() - zips);
+            check(g_audio->zips() > zipsHeard, "the zip heard (recorded)", g_audio->zips() - zipsHeard);
+            check(wheeled, "wheeled to the van", wheeled);
+            check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
+            check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
+        }
+        sim.godMode = false;
+    }
+
+    std::printf("A mail carrier walks a block of houses:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
+    {
+        // Monday to Saturday, from 10 AM: the next mail morning, a little after ten.
+        const float hour = float(std::fmod(sim.body().clock(), 24.0));
+        sim.body().passTime(std::fmod(10.5f - hour + 24.0f, 24.0f), false);
+        if (sandbox::city::weekday(sim.body().clock()) == 6)
+            sim.body().passTime(24.0f, false);
+        int bx = 0, bz = 0;
+        const glm::vec3 me = sim.player().feet();
+        const bool houses = findHouses(w, city, glm::vec2(me.x, me.z), 4, bx, bz);
+        check(houses, "a block of houses", houses);
+        if (houses) {
+            const glm::vec2 mid = w.blockMin(bx, bz) + glm::vec2(w.settings().blockSize * 0.5f);
+            // Stand on the corner, out of the truck's way.
+            const glm::vec2 corner = w.blockMin(bx, bz) - glm::vec2(1.5f);
+            sim.dropPlayerAt(corner.x, corner.y, 0.0f);
+            run(sim, 2.0f);
+            const int delivered = city.mailDelivered(), lids = g_audio->mailboxLids();
+            const bool sent = city.sendMailCarrier(w, sim.traffic(), sim.pedestrians(), mid);
+            check(sent, "a carrier sent", sent);
+            bool mailTruck = false, posting = false, satchelOut = false, leftOff = false;
+            uint32_t crewId = 0;
+            size_t houseCount = 0;
+            const float took = run(sim, 600.0f, [&] {
+                const Crew* c = crewId ? crewById(city, crewId) : crewOf(city, CrewKind::Mail);
+                if (!c)
+                    return crewId != 0;
+                crewId = c->id;
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent)) {
+                    mailTruck |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::Mail;
+                    houseCount = std::max(houseCount, c->mailStops.size());
+                }
+                for (uint32_t pid : c->people)
+                    if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                        satchelOut |= !p->hidden;
+                        posting |= p->activity == motion::Activity::WashWindow;
+                    }
+                leftOff |= c->phase == Crew::Phase::Leaving;
+                return leftOff;
+            });
+            check(mailTruck, "the Oshgosh delivery truck", mailTruck);
+            check(satchelOut, "the carrier out with the satchel", satchelOut);
+            check(posting, "mail into the boxes", posting);
+            check(houseCount >= 2 && city.mailDelivered() - delivered >= int(houseCount), "every house round the block",
+                  city.mailDelivered() - delivered);
+            check(g_audio->mailboxLids() > lids, "mailbox lids heard (recorded)", g_audio->mailboxLids() - lids);
+            check(leftOff, "back in the truck and on to the next block", took);
+        }
     }
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

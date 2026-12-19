@@ -44,6 +44,9 @@ CityAudio::CityAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_shovel = bank.takes("city/shovel");
     m_rat = bank.takes("city/rat");
     m_rubble = bank.takes("city/rubble_dump");
+    m_shutter = bank.takes("city/camera_shutter");
+    m_zip = bank.takes("city/body_bag_zip");
+    m_lid = bank.takes("city/mailbox_lid");
     auto make = [&](Loop& l, const char* name) {
         if (ClipPtr clip = bank.get(name)) {
             l.voice = std::make_shared<LoopVoice>(clip);
@@ -317,6 +320,38 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
         }
         m_bucketCount = sim.city().bucketsDumped();
     }
+
+    // The medical examiner's camera and the body bag's zip; the mail carrier's mailbox lids.
+    // (Each heard from the nearest of that crew's people, if near enough.)
+    auto nearestOf = [&](CrewKind kind, glm::vec3& at) {
+        float best = 1e9f;
+        for (const auto& c : sim.city().crews()) {
+            if (c->kind != kind)
+                continue;
+            for (uint32_t id : c->people)
+                if (const Pedestrian* p = people.find(id); p && !p->hidden) {
+                    const float d = glm::length(p->position - listener);
+                    if (d < best) {
+                        best = d;
+                        at = p->position + glm::vec3(0.0f, 1.3f, 0.0f);
+                    }
+                }
+        }
+        return best;
+    };
+    auto counted = [&](int now, int& last, CrewKind kind, const std::vector<ClipPtr>& clips, float gain, float reach, int& heard) {
+        if (now != last) {
+            glm::vec3 at{0.0f};
+            if (last >= 0 && !clips.empty() && nearestOf(kind, at) < reach) {
+                oneShot(clips, at, gain * muffle, listener, right, reach);
+                ++heard;
+            }
+            last = now;
+        }
+    };
+    counted(sim.city().photosTaken(), m_photoCount, CrewKind::Coroner, m_shutter, 0.55f, 40.0f, m_shutters);
+    counted(sim.city().bagsZipped(), m_zipCount, CrewKind::Coroner, m_zip, 0.7f, 35.0f, m_zips);
+    counted(sim.city().mailboxesShut(), m_lidCount, CrewKind::Mail, m_lid, 0.6f, 45.0f, m_lids);
 
     loop(m_packer, packer.gain * muffle, packer.at, listener, right, 110.0f, dt);
     loop(m_brooms, brooms.gain * muffle, brooms.at, listener, right, 110.0f, dt);
