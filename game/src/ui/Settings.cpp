@@ -143,6 +143,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
+    add("gameplay.season_mode", &s.seasonMode);
+    add("gameplay.season_days", &s.seasonDays);
+    add("gameplay.season_month", &s.seasonMonth);
     add("gameplay.action_cameras", &s.actionCameras);
     add("accessibility.subtitles", &s.subtitles);
     add("accessibility.subtitle_size", &s.subtitleSize);
@@ -233,6 +236,7 @@ bool loadSettings(GameSettings& out, const std::string& path)
         return false;
     auto f = fields(out);
     std::string line;
+    bool sawPhone = false;
     while (std::getline(file, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
@@ -243,6 +247,19 @@ bool loadSettings(GameSettings& out, const std::string& path)
         auto it = f.find(trim(line.substr(0, eq)));
         if (it != f.end())
             it->second.read(trim(line.substr(eq + 1)));
+        sawPhone = sawPhone || trim(line.substr(0, eq)) == "bind.phone";
+    }
+    if (!sawPhone) {
+        // Settings saved before Teo had a phone: the Up arrow was a second key for
+        // walking forward and D-pad up was the horn. Both belong to the phone now.
+        for (size_t i = 0; i < actions().size() && i < out.bindings.size(); ++i) {
+            const std::string id = actions()[i].id;
+            redline::InputBinding& b = out.bindings[i];
+            if (id == "move_forward" && b.keys[1] == redline::input::key(redline::Key::Up))
+                b.keys[1] = redline::input::kNone;
+            if (id == "horn" && b.pad == redline::input::pad(redline::input::PadUp))
+                b.pad = redline::input::pad(redline::input::PadLS);
+        }
     }
     clampAll(out);
     redline::log::info("Settings loaded from " + path);

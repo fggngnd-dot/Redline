@@ -9,7 +9,7 @@ namespace in = redline::input;
 const std::vector<ActionInfo>& actions()
 {
     static const std::vector<ActionInfo> list = {
-        {"move_forward", "Move forward / Accelerate", in::key(Key::W), in::key(Key::Up), in::padAxis(in::LeftY, false), "On foot and driving"},
+        {"move_forward", "Move forward / Accelerate", in::key(Key::W), in::kNone, in::padAxis(in::LeftY, false), "On foot and driving"},
         {"move_back", "Move back / Brake, reverse", in::key(Key::S), in::key(Key::Down), in::padAxis(in::LeftY, true), "On foot and driving"},
         {"move_left", "Move left / Steer left", in::key(Key::A), in::key(Key::Left), in::padAxis(in::LeftX, false), "On foot and driving"},
         {"move_right", "Move right / Steer right", in::key(Key::D), in::key(Key::Right), in::padAxis(in::LeftX, true), "On foot and driving"},
@@ -18,7 +18,8 @@ const std::vector<ActionInfo>& actions()
         {"crouch", "Crouch / sneak (toggle)", in::key(Key::LeftControl), in::kNone, in::pad(in::PadB), "On foot and driving"},
         {"jump", "Jump / Handbrake", in::key(Key::Space), in::kNone, in::pad(in::PadA), "On foot and driving"},
         {"enter", "Enter / exit vehicle, take down, hide", in::key(Key::F), in::kNone, in::pad(in::PadY), "On foot and driving"},
-        {"horn", "Horn / Greet on foot (with Sprint: antagonize)", in::key(Key::H), in::kNone, in::pad(in::PadUp), "On foot and driving"},
+        {"horn", "Horn / Greet on foot (with Sprint: antagonize)", in::key(Key::H), in::kNone, in::pad(in::PadLS), "On foot and driving"},
+        {"phone", "Phone: take out (Backspace on its home screen puts it away)", in::key(Key::Up), in::kNone, in::pad(in::PadUp), "On foot and driving"},
         {"lights", "Headlights", in::key(Key::L), in::kNone, in::pad(in::PadRight), "On foot and driving"},
         {"aim", "Aim", in::mouse(MouseButton::Right), in::kNone, in::padAxis(in::LeftTrigger, true), "Weapons"},
         {"fire", "Fire / Attack", in::mouse(MouseButton::Left), in::kNone, in::padAxis(in::RightTrigger, true), "Weapons"},
@@ -69,6 +70,7 @@ std::vector<redline::InputBinding> leftHandedBindings()
             }
     };
     set("move_forward", in::key(Key::Up), in::kNone);
+    set("phone", 328 /* Num 8 */, in::kNone);
     set("move_back", in::key(Key::Down), in::kNone);
     set("move_left", in::key(Key::Left), in::kNone);
     set("move_right", in::key(Key::Right), in::kNone);

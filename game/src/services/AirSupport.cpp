@@ -4,6 +4,7 @@
 
 #include "Places.h"
 #include "Services.h"
+#include "../Random.h"
 #include "../Streets.h"
 
 #include <algorithm>
@@ -42,16 +43,16 @@ bool sees(const PhysicsWorld& physics, const glm::vec3& eye, const glm::vec3& to
 
 } // namespace
 
-void EmergencyServices::callAir(const World& w, const PlayerStatus& player)
+void EmergencyServices::callAir(AirUnit& a, const World& w, const PlayerStatus& player)
 {
     // Dev menu, flags and checks: overhead right now.
-    AirUnit& a = m_air;
     a.phase = AirUnit::Phase::OnStation;
     a.phaseTime = 0.0f;
     a.fuel = AirUnit::kFuel;
     a.rotor = 1.0f;
     a.top = w.groundHeight(xz(player.feet)) + 25.0f + 230.0f * w.density(xz(player.feet));
-    a.position = a.previousPosition = {player.feet.x + 65.0f, a.top + 25.0f, player.feet.z};
+    const float r = a.army ? 95.0f : 65.0f, up = a.army ? 43.0f : 25.0f;
+    a.position = a.previousPosition = {player.feet.x + r, a.top + up, player.feet.z};
     a.velocity = {0.0f, 0.0f, 20.0f};
     a.yaw = a.previousYaw = 0.0f;
     a.orbit = 0.0f;
@@ -60,33 +61,37 @@ void EmergencyServices::callAir(const World& w, const PlayerStatus& player)
     ++a.sorties;
 }
 
-void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, const PlayerStatus& player, float time, float dt)
+void EmergencyServices::stepAir(AirUnit& a, bool& request, const World& w, const PhysicsWorld& physics, const PlayerStatus& player,
+                                float time, float dt, ServiceEvents& out)
 {
     using P = AirUnit::Phase;
-    AirUnit& a = m_air;
+    const std::string name = a.army ? "Guard Six" : "Air One";
     if (!a.based) {
+        // Air One: the roof behind the 1st District. Guard Six: the pad on the parade ground at Fort Ironclad.
         const Station* home = nullptr;
-        for (const Station& s : services::stations(w))
-            if (s.kind == StationKind::Police && (!home || s.name.find("P.D. 1st District") != std::string::npos))
+        for (const Station& s : services::stations(w)) {
+            if (a.army ? s.kind == StationKind::Army && (!home || s.name.find("Fort") != std::string::npos)
+                       : s.kind == StationKind::Police && (!home || s.name.find("P.D. 1st District") != std::string::npos))
                 home = &s;
+        }
         if (!home)
             return;
-        const glm::vec2 p = home->door - glm::vec2(std::sin(home->yaw), std::cos(home->yaw)) * 20.0f;
-        a.pad = {p.x, w.groundHeight(p) + 14.0f, p.y};
+        const glm::vec2 p = home->door - glm::vec2(std::sin(home->yaw), std::cos(home->yaw)) * (a.army ? 45.0f : 20.0f);
+        a.pad = {p.x, w.groundHeight(p) + (a.army ? 1.5f : 14.0f), p.y};
         a.based = true;
         a.position = a.previousPosition = a.pad;
         a.yaw = a.previousYaw = home->yaw;
     }
     const glm::vec2 me = xz(player.feet);
     // On the station's roof, once there's a roof to stand on.
-    if (glm::length(xz(a.pad) - me) < 180.0f && std::fmod(time, 2.0f) < dt) {
+    if (!a.army && glm::length(xz(a.pad) - me) < 180.0f && std::fmod(time, 2.0f) < dt) {
         a.pad.y = topAt(w, physics, xz(a.pad), me) + 1.5f;
         if (a.phase == P::Parked || a.phase == P::SpoolUp)
             a.position.y = a.previousPosition.y = a.pad.y;
     }
-    if (m_airRequest) {
-        m_airRequest = false;
-        callAir(w, player);
+    if (request) {
+        request = false;
+        callAir(a, w, player);
     }
     a.previousPosition = a.position;
     a.previousYaw = a.yaw;
@@ -99,20 +104,21 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
     };
 
     // ---- Up and down again ----
-    const bool wantedUp = airSupport && m_wanted.active() && m_wanted.stars() >= 3;
+    const bool wantedUp = airSupport && m_wanted.active() && m_wanted.stars() >= (a.army ? WantedLevel::kArmyStars : 3);
     switch (a.phase) {
     case P::Parked:
         a.rotor = std::max(0.0f, a.rotor - dt / 25.0f);
         if (wantedUp && time >= a.nextAt && m_mode != DispatchMode::Down) {
             if (windy) {
                 a.nextAt = time + 120.0f;
-                dispatchSays(time + 2.0f, "Be advised, air support is grounded, high winds.");
+                dispatchSays(time + 2.0f, a.army ? "Be advised, the Guard can't fly, high winds." : "Be advised, air support is grounded, high winds.");
                 break;
             }
             go(P::SpoolUp);
             a.fuel = AirUnit::kFuel;
             a.top = a.pad.y;
-            dispatchSays(time + 2.0f, "Air One is spooling up at the 1st District.");
+            dispatchSays(time + (a.army ? 4.0f : 2.0f), a.army ? "Guard Six is spinning up at Fort Ironclad. Gunship inbound."
+                                                                : "Air One is spooling up at the 1st District.");
         }
         break;
     case P::SpoolUp:
@@ -130,7 +136,7 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
         } else if (glm::length(xz(a.position) - xz(m_wanted.lastKnown())) < 130.0f) {
             go(P::OnStation);
             a.lightAim = a.previousLightAim = m_wanted.lastKnown();
-            dispatchSays(time, "Air One is overhead.", false, true);
+            dispatchSays(time, a.army ? "Guard Six is on station. Weapons free." : "Air One is overhead.", false, true);
         }
         break;
     case P::OnStation:
@@ -139,8 +145,9 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
             go(P::Returning);
             a.nextAt = time + AirUnit::kRefuel;
             if (m_wanted.active())
-                dispatchSays(time, windy ? "Air One is breaking off, the wind's too high."
-                                         : "Air One is low on fuel and heading back. Ground units, you're on your own.",
+                dispatchSays(time, windy ? name + " is breaking off, the wind's too high."
+                                         : name + " is low on fuel and heading back." +
+                                               (a.army ? std::string() : std::string(" Ground units, you're on your own.")),
                              true);
         }
         break;
@@ -169,7 +176,8 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
             }
         }
         // Already following them, or working out whether that's them.
-        const bool following = time - a.lastSaw < 2.5f;
+        // (The gunship's crew is on Air One's frequency: when Air One has them, so do they.)
+        const bool following = time - a.lastSaw < 2.5f || (a.army && m_air.eyesOn);
         const bool lit = glm::length(me - xz(a.lightAim)) < AirUnit::kLightRadius;
         const float vis = player.car ? 1.0f : std::clamp(player.visibility, 0.2f, 1.2f);
         // Outside the beam: headlights give a car away, one running dark is as hard as someone on foot.
@@ -191,22 +199,22 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
     }
     a.eyesOn = seen || (had && time - a.lastSaw < 2.5f);
     if (a.phase == P::OnStation && m_wanted.active()) {
-        if (a.eyesOn && time - a.saidAt > (had ? 17.0f : 6.0f)) {
+        if (a.eyesOn && time - a.saidAt > (had ? (a.army ? 30.0f : 17.0f) : 6.0f) && !(a.army && m_air.eyesOn)) {
             a.saidAt = time;
             const services::StreetTravel st = services::streetTravel(w, player.feet, player.velocity);
             const std::string where = st.street.empty() ? services::radioPlace(w, player.feet) : st.street;
             const bool moving = glm::length(xz(player.velocity)) > 2.0f;
             const std::string way = moving ? std::string(compassName(player.velocity.x, player.velocity.z)) + "bound on " : "stopped on ";
             const uint32_t seed = m_radioSeed++;
-            dispatchSays(time, std::string(had ? radio::pick(seed, {"Air One still has him, ", "From Air One, suspect is "})
-                                               : radio::pick(seed, {"Air One has the suspect, ", "Air One has eyes on him, "})) +
+            dispatchSays(time, (had ? (seed % 2 ? name + " still has him, " : "From " + name + ", suspect is ")
+                                    : (seed % 2 ? name + " has the suspect, " : name + " has eyes on him, ")) +
                                    (player.car ? "" : "on foot, ") + way + where +
                                    (st.toward.empty() || !moving ? "" : ", coming up on " + st.toward) + ".",
                          true);
-        } else if (had && !a.eyesOn) {
+        } else if (had && !a.eyesOn && !(a.army && m_air.eyesOn)) {
             a.saidAt = time;
-            dispatchSays(time, radio::pick(m_radioSeed++, {"Air One lost him, he's gone under something. Units, check the area.",
-                                                           "Air One has lost visual. He's under cover. Set up a perimeter."}),
+            dispatchSays(time, m_radioSeed++ % 2 ? name + " lost him, he's gone under something. Units, check the area."
+                                                 : name + " has lost visual. He's under cover. Set up a perimeter.",
                          true);
         }
     }
@@ -235,7 +243,7 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
 
     // ---- Flying ----
     glm::vec2 goal = xz(a.pad);
-    float fastest = 55.0f;
+    float fastest = a.army ? 62.0f : 55.0f;
     if (a.phase == P::Enroute) {
         goal = xz(m_wanted.lastKnown());
     } else if (a.phase == P::OnStation) {
@@ -263,7 +271,9 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
                 }
             }
             float best = -1e9f, bestAngle = a.orbit, bestRadius = a.orbitRadius;
-            for (float radius : {65.0f, 40.0f, 18.0f})
+            // (The gunship keeps wider, and higher, than Air One: the two never share a circle.)
+            const std::array<float, 3> radii = a.army ? std::array<float, 3>{110.0f, 85.0f, 60.0f} : std::array<float, 3>{65.0f, 40.0f, 18.0f};
+            for (float radius : radii)
                 for (int i = 0; i < 12; ++i) {
                     const float angle = a.orbit + float(i) * kPi / 6.0f;
                     const glm::vec2 p = spot(angle, radius);
@@ -298,7 +308,7 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
         a.top = std::max(a.top, topAt(w, physics, goal, me));
     }
     const float ground = w.groundHeight(xz(a.position));
-    const float wantY = landing ? a.pad.y : std::max(ground + 75.0f, a.top + 22.0f);
+    const float wantY = landing ? a.pad.y : std::max(ground + (a.army ? 92.0f : 75.0f), a.top + (a.army ? 40.0f : 22.0f));
     // Not high enough yet for what's ahead: climb first.
     if (!landing && a.position.y < a.top + 8.0f)
         fastest = a.position.y < a.top ? 0.0f : 10.0f;
@@ -335,6 +345,55 @@ void EmergencyServices::stepAir(const World& w, const PhysicsWorld& physics, con
     const float ease = 1.0f - std::exp(-2.2f * dt);
     a.pitch += (pitch - a.pitch) * ease;
     a.roll += (roll - a.roll) * ease;
+    if (a.army)
+        airGunner(a, physics, player, time, dt, out);
+}
+
+// Guard Six's door gunner: a rifle out of whichever door faces the suspect,
+// in bursts, whenever the crew has them in sight. From 100 m up and moving,
+// most rounds miss; a car's roof and doors stop some more.
+void EmergencyServices::airGunner(AirUnit& a, const PhysicsWorld& physics, const PlayerStatus& player, float time, float dt, ServiceEvents& out)
+{
+    a.shootIn -= dt;
+    if (a.phase != AirUnit::Phase::OnStation || !a.eyesOn || !m_wanted.active() || player.down || a.shootIn > 0.0f)
+        return;
+    const glm::vec3 to = player.chest - a.position;
+    const float dist = glm::length(to);
+    if (dist > 300.0f)
+        return;
+    const glm::vec2 f{std::sin(a.yaw), std::cos(a.yaw)};
+    const float side = glm::dot(xz(to), glm::vec2(-f.y, f.x)) > 0.0f ? 1.0f : -1.0f; // +X: the pilot's left
+    const glm::vec2 door = glm::vec2(-f.y, f.x) * (1.05f * side);
+    const glm::vec3 muzzle = a.position + glm::vec3(door.x, -0.25f, door.y);
+    if (!sees(physics, muzzle, player.chest)) {
+        a.shootIn = 0.4f;
+        return;
+    }
+    Random rng(hashOf(uint64_t(a.shotsFired), uint64_t(time * 100.0f), 0x6A11u));
+    // Five rounds close together, then a pause while the gunner re-aims.
+    a.shootIn = (++a.burst % 5 != 0) ? rng.range(0.08f, 0.11f) : rng.range(1.3f, 2.4f);
+    ++a.shotsFired;
+    const float spread = 0.9f + dist * 0.008f;
+    out.rifleShots.push_back({muzzle, player.chest + glm::vec3(rng.range(-spread, spread), rng.range(-0.6f, 0.6f), rng.range(-spread, spread))});
+    Disturbance g;
+    g.kind = Disturbance::Kind::Gunshot;
+    g.position = muzzle;
+    g.radius = 150.0f;
+    out.disturbances.push_back(g);
+    if (time - m_lastShotsOnAir > 20.0f) {
+        m_lastShotsOnAir = time;
+        dispatchSays(time, radio::pick(m_radioSeed++, {"Guard Six, engaging.", "Guard Six is engaging the suspect."}), true);
+    }
+    const float speed = glm::length(xz(player.velocity));
+    float hit = 0.32f - dist * 0.0008f - speed * 0.008f;
+    if (player.car)
+        hit *= 0.5f;
+    if (rng.chance(std::clamp(hit, 0.04f, 0.35f))) {
+        const float dmg = rng.range(14.0f, 24.0f); // 5.56, like the soldiers on the ground
+        const float z = rng.range(0.0f, 1.0f);
+        out.playerDamage += dmg;
+        out.playerHits.push_back({dmg, z < 0.08f ? 0 : z < 0.6f ? 1 : z < 0.8f ? 2 : 3, muzzle, 0u});
+    }
 }
 
 } // namespace sandbox

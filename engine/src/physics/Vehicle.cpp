@@ -264,6 +264,8 @@ Vehicle::Vehicle(PhysicsWorld& world, const VehicleSettings& settings, const glm
             break;
         }
         }
+        // What the road is like under it (wet, snow, slush, ice).
+        grip *= m_surface[wheel].grip;
         if (m_detached[wheel])
             grip = 0.0f;   // nothing there: the hub drags on the road
         outLong = longFriction * suspension * grip * longTyre;
@@ -398,6 +400,16 @@ void Vehicle::burst(int wheel)
     bi.AddImpulse(m_body, toJolt(tug), JPH::RVec3(toJolt(at)));
 }
 
+void Vehicle::setWheelSurface(int wheel, const WheelSurface& surface)
+{
+    if (wheel < 0 || wheel > 3)
+        return;
+    WheelSurface s = surface;
+    s.grip = std::clamp(s.grip, 0.0f, 2.0f);
+    s.rolling = std::clamp(s.rolling, 0.0f, 1.0f);
+    m_surface[size_t(wheel)] = s;
+}
+
 void Vehicle::updateTyres(float dt)
 {
     JPH::BodyInterface& bi = m_world.bodies();
@@ -492,6 +504,7 @@ void Vehicle::updateTyres(float dt)
         case TyreCondition::Shredding: crr = 0.16f; break;
         case TyreCondition::Rim: crr = 0.30f; break;
         }
+        crr += m_surface[size_t(i)].rolling; // snow and slush to plough through
         if (crr > 0.0f && ws.onGround) {
             const glm::vec3 fwd = ws.steering * glm::vec3(0, 0, 1);
             const glm::vec3 pv = toGlm(bi.GetPointVelocity(m_body, JPH::RVec3(toJolt(ws.contactPoint))));

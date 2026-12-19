@@ -66,7 +66,7 @@ struct TextureSetData {
 
 class TextureLibrary {
 public:
-    static constexpr int kMaxLayers = 128;
+    static constexpr int kMaxLayers = 256; // GL guarantees 256 array layers (GL_MAX_ARRAY_TEXTURE_LAYERS); D3D12 allows 2048
 
     // Adds a texture set (or finds it by name). Returns its layer, or -1
     // when the library is full.
