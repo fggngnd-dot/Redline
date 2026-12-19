@@ -127,6 +127,10 @@ Island::Island(uint64_t seed, glm::vec2 origin, float size, std::vector<FlatArea
     m_rivers.push_back({{m_rivers[2].points.back(), {-3400, 2300}, {-3900, 3400}, {-3600, 4600}, {-4200, 5800}, {-4300, 7800}},
                         24.0f, false});
     m_rivers.push_back({{m_rivers[3].points.back(), {200, 4300}, {500, 5500}, {300, 6600}, {400, 7800}}, 26.0f, false});
+    // The Cedar River's delta at Confluence Point: two side channels split
+    // off above the mouth and wander out through the toe's sand.
+    m_rivers.push_back({{{320, 6250}, {120, 6520}, {-120, 6780}, {-260, 7100}, {-300, 7600}}, 13.0f, false});
+    m_rivers.push_back({{{360, 6380}, {560, 6600}, {700, 6820}, {860, 7300}}, 11.0f, false});
 
     // The coast and the islands (IslandShape.cpp), baked to a grid.
     bakeShape();
@@ -186,6 +190,14 @@ void Island::bakeShape()
     for (const auto& poly : islandshape::mainland())
         polys.push_back(chaikin(poly, 3));
     const std::vector<IsleSpec>& isles = islandshape::isles();
+    for (const IsleSpec& s : isles) {
+        glm::vec2 lo(1e9f), hi(-1e9f);
+        for (size_t k = 0; k < s.spine.size(); ++k) {
+            lo = glm::min(lo, s.spine[k] - glm::vec2(s.halfWidth[k]));
+            hi = glm::max(hi, s.spine[k] + glm::vec2(s.halfWidth[k]));
+        }
+        m_isleBoxes.push_back({lo - glm::vec2(kIsleReach), hi + glm::vec2(kIsleReach)});
+    }
     m_shapeN = int(std::ceil(m_size / kShapeCell)) + 1;
     m_landSdf.assign(size_t(m_shapeN) * size_t(m_shapeN), -1e4f);
     m_isleId.assign(size_t(m_shapeN) * size_t(m_shapeN), int16_t(-1));
@@ -247,11 +259,15 @@ float Island::mainlandDistance(glm::vec2 p) const
 
 Island::IsleField Island::isleField(glm::vec2 p) const
 {
-    IsleField f;
     const glm::vec2 g = (p - m_origin) / kShapeCell + glm::vec2(0.5f);
     if (!(g.x >= 0.0f && g.y >= 0.0f && g.x < float(m_shapeN) && g.y < float(m_shapeN)))
-        return f;
-    const int id = m_isleId[size_t(int(g.y)) * size_t(m_shapeN) + size_t(int(g.x))];
+        return {};
+    return isleFieldOf(m_isleId[size_t(int(g.y)) * size_t(m_shapeN) + size_t(int(g.x))], p);
+}
+
+Island::IsleField Island::isleFieldOf(int id, glm::vec2 p) const
+{
+    IsleField f;
     if (id < 0)
         return f;
     const IsleSpec& s = islandshape::isles()[size_t(id)];
@@ -391,28 +407,66 @@ float Island::computeHeight(glm::vec2 p) const { return carveStreams(p, carveTar
 float Island::baseHeight(glm::vec2 p) const
 {
     const auto seed = uint32_t(m_seed);
-    const float shore = std::min(mainlandDistance(p), lakeDistance(p)); // islands come after
+    const float ocean = mainlandDistance(p), lake = lakeDistance(p);
+    const float shore = std::min(ocean, lake); // islands come after
+    const float flat = flatness(p);
+    const float m = mountainAmount(p);
+    // Rocky coasts: sea cliffs where the Ironbacks meet the ocean (coming and
+    // going with the headlands, coves between), low clay bluffs along the
+    // north shore. Never on the lake's shore or in a town.
+    const bool oceanSide = ocean < lake;
+    float cliffTop = 0.0f, rocky = 0.0f;
+    if (oceanSide && std::abs(ocean) < 700.0f) {
+        const float pick = fbm(p / 1300.0f, seed + 61, 3);
+        rocky = smooth(0.06f, 0.25f, m) * smooth(0.38f, 0.55f, pick);
+        const float bluff = smooth(-5600.0f, -6100.0f, p.y) * smooth(0.42f, 0.6f, pick) * (1.0f - rocky);
+        cliffTop = (rocky * (16.0f + 44.0f * fbm(p / 300.0f, seed + 62, 3)) + bluff * (7.0f + 9.0f * fbm(p / 400.0f, seed + 63, 2))) *
+                   (1.0f - flat);
+        rocky = std::max(rocky, bluff * 0.5f) * (1.0f - flat);
+    }
     float h;
     if (shore < 0.0f) {
-        // Under water: shelving gently, then deep.
-        const float depth = std::min(-shore * 0.045f, 9.0f) + std::max(0.0f, -shore - 400.0f) * 0.02f;
+        // Under water: shelving gently, then deep (fast off a rocky coast).
+        const float depth = std::min(-shore * 0.045f * (1.0f + 3.0f * rocky), 9.0f + 12.0f * rocky) +
+                            std::max(0.0f, -shore - 400.0f) * 0.02f;
         h = kWaterLevel - 0.15f - std::min(depth, 45.0f);
     } else {
         // A beach up from the waterline to street level, then the land.
-        h = kWaterLevel + (0.0f - kWaterLevel) * smooth(0.0f, 45.0f, shore);
+        h = kWaterLevel + (0.0f - kWaterLevel) * smooth(0.0f, 45.0f * (1.0f - 0.8f * rocky), shore);
         const float hills = 22.0f * fbm(p / 1700.0f, seed + 1, 4) + 7.0f * fbm(p / 380.0f, seed + 2, 3);
-        const float m = mountainAmount(p);
         float peaks = 0.0f;
         if (m > 0.0f) {
             peaks = m * m * (250.0f + 560.0f * ridged(p / 1500.0f, seed + 3, 5)) + m * 45.0f * fbm(p / 260.0f, seed + 4, 3);
         }
         const float coastEase = smooth(30.0f, 500.0f + 500.0f * m, shore);
-        h += (hills + peaks) * coastEase * (1.0f - flatness(p));
+        h += (hills + peaks) * coastEase * (1.0f - flat);
+        // The cliff face: up from the water in a few metres, the land behind it.
+        h += cliffTop * smooth(2.0f, 18.0f, ocean) * (1.0f - 0.75f * coastEase);
     }
     // Islands: their own ground, and their shallows lift the seabed round them.
     const IsleField isle = isleField(p);
-    if (isle.index >= 0)
-        h = std::max(h, isleHeight(isle, p));
+    // Salt marsh: the mainland's low shore behind the barrier islands, cut
+    // by meandering tidal creeks.
+    if (isle.index >= 0 && islandshape::isles()[size_t(isle.index)].kind == IsleKind::Barrier && isle.d > -1300.0f &&
+        oceanSide && ocean > 0.0f) {
+        const float w = smooth(280.0f, 50.0f, ocean) * (1.0f - flat);
+        if (w > 0.0f) {
+            const float n = std::abs(fbm(p / 120.0f, seed + 64, 3) - 0.5f);
+            const float creek = smooth(0.035f, 0.005f, n);
+            const float marsh = kWaterLevel + 0.35f + 0.25f * fbm(p / 60.0f, seed + 65, 2) - 1.6f * creek;
+            h = glm::mix(h, std::min(h, marsh), w);
+        }
+    }
+    // Every island within reach lifts the ground (a key's flats run on past
+    // a neighbouring sandbar).
+    for (size_t i = 0; i < m_isleBoxes.size(); ++i) {
+        const glm::vec4& b = m_isleBoxes[i];
+        if (p.x < b.x || p.y < b.y || p.x > b.z || p.y > b.w)
+            continue;
+        const IsleField f = int(i) == isle.index ? isle : isleFieldOf(int(i), p);
+        if (f.d > -kIsleReach)
+            h = std::max(h, isleHeight(f, p));
+    }
     // Rivers cut through everything.
     for (const River& r : m_rivers) {
         const float d = polylineDistance(r.points, p);
