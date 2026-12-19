@@ -40,6 +40,8 @@ void applyEnvironment(const Shader& s, const Environment& env)
     s.set("uAurora", env.aurora);
     s.set("uStorm", env.storm);
     s.set("uRainFx", env.rainFx);
+    s.set("uSnow", env.snow);
+    s.set("uWinter", env.winter);
     const ColorGrade& g = env.grade;
     s.set("uGradeCurve", g.curve());
     s.set("uGradeBalance", glm::vec4(g.whiteBalance, g.saturation));

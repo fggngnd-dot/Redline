@@ -658,6 +658,13 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("ASSISTS"));
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(header("SEASONS"));
+        items.push_back(withReset(choice("Seasons", "Your computer's date: it is winter in Shy Town when it is winter where you are. Fast: a whole season passes in a few in-game days. One month: always the same time of year.", &s.seasonMode,
+                                         {"Your computer's date", "Fast seasons", "One month always"}), 0));
+        items.push_back(withReset(slider("Fast season length", "In-game days each season lasts with fast seasons (an in-game day is 48 minutes).", &s.seasonDays, 1.0f, 30.0f, 1.0f,
+                                         [](float v) { return std::to_string(int(v + 0.5f)) + " days"; }), 7.0f));
+        items.push_back(withReset(choice("Month", "The month with \"One month always\".", &s.seasonMonth,
+                                         {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}), 0));
         items.push_back(header("CONTENT"));
         items.push_back(withReset(choice("Action cameras", "When a building comes down, a tank blows or you ram a car, the camera cuts to it for a second or two (sometimes in slow motion), then hands back. You keep control; anything you press ends it.", &s.actionCameras, {"Off", "Rare", "On"}), 2));
         items.push_back(withReset(choice("Blood and gore", "Full: blood pools, severed limbs, crushed heads, exposed bone. Reduced: smaller sprays and pools, no severed limbs or crushed heads. Off: no blood at all.", &s.goreLevel, {"Off", "Reduced", "Full"}), 2));
