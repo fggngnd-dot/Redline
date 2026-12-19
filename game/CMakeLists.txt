@@ -202,12 +202,15 @@ add_library(RedlineGame STATIC
     src/ai/CombatBrain.h
     src/ai/CoverPoints.cpp
     src/ai/CoverPoints.h
+    src/ai/SearchMap.cpp
+    src/ai/SearchMap.h
     src/ai/Squad.cpp
     src/ai/Squad.h
     src/ai/TacticalQuery.cpp
     src/ai/TacticalQuery.h
     src/ai/ThreatMemory.h
     src/services/PoliceCombat.cpp
+    src/services/PoliceSearch.cpp
     src/services/AirSupport.cpp
     src/services/AirSupport.h
     src/services/HelicopterModel.cpp
