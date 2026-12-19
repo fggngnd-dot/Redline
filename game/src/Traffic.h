@@ -192,6 +192,8 @@ public:
     std::shared_ptr<const RouteField> routeTo(const World& world, glm::vec2 destination);
     // Drive time (seconds, at the speed limits) from `from` to `to` by road; 1e30 if there's no way.
     float driveTime(const World& world, glm::vec2 from, glm::vec2 to);
+    // ... for a car on the road, from where it is and the way it's facing: nobody turns round in the street.
+    float driveTime(const World& world, const TrafficAgent& a, glm::vec2 to);
     TrafficStats stats() const { return m_stats; }
 
     // How many cars there should be around a point at most (scaled by how busy the streets are).
