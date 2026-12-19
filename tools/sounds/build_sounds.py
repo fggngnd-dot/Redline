@@ -74,6 +74,8 @@ SOUNDS = [
     ('cars/crash_glass', 'hit', [T(592388, 0.0, 2.2)]),
     ('cars/crash_light', 'hit', [T(329516, 0.12, 1.70), T(321482, 0.08, 1.30)]),
     ('cars/tyre_squeal', 'loop', [T(71739, 5.0, 8.0)]),
+    # A bare rim grinding on the road once the tyre has shredded away (vehicle V1): a car body sliding on concrete
+    ('cars/rim_scrape', 'loop', [T(675481, 3.0, 11.0)]),
     ('cars/road', 'loop', [T(591079, 30.0, 38.0)]),
     ('cars/horn_hold', 'loop', [T(217138, 0.40, 1.20)]),
     ('cars/horn_start', 'hit', [T(217138, 0.02, 0.42)]),

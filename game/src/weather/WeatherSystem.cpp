@@ -759,6 +759,8 @@ void WeatherSystem::cellAt(const Cell& c, glm::vec2 p, WeatherHere& w, float& ra
     w.rainRate += rain;
     rainCore = std::max(rainCore, rain);
     w.severity = std::max(w.severity, std::clamp(sev, 0.0f, 1.0f));
+    if (c.kind == CellKind::Supercell)
+        w.tornadic = std::max(w.tornadic, std::clamp(sev, 0.0f, 1.0f) * smooth(0.6f, 0.9f, c.severity));
     w.gustFront = std::max(w.gustFront, std::clamp(gust * c.severity, 0.0f, 1.0f));
     w.stormWind += glm::vec3(outflow.x, 0.0f, outflow.y);
     float perMinute = 0.0f;

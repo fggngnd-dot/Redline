@@ -282,6 +282,14 @@ CarAudio::CarAudio(redline::audio::AudioDevice& device) : m_device(device), m_ba
     m_device.add(m_horn);
     m_helicopter = std::make_shared<LoopVoice>(m_bank.get("cars/helicopter"));
     m_device.add(m_helicopter);
+    m_flap = std::make_shared<LoopVoice>(m_bank.get("cars/tyre_flap"));
+    m_rim = std::make_shared<LoopVoice>(m_bank.get("cars/rim_scrape"));
+    m_device.add(m_flap);
+    m_device.add(m_rim);
+    m_tyrePops = m_bank.takes("guns/tyre_pop");
+    if (m_tyrePops.empty())
+        if (redline::audio::ClipPtr one = m_bank.get("guns/tyre_pop"))
+            m_tyrePops.push_back(one);
     const char* sirenNames[3] = {"cars/siren_police", "cars/siren_ambulance", "cars/siren_fire"};
     for (int slot = 0; slot < 2; ++slot)
         for (int k = 0; k < 3; ++k) {
@@ -303,6 +311,8 @@ CarAudio::~CarAudio()
     m_device.remove(m_road.get());
     m_device.remove(m_squeal.get());
     m_device.remove(m_horn.get());
+    m_device.remove(m_flap.get());
+    m_device.remove(m_rim.get());
     for (auto& slot : m_sirens)
         for (auto& v : slot)
             m_device.remove(v.get());
@@ -574,6 +584,65 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
                     0.92f + 0.16f * unit(m_seed), cutoff);
         if (e.glass)
             playOneShot(m_crashGlass, gain * 0.7f, pan, 0.95f + 0.1f * unit(m_seed), cutoff, 0.02f);
+    }
+}
+
+void CarAudio::tyres(const std::vector<CarTyreEvent>& events, const Car* own, const glm::vec3& listener,
+                     const glm::vec3& listenerRight)
+{
+    auto distanceGain = [&](const glm::vec3& p) {
+        const float d = glm::length(p - listener);
+        return 1.0f / (1.0f + (d / 14.0f) * (d / 14.0f));
+    };
+    auto panOf = [&](const glm::vec3& p) {
+        const glm::vec3 d = p - listener;
+        const float len = glm::length(d);
+        return len > 0.5f ? glm::dot(d / len, listenerRight) * 0.7f : 0.0f;
+    };
+    using redline::physics::TyreEventKind;
+    for (const CarTyreEvent& ce : events) {
+        const redline::physics::TyreEvent& e = ce.event;
+        const float gain = distanceGain(e.position) * (own && ce.car == own->id ? 1.4f : 1.0f);
+        if (gain < 0.02f)
+            continue;
+        const float cutoff = 18000.0f / (1.0f + glm::length(e.position - listener) / 60.0f);
+        switch (e.kind) {
+        case TyreEventKind::Burst: // the bang of a blowout
+            playOneShot(m_tyrePops, gain * 1.1f, panOf(e.position), 0.9f + 0.15f * unit(m_seed), cutoff);
+            break;
+        case TyreEventKind::KerbTrip: // the wheel slamming into the kerb
+            playOneShot(std::clamp(e.strength / 12.0f, 0.0f, 1.0f) > 0.5f ? m_crashHeavy : m_crashLight,
+                        gain * std::clamp(e.strength / 10.0f, 0.3f, 1.0f), panOf(e.position), 0.85f + 0.1f * unit(m_seed), cutoff);
+            break;
+        case TyreEventKind::RimDown: // the last of the rubber goes: metal hits the road
+            playOneShot(m_crashLight, gain * 0.35f, panOf(e.position), 1.25f, cutoff);
+            break;
+        case TyreEventKind::Shed: break; // heard in the flap loop below
+        }
+    }
+    // The player's car: a flat flaps and thumps; a bare rim screams on the asphalt.
+    float flap = 0.0f, rim = 0.0f;
+    if (own) {
+        const float speed = std::abs(own->vehicle->state().forwardSpeed);
+        for (const auto& w : own->wheels) {
+            using redline::physics::TyreCondition;
+            if (!w.onGround || w.detached)
+                continue;
+            if (w.tyre.condition == TyreCondition::Flat || w.tyre.condition == TyreCondition::Shredding ||
+                (w.tyre.condition == TyreCondition::Leaking && w.tyre.pressure < 0.6f))
+                flap += std::clamp(speed / 12.0f, 0.0f, 1.2f) * (w.tyre.condition == TyreCondition::Shredding ? 1.3f : 1.0f);
+            if (w.tyre.sparking)
+                rim += std::clamp(speed / 15.0f, 0.2f, 1.2f) * (w.tyre.digging ? 1.4f : 1.0f);
+        }
+        const float g = distanceGain(own->current.position) * 1.5f;
+        m_flap->gain = 0.5f * std::min(flap, 1.6f) * std::min(g, 1.0f);
+        m_flap->pitch = 0.7f + 0.03f * speed;
+        m_rim->gain = 0.55f * std::min(rim, 1.6f) * std::min(g, 1.0f);
+        m_rim->pitch = 0.85f + 0.01f * speed;
+        m_flap->pan = m_rim->pan = panOf(own->current.position) * 0.4f;
+    } else {
+        m_flap->gain = 0.0f;
+        m_rim->gain = 0.0f;
     }
 }
 

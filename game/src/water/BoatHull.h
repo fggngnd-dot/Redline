@@ -18,6 +18,8 @@
 // breaking sea shoves the boat about. Research: "Redline water and boats:
 // research and build plan" (project doc), part 3.
 
+#include "water/Wakes.h"
+
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -51,6 +53,8 @@ struct HullShape {
     float transomBeam = 1.0f;     // the transom's width as a fraction of full beam (1 square stern)
     float flare = 1.0f;           // how the topsides flare outward above the chine (1 = to full beam)
     int stations = 22;            // lengthwise slices
+    int hulls = 1;                // 2 a catamaran, 3 a tritoon's pontoons (each `beam` wide)
+    float hullSpacing = 0.0f;     // centre to centre between hulls (m)
 };
 
 struct HullTriangle {
@@ -58,9 +62,12 @@ struct HullTriangle {
     float area = 0.0f;
     glm::vec3 normal{0.0f}; // outward
     bool transom = false;   // the flat stern: at speed the water breaks clean away from it (dry transom)
+    // Across the top, gunwale to gunwale: closes the shell so its sums hold with the boat on its side,
+    // upside down or under (water milestone 4). Feels only the water's weight, never its drag.
+    bool lid = false;
 };
 
-// The hull as the water sees it: an open shell (no deck) plus the transom.
+// The hull as the water sees it: the shell, the transom, and a lid across the gunwales.
 struct HullModel {
     std::vector<glm::vec3> vertices;
     std::vector<HullTriangle> triangles;
@@ -82,6 +89,8 @@ struct HullModel {
 };
 
 HullModel buildHull(const HullShape& shape);
+// Across the whole boat (all hulls).
+inline float overallBeam(const HullShape& s) { return s.beam + s.hullSpacing * float((s.hulls > 1 ? s.hulls : 1) - 1); }
 
 // How the water acts on a hull (tuning per boat; defaults suit a planing hull).
 struct HydroTuning {
@@ -98,6 +107,10 @@ struct HydroTuning {
     float slamPower = 2.0f;
     // Form factor (1 + k) on the ITTC friction line.
     float formFactor = 1.25f;
+    // Wave-making: resistance / displaced weight = waveMaking * Fn^4 * exp(-(Fn / 0.55)^4), Fn on the
+    // waterline length. The "hull speed" wall a displacement boat can't push past; planing hulls climb
+    // over its hump and leave it behind.
+    float waveMaking = 3.0f;
 };
 
 // Where the hull is and how it moves (world). `centreOfMass` is world too.
@@ -117,11 +130,14 @@ struct WaterSampler {
 };
 
 // Reads a WaterSystem (the real sea).
+// With `wakes` set, the boats' wakes come from that list (the other boats'
+// rings near this one, gathered once a step) instead of the whole field.
 struct SeaSampler final : WaterSampler {
     explicit SeaSampler(WaterSystem& w) : water(w) {}
     float height(glm::vec2 xz) override;
     glm::vec3 velocity(glm::vec2 xz) override;
     WaterSystem& water;
+    const std::vector<WakeRing>* wakes = nullptr;
 };
 
 // Flat water at one height (tests, a pond).

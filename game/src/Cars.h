@@ -98,6 +98,12 @@ struct CrashEvent {
     uint32_t carA = 0, carB = 0; // the cars in it (0: a wall, a pole, a person)
 };
 
+// A tyre burst, shed its tread, went down to the rim or tripped on a kerb (for sound and effects).
+struct CarTyreEvent {
+    uint32_t car = 0;
+    redline::physics::TyreEvent event;
+};
+
 class CarSystem {
 public:
     CarSystem(redline::physics::PhysicsWorld& physics, const std::vector<CarModelData>& models);
@@ -131,6 +137,8 @@ public:
     std::vector<CrashEvent> takeCrashes();
     // The crashes of the last physics step only (for people who see them).
     const std::vector<CrashEvent>& stepCrashes() const { return m_stepCrashes; }
+    // What the cars' tyres did since the last call (bursts, flung tread, rims, kerb trips).
+    std::vector<CarTyreEvent> takeTyreEvents();
     // Physics cars spawn this far from the player; parked cars further away are only drawn.
     static constexpr float kPhysicsRange = 85.0f;
     static constexpr float kDespawnRange = 140.0f;
@@ -165,6 +173,7 @@ private:
     std::unordered_map<uint64_t, uint32_t> m_slotCar; // slot -> car id while spawned
     std::vector<CrashEvent> m_crashes;
     std::vector<CrashEvent> m_stepCrashes;
+    std::vector<CarTyreEvent> m_tyreEvents;
     std::vector<ParkedSlot> m_scratch;
     RememberedCar m_remembered;
     uint32_t m_nextId = 1;

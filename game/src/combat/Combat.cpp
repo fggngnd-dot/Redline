@@ -472,9 +472,10 @@ void Combat::applyHit(const Hit& hit, const glm::vec3& dir, const WeaponInfo& w,
         ev.carNormal = inv * hit.normal;
         if (hit.tyre >= 0 && !melee) {
             ev.surface = Surface::Tyre;
-            if (!car.vehicle->flat(hit.tyre))
+            if (car.vehicle->tyre(hit.tyre).condition == redline::physics::TyreCondition::Inflated &&
+                !car.vehicle->bulletproofTyres())
                 redline::log::info("Tyre shot out");
-            car.vehicle->puncture(hit.tyre);
+            car.vehicle->shootTyre(hit.tyre);
         } else {
             // Glass or paint? Look for a window near the hit on the car's model.
             ev.surface = Surface::CarBody;

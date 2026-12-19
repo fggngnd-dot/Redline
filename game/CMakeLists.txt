@@ -76,6 +76,7 @@ add_library(RedlineGame STATIC
     src/GroundMeshes.cpp
     src/GroundMeshes.h
     src/Island.cpp
+    src/IslandShape.cpp
     src/Island.h
     src/Landmarks.cpp
     src/buildings/Elevator.cpp
@@ -100,6 +101,10 @@ add_library(RedlineGame STATIC
     src/Surfaces.cpp
     src/Foliage.cpp
     src/Grass.cpp
+    src/trees/TreeSpots.cpp
+    src/trees/TreeSpots.h
+    src/trees/TreeField.cpp
+    src/trees/TreeField.h
     src/Clutter.cpp
     src/Population.cpp
     src/ScenarioPoints.cpp
@@ -130,6 +135,8 @@ add_library(RedlineGame STATIC
     src/water/Boats.h
     src/water/WaterSystem.cpp
     src/water/WaterSystem.h
+    src/water/Wakes.cpp
+    src/water/Wakes.h
     src/water/Waves.cpp
     src/water/Waves.h
     src/Surfaces.h

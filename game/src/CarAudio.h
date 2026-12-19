@@ -75,6 +75,10 @@ public:
     void traffic(const TrafficSystem& traffic, const Car* own, const glm::vec3& listener, const glm::vec3& listenerRight,
                  float dt);
     int trafficVoices() const;
+    // Tyres: bursts and kerb trips anywhere nearby, and the player's own car
+    // flapping along on a flat or grinding on a bare rim.
+    void tyres(const std::vector<CarTyreEvent>& events, const Car* own, const glm::vec3& listener,
+               const glm::vec3& listenerRight);
 
 private:
     void playOneShot(const std::vector<redline::audio::ClipPtr>& takes, float gain, float pan, float pitch, float cutoff,
@@ -84,6 +88,8 @@ private:
     redline::audio::SoundBank& m_bank;
     std::shared_ptr<EngineVoice> m_engine;
     std::shared_ptr<redline::audio::LoopVoice> m_road, m_squeal, m_horn, m_helicopter;
+    std::shared_ptr<redline::audio::LoopVoice> m_flap, m_rim; // a flat flapping, a rim grinding (the player's car)
+    std::vector<redline::audio::ClipPtr> m_tyrePops;
     std::shared_ptr<redline::audio::LoopVoice> m_sirens[2][3];
     std::vector<redline::audio::ClipPtr> m_crashHeavy, m_crashLight, m_crashGlass, m_honks, m_shotsNear, m_shotsFar;
     struct TrafficVoice {
