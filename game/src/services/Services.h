@@ -348,6 +348,17 @@ public:
     // A fake 911 call from a payphone: shots fired right there. Ties up police
     // cars for a few minutes (fewer for the same phone again). Returns what happened, for the screen.
     std::string hoaxCall(const World& world, const glm::vec3& phone, float time);
+    // A 911 call from Teo's own phone (phone/Phone.h): kind 1 police, 2 ambulance,
+    // 3 fire. Real units come. Unlike a payphone the number is traced: a third
+    // call about nothing within a quarter hour is a star (`description`: Teo as he
+    // looks now). `someoneDown`: a person lying hurt within 150 m of the caller.
+    struct PhoneCallAnswer {
+        std::string operatorLine; // what the 911 operator says next
+        std::string banner;       // for the screen
+        bool traced = false;      // false report: the police want a word
+    };
+    PhoneCallAnswer phoneCall(const World& world, const glm::vec3& caller, int kind, bool someoneDown,
+                              const SuspectDescription& description, float time);
     // The 911 room, as the places see it (call every step).
     void setDispatchDesk(const DispatchDesk& desk) { m_desk = desk; }
     DispatchMode dispatchMode() const { return m_mode; }
@@ -599,6 +610,9 @@ private:
         float time;
     };
     std::vector<PhoneCall> m_phoneCalls;
+    std::vector<float> m_falseReports;      // Teo's own phone: calls about nothing (game time)
+    glm::vec2 m_callAmbulanceAt{0.0f}, m_callFireAt{0.0f};
+    float m_callAmbulanceTime = -1e9f, m_callFireTime = -1e9f;
     float m_nextHeldAt = 0.0f;
     float m_time = 0.0f;
 };

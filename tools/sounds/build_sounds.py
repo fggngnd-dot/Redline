@@ -92,6 +92,21 @@ SOUNDS = [
     ('ui/error', 'hit', [T(25844, 0.05, 0.40, db=-6, rate=0.8)]),
     ('ui/sting_hit', 'hit', [T(329515, 0.0, 2.6)]),
     ('ui/sting_rev', 'hit', [T(162525, 0.0, 8.2)]),
+    # Teo's phone (game/src/phone): ringtones are real bells, a music box and a
+    # struck wine glass, one ring cycle each (the game repeats them while it rings)
+    ('phone/ring_bell', 'hit', [T(456433, 7.05, 12.9)]),      # Western Electric 500, 1950s brass bells
+    ('phone/ring_w48', 'hit', [T(332073, 0.0, 5.1)]),         # German W48 desk phone
+    ('phone/ring_double', 'hit', [T(38229, 0.25, 3.85)]),     # British 1965 double ring
+    ('phone/ring_musicbox', 'hit', [T(195355, 14.6, 20.6)]),  # a small wind-up music box
+    ('phone/ring_glass', 'hit', [T(193823, 7.25, 10.4)]),     # a struck wine glass
+    ('phone/vibrate', 'hit', [T(529979, 0.0, 1.0)]),           # silent mode: the phone buzzing
+    ('phone/notify_glass', 'hit', [T(262958)]),
+    ('phone/notify_bell', 'hit', [T(515643)]),
+    ('phone/notify_ding', 'hit', [T(127149, 0.0, 1.0)]),
+    ('phone/tap', 'hit', [T(704862, 0.55, 0.75), T(704862, 1.05, 1.25), T(704862, 1.75, 1.95), T(704862, 2.25, 2.45)]),
+    ('phone/pocket', 'hit', [T(476804, 4.4, 5.7), T(476804, 9.9, 10.8)]),  # out of / into the pocket
+    ('phone/lock', 'hit', [T(457458)]),                        # the side button
+    ('phone/shutter', 'hit', [T(61059)]),                      # a real camera's shutter
     ('music/menu_theme', 'music', [T(58493, 0.4, 29.6)]),
     # Police radio
     ('radio/key_up', 'hit', [T(522164, 0.0, 0.30)]),
@@ -341,7 +356,7 @@ def fetch_all(ids, cache, key, meta):
         for s in r['results']:
             path = os.path.join(cache, f"{s['id']}.ogg")
             if not os.path.exists(path):
-                data = urllib.request.urlopen(urllib.request.Request(s['previews']['preview-hq-ogg'], headers=UA)).read()
+                data = urllib.request.urlopen(urllib.request.Request(s['previews']['preview-hq-ogg'], headers=UA), timeout=60).read()
                 open(path, 'wb').write(data)
             meta[str(s['id'])] = {k2: s[k2] for k2 in ('name', 'license', 'username', 'url')}
             print('  got', s['id'], s['name'])

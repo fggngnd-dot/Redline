@@ -1717,6 +1717,7 @@ void Simulation::step(const SimInput& rawInput)
         ds.night = m_daylight < 0.25f;
         ds.headlights = m_playerCar->headlights;
         ds.damage = m_playerCar->damage;
+        ds.onPhone = playerOnPhone;
         for (const CrashEvent& e : m_cars->stepCrashes()) {
             if (!e.involvesPlayer || e.speed < 3.0f)
                 continue;
@@ -2716,6 +2717,19 @@ void Simulation::reportPlayer(int stars)
 
 
 // ---- Payphones: a fake 911 call to pull the police somewhere else ----------------------
+
+EmergencyServices::PhoneCallAnswer Simulation::phone911(int kind)
+{
+    if (!m_services)
+        return {"...", "No answer.", false};
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    bool down = false;
+    if (m_peds)
+        for (const auto& p : m_peds->people())
+            if (p->state == Pedestrian::State::Down && !p->hidden && glm::length(glm::vec2(p->position.x - at.x, p->position.z - at.z)) < 150.0f)
+                down = true;
+    return m_services->phoneCall(*m_world, at, kind, down, describePlayer(), m_time);
+}
 
 void Simulation::stepPayphone(const SimInput& input)
 {

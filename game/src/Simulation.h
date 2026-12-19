@@ -220,6 +220,10 @@ public:
     int limitMph() const { return m_drivingWatch.limitMph(); }
     // Radio chatter and news since the last call ("911: shots fired", "Busted!").
     std::vector<std::string> takeMessages();
+    // Teo calls 911 on his own phone (phone/Phone.h): 1 police, 2 ambulance, 3 fire.
+    EmergencyServices::PhoneCallAnswer phone911(int kind);
+    // The phone is in Teo's hand (not a hands-free call): at the wheel that's a ticket.
+    bool playerOnPhone = false;
     // Lines for the police radio's voice since the last call.
     std::vector<RadioLine> takeRadio();
     // Officers' gunshots since the last call (for the sound).
