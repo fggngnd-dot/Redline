@@ -24,6 +24,7 @@
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Undergrowth.h"
 #include "Foliage.h"
 #include "trees/TreeSpots.h"
 #include "wild/WildCountry.h"
@@ -229,6 +230,67 @@ int main()
         redline::MeshBuilder mb;
         impostorCards(mb, Species::BurOak, 0, 0, Season::Summer);
         check(mb.data().indices.size() / 3 == 12, "a far tree is 12 triangles", double(mb.data().indices.size() / 3));
+    }
+
+    std::printf("Undergrowth\n");
+    {
+        // The thick block found above: a forest floor.
+        size_t ferns = 0, litter = 0, shrubs = 0, saplings = 0, total = 0, inTrunk = 0;
+        double ms = 0.0;
+        int blocks = 0;
+        for (int bz = 0; bz < world.blocksPerSide() && blocks < 40; bz += 3)
+            for (int bx = 0; bx < world.blocksPerSide() && blocks < 40; bx += 3) {
+                const BlockPlan plan = world.planBlock(bx, bz);
+                if (plan.kind != BlockKind::Rural || wild::forestCover(world, {(plan.x0 + plan.x1) * 0.5f, (plan.z0 + plan.z1) * 0.5f}) < 0.7f)
+                    continue;
+                ++blocks;
+                std::vector<PlantSpot> plants;
+                std::vector<TreeSpot> trunks;
+                wildTreeSpots(world, plan, trunks);
+                const auto t0 = std::chrono::steady_clock::now();
+                undergrowthSpots(world, plan, plants);
+                ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                for (const PlantSpot& p : plants) {
+                    ++total;
+                    ferns += p.plant == Plant::Fern;
+                    litter += p.plant == Plant::Litter;
+                    shrubs += p.plant == Plant::Shrub;
+                    saplings += p.plant == Plant::Sapling;
+                    for (const TreeSpot& t : trunks)
+                        if (glm::length(glm::vec2(t.base.x - p.base.x, t.base.z - p.base.z)) < t.trunkRadius)
+                            ++inTrunk;
+                }
+            }
+        std::printf("  %d deep-forest blocks: %.0f plants a block (ferns %.0f, shrubs %.0f, saplings %.0f, litter %.0f), %.2f ms a block\n",
+                    blocks, double(total) / blocks, double(ferns) / blocks, double(shrubs) / blocks, double(saplings) / blocks,
+                    double(litter) / blocks, ms / blocks);
+        check(blocks > 0 && double(total) / blocks > 150.0, "a deep forest floor is thick with plants (a block)", double(total) / std::max(blocks, 1));
+        check(inTrunk == 0, "no plant grows inside a trunk", double(inTrunk));
+        check(ms / std::max(blocks, 1) < 5.0, "working out a block's undergrowth is quick (ms)", ms / std::max(blocks, 1));
+        // The seasons: bracken lies down in winter, shrubs lose their leaves.
+        auto height = [](const redline::MeshData& d) {
+            float top = 0.0f;
+            for (const auto& v : d.vertices)
+                top = std::max(top, v.position.y);
+            return top;
+        };
+        const float summerFern = height(buildPlant(Plant::Fern, 0, Season::Summer));
+        const float winterFern = height(buildPlant(Plant::Fern, 0, Season::Winter));
+        check(winterFern < summerFern * 0.4f, "winter bracken lies flat (share of summer height)", winterFern / summerFern);
+        const size_t summerShrub = buildPlant(Plant::Shrub, 0, Season::Summer).indices.size();
+        const size_t winterShrub = buildPlant(Plant::Shrub, 0, Season::Winter).indices.size();
+        check(winterShrub < summerShrub / 4 && winterShrub > 0, "winter shrubs are nearly bare, a few dead leaves left (share of summer leaves)",
+              double(winterShrub) / double(summerShrub));
+        auto meanRed = [](const redline::MeshData& d) {
+            double r = 0.0;
+            for (const auto& v : d.vertices)
+                r += v.color.r;
+            return r / double(std::max<size_t>(d.vertices.size(), 1));
+        };
+        const double octoberRed = meanRed(buildPlant(Plant::Litter, 0, Season::PeakFall));
+        check(octoberRed > 1.5 * meanRed(buildPlant(Plant::Litter, 0, Season::Summer)),
+              "October's fallen leaves are bright (red, against summer's old litter)", octoberRed);
+        std::printf("  shrub leaf triangles: summer %zu, winter %zu\n", summerShrub / 3, winterShrub / 3);
     }
 
     std::printf("Wind\n");

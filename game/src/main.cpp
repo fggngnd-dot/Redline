@@ -100,6 +100,7 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Undergrowth.h"
 #include "ClothSim.h"
 #include "FaceSim.h"
 #include "HairSim.h"
@@ -1493,6 +1494,7 @@ int run(int argc, char** argv)
     sandbox::GrassField grass;
     // The countryside's trees: copies of a small library of prepared trees (trees/TreeField).
     sandbox::trees::TreeField trees;
+    sandbox::trees::UndergrowthField undergrowth; // ferns, shrubs, saplings, fallen leaves
     sandbox::ClutterField clutter;
 
     uint64_t seed = opt.seed;
@@ -3345,6 +3347,7 @@ int run(int argc, char** argv)
             streetPropCache.clear();
             grass.clear();
             trees.clear();
+            undergrowth.clear();
             clutter.clear();
             sim.setWorld(world.world);
             makePlaces();
@@ -5036,12 +5039,17 @@ int run(int argc, char** argv)
                     movers.push_back({car->vehicle->state().position, car->vehicle->state().velocity, 1.1f});
             trees.bump(*world.world, movers, environment.time);
             trees.draw(*world.world, streamer, viewPos, instances, environment.time, forcedWind);
+            undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
+            undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);
+            undergrowth.draw(viewPos, instances, environment.time, forcedWind);
             static const bool treeLog = std::getenv("REDLINE_TREE_LOG") != nullptr;
             if (treeLog && frame % 30 == 0) {
                 const auto& ts = trees.stats();
                 std::printf("trees: frame %d, %zu blocks, %zu trees, copies %zu/%zu/%zu, merged blocks %zu, far chunks %zu (%zu tris), shaking %zu\n",
                             frame, ts.blocks, ts.trees, ts.copies[0], ts.copies[1], ts.copies[2], ts.mergedBlocks, ts.farChunks,
                             ts.farTriangles, ts.shaking);
+                const auto& us = undergrowth.stats();
+                std::printf("undergrowth: %zu blocks, %zu plants, %zu drawn\n", us.blocks, us.plants, us.drawn);
             }
         }
         if (opt.clutter) {
