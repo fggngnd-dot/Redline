@@ -134,7 +134,7 @@ std::vector<glm::vec2> coastLine(const World& w)
         float landAt = -1.0f;
         for (float r = 7400.0f; r > 2000.0f; r -= 20.0f) {
             const glm::vec2 p = dir * r;
-            const bool land = island.heightAt(p) > 0.5f && !island.inLake(p);
+            const bool land = island.heightAt(p) > 0.5f && !island.inLake(p) && island.isleAt(p, 80.0f) < 0;
             if (landAt < 0.0f && land)
                 landAt = r;
             if (landAt > 0.0f && (landAt - r >= 350.0f || !land)) {
