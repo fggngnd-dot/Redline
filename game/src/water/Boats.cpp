@@ -49,7 +49,7 @@ const std::vector<BoatDesign>& boatCatalogue()
     // Kaskaw's boats, each with its own hull, weight, balance, power and drive,
     // after real boats of the kind (research doc part 4). The order is BoatModel's.
     static const std::vector<BoatDesign> list = [] {
-        std::vector<BoatDesign> v(size_t(BoatModel::Count));
+        std::vector<BoatDesign> v(static_cast<size_t>(BoatModel::Count));
         {
             // Wave Weasel: a three-seat jet ski. 230 hp through a jet pump, light as a
             // car's engine, so it leaps, skips across chop and spins on a dime with the
