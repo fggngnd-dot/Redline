@@ -60,13 +60,17 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
         // ---- State highways: two lanes, following the land ----
         // Round the island's ocean coast; its points are worked out from the coastline.
         {"Kaskaw Coast Highway", "Route 1", K::Highway, 1, 65.0f, F::AtGrade, "", V{}},
-        // Over the Ironbacks from Fairhaven to the west coast: switchbacks, steep, snowy at the top.
+        // Over the Ironbacks from Fairhaven to the west coast: up the Fairhaven
+        // valley, over the saddle and down to the sea by switchbacks ("the
+        // Corkscrew"), steep, snowy at the top. Its way is found over the land
+        // as it lies (LandRouter): only the ends and Corkscrew Saddle, the
+        // low point of the ridge (232 m), are planned.
         {"Ironback Pass Road", "Route 20", K::Highway, 1, 50.0f, F::AtGrade, "",
-         V{{-380, 613}, {-460, 592}, {-520, 640}, {-600, 612}, {-700, 620}, {-770, 615}}},
-        // Along the eastern foot of the mountains, town to town.
+         V{{-380, 613}, {-571, 471}, {-770, 615}}},
+        // Along the eastern foot of the mountains, town to town; between the
+        // towns it keeps to the low ground the land offers.
         {"Foothill Road", "Route 12", K::Highway, 1, 80.0f, F::AtGrade, "",
-         V{{-242, -207}, {-280, 100}, {-300, 400}, {-314, 613}, {-360, 900}, {-437, 1280}, {-330, 1500},
-           {-160, 1669}, {100, 1780}, {434, 1854}}},
+         V{{-242, -207}, {-314, 613}, {-437, 1280}, {-160, 1669}, {100, 1780}, {434, 1854}}},
         // The old lake road north, the slow way to the Narrows.
         {"Old Shore Road", "Route 41", K::Highway, 1, 70.0f, F::AtGrade, "",
          V{{690, -10}, {675, -150}, {630, -290}, {575, -405}}},
@@ -78,7 +82,10 @@ const std::vector<RouteSpec>& RoadNetwork::plan()
 }
 
 // Scamtrak, the state's passenger railroad: out of Union Terminal by the
-// river, round the island through every major town. Map units. The line
+// river, round the island through every major town. Map units. Along the
+// foot of the Ironbacks only the towns are planned: the line's way between
+// them is found over the land (gentle grades, long curves, a tunnel through
+// a spur where it must). The line
 // stops at Sable Creek for now; the Kaskaw Narrows Bridge (R6) will close
 // the circle back to Wrenfield.
 const std::vector<RailSpec>& RoadNetwork::railPlan()
@@ -86,8 +93,7 @@ const std::vector<RailSpec>& RoadNetwork::railPlan()
     static const std::vector<RailSpec> list = {
         {"Lakeshore Circle", "Scamtrak", 130.0f,
          {{494, 628}, {440, 590}, {330, 470}, {240, 260}, {215, 40}, {200, -250}, {150, -400}, {0, -380}, {-150, -300},
-          {-260, -150}, {-320, 100}, {-330, 350}, {-320, 600}, {-360, 900}, {-420, 1150}, {-420, 1350}, {-300, 1580},
-          {-150, 1680}, {100, 1790}, {420, 1830}, {700, 1800}, {1060, 1640}, {1300, 1500}, {1560, 1220}, {1690, 900},
+          {-242, -208}, {-314, 613}, {-437, 1280}, {-160, 1669}, {100, 1790}, {420, 1830}, {700, 1800}, {1060, 1640}, {1300, 1500}, {1560, 1220}, {1690, 900},
           {1700, 600}, {1660, 380}},
          {{"Union Terminal", {494, 628}},
           {"Wrenfield", {188, -382}},

@@ -201,7 +201,8 @@ void Coast::traceWalls(const World& world)
             }
             const glm::vec2 p = at(hi);
             const float cliff = isl.cliffHeight(p);
-            if (cliff < kMinCliff || isl.inLake(p) || world.roads().onCorridor(p, 20.0f)) {
+            // (46 m: the ground behind a face is raised to its top for 38 m, and a road must not be buried)
+            if (cliff < kMinCliff || isl.inLake(p) || world.roads().onCorridor(p, 46.0f)) {
                 flush();
                 continue;
             }

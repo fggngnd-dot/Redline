@@ -90,6 +90,12 @@ struct RouteSample {
     // pavement to `street`, the streets cross over on slabs.
     bool sunk = false;
     float street = 0.0f;
+    // How far the land as it lay rose above the pavement here (0: none), the
+    // depth of the cut made for the road; kept small (no slicing into hills).
+    float cut = 0.0f;
+    // A curve tighter than the design speed allows (a switchback): the
+    // speed posted for it (km/h; 0 = none needed).
+    float advisoryKmh = 0.0f;
 };
 
 struct Route {
@@ -101,6 +107,9 @@ struct Route {
     float maxGrade = 0.0f;           // steepest slope allowed
     glm::vec2 min{0.0f}, max{0.0f};  // bounding box (with the half width)
     int parent = -1;                 // a ramp: the route it leaves or joins
+    int legsRouted = 0;              // legs of the plan found over the land (LandRouter)
+    int legsUnrouted = 0;            // legs that needed it but no way was found
+    int legsCramped = 0;             // legs whose way comes too close to itself (kept for want of better)
 
     // The sample at distance s (clamped), interpolated.
     RouteSample at(float s) const;
@@ -224,6 +233,9 @@ public:
 
 private:
     void buildRoute(const RouteSpec& spec, std::vector<Route>& into);
+    // The plan's points with every leg that would cut into the hills
+    // replaced by a way over the land (LandRouter.h).
+    std::vector<glm::vec2> followLand(const std::vector<glm::vec2>& pts, Route& route) const;
     void buildRail();
     void findInterchanges();
     void buildRamps();
