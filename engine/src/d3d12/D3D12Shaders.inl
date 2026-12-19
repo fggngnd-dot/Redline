@@ -2735,6 +2735,21 @@ float4 OverlayPS(OverlayOut i) : SV_Target
 {
     return i.color * tOverlay.Sample(sOverlay, i.uv).r;
 }
+
+// Frame Generation: the HUD as usual, plus its opacity on a second target
+// (NVIDIA's "UI alpha": 0 where there is no HUD), blended the same way.
+struct OverlayTargets
+{
+    float4 color : SV_Target0;
+    float4 alpha : SV_Target1;
+};
+OverlayTargets OverlayUiPS(OverlayOut i)
+{
+    OverlayTargets o;
+    o.color = OverlayPS(i);
+    o.alpha = o.color.aaaa;
+    return o;
+}
 )HLSL";
 
 // ---------------------------------------------------------------------------

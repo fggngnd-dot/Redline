@@ -571,6 +571,8 @@ struct Options {
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
     float renderScale = 0.0f;          // --render-scale S (0.5..1; 0 = the setting)
+    int frameGen = -1;                 // --frame-gen 1-4 (frames shown per rendered one; 1 = off); -1 = the setting
+    int reflex = -1;                   // --reflex 0|1|2; -1 = the setting
     int dlss = -1;                     // --dlss off|dlaa|quality|balanced|performance|ultra (or 0-5); -1 = the setting
     float policeLights = 1.0f;         // --police-lights S: light bars' wash (1 = normal)
     float reflectionStrength = -1.0f;  // --reflection-strength S (0..2; -1 = the setting)
@@ -840,6 +842,10 @@ Options parseOptions(int argc, char** argv)
             o.reflectionStrength = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 2.0f);
         } else if (!std::strcmp(argv[i], "--render-scale") && i + 1 < argc) {
             o.renderScale = std::clamp(std::strtof(argv[++i], nullptr), 0.5f, 1.0f);
+        } else if (!std::strcmp(argv[i], "--frame-gen") && i + 1 < argc) {
+            o.frameGen = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 1, 4);
+        } else if (!std::strcmp(argv[i], "--reflex") && i + 1 < argc) {
+            o.reflex = std::clamp(int(std::strtol(argv[++i], nullptr, 10)), 0, 2);
         } else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) {
             static const char* const names[] = {"off", "dlaa", "quality", "balanced", "performance", "ultra"};
             const char* v = argv[++i];
@@ -2147,6 +2153,8 @@ int run(int argc, char** argv)
         renderer.lensEffects = settings.lensEffects && opt.lens;
         renderer.renderScale = opt.renderScale > 0.0f ? opt.renderScale : renderScaleFor(settings.renderScale);
         renderer.dlssMode = opt.dlss >= 0 ? opt.dlss : settings.dlss;
+        renderer.frameGeneration = opt.frameGen >= 1 ? opt.frameGen : settings.frameGeneration + 1;
+        renderer.reflexMode = opt.reflex >= 0 ? opt.reflex : settings.reflex;
         {
             static const float sun = renderer.volumetricSun, lamps = renderer.volumetricLamps;
             const bool on = settings.volumetricLight && opt.volumetrics;
@@ -3095,6 +3103,24 @@ int run(int argc, char** argv)
                               renderer.dlssSupported ? "" : (renderer.dlssStatus + ")").c_str());
                 out.push_back(v);
             }
+            // DLSS Frame Generation and Reflex.
+            {
+                const char* reflex = !renderer.reflexSupported ? "n/a"
+                                     : renderer.reflexMode == 2 ? "on + boost"
+                                     : renderer.reflexMode == 1 || rs.frameGenMultiplier > 1 ? "on" : "off";
+                std::string fg;
+                if (!renderer.frameGenSupported)
+                    fg = "n/a (" + (renderer.frameGenStatus.empty() ? std::string("not on this renderer") : renderer.frameGenStatus) + ")";
+                else if (rs.frameGenMultiplier > 1)
+                    fg = std::to_string(rs.frameGenMultiplier) + "x";
+                else
+                    fg = renderer.frameGeneration > 1 ? "paused" : "off";
+                if (renderer.frameGenSupported)
+                    fg += " (up to " + std::to_string(renderer.frameGenMax) + "x)";
+                if (rs.framesPresented > 0)
+                    fg += ", " + std::to_string(rs.framesPresented) + " frames shown";
+                out.push_back("Frame Gen: " + fg + ", Reflex " + reflex);
+            }
             return out;
         };
     }
@@ -3342,6 +3368,9 @@ int run(int argc, char** argv)
             reloadHandlingNow();
         if (populationWatch.changed(window.time()))
             reloadPopulationNow();
+        // Reflex: wait here (not after the frame is built) until the best moment to
+        // read input, so the frame reaches the screen with the least lag.
+        renderer.beginFrame();
         redline::profile::beginFrame();
         const double now = window.time();
         const float rawDt = float(now - lastTime);
@@ -5785,6 +5814,8 @@ int run(int argc, char** argv)
             }
             // Cutscenes look shot on film: a little grain even with the setting off.
             renderer.display.filmGrain = std::max(settings.filmGrain, 0.22f * cinema.cutscene());
+            // Frame Generation only while the world is on screen and moving.
+            renderer.gameFrames = !paused && frontEnd.playing();
             renderer.render(drawList, instances, view, frameEnv, size);
             benchReport.frame(renderer.stats(), instances.size() + drawList.size());
         }

@@ -41,6 +41,8 @@ struct GameSettings {
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
     int dlss = 2;                 // NVIDIA DLSS (RTX cards, Direct3D 12): 0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance, 5 Ultra Performance; replaces TAA + resolution scale where it runs
+    int frameGeneration = 0;      // NVIDIA DLSS Frame Generation (RTX 40/50, Direct3D 12): 0 off, 1 2x, 2 3x, 3 4x (3x/4x: RTX 50)
+    int reflex = 1;               // NVIDIA Reflex low latency: 0 off, 1 on, 2 on + boost (always on with Frame Generation)
     bool liveStats = true;  // bin/logs/live-stats.csv: a line of performance stats a second (stress tests)
 
     // --- Audio ---
