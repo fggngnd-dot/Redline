@@ -165,6 +165,13 @@ struct WheelState {
     TyreState tyre;
 };
 
+// What a tyre is running on, set by the game before each step (rain, snow,
+// slush, ice). Scales the tyre curves' grip and adds rolling drag.
+struct WheelSurface {
+    float grip = 1.0f;    // peak friction against dry asphalt (wet ~0.75, packed snow ~0.3, black ice ~0.1)
+    float rolling = 0.0f; // extra rolling resistance coefficient (loose snow and slush to push through)
+};
+
 struct VehicleState {
     glm::vec3 position{0.0f};
     glm::quat rotation{1, 0, 0, 0};
@@ -256,6 +263,10 @@ public:
     void detachWheel(int wheel);
     bool wheelDetached(int wheel) const { return wheel >= 0 && wheel < 4 && m_detached[size_t(wheel)]; }
 
+    // The road under one tyre (front left, front right, rear left, rear right).
+    void setWheelSurface(int wheel, const WheelSurface& surface);
+    const WheelSurface& wheelSurface(int wheel) const { return m_surface[size_t(std::clamp(wheel, 0, 3))]; }
+
     const VehicleState& state() const { return m_state; }
     const std::array<WheelState, 4>& wheels() const { return m_wheels; } // front left, front right, rear left, rear right
     const VehicleSettings& settings() const { return m_settings; }
@@ -290,6 +301,7 @@ private:
     // Before each step: air out, wear, radius, drag of a hurt tyre, and kerb trips.
     void updateTyres(float dt);
     std::array<bool, 4> m_detached{};
+    std::array<WheelSurface, 4> m_surface{};
     std::array<glm::vec3, 4> m_wheelRest{}; // mounting points as built (car frame)
     std::array<glm::quat, 4> m_wheelTilt{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
     void applyDrivetrain();

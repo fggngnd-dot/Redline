@@ -124,6 +124,10 @@ public:
     fight::Stance fightStance;
     // A gesture from the emote wheel (motion/Emotes.h), stepped by the game.
     motion::EmotePlay emote;
+    // Teo's phone (phone/Phone.h), set by the game each frame: how far it's up
+    // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
+    float phoneRaise = 0.0f;
+    bool phoneAtEar = false;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
     // Round a dice game (set before each step by dice/DiceSystem.h): how he's

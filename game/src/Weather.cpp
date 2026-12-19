@@ -47,6 +47,33 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
 {
     env.rain = std::max(env.rain, rainAmount(here.rainRate));
     env.wetness = std::max(env.wetness, ground.wet);
+    // Winter (S1): falling snow (flakes in the same particle box as the rain,
+    // murk from snowfall), snow on the ground, the roads' slush and ice.
+    {
+        const float snowMMh = std::max(here.snowRate, 0.0f);
+        // Blowing snow: a gale lifts fresh, dry powder off the ground (a whiteout in a blizzard).
+        const float wind = glm::length(glm::vec2(here.wind.x, here.wind.z));
+        const float blowing = smooth(8.0f, 16.0f, wind) * smooth(0.02f, 0.1f, ground.snowDepth) * smooth(-1.0f, -4.0f, here.temperature) *
+                              (0.4f + 0.6f * ground.fresh);
+        const float murk = snowMMh + 2.5f * blowing;
+        const float falling = here.rainRate + snowMMh;
+        env.rain = std::max(env.rain, std::max(rainAmount(here.rainRate), std::clamp(std::log(1.0f + 8.0f * murk) / std::log(41.0f), 0.0f, 1.0f)));
+        env.snow = glm::vec4(murk, ground.snowDepth, ground.fresh, falling > 0.01f ? snowMMh / falling : (blowing > 0.05f ? 1.0f : 0.0f));
+        const float roadCover = smooth(0.0f, 2.5f, ground.roadSnow);
+        const float slush = smooth(0.0f, 1.5f, ground.slush);
+        float line = 580.0f;
+        if (const weather::WeatherSystem* w = activeWeather())
+            line = w->snowLine();
+        env.winter = glm::vec4(roadCover, slush, std::clamp(ground.ice, 0.0f, 1.0f), line);
+        if (murk > 0.05f) {
+            // Snow light: the cloud deck and the white ground bounce light around,
+            // flat and shadowless; the snow murk is bright, not grey.
+            const float k = smooth(0.1f, 3.0f, murk);
+            env.sunIntensity *= 1.0f - 0.6f * k;
+        }
+        // White ground throws light back up (snow reflects ~80% where grass takes ~20%).
+        env.groundBounce = glm::mix(env.groundBounce, glm::vec3(0.7f, 0.72f, 0.76f), 0.6f * smooth(0.0f, 0.1f, ground.snowDepth));
+    }
     // Storms are dark: the cloud overhead takes most of the sun and some of the sky.
     const float sev = std::clamp(here.severity, 0.0f, 1.0f);
     const float overcast = smooth(0.6f, 1.0f, here.cloudCover);

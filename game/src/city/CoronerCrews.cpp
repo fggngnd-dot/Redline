@@ -294,10 +294,14 @@ void CityServices::stepCoroner(const World& w, Crew& c, TrafficSystem& traffic, 
                 faceTo(*p, at);
                 const bool there = near(*p, spot, 0.6f) || j.time > 12.0f;
                 doing(*p, Pedestrian::Action::None, there ? motion::Activity::PhoneText : motion::Activity::None);
-                if (there && j.time > 2.5f) {
+                // The shot only once the camera has been up at the eye a moment (a long walk
+                // round mustn't let it fire on the step they arrive).
+                j.held = there ? j.held + dt : 0.0f;
+                if (there && j.held > 1.2f && j.time > 2.5f) {
                     ++m_photos;
                     ++j.count;
                     j.time = 0.0f;
+                    j.held = 0.0f;
                     if (j.count >= kPhotos)
                         j.stage = Examine;
                 }

@@ -47,6 +47,8 @@ enum class Offence : uint8_t {
     // Against the officer.
     FailToYield,  // floored it, or drove off from the stop
     RamPolice,    // hit the patrol car: assault on an officer
+    // Moving violation added with Teo's phone (kept last so saved records keep their numbers).
+    PhoneDriving, // a handheld phone at the wheel
     Count
 };
 constexpr int kOffences = int(Offence::Count);
@@ -88,6 +90,7 @@ struct DrivingSample {
     bool headlights = true;
     float damage = 0.0f;     // 0 new .. 1 wrecked
     int carHits = 0;         // crashes into other cars this step (above a nudge)
+    bool onPhone = false;    // the phone in his hand (phone/Phone.h), not on a hands-free call
 };
 
 // One offence as it happens (before anyone has seen it).
@@ -129,7 +132,7 @@ private:
     RoadSpot m_last;
     bool m_haveLast = false;
     float m_lastLimit = 12.5f;
-    float m_wrongFor = 0.0f, m_sidewalkFor = 0.0f, m_speedingFor = 0.0f;
+    float m_wrongFor = 0.0f, m_sidewalkFor = 0.0f, m_speedingFor = 0.0f, m_phoneFor = 0.0f, m_nextPhone = 0.0f;
     float m_nextSpeeding = 0.0f, m_nextWrong = 0.0f, m_nextSidewalk = 0.0f, m_nextLights = 0.0f, m_nextUnsafe = 0.0f;
     std::vector<float> m_recent; // times of recent moving offences (for reckless driving)
     int m_mphOver = -99, m_limitMph = 0;

@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   windows:
@@ -80,6 +80,7 @@ jobs:
             @{ name = "on-foot-noon";  args = "--textures 512" },
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
+            @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
             @{ name = "dev-menu";      args = "--textures 512 --menu dev" },
             @{ name = "noon-sm5-fxc";  args = "--textures 512"; fxc = $true }, # the Shader Model 5 fallback still works
             @{ name = "noon-ray-traced-ao"; args = "--textures 512 --ray-tracing" }, # DXR if WARP has it, else screen-space AO
@@ -90,6 +91,7 @@ jobs:
             @{ name = "kaskaw-point"; args = "--textures 512 --player-at 5800 1250 45 --camera 5750 90 1300 45 -6" }, # the nuclear plant: cooling towers steaming
             @{ name = "unit-0-meltdown"; args = "--textures 512 --player-at 6450 1000 35 --camera 6510 35 960 32 -10 --meltdown 1 --meltdown-skip 16500" }, # Unit 0 blown open, steam out of the wreck
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
+            @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" } # a Kaskaw Point cooling tower coming down (baked hero collapse)
           )
           $failed = @()

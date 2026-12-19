@@ -70,6 +70,9 @@ struct GameSettings {
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
     int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)
+    int seasonMode = 0;           // 0 your computer's date, 1 fast seasons, 2 one month always (weather/Seasons.h)
+    float seasonDays = 7.0f;      // fast seasons: in-game days a season lasts
+    int seasonMonth = 0;          // one month always: which (0 January .. 11 December)
 
     // --- Accessibility ---
     bool subtitles = true;
