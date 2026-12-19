@@ -1,5 +1,7 @@
 #include "D3D12Renderer.h"
+#include "redline/DiskCache.h"
 #include "redline/Profiler.h"
+#include "redline/ShaderBake.h"
 #include "redline/Frustum.h"
 #include "redline/Log.h"
 #include "redline/Window.h"
@@ -10,7 +12,10 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <deque>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +25,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include "D3D12Shaders.inl"
 
@@ -186,16 +192,14 @@ D3D12_RESOURCE_DESC bufferDesc(uint64_t bytes)
 bool g_useDxc = false;
 bool g_requireDxc = false; // REDLINE_REQUIRE_DXC=1: no quiet fallback (the Windows CI checks the DXC path)
 
-ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
-                               const D3D_SHADER_MACRO* defines = nullptr)
+ComPtr<ID3DBlob> compileUncached(const std::string& source, const char* entry, const std::string& target,
+                                 const D3D_SHADER_MACRO* defines, bool dxc)
 {
 #ifdef REDLINE_HAS_DXC
-    if (g_useDxc) {
-        std::string t = target; // the shaders are written once: vs_5_0 -> vs_6_0
-        if (const auto at = t.find("_5_0"); at != std::string::npos)
-            t.replace(at, 4, "_6_0");
-        return dxc::compile(source, entry, t.c_str(), defines);
-    }
+    if (dxc)
+        return dxc::compile(source, entry, target.c_str(), defines);
+#else
+    (void)dxc;
 #endif
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
@@ -204,8 +208,8 @@ ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, con
     flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
     ComPtr<ID3DBlob> code, errors;
-    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", defines, nullptr, entry, target,
-                                  flags, 0, &code, &errors);
+    const HRESULT hr = D3DCompile(source.data(), source.size(), "RedlineShaders.hlsl", defines, nullptr, entry,
+                                  target.c_str(), flags, 0, &code, &errors);
     if (FAILED(hr)) {
         std::string msg = std::string("Shader ") + entry + " did not compile";
         if (errors)
@@ -213,6 +217,173 @@ ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, con
         throw std::runtime_error(msg);
     }
     return code;
+}
+
+// Compiles through the shader cache (cache/d3d12-shaders next to the game):
+// a shader already compiled with this exact source, entry point, target,
+// defines, compiler and build flavour is read back instead. The build's
+// shader bake (RedlineShaderBake) fills the cache, so even the first launch
+// after a build reads every shader from it.
+ComPtr<ID3DBlob> compileShader(const std::string& source, const char* entry, const char* target,
+                               const D3D_SHADER_MACRO* defines = nullptr)
+{
+    std::string t = target;
+    bool dxc = false;
+#ifdef REDLINE_HAS_DXC
+    dxc = g_useDxc || t.find("_6_") != std::string::npos;
+    if (g_useDxc) {
+        // the shaders are written once: vs_5_0 -> vs_6_0
+        if (const auto at = t.find("_5_0"); at != std::string::npos)
+            t.replace(at, 4, "_6_0");
+    }
+#endif
+    cache::Hasher h;
+#ifdef REDLINE_HAS_DXC
+    h.add(dxc ? dxc::version() : std::string("FXC d3dcompiler_47"));
+#else
+    h.add("FXC d3dcompiler_47");
+#endif
+#if defined(_DEBUG)
+    h.add("debug");
+#else
+    h.add("optimised");
+#endif
+    h.add(t).add(entry);
+    for (const D3D_SHADER_MACRO* d = defines; d && d->Name; ++d)
+        h.add(d->Name).add(d->Definition ? d->Definition : "1");
+    h.add(source);
+    const cache::Key key = h.key();
+
+    std::vector<uint8_t> bytes;
+    if (cache::load("d3d12-shaders", key, bytes)) {
+        ComPtr<ID3DBlob> blob;
+        if (SUCCEEDED(D3DCreateBlob(bytes.size(), &blob))) {
+            std::memcpy(blob->GetBufferPointer(), bytes.data(), bytes.size());
+            return blob;
+        }
+    }
+    ComPtr<ID3DBlob> blob = compileUncached(source, entry, t, defines, dxc);
+    cache::store("d3d12-shaders", key, blob->GetBufferPointer(), blob->GetBufferSize());
+    return blob;
+}
+
+// Shaders compiled side by side on several threads (DXC and FXC are both
+// safe to call from many threads; DXC gets one compiler object per thread).
+// add() hands back where the result will be; run() fills them all and
+// rethrows the first error.
+class ShaderBatch {
+public:
+    ComPtr<ID3DBlob>& add(const std::string& source, const char* entry, const char* target,
+                          const D3D_SHADER_MACRO* defines = nullptr)
+    {
+        m_jobs.push_back(Job{&source, entry, target, defines, {}, {}});
+        return m_jobs.back().out;
+    }
+    void run()
+    {
+        std::atomic<size_t> next{0};
+        auto work = [&] {
+            for (size_t i = next++; i < m_jobs.size(); i = next++) {
+                Job& j = m_jobs[i];
+                try {
+                    j.out = compileShader(*j.source, j.entry, j.target, j.defines);
+                } catch (const std::exception& e) {
+                    j.error = e.what();
+                }
+            }
+        };
+        const size_t threads = std::min<size_t>({m_jobs.size(), size_t(std::max(1u, std::thread::hardware_concurrency())), 8});
+        std::vector<std::thread> pool;
+        for (size_t t = 1; t < threads; ++t)
+            pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool)
+            t.join();
+        for (const Job& j : m_jobs)
+            if (!j.error.empty())
+                throw std::runtime_error(j.error);
+    }
+    size_t size() const { return m_jobs.size(); }
+
+private:
+    struct Job {
+        const std::string* source;
+        const char* entry;
+        const char* target;
+        const D3D_SHADER_MACRO* defines;
+        ComPtr<ID3DBlob> out;
+        std::string error;
+    };
+    std::deque<Job> m_jobs; // a deque: add()'s references stay valid
+};
+
+const D3D_SHADER_MACRO kSkinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
+const D3D_SHADER_MACRO kProbeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
+
+// Every shader the renderer uses, in one place, so the build's bake step and
+// the renderer compile exactly the same list.
+struct ShaderSources {
+    std::string scene = std::string(d3d12shaders::kCommon) + d3d12shaders::kScene;
+    std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kPost;
+    std::string overlay = d3d12shaders::kOverlay;
+    std::string rayTracing = post + d3d12shaders::kRayTracing;
+};
+
+struct SceneShaders {
+    ComPtr<ID3DBlob> *shadowVS, *shadowPS, *litVS, *litPS, *shadowSkinnedVS, *litSkinnedVS, *probeVS, *probePS,
+        *probeSkyPS, *probeDownPS, *fullVS, *compositePS, *bloomDownPS, *bloomUpPS, *tonemapPS, *luminancePS,
+        *exposurePS, *dofPS, *motionBlurPS, *fxaaPS, *upscalePS, *taaPS, *ssaoPS, *ssaoBlurPS;
+};
+
+SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
+{
+    SceneShaders s{};
+    s.shadowVS = &b.add(src.scene, "ShadowVS", "vs_5_0");
+    s.shadowPS = &b.add(src.scene, "ShadowPS", "ps_5_0");
+    s.litVS = &b.add(src.scene, "LitVS", "vs_5_0");
+    s.litPS = &b.add(src.scene, "LitPS", "ps_5_0");
+    s.shadowSkinnedVS = &b.add(src.scene, "ShadowVS", "vs_5_0", kSkinnedDefines);
+    s.litSkinnedVS = &b.add(src.scene, "LitVS", "vs_5_0", kSkinnedDefines);
+    s.probeVS = &b.add(src.scene, "LitVS", "vs_5_0", kProbeDefines);
+    s.probePS = &b.add(src.scene, "LitPS", "ps_5_0", kProbeDefines);
+    s.probeSkyPS = &b.add(src.post, "ProbeSkyPS", "ps_5_0");
+    s.probeDownPS = &b.add(src.post, "ProbeDownPS", "ps_5_0");
+    s.fullVS = &b.add(src.post, "FullscreenVS", "vs_5_0");
+    s.compositePS = &b.add(src.post, "CompositePS", "ps_5_0");
+    s.bloomDownPS = &b.add(src.post, "BloomDownPS", "ps_5_0");
+    s.bloomUpPS = &b.add(src.post, "BloomUpPS", "ps_5_0");
+    s.tonemapPS = &b.add(src.post, "TonemapPS", "ps_5_0");
+    s.luminancePS = &b.add(src.post, "LuminancePS", "ps_5_0");
+    s.exposurePS = &b.add(src.post, "ExposurePS", "ps_5_0");
+    s.dofPS = &b.add(src.post, "DofPS", "ps_5_0");
+    s.motionBlurPS = &b.add(src.post, "MotionBlurPS", "ps_5_0");
+    s.fxaaPS = &b.add(src.post, "FxaaPS", "ps_5_0");
+    s.upscalePS = &b.add(src.post, "UpscalePS", "ps_5_0");
+    s.taaPS = &b.add(src.post, "TaaPS", "ps_5_0");
+    s.ssaoPS = &b.add(src.post, "SsaoPS", "ps_5_0");
+    s.ssaoBlurPS = &b.add(src.post, "SsaoBlurPS", "ps_5_0");
+    return s;
+}
+
+// The HUD and ray-traced AO shaders, compiled on their own (each has its own fallback).
+void queueExtraShaders(ShaderBatch& b, const ShaderSources& src)
+{
+    b.add(src.overlay, "OverlayVS", "vs_5_0");
+    b.add(src.overlay, "OverlayPS", "ps_5_0");
+#ifdef REDLINE_HAS_DXC
+    b.add(src.rayTracing, "FullscreenVS", "vs_6_5");
+    b.add(src.rayTracing, "RtaoPS", "ps_6_5");
+#endif
+}
+
+std::wstring widenAscii(const std::string& s)
+{
+    return std::wstring(s.begin(), s.end());
+}
+
+double msSince(std::chrono::steady_clock::time_point t)
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
 
 D3D12_SHADER_BYTECODE bytecode(const ComPtr<ID3DBlob>& b)
@@ -529,6 +700,13 @@ D3D12Renderer::D3D12Renderer(Window& window)
         createRootSignatureAndPipelines();
     }
     log::info(g_useDxc ? "Shaders: Shader Model 6.0 (" + shaderCompilerName() + ")" : std::string("Shaders: Shader Model 5.0 (FXC)"));
+    savePipelineLibrary();
+    {
+        char line[160];
+        std::snprintf(line, sizeof line, "Shaders + pipelines ready in %.0f ms (shaders %.0f ms, pipelines %.0f ms); ",
+                      m_shaderMs + m_pipelineMs, m_shaderMs, m_pipelineMs);
+        log::info(line + cache::summary());
+    }
     createSwapChain(window);
     createShadowMaps();
     createProbe();
@@ -654,6 +832,7 @@ void D3D12Renderer::createSwapChain(Window& window)
 
 void D3D12Renderer::createRootSignatureAndPipelines()
 {
+    openPipelineLibrary();
     // One root signature for every pass:
     //   0: frame constants (b0)   1: 8 draw constants (b1)   2: table of 8 textures (t0-t7)
     D3D12_DESCRIPTOR_RANGE range{};
@@ -723,39 +902,44 @@ void D3D12Renderer::createRootSignatureAndPipelines()
                                  (errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown error"));
     check(m_device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)),
           "CreateRootSignature");
+    m_rootSignatureKey = cache::Hasher().add(blob->GetBufferPointer(), blob->GetBufferSize()).key();
 
-    // Shaders.
-    const std::string scene = std::string(d3d12shaders::kCommon) + d3d12shaders::kScene;
-    const std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kPost;
-    const auto shadowVS = compileShader(scene, "ShadowVS", "vs_5_0");
-    const auto shadowPS = compileShader(scene, "ShadowPS", "ps_5_0");
-    const auto litVS = compileShader(scene, "LitVS", "vs_5_0");
-    const auto litPS = compileShader(scene, "LitPS", "ps_5_0");
-    const D3D_SHADER_MACRO skinnedDefines[] = {{"SKINNED", "1"}, {nullptr, nullptr}};
-    const auto shadowSkinnedVS = compileShader(scene, "ShadowVS", "vs_5_0", skinnedDefines);
-    const auto litSkinnedVS = compileShader(scene, "LitVS", "vs_5_0", skinnedDefines);
-    const D3D_SHADER_MACRO probeDefines[] = {{"PROBE", "1"}, {nullptr, nullptr}};
-    const auto probeVS = compileShader(scene, "LitVS", "vs_5_0", probeDefines);
-    const auto probePS = compileShader(scene, "LitPS", "ps_5_0", probeDefines);
-    const auto probeSkyPS = compileShader(post, "ProbeSkyPS", "ps_5_0");
-    const auto probeDownPS = compileShader(post, "ProbeDownPS", "ps_5_0");
-    const auto fullVS = compileShader(post, "FullscreenVS", "vs_5_0");
-    const auto compositePS = compileShader(post, "CompositePS", "ps_5_0");
-    const auto bloomDownPS = compileShader(post, "BloomDownPS", "ps_5_0");
-    const auto bloomUpPS = compileShader(post, "BloomUpPS", "ps_5_0");
-    const auto tonemapPS = compileShader(post, "TonemapPS", "ps_5_0");
-    const auto luminancePS = compileShader(post, "LuminancePS", "ps_5_0");
-    const auto exposurePS = compileShader(post, "ExposurePS", "ps_5_0");
-    const auto dofPS = compileShader(post, "DofPS", "ps_5_0");
-    const auto motionBlurPS = compileShader(post, "MotionBlurPS", "ps_5_0");
-    const auto fxaaPS = compileShader(post, "FxaaPS", "ps_5_0");
-    const auto upscalePS = compileShader(post, "UpscalePS", "ps_5_0");
-    const auto taaPS = compileShader(post, "TaaPS", "ps_5_0");
-    const auto ssaoPS = compileShader(post, "SsaoPS", "ps_5_0");
-    const auto ssaoBlurPS = compileShader(post, "SsaoBlurPS", "ps_5_0");
+    // Shaders: all at once, side by side, through the shader cache.
+    const auto shaderStart = std::chrono::steady_clock::now();
+    const ShaderSources sources;
+    ShaderBatch batch;
+    const SceneShaders sh = queueSceneShaders(batch, sources);
+    batch.run();
+    m_shaderMs = msSince(shaderStart);
+    const auto& shadowVS = *sh.shadowVS;
+    const auto& shadowPS = *sh.shadowPS;
+    const auto& litVS = *sh.litVS;
+    const auto& litPS = *sh.litPS;
+    const auto& shadowSkinnedVS = *sh.shadowSkinnedVS;
+    const auto& litSkinnedVS = *sh.litSkinnedVS;
+    const auto& probeVS = *sh.probeVS;
+    const auto& probePS = *sh.probePS;
+    const auto& probeSkyPS = *sh.probeSkyPS;
+    const auto& probeDownPS = *sh.probeDownPS;
+    const auto& fullVS = *sh.fullVS;
+    const auto& compositePS = *sh.compositePS;
+    const auto& bloomDownPS = *sh.bloomDownPS;
+    const auto& bloomUpPS = *sh.bloomUpPS;
+    const auto& tonemapPS = *sh.tonemapPS;
+    const auto& luminancePS = *sh.luminancePS;
+    const auto& exposurePS = *sh.exposurePS;
+    const auto& dofPS = *sh.dofPS;
+    const auto& motionBlurPS = *sh.motionBlurPS;
+    const auto& fxaaPS = *sh.fxaaPS;
+    const auto& upscalePS = *sh.upscalePS;
+    const auto& taaPS = *sh.taaPS;
+    const auto& ssaoPS = *sh.ssaoPS;
+    const auto& ssaoBlurPS = *sh.ssaoBlurPS;
+    const std::string& post = sources.post;
 
+    const auto pipelineStart = std::chrono::steady_clock::now();
     auto make = [&](const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, ComPtr<ID3D12PipelineState>& pso, const char* name) {
-        check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)), name);
+        check(createPipeline(d, pso, name), name);
     };
 
     // Shadow maps: depth only, both sides of every triangle, pushed back a
@@ -832,7 +1016,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
         d.BlendState.RenderTarget[1].RenderTargetWriteMask = 0;
         d.BlendState.RenderTarget[2] = d.BlendState.RenderTarget[1];
         d.BlendState.RenderTarget[3] = d.BlendState.RenderTarget[1];
-        if (FAILED(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_glassPso))))
+        if (FAILED(createPipeline(d, m_glassPso, "Glass pipeline")))
             m_glassPso.Reset(); // glass is then simply not drawn
     }
     // Full-screen passes.
@@ -883,6 +1067,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     }
     createOverlayPipeline();
     createRayTracing(post);
+    m_pipelineMs = msSince(pipelineStart);
 }
 
 std::string D3D12Renderer::shaderCompilerName() const
@@ -941,7 +1126,7 @@ void D3D12Renderer::createOverlayPipeline()
         b.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
         b.SrcBlendAlpha = D3D12_BLEND_ONE;
         b.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-        check(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_overlayPso)), "Overlay pipeline");
+        check(createPipeline(d, m_overlayPso, "Overlay pipeline"), "Overlay pipeline");
     } catch (const std::exception& e) {
         m_overlayPso.Reset();
         if (g_useDxc && !g_requireDxc) { // try this one pipeline the old way (FXC) before giving up the HUD
@@ -2274,6 +2459,133 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
 // ---------------------------------------------------------------------------
 // Ray tracing (look step 15): ray-traced ambient occlusion
 
+// ---------------------------------------------------------------------------
+// Pipeline library: the driver's compiled pipelines kept on disk
+// (cache/d3d12-pipelines), so later launches skip the driver's shader
+// compiler. Direct3D refuses a library made by another driver or card; it is
+// then simply rebuilt.
+
+void D3D12Renderer::openPipelineLibrary()
+{
+    m_pipelinesMade.clear();
+    m_pipelineLibrary.Reset();
+    m_pipelineLibraryBlob.clear();
+    m_pipelineLibraryDirty = false;
+    m_pipelineLibraryPath.clear();
+    if (!cache::enabled() || FAILED(m_device.As(&m_device1)))
+        return;
+
+    // One file per card + driver + shader compiler.
+    DXGI_ADAPTER_DESC1 desc{};
+    if (m_adapter)
+        m_adapter->GetDesc1(&desc);
+    LARGE_INTEGER driver{};
+    if (m_adapter)
+        m_adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+    const cache::Key key = cache::Hasher()
+                               .addU64(desc.VendorId)
+                               .addU64(desc.DeviceId)
+                               .addU64(desc.SubSysId)
+                               .addU64(desc.Revision)
+                               .addU64(uint64_t(driver.QuadPart))
+                               .add(m_deviceName)
+                               .add(g_useDxc ? "dxc" : "fxc")
+#if defined(_DEBUG)
+                               .add("debug")
+#endif
+                               .key();
+    m_pipelineLibraryPath = cache::folder("d3d12-pipelines") + "/" + key.hex() + ".bin";
+
+    HRESULT hr = E_FAIL;
+    if (cache::readFile(m_pipelineLibraryPath, m_pipelineLibraryBlob) && !m_pipelineLibraryBlob.empty())
+        hr = m_device1->CreatePipelineLibrary(m_pipelineLibraryBlob.data(), m_pipelineLibraryBlob.size(),
+                                              IID_PPV_ARGS(&m_pipelineLibrary));
+    if (FAILED(hr)) {
+        if (!m_pipelineLibraryBlob.empty()) {
+            // D3D12_ERROR_DRIVER_VERSION_MISMATCH, ADAPTER_NOT_FOUND or a damaged file.
+            log::info("Pipeline library from another driver or card: rebuilding it");
+            cache::removeFile(m_pipelineLibraryPath);
+        }
+        m_pipelineLibraryBlob.clear();
+        m_pipelineLibrary.Reset();
+        // An empty library still works, and tells us whether this driver supports them at all.
+        if (FAILED(m_device1->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&m_pipelineLibrary)))) {
+            log::info("Pipeline libraries not supported by this driver: pipelines are built every launch");
+            m_pipelineLibrary.Reset();
+            m_device1.Reset();
+        }
+    }
+}
+
+cache::Key D3D12Renderer::pipelineKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d) const
+{
+    cache::Hasher h;
+    h.addU64(m_rootSignatureKey.a).addU64(m_rootSignatureKey.b);
+    for (const D3D12_SHADER_BYTECODE* code : {&d.VS, &d.PS, &d.DS, &d.HS, &d.GS}) {
+        h.addU64(code->BytecodeLength);
+        if (code->pShaderBytecode)
+            h.add(code->pShaderBytecode, code->BytecodeLength);
+    }
+    // The state structs are value-initialised before use (no stray padding).
+    h.add(&d.BlendState, sizeof d.BlendState);
+    h.addU64(d.SampleMask);
+    h.add(&d.RasterizerState, sizeof d.RasterizerState);
+    h.add(&d.DepthStencilState, sizeof d.DepthStencilState);
+    for (UINT i = 0; i < d.InputLayout.NumElements; ++i) {
+        const D3D12_INPUT_ELEMENT_DESC& e = d.InputLayout.pInputElementDescs[i];
+        h.add(e.SemanticName).addU64(e.SemanticIndex).addU64(e.Format).addU64(e.InputSlot);
+        h.addU64(e.AlignedByteOffset).addU64(e.InputSlotClass).addU64(e.InstanceDataStepRate);
+    }
+    h.addU64(d.IBStripCutValue).addU64(d.PrimitiveTopologyType).addU64(d.NumRenderTargets);
+    for (DXGI_FORMAT f : d.RTVFormats)
+        h.addU64(f);
+    h.addU64(d.DSVFormat).addU64(d.SampleDesc.Count).addU64(d.SampleDesc.Quality).addU64(d.NodeMask).addU64(d.Flags);
+    return h.key();
+}
+
+HRESULT D3D12Renderer::createPipeline(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& d, ComPtr<ID3D12PipelineState>& pso,
+                                      const char* name)
+{
+    // Named by what it is and a hash of everything in it: a changed shader
+    // or state makes a new name, never a mismatched hit.
+    const std::wstring id = widenAscii(name) + L" " + widenAscii(pipelineKey(d).hex());
+    if (m_pipelineLibrary &&
+        SUCCEEDED(m_pipelineLibrary->LoadGraphicsPipeline(id.c_str(), &d, IID_PPV_ARGS(&pso)))) {
+        cache::count("d3d12-pipelines", true);
+        m_pipelinesMade.emplace_back(id, pso);
+        return S_OK;
+    }
+    if (m_pipelineLibrary)
+        cache::count("d3d12-pipelines", false);
+    const HRESULT hr = m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso));
+    if (SUCCEEDED(hr)) {
+        m_pipelinesMade.emplace_back(id, pso);
+        m_pipelineLibraryDirty = true;
+    }
+    return hr;
+}
+
+void D3D12Renderer::savePipelineLibrary()
+{
+    if (!m_pipelineLibraryDirty || !m_device1 || m_pipelineLibraryPath.empty())
+        return;
+    // A fresh library with exactly this launch's pipelines, so old entries
+    // (from shaders that have since changed) never pile up.
+    ComPtr<ID3D12PipelineLibrary> fresh;
+    if (FAILED(m_device1->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&fresh))))
+        return;
+    for (const auto& [id, pso] : m_pipelinesMade)
+        fresh->StorePipeline(id.c_str(), pso.Get()); // E_INVALIDARG for a repeat: fine
+    std::vector<uint8_t> data(fresh->GetSerializedSize());
+    if (data.empty() || FAILED(fresh->Serialize(data.data(), data.size())))
+        return;
+    if (cache::writeFileAtomic(m_pipelineLibraryPath, data.data(), data.size())) {
+        m_pipelineLibraryDirty = false;
+        log::info("Pipeline library saved: " + std::to_string(m_pipelinesMade.size()) + " pipelines, " +
+                  std::to_string(data.size() / 1024) + " KB");
+    }
+}
+
 void D3D12Renderer::createRayTracing(const std::string& postSource)
 {
     m_rtaoPso.Reset();
@@ -2287,8 +2599,8 @@ void D3D12Renderer::createRayTracing(const std::string& postSource)
         ComPtr<ID3DBlob> vs, ps;
         try {
             const std::string src = postSource + d3d12shaders::kRayTracing;
-            vs = dxc::compile(src, "FullscreenVS", "vs_6_5", nullptr);
-            ps = dxc::compile(src, "RtaoPS", "ps_6_5", nullptr);
+            vs = compileShader(src, "FullscreenVS", "vs_6_5");
+            ps = compileShader(src, "RtaoPS", "ps_6_5");
         } catch (const std::exception& e) {
             if (g_requireDxc)
                 throw;
@@ -2311,7 +2623,7 @@ void D3D12Renderer::createRayTracing(const std::string& postSource)
             d.PS = bytecode(ps);
             d.NumRenderTargets = 1;
             d.RTVFormats[0] = kAoFormat;
-            if (SUCCEEDED(m_device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&m_rtaoPso)))) {
+            if (SUCCEEDED(createPipeline(d, m_rtaoPso, "Ray-traced AO pipeline"))) {
                 rayTracingSupported = true;
                 log::info("Ray tracing available (DXR 1.1): ray-traced ambient occlusion");
                 return;
@@ -2481,6 +2793,44 @@ bool D3D12Renderer::buildRayTracingScene(ID3D12GraphicsCommandList* cl, const gl
     uav.UAV.pResource = f.tlas.Get();
     cl->ResourceBarrier(1, &uav);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Build-time shader bake (tools/shaderbake): compiles every shader into the
+// shader cache without a graphics card, so the first launch after a build
+// reads them all from disk.
+
+bool bakeShaders(std::string& report)
+{
+    const auto start = std::chrono::steady_clock::now();
+#ifdef REDLINE_HAS_DXC
+    std::string why;
+    if (!dxc::load(why)) {
+        report = "DXC not available (" + why + "): nothing baked";
+        return false;
+    }
+    g_useDxc = true;
+    try {
+        const ShaderSources sources;
+        ShaderBatch batch;
+        queueSceneShaders(batch, sources);
+        queueExtraShaders(batch, sources);
+        batch.run();
+        const cache::Counters c = cache::counters("d3d12-shaders");
+        char line[200];
+        std::snprintf(line, sizeof line, "%zu shaders baked with %s in %.0f ms (%u compiled, %u already in the cache)",
+                      batch.size(), dxc::version().c_str(), msSince(start), c.misses, c.hits);
+        report = line;
+        return true;
+    } catch (const std::exception& e) {
+        report = std::string("Shader bake failed: ") + e.what();
+        return false;
+    }
+#else
+    (void)start;
+    report = "this build has no DXC: shaders compile at first launch (FXC)";
+    return false;
+#endif
 }
 
 } // namespace redline

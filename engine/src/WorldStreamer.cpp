@@ -1,4 +1,5 @@
 #include "redline/WorldStreamer.h"
+#include "redline/Profiler.h"
 #include "redline/Log.h"
 
 #include <algorithm>
@@ -459,6 +460,8 @@ void WorldStreamer::collectCoarse(const glm::vec3& cameraPos, int minLod, float 
 
 void WorldStreamer::preload(const glm::vec3& pos, float radius, float timeoutSeconds)
 {
+    // A deliberate wait (teleports, loading a save): named so the hitch log says so.
+    profile::Scope scope("area preload");
     const auto start = Clock::now();
     const int lods = int(m_settings.lodRanges.size());
     const ChunkCoord centre = chunkAt(pos);
