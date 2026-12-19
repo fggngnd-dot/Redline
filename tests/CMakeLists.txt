@@ -33,6 +33,11 @@ target_link_libraries(RedlineMapChecks PRIVATE RedlineGame)
 add_executable(RedlineBodyChecks BodyChecks.cpp)
 target_link_libraries(RedlineBodyChecks PRIVATE RedlineGame)
 
+# Animation foundation: the 52-bone skeleton, hand grips, layers and masks,
+# additive poses, inertialization and two-bone IK.
+add_executable(RedlineAnimChecks AnimChecks.cpp)
+target_link_libraries(RedlineAnimChecks PRIVATE RedlineGame)
+
 # Motion capture and active ragdolls: the clips load and loop, locomotion
 # blends, and a body shoved, shot or killed staggers, steps, falls and lies right.
 add_executable(RedlineMotionChecks MotionChecks.cpp)

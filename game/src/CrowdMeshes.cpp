@@ -4,6 +4,7 @@
 #include "HumanBody.h"
 
 #include <redline/Log.h>
+#include <redline/anim/Skeleton.h>
 
 #include <algorithm>
 #include <chrono>
@@ -70,11 +71,32 @@ void CrowdMeshes::drawLineup(const PedestrianSystem& people, const std::vector<i
         const glm::vec3 feet = start + turn * glm::vec3(float(i) * spacing, 0.0f, 0.0f);
         const glm::vec3 anchor = feet + turn * rig.restJoint(Pelvis);
         std::vector<glm::mat4> bones(BoneCount);
-        for (int b = 0; b < BoneCount; ++b)
-            bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+        redline::anim::DetailPose hands;
+        if (lineupGrips >= 0) {
+            // Forearms up in front of the chest, palms in, showing a grip each.
+            namespace A = redline::anim;
+            const auto grip = A::Grip((lineupGrips + int(i)) % int(A::Grip::Count));
+            HumanoidPose pose;
+            pose.local[UpperArmL] = glm::angleAxis(-0.35f, glm::vec3(1, 0, 0)) * glm::angleAxis(0.12f, glm::vec3(0, 0, 1));
+            pose.local[UpperArmR] = glm::angleAxis(-0.35f, glm::vec3(1, 0, 0)) * glm::angleAxis(-0.12f, glm::vec3(0, 0, 1));
+            pose.local[ForeArmL] = glm::angleAxis(-1.45f, glm::vec3(1, 0, 0));
+            pose.local[ForeArmR] = glm::angleAxis(-1.45f, glm::vec3(1, 0, 0));
+            std::array<BoneTransform, BoneCount> world;
+            rig.poseToWorld(pose, feet, turn, world);
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), world[size_t(b)].position - anchor) * glm::mat4_cast(world[size_t(b)].rotation);
+            const A::DetailRig& dr = skin.detailRig ? *skin.detailRig : A::defaultDetailRig();
+            hands.left = A::gripPose(grip, A::Side::Left, dr);
+            hands.right = A::gripPose(grip, A::Side::Right, dr);
+            if (i == 0)
+                redline::log::info(std::string("Lineup grips from ") + A::gripName(grip));
+        } else {
+            for (int b = 0; b < BoneCount; ++b)
+                bones[size_t(b)] = glm::translate(glm::mat4(1.0f), feet + turn * rig.restJoint(b) - anchor) * glm::mat4_cast(turn);
+        }
         const glm::vec3 head = feet + turn * rig.restJoint(Head);
         updateHair(m_lineupHair[i], look.hair, skin, bones, anchor, dt, {hairWind ? *hairWind : windAt(head, hairClock), hairWetness},
-                   hashOf(0x11e, i));
+                   hashOf(0x11e, i), &hands);
         redline::Bounds bounds;
         std::vector<redline::Vertex> verts;
         redline::skinVertices(skin, bones, verts, bounds);
@@ -121,14 +143,21 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
     // Hair: simulated for the people near enough to see it move, resting on the head further out.
     // Either way m_bones ends up holding the guide bones too, for CPU and GPU skinning alike.
     auto simulateHair = [&](Slot& slot, const Look& look, const redline::SkinnedMeshData& skin, const glm::vec3& anchor,
-                            float dist, uint32_t id, const glm::vec3& head) {
+                            float dist, uint32_t id, const glm::vec3& head, const redline::anim::HandGrips* grips) {
         const float hairDt = slot.hairClock < 0.0f ? 0.0f : hairClock - slot.hairClock;
         slot.hairClock = hairClock;
+        // Fingers: only near enough to see them (further out the hands stay as they are at rest).
+        redline::anim::DetailPose hands;
+        const redline::anim::DetailPose* handsPtr = nullptr;
+        if (grips && dist < handDistance && skin.detailRig) {
+            hands = grips->pose(*skin.detailRig);
+            handsPtr = &hands;
+        }
         if (dist < hairDistance && look.hair.valid())
             updateHair(slot.hair, look.hair, skin, m_bones, anchor, hairDt,
-                       {hairWind ? *hairWind : windAt(head, hairClock), hairWetness}, hashOf(0x4a1e, id));
+                       {hairWind ? *hairWind : windAt(head, hairClock), hairWetness}, hashOf(0x4a1e, id), handsPtr);
         else
-            restHair(skin, m_bones);
+            restHair(skin, m_bones, handsPtr);
     };
     m_bones.resize(BoneCount);
     int detailedUsed = 0;
@@ -160,7 +189,7 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const BoneTransform t = at(b);
                 m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
-            simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position);
+            simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
             redline::MeshInstance inst{gpuMesh.get(), glm::mat3(1.0f), anchor};
             inst.bones = redline::appendBonePalette(skin, m_bones, *bonePalette);
             inst.bounds = redline::poseBounds(m_bones, anchor, 0.45f);
@@ -189,7 +218,7 @@ void CrowdMeshes::draw(const PedestrianSystem& people, float blend, const glm::v
                 const BoneTransform t = at(b);
                 m_bones[size_t(b)] = glm::translate(glm::mat4(1.0f), t.position - anchor) * glm::mat4_cast(t.rotation);
             }
-            simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position);
+            simulateHair(slot, look, skin, anchor, it.dist, p.id, at(Head).position, &p.hands);
             redline::Bounds bounds;
             redline::skinVertices(skin, m_bones, m_vertices, bounds);
             if (wounded) {

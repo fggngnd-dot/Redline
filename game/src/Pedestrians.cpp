@@ -1,4 +1,5 @@
 #include "Pedestrians.h"
+#include "motion/Hands.h"
 #include "AmbientScene.h"
 #include "Random.h"
 #include "damage/WoundPoses.h"
@@ -1139,6 +1140,11 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         Pedestrian& p = *pp;
         p.previousBones = p.bones;
         p.stateTime += dt;
+        {
+            const motion::GripPair g = motion::gripsFor(p);
+            p.hands.set(g.left, g.right);
+            p.hands.step(dt);
+        }
         if (p.wounds.hurt())
             p.wounds.step(dt);
         if (p.state == S::Carried || p.hidden)
