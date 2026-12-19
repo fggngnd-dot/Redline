@@ -778,7 +778,10 @@ void Vehicle::applyAntiRollBars()
         if (!wl->HasContact() || !wr->HasContact())
             continue; // one wheel in the air: the bar has nothing to push against
         // + : the left spring is the shorter (more compressed) one.
-        float f = k[axle] * (wr->GetSuspensionLength() - wl->GetSuspensionLength());
+        // Below a couple of millimetres of difference the springs are only settling from step to step
+        // (straight-line braking, a flat road): the bar leaves that alone rather than chatter at it.
+        const float diff = wr->GetSuspensionLength() - wl->GetSuspensionLength();
+        float f = k[axle] * std::copysign(std::max(std::abs(diff) - 0.002f, 0.0f), diff);
         const float lightLoad = (f > 0.0f ? wr : wl)->GetSuspensionLambda() / dt; // the extended side's spring force
         f = std::clamp(f, -std::max(lightLoad, 0.0f), std::max(lightLoad, 0.0f));
         if (std::abs(f) < 1.0f)
