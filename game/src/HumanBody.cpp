@@ -17,6 +17,7 @@
 #include <map>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <redline/Textures.h>
 #include <redline/anim/Skeleton.h>
@@ -172,8 +173,10 @@ glm::quat rotationBetween(glm::vec3 from, glm::vec3 to)
 } // namespace
 
 bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out, std::string* error,
-                   redline::SkinnedMeshData* lightHair, HairRig* hairRig)
+                   redline::SkinnedMeshData* lightHair, HairRig* hairRig, ClothRig* clothRig)
 {
+    if (clothRig)
+        *clothRig = {};
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
         return false;
@@ -642,8 +645,22 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     std::unordered_map<uint64_t, std::vector<EdgeUse>> edges;
     Scalp scalp;
     // Each face's cloth (bare hands: anything on a forearm past the wrist).
+    // Real garments from the pack's wardrobe: the skin under them is hidden,
+    // and nothing is painted on (see after the body's faces).
+    std::vector<const Garment*> worn;
+    uint32_t wornBits = 0;
+    std::unordered_set<int> hiddenFaces;
+    if (pack)
+        for (const std::string& name : look.outfit)
+            if (const Garment* g = pack->garment(name)) {
+                worn.push_back(g);
+                wornBits |= 1u << unsigned(g->bit);
+                hiddenFaces.insert(g->hides.begin(), g->hides.end());
+            }
     auto finalCloth = [&](const Face& f) {
         Cloth cloth = clothOf(f);
+        if (!worn.empty())
+            return cloth == Cloth::Hair || cloth == Cloth::Eye || cloth == Cloth::Lash ? cloth : Cloth::Skin;
         if (cloth == Cloth::Jacket || cloth == Cloth::Tee) {
             // Bare hands: anything on a forearm past the wrist.
             const int b = mainBone(f.c[0].v);
@@ -719,6 +736,8 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
     for (size_t fi = 0; fi < faces.size(); ++fi) {
         const Face& f = faces[fi];
         const Cloth cloth = faceCloth[fi];
+        if (f.group == Body && hiddenFaces.count(f.index))
+            continue; // under a garment
         uint32_t ids[4];
         const glm::vec2* faceUV = nullptr;
         if (headTile[fi] == kFaceTile)
@@ -738,6 +757,93 @@ bool loadHumanBody(const HumanoidRig& rig, const CharacterLook& look, redline::S
             for (int k = 1; k + 1 < f.count; ++k)
                 for (int i : {0, k, k + 1})
                     scalp.corners.push_back(metres(f.c[size_t(i)].v));
+    }
+
+    // The garments: each vertex takes the bone weights of the body triangle
+    // it rides on; a triangle covered by another worn garment is left out.
+    // Loose vertices are gathered into cloth guides: by garment, the core
+    // bone they ride on and (on the torso) front-left, front-right or back.
+    struct GuideAcc { int garment, bone, sector; glm::vec3 tipSum{0.0f}, pivotSum{0.0f}; float tipW = 0, pivotW = 0, stiff = 0;
+                      std::vector<std::pair<uint32_t, float>> verts; };
+    std::vector<GuideAcc> guideAcc;
+    for (size_t wi = 0; wi < worn.size(); ++wi) {
+        const Garment* g = worn[wi];
+        const uint32_t base = uint32_t(out.bindPose.vertices.size());
+        const float stiffness = g->kind == "bomber" ? 0.65f : g->kind == "jeans" ? 0.75f : 0.3f;
+        for (const GarmentVertex& gv : g->vertices) {
+            redline::Vertex v;
+            v.position = gv.position;
+            const float nl = glm::length(gv.normal);
+            v.normal = nl > 0.0f ? gv.normal / nl : glm::vec3(0, 1, 0);
+            v.color = glm::vec3(1.0f);
+            v.material = float(redline::Material::Plain);
+            v.uv = {gv.uv.x, 1.0f - gv.uv.y};
+            v.layer = float(g->layer);
+            out.bindPose.vertices.push_back(v);
+            out.bindPose.bounds.include(v.position);
+            std::array<float, kSkinBones> w{};
+            for (int k = 0; k < 3; ++k) {
+                const size_t bv = size_t(gv.body[size_t(k)]);
+                if (bv < vs.size())
+                    for (int b = 0; b < kSkinBones; ++b)
+                        w[size_t(b)] += vs[bv][size_t(b)] * gv.weight[k];
+            }
+            std::array<std::pair<float, int>, kSkinBones> order;
+            for (int b = 0; b < kSkinBones; ++b) order[size_t(b)] = {w[size_t(b)], b};
+            std::partial_sort(order.begin(), order.begin() + 4, order.end(), std::greater<>());
+            redline::SkinWeights sw;
+            float total = 0.0f;
+            for (int k = 0; k < 4; ++k) total += std::max(order[size_t(k)].first, 0.0f);
+            for (int k = 0; k < 4; ++k) {
+                sw.bone[size_t(k)] = uint8_t(order[size_t(k)].second);
+                sw.weight[size_t(k)] = total > 0.0f ? std::max(order[size_t(k)].first, 0.0f) / total : (k == 0 ? 1.0f : 0.0f);
+            }
+            if (total <= 0.0f) sw.bone[0] = uint8_t(Spine);
+            out.weights.push_back(sw);
+            if (clothRig && gv.loose > 0.02f) {
+                const int core = redline::anim::coreBoneOf(sw.bone[0]);
+                const bool torso = core == Pelvis || core == Spine || core == Chest;
+                const int sector = torso ? (gv.position.z < 0.0f ? 2 : gv.position.x > 0.0f ? 0 : 1) : 0;
+                const int bone = torso ? Spine : core;
+                const int gIndex = int(wi);
+                auto it = std::find_if(guideAcc.begin(), guideAcc.end(),
+                                       [&](const GuideAcc& a) { return a.garment == gIndex && a.bone == bone && a.sector == sector; });
+                if (it == guideAcc.end()) {
+                    guideAcc.push_back({gIndex, bone, sector});
+                    it = guideAcc.end() - 1;
+                }
+                const float l = std::min(gv.loose, 1.0f);
+                it->tipSum += gv.position * (l * l);
+                it->tipW += l * l;
+                const float pw = std::pow(1.0f - l, 4.0f);
+                it->pivotSum += gv.position * pw;
+                it->pivotW += pw;
+                it->stiff = stiffness;
+                it->verts.emplace_back(base + uint32_t(&gv - g->vertices.data()), l);
+            }
+        }
+        for (size_t t = 0; t < g->triangles.size(); ++t) {
+            if (g->coveredBy[t] & wornBits)
+                continue;
+            const auto& tri = g->triangles[t];
+            out.bindPose.indices.insert(out.bindPose.indices.end(), {base + tri[0], base + tri[1], base + tri[2]});
+        }
+    }
+
+    if (clothRig) {
+        // The biggest clusters get guides (a few stray loose vertices don't).
+        std::sort(guideAcc.begin(), guideAcc.end(), [](const GuideAcc& a, const GuideAcc& b) { return a.tipW > b.tipW; });
+        for (const GuideAcc& a : guideAcc) {
+            if (clothRig->guides >= kClothGuides || a.tipW < 2.0f || a.pivotW <= 0.0f)
+                continue;
+            const int gi = clothRig->guides++;
+            clothRig->parent[size_t(gi)] = a.bone;
+            clothRig->tip[size_t(gi)] = a.tipSum / a.tipW;
+            clothRig->pivot[size_t(gi)] = a.pivotSum / a.pivotW;
+            clothRig->stiffness[size_t(gi)] = a.stiff;
+            for (const auto& [v, l] : a.verts)
+                clothRig->vertices.push_back({v, uint16_t(gi), l});
+        }
     }
 
     // Hems: where a thicker layer ends over a thinner one (a jacket over a

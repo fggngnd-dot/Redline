@@ -771,6 +771,7 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
     CharacterPack pack;
     pack.name = name;
     std::vector<std::pair<std::string, int>> layerNames;
+    std::vector<std::pair<std::string, int>> wardrobeLayers; // atlas name -> texture layer
     std::istringstream in(text);
     std::string line;
     while (std::getline(in, line)) {
@@ -800,6 +801,62 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
                         pack.faceUV[face] = c;
                 }
             }
+        } else if (key == "garment") {
+            std::string gname, file, gtext;
+            ls >> gname >> file;
+            if (!readText(dir + file, gtext)) {
+                redline::log::warn("Character pack " + name + ": " + file + " missing");
+                continue;
+            }
+            Garment g;
+            g.name = gname;
+            std::istringstream gs(gtext);
+            std::string row;
+            while (std::getline(gs, row)) {
+                if (row.size() < 2 || row[0] == '#')
+                    continue;
+                std::istringstream rs(row);
+                std::string k;
+                rs >> k;
+                if (k == "v") {
+                    GarmentVertex v;
+                    rs >> v.position.x >> v.position.y >> v.position.z >> v.normal.x >> v.normal.y >> v.normal.z >> v.uv.x >> v.uv.y >>
+                        v.body[0] >> v.body[1] >> v.body[2] >> v.weight.x >> v.weight.y >> v.weight.z;
+                    float loose = 0.0f;
+                    if (rs >> loose)
+                        v.loose = loose;
+                    g.vertices.push_back(v);
+                } else if (k == "t") {
+                    std::array<uint32_t, 3> t{};
+                    uint32_t mask = 0;
+                    rs >> t[0] >> t[1] >> t[2] >> mask;
+                    if (t[0] < g.vertices.size() && t[1] < g.vertices.size() && t[2] < g.vertices.size()) {
+                        g.triangles.push_back(t);
+                        g.coveredBy.push_back(mask);
+                    }
+                } else if (k == "hide") {
+                    int f;
+                    while (rs >> f)
+                        g.hides.push_back(f);
+                } else if (k == "garment") {
+                    rs >> g.name >> g.kind >> g.atlas >> g.bit;
+                }
+            }
+            if (!g.vertices.empty() && !g.triangles.empty())
+                pack.garments.push_back(std::move(g));
+        } else if (key == "wardrobe") {
+            std::string atlas, albedo, normal, arm;
+            ls >> atlas >> albedo >> normal >> arm;
+            redline::TextureLayerDesc d;
+            d.name = "character_" + name + "_wardrobe_" + atlas;
+            d.albedo = redline::assetPath(dir + albedo);
+            d.normal = redline::assetPath(dir + normal);
+            d.arm = redline::assetPath(dir + arm);
+            d.tileMetres = 1.0f;
+            d.normalStrength = 1.0f;
+            d.flatColor = glm::vec3(0.5f);
+            d.flatRoughness = 0.7f;
+            wardrobeLayers.emplace_back(atlas, lib.add(d));
         } else if (key == "headisland") {
             ls >> pack.headMinY >> pack.headUV.x >> pack.headUV.y >> pack.headUV.z >> pack.headUV.w >> pack.tiles >> pack.margin;
         } else if (key == "layer") {
@@ -826,13 +883,21 @@ void registerPack(redline::TextureLibrary& lib, const std::string& name)
     std::sort(layerNames.begin(), layerNames.end());
     for (const auto& [tile, layer] : layerNames)
         pack.headLayers.push_back(layer);
+    // Each garment draws from its atlas's layer; one without is dropped.
+    for (Garment& g : pack.garments)
+        for (const auto& [atlas, layer] : wardrobeLayers)
+            if (atlas == g.atlas)
+                g.layer = layer;
+    pack.garments.erase(std::remove_if(pack.garments.begin(), pack.garments.end(), [](const Garment& g) { return g.layer < 0; }),
+                        pack.garments.end());
     std::string probe;
     if (!pack.valid() || pack.target.empty() || !readText(pack.target, probe)) {
         redline::log::warn("Character pack " + name + " is incomplete: using the runtime body");
         return;
     }
     redline::log::info("Character pack " + name + ": " + std::to_string(1 + pack.headLayers.size() + (pack.faceLayer >= 0)) +
-                       " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer");
+                       " skin layers, " + std::to_string(pack.faceUV.size()) + " faces on the face layer, " +
+                       std::to_string(pack.garments.size()) + " garments");
     g_packs.push_back(std::move(pack));
 }
 

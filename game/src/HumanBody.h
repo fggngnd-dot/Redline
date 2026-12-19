@@ -36,8 +36,25 @@ struct HairRig {
     bool valid() const { return guides > 0; }
 };
 
+// Clothes that move (ClothSim.h): the loose parts of real garments (an
+// open jacket's fronts and hem, a tee's hem, jeans at the ankle) swing about
+// a few "cloth guides", each riding on a core bone. Unlike hair these are
+// not skin bones: after skinning, each loose vertex turns about its guide's
+// pivot by as much as it is loose.
+constexpr int kClothGuides = 12;
+struct ClothRig {
+    int guides = 0;
+    std::array<int, kClothGuides> parent{};               // the core (physics) bone each rides on
+    std::array<glm::vec3, kClothGuides> pivot{}, tip{};   // model space (bind pose)
+    std::array<float, kClothGuides> stiffness{};          // 0 limp .. 1 stiff (leather vs a cotton tee)
+    struct Loose { uint32_t vertex; uint16_t guide; float amount; };
+    std::vector<Loose> vertices; // skin vertices that swing, and how much
+    bool valid() const { return guides > 0 && !vertices.empty(); }
+};
+
 bool loadHumanBody(const redline::physics::HumanoidRig& rig, const CharacterLook& look, redline::SkinnedMeshData& out,
-                   std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr);
+                   std::string* error, redline::SkinnedMeshData* lightHair = nullptr, HairRig* hairRig = nullptr,
+                   ClothRig* clothRig = nullptr);
 
 // Adds `extra` (same skeleton) to `body`.
 void appendSkinned(redline::SkinnedMeshData& body, const redline::SkinnedMeshData& extra);

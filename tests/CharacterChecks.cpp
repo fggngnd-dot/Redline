@@ -3,12 +3,16 @@
 // skeleton as the runtime body.
 
 #include "CharacterMeshes.h"
+#include "ClothSim.h"
 #include "HumanBody.h"
 #include "HumanDetail.h"
 
 #include <redline/Mesh.h>
 #include <redline/Textures.h>
 #include <redline/physics/Humanoid.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <redline/anim/Skeleton.h>
 
 #include <algorithm>
 #include <cmath>
@@ -94,6 +98,94 @@ int main()
     check(moved > 0.002f, "his shape is his own (proportions differ)", moved);
     check(packBody.bindPose.indices.size() > runtimeBody.bindPose.indices.size() * 9 / 10,
           "as many triangles as the runtime body", double(packBody.bindPose.indices.size() / 3));
+
+    // --- C2: the wardrobe (tools/characters/build_wardrobe.py) ---
+    check(teo->garments.size() == 4, "Teo's wardrobe: jeans, tee, bomber, trainers", double(teo->garments.size()));
+    for (const Garment& g : teo->garments) {
+        bool ok = g.layer >= 0 && g.vertices.size() > 1000 && g.triangles.size() > 1000 && !g.hides.empty();
+        for (const GarmentVertex& v : g.vertices)
+            ok = ok && std::abs(v.weight.x + v.weight.y + v.weight.z - 1.0f) < 0.02f;
+        std::string what = "garment " + g.name + " has a mesh, an atlas layer, body anchors and skin it hides";
+        check(ok, what.c_str(), double(g.triangles.size()));
+    }
+    CharacterLook dressed = packLook;
+    dressed.outfit = {"jeans", "tee", "bomber", "trainers"};
+    redline::SkinnedMeshData dressedBody, teeOnly, bomberOnly, teeAndBomber;
+    ClothRig cloth;
+    const bool okDressed = loadHumanBody(rig, dressed, dressedBody, &error, nullptr, nullptr, &cloth);
+    check(okDressed, "Teo loads dressed", okDressed ? 1.0 : 0.0);
+    if (okDressed) {
+        // Garments stay on the body: nothing far outside the bare body's box.
+        redline::Bounds bare = packBody.bindPose.bounds;
+        const float slack = 0.6f; // 6 cm, in the bind pose's decimetres
+        int away = 0;
+        for (const redline::Vertex& v : dressedBody.bindPose.vertices)
+            if (v.position.x < bare.min.x - slack || v.position.x > bare.max.x + slack || v.position.z < bare.min.z - slack ||
+                v.position.z > bare.max.z + slack || v.position.y < bare.min.y - slack || v.position.y > bare.max.y + slack)
+                ++away;
+        check(away == 0, "every garment vertex sits on the body (within 6 cm of it)", away);
+        int badBones = 0;
+        for (const redline::SkinWeights& w : dressedBody.weights)
+            for (int k = 0; k < 4; ++k)
+                if (w.weight[size_t(k)] > 0.0f && w.bone[size_t(k)] >= dressedBody.inverseBind.size())
+                    ++badBones;
+        check(badBones == 0, "garments are skinned to the body's own bones", badBones);
+        check(cloth.valid() && cloth.guides >= 4, "the loose cloth gets guides (jacket fronts, hems...)", cloth.guides);
+
+        // A tee under the bomber loses what the bomber covers.
+        CharacterLook a = packLook, b = packLook, c = packLook;
+        a.outfit = {"tee"};
+        b.outfit = {"bomber"};
+        c.outfit = {"tee", "bomber"};
+        loadHumanBody(rig, a, teeOnly, &error);
+        loadHumanBody(rig, b, bomberOnly, &error);
+        loadHumanBody(rig, c, teeAndBomber, &error);
+        const size_t sum = teeOnly.bindPose.indices.size() + bomberOnly.bindPose.indices.size() - packBody.bindPose.indices.size();
+        check(teeAndBomber.bindPose.indices.size() + 3000 < sum, "the tee's hidden parts under the jacket are not drawn (triangles saved)",
+              double(sum - teeAndBomber.bindPose.indices.size()) / 3.0);
+        check(dressedBody.bindPose.indices.size() / 3 < 160000, "the dressed hero stays within budget (triangles)",
+              double(dressedBody.bindPose.indices.size() / 3));
+
+        // Cloth motion: in the rest pose, a side wind blows the loose cloth
+        // out, and it settles back when the wind drops.
+        std::vector<glm::mat4> bones(dressedBody.inverseBind.size(), glm::mat4(1.0f));
+        for (int k = 0; k < redline::physics::BoneCount; ++k)
+            bones[size_t(k)] = glm::translate(glm::mat4(1.0f), rig.restJoint(k));
+        std::vector<redline::Vertex> skinned(dressedBody.bindPose.vertices.size());
+        auto skin = [&]() {
+            for (size_t i = 0; i < skinned.size(); ++i) {
+                redline::Vertex v = dressedBody.bindPose.vertices[i];
+                const int core = redline::anim::coreBoneOf(dressedBody.weights[i].bone[0]);
+                v.position = glm::vec3(bones[size_t(core)] * dressedBody.inverseBind[size_t(core)] * glm::vec4(v.position, 1.0f));
+                skinned[i] = v;
+            }
+        };
+        ClothState state;
+        auto run = [&](float seconds, glm::vec3 wind) {
+            for (int f = 0; f < int(seconds * 60.0f); ++f) {
+                skin();
+                updateCloth(state, cloth, dressedBody, bones, glm::vec3(0.0f), 1.0f / 60.0f, {wind, 0.0f}, skinned);
+            }
+        };
+        run(4.0f, glm::vec3(0.0f));
+        const std::vector<redline::Vertex> calm = skinned;
+        auto moved = [&]() {
+            float sum = 0.0f, most = 0.0f;
+            for (const ClothRig::Loose& l : cloth.vertices) {
+                const float d = glm::length(skinned[l.vertex].position - calm[l.vertex].position);
+                sum += d;
+                most = std::max(most, d);
+            }
+            return std::make_pair(sum / float(std::max<size_t>(1, cloth.vertices.size())), most);
+        };
+        run(3.0f, glm::vec3(12.0f, 0.0f, 0.0f));
+        const auto windy = moved();
+        check(windy.first > 0.005f && windy.second < 0.35f, "a 12 m/s side wind blows the loose cloth out, within reason (mean m)",
+              windy.first);
+        run(8.0f, glm::vec3(0.0f));
+        const auto settled = moved();
+        check(settled.second < 0.01f, "and it settles back when the wind drops (most m)", settled.second);
+    }
 
     std::printf("%s\n", g_failed ? "SOME CHECKS FAILED" : "all character checks passed");
     return g_failed ? 1 : 0;

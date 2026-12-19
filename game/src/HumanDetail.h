@@ -47,6 +47,29 @@ const HumanTextures& humanTextures();
 // a layer of its own in MakeHuman's unwrapped-face layout, about four times
 // the detail; the rest of the head's UV island is split into `tiles` layers
 // along v (each overlapping its neighbours by `margin`).
+// A real garment built in Blender (tools/characters/build_wardrobe.py): its
+// own mesh in the bind pose, each vertex riding on a body triangle (the game
+// blends those three vertices' bone weights), its triangles tagged with the
+// garments that cover them (a tee under a jacket), and the body faces it
+// hides (the skin under it is never drawn, so it can't poke through).
+struct GarmentVertex {
+    glm::vec3 position{0.0f}; // base-mesh units, the pack's shape
+    glm::vec3 normal{0.0f, 1.0f, 0.0f};
+    glm::vec2 uv{0.0f};       // atlas UV, as Blender has it (v up)
+    std::array<int, 3> body{0, 0, 0}; // the body triangle under it (base.obj vertices)
+    glm::vec3 weight{1.0f, 0.0f, 0.0f}; // where on it
+    float loose = 0.0f;       // 0 held by the body .. 1 free to swing (cloth motion)
+};
+struct Garment {
+    std::string name, kind, atlas;
+    int bit = 0;    // its bit in coveredBy masks (the order of the spec's wardrobe)
+    int layer = -1; // the atlas texture layer
+    std::vector<GarmentVertex> vertices;
+    std::vector<std::array<uint32_t, 3>> triangles;
+    std::vector<uint32_t> coveredBy; // per triangle: bits of the garments over it
+    std::vector<int> hides;          // base.obj face indices (every group counted) it covers
+};
+
 struct CharacterPack {
     std::string name;
     std::string target;           // path under assets/, for the body's shape
@@ -59,6 +82,14 @@ struct CharacterPack {
     int faceLayer = -1;
     // The face layer's UVs: base.obj face index (every group counted) -> u, v per corner.
     std::unordered_map<int, std::array<glm::vec2, 4>> faceUV;
+    std::vector<Garment> garments; // the wardrobe, if built
+    const Garment* garment(const std::string& n) const
+    {
+        for (const Garment& g : garments)
+            if (g.name == n)
+                return &g;
+        return nullptr;
+    }
     bool valid() const { return bodyLayer >= 0 && int(headLayers.size()) == tiles && (faceUV.empty() || faceLayer >= 0); }
 };
 // The pack called `name` if it was found and registered, else null.
