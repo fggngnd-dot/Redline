@@ -14,6 +14,7 @@
 #include "motion/GetUp.h"
 #include "water/Swimmer.h"
 
+#include <redline/anim/MotionMatching.h>
 #include <redline/physics/CharacterController.h>
 #include <redline/physics/Humanoid.h>
 
@@ -172,6 +173,10 @@ private:
     float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
+    redline::anim::MotionMatcher m_matcher; // everyday movement (motion/Matching.h)
+    float m_matchBlend = 0.0f;              // 0 cycles .. 1 motion matching
+    glm::vec2 m_lastGoal{0.0f};
+    bool m_footDown[2] = {false, false};
     float m_time = 0.0f;
     float m_stateTime = 0.0f;
     float m_fallSpeed = 0.0f;         // fastest downward speed since leaving the ground

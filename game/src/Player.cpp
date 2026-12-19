@@ -1,4 +1,6 @@
 #include "Player.h"
+
+#include "motion/Matching.h"
 #include "Cars.h"
 #include "motion/Activities.h"
 #include "stealth/StealthPoses.h"
@@ -25,6 +27,8 @@ constexpr float kJogSpeed = 3.6f;      // default pace
 constexpr float kSprintSpeed = 6.8f;   // flat out
 constexpr float kGroundAccel = 13.0f;  // m/s² speeding up
 constexpr float kGroundBrake = 18.0f;  // m/s² slowing down
+constexpr float kMatchedBrake = 9.0f;  // m/s² slowing down with motion matching on, at most (a jog stops in 0.4-1.4 s,
+constexpr float kMatchedSoftBrake = 2.5f; // ...at least; in between it follows the captured stop)
 constexpr float kAirControl = 2.5f;    // m/s² of steering in the air
 constexpr float kJumpSpeed = 4.3f;     // m/s up: about a 0.9 m jump
 constexpr float kTurnRate = 11.0f;     // how quickly the body turns to face where it goes
@@ -469,19 +473,38 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
         target = fightDrive; // stepping in with a strike, thrown about in a clinch
 
     const bool grounded = m_controller.onGround();
-    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : kGroundBrake;
+    // Stopping on foot carries a step or two of momentum when the body moves by
+    // motion matching (a real stop: plant, settle), not a dead halt.
+    const float brake = m_matchBlend > 0.5f && !aiming && !m_crouched ? kMatchedBrake : kGroundBrake;
+    const float accel = !grounded ? kAirControl : glm::length(fightDrive) > 0.01f ? 40.0f : amount > 0.05f ? kGroundAccel : brake;
+    const glm::vec3 before = m_horizontalVelocity;
     m_horizontalVelocity = moveToward(m_horizontalVelocity, target, accel * dt);
+    if (grounded && amount <= 0.05f && m_matchBlend > 0.5f && !aiming && !m_crouched && m_matcher.started() &&
+        glm::length(fightDrive) < 0.01f && glm::length(before) > 0.05f) {
+        // Letting go of the stick: the stop follows the captured one (a step or
+        // two to plant and settle), slowing at 2.5-9 m/s² whatever the capture does.
+        if (const auto* db = motion::matchingDatabase()) {
+            const glm::vec3 own = m_matcher.rootVelocity(*db);
+            const float was = glm::length(before);
+            const float speed = std::clamp(glm::length(glm::vec2(own.x, own.z)), std::max(0.0f, was - kMatchedBrake * dt),
+                                           std::max(0.0f, was - kMatchedSoftBrake * dt));
+            m_horizontalVelocity = before * (speed / was);
+        }
+    }
 
     // Turn the body to face the way it's going.
     float turn = 0.0f;
+    float wantYaw = m_yaw; // where the body is turning to (motion matching looks ahead to it)
     if (aiming) {
         // Face the aim and strafe.
         const float diff = wrapAngle(aimYaw - m_yaw);
+        wantYaw = aimYaw;
         turn = diff * std::min(1.0f, kAimTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
         turn *= 0.2f; // no leaning into a strafe
     } else if (amount > 0.05f && grounded) {
         const float desired = std::atan2(wish.x, wish.z);
+        wantYaw = desired;
         const float diff = wrapAngle(desired - m_yaw);
         turn = diff * std::min(1.0f, kTurnRate * dt);
         m_yaw = wrapAngle(m_yaw + turn);
@@ -579,6 +602,45 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
             pose = locomotionPose(low);
         else
             pose = blendPoses(locomotionPose(up), locomotionPose(low), m_crouchBlend);
+
+        // Everyday movement on foot: motion matching (motion/Matching.h). It
+        // picks, a few times a second, the frame of real capture that best
+        // continues the pose toward where Teo is headed over the next second
+        // (starts, stops, plant-and-turns, veers, backing off, side steps),
+        // eased in by inertialization. Limps, drunk weaving and the crouch keep
+        // the cycles above, and the two hand over smoothly.
+        const redline::anim::MotionDatabase* db = motion::matchingEnabled() ? motion::matchingDatabase() : nullptr;
+        const bool matchable = db && upright == motion::Gait::Normal && m_crouchBlend < 0.5f && nowGrounded &&
+                               glm::length(fightDrive) < 0.01f && m_takedown <= 0.0f;
+        m_matchBlend += ((matchable ? 1.0f : 0.0f) - m_matchBlend) * std::min(1.0f, dt * 6.0f);
+        if (db && m_matchBlend > 0.01f) {
+            const float turnRate = aiming ? kAimTurnRate : kTurnRate;
+            const redline::anim::DesiredTrajectory want = redline::anim::predictTrajectory(
+                m_horizontalVelocity, target, amount > 0.05f ? accel : 5.0f, m_yaw, wantYaw, turnRate);
+            const glm::vec3 local = glm::inverse(yawRotation(m_yaw)) * glm::vec3(actual.x - ground.x, 0.0f, actual.z - ground.z);
+            // A sudden change of plan (stick flicked round, let go) looks again at once.
+            const glm::vec2 goal(target.x, target.z);
+            const bool flick = glm::length(goal - m_lastGoal) > 1.5f;
+            m_lastGoal = goal;
+            redline::physics::HumanoidPose matched;
+            if (!matchable && !m_matcher.started())
+                matched = pose;
+            else
+                m_matcher.update(*db, want, local, dt, matched, flick, m_rig.scale());
+            pose = m_matchBlend >= 0.99f ? matched : blendPoses(pose, matched, m_matchBlend);
+            // Footsteps (WorldAudio counts half-cycles of the phase): a step
+            // lands when a foot plants in the capture.
+            if (m_matcher.started() && m_matchBlend > 0.5f) {
+                const auto& e = db->entry(m_matcher.current());
+                for (int f = 0; f < 2; ++f) {
+                    if (e.contact[f] && !m_footDown[f])
+                        m_loco.phase = std::fmod((std::floor(m_loco.phase / kPi) + 1.0f) * kPi + 0.01f, 2.0f * kPi);
+                    m_footDown[f] = e.contact[f];
+                }
+            }
+        } else {
+            m_matcher.reset();
+        }
     }
     if (body.limp > 0.01f && speed > 0.2f && !motion::available()) {
         // A limp: the bad leg stays stiff, and the hips drop each time it takes the weight.
@@ -623,6 +685,11 @@ void Player::stepOnFoot(const PlayerInput& input, float dt)
     }
     motion::limitNeck(pose); // (emotes are deliberate: they go on after the limit)
     motion::applyEmote(emote, m_rig, pose, m_controller.position(), yawRotation(m_yaw));
+    if (m_matchBlend > 0.5f && m_matcher.started()) {
+        // Planted feet stay planted (leg IK), whatever the arms are doing on top.
+        if (const auto* db = motion::matchingDatabase())
+            m_matcher.lockFeet(*db, m_rig, pose, m_controller.position(), yawRotation(m_yaw), dt);
+    }
     m_rig.poseToWorld(pose, m_controller.position(), yawRotation(m_yaw), m_bones);
     if (m_recoverBlend < 1.0f) {
         // Just caught their balance: ease out of the ragdoll's pose.

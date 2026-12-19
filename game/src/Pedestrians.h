@@ -33,6 +33,7 @@
 #include "dice/DicePose.h"
 #include "fight/FightPose.h"
 
+#include <redline/anim/MotionMatching.h>
 #include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
@@ -274,6 +275,12 @@ struct Pedestrian {
     // Switching what drives the pose (a new state or order): the old pose
     // fades out of the new one instead of snapping (anim::PoseInertializer; drawn only, via `shown`).
     redline::anim::PoseInertializer inertia;
+    // Motion matching for the drawn legs and body of people near the camera
+    // (motion/Matching.h): made when they come close, dropped when they leave.
+    std::unique_ptr<redline::anim::MotionMatcher> matcher;
+    float matchBlend = 0.0f;
+    glm::vec2 matchWant{0.0f}; // where their steering wanted to go this step (m/s)
+    float matchAccel = 3.0f, matchFace = 0.0f, matchTurn = 4.5f;
     int poseSource = -1;
     // What's drawn, when it differs from `bones` (feet planted on a kerb by
     // foot IK: looks only, the simulation keeps using `bones`).
@@ -344,6 +351,10 @@ public:
     // beyond animationLodFar), sliding along with their feet in between.
     bool animationLod = true;
     float animationLodNear = 55.0f, animationLodFar = 110.0f;
+    // Motion matching (motion/Matching.h) for the drawn movement of people
+    // within matchRange, at most matchMaxPeople a step (the rest keep the cycles).
+    float matchRange = 22.0f;
+    int matchMaxPeople = 16;
     bool footIK = true; // feet planted on kerbs and slopes (within animationLodNear): drawn only (Pedestrian::shown)
     // Where the camera is (set every frame); the player's position if never set.
     void setViewPoint(const glm::vec3& p) { m_viewPoint = p; m_hasViewPoint = true; }
@@ -490,6 +501,9 @@ public:
     void addBloodEvent(const damage::BloodEvent& e) { m_blood.push_back(e); }
 
 private:
+    bool matchDrawn(Pedestrian& p, const redline::physics::HumanoidPose& base, const redline::physics::HumanoidRig& rig,
+                    const glm::quat& facing, redline::physics::HumanoidPose& drawn, float dt);
+    int m_matchedThisStep = 0;
     bool plantFeet(const World& w, const Pedestrian& p, const redline::physics::HumanoidRig& rig,
                    redline::physics::HumanoidPose& pose) const;
     const World* m_poseWorld = nullptr; // set while pose() runs inside step()

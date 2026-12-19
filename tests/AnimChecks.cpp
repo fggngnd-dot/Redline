@@ -8,15 +8,20 @@
 #include "combat/Weapons.h"
 #include "motion/Emotes.h"
 #include "motion/Hands.h"
+#include "motion/Matching.h"
+#include "motion/Motion.h"
 
 #include <redline/Skinning.h>
+#include <redline/anim/MotionMatching.h>
 #include <redline/anim/PoseBlend.h>
 #include <redline/anim/Skeleton.h>
 #include <redline/physics/Humanoid.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -262,6 +267,141 @@ int main()
         check(angleBetween(partial.local[UpperArmL], glm::quat(1, 0, 0, 0)) > 0.05f &&
                   angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]) > 0.05f,
               "half-weight IK goes part way", angleBetween(partial.local[UpperArmL], pose.local[UpperArmL]));
+    }
+
+    // --- Motion matching ---
+    if (const MotionDatabase* db = sandbox::motion::matchingDatabase()) {
+        check(db->size() > 20000, "the matching database holds the takes (frames)", db->size());
+        if (const char* probe = std::getenv("MM_PROBE"))
+            for (int c = 0; c < db->clipCount(); ++c)
+                if (db->clip(c).name == probe)
+                    for (int k = 0; k < int(db->clip(c).frames.size()); k += 3) {
+                        float f[MatchFeatures::kDims];
+                        db->rawFeatures(db->index(c, k), f);
+                        const auto& e = db->entry(db->index(c, k));
+                        std::printf("      %3d footy %5.3f %5.3f hipv %5.2f %5.2f fut %5.2f %5.2f %5.2f footvz %5.2f %5.2f s%d c%d%d\n", k, f[1], f[4], f[12], f[14],
+                                    f[16], f[18], f[20], f[8], f[11], e.searchable, e.contact[0], e.contact[1]);
+                    }
+        // From standing, asked to walk straight ahead: a frame heading forward.
+        {
+            DesiredTrajectory want = predictTrajectory(glm::vec3(0.0f), glm::vec3(0, 0, 1.5f), 13.0f, 0.0f, 0.0f, 11.0f);
+            MotionMatcher m;
+            HumanoidPose out;
+            m.update(*db, want, glm::vec3(0.0f), 1.0f / 60.0f, out);
+            float raw[MatchFeatures::kDims];
+            db->rawFeatures(m.current(), raw);
+            check(raw[MatchFeatures::kTrajPos + 5] > 0.6f && std::abs(raw[MatchFeatures::kTrajPos + 4]) < 0.4f,
+                  "asked to walk ahead, it picks a frame heading ahead (m in 1 s)", raw[MatchFeatures::kTrajPos + 5]);
+            // Asked to turn round on the spot: a frame whose facing swings round.
+            DesiredTrajectory turn = predictTrajectory(glm::vec3(0.0f), glm::vec3(0.0f), 13.0f, 0.0f, 3.0f, 11.0f);
+            MotionMatcher t;
+            t.update(*db, turn, glm::vec3(0.0f), 1.0f / 60.0f, out);
+            db->rawFeatures(t.current(), raw);
+            const float facing = std::atan2(raw[MatchFeatures::kTrajDir + 4], raw[MatchFeatures::kTrajDir + 5]);
+            check(std::abs(facing) > 1.5f, "asked to turn round, it picks a frame that turns (rad in 1 s)", facing);
+            check(glm::length(glm::vec2(raw[MatchFeatures::kTrajPos + 4], raw[MatchFeatures::kTrajPos + 5])) < 1.2f,
+                  "...without walking off (m)", glm::length(glm::vec2(raw[MatchFeatures::kTrajPos + 4], raw[MatchFeatures::kTrajPos + 5])));
+        }
+        // A search is cheap enough to run for many people.
+        {
+            DesiredTrajectory want = predictTrajectory(glm::vec3(0, 0, 1.2f), glm::vec3(2.0f, 0, 2.0f), 13.0f, 0.0f, 0.8f, 11.0f);
+            float q[MatchFeatures::kDims];
+            db->rawFeatures(db->size() / 3, q);
+            for (int s = 0; s < 3; ++s) {
+                q[MatchFeatures::kTrajPos + 2 * s] = want.position[size_t(s)].x;
+                q[MatchFeatures::kTrajPos + 2 * s + 1] = want.position[size_t(s)].y;
+                q[MatchFeatures::kTrajDir + 2 * s] = want.direction[size_t(s)].x;
+                q[MatchFeatures::kTrajDir + 2 * s + 1] = want.direction[size_t(s)].y;
+            }
+            db->normalize(q);
+            const auto t0 = std::chrono::steady_clock::now();
+            float c = 0.0f;
+            int found = 0;
+            for (int k = 0; k < 50; ++k)
+                found += db->search(q, c) >= 0 ? 1 : 0;
+            const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 50.0;
+            std::printf("      search: %.0f us\n", us);
+            check(found == 50 && us < 3000.0, "one search takes under 3 ms (us)", us);
+        }
+        // Teo's movement model driven through a walk, a jog, a hard turn, a
+        // stop and a turn on the spot: smooth, planted, and it really changes clip.
+        {
+            HumanoidRig body;
+            MotionMatcher m;
+            if (std::getenv("MM_NOINERTIA"))
+                m.inertia.halflife = 0.001f;
+            glm::vec3 pos(0.0f), vel(0.0f);
+            float yaw = 0.0f;
+            HumanoidPose last;
+            bool haveLast = false;
+            float worstJump = 0.0f, slip = 0.0f, walked = 0.0f;
+            std::array<BoneTransform, BoneCount> world, before;
+            bool haveBefore = false;
+            const float dt = 1.0f / 60.0f;
+            for (int f = 0; f < 60 * 14; ++f) {
+                const float t = f * dt;
+                glm::vec3 wish(0.0f);
+                if (t < 3.0f) wish = glm::vec3(0, 0, 1.5f);                 // walk
+                else if (t < 6.0f) wish = glm::vec3(0, 0, 3.6f);            // jog
+                else if (t < 9.0f) wish = glm::vec3(3.6f, 0, 0);            // hard right... (+x)
+                else if (t < 11.0f) wish = glm::vec3(0.0f);                 // stop
+                const float wantYaw = glm::length(wish) > 0.1f ? std::atan2(wish.x, wish.z) : (t < 11.0f ? yaw : 3.0f);
+                // Player's law: snappy starts and turns; a stop follows the capture
+                // (2.5-9 m/s² either way).
+                const bool stopping = glm::length(wish) < 0.1f;
+                const float accel = stopping ? 5.0f : 13.0f;
+                if (stopping && glm::length(vel) > 0.05f) {
+                    const float was = glm::length(vel);
+                    const float own = glm::length(m.rootVelocity(*db));
+                    vel *= std::clamp(own, std::max(0.0f, was - 9.0f * dt), std::max(0.0f, was - 2.5f * dt)) / was;
+                } else {
+                    const glm::vec3 d = wish - vel;
+                    vel = glm::length(d) <= 13.0f * dt ? wish : vel + d * (13.0f * dt / glm::length(d));
+                }
+                float diff = std::fmod(wantYaw - yaw + 3.14159265f * 3.0f, 2.0f * 3.14159265f) - 3.14159265f;
+                yaw += diff * std::min(1.0f, 11.0f * dt);
+                pos += vel * dt;
+                walked += glm::length(vel) * dt;
+                const DesiredTrajectory want = predictTrajectory(vel, wish, accel, yaw, wantYaw, 11.0f);
+                const glm::quat facing = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+                HumanoidPose pose;
+                m.update(*db, want, glm::inverse(facing) * vel, dt, pose);
+                m.lockFeet(*db, body, pose, pos, facing, dt);
+                if (haveLast)
+                    for (int b = 0; b < BoneCount; ++b) {
+                        const float j = angleBetween(pose.local[size_t(b)], last.local[size_t(b)]);
+                        if (j > 0.25f && std::getenv("MM_DEBUG"))
+                            std::printf("      jump %.3f bone %d at %.2f s, clip %s frame %d\n", j, b, t,
+                                        db->clip(db->entry(m.current()).clip).name.c_str(), db->entry(m.current()).frame);
+                        worstJump = std::max(worstJump, j);
+                    }
+                last = pose;
+                haveLast = true;
+                body.poseToWorld(pose, pos, facing, world);
+                const auto& e = db->entry(m.current());
+                if (std::getenv("MM_TRACE") && f % 6 == 0)
+                    std::printf("      t %.2f v %.2f clip %s %d rate %.2f\n", t, glm::length(vel), db->clip(e.clip).name.c_str(),
+                                e.frame, m.playRate());
+                if (haveBefore)
+                    for (int s = 0; s < 2; ++s) {
+                        const int a = s == 0 ? FootL : FootR;
+                        if (e.contact[s])
+                            slip += glm::length(glm::vec2(world[size_t(a)].position.x - before[size_t(a)].position.x,
+                                                          world[size_t(a)].position.z - before[size_t(a)].position.z));
+                    }
+                before = world;
+                haveBefore = true;
+            }
+            std::printf("      switches %d, worst jump %.3f rad/frame, slip %.3f m over %.1f m\n", m.switches(), worstJump, slip,
+                        walked);
+            check(m.switches() >= 4 && m.switches() < 14 * 6, "it moves between takes, not every search (switches)", m.switches());
+            // (A running foot or knee moves up to ~0.5 rad a frame on its own; a cut
+            // between takes without inertialization jumps well over 1.)
+            check(worstJump < 0.6f, "no pops: largest bone change in one frame (rad)", worstJump);
+            check(slip / std::max(walked, 1.0f) < 0.1f, "planted feet barely slide (m per m moved)", slip / std::max(walked, 1.0f));
+        }
+    } else {
+        std::printf("[skip] no motion matching takes\n");
     }
 
     // --- Emotes: gestures from the emote wheel ---

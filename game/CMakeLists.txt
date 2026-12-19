@@ -41,6 +41,7 @@ add_library(RedlineGame STATIC
     src/motion/Activities.cpp
     src/motion/Hands.cpp
     src/motion/Emotes.cpp
+    src/motion/Matching.cpp
     src/motion/Activities.h
     src/motion/Hands.h
     src/motion/Emotes.h

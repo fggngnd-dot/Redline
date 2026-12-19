@@ -111,6 +111,7 @@
 #include "LiveStats.h"
 #include "Signs.h"
 #include "combat/CombatView.h"
+#include "motion/Matching.h"
 #include "ui/Controls.h"
 #include "ui/EmoteWheel.h"
 #include "ui/FrontEnd.h"
@@ -323,6 +324,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fly                      start with the fly camera instead of on foot
 //   --view yaw pitch distance  on-foot camera angle (degrees) and distance
 //   --walk S                   on foot: keep moving forward (S: 1 walk, 2 jog, 3 sprint)
+//   --walk-turn-at N DEG       with --walk: from frame N head DEG degrees right of where Teo faced then
+//   --walk-stop-at N           with --walk: let go of the stick at frame N
 //   --ragdoll-at N             on foot: go limp at frame N
 //   --shove-at N S             shove the person --ped-cam frames, sideways at S m/s worth (active ragdoll)
 //   --shoot-ped-at N SEV       shoot the person --ped-cam frames in the chest (SEV 0..1; over 0.55 the legs give out)
@@ -494,6 +497,8 @@ struct Options {
     bool hasView = false;
     float view[3] = {};
     int walk = 0;
+    long walkTurnAt = -1, walkStopAt = -1;
+    float walkTurnDeg = 0.0f;
     long ragdollAt = -1;
     long blastAt = -1;
     float blastAhead = 3.5f; // --blast-ahead M: how far in front of Teo the B-key / --blast-at blast goes off
@@ -756,6 +761,11 @@ Options parseOptions(int argc, char** argv)
             o.hasView = true;
         } else if (!std::strcmp(argv[i], "--walk") && i + 1 < argc) {
             o.walk = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--walk-turn-at") && i + 2 < argc) {
+            o.walkTurnAt = std::strtol(argv[++i], nullptr, 10);
+            o.walkTurnDeg = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--walk-stop-at") && i + 1 < argc) {
+            o.walkStopAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--ragdoll-at") && i + 1 < argc) {
             o.ragdollAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--blast-at") && i + 1 < argc) {
@@ -2952,6 +2962,8 @@ int run(int argc, char** argv)
                               else if (!v)
                                   liveStats.close();
                           });
+            dev.addToggle("PLAYER", "Motion matching", "Teo and people nearby move by motion matching (real capture picked frame by frame: starts, stops, turns). Off: the older speed-blended walk cycles, to compare.",
+                          [&] { return sandbox::motion::matchingEnabled(); }, [&](bool v) { sandbox::motion::setMatchingEnabled(v); });
             dev.addToggle("STRESS TESTS", "Animation LOD", "Far-away people update their pose less often (every 2nd step past 55 m, every 4th past 110 m).",
                           [&] { return sim.pedestrians().animationLod; }, [&](bool v) { sim.pedestrians().animationLod = v; });
             // Undoing what the tests (or anything else) left: wrecks, fires, bodies, blood, props, the police.
@@ -4311,6 +4323,20 @@ int run(int argc, char** argv)
                 missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
         }
         in.cameraYaw = follow.yawRadians();
+        if (opt.walk > 0) {
+            // Scripted turns and stops (movement test runs): a heading in the world, whatever the camera does.
+            static float heading = 0.0f;
+            static bool haveHeading = false;
+            if (!haveHeading || frame == opt.walkTurnAt) {
+                heading = sim.player().yaw() + (frame == opt.walkTurnAt ? glm::radians(opt.walkTurnDeg) : 0.0f);
+                haveHeading = true;
+            }
+            const glm::vec2 d(std::sin(heading), std::cos(heading));
+            const glm::vec2 camF(std::sin(in.cameraYaw), -std::cos(in.cameraYaw)), camR(std::cos(in.cameraYaw), std::sin(in.cameraYaw));
+            in.move = glm::vec2(glm::dot(d, camR), glm::dot(d, camF));
+            if (opt.walkStopAt >= 0 && frame >= opt.walkStopAt)
+                in.move = glm::vec2(0.0f);
+        }
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         if (opt.pauseAt >= 0 && frame == opt.pauseAt)
             redline::log::info("Paused at frame " + std::to_string(frame));

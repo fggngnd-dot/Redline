@@ -138,7 +138,7 @@ def pin_drift(hips, seconds=2.0):
     return hips - drift + drift.mean(0)
 
 
-def retarget(bvh_path, start, end, mirror=False):
+def retarget(bvh_path, start, end, mirror=False, feet_from_toes=False):
     b = BVH(bvh_path)
     R, P = b.fk()
     I = b.index
@@ -178,6 +178,14 @@ def retarget(bvh_path, start, end, mirror=False):
         d_hi = R[hi, I[src]] @ RT[I[src]].T
         q = slerp(mat_to_quat(d_lo), mat_to_quat(d_hi), a)
         world[:, bi] = quat_to_mat(q) @ corr[bi]
+    if feet_from_toes:
+        # Feet from where the toes point (swing only): some takes' foot joints
+        # roll half round for a few frames (marker swaps); the toes don't.
+        for bi, foot, toe in ((10, 'LeftFoot', 'LeftToeBase'), (13, 'RightFoot', 'RightToeBase')):
+            rest = PT[I[toe]] - PT[I[foot]]
+            now = (P[lo, I[toe]] - P[lo, I[foot]]) * (1 - a) + (P[hi, I[toe]] - P[hi, I[foot]]) * a
+            for k in range(n_out):
+                world[k, bi] = rotation_between(rest, now[k])
     hips = P[lo, I['Hips']] * (1 - a) + P[hi, I['Hips']] * a
     ankles = np.minimum(P[lo, I['LeftFoot'], 1], P[lo, I['RightFoot'], 1])
     ground = np.percentile(ankles, 3) - ANKLE_REST_Y
@@ -228,7 +236,7 @@ def to_clip(world, hips, mode, yaw=None, root=None):
         root = np.tile(hips[k] * np.array([1, 0, 1]), (n, 1))
     else:
         yaw = np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2]))
-        win = int(OUT_FPS * 0.9) | 1
+        win = int(OUT_FPS * (0.4 if mode == 'mm' else 0.9)) | 1
         yaw = smooth(yaw, win)
         root = smooth(hips * np.array([1, 0, 1]), win)
         if mode == 'still':
@@ -339,6 +347,97 @@ def half_cycle(world, hips):
     return clip, 2 * stride
 
 
+def untwist(q, loop=False):
+    """Keeps every limb's roll about its own length continuous. Some CMU
+    takes snap an upper arm, forearm or thigh round its own axis in one
+    frame (the bone still points the same way, so the marker solver didn't
+    care); on a skinned body that twists the elbow or knee out sideways (the
+    "arms sticking out" in vvslov's 12-19 playtest). A limb that rolls about
+    its own length faster than any arm or leg can in one frame has that roll
+    taken out (from there on), carrying what hangs off it along. For a loop,
+    whatever roll that leaves between the last frame and the first is spread
+    evenly over the clip, so the seam stays smooth. Works on local
+    quaternions (n, 14, 4) in place; returns frames changed."""
+    n = q.shape[0]
+    local = quat_to_mat(q.reshape(-1, 4)).reshape(n, 14, 3, 3)
+
+    def fk():
+        w = np.zeros_like(local)
+        w[:, 0] = local[:, 0]
+        for bi in range(1, 14):
+            w[:, bi] = w[:, PARENT[bi]] @ local[:, bi]
+        return w
+
+    axis = np.array([0.0, -1.0, 0.0])  # every limb's rest direction
+    changed = 0
+    for bi in range(14):  # parents before children
+        if REST_DIR[bi] is None:
+            continue
+        world = fk()
+        for k in range(1, n):
+            delta = mat_to_quat((world[k - 1, bi].T @ world[k, bi])[None])[0]
+            if delta[0] < 0:
+                delta = -delta
+            twist = 2.0 * np.arctan2(float(np.dot(delta[1:], axis)), float(delta[0]))
+            if abs(twist) > 0.5:  # ~860 deg/s of roll: no arm or leg turns that fast about itself
+                fix = quat_to_mat(np.array([[np.cos(-twist / 2), *(np.sin(-twist / 2) * axis)]]))[0]
+                # The limb (and what hangs off it) turns back; the snap is gone from here on.
+                local[k:, bi] = local[k:, bi] @ fix
+                world[k:, bi] = world[k:, bi] @ fix
+                changed += 1
+        if loop and changed and n > 2:
+            delta = mat_to_quat((world[n - 1, bi].T @ world[0, bi])[None])[0]
+            if delta[0] < 0:
+                delta = -delta
+            seam = 2.0 * np.arctan2(float(np.dot(delta[1:], axis)), float(delta[0]))
+            if abs(seam) > 0.05:
+                for k in range(n):
+                    a = seam * k / (n - 1)
+                    local[k, bi] = local[k, bi] @ quat_to_mat(np.array([[np.cos(a / 2), *(np.sin(a / 2) * axis)]]))[0]
+    if changed:
+        q[:] = mat_to_quat(local.reshape(-1, 3, 3)).reshape(n, 14, 4)
+    return changed
+
+
+def qangle(a, b):
+    return 2.0 * np.arccos(min(1.0, abs(float(np.dot(a, b)))))
+
+
+def despike(q, jump=0.8, back=0.6, span=16, reach=40):
+    """Mends single-joint glitches in the capture (a foot flipping half round
+    for a few frames when markers swapped): a bone that jumps more than
+    `jump` radians in one frame and comes back within `span` frames is
+    slerped across the gap. A glitch at either end takes the nearest good
+    frame. Returns how many frames were mended."""
+    n, bones = q.shape[0], q.shape[1]
+    mended = 0
+    for b in range(bones):
+        i = 1
+        while i < n:
+            if qangle(q[i, b], q[i - 1, b]) <= jump:
+                i += 1
+                continue
+            good = q[i - 1, b]
+            j = next((k for k in range(i + 1, min(n, i + reach + 1)) if qangle(q[k, b], good) < back), None)
+            if j is None:
+                if i <= span:      # the take starts mid-glitch: the frames before i are the odd ones
+                    for k in range(i):
+                        q[k, b] = q[i, b]
+                    mended += i
+                elif n - i <= span:  # ends mid-glitch
+                    for k in range(i, n):
+                        q[k, b] = good
+                    mended += n - i
+                i += 1
+                continue
+            end = q[j, b] if np.dot(q[j, b], good) >= 0 else -q[j, b]
+            for k in range(i, j):
+                q[k, b] = slerp(good, end, (k - i + 1) / (j - i + 1))
+            mended += j - i
+            i = j + 1
+    return mended
+
+
 def write_rmc(path, clip, flags, fps, speed, distance):
     q = np.clip(np.round(clip['q'] * 32767), -32767, 32767).astype('<i2')
     pel = np.clip(np.round(clip['pelvis'] * 1000), -32767, 32767).astype('<i2')
@@ -362,10 +461,12 @@ def build(src_root, out_dir, only=None):
             continue
         subject = file.split('_')[0]
         path = os.path.join(src_root, 'data', '%03d' % int(subject), file + '.bvh')
-        world, hips = retarget(path, start, end, mirror=opts.get('mirror', False))
+        world, hips = retarget(path, start, end, mirror=opts.get('mirror', False), feet_from_toes=False)
         if opts.get('pin'):
             hips = pin_drift(hips)
         flags = 0
+        # (Every clip is mended of marker-swap flips: below for move/fixed/still
+        # takes, and these whole-take rotations for cycles and loops.)
         if mode in ('cycle', 'loop'):
             if mode == 'cycle':
                 try:
@@ -382,12 +483,16 @@ def build(src_root, out_dir, only=None):
                         name, file, len(clip['q']), len(clip['q']) / OUT_FPS, speed))
                     continue
                 clip = cycle_clip(world, hips, a, b, fade)
+                untwist(clip['q'], loop=True)
+                despike(clip['q'])
                 dist = float(np.linalg.norm(hips[b, [0, 2]] - hips[a, [0, 2]])) if b < len(hips) else \
                     float(np.linalg.norm(hips[b - 1, [0, 2]] - hips[a, [0, 2]])) * (b - a) / (b - 1 - a)
                 flags = 3
             else:
                 fade = int(OUT_FPS * 0.6)
                 clip = to_clip(world, hips, 'still')
+                untwist(clip['q'], loop=True)
+                despike(clip['q'])
                 dist = 0.0
                 flags = 1
             # Frames [0, fade) lead into the loop's first frame; blend the loop's
@@ -404,6 +509,19 @@ def build(src_root, out_dir, only=None):
             speed = dist / (L / OUT_FPS) if mode == 'cycle' else 0.0
         else:
             clip = to_clip(world, hips, mode)
+            fixed = untwist(clip['q']) + despike(clip['q'])
+            if fixed:
+                print('%-18s mended %d glitched bone-frames' % (name, fixed))
+            if mode == 'mm':
+                q = clip['q']
+                worst = max(qangle(q[k, bb], q[k - 1, bb]) for k in range(1, len(q)) for bb in range(q.shape[1]))
+                if worst > 1.2:
+                    # A glitch too long to mend: a matcher would jump straight into it.
+                    print('%-18s %-7s SKIPPED: a bone still jumps %.2f rad in one frame' % (name, file, worst))
+                    out = os.path.join(out_dir, name + '.rmc')
+                    if os.path.exists(out):
+                        os.remove(out)
+                    continue
             r = clip['root']
             dist = float(np.linalg.norm(r[-1, :2]))
             speed = dist / max(len(r) / OUT_FPS, 1e-3)

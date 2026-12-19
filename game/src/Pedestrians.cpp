@@ -1,4 +1,6 @@
 #include "Pedestrians.h"
+
+#include "motion/Matching.h"
 #include "motion/Hands.h"
 #include "AmbientScene.h"
 #include "Random.h"
@@ -1052,6 +1054,7 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
     if (!m_hasViewPoint)
         m_viewPoint = centre;
     ++m_poseTick;
+    m_matchedThisStep = 0;
 
     // Tidy away people far from the player.
     for (size_t i = 0; i < m_people.size();) {
@@ -1759,7 +1762,12 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         const float speed = glm::length(p.velocity);
         if (!faceSet && speed > 0.15f)
             faceYaw = yawToward(p.velocity);
-        p.yaw = turnToward(p.yaw, faceYaw, dt * (p.state == S::Fleeing || p.state == S::Responding ? 9.0f : p.state == S::Fighting ? 12.0f : 4.5f));
+        const float turnRate = p.state == S::Fleeing || p.state == S::Responding ? 9.0f : p.state == S::Fighting ? 12.0f : 4.5f;
+        p.yaw = turnToward(p.yaw, faceYaw, dt * turnRate);
+        p.matchWant = want;
+        p.matchAccel = accel;
+        p.matchFace = faceYaw;
+        p.matchTurn = turnRate;
         p.loco.speed = speed;
         p.loco.seed = uint32_t(p.seed ^ (p.seed >> 32));
         p.loco.gait = pedGait(p);
@@ -1770,6 +1778,63 @@ void PedestrianSystem::step(const World& w, const glm::vec3& centre, const std::
         pose(p, dt);
         m_poseWorld = nullptr;
     }
+}
+
+bool PedestrianSystem::matchDrawn(Pedestrian& p, const HumanoidPose& base, const HumanoidRig& rig, const glm::quat& facing,
+                                  HumanoidPose& drawn, float dt)
+{
+    // Motion matching for people near the camera, in what's drawn only (the
+    // simulation keeps the cycles, so it never depends on it). Their steering
+    // says where they want to be over the next second; the matcher picks the
+    // capture that gets them there (a proper start, a plant-and-turn, a stop
+    // with a settling step). Whatever the state laid on top of the walk
+    // (a phone in hand, a look, a prop) stays: only the bones it left alone
+    // take the matched pose.
+    using S = Pedestrian::State;
+    const redline::anim::MotionDatabase* db = motion::matchingEnabled() ? motion::matchingDatabase() : nullptr;
+    bool want = db && m_hasViewPoint && m_matchedThisStep < matchMaxPeople;
+    if (want) {
+        const glm::vec3 d = p.position - m_viewPoint;
+        want = glm::dot(d, d) < matchRange * matchRange;
+    }
+    const motion::Gait gait = p.loco.gait;
+    want = want && (gait == motion::Gait::Normal || gait == motion::Gait::Brisk) && !p.stationed && p.seatHeight < 0.0f &&
+           p.raised == 0.0f && p.recoverBlend >= 1.0f && p.stagger <= 0.0f && p.activity == motion::Activity::None;
+    switch (p.state) {
+    case S::Walking: case S::Crossing: case S::WaitingToCross: case S::Idle: case S::Fleeing: case S::Startled:
+    case S::Investigating:
+        break;
+    case S::Responding:
+        want = want && p.orders.action == Pedestrian::Action::None;
+        break;
+    default:
+        want = false;
+    }
+    p.matchBlend += ((want ? 1.0f : 0.0f) - p.matchBlend) * std::min(1.0f, dt * 6.0f);
+    if (p.matchBlend < 0.01f) {
+        p.matcher.reset();
+        return false;
+    }
+    ++m_matchedThisStep;
+    if (!p.matcher) {
+        p.matcher = std::make_unique<redline::anim::MotionMatcher>();
+        p.matcher->searchInterval = 0.12f + 0.02f * float(p.id % 4u); // spread the searches out
+    }
+    const glm::vec3 v(p.velocity.x, 0.0f, p.velocity.y);
+    const redline::anim::DesiredTrajectory traj = redline::anim::predictTrajectory(
+        v, glm::vec3(p.matchWant.x, 0.0f, p.matchWant.y), p.matchAccel, p.yaw, p.matchFace, p.matchTurn, true);
+    HumanoidPose matched;
+    p.matcher->update(*db, traj, glm::inverse(facing) * v, dt, matched, false, rig.scale());
+    // Bones the state's layers left as the walk had them take the matched pose.
+    HumanoidPose mixed = drawn;
+    for (size_t b = 0; b < mixed.local.size(); ++b)
+        if (std::abs(glm::dot(drawn.local[b], base.local[b])) > 0.99999f)
+            mixed.local[b] = matched.local[b];
+    if (glm::length(drawn.pelvisOffset - base.pelvisOffset) < 1e-5f)
+        mixed.pelvisOffset = matched.pelvisOffset;
+    p.matcher->lockFeet(*db, rig, mixed, p.position, facing, dt);
+    drawn = p.matchBlend >= 0.99f ? mixed : blendPoses(drawn, mixed, p.matchBlend);
+    return true;
 }
 
 bool PedestrianSystem::plantFeet(const World& w, const Pedestrian& p, const HumanoidRig& rig, HumanoidPose& pose) const
@@ -1821,6 +1886,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
     p.posed = true;
     p.posedAt = p.position;
     HumanoidPose pose = locomotionPose(p.loco);
+    const HumanoidPose base = pose; // before the arms, head and props go on (motion matching swaps it when drawn)
     switch (p.state) {
     case S::Idle:
         if (ambient && (p.activity != motion::Activity::None || p.seatHeight >= 0.0f || p.rising > 0.0f))
@@ -1926,7 +1992,7 @@ void PedestrianSystem::pose(Pedestrian& p, float dt)
         const int source = int(p.state) * 4096 + int(p.orders.action) * 256 + int(p.stance.mode) * 16 +
                            (p.activity != motion::Activity::None ? 1 : 0) + (p.seatHeight >= 0.0f ? 2 : 0);
         HumanoidPose drawn = pose;
-        bool changed = false;
+        bool changed = matchDrawn(p, base, rig, facing, drawn, dt);
         if (!near || p.recoverBlend < 1.0f) {
             p.inertia.reset();
         } else {
