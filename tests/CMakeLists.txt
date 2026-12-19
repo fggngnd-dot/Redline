@@ -184,3 +184,9 @@ target_link_libraries(RedlineTreeChecks PRIVATE RedlineGame)
 # the keys while it's up, saving, and its real recorded sounds.
 add_executable(RedlinePhoneChecks PhoneChecks.cpp)
 target_link_libraries(RedlinePhoneChecks PRIVATE RedlineGame)
+
+# Shared AI (ai1: game/src/ai/): the scheduler's tiers, prime periods and
+# budgets, detours round cars and buildings, and a downtown gunfight where
+# officers fight from cover that really hides them and give it up when flanked.
+add_executable(RedlineAiChecks AiChecks.cpp)
+target_link_libraries(RedlineAiChecks PRIVATE RedlineGame)

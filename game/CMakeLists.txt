@@ -194,6 +194,16 @@ add_library(RedlineGame STATIC
     src/services/RadioScript.cpp
     src/services/K9.cpp
     src/services/RadioScript.h
+    src/ai/AiScheduler.cpp
+    src/ai/AiScheduler.h
+    src/ai/CombatBrain.cpp
+    src/ai/CombatBrain.h
+    src/ai/CoverPoints.cpp
+    src/ai/CoverPoints.h
+    src/ai/TacticalQuery.cpp
+    src/ai/TacticalQuery.h
+    src/ai/ThreatMemory.h
+    src/services/PoliceCombat.cpp
     src/services/AirSupport.cpp
     src/services/AirSupport.h
     src/services/HelicopterModel.cpp

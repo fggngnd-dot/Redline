@@ -142,6 +142,8 @@ motion::Gait pedGait(const Pedestrian& p)
     const uint64_t r = p.seed >> 7;
     if (p.injury > 0.2f)
         return r % 3 == 0 ? G::HurtBelly : (r & 1) ? G::HurtLeg : G::HurtLegLeft;
+    if (p.role != Pedestrian::Role::Civilian && p.crouch && p.state == Pedestrian::State::Responding)
+        return G::Crouch;
     if (p.role != Pedestrian::Role::Civilian)
         return r % 3 == 0 ? G::Brisk : G::Normal;
     if (p.state == Pedestrian::State::Fleeing && p.fear > 0.6f && glm::length(p.velocity) < 2.0f)

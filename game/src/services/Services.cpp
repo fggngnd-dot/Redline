@@ -85,6 +85,9 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
     m_structureFires.clear();
     m_incidents.clear();
     m_crew.clear();
+    if (m_brain)
+        m_brain->clear();
+    m_sideKnows = {};
     m_downSince.clear();
     m_patients.clear();
     m_wanted.clear();
@@ -115,6 +118,9 @@ void EmergencyServices::clear(TrafficSystem& traffic, PedestrianSystem& people)
 void EmergencyServices::standDown()
 {
     m_wanted.clear();
+    if (m_brain)
+        m_brain->clear();
+    m_sideKnows = {};
     m_fledActive = false;
     if (m_stop.active())
         endStop(nullptr, m_time);
@@ -1193,6 +1199,7 @@ void EmergencyServices::step(const World& w, TrafficSystem& traffic, PedestrianS
     stepPit(w, traffic, people, player, time, dt, out);
     stepRoadblock(w, traffic, player, time, out);
     stepSpikes(cars, player, time, out);
+    stepFighters(w, cars, player, time);
 
     // Each unit.
     for (auto& up : m_units) {
@@ -1500,6 +1507,7 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
         const bool seesSuspect = manhunt && time - cs.lastSaw < 2.5f;
         const bool dangerous = m_wanted.stars() >= 3;
         o.hasFace = false;
+        p->crouch = false;
 
         if (manhunt && seesSuspect && player.car && glm::length(xz(player.velocity)) < 3.0f && dist < 30.0f) {
             if (boxedIn(people, player, u, i, time, dt, out) && out.busted)
@@ -1529,9 +1537,22 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 o.goal = xz(player.feet);
                 o.speed = u.army ? 3.6f : 3.2f;
                 o.arriveWithin = u.army ? 28.0f : 18.0f;
+                // Cover (ai/CombatBrain.h): where to fight from, and when they're up and may fire.
+                bool mayFire = true, onTheMove = false;
+                if (coverAi) {
+                    const ai::FightOrders fo = fightFromCover(w, physics, player, u, *p, true, time, dt);
+                    o.hasGoal = fo.move;
+                    o.goal = fo.goal;
+                    o.speed = fo.speed;
+                    o.arriveWithin = fo.arriveWithin;
+                    o.action = fo.gunUp ? A::AimPistol : A::PistolLow;
+                    p->crouch = fo.crouch;
+                    mayFire = fo.mayFire;
+                    onTheMove = fo.move && fo.speed > 2.5f;
+                }
                 cs.shootIn -= dt;
                 const float reach = u.army ? 85.0f : 45.0f;
-                if (cs.shootIn <= 0.0f && dist < reach && !p->disarmed && canSee(physics, eye, player.chest)) {
+                if (mayFire && cs.shootIn <= 0.0f && dist < reach && !p->disarmed && canSee(physics, eye, player.chest)) {
                     Random rng(hashOf(p->id, uint64_t(time * 100.0f)));
                     // A rifle burst: three rounds close together, then a pause to re-aim.
                     if (u.army)
@@ -1557,8 +1578,12 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                     g.position = muzzle;
                     g.radius = 80.0f;
                     out.disturbances.push_back(g);
+                    if (m_brain)
+                        m_brain->fired(p->id);
                     const float speed = glm::length(xz(player.velocity));
                     float hit = (u.army ? 0.5f : 0.62f) - dist * (u.army ? 0.005f : 0.011f) - speed * 0.045f;
+                    if (onTheMove)
+                        hit *= 0.45f; // a snap shot on the run
                     if (player.car)
                         hit *= 0.35f;
                     if (player.down)
@@ -1573,6 +1598,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 }
             } else if (armed) {
                 // Gun out but not pointed at anyone: hold them at gunpoint and tell them to drop it.
+                if (m_brain && cs.task == Task::Shoot)
+                    m_brain->release(p->id);
                 cs.task = Task::Comply;
                 o.action = A::AimPistol;
                 o.hasGoal = dist > 9.0f;
@@ -1595,6 +1622,8 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
                 }
             } else {
                 // Unarmed: run them down and cuff them.
+                if (m_brain && cs.task == Task::Shoot)
+                    m_brain->release(p->id);
                 m_complyTimer = 0.0f;
                 o.hasGoal = true;
                 o.goal = xz(player.feet) + xz(player.velocity) * 0.25f;
@@ -1628,6 +1657,23 @@ void EmergencyServices::police(const World& w, TrafficSystem& traffic, Pedestria
             }
             continue;
         }
+
+        // Lost sight of them in a gunfight: hold cover and cover where they were for a
+        // while (they may only have ducked behind something), before it turns into a search.
+        if (manhunt && coverAi && !player.car && cs.task == Task::Shoot && time - cs.lastSaw < 9.0f) {
+            const ai::FightOrders fo = fightFromCover(w, physics, player, u, *p, false, time, dt);
+            o.hasGoal = fo.move;
+            o.goal = fo.goal;
+            o.speed = fo.speed;
+            o.arriveWithin = fo.arriveWithin;
+            o.action = fo.gunUp ? A::AimPistol : A::PistolLow;
+            o.hasFace = true;
+            o.face = fo.face;
+            p->crouch = fo.crouch;
+            continue;
+        }
+        if (m_brain && cs.task == Task::Shoot)
+            m_brain->release(p->id);
 
         // No suspect in sight.
         if (manhunt) {

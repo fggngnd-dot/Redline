@@ -32,6 +32,7 @@
 #include "../Traffic.h"
 #include "PursuitTactics.h"
 #include "AirSupport.h"
+#include "../ai/CombatBrain.h"
 
 #include <memory>
 #include <string>
@@ -416,7 +417,12 @@ public:
     }
     // The police helicopter (AirSupport.h), from 3 stars.
     bool airSupport = true;
+    // Officers and soldiers in a gunfight on foot fight from cover (ai/CombatBrain.h);
+    // off: the old way, walking up to range and standing to shoot (--no-cover-ai).
+    bool coverAi = true;
     const AirUnit& air() const { return m_air; }
+    // The police gunfight brain (cover, peeks): null until the first gunfight.
+    const ai::CombatBrain* combatBrain() const { return m_brain.get(); }
     void requestAir() { m_airRequest = true; } // dev menu, flags and checks: overhead right now
     // The National Guard's gunship (AirSupport.h), at six stars.
     const AirUnit& armyAir() const { return m_armyAir; }
@@ -566,6 +572,17 @@ private:
     std::vector<StructureFire> m_structureFires;
     std::vector<Incident> m_incidents;
     std::unordered_map<uint32_t, CrewState> m_crew;
+
+    // Gunfights on foot (ai/CombatBrain.h): cover, peeking, moving up, falling back.
+    // `m_sideKnows` = what the police side knows of the suspect (the radio).
+    void stepFighters(const World& w, CarSystem& cars, const PlayerStatus& player, float time);
+    ai::FightOrders fightFromCover(const World& w, const redline::physics::PhysicsWorld& physics, const PlayerStatus& player,
+                                   const ServiceUnit& u, const Pedestrian& p, bool seesSuspect, float time, float dt);
+    std::unique_ptr<ai::CombatBrain> m_brain;
+    const World* m_brainWorld = nullptr;
+    const PedestrianSystem* m_brainPeople = nullptr;
+    ai::Belief m_sideKnows;
+    uint64_t m_brainStep = 0;
     std::unordered_map<uint32_t, float> m_downSince; // casualties: when they went down
     std::vector<uint32_t> m_patients;                // already someone's patient
     uint32_t m_nextUnit = 1, m_nextIncident = 1;

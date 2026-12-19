@@ -424,6 +424,7 @@ bool writeRadioDemo(const std::string& path)
 //   --felony-stop F            the same, but the car comes back stolen (a high-risk stop)
 //   --no-dash-cam              stay on the normal camera when pulled over
 //   --noservices               no police, ambulances or fire engines
+//   --no-cover-ai              police on foot stand and shoot instead of using cover
 //   --noradio                  no police radio voice (dispatch callouts)
 //   --carry                    start carrying a black duffel bag (as after a bank job)
 //   --subtitles                start with subtitles on (the radio's words, the call log and what the police know; U toggles)
@@ -665,6 +666,7 @@ struct Options {
     bool dashCam = true;
     float serviceCamDistance = 8.0f, serviceCamAngle = 30.0f, serviceCamHeight = 2.0f;
     bool services = true;
+    bool coverAi = true; // police on foot fight from cover (ai::CombatBrain)
     bool wildlife = true;
     int poi = -1;
     float poiDistance = 20.0f;
@@ -1135,6 +1137,8 @@ Options parseOptions(int argc, char** argv)
             o.dashCam = false;
         } else if (!std::strcmp(argv[i], "--noservices")) {
             o.services = false;
+        } else if (!std::strcmp(argv[i], "--no-cover-ai")) {
+            o.coverAi = false;
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
@@ -1959,6 +1963,7 @@ int run(int argc, char** argv)
     if (opt.carry)
         sim.setCarrying("black duffel bag");
     sim.servicesEnabled = opt.services;
+    sim.services().coverAi = opt.coverAi;
     if (opt.weapon >= 0) {
         const auto id = sandbox::combat::WeaponId(std::clamp(opt.weapon, 0, sandbox::combat::kWeaponCount - 1));
         if (!sim.combat().owned(id))
@@ -2530,6 +2535,8 @@ int run(int argc, char** argv)
                           [&] { return sim.services().tactics; }, [&](bool v) { sim.services().tactics = v; });
             dev.addToggle("WORLD", "Police helicopter", "Air One comes out from 3 stars. Lose it under a roof; at night, stay out of its beam.",
                           [&] { return sim.services().airSupport; }, [&](bool v) { sim.services().airSupport = v; });
+            dev.addToggle("WORLD", "Police take cover", "Officers on foot fight from cover: behind cars and corners, peek, shoot, reload down, flank and fall back. Off: the old stand-and-shoot.",
+                          [&] { return sim.services().coverAi; }, [&](bool v) { sim.services().coverAi = v; });
             dev.addButton("WORLD", "Helicopter overhead", "Air One over you right now (it goes home unless you're wanted).",
                           [&] { sim.services().requestAir(); });
             dev.addButton("WORLD", "Speed trap ahead", "A patrol car with its radar on, two junctions ahead.",

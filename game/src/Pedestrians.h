@@ -248,6 +248,7 @@ struct Pedestrian {
     uint8_t carried = 0;
     int carriedRounds = 0;
     bool disarmed = false;
+    bool crouch = false;            // a responder down behind cover (ai/CombatBrain.h): the crouched walk and hold
     fight::Stance stance;
     dice::DiceStance dice; // round a dice game (dice/DiceSystem.h)
 
