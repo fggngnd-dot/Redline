@@ -92,6 +92,7 @@
 #include "fuel/RefuelView.h"
 #include "shops/Kiosk.h"
 #include "shops/KioskView.h"
+#include "shops/Clerks.h"
 #include "shops/MiniMartView.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
@@ -1886,6 +1887,7 @@ int run(int argc, char** argv)
     miniMartView.loadHud();
     std::unique_ptr<sandbox::shops::Kiosks> kiosks; // shops S2b: the walk-in kiosks' storefront glass (made with the places)
     sandbox::shops::KioskView kioskView;            // the kiosks: shell, glass, lights, the Blender kit inside, the doors
+    std::unique_ptr<sandbox::shops::KioskClerks> clerks; // the kiosks' clerks: hold-ups, the time-delay safe, shoplifting
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -2376,6 +2378,10 @@ int run(int argc, char** argv)
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         kiosks = std::make_unique<sandbox::shops::Kiosks>(*world.world);
         kioskView.clear();
+        if (clerks)
+            clerks->forget(sim);
+        clerks = std::make_unique<sandbox::shops::KioskClerks>(*world.world);
+        miniMart.clerks = clerks.get();
         {
             sandbox::shops::Kiosks* k = kiosks.get();
             sim.destruction().glass().extraBlast = [k](const glm::vec3& c, float tnt, float reach, std::vector<sandbox::destruction::GlassBreak>& out) {
@@ -2386,11 +2392,12 @@ int run(int argc, char** argv)
         }
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks, &clerks](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
             refuel.save(f, sim);             // fuel prices' day, cents owed, gas cans
             miniMart.save(f);                // pocket change, scratch-offs
             kiosks->save(f);                 // kiosk windows broken or boarded
+            clerks->save(f);                 // kiosks closed after a hold-up
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
             loot.save(f);                    // valuables taken, the haul
@@ -2407,9 +2414,9 @@ int run(int argc, char** argv)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
         };
-        places->loadExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks](const std::string& line) {
+        places->loadExtra = [&sim, &phone, &gearSys, &loot, &refuel, &miniMart, &kiosks, &clerks](const std::string& line) {
             if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line) || refuel.loadLine(line) || miniMart.loadLine(line) ||
-                kiosks->loadLine(line))
+                kiosks->loadLine(line) || clerks->loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -5115,7 +5122,7 @@ int run(int argc, char** argv)
                 if (refuelIn.back)
                     opt.refuelSteps = -1; // (one fill)
             }
-            if ((refuel.keysTaken() || miniMart.keysTaken()) && !sim.grid().keysTaken()) {
+            if ((refuel.keysTaken() || miniMart.keysTaken() || clerks->keysTaken()) && !sim.grid().keysTaken()) {
                 placeIn.interact = placeIn.interactHeld = false;
                 placeIn.browse = 0;
                 placeIn.remove = false;
@@ -5124,7 +5131,7 @@ int run(int argc, char** argv)
                 shopIn.interact = false;
                 shopIn.browse = 0;
                 in.hunting.interact = in.hunting.interactHeld = false;
-            } else if (!refuel.keysTaken() && !miniMart.keysTaken()) {
+            } else if (!refuel.keysTaken() && !miniMart.keysTaken() && !clerks->keysTaken()) {
                 refuelIn.browse = 0;
                 refuelIn.back = false;
             }
@@ -5515,6 +5522,7 @@ int run(int argc, char** argv)
             sim.update(in, step);
             refuel.update(sim, *places, refuelIn, step);
             miniMart.update(sim, *places, refuel, {refuelIn.interact, refuelIn.browse, refuelIn.back}, step);
+            clerks->update(sim, *places, *kiosks, {placeIn.viewPos, placeIn.viewDir, refuelIn.interact, refuelIn.interactHeld}, step);
             {
                 std::vector<sandbox::destruction::GlassBreak> fireBreaks; // (the fire's own roar covers the glass)
                 kiosks->step(step, sim.fuel(), sim.player().feet(), fireBreaks);
@@ -7254,7 +7262,7 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
-        miniMartView.drawHud(miniMart, sim, renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
+        miniMartView.drawHud(miniMart, sim, renderer, size, (flying && !shotCam) || warming || hideHud || dashNow, clerks.get());
         refuelView.drawHud(refuel, sim, renderer, size, std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count(), (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,

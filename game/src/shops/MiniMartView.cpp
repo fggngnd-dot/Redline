@@ -15,12 +15,14 @@ namespace sandbox::shops {
 
 void MiniMartView::loadHud() { m_ready = m_hud.loadFont(redline::assetPath("fonts/bebasneue/BebasNeue-Regular.ttf")); }
 
-void MiniMartView::drawHud(const MiniMart& mart, const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, bool hidden)
+void MiniMartView::drawHud(const MiniMart& mart, const Simulation& sim, redline::Renderer& renderer, glm::ivec2 size, bool hidden,
+                           const KioskClerks* clerks)
 {
     if (hidden || size.x <= 0 || !m_ready)
         return;
     const bool receipt = mart.receiptAge() < 7.0f && !mart.lastReceipt().lines.empty();
-    if (!mart.open() && mart.prompt().empty() && mart.toastAge() > 6.0f && !receipt)
+    const bool clerkShows = clerks && (!clerks->prompt().empty() || (!clerks->toast().empty() && clerks->toastAge() < 6.0f));
+    if (!mart.open() && mart.prompt().empty() && mart.toastAge() > 6.0f && !receipt && !clerkShows)
         return;
     m_hud.append(renderer.overlay);
     const float W = float(size.x), H = float(size.y), u = H / 1080.0f;
@@ -112,6 +114,22 @@ void MiniMartView::drawHud(const MiniMart& mart, const Simulation& sim, redline:
     if (!mart.toast().empty() && mart.toastAge() < 6.0f) {
         const float a = std::clamp(6.0f - mart.toastAge(), 0.0f, 1.0f);
         m_hud.shadowedText(mart.toast(), {W * 0.5f, H - 232.0f * u}, 30.0f * u, Rgba::white(a), TextAlign::Center);
+    }
+    if (clerks && !clerks->prompt().empty() && mart.prompt().empty()) {
+        const float baseY = H - 150.0f * u;
+        const std::string& p = clerks->prompt();
+        const float tw = m_hud.textWidth(p, 32.0f * u);
+        m_hud.rect({W * 0.5f - tw * 0.5f - 22.0f * u, baseY - 38.0f * u}, {tw + 44.0f * u, 52.0f * u}, Rgba::black(0.55f));
+        m_hud.text(p, {W * 0.5f, baseY}, 32.0f * u, Rgba::white(), TextAlign::Center);
+        if (clerks->progress() >= 0.0f) { // the hold-E bar under it
+            const float bw = tw + 44.0f * u;
+            m_hud.rect({W * 0.5f - bw * 0.5f, baseY + 16.0f * u}, {bw, 6.0f * u}, Rgba::black(0.5f));
+            m_hud.rect({W * 0.5f - bw * 0.5f, baseY + 16.0f * u}, {bw * clerks->progress(), 6.0f * u}, Rgba{0.95f, 0.8f, 0.2f, 1.0f});
+        }
+    }
+    if (clerks && !clerks->toast().empty() && clerks->toastAge() < 6.0f && !(mart.toastAge() < clerks->toastAge())) {
+        const float a = std::clamp(6.0f - clerks->toastAge(), 0.0f, 1.0f);
+        m_hud.shadowedText(clerks->toast(), {W * 0.5f, H - 232.0f * u}, 30.0f * u, Rgba::white(a), TextAlign::Center);
     }
 }
 

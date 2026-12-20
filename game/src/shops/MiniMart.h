@@ -29,6 +29,8 @@ class Refuel;
 
 namespace sandbox::shops {
 
+class KioskClerks;
+
 enum class RowKind : uint8_t { PayGas, Prepay, Body, GasCan, Scratch };
 
 struct ShelfRow {
@@ -76,6 +78,9 @@ public:
 
     // The shelves at a station (by its brand; the Gas & Go has less).
     static std::vector<ShelfRow> shelves(const std::string& siteName);
+
+    // The kiosk clerks (optional): no sale while there's no one at the till or after a hold-up.
+    const KioskClerks* clerks = nullptr;
 
     // Stats for the checks and progress: tickets bought, won back.
     int ticketsBought = 0, ticketWinnings = 0;

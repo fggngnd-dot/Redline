@@ -15,7 +15,11 @@
 #include "places/PlaceSystem.h"
 #include "destruction/GlassSystem.h"
 #include "gear/GearProps.h"
+#include "shops/Clerks.h"
 #include "shops/Kiosk.h"
+#include "Pedestrians.h"
+#include "combat/Weapons.h"
+#include "body/Body.h"
 #include "shops/MiniMart.h"
 #include "shops/Till.h"
 
@@ -352,6 +356,119 @@ int main()
         for (int i = 0; i < 1100; ++i)
             kiosks.step(1.0f, sim.fuel(), far, breaks);
         check(kiosks.brokenPanes() == 0, "new glass in after twenty minutes", kiosks.brokenPanes());
+    }
+
+    std::printf("The clerk, a hold-up and the time-delay safe:\n");
+    {
+        Kiosks kiosks(*world);
+        KioskClerks clerks(*world);
+        mart.clerks = &clerks;
+        const KioskLayout& k = kiosks.layout(size_t(site));
+        // One step of everything with the camera at `cam` looking along `dir` (aiming if `aim`).
+        auto tick = [&](int n, bool aim, glm::vec3 cam, glm::vec3 dir, bool press, bool held) {
+            for (int i = 0; i < n; ++i) {
+                SimInput in;
+                in.combat.aim = aim;
+                in.combat.cameraPos = cam;
+                in.combat.cameraDir = dir;
+                sim.update(in, Simulation::kStep);
+                refuel.update(sim, places, {}, Simulation::kStep);
+                mart.update(sim, places, refuel, {}, Simulation::kStep);
+                clerks.update(sim, places, kiosks, {cam, dir, press && i == 0, held}, Simulation::kStep);
+            }
+        };
+        toCounter();
+        const glm::vec3 none(0.0f, 0.0f, 1.0f);
+        tick(30, false, sim.player().focus(), none, false, false);
+        const ClerkState& cs = clerks.state(size_t(site));
+        const Pedestrian* clerk = cs.here ? sim.pedestrians().find(cs.staffId) : nullptr;
+        check(clerk != nullptr, "a clerk at the till", cs.staffId);
+        check(clerks.serving(sim, site), "serving", 1);
+        if (clerk) {
+            const glm::vec3 post = fuel::forecourtToWorld(*world, fs, k.clerk);
+            check(glm::length(glm::vec2(clerk->position.x - post.x, clerk->position.z - post.z)) < 0.6f, "standing behind the counter",
+                  glm::length(glm::vec2(clerk->position.x - post.x, clerk->position.z - post.z)));
+            SimInput draw;
+            draw.combat.select = int(combat::WeaponId::Pistol);
+            sim.update(draw, Simulation::kStep);
+            tick(60, false, sim.player().focus(), none, false, false);
+            const int cash0 = places.cash();
+            auto aimDir = [&] {
+                const glm::vec3 cam = sim.player().focus() + glm::vec3(0.0f, 0.1f, 0.0f);
+                return std::make_pair(cam, glm::normalize(clerk->position + glm::vec3(0.0f, 1.3f, 0.0f) - cam));
+            };
+            auto [cam, dir] = aimDir();
+            tick(30, true, cam, dir, false, false);
+            check(cs.stage != HoldUpStage::None && clerk->state == Pedestrian::State::HandsUp, "a gun on the clerk: hands up", int(cs.stage));
+            check(!clerks.serving(sim, site), "no sales during a hold-up", 0);
+            tick(60 * 8, true, cam, dir, false, false);
+            check(cs.stage == HoldUpStage::Cash && cs.till >= 50 && cs.till <= 200, "the drawer's cash on the counter: $" + std::to_string(cs.till), cs.till);
+            const int till = cs.till;
+            tick(60 * 2, true, cam, dir, false, true);
+            check(places.cash() == cash0 + till && cs.stage == HoldUpStage::Safe, "held E: the drawer's cash taken", places.cash() - cash0);
+            tick(5, true, cam, dir, true, false);
+            const int safe = cs.safe;
+            tick(int(60 * (KioskClerks::kSafeDelay - 2.0f)), true, cam, dir, false, false);
+            check(cs.stage == HoldUpStage::Safe, "the time-delay lock still running near the end", int(cs.stage));
+            tick(60 * 4, true, cam, dir, false, false);
+            check(cs.stage == HoldUpStage::SafeOpen, "two minutes: the safe opens", int(cs.stage));
+            tick(60 * 3, true, cam, dir, false, true);
+            check(places.cash() == cash0 + till + safe && cs.stage == HoldUpStage::Over,
+                  "the safe's cash taken: $" + std::to_string(safe) + " ($" + std::to_string(till + safe) + " in all)", places.cash() - cash0);
+            check(cs.incident != 0, "an incident on the police's books", cs.incident);
+            tick(60, false, sim.player().focus(), none, false, false);
+            check(!clerks.serving(sim, site) && mart.prompt().find("Closed") != std::string::npos, "closed while the police take statements", 0);
+        }
+    }
+
+    std::printf("Shoplifting:\n");
+    {
+        Kiosks kiosks(*world);
+        KioskClerks clerks(*world);
+        int other = (site + 1) % int(world->fuelSites().size());
+        const FuelSite& os = world->fuelSites()[size_t(other)];
+        const KioskLayout& k = kiosks.layout(size_t(other));
+        // The cooler furthest from the clerk's eye (behind them, along the back wall), and the gondola end in full view.
+        const KioskItem* cooler = nullptr;
+        for (const KioskItem& it : k.items)
+            if (it.node == "cooler" && (!cooler || it.local.x > cooler->local.x))
+                cooler = &it;
+        auto lift = [&](const KioskItem& it, float out) {
+            const glm::vec3 front = fuel::forecourtToWorld(*world, os, it.local + glm::mat3_cast(glm::angleAxis(it.yaw, glm::vec3(0, 1, 0))) *
+                                                                                    glm::vec3(0.0f, 0.0f, out));
+            sim.dropPlayerAt(front.x, front.z, 0.0f, front.y + 1.5f);
+            for (int i = 0; i < 40; ++i) {
+                SimInput idle;
+                sim.update(idle, Simulation::kStep);
+                clerks.update(sim, places, kiosks, {sim.player().focus(), glm::vec3(0, 0, 1), false, false}, Simulation::kStep);
+            }
+            const std::string prompt = clerks.prompt();
+            SimInput idle;
+            sim.update(idle, Simulation::kStep);
+            clerks.update(sim, places, kiosks, {sim.player().focus(), glm::vec3(0, 0, 1), true, false}, Simulation::kStep);
+            return prompt;
+        };
+        int before = 0;
+        for (body::ItemId id : {body::ItemId::Beer, body::ItemId::EnergyDrink})
+            before += sim.body().pocketCount(id);
+        const std::string p = cooler ? lift(*cooler, 0.95f) : std::string();
+        int after = 0;
+        for (body::ItemId id : {body::ItemId::Beer, body::ItemId::EnergyDrink})
+            after += sim.body().pocketCount(id);
+        std::printf("    at the cooler: \"%s\" -> %s\n", p.c_str(), clerks.toast().c_str());
+        check(p.find("Pocket") != std::string::npos && after == before + 1 && clerks.lifted == 1, "a drink from the cooler into the pocket", after - before);
+        // Right in front of the counter: seen (85 %), so try a few times, waiting out the shelves' cooldown.
+        const KioskItem* end = nullptr;
+        for (const KioskItem& it : k.items)
+            if (it.node == "gondola_end" && std::abs(it.yaw) < 0.1f && (!end || it.local.x > end->local.x))
+                end = &it;
+        for (int t = 0; t < 4 && end && clerks.caught == 0; ++t) {
+            for (int i = 0; i < 60 * 21; ++i)
+                clerks.update(sim, places, kiosks, {sim.player().focus(), glm::vec3(0, 0, 1), false, false}, Simulation::kStep);
+            lift(*end, 0.8f);
+        }
+        std::printf("    %d lifted, %d seen\n", clerks.lifted, clerks.caught);
+        check(!sim.pedestriansEnabled || clerks.caught >= 1, "in full view of the clerk: they call it in", clerks.caught);
     }
 
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "All shop checks passed");

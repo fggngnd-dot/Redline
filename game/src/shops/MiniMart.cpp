@@ -1,4 +1,5 @@
 #include "shops/MiniMart.h"
+#include "shops/Clerks.h"
 
 #include "Player.h"
 #include "Simulation.h"
@@ -202,6 +203,14 @@ void MiniMart::update(Simulation& sim, PlaceSystem& places, fuel::Refuel& refuel
             m_prompt = st.kioskBurning ? "The store's on fire!" : "Closed: burnt out";
             return;
         }
+    if (clerks && !clerks->serving(sim, at)) {
+        m_open = false;
+        m_site = at;
+        const HoldUpStage stage = clerks->state(size_t(at)).stage;
+        if (stage == HoldUpStage::None || stage == HoldUpStage::Over)
+            m_prompt = "Closed: the police are taking statements";
+        return; // (a hold-up under way: the clerk's own prompts)
+    }
     m_keys = true;
     if (at != m_site)
         m_open = false;
