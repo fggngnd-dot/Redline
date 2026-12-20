@@ -16,6 +16,7 @@
 #include <redline/physics/Humanoid.h>
 
 #include <array>
+#include <string>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
@@ -103,6 +104,8 @@ void poseToWorld(const AnimalSkeleton& skeleton, const AnimalPose& pose, const g
 
 // The skinned body. `detailed`: the near version (about 6-9k triangles), else a light one for distance.
 redline::SkinnedMeshData buildAnimalMesh(const AnimalSkeleton& skeleton, bool detailed);
+// The code-built parts as text, for the Blender pipeline (tools/wildlife/build_animal.py).
+std::string animalGuide(const AnimalSkeleton& skeleton);
 // Skinning matrices for `bones`, relative to `anchor` (the instance's position).
 void animalSkinMatrices(const AnimalSkeleton& skeleton, const AnimalBones& bones, const glm::vec3& anchor,
                         std::vector<glm::mat4>& out);
