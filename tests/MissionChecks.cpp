@@ -463,6 +463,8 @@ pass
         StoryState story;
         story.set("done.out", 1);
         story.set("gig.night", 1); // the night-only riders (the gig session sets it in the game)
+        if (std::string(job) == "lyft_granny")
+            story.set("stranger.mabel", 1); // Mabel books rides once Teo's met her
         int cash = 0;
         ms.giveCash = [&](int d) { cash += d; };
         // Gig jobs are paid by their app (gigs/GigBoard.h), the rest by the mission.

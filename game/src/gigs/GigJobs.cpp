@@ -85,6 +85,10 @@ bool rollOffer(story::MissionSystem& missions, Simulation& sim, const story::Sto
             out.customer = out.run.name(c.id);
             break;
         }
+    if (out.customer.empty()) // a rider with a name of their own (a regular: Mabel)
+        for (const story::CastMember& c : m.cast)
+            if (c.id == "fare")
+                out.customer = c.name;
     if (app == App::Lyfted && !out.customer.empty())
         out.pickup = out.customer + " at " + out.pickup;
     // Nowhere sensible (all markers fell back on Teo): no offer.
