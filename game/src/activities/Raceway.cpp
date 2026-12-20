@@ -146,10 +146,7 @@ void Raceway::demo(Simulation& sim, const PlaceSystem& places, float seconds)
     m_anywhere = false;
     if (!m_hasTrack)
         return;
-    m_voucher = true; // the demo's race is on the house
-    update(sim, places, RacewayInput{true}, 1000, 0.0f);
-    if (m_phase != Phase::Grid)
-        return;
+    start(sim); // the demo's race is on the house
     // Run it forward: the lights, then the race with Teo driving like a regular.
     const float h = 1.0f / 60.0f;
     for (float t = 0.0f; t < seconds; t += h) {

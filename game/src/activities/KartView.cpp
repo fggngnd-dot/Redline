@@ -235,8 +235,8 @@ bool KartView::camera(const Raceway& rw, float dt, glm::vec3& position, glm::vec
     const Kart& k = race->karts()[Raceway::kTeo];
     const glm::vec3 at = rw.toWorld(k.pos, 0.0f), fwd = glm::normalize(rw.worldDir(k.forward()));
     // Low and close behind, like a kart cam on a pole: it trails the heading, so a slide shows.
-    const glm::vec3 wantAt = at - fwd * 2.9f + glm::vec3(0.0f, 1.25f, 0.0f);
-    const glm::vec3 wantLook = at + fwd * 3.0f + glm::vec3(0.0f, 0.45f, 0.0f);
+    const glm::vec3 wantAt = at - fwd * 2.5f + glm::vec3(0.0f, 1.55f, 0.0f); // high enough to see over a kart right behind
+    const glm::vec3 wantLook = at + fwd * 4.0f + glm::vec3(0.0f, 0.35f, 0.0f);
     if (!m_camInit || dt <= 0.0f) {
         m_camAt = wantAt;
         m_camLook = wantLook;

@@ -2502,32 +2502,40 @@ void designLeadFoot(Designer& g, const Finishes& f, uint64_t seed)
     // Tyre walls: stacks of three old tyres just off each edge, white-painted ones on the corners'
     // outsides so you see them coming. Where two parts of the track run close, one wall serves both.
     std::vector<V2> stacks;
-    for (size_t i = 0; i < n; ++i)
-        for (float side : {-1.0f, 1.0f}) {
-            const V2 p = t.centre[i] + leftOf(i) * side * (half + 0.36f);
+    for (float side : {-1.0f, 1.0f}) {
+        // Walk each edge in small steps and set a stack down every tyre's width, so they touch.
+        V2 last(1e9f);
+        for (float sAlong = 0.0f; sAlong < t.length; sAlong += 0.05f) {
+            const V2 c0 = t.at(sAlong), e = glm::normalize(t.at(sAlong + 0.5f) - t.at(sAlong - 0.5f)), l(-e.y, e.x);
+            const V2 p = c0 + l * side * (half + 0.36f);
+            if (glm::length(p - last) < 0.6f)
+                continue;
             bool skip = false;
             for (size_t m = 0; m < n && !skip; ++m) {
-                const float ds = std::abs(t.along[m] - t.along[i]);
-                if (std::min(ds, t.length - ds) > 10.0f && glm::length(t.centre[m] - p) < half + 0.3f)
+                const float ds = std::abs(t.along[m] - sAlong);
+                if (std::min(ds, t.length - ds) > 6.0f && glm::length(t.centre[m] - p) < half + 0.32f)
                     skip = true;
             }
-            for (const V2& q : stacks)
-                if (glm::length(q - p) < 0.56f) {
+            for (size_t q = stacks.size() > 400 ? stacks.size() - 400 : 0; q < stacks.size() && !skip; ++q)
+                if (glm::length(stacks[q] - p) < 0.5f)
                     skip = true;
-                    break;
-                }
             const V2 gate = p - V2(27.0f, 4.0f); // the walk-in gap across the start straight
-            if (skip || (std::abs(gate.x) < 1.3f && std::abs(gate.y) < 4.5f))
+            if (std::abs(gate.x) < 1.3f && std::abs(gate.y) < 4.5f)
+                skip = true;
+            if (skip)
                 continue;
+            last = p;
             stacks.push_back(p);
-            const bool outside = side * t.curvature[i] < -0.08f;
+            const float k = t.curvatureAt(sAlong);
+            const bool outside = side * k < -0.08f;
             const bool white = outside && (stacks.size() % 2 == 0);
-            for (int k = 0; k < 3; ++k) {
-                const float r = 0.29f - 0.012f * float(k % 2) + 0.01f * rng.range(-1.0f, 1.0f);
+            for (int h = 0; h < 3; ++h) {
+                const float r = 0.29f - 0.012f * float(h % 2) + 0.01f * rng.range(-1.0f, 1.0f);
                 const glm::vec3 col = white ? glm::vec3(0.82f, 0.82f, 0.8f) : glm::vec3(0.035f, 0.035f, 0.038f);
-                mb.cylinder(L(p, 0.2f * float(k)), r, 0.2f, col, Material::Plain, 10, false, k == 2);
+                mb.cylinder(L(p, 0.2f * float(h)), r, 0.2f, col, Material::Plain, 10, false, h == 2);
             }
         }
+    }
     // The infield pit: the booth on the inside of the start straight (walk in across the line),
     // the rental karts lined up beside it (drawn by activities/KartView), a timing screen.
     const V2 booth{27.0f, 11.0f};
