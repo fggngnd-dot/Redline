@@ -248,6 +248,15 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | collapse/snap | [wooden plank snap.wav](https://freesound.org/people/Tomlija/sounds/98056/) | Tomlija | [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
 | collapse/water_dump | [Large Splash](https://freesound.org/people/roboroo/sounds/436792/) | roboroo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | collapse/water_dump | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Metallic Groan](https://freesound.org/people/hinchinbrook/sounds/496836/) | hinchinbrook | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_groan | [Bending Metal](https://freesound.org/people/NachtmahrTV/sounds/556714/) | NachtmahrTV | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [ANI Big Pipe Hit](https://freesound.org/people/ani_music/sounds/244983/) | ani_music | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_snap | [S35-22 Steel girders wrench and tear; creaking metal.wav](https://freesound.org/people/craigsmith/sounds/675486/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Scrap metal dropping / crashing](https://freesound.org/people/SamsterBirdies/sounds/587443/) | SamsterBirdies | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big Structure Collision Heard from Inside](https://freesound.org/people/Osvoldon/sounds/653294/) | Osvoldon | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| collapse/steel_land | [Big falling debris (crash)](https://freesound.org/people/xkeril/sounds/703247/) | xkeril | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/smoke_alarm | [Smoke detector alarm, distant neighboring room perspective.wav](https://freesound.org/people/SpliceSound/sounds/369847/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Windowcrash.wav](https://freesound.org/people/eZZin/sounds/613311/) | eZZin | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fire/window_out | [Glass Breaking](https://freesound.org/people/ToxicFilmzSRsounds/sounds/378568/) | ToxicFilmzSRsounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
