@@ -1,6 +1,8 @@
 #include "activities/Raceway.h"
 
 #include "Player.h"
+
+#include <redline/physics/Humanoid.h>
 #include "Simulation.h"
 #include "places/PlaceSystem.h"
 
@@ -93,8 +95,29 @@ void Raceway::seatTeo(Simulation& sim)
     const Kart& k = m_race.karts()[kTeo];
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const glm::vec3 fwd = glm::normalize(worldDir(k.forward()));
-    const glm::vec3 hips = toWorld(k.pos, 0.2f) - fwd * 0.12f;
-    sim.player().sitIn(hips, glm::quat_cast(glm::mat3(glm::cross(up, fwd), up, fwd)));
+    const glm::vec3 hips = toWorld(k.pos, 0.17f) - fwd * 0.14f;
+    // A kart's seat is a laid-back shell on the floor tray: legs out almost straight to the pedals,
+    // back reclined, arms bent to a small wheel at the chest. Leans into the turns.
+    using namespace redline::physics;
+    HumanoidPose p;
+    const glm::vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+    const float lean = std::clamp(k.speed * k.yawRate * 0.04f, -0.25f, 0.25f) * handed(); // into the turn
+    p.local[Spine] = glm::angleAxis(glm::radians(-22.0f), X) * glm::angleAxis(lean, Z);
+    p.local[Chest] = glm::angleAxis(glm::radians(8.0f), X);
+    p.local[Head] = glm::angleAxis(glm::radians(16.0f), X);
+    p.local[ThighL] = glm::angleAxis(glm::radians(-78.0f), X) * glm::angleAxis(glm::radians(7.0f), Z);
+    p.local[ThighR] = glm::angleAxis(glm::radians(-78.0f), X) * glm::angleAxis(glm::radians(-7.0f), Z);
+    p.local[ShinL] = glm::angleAxis(glm::radians(18.0f + 10.0f * m_controls[kTeo].brake), X);
+    p.local[ShinR] = glm::angleAxis(glm::radians(18.0f + 10.0f * m_controls[kTeo].throttle), X);
+    p.local[FootL] = p.local[FootR] = glm::angleAxis(glm::radians(-10.0f), X);
+    const float turn = m_steer * 0.35f; // the wheel turned: one arm up, the other down
+    p.local[UpperArmL] = glm::angleAxis(glm::radians(-48.0f) - turn, X) * glm::angleAxis(glm::radians(-14.0f), Z);
+    p.local[UpperArmR] = glm::angleAxis(glm::radians(-48.0f) + turn, X) * glm::angleAxis(glm::radians(14.0f), Z);
+    p.local[ForeArmL] = glm::angleAxis(glm::radians(-48.0f), X) * glm::angleAxis(glm::radians(-18.0f), Z);
+    p.local[ForeArmR] = glm::angleAxis(glm::radians(-48.0f), X) * glm::angleAxis(glm::radians(18.0f), Z);
+    (void)Y;
+    const glm::quat rot = glm::quat_cast(glm::mat3(glm::cross(up, fwd), up, fwd));
+    sim.player().holdPose(p, hips - rot * glm::vec3(0.0f, sim.player().hipHeight(), 0.0f), rot);
 }
 
 void Raceway::start(Simulation& sim)

@@ -292,6 +292,16 @@ void Player::sitIn(const glm::vec3& hips, const glm::quat& carRotation)
     m_controller.park(hips);
 }
 
+float Player::hipHeight() const { return m_rig.restJoint(Pelvis).y; }
+
+void Player::holdPose(const redline::physics::HumanoidPose& pose, const glm::vec3& feet, const glm::quat& rotation)
+{
+    if (m_state != State::InCar)
+        return;
+    m_rig.poseToWorld(pose, feet, rotation, m_bones);
+    m_controller.park(feet);
+}
+
 void Player::exitCar(const glm::vec3& feet, float yaw, const glm::vec3& carVelocity)
 {
     m_yaw = yaw;
