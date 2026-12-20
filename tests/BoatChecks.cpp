@@ -1036,6 +1036,12 @@ int main(int argc, char** argv)
         return g_failures ? 1 : 0;
     }
     jetChecks();
+    {
+        // Boats B2: the jet ski's Blender model ships too.
+        const int kWWm = int(BoatModel::WaveWeasel);
+        const BoatMeshes wm = boatMeshes(kWWm);
+        check(wm.hull.indices.size() / 3 > 20000, boatSlug(kWWm) + ".boatpack loads: hull triangles", double(wm.hull.indices.size() / 3));
+    }
     const int kBS = int(BoatModel::BigShoulders25);
     const BoatDesign& d = boatCatalogue()[size_t(kBS)];
     const HullModel& hull = boatHull(kBS);
