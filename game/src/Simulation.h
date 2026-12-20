@@ -71,6 +71,18 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    city::ExcavatorControls excavator;   // at an excavator's levers (ExcavatorRide.cpp)
+};
+
+// Climbing into an excavator's cab, working it, climbing out (ExcavatorRide.cpp).
+struct ExcavatorRide {
+    enum class Phase : uint8_t { None, ClimbIn, Seated, ClimbOut };
+    uint32_t id = 0;               // the machine (CityServices::excavator)
+    Phase phase = Phase::None;
+    float t = 0.0f;                // seconds into this phase
+    glm::vec3 startPelvis{0.0f};   // where he was standing (in the house's frame) when he started climbing in
+    float startYaw = 0.0f;         // which way he faced (house frame)
+    static constexpr float kClimbIn = 2.0f, kClimbOut = 0.8f;
 };
 
 // Something to draw that moved this step: where it was and where it is now.
@@ -390,6 +402,15 @@ public:
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
+    // Excavators (city/Excavators.cpp): the one he's climbing into, working or climbing out of.
+    const ExcavatorRide& excavatorRide() const { return m_ride; }
+    bool inExcavator() const { return m_ride.phase != ExcavatorRide::Phase::None; }
+    // At a cab door ("F: climb into the Cattypillar 320"), or empty.
+    const std::string& excavatorPrompt() const { return m_excavatorPrompt; }
+    // Sets one down `ahead` metres in front of the player, facing across his path (--excavator, dev menu).
+    uint32_t parkExcavatorAhead(float ahead = 9.0f);
+    // Climbs straight into this one (from wherever he stands: the climb walks him to the door).
+    void climbIntoExcavator(uint32_t id) { startExcavatorRide(id); }
     // The hour (0..24) the weather plays to: storms build in the afternoon, fog at dawn.
     void setHourOfDay(float hour) { m_hourOfDay = hour; }
     float hourOfDay() const { return m_hourOfDay; }
@@ -553,6 +574,18 @@ private:
     bool deepWater(glm::vec2 p, float depth) const;
     bool clearRun(glm::vec2 a, glm::vec2 b, float depth) const;
     std::string m_boatPrompt;
+    // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).
+    ExcavatorRide m_ride;
+    std::string m_excavatorPrompt;
+    struct ExcavatorBodies {
+        JPH::BodyID tracks, house;
+        bool seen = false;
+    };
+    std::unordered_map<uint32_t, ExcavatorBodies> m_excavatorBodies;
+    void startExcavatorRide(uint32_t id);
+    void stepExcavatorRide(const SimInput& input);
+    void endExcavatorRide(); // out at once (a reset, a teleport): no climbing
+    void stepExcavatorBodies();
     glm::vec2 m_waterWind{0.0f}; // the weather's wind over the water near the focus (boats' windage)
     void placeMarina();
     bool getOffBoat();

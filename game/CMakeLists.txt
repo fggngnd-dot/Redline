@@ -113,6 +113,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -419,6 +420,7 @@ add_library(RedlineGame STATIC
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
     src/city/ConstructionCrews.cpp
+    src/city/Excavators.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
