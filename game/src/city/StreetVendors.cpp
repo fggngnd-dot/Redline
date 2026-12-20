@@ -469,6 +469,16 @@ void CityServices::stepVendor(const World& w, const CityInput& in, Crew& c, Traf
         c.cartYaw = p->yaw;
     };
     auto walkTo = [&](glm::vec2 goal, float speed) {
+        // Knocked off it (a scare, a shove, a car): back to the handle before going on, the
+        // cart left standing where it stopped.
+        const float reach = c.vendor == VendorKind::TamaleMan ? 0.42f : 1.05f;
+        const glm::vec2 handle = c.cartAt - forwardOf(c.cartYaw) * reach;
+        if (glm::length(handle - pos) > 1.2f) {
+            goTo(*p, handle, std::min(speed, 1.2f), 0.3f);
+            p->orders.hasFace = false;
+            doing(*p, Pedestrian::Action::None);
+            return;
+        }
         goTo(*p, goal, speed, 0.4f);
         p->orders.hasFace = false;
         doing(*p, pushing || c.vendor == VendorKind::TamaleMan ? Pedestrian::Action::Carry : Pedestrian::Action::None);

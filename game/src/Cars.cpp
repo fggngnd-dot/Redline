@@ -253,6 +253,63 @@ vehicles::VehicleControls carControls(const CarDesign& d)
     return vehicles::VehicleControls(vehicles::VehicleClass::Car, carCapabilities(d), d.twoDoors ? 2 : 4, d.roofSeconds);
 }
 
+Car::~Car()
+{
+    // The coupling joins this car's body to the other one's: undo it while both still exist.
+    if (hitch)
+        hitch->joint.reset();
+}
+
+Car* CarSystem::spawnRig(int tractorModel, int trailerModel, uint32_t paint, const glm::vec3& position, float yaw)
+{
+    if (tractorModel < 0 || tractorModel >= int(m_models.size()) || trailerModel < 0 || trailerModel >= int(m_models.size()))
+        return nullptr;
+    const CarModelData& tm = m_models[size_t(tractorModel)];
+    const CarModelData& rm = m_models[size_t(trailerModel)];
+    const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    // The trailer's kingpin over the tractor's fifth wheel, the two lined up.
+    const glm::vec3 kingpin = position + rot * glm::vec3(0.0f, tm.coupling.y, tm.coupling.z);
+    const glm::vec3 trailerAt = position + rot * glm::vec3(0.0f, 0.0f, tm.coupling.z - rm.coupling.z);
+    Car* tractor = spawn(tractorModel, paint, position, yaw);
+    Car* trailer = spawn(trailerModel, paint / 5u, trailerAt, yaw);
+    if (!tractor || !trailer)
+        return tractor;
+    auto hitch = std::make_shared<Hitch>();
+    hitch->tractor = tractor->id;
+    hitch->trailer = trailer->id;
+    hitch->joint = std::make_unique<redline::physics::FifthWheel>(m_physics, *tractor->vehicle, *trailer->vehicle, kingpin);
+    tractor->hitch = hitch;
+    trailer->hitch = hitch;
+    if (rm.tankFill > 0.0f && rm.tankLoad > 0.0f)
+        trailer->slosh = std::make_unique<redline::physics::TankSlosh>(rm.tankLoad, rm.tankFill, rm.tankWidth, rm.tankCentre);
+    return tractor;
+}
+
+void CarSystem::uncouple(Car& car)
+{
+    if (!car.hitch)
+        return;
+    // Wind the landing gear down first, as a driver does before pulling out from under it.
+    if (Car* trailer = byId(car.hitch->trailer); trailer && trailer->vehicle)
+        trailer->vehicle->lowerLandingGear(true);
+    car.hitch->joint.reset();
+}
+
+Car* CarSystem::coupledTo(const Car& car)
+{
+    if (!car.hitch || !car.hitch->coupled())
+        return nullptr;
+    return byId(car.hitch->tractor == car.id ? car.hitch->trailer : car.hitch->tractor);
+}
+
+Car* CarSystem::byId(uint32_t id)
+{
+    for (auto& c : m_cars)
+        if (c->id == id)
+            return c.get();
+    return nullptr;
+}
+
 Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, float yaw, uint64_t slot)
 {
     if (model < 0 || model >= int(m_models.size()))
@@ -262,6 +319,15 @@ Car* CarSystem::spawn(int model, uint32_t paint, const glm::vec3& position, floa
     car->model = model;
     car->paint = carPaint(carCatalogue()[size_t(model)], paint);
     car->paintPick = paint;
+    {
+        // How dirty it is: most cars a bit (a week of driving), a few just washed, a few filthy.
+        uint32_t h = car->id * 2654435761u ^ paint * 40503u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        const float u = float(h & 0xffffu) / 65535.0f;
+        car->dirt = u < 0.15f ? 0.0f : std::min(1.0f, 0.12f + 0.75f * u * u);
+    }
     car->slot = slot;
     const glm::quat rot = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
     car->vehicle = std::make_unique<Vehicle>(m_physics, m_models[size_t(model)].physics, position, rot);
@@ -294,6 +360,10 @@ void CarSystem::updateParked(const World& world, const glm::vec3& centre)
     // Tidy away cars far from the player.
     for (size_t i = 0; i < m_cars.size();) {
         Car& c = *m_cars[i];
+        if (c.isTrailer() && c.hitch->coupled()) {
+            ++i; // goes with its tractor (uncoupled when the tractor goes, then tidied like any car)
+            continue;
+        }
         const glm::vec3 p = c.current.position;
         const float d = glm::length(glm::vec2(p.x - centre.x, p.z - centre.z));
         const bool lost = p.y < -30.0f;
@@ -411,7 +481,22 @@ void CarSystem::beforePhysics(Car* driven, const DriverInput& input, float dt)
         const bool player = c.get() == driven;
         if (player)
             c->aiDriving = false;
+        if (c->isTrailer() && c->hitch->coupled()) {
+            // A trailer: its brakes on the tractor's air line.
+            c->aiDriving = false;
+            c->driven = false;
+            if (Car* t = byId(c->hitch->tractor))
+                c->vehicle->tow(*t->vehicle, dt);
+            else
+                c->vehicle->park();
+            if (c->slosh)
+                c->slosh->update(m_physics, c->vehicle->body(), dt);
+            c->headlights = false;
+            continue;
+        }
         c->driven = player || c->aiDriving;
+        if (c->slosh)
+            c->slosh->update(m_physics, c->vehicle->body(), dt);
         vehicles::VehicleControls& vc = c->controls;
         if (c->aiDriving && !vc.engineRunning())
             vc.setRunning(true); // traffic drives with its engine on
@@ -474,6 +559,19 @@ void CarSystem::afterPhysics(float dt)
         const VehicleState& s = c->vehicle->state();
         c->current = {s.position, s.rotation};
         c->wheels = c->vehicle->wheels();
+        // Road grime builds up with the miles (filthy in a few hundred km of town driving).
+        c->dirt = std::min(1.0f, c->dirt + std::abs(s.forwardSpeed) * dt / 400000.0f);
+        // The doors: a damped swing toward open or shut (a hand pushing it, the check strap
+        // slowing it at the end), then held a moment before swinging shut again.
+        for (size_t k = 0; k < 4; ++k) {
+            if (c->doorHold[k] > 0.0f && (c->doorHold[k] -= dt) <= 0.0f)
+                c->doorTarget[k] = 0.0f;
+            const float stiff = 38.0f, damp = 2.0f * 0.85f * std::sqrt(stiff);
+            c->doorSpeed[k] += ((c->doorTarget[k] - c->door[k]) * stiff - c->doorSpeed[k] * damp) * dt;
+            c->door[k] = std::clamp(c->door[k] + c->doorSpeed[k] * dt, 0.0f, 1.0f);
+            if (c->door[k] <= 0.0f && c->doorSpeed[k] < 0.0f)
+                c->doorSpeed[k] = 0.0f; // shut: it lands on the latch
+        }
         for (const redline::physics::TyreEvent& e : c->vehicle->takeTyreEvents())
             if (m_tyreEvents.size() < 64)
                 m_tyreEvents.push_back({c->id, e});
@@ -562,6 +660,9 @@ Car* CarSystem::nearest(const glm::vec3& point, float reach)
     for (auto& c : m_cars) {
         // Distance to the car's footprint, not its centre (a pickup is 6 m long).
         const CarDesign& d = carCatalogue()[size_t(c->model)];
+        if (trailerLivery(d.livery))
+            continue; // nothing to get into
+
         const glm::vec3 local = glm::inverse(c->current.rotation) * (point - c->current.position);
         const glm::vec2 q{std::max(std::abs(local.x) - d.width * 0.5f, 0.0f), std::max(std::abs(local.z) - d.length * 0.5f, 0.0f)};
         const float dist = glm::length(q);
