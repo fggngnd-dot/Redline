@@ -158,6 +158,8 @@
 #include "dice/DiceView.h"
 #include "valuables/LootAudio.h"
 #include "valuables/LootSystem.h"
+#include "heists/ArmoredTrucks.h"
+#include "heists/ArmoredView.h"
 #include "valuables/LootView.h"
 #include "services/TrafficStopView.h"
 #include "vehicles/softbody/DamageView.h"
@@ -752,6 +754,13 @@ struct Options {
     long cityCrewAt = -1;
     long lootDemoAt = -1; // --loot-demo N
     std::string lootDemoKind; // --loot-demo-kind ID
+    long armoredAt = -1;      // --armored-truck N: a parked Lockjaw truck ahead of Teo at frame N (GemProject G2)
+    bool armoredUnlocked = false; // --armored-unlocked: its rear doors unlocked
+    long armoredOpenAt = -1;  // --armored-open N: swing its doors open at frame N
+    long armoredBlowAt = -1;  // --armored-blow N: a charge goes off on its doors at frame N
+    bool armoredFleet = true; // --no-armored-fleet: no Lockjaw runs between the banks
+    bool hasArmoredCam = false; // --armored-cam A D H LZ LY: with --camera, put it round the demo truck
+    float armoredCam[5] = {0, 8, 2, -3, 1.5f};
     long diceAt = -1;    // --dice N M
     int diceMode = 0;
     bool hasDiceCam = false;
@@ -1284,6 +1293,19 @@ Options parseOptions(int argc, char** argv)
             o.lootDemoAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--loot-demo-kind") && i + 1 < argc) {
             o.lootDemoKind = argv[++i];
+        } else if (!std::strcmp(argv[i], "--armored-truck") && i + 1 < argc) {
+            o.armoredAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-unlocked")) {
+            o.armoredUnlocked = true;
+        } else if (!std::strcmp(argv[i], "--armored-open") && i + 1 < argc) {
+            o.armoredOpenAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-blow") && i + 1 < argc) {
+            o.armoredBlowAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--armored-cam") && i + 5 < argc) {
+            for (float& v : o.armoredCam) v = std::strtof(argv[++i], nullptr);
+            o.hasArmoredCam = true;
+        } else if (!std::strcmp(argv[i], "--no-armored-fleet")) {
+            o.armoredFleet = false;
         } else if (!std::strcmp(argv[i], "--dice-cam") && i + 3 < argc) {
             o.hasDiceCam = true;
             for (float& v : o.diceCam)
@@ -2237,6 +2259,12 @@ int run(int argc, char** argv)
     sandbox::valuables::LootView lootView(sandbox::valuables::catalogue());
     lootView.loadHud();
     loot.setWorld(&sim.physics());
+    // Lockjaw's cash trucks (GemProject G2): rear doors, a hold of cash, runs between the banks.
+    sandbox::heists::ArmoredTrucks armored(sandbox::valuables::catalogue());
+    sandbox::heists::ArmoredView armoredView;
+    armored.fleet = opt.armoredFleet;
+    std::vector<sandbox::heists::ArmoredBlast> armoredBlasts; // what went off last frame
+    sandbox::Car* armoredDemo = nullptr;
     loot.onCash = [&places](int dollars) {
         if (places)
             places->addCash(dollars);
@@ -5406,7 +5434,55 @@ int run(int argc, char** argv)
                         loot.layOut(rows, glm::vec3(feet.x, ground, feet.z) + fw * 0.7f, fw);
                     }
                 }
+                const bool eForTrucks = lootIn.take && loot.aimed() == nullptr; // (a thing in reach gets the E first)
                 loot.update(step, lootIn);
+                {
+                    // Lockjaw's trucks (G2): the demo truck, its doors, a charge on them.
+                    if (frame == opt.armoredAt) {
+                        const glm::vec3 feet = sim.player().feet();
+                        glm::vec3 fw = flying ? camera.forward() : placeIn.viewDir;
+                        fw.y = 0.0f;
+                        fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0, 0, -1);
+                        // Double-parked in the nearest street's kerb lane, as a cash truck stops.
+                        glm::vec3 at = feet + fw * 6.0f;
+                        float yaw = std::atan2(fw.x, fw.z);
+                        sandbox::heists::ArmoredTrucks::kerbSpot(*world.world, {feet.x, feet.z}, at, yaw);
+                        at.y = sim.physics().castRay(at + glm::vec3(0, 5, 0), at - glm::vec3(0, 5, 0), true).point.y;
+                        armoredDemo = armored.spawnParked(sim, glm::vec3(at.x, at.y + 0.1f, at.z), yaw, opt.armoredUnlocked);
+                        if (armoredDemo && opt.hasArmoredCam && flying) {
+                            // A camera round the truck: A degrees round from straight behind, D metres off,
+                            // H up, looking at the point LZ along the truck, LY up.
+                            const glm::quat q = armoredDemo->current.rotation;
+                            const float a = glm::radians(opt.armoredCam[0]);
+                            const glm::vec3 look = armoredDemo->current.position + q * glm::vec3(0.0f, opt.armoredCam[4], opt.armoredCam[3]);
+                            const glm::vec3 eye = look + q * glm::vec3(std::sin(a) * opt.armoredCam[1], 0.0f, -std::cos(a) * opt.armoredCam[1]) +
+                                                  glm::vec3(0.0f, opt.armoredCam[2], 0.0f);
+                            const glm::vec3 d = glm::normalize(look - eye);
+                            camera.position = eye;
+                            camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                            camera.pitch = glm::degrees(std::asin(d.y));
+                        }
+                        std::printf("[redline] Armored truck: parked at %.2f %.2f %.2f yaw %.1f\n", at.x, at.y, at.z, double(yaw * 57.2958f));
+                        std::fflush(stdout);
+                    }
+                    if (armoredDemo && frame == opt.armoredOpenAt)
+                        if (auto* st = armored.stateFor(armoredDemo)) {
+                            st->locked = false;
+                            armored.setDoors(*st, true, loot);
+                        }
+                    if (armoredDemo && frame == opt.armoredBlowAt) {
+                        const glm::vec3 rear = armoredDemo->current.position +
+                                               armoredDemo->current.rotation * glm::vec3(0.0f, 1.4f, sandbox::vehicles::armored::kHingeZ - 0.3f);
+                        armoredBlasts.push_back({rear, 3.0f, 1.0f});
+                    }
+                    sandbox::heists::ArmoredInput ain;
+                    ain.onFoot = onFootNow;
+                    ain.feet = sim.player().feet();
+                    ain.viewDir = placeIn.viewDir;
+                    ain.use = eForTrucks;
+                    armored.update(step, sim, loot, ain, armoredBlasts);
+                    armoredBlasts.clear();
+                }
                 if (opt.lootDemoAt >= 0 && (frame == opt.lootDemoAt + 1 || frame == opt.lootDemoAt + 20)) {
                     // What the demo spread did: are the things where they were put, and what do they rest on?
                     int alive = 0;
@@ -6623,6 +6699,7 @@ int run(int argc, char** argv)
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
         lootView.draw(loot, viewPos, instances);
+        armoredView.draw(armored, blend, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
         collectionView.draw(*world.world, story, viewPos, instances);
@@ -7079,6 +7156,9 @@ int run(int argc, char** argv)
         }
         dispatchRadio.update(float(dt));
         placesView->drawHud(*places, renderer, size, flying || warming || hideHud || dashNow);
+        lootView.extraPrompt = armored.prompt();
+        lootView.extraDetail = armored.detail();
+        lootView.extraMessage = armored.message();
         lootView.drawHud(loot, renderer, size, flying || warming || hideHud || dashNow, !places->prompt().empty());
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->drawHud(*towers[i], renderer, size, flying || warming || hideHud || dashNow);
@@ -7421,6 +7501,7 @@ int run(int argc, char** argv)
             std::vector<sandbox::WorldAudio::Blast> blasts;
             for (const auto& e : sim.takeExplosions()) {
                 blasts.push_back({e.position, e.radius, e.strength});
+                armoredBlasts.push_back({e.position, e.radius, e.strength});
                 const redline::physics::RayHit ground =
                     sim.physics().castRay(e.position + glm::vec3(0.0f, 0.5f, 0.0f), e.position - glm::vec3(0.0f, 8.0f, 0.0f), true);
                 explosionFx.add(e.position, e.radius, e.strength, ground.hit ? ground.point.y : e.position.y - 0.6f, float(sim.time()));

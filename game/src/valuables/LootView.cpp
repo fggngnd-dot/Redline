@@ -103,6 +103,15 @@ void LootView::drawHud(const LootSystem& loot, redline::Renderer& renderer, glm:
         m_hud.text(loot.prompt(), {W * 0.5f, baseY}, 34.0f * u, Rgba::white(), redline::TextAlign::Center);
         m_hud.text(loot.detail(), {W * 0.5f, baseY + 32.0f * u}, 24.0f * u, gold, redline::TextAlign::Center);
     }
+    if (loot.prompt().empty() && !extraPrompt.empty() && !otherPrompt) {
+        const float baseY = H - 150.0f * u;
+        const float tw = std::max(m_hud.textWidth(extraPrompt, 34.0f * u), m_hud.textWidth(extraDetail, 24.0f * u));
+        m_hud.rect({W * 0.5f - tw * 0.5f - 22.0f * u, baseY - 40.0f * u}, {tw + 44.0f * u, 84.0f * u}, Rgba::black(0.55f));
+        m_hud.text(extraPrompt, {W * 0.5f, baseY}, 34.0f * u, Rgba::white(), redline::TextAlign::Center);
+        m_hud.text(extraDetail, {W * 0.5f, baseY + 32.0f * u}, 24.0f * u, gold, redline::TextAlign::Center);
+    }
+    if (!extraMessage.empty() && (loot.message().empty() || loot.messageAge() >= 4.0f))
+        m_hud.shadowedText(extraMessage, {W * 0.5f, H - 270.0f * u}, 30.0f * u, Rgba::white(), redline::TextAlign::Center);
     if (!loot.message().empty() && loot.messageAge() < 4.0f) {
         const float a = std::clamp(4.0f - loot.messageAge(), 0.0f, 1.0f);
         m_hud.shadowedText(loot.message(), {W * 0.5f, H - 270.0f * u}, 30.0f * u, Rgba::white(a), redline::TextAlign::Center);

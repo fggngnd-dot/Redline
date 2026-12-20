@@ -53,6 +53,10 @@ enum class Livery {
     // is the station, city::NewsStation). The mast, its microwave dish and the satellite dish are
     // drawn by the game so they can go up.
     NewsVan,
+    // GemProject G2: a cash-in-transit truck (vvslov's own model, vehicles/ArmoredTruck.h): a
+    // Blender-built body from assets/cars/internationale-strongbox, Lockjaw Armored Transport's
+    // charcoal and gold, a hollow cash hold behind swinging rear doors.
+    Armored,
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -67,7 +71,7 @@ inline bool cityLivery(Livery l)
 inline bool heavyLivery(Livery l)
 {
     return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream ||
-           l == Livery::NewsVan;
+           l == Livery::NewsVan || l == Livery::Armored;
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).

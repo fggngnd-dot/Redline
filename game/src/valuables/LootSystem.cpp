@@ -219,6 +219,11 @@ bool LootSystem::take(int kind, const std::string& where, std::string* why)
         return true;
     }
     if (k.family == Family::Cash && onCash) { // money's money
+        // (A cassette or a stuffed cash bag is too big to stuff in a jacket: it needs a bag.)
+        if (!k.pocket && m_bag < 0) {
+            if (why) *why = "Too big for your pockets: find a bag";
+            return false;
+        }
         onCash(k.value);
         return true;
     }

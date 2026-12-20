@@ -492,6 +492,13 @@ add_library(RedlineGame STATIC
     src/valuables/LootView.h
     src/valuables/Valuables.cpp
     src/valuables/Valuables.h
+    # The armored cash truck (GemProject G2): its shape, doors, cargo and runs between banks
+    src/vehicles/ArmoredTruck.cpp
+    src/vehicles/ArmoredTruck.h
+    src/heists/ArmoredTrucks.cpp
+    src/heists/ArmoredTrucks.h
+    src/heists/ArmoredView.cpp
+    src/heists/ArmoredView.h
     src/dice/Craps.cpp
     src/dice/Craps.h
     src/dice/DiceAudio.cpp

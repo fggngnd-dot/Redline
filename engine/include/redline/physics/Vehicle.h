@@ -37,6 +37,10 @@ struct VehicleSettings {
     // Body
     float mass = 1500.0f;                 // kg, kerb weight plus a driver
     std::vector<glm::vec3> hullPoints;    // outline of the body (a convex hull is built around them)
+    // Solid boxes added to the body's shape (centre, half size; car frame): a hollow body
+    // someone can stand in (an armored truck's cargo hold: floor, walls, roof as slabs).
+    // With boxes, the hull is only the part the points outline (the cab).
+    std::vector<std::pair<glm::vec3, glm::vec3>> bodyBoxes;
     float centerOfMassHeight = 0.50f;     // above the ground: lower = harder to roll over
     float centerOfMassForward = 0.05f;    // + toward the front (front-engined cars are nose-heavy)
 
@@ -207,6 +211,9 @@ public:
     // crumpled body (car frame, same as VehicleSettings::hullPoints; the mass
     // and centre of mass stay as they were).
     void setHull(const std::vector<glm::vec3>& points);
+    // A new set of solid boxes in the body (VehicleSettings::bodyBoxes): an armored truck's
+    // rear doors shut across the back or folded open along the sides. Mass is unchanged.
+    void setBodyBoxes(const std::vector<std::pair<glm::vec3, glm::vec3>>& boxes);
     // How much of the engine's torque is left (0 = dead .. 1 = as new).
     void setEnginePower(float fraction);
     float enginePower() const { return m_enginePower; }

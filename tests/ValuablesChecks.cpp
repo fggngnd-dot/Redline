@@ -17,6 +17,9 @@
 #include "valuables/LootPhysics.h"
 #include "valuables/LootSystem.h"
 #include "valuables/Valuables.h"
+#include "CarModels.h"
+#include "vehicles/ArmoredTruck.h"
+#include "redline/physics/Vehicle.h"
 #include "redline/physics/PhysicsWorld.h"
 
 #include <Jolt/Jolt.h>
@@ -294,6 +297,107 @@ void worldChecks(Catalogue& c)
     check(loot.physics().mirroredCount() >= 1, "the pavement was copied into the loot's world", loot.physics().mirroredCount());
 }
 
+// GemProject G2: the Lockjaw armored truck. Its pack loads, its rear doors fold clear of the
+// body, and its hold is really hollow: cargo stowed on the floor and shelves rests there, in
+// the loot physics copying the truck's own body, and stays when the doors swing open.
+void armoredChecks(Catalogue& c)
+{
+    std::printf("The armored truck\n");
+    using namespace sandbox::vehicles;
+    using namespace sandbox::vehicles::armored;
+    const int model = sandbox::carModelWithLivery(sandbox::Livery::Armored);
+    check(model >= 0, "the catalogue has the armored truck", model);
+    if (model < 0)
+        return;
+    const sandbox::CarModelData m = sandbox::buildCarModel(sandbox::carCatalogue()[size_t(model)]);
+    check(m.body.indices.size() / 3 > 60000, "its Blender-built body loaded from the pack (triangles)", int(m.body.indices.size() / 3));
+    check(!m.physics.bodyBoxes.empty() && m.physics.hullPoints.empty(), "its body is boxes (a hollow hold), no hull",
+          int(m.physics.bodyBoxes.size()));
+    check(armoredParts().loaded, "both rear doors loaded", armoredParts().loaded ? 1 : 0);
+    // The doors: shut, the free edge meets the middle; folded open, the whole leaf is outside the
+    // body's side (1.46 m) and behind the cab.
+    for (int side = 0; side < 2; ++side) {
+        const float sx = side == 0 ? 1.0f : -1.0f;
+        const glm::vec3 edge = glm::vec3(armoredDoorFrame(side, 0.0f) * glm::vec4(-sx * kDoorWidth, 1.0f, 0.0f, 1.0f));
+        check(std::abs(edge.x) < 0.02f && std::abs(edge.z - kHingeZ) < 0.02f, "a shut door's free edge meets the middle (m)", edge.x);
+        float inner = 1e9f;
+        for (float x : {0.0f, -sx * kDoorWidth})
+            for (float z : {-0.06f, 0.04f}) {
+                const glm::vec3 p = glm::vec3(armoredDoorFrame(side, kOpenAngle) * glm::vec4(x, 1.0f, z, 1.0f));
+                inner = std::min(inner, sx * p.x);
+            }
+        check(inner > 1.47f, "a door folded open lies clear of the side (innermost x, m)", inner);
+    }
+    // The hold in the physics: the truck on the pavement, cargo laid in.
+    redline::physics::PhysicsWorld world;
+    JPH::TriangleList tris;
+    tris.push_back(JPH::Triangle(JPH::Float3(-30, 0, -30), JPH::Float3(-30, 0, 30), JPH::Float3(30, 0, 30)));
+    tris.push_back(JPH::Triangle(JPH::Float3(-30, 0, -30), JPH::Float3(30, 0, 30), JPH::Float3(30, 0, -30)));
+    JPH::MeshShapeSettings ms(tris);
+    world.addStatic(ms.Create().Get(), glm::vec3(0.0f));
+    const glm::quat rot = glm::angleAxis(0.6f, glm::vec3(0, 1, 0));
+    redline::physics::Vehicle truck(world, m.physics, glm::vec3(2.0f, 0.02f, 3.0f), rot);
+    world.system().OptimizeBroadPhase();
+    for (int i = 0; i < 120; ++i) { // settle on its springs
+        truck.park();
+        world.step(1.0f / 60.0f);
+        truck.afterPhysics();
+    }
+    const glm::vec3 tp = truck.state().position;
+    const glm::quat tr = truck.state().rotation;
+    LootSystem loot(c);
+    loot.setWorld(&world);
+    LootInput in;
+    in.feet = tp + tr * glm::vec3(0.0f, 0.0f, -6.0f);
+    struct Stowed {
+        uint32_t id;
+        glm::vec3 local;
+    };
+    std::vector<Stowed> stowed;
+    auto put = [&](const char* kind, glm::vec3 local) {
+        const int k = c.find(kind);
+        if (k < 0)
+            return;
+        local.y += c.kind(k).size.y * 0.5f + 0.003f;
+        Pose p;
+        p.position = tp + tr * local;
+        p.rotation = tr * glm::angleAxis(1.5708f, glm::vec3(0, 1, 0));
+        stowed.push_back({loot.spawn(k, p), local});
+    };
+    const float shelfX = (kShelfIn + kHoldHalfX) * 0.5f;
+    put("atm_cassette", {shelfX, kShelfTops[0], -0.6f});
+    put("atm_cassette", {shelfX, kShelfTops[1], -1.0f});
+    put("currency_bag", {shelfX - 0.02f, kShelfTops[2], -0.8f});
+    put("coin_bag", {-0.3f, kHoldFloor, -0.7f});
+    put("coin_bag", {0.12f, kHoldFloor, -1.1f});
+    check(stowed.size() == 5, "the cargo kinds are in the catalogue", int(stowed.size()));
+    auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            truck.park();
+            world.step(1.0f / 60.0f);
+            truck.afterPhysics();
+            loot.update(1.0f / 60.0f, in);
+        }
+    };
+    auto worst = [&]() {
+        float w = 0.0f;
+        for (const Stowed& s : stowed) {
+            const glm::vec3 local = glm::inverse(tr) * (loot.item(s.id)->pose.position - tp);
+            w = std::max(w, glm::length(local - s.local));
+        }
+        return w;
+    };
+    run(180);
+    check(worst() < 0.05f, "stowed cargo rests on the hold's floor and shelves (most moved, m)", worst());
+    truck.setBodyBoxes(armoredBodyBoxes(ArmoredDoors::Open));
+    run(120);
+    check(worst() < 0.05f, "and stays put when the doors fold open (most moved, m)", worst());
+    int inside = 0;
+    for (const Stowed& s : stowed)
+        inside += insideArmoredHold(glm::inverse(tr) * (loot.item(s.id)->pose.position - tp));
+    check(inside == int(stowed.size()), "everything is still inside the hold", inside);
+}
+
 } // namespace
 
 int main()
@@ -309,6 +413,7 @@ int main()
     haulChecks(c);
     layOutChecks(c);
     worldChecks(c);
+    armoredChecks(c);
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "PASSED", g_failures);
     return g_failures ? 1 : 0;
 }
