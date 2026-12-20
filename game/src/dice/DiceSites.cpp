@@ -149,7 +149,7 @@ struct SiteFinder {
                 for (const float u : {0.0f, 0.5f, 1.0f}) {
                     const float at = glm::mix(a0 + 2.4f, a1 - 2.4f, u);
                     Site s;
-                    s.key = hashOf(0xD1CEu, bx, bz, edge, int(k), int(u * 2.0f)) | 1u;
+                    s.key = hashOf(0xD1CEu, legacyBlock(bx), legacyBlock(bz), edge, int(k), int(u * 2.0f)) | 1u;
                     s.out = out;
                     s.kerb = gap;
                     s.wall = alongX ? glm::vec3(at, w.groundHeight({at, face}) + 0.2f, face) : glm::vec3(face, w.groundHeight({face, at}) + 0.2f, at);
@@ -171,7 +171,7 @@ struct SiteFinder {
             found.insert(found.end(), here.begin(), here.end());
             return;
         }
-        const uint64_t h = hashOf(w.settings().seed, 0xC0B5, bx, bz);
+        const uint64_t h = hashOf(w.settings().seed, 0xC0B5, legacyBlock(bx), legacyBlock(bz));
         if (h % 100u < 60u)
             found.push_back(here[size_t((h >> 8) % here.size())]);
     }

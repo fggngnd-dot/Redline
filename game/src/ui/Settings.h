@@ -40,6 +40,7 @@ struct GameSettings {
     bool rayTracing = false;      // ray-traced ambient occlusion (Direct3D 12 + DXR 1.1 cards only)
     bool volumetricLight = true;  // sun shafts through the haze, halos round lamps
     int renderScale = 0;          // 0 native, 1 quality (77%), 2 balanced (67%), 3 performance (50%): draw fewer pixels, upscale and sharpen
+    int dlss = 2;                 // NVIDIA DLSS (RTX cards, Direct3D 12): 0 off, 1 DLAA, 2 Quality, 3 Balanced, 4 Performance, 5 Ultra Performance; replaces TAA + resolution scale where it runs
     bool liveStats = true;  // bin/logs/live-stats.csv: a line of performance stats a second (stress tests)
 
     // --- Audio ---
@@ -70,6 +71,9 @@ struct GameSettings {
     bool aimSlowMotion = false;   // time slows while aiming (accessibility)
     float gameSpeed = 1.0f;       // 0.5 .. 1 (accessibility)
     int goreLevel = 2;            // 0 off, 1 reduced, 2 full (gore/GoreSettings.h)
+    int seasonMode = 0;           // 0 your computer's date, 1 fast seasons, 2 one month always (weather/Seasons.h)
+    float seasonDays = 7.0f;      // fast seasons: in-game days a season lasts
+    int seasonMonth = 0;          // one month always: which (0 January .. 11 December)
 
     // --- Accessibility ---
     bool subtitles = true;

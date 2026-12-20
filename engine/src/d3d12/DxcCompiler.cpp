@@ -21,6 +21,7 @@ struct State {
     HMODULE module = nullptr;
     ComPtr<IDxcUtils> utils;
     ComPtr<IDxcCompiler3> compiler;
+    DxcCreateInstanceProc create = nullptr;
 };
 
 State& state()
@@ -52,6 +53,7 @@ bool load(std::string& why)
             s.why = !s.module ? "dxcompiler.dll not found next to the game" : "dxil.dll not found next to the game";
         } else {
             auto create = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(s.module, "DxcCreateInstance"));
+            s.create = create;
             if (!create || FAILED(create(CLSID_DxcUtils, IID_PPV_ARGS(&s.utils))) ||
                 FAILED(create(CLSID_DxcCompiler, IID_PPV_ARGS(&s.compiler)))) {
                 s.why = "dxcompiler.dll did not start";
@@ -98,9 +100,15 @@ ComPtr<ID3DBlob> compile(const std::string& source, const char* entry, const cha
     for (const std::wstring& t : text)
         args.push_back(t.c_str());
 
+    // One compiler per thread: shaders are compiled side by side at start-up,
+    // and a DXC compiler object must not be used by two threads at once.
+    thread_local ComPtr<IDxcCompiler3> threadCompiler;
+    if (!threadCompiler && (!s.create || FAILED(s.create(CLSID_DxcCompiler, IID_PPV_ARGS(&threadCompiler)))))
+        throw std::runtime_error("DXC could not make a compiler for this thread");
+
     DxcBuffer buffer{source.data(), source.size(), DXC_CP_UTF8};
     ComPtr<IDxcResult> result;
-    HRESULT status = s.compiler->Compile(&buffer, args.data(), UINT32(args.size()), nullptr, IID_PPV_ARGS(&result));
+    HRESULT status = threadCompiler->Compile(&buffer, args.data(), UINT32(args.size()), nullptr, IID_PPV_ARGS(&result));
     if (SUCCEEDED(status))
         result->GetStatus(&status);
     ComPtr<IDxcBlob> object;

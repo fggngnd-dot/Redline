@@ -120,6 +120,7 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("graphics.volumetric_light", &s.volumetricLight);
     add("graphics.ray_tracing", &s.rayTracing);
     add("graphics.render_scale", &s.renderScale);
+    add("graphics.dlss", &s.dlss);
     add("debug.live_stats", &s.liveStats);
     add("audio.master", &s.masterVolume);
     add("audio.music", &s.musicVolume);
@@ -143,6 +144,9 @@ std::map<std::string, Field> fields(GameSettings& s)
     add("gameplay.aim_slow_motion", &s.aimSlowMotion);
     add("gameplay.game_speed", &s.gameSpeed);
     add("gameplay.gore", &s.goreLevel);
+    add("gameplay.season_mode", &s.seasonMode);
+    add("gameplay.season_days", &s.seasonDays);
+    add("gameplay.season_month", &s.seasonMonth);
     add("gameplay.action_cameras", &s.actionCameras);
     add("accessibility.subtitles", &s.subtitles);
     add("accessibility.subtitle_size", &s.subtitleSize);
@@ -207,6 +211,7 @@ void clampAll(GameSettings& s)
     s.shadows = std::clamp(s.shadows, 0, 4);
     s.worldDetail = std::clamp(s.worldDetail, 0, 3);
     s.renderScale = std::clamp(s.renderScale, 0, 3);
+    s.dlss = std::clamp(s.dlss, 0, 5);
     s.filmGrain = std::clamp(s.filmGrain, 0.0f, 1.0f);
     s.reflectionStrength = std::clamp(s.reflectionStrength, 0.25f, 1.5f);
     for (float* v : {&s.masterVolume, &s.musicVolume, &s.effectsVolume, &s.dialogueVolume, &s.radioVolume, &s.interfaceVolume,

@@ -89,6 +89,9 @@ struct Environment {
     // Storms and rain where the camera is (the game's weather system sets these):
     glm::vec4 storm{0.0f};           // x storm severity 0..1, y towering cloud 0..1, z stratus deck 0..1, w lightning flash 0..1
     glm::vec4 rainFx{0.0f, 1500.0f, 0.0f, 0.0f}; // x rain rate (mm/h, murk), y cloud base (m), z puddles 0..1, w road water film (mm)
+    // Winter (S1) where the camera is (the game's weather sets these):
+    glm::vec4 snow{0.0f};            // x snowfall (mm/h of water: murk, flakes), y snow on open ground (m), z fresh 0..1, w share of what falls that is snow 0..1
+    glm::vec4 winter{0.0f, 0.0f, 0.0f, 580.0f}; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m: whiter above it)
     ColorGrade grade;                // the filmic curve and colour grade (see ColorGrade)
     // The lake and sea's waves (water milestone 1): Gerstner waves the game's
     // physics reads too (game/src/water/Waves.h), and how much of them reaches
@@ -240,6 +243,10 @@ struct RenderStats {
     float gpuFrameMs = 0.0f;  // all of them together
     float gpuMemoryMB = 0.0f; // video memory the renderer is using, if the API reports it (Direct3D 12)
     float gpuBudgetMB = 0.0f; // how much it may use before Windows starts paging (Direct3D 12)
+    // What the upscaler did this frame: "DLSS Quality", "TAA", "TAA + upscale"...
+    const char* upscaler = "";
+    int renderWidth = 0, renderHeight = 0;   // the world was drawn at this size
+    int outputWidth = 0, outputHeight = 0;   // and shown at this one
 };
 
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
@@ -288,6 +295,17 @@ public:
     // contrast-adaptive sharpening) fills the window. 1 = native.
     float renderScale = 1.0f;
     float upscaleSharpness = 0.5f; // 0 soft .. 1 crisp
+    // NVIDIA DLSS Super Resolution (Direct3D 12 on an NVIDIA RTX card, with
+    // NVIDIA Streamline downloaded at configure time). While on it replaces
+    // temporal AA, the resolution scale above and the sharpening upscaler: the
+    // world is drawn at DLSS's own render size for the mode and DLSS rebuilds
+    // the full-size picture before depth of field, motion blur, bloom and
+    // tone mapping, which then run at the window's size.
+    // dlssMode: 0 off, 1 DLAA (native size, best edges), 2 Quality (67%),
+    // 3 Balanced (58%), 4 Performance (50%), 5 Ultra Performance (33%).
+    int dlssMode = 0;
+    bool dlssSupported = false; // set by the renderer at start: this PC can use DLSS
+    std::string dlssStatus;     // set by the renderer: why not, or which version is running
     // Ray tracing (look step 15, optional): ambient occlusion from real rays
     // against the nearby world instead of the screen-space guess, so shade
     // under cars, in doorways and behind things off screen is right. Needs
@@ -600,6 +618,11 @@ protected:
         uint32_t frame = 0;
         int history = 0; // which of the two history images is last frame's
     } m_taa;
+    // An upscaler that needs the jitter even with temporalAA off (DLSS), and
+    // how many Halton positions to cycle through (8 for TAA; DLSS wants
+    // 8 x (output / render size)^2 so each output pixel still gets 8).
+    bool m_jitterForUpscaler = false;
+    uint32_t m_jitterPhases = 8;
     bool hiddenByOccluders(const DrawEntry& d);
     // Motion vectors without help from the game: each moving copy of a mesh
     // (MeshInstance) is matched to the nearest copy of the same mesh last

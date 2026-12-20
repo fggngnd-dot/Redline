@@ -202,7 +202,7 @@ float halton(uint32_t i, uint32_t base)
 
 CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
 {
-    m_taa.active = temporalAA && size.x > 0 && size.y > 0;
+    m_taa.active = (temporalAA || m_jitterForUpscaler) && size.x > 0 && size.y > 0;
     m_taa.viewProj = camera.projection * camera.view;
     m_taa.camera = camera.position;
     {
@@ -216,8 +216,9 @@ CameraView Renderer::jitterCamera(const CameraView& camera, glm::ivec2 size)
     // A cut (teleport, new camera) or a new size: start the history again.
     const glm::vec3 moved = camera.position - m_taa.prevCamera;
     m_taa.historyValid = m_taa.prevActive && m_taa.prevSize == size && glm::dot(moved, moved) < 15.0f * 15.0f;
-    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel.
-    const uint32_t i = (m_taa.frame % 8u) + 1u;
+    // Halton (2, 3): 8 sub-pixel positions spread evenly over the pixel (more
+    // for DLSS, which spreads them over several output pixels).
+    const uint32_t i = (m_taa.frame % std::max(m_jitterPhases, 1u)) + 1u;
     m_taa.jitter = glm::vec2(halton(i, 2) - 0.5f, halton(i, 3) - 0.5f);
     CameraView out = camera;
     out.projection[2][0] += m_taa.jitter.x * 2.0f / float(size.x);

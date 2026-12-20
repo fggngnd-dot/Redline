@@ -540,7 +540,8 @@ void FrontEnd::buildSettingsTab()
         items.push_back(custom(toggle("Reflections", "Screen-space reflections in glass, paint and puddles (Direct 3D 12).", &s.reflections)));
         items.push_back(withReset(slider("Reflection strength", "How strongly windows, water, car paint and wet streets mirror the world and catch lights. 100% is true to life; lower is softer.", &s.reflectionStrength, 0.25f, 1.5f, 0.05f, percent), def.reflectionStrength));
         items.push_back(custom(toggle("Bloom", "Glow around bright lights.", &s.bloom)));
-        items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture with temporal AA and sharpening: Native, Quality 77%, Balanced 67%, Performance 50%. Big frame-rate gains at 1440p and 4K.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
+        items.push_back(custom(choice("NVIDIA DLSS", "NVIDIA's AI upscaler, on GeForce RTX cards with Direct3D 12: draws fewer pixels and rebuilds a sharper, steadier full-size picture than temporal AA. DLAA keeps the full size for the best edges; Quality 67%, Balanced 58%, Performance 50%, Ultra Performance 33%. Replaces temporal AA and the resolution scale while on; other cards use those instead.", &s.dlss, {"Off", "DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"})));
+        items.push_back(custom(choice("Resolution scale", "Draw the 3D world at fewer pixels and rebuild the full picture with temporal AA and sharpening: Native, Quality 77%, Balanced 67%, Performance 50%. Big frame-rate gains at 1440p and 4K. Not used while DLSS runs.", &s.renderScale, {"Native", "Quality", "Balanced", "Performance"})));
         items.push_back(custom(toggle("Volumetric light", "Sun shafts through the haze between buildings and trees, and halos round street lamps, headlights and signs.", &s.volumetricLight)));
         items.push_back(custom(toggle("Temporal anti-aliasing", "Smooths edges, shimmering windows, wires and grass by blending frames (TAA). Replaces FXAA while on.", &s.temporalAA)));
         items.push_back(custom(toggle("Anti-aliasing", "Smooths jagged edges (FXAA), when temporal anti-aliasing is off.", &s.antiAliasing)));
@@ -658,6 +659,13 @@ void FrontEnd::buildSettingsTab()
         items.push_back(header("ASSISTS"));
         items.push_back(withReset(toggle("Slow motion while aiming", "Time slows down while you aim a weapon, so you have longer to line up a shot.", &s.aimSlowMotion), false));
         items.push_back(withReset(slider("Game speed", "Slows the whole game down: more time to react, everywhere.", &s.gameSpeed, 0.5f, 1.0f, 0.05f, percent), 1.0f));
+        items.push_back(header("SEASONS"));
+        items.push_back(withReset(choice("Seasons", "Your computer's date: it is winter in Shy Town when it is winter where you are. Fast: a whole season passes in a few in-game days. One month: always the same time of year.", &s.seasonMode,
+                                         {"Your computer's date", "Fast seasons", "One month always"}), 0));
+        items.push_back(withReset(slider("Fast season length", "In-game days each season lasts with fast seasons (an in-game day is 48 minutes).", &s.seasonDays, 1.0f, 30.0f, 1.0f,
+                                         [](float v) { return std::to_string(int(v + 0.5f)) + " days"; }), 7.0f));
+        items.push_back(withReset(choice("Month", "The month with \"One month always\".", &s.seasonMonth,
+                                         {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}), 0));
         items.push_back(header("CONTENT"));
         items.push_back(withReset(choice("Action cameras", "When a building comes down, a tank blows or you ram a car, the camera cuts to it for a second or two (sometimes in slow motion), then hands back. You keep control; anything you press ends it.", &s.actionCameras, {"Off", "Rare", "On"}), 2));
         items.push_back(withReset(choice("Blood and gore", "Full: blood pools, severed limbs, crushed heads, exposed bone. Reduced: smaller sprays and pools, no severed limbs or crushed heads. Off: no blood at all.", &s.goreLevel, {"Off", "Reduced", "Full"}), 2));

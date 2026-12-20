@@ -54,6 +54,8 @@ cbuffer FrameConstants : register(b0)
     float4 gWind;            // weather (look step 12): xy wind over the ground (m/s), z rain 0..1, w grass cards' texture layer
     float4 gStorm;           // weather here: x storm severity, y towering cloud, z stratus deck, w lightning flash
     float4 gRainFx;          // x rain rate (mm/h), y cloud base (m), z puddles 0..1, w road water film (mm)
+    float4 gSnow;            // winter S1: x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
+    float4 gWinter;          // winter S1: x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
     float4 gIndoorMin[16];   // rooms with their lights on (camera-relative boxes)
     float4 gIndoorMax[16];
     float4 gIndoorLight[16];
@@ -70,6 +72,7 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z spare, w wind direction (rad)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
+    float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
     TextureLayerParams gLayers[256]; // TextureLibrary::kMaxLayers
 };
 
@@ -307,7 +310,14 @@ float cloudTop() { return cloudBottom() + lerp(1900.0, 7000.0, saturate(gStorm.y
 // Rain murk: Shipley's extinction for rain, 0.16 R^0.74 per km, times 1.25 for
 // the mist and spray a downpour throws up (a 50 mm/h storm hides things past
 // ~800 m). Grey: drops are far bigger than light's wavelengths.
-float rainSigma() { return gRainFx.x > 0.05 ? 0.0002 * pow(gRainFx.x, 0.74) : 0.0; }
+// Snow (winter S1) hides far more for the same water: heavy snow (~2.5 mm/h
+// of water) leaves under ~400 m of sight. Fitted: 0.0035 S^0.82 per metre.
+float rainSigma()
+{
+    float s = gRainFx.x > 0.05 ? 0.0002 * pow(gRainFx.x, 0.74) : 0.0;
+    if (gSnow.x > 0.02) s += 0.0035 * pow(gSnow.x, 0.82);
+    return s;
+}
 
 // Rain sheets: a downpour comes in curtains of heavier and lighter rain that
 // the wind sweeps past (the "sheets" you see crossing a road or a field). The
@@ -798,6 +808,7 @@ struct LitVSOut
     nointerpolation int layer : LAYER;
     nointerpolation float4 params : DRAWPARAMS;
     nointerpolation float fade : FADE; // MeshInstance::fade (dithered detail-level cross-fade)
+    nointerpolation float noSnow : NOSNOW; // 1: skinned (people): no snow from the ground's cover
     float4 curClip : CURCLIP;   // unjittered, this frame (motion vectors)
     float4 prevClip : PREVCLIP; // where this point was on last frame's screen
 };
@@ -805,8 +816,11 @@ struct LitVSOut
 LitVSOut LitVS(VSIn i)
 {
     LitVSOut o;
+    float2 uvOut = i.uv;
+    o.noSnow = 0.0;
 #ifdef SKINNED
     skinVertex(i);
+    o.noSnow = 1.0; // people (skinned) don't wear the ground's snow
 #endif
     o.rel = instancePlace(i, i.pos);
     o.nrm = instanceRotate(i, i.nrm);
@@ -825,15 +839,28 @@ LitVSOut LitVS(VSIn i)
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
         const float3 box = float3(36.0, 24.0, 36.0);
-        float3 vel = float3(gWind.x * 0.8, -9.5, gWind.y * 0.8);
+        // Winter S1: a share of them (gSnow.w) are snowflakes instead, drifting
+        // down at ~1 m/s, tumbling side to side, drawn as soft round flakes.
+        bool flake = frac(i.col.r * 97.13 + 0.31) < gSnow.w;
+        float3 vel = flake ? float3(gWind.x * 0.9, -1.1, gWind.y * 0.9) : float3(gWind.x * 0.8, -9.5, gWind.y * 0.8);
         float3 seed = i.pos / box + 0.5;
         float3 p = (frac(seed + (vel * gTime - gCameraPos) / box) - 0.5) * box; // camera-relative
-        float3 dir = normalize(vel);
         float d = max(length(p), 1e-3);
         float3 toCam = -p / d;
-        float3 side = cross(dir, toCam);
-        side = length(side) > 1e-4 ? normalize(side) : float3(1.0, 0.0, 0.0);
-        o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
+        if (flake) {
+            float ph = i.col.r * 61.7;
+            p += float3(sin(gTime * 1.3 + ph), 0.0, cos(gTime * 1.1 + ph * 1.7)) * 0.35;
+            float3 right = normalize(cross(float3(0.0, 1.0, 0.0), toCam) + float3(1e-4, 0.0, 0.0));
+            float3 up = cross(toCam, right);
+            float size = 0.016 + 0.012 * frac(ph) + d * 0.0016; // clumped flakes (2-3 cm, blurred by their fall), never under ~2 pixels
+            o.rel = p + (right * i.uv.x + up * (i.uv.y * 2.0 - 1.0)) * size;
+            uvOut = float2(i.uv.x, i.uv.y * 2.0 - 1.0 + 10.0); // y > 5 tells the pixel shader it's a flake
+        } else {
+            float3 dir = normalize(vel);
+            float3 side = cross(dir, toCam);
+            side = length(side) > 1e-4 ? normalize(side) : float3(1.0, 0.0, 0.0);
+            o.rel = p + dir * (0.55 * i.uv.y) + side * (0.006 + d * 0.0012) * i.uv.x;
+        }
         o.nrm = toCam;
         if (i.col.r >= gWind.z)
             o.rel = float3(0.0, -1000.0, 0.0); // not raining this hard: put away
@@ -854,7 +881,7 @@ LitVSOut LitVS(VSIn i)
     o.fade = i.instExtra.y;
     o.albedo = pow(abs(i.col), 2.2); // sRGB -> linear
     o.rawColor = i.col;
-    o.uv = i.uv;
+    o.uv = uvOut;
     o.mat = (uint)(i.mat + 0.5);
     o.layer = (int)floor(i.layer + 0.5);
 #ifdef PROBE
@@ -888,9 +915,9 @@ void sampleSet(int layer, float2 uvMetres, out float3 albedo, out float2 nxy, ou
 {
     TextureLayerParams lp = gLayers[layer];
     float3 tc = float3(uvMetres * lp.uvScale, layer);
-    albedo = tAlbedo.Sample(sAniso, tc).rgb;
-    nxy = (tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0) * lp.normalStrength;
-    arm = tArm.Sample(sAniso, tc).rgb;
+    albedo = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb;
+    nxy = (tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0) * lp.normalStrength;
+    arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
     arm.g *= lp.roughness;
 }
 
@@ -1294,13 +1321,13 @@ LitOut LitPS(LitVSOut i)
         TextureLayerParams lp = gLayers[i.layer];
         float2 tuv = i.uv * lp.uvScale;
         float3 tc = float3(tuv, i.layer);
-        float3 a = tAlbedo.Sample(sAniso, tc).rgb; // BC1 sRGB: already linear here
+        float3 a = tAlbedo.SampleBias(sAniso, tc, gUpscale.x).rgb; // BC1 sRGB: already linear here
         albedo *= a;
-        float2 nxy = tNormalMap.Sample(sAniso, tc).xy * 2.0 - 1.0;
+        float2 nxy = tNormalMap.SampleBias(sAniso, tc, gUpscale.x).xy * 2.0 - 1.0;
         nxy *= lp.normalStrength;
         float3 tn = float3(nxy, sqrt(saturate(1.0 - dot(nxy, nxy))));
         N = perturbNormal(N, P, tuv, tn);
-        float3 arm = tArm.Sample(sAniso, tc).rgb;
+        float3 arm = tArm.SampleBias(sAniso, tc, gUpscale.x).rgb;
         texAO = lerp(1.0, arm.r, 0.8);
         roughness = saturate(arm.g * lp.roughness);
         metal = saturate(arm.b * lp.metalness);
@@ -1311,6 +1338,8 @@ LitOut LitPS(LitVSOut i)
         if (i.mat == MAT_DECAL) {
             // Soft edges: dithered against how much shows (temporal AA smooths it), fading far off.
             float show = arm.r * (1.0 - smoothstep(80.0, 120.0, length(i.rel)));
+            // Filled in (snow tracks): the whole part of u, 0..15 sixteenths (the atlas wraps).
+            show *= 1.0 - saturate(floor(i.uv.x) / 16.0);
             if (show <= hash12(i.svPos.xy + frac(gTime * 13.7) * 97.0) * 0.98 + 0.01) discard;
             texAO = 1.0;
         }
@@ -1454,10 +1483,13 @@ LitOut LitPS(LitVSOut i)
         wet = 0.0;
         textured = false;
     } else if (i.mat == MAT_TERRAIN) {
-        // Grass (or paving), rock and sand, blended per vertex; snow up high.
+        // Grass (or paving), rock and sand, blended per vertex by height (the
+        // rock's high points break through the grass first, sand fills the
+        // hollows), a floor of leaves and moss under the woods, snow up high.
         float rockW = saturate(i.uv.y);
         float sandW = saturate(i.rawColor.r);
         float lush = saturate(i.rawColor.g);
+        float floorW = saturate(i.rawColor.b);
         int layerPair = (int)(i.uv.x + 0.5);
         int rockL = layerPair % 256, sandL = layerPair / 256;
         float2 guv = P.xz;
@@ -1469,17 +1501,56 @@ LitOut LitPS(LitVSOut i)
             sampleSet(i.layer, guv, gA, gN, gM);
             sampleSet(rockL, ruv, rA, rN, rM);
             sampleSet(sandL, guv, sA, sN, sM);
+            // Cliffs: blend all three projections of the rock, so faces that
+            // turn between them don't smear or seam.
+            if (N.y < 0.9 && rockW > 0.02) {
+                float3 bw = pow(abs(N), 4.0);
+                bw /= bw.x + bw.y + bw.z;
+                float3 aX, aY, aZ, mX, mY, mZ;
+                float2 nT;
+                sampleSet(rockL, P.zy, aX, nT, mX);
+                sampleSet(rockL, P.xz, aY, nT, mY);
+                sampleSet(rockL, P.xy, aZ, nT, mZ);
+                rA = aX * bw.x + aY * bw.y + aZ * bw.z;
+                rM = mX * bw.x + mY * bw.y + mZ * bw.z;
+            }
             // A second, much larger repeat of the grass hides the tiling.
             float3 big = tAlbedo.Sample(sAniso, float3(guv * gLayers[i.layer].uvScale * 0.11, i.layer)).rgb;
             gA *= clamp(luminance(big) / max(luminance(gA), 0.02), 0.6, 1.5) * 0.5 + 0.5;
         }
+        float gLum = luminance(gA);
         // The grass photo is a leafy, autumn brown: keep its detail, but
         // colour it summer green (yellower where it's dry).
-        gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(luminance(gA) / 0.2, 0.45, 1.7);
+        gA = lerp(float3(0.15, 0.17, 0.05), float3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // The forest floor: brown leaf litter with green moss in the damp,
+        // patchy at the wood's edge.
+        float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
+        if (fw > 0.0) {
+            float moss = smoothstep(0.45, 0.8, valueNoise(P.xz * 0.23) * 0.7 + valueNoise(P.xz * 1.7) * 0.3);
+            float3 litter = lerp(float3(0.12, 0.085, 0.052), float3(0.06, 0.08, 0.035), moss) * clamp(gLum / 0.2, 0.55, 1.5);
+            litter *= 0.85 + 0.3 * valueNoise(P.xz * 0.6);
+            // From far off the floor between the (thinned) distant trees would
+            // read as bare earth: there it takes the canopy's shaded green.
+            litter = lerp(litter, float3(0.045, 0.06, 0.028), smoothstep(250.0, 700.0, length(P - gCameraPos)));
+            gA = lerp(gA, litter, fw);
+            gM.g = lerp(gM.g, 0.95, fw);
+        }
+        // Rocky ground is mottled by lichen and weather at a scale the photo can't hold.
+        rA *= 0.82 + 0.36 * valueNoise(P.xz * 0.045 + P.y * 0.03);
         float edge = valueNoise(P.xz * 0.15) * 0.3 - 0.15;
         rockW = saturate(rockW + edge * step(0.02, rockW));
         float wS = sandW, wR = rockW * (1.0 - sandW), wG = (1.0 - rockW) * (1.0 - sandW);
+        // Height blend: the material standing proudest wins where they meet
+        // (the texture's ambient occlusion stands in for its height).
+        float hG = gM.r * 0.5 + 0.2, hR = rM.r * 0.7 + 0.25 * valueNoise(P.xz * 0.8), hS = sM.r * 0.35 + 0.1;
+        float bG = wG + hG * step(0.001, wG), bR = wR + hR * step(0.001, wR), bS = wS + hS * step(0.001, wS);
+        float top = max(bG, max(bR, bS)) - 0.22;
+        wG = max(bG - top, 0.0) * step(0.001, wG);
+        wR = max(bR - top, 0.0) * step(0.001, wR);
+        wS = max(bS - top, 0.0) * step(0.001, wS);
+        float wSum = max(wG + wR + wS, 1e-4);
+        wG /= wSum; wR /= wSum; wS /= wSum;
         albedo = gA * wG + rA * wR + sA * wS;
         float2 nxy = gN * wG + rN * wR + sN * wS;
         float3 arm = gM * wG + rM * wR + sM * wS;
@@ -1509,8 +1580,8 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.02, puddle);
         N = normalize(lerp(N, float3(0, 1, 0), puddle));
     } else if (i.mat == MAT_RAIN) {
-        albedo = float3(0.55, 0.58, 0.62);
-        roughness = 0.2;
+        albedo = i.uv.y > 5.0 ? float3(0.9, 0.92, 0.95) : float3(0.55, 0.58, 0.62); // snowflake or raindrop
+        roughness = i.uv.y > 5.0 ? 0.9 : 0.2;
         textured = false;
     } else if (i.mat == MAT_CONCRETE) {
         if (!textured) {
@@ -1621,6 +1692,62 @@ LitOut LitPS(LitVSOut i)
             applyGrime(albedo, roughness, groundGrime(P));
         }
     }
+    // Winter (S1): slush and black ice on the roads, then snow on whatever faces
+    // up outdoors (not people, glass, lights or water). Deeper snow buries more:
+    // a dusting leaves the grass and dark ground showing in drifts, ~8 cm covers it.
+    if (i.mat == MAT_ASPHALT && !wall && (gWinter.y > 0.001 || gWinter.z > 0.001)) {
+        float n = valueNoise(P.xz * 0.5);
+        float sl = gWinter.y * smoothstep(0.2, 0.6, n * 0.6 + valueNoise(P.xz * 2.3) * 0.4 + gWinter.y * 0.3);
+        albedo = lerp(albedo, float3(0.2, 0.18, 0.16), sl * 0.85); // grey-brown slush
+        roughness = lerp(roughness, 0.18, sl);
+        mirror = max(mirror, sl * 0.35);
+        wet = max(wet, sl);
+        float ic = gWinter.z * smoothstep(0.35, 0.65, valueNoise(P.xz * 0.3) + 0.3 * gWinter.z);
+        albedo *= 1.0 - 0.35 * ic; // black ice: the dark road under a glaze
+        roughness = lerp(roughness, 0.04, ic);
+        mirror = max(mirror, ic * 0.7);
+        N = normalize(lerp(N, float3(0.0, 1.0, 0.0), ic));
+    }
+    bool snowable = i.noSnow < 0.5 && !pane && !grassDraw &&
+        (i.mat == MAT_PLAIN || i.mat == MAT_FACADE || i.mat == MAT_ASPHALT || i.mat == MAT_CONCRETE ||
+         i.mat == MAT_FOLIAGE || i.mat == MAT_PAINT || i.mat == MAT_METAL || i.mat == MAT_TERRAIN || leaves);
+    if (snowable && N.y > 0.25 && (gSnow.y > 0.0005 || P.y > gWinter.w - 120.0) &&
+        !any(indoorLight(i.rel) > 0.0)) {
+        float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
+        float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
+        // Up the Ironbacks it stays white above the season's snow line.
+        float mtn = smoothstep(gWinter.w, gWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
+        float depth = max(gSnow.y, mtn * 0.3);
+        float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * smoothstep(0.5, 0.85, N.y);
+        bool road = i.mat == MAT_ASPHALT;
+        // Pavements at street level get shovelled, salted and trodden: a wandering
+        // bare strip, grey trampled snow either side, white only along the edges.
+        if (i.mat == MAT_CONCRETE && P.y < 30.0) {
+            float path = smoothstep(0.35, 0.6, valueNoise(P.xz * 0.35) * 0.7 + n3 * 0.3);
+            cover *= lerp(0.08, 1.0, path);
+        }
+        if (road) // what's left on the road after the plows and tyres: packed patches, bare ruts
+            cover = min(cover, gWinter.x * smoothstep(0.25, 0.75, n1 * 0.7 + n3 * 0.3 + gWinter.x * 0.5));
+        float fresh = clamp(gSnow.z, 0.0, 1.0);
+        float3 snowCol = lerp(float3(0.62, 0.63, 0.66), float3(0.88, 0.9, 0.94), fresh * 0.7 + 0.3) * (0.92 + 0.08 * n3);
+        if (road) snowCol = lerp(float3(0.5, 0.49, 0.48), snowCol, 0.45); // packed and tyre-grey
+        // Trees: snow sits on the tops of the boughs, the dark needles and
+        // leaves show beneath (the trees' own snow-laden look comes with them).
+        if (leaves || i.mat == MAT_FOLIAGE) cover *= 0.55 * smoothstep(0.6, 0.9, N.y);
+        if (road) cover *= 0.85;
+        // Fresh snow glitters: single ice crystals catch the light as you move.
+        float glint = fresh * step(0.985, hash12(floor(P.xz * 180.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
+        albedo = lerp(albedo, snowCol, cover);
+        roughness = lerp(roughness, lerp(0.72, 0.2, glint), cover);
+        metal = lerp(metal, 0.0, cover);
+        mirror *= 1.0 - cover;
+        f0s = lerp(f0s, 0.02 + 0.4 * glint, cover);
+        N = normalize(lerp(N, float3(0.0, 1.0, 0.0), cover * 0.6));
+        texAO = lerp(texAO, 1.0, cover * 0.5);
+        wet *= 1.0 - cover;
+    }
+    // Wild grass sinks into deep snow.
+    if (grassDraw && gSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, gSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
     if (gWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
         float2 rg = rainRipples(P.xz, gTime) * gWind.z * wet * (1.0 - smoothstep(10.0, 25.0, dist));
@@ -1795,7 +1922,9 @@ LitOut LitPS(LitVSOut i)
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = saturate(abs(dot(N, V)));
         paneAlpha = saturate(drawParams.x) * smoothstep(0.0, 0.7, nv);
-        if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends
+        if (i.mat == MAT_RAIN && i.uv.y > 5.0) // a snowflake: a soft round blob
+            paneAlpha = min(saturate(drawParams.x * 4.5), 0.95) * (1.0 - smoothstep(0.3, 1.0, length(float2(i.uv.x, i.uv.y - 10.0))));
+        else if (i.mat == MAT_RAIN) // a streak: soft across, fading at both ends
             paneAlpha = saturate(drawParams.x) * (1.0 - abs(i.uv.x)) * sin(saturate(i.uv.y) * 3.1416);
         reflectWeight = 0.0;
     } else if (pane) {
@@ -2144,7 +2273,9 @@ float dofCoc(float depth, float2 uv)
 float4 DofPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
-    float depthC = tSrc1.Load(px).r;
+    // Depth by UV, not pixel: after DLSS this pass runs at the window's size
+    // while depth stays at the render size.
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
     float centreCoc = dofCoc(depthC, i.uv);
     float3 sum = tSrc0.Load(px).rgb;
     float total = 1.0;
@@ -2171,10 +2302,12 @@ float4 DofPS(FullscreenOut i) : SV_Target
 // motion covers it (a cheap form of McGuire et al. 2012), with nearer
 // surfaces winning. t0 = HDR scene, t1 = depth, t2 = motion (uv per frame;
 // zero on the sky, which follows the camera's turn instead).
-float2 motionAt(int3 px, float2 uv, float depth)
+// (By UV, not pixel: after DLSS this runs at the window's size, depth and
+// motion stay at the render size.)
+float2 motionAt(float2 uv, float depth)
 {
     if (depth > 0.0)
-        return tSrc2.Load(px).rg;
+        return tSrc2.SampleLevel(sPoint, uv, 0).rg;
     float4 prev = mul(gPrevViewProj, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     float4 cur = mul(gViewProjNoJitter, float4(normalize(relFromDepth(uv, 1.0)), 0.0));
     return (cur.xy / cur.w - prev.xy / prev.w) * float2(0.5, -0.5);
@@ -2183,8 +2316,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
 {
     int3 px = int3(i.pos.xy, 0);
     float3 centre = tSrc0.Load(px).rgb;
-    float depthC = tSrc1.Load(px).r;
-    float2 v = motionAt(px, i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
+    float depthC = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    float2 v = motionAt(i.uv, depthC) * gScreenSize * gCamera.x; // pixels the shutter sees
     float len = length(v);
     if (len < 0.5 || gCamera.z < 0.5)
         return float4(centre, 1.0);
@@ -2198,9 +2331,8 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
     [unroll] for (int k = 0; k < 12; ++k) {
         float t = ((k + 0.5 + jitter) / 12.0) - 0.5; // -0.5 .. 0.5 along the motion
         float2 uv = i.uv + v * t * gInvScreenSize;
-        int3 sp = int3(uv * gScreenSize, 0);
-        float depthS = tSrc1.Load(sp).r;
-        float lenS = length(motionAt(sp, uv, depthS) * gScreenSize * gCamera.x);
+        float depthS = tSrc1.SampleLevel(sPoint, uv, 0).r;
+        float lenS = length(motionAt(uv, depthS) * gScreenSize * gCamera.x);
         float d = abs(t) * len;
         float front = saturate((depthS - depthC) * 4000.0 + 0.5); // reversed Z: bigger = nearer
         float w = front * saturate(1.0 - d / max(lenS, 1e-3) + 0.5) + (1.0 - front) * saturate(1.0 - d / len + 0.5);
@@ -2208,6 +2340,23 @@ float4 MotionBlurPS(FullscreenOut i) : SV_Target
         total += w;
     }
     return float4(sum / total, 1.0);
+}
+
+// DLSS's motion vectors (Streamline.h): for every pixel, where it was last
+// frame minus where it is now, in UV units (y down), the sky's included
+// (from the camera's turn; the scene pass leaves it at zero). Render size.
+// t1 = depth, t2 = motion.
+float4 DlssMotionPS(FullscreenOut i) : SV_Target
+{
+    float depth = tSrc1.SampleLevel(sPoint, i.uv, 0).r;
+    return float4(-motionAt(i.uv, depth), 0.0, 1.0);
+}
+
+// A plain bilinear stretch of t0 over this target: DLSS's stand-in when it
+// is emulated (REDLINE_DLSS_EMULATE, CI) or has just failed.
+float4 StretchPS(FullscreenOut i) : SV_Target
+{
+    return float4(tSrc0.SampleLevel(sLinear, i.uv, 0).rgb, 1.0);
 }
 
 // Auto exposure, 1: the brightness of 32 x 16 patches of the screen, each

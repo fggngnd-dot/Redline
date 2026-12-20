@@ -1,7 +1,7 @@
 #pragma once
 // The shape of the State of Kaskaw: the mainland's outline and every island
 // off its coasts, as authored data in world metres (x east, y south; the
-// world spans -7488..7488 on both axes; Shy Town's Ring is near 945, -516).
+// world spans -9984..9984 on both axes since the 20 km grow; Shy Town's Ring is near 945, -516).
 //
 // The outline borrows Illinois's logic, not its literal border: a straighter
 // north shore, a long west coast bulging out where the Ironback Mountains
