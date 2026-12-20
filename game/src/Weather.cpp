@@ -65,6 +65,10 @@ void applyWeather(const weather::WeatherHere& here, const weather::GroundWater& 
         if (const weather::WeatherSystem* w = activeWeather())
             line = w->snowLine();
         env.winter = glm::vec4(roadCover, slush, std::clamp(ground.ice, 0.0f, 1.0f), line);
+        // Winter S7: the grass's season, hoar frost, frozen puddles.
+        const float green = activeWeather() ? activeWeather()->grassGreen() : 1.0f;
+        env.season = glm::vec4(green, std::clamp(ground.frost, 0.0f, 1.0f),
+                               std::clamp(ground.puddleIce, 0.0f, 1.0f) * smooth(0.0f, 0.3f, ground.puddles + 0.15f), 0.0f);
         if (murk > 0.05f) {
             // Snow light: the cloud deck and the white ground bounce light around,
             // flat and shadowless; the snow murk is bright, not grey.

@@ -1,4 +1,5 @@
 #include "WeatherSystem.h"
+#include "Breath.h"
 
 #include <algorithm>
 #include <cctype>
@@ -222,6 +223,14 @@ int monthOfDay(float day)
 } // namespace
 
 float WeatherSystem::normalTemperature(float dayOfYear) { return yearCurve(kMeanC, dayOfYear); }
+
+float WeatherSystem::grassGreen() const
+{
+    // Cool-season grass grows above ~5 C soil: the last fortnight's mean air
+    // temperature (the normal, nudged by this spell's anomaly) is the switch.
+    const float lately = normalTemperature(m_day - 12.0f) + 0.5f * m_anomaly;
+    return smooth(3.5f, 11.0f, lately);
+}
 
 void WeatherSystem::setMonth(int m)
 {
@@ -782,8 +791,47 @@ void WeatherSystem::stepGround(float dtw, float hour)
             g.film += (target - g.film) * std::min(1.0f, dtw / (target > g.film ? 90.0f : 240.0f));
             g.storage = std::max(0.0f, g.storage + mm - g.storage * dtw / (6.0f * 3600.0f) - 2.0f * dtw / 3600.0f);
             stepSnow(g, w, urbanAt({p.x, p.z}), dtw, sun);
+            stepFrost(g, w, dtw, day ? sunUp : 0.0f);
             g.fallen += std::max(w.snowRate, 0.0f) / 3600.0f * dtw;
         }
+}
+
+// ---- Hoar frost and frozen puddles (winter S7) ---------------------------------
+//
+// On a clear, calm night grass and roofs radiate their heat to the sky and
+// cool several degrees below the air (up to ~5 C under a clear sky with no
+// wind; cloud and wind mix the warmth back down). When they fall below both
+// freezing and the dew point, the air's vapour deposits straight onto them as
+// ice crystals: hoar frost, building over a few hours toward dawn. The
+// morning sun takes it off in an hour or two (longer in shade, never on a
+// grey sub-zero day until it warms); rain washes it off, snow buries it.
+// Puddles freeze over in a few hours below -1 C and thaw above +1 C.
+void WeatherSystem::stepFrost(GroundWater& g, const WeatherHere& w, float dtw, float sunUp)
+{
+    const float T = w.temperature;
+    const float wind = glm::length(glm::vec2(w.wind.x, w.wind.z));
+    const float clear = 1.0f - std::clamp(w.cloudCover, 0.0f, 1.0f);
+    const float radiate = (sunUp > 0.05f ? 0.0f : 5.0f) * std::pow(clear, 1.5f) * (1.0f - smooth(1.5f, 6.0f, wind));
+    const float surface = T - radiate;
+    // Near the ground the night air cools with the grass under it, so its
+    // relative humidity climbs toward dawn on clear, still nights (typically
+    // 85-95 % at sunrise in a Midwest winter) even when the afternoon was dry.
+    float rh = outsideHumidity(w);
+    if (sunUp <= 0.05f)
+        rh = std::max(rh, 0.8f + 0.12f * clear * (1.0f - smooth(1.5f, 6.0f, wind)));
+    const float dewPoint = T - (1.0f - rh) * 100.0f / 5.0f; // Lawrence's rule of thumb
+    const float hours = dtw / 3600.0f;
+    if (w.rainRate > 0.1f || g.snowDepth > 0.02f) {
+        g.frost = std::max(0.0f, g.frost - hours * 3.0f);
+    } else if (surface < 0.0f && surface < dewPoint + 0.5f) {
+        g.frost = std::min(1.0f, g.frost + hours / 3.0f * smooth(0.0f, 2.5f, dewPoint + 0.5f - surface));
+    } else {
+        g.frost = std::max(0.0f, g.frost - hours * (sunUp * (1.0f - 0.7f * w.cloudCover) * 1.2f + (T > 1.0f ? 1.5f : 0.05f)));
+    }
+    if (T < -1.0f)
+        g.puddleIce = std::min(1.0f, g.puddleIce + hours / 3.0f * std::clamp(-T / 3.0f, 0.3f, 2.5f));
+    else if (T > 1.0f)
+        g.puddleIce = std::max(0.0f, g.puddleIce - hours / 1.5f * std::clamp(T / 2.0f, 0.5f, 3.0f) - hours * sunUp);
 }
 
 // ---- Snow on the ground and the roads (winter S1) -----------------------------
@@ -951,6 +999,37 @@ void WeatherSystem::settleSnow(float depth)
             g.berm = g.snowWater * (city ? 0.9f : 0.6f);
             g.ice = 0.0f;
             g.wet = std::max(g.wet, city ? 0.6f : 0.2f);
+        }
+}
+
+void WeatherSystem::settleFrost(float hour, float puddles)
+{
+    const float h = m_geo.halfSize;
+    const float tile = 2.0f * h / kTiles;
+    const float dtw = 1200.0f; // 20-minute steps over the last ten hours
+    for (int z = 0; z < kTiles; ++z)
+        for (int x = 0; x < kTiles; ++x) {
+            GroundWater& g = m_ground[z * kTiles + x];
+            glm::vec3 p{-h + (float(x) + 0.5f) * tile, 0.0f, -h + (float(z) + 0.5f) * tile};
+            if (m_geo.groundHeight)
+                p.y = m_geo.groundHeight({p.x, p.z});
+            WeatherHere w = at(p);
+            if (puddles >= 0.0f)
+                g.puddles = std::max(g.puddles, puddles);
+            g.frost = 0.0f;
+            g.puddleIce = 0.0f;
+            const float now = w.temperature;
+            for (int k = 30; k > 0; --k) {
+                float hr = std::fmod(hour - float(k) * dtw / 3600.0f + 48.0f, 24.0f);
+                const bool day = hr > 6.5f && hr < 19.5f;
+                const float sunUp = day ? std::sin(std::clamp((hr - 6.5f) / 13.0f, 0.0f, 1.0f) * kPi) : 0.0f;
+                // The air through the night: the day's swing (~8 C in a Midwest
+                // winter, less under cloud) around where it stands now.
+                const float swing = 4.0f * (1.0f - 0.6f * std::clamp(w.cloudCover, 0.0f, 1.0f));
+                const auto shape = [](float t) { return -std::cos((t - 3.0f) / 24.0f * 2.0f * kPi); }; // low ~3-6 AM, high ~3 PM
+                w.temperature = now + swing * (shape(hr) - shape(std::fmod(hour + 24.0f, 24.0f)));
+                stepFrost(g, w, dtw, sunUp);
+            }
         }
 }
 

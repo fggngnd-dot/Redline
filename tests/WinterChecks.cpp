@@ -715,6 +715,57 @@ int main()
     trackChecks();
     plowMarkChecks();
 
+    std::printf("Seasons on the ground (S7)\n");
+    {
+        WeatherSystem w(7, geo());
+        w.setDayOfYear(20.0f);
+        const float jan = w.grassGreen();
+        w.setDayOfYear(196.0f);
+        const float jul = w.grassGreen();
+        w.setDayOfYear(85.0f);
+        const float lateMar = w.grassGreen();
+        w.setDayOfYear(130.0f);
+        const float may = w.grassGreen();
+        w.setDayOfYear(345.0f);
+        const float dec = w.grassGreen();
+        check(jan < 0.05f && dec < 0.1f, "the grass is dormant straw in January and mid-December", jan + dec);
+        check(jul > 0.95f, "and lush in July", jul);
+        check(lateMar < 0.2f && may > 0.8f, "it greens up between late March and May", may - lateMar);
+
+        auto night = [](float t, float cloud, float wind, float hours, GroundWater g = {}) {
+            WeatherHere h;
+            h.temperature = t;
+            h.cloudCover = cloud;
+            h.wind = glm::vec3(wind, 0.0f, 0.0f);
+            for (int i = 0; i < int(hours * 6.0f); ++i)
+                WeatherSystem::stepFrost(g, h, 600.0f, 0.0f);
+            return g;
+        };
+        const GroundWater clearCalm = night(-3.0f, 0.05f, 1.0f, 8.0f);
+        check(clearCalm.frost > 0.8f, "a clear, still night at -3 C leaves a white frost by dawn", clearCalm.frost);
+        check(night(-3.0f, 0.95f, 1.0f, 8.0f).frost < 0.3f, "under thick cloud, little or none", night(-3.0f, 0.95f, 1.0f, 8.0f).frost);
+        check(night(-3.0f, 0.05f, 9.0f, 8.0f).frost < 0.3f, "nor in a stiff wind", night(-3.0f, 0.05f, 9.0f, 8.0f).frost);
+        check(night(2.0f, 0.05f, 1.0f, 8.0f).frost > 0.3f, "a clear calm +2 C night can still frost the grass (it radiates below the air)",
+              night(2.0f, 0.05f, 1.0f, 8.0f).frost);
+        GroundWater morning = clearCalm;
+        WeatherHere sunny;
+        sunny.temperature = -1.0f;
+        sunny.cloudCover = 0.1f;
+        for (int i = 0; i < 12; ++i)
+            WeatherSystem::stepFrost(morning, sunny, 600.0f, 0.6f);
+        check(morning.frost < 0.15f, "two hours of morning sun takes it off", morning.frost);
+        GroundWater wet;
+        wet.puddles = 0.8f;
+        const GroundWater frozen = night(-6.0f, 0.9f, 4.0f, 6.0f, wet);
+        check(frozen.puddleIce > 0.9f, "puddles freeze over in a few hours at -6 C", frozen.puddleIce);
+        GroundWater thaw = frozen;
+        WeatherHere mild;
+        mild.temperature = 5.0f;
+        for (int i = 0; i < 12; ++i)
+            WeatherSystem::stepFrost(thaw, mild, 600.0f, 0.3f);
+        check(thaw.puddleIce < 0.1f, "and thaw in a couple of hours at +5 C", thaw.puddleIce);
+    }
+
     if (g_failures == 0)
         std::printf("All winter checks passed\n");
     else

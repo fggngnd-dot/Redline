@@ -31,6 +31,7 @@ uniform vec4 uRainFx;  // x rain rate (mm/h), y cloud base (m), z puddles 0..1, 
 // snow (~0.5 mm/h) leaves ~1.5 km. Fitted: 0.0035 S^0.82 per metre.
 uniform vec4 uSnow;   // x snowfall (mm/h of water), y snow on open ground (m), z fresh 0..1, w snow share of what falls
 uniform vec4 uWinter; // x snow on the roads 0..1, y slush 0..1, z black ice 0..1, w snow line (m)
+uniform vec4 uSeason; // winter S7: x grass green 0..1 (0 dormant), y hoar frost 0..1, z frozen puddles 0..1
 float rainSigma()
 {
     float s = uRainFx.x > 0.05 ? 0.0002 * pow(uRainFx.x, 0.74) : 0.0;
@@ -1504,6 +1505,15 @@ void main()
         // colour it summer green (yellower where it's dry).
         gA = mix(vec3(0.15, 0.17, 0.05), vec3(0.07, 0.15, 0.035), lush) * clamp(gLum / 0.2, 0.45, 1.7);
         gA *= 0.8 + 0.4 * valueNoise(P.xz * 0.011);
+        // Winter S7: the season. Kaskaw's lawns and meadows go dormant after the
+        // hard freezes (straw and buff, a little faded green in the low damp
+        // spots) and green up again in April (uSeason.x: 0 dormant .. 1 lush).
+        {
+            float green = clamp(uSeason.x + (valueNoise(P.xz * 0.05) - 0.5) * 0.3 * (1.0 - uSeason.x) * uSeason.x * 4.0, 0.0, 1.0);
+            vec3 straw = mix(vec3(0.21, 0.17, 0.10), vec3(0.15, 0.14, 0.08), lush * 0.6 + valueNoise(P.xz * 0.3) * 0.4) *
+                         clamp(gLum / 0.2, 0.5, 1.6);
+            gA = mix(straw, gA, smoothstep(0.0, 1.0, green));
+        }
         // The forest floor: brown leaf litter with green moss in the damp,
         // patchy at the wood's edge.
         float fw = floorW * smoothstep(0.2, 0.6, floorW + (valueNoise(P.xz * 0.09) - 0.5) * 0.7);
@@ -1599,6 +1609,20 @@ void main()
         mirror = max(mirror, puddle * 0.9);
         roughness = mix(roughness, 0.02, puddle);
         N = normalize(mix(N, vec3(0, 1, 0), puddle));
+        // Winter S7: frozen puddles: cloudy grey-white ice in the same low
+        // spots, cracked where it's been stepped and driven on, a white rim of
+        // air bubbles where it froze in from the edge.
+        if (uSeason.z > 0.001) {
+            float hollow = valueNoise(P.xz * 0.22) * 0.7 + n * 0.3;
+            float fz = smoothstep(0.58, 0.64, hollow + uSeason.z * 0.06) * uSeason.z;
+            float rim = smoothstep(0.58, 0.6, hollow) * (1.0 - smoothstep(0.6, 0.63, hollow));
+            float cr = 1.0 - smoothstep(0.004, 0.02, iceCrack(P.xz, 0.6));
+            vec3 iceA = mix(vec3(0.16, 0.18, 0.2), vec3(0.6, 0.64, 0.68), clamp(0.25 + 0.35 * valueNoise(P.xz * 3.1) + 0.6 * cr + rim, 0.0, 1.0));
+            albedo = mix(albedo, iceA, fz);
+            mirror = mix(mirror, 0.4 * (1.0 - cr), fz);
+            roughness = mix(roughness, 0.1 + 0.4 * cr, fz);
+            N = normalize(mix(N, vec3(0, 1, 0), fz));
+        }
     } else if (vMaterial == MAT_RAIN) {
         albedo = vUV.y > 5.0 ? vec3(0.9, 0.92, 0.95) : vec3(0.55, 0.58, 0.62); // snowflake or raindrop
         roughness = vUV.y > 5.0 ? 0.9 : 0.2;
@@ -1615,6 +1639,11 @@ void main()
     } else if (leaves) {
         // Leaves deeper inside the crown get less sky (vertex colour carries it).
         roughness = grassDraw ? 0.85 : 0.55; // a meadow is matte
+        if (grassDraw && uSeason.x < 0.999) {
+            // Dormant meadow grass (winter S7): the blades bleach to straw.
+            float l = luminance(albedo);
+            albedo = mix(vec3(0.58, 0.48, 0.30) * l * 1.7, albedo, smoothstep(0.0, 1.0, uSeason.x));
+        }
         f0s = grassDraw ? 0.02 : 0.03;
     } else if (strands) {
         // Hair's sheen comes from the strand highlights below, not the sky.
@@ -1742,7 +1771,10 @@ void main()
         float n1 = valueNoise(P.xz * 0.9), n2 = valueNoise(P.xz * 0.11), n3 = valueNoise(P.xz * 4.3);
         float drift = n2 * 0.6 + n1 * 0.3 + n3 * 0.1;
         // Up the Ironbacks it stays white above the season's snow line.
-        float mtn = smoothstep(uWinter.w, uWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0);
+        // Only the land itself and its plants: a tower's roof in the city isn't
+        // above any snow line (and the weather's own tiles bring the mountain towns theirs).
+        bool natural = vMaterial == MAT_TERRAIN || vMaterial == MAT_ROCK || vMaterial == MAT_FOLIAGE || leaves;
+        float mtn = natural ? smoothstep(uWinter.w, uWinter.w + 90.0, P.y + (valueNoise(P.xz * 0.01) - 0.5) * 90.0) : 0.0;
         float depth = max(uSnow.y, mtn * 0.3);
         float cover = smoothstep(drift * 0.07 - 0.005, drift * 0.07 + 0.02, depth) * (vMaterial == MAT_TERRAIN ? smoothstep(0.3, 0.65, N.y) : smoothstep(0.5, 0.85, N.y)); // 30 cm holds on slopes to ~45-50 deg
         bool road = vMaterial == MAT_ASPHALT;
@@ -1776,6 +1808,28 @@ void main()
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), cover * 0.6));
         texAO = mix(texAO, 1.0, cover * 0.5);
         wet *= 1.0 - cover;
+    }
+    // Winter S7: hoar frost after a clear, still, freezing night: a thin rime
+    // of feathery crystals on grass, leaves, roofs, benches and the kerbs (less
+    // on the roads, where tyres and their warmth wipe it), the surface still
+    // showing through, thickest on what radiates best (grass blades, thin
+    // wood), sparkling as you move, gone where the sun has been. Parked cars'
+    // windscreen frost is a step of its own (cars aren't told apart from
+    // moving ones here), so not on car paint.
+    if (snowable && uSeason.y > 0.01 && N.y > 0.3 && !any(greaterThan(indoorLight(P), vec3(0.0)))) {
+        bool plantish = vMaterial == MAT_TERRAIN || leaves || vMaterial == MAT_FOLIAGE;
+        float onIt = plantish ? 1.0 : vMaterial == MAT_ASPHALT ? 0.35 : 0.75;
+        if (vMaterial == MAT_PAINT) onIt = 0.0;
+        float fine = valueNoise(P.xz * 37.0);
+        float patchy = valueNoise(P.xz * 1.7) * 0.6 + valueNoise(P.xz * 6.0) * 0.4;
+        float fr = uSeason.y * onIt * smoothstep(0.3, 0.7, N.y) * smoothstep(0.55 - 0.45 * uSeason.y, 0.8 - 0.3 * uSeason.y, patchy) *
+                   (0.55 + 0.45 * fine);
+        float sparkle = step(0.988, hash12(floor(P.xz * 260.0) + floor(dot(V, vec3(11.7, 5.3, 9.1)) * 4.0)));
+        vec3 rime = vec3(0.80, 0.84, 0.90) * (0.8 + 0.2 * fine);
+        albedo = mix(albedo, max(albedo, rime), fr * (plantish ? 0.85 : 0.6));
+        roughness = mix(roughness, mix(0.6, 0.15, sparkle), fr);
+        f0s = mix(f0s, 0.02 + 0.5 * sparkle, fr);
+        mirror *= 1.0 - fr;
     }
     // Winter S6: people out in falling snow wear a dusting of it on their
     // shoulders, hats and sleeves (stuck to the cloth, not the world, so it
@@ -1968,6 +2022,14 @@ void main()
         // Smoke and steam (flags 32 + 256): lit like a matte surface, soft at the edges, params.x = opacity.
         float nv = clamp(abs(dot(N, V)), 0.0, 1.0);
         paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * smoothstep(0.0, 0.7, nv);
+        if (vDrawParams.y > 0.5) {
+            // A wisp (breath, exhaust vapour): no hard rim at all, densest through
+            // its middle, broken up by drifting eddies so overlapping puffs read
+            // as one curling plume rather than a string of beads.
+            vec2 q = vec2(P.x * 0.8 + P.z * 0.6, P.y) * 13.0 + vec2(uTime * 0.7, -uTime * 0.45);
+            float eddy = valueNoise(q) * 0.65 + valueNoise(q * 2.3 + 4.1) * 0.35;
+            paneAlpha = clamp(vDrawParams.x, 0.0, 1.0) * nv * nv * nv * clamp(0.2 + 1.5 * eddy, 0.0, 1.4);
+        }
         if (vMaterial == MAT_RAIN && vUV.y > 5.0) // a snowflake: a soft round blob
             paneAlpha = clamp(vDrawParams.x * 4.5, 0.0, 0.95) * (1.0 - smoothstep(0.3, 1.0, length(vec2(vUV.x, vUV.y - 10.0))));
         else if (vMaterial == MAT_RAIN) // a streak: soft across, fading at both ends

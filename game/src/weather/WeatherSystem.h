@@ -123,6 +123,10 @@ struct GroundWater {
     float slush = 0.0f;       // mm of grey slush on the road (salted or melting snow)
     float ice = 0.0f;         // 0..1 of the road glazed with ice (melt and slush that froze again: black ice)
     float salt = 0.0f;        // 0..1 salt on the road (spreaders; washes off over a day)
+    // Winter S7: hoar frost (clear, still, freezing nights: the ground radiates
+    // its heat to the sky and drops below the frost point) and frozen puddles.
+    float frost = 0.0f;       // 0..1 frost on grass, roofs and benches
+    float puddleIce = 0.0f;   // 0..1 of the puddles frozen over
     float berm = 0.0f;        // mm (water) of plowed snow piled along the kerbs
     float air = 20.0f;        // C, the air here at the last ground step (not saved: set again each step)
     float fallen = 0.0f;      // mm (water) of snow fallen here since the game started, ever rising (not saved):
@@ -217,6 +221,12 @@ public:
     // Height (m) above which the ground stays white this time of year (the
     // Ironbacks' snow line), never above the old summer snowcaps (~580 m).
     float snowLine() const;
+    // Winter S7: how green the grass is (0 dormant straw .. 1 lush): it follows
+    // the last fortnight's warmth (Kaskaw's lawns green up in April, brown off
+    // after the hard freezes of late November).
+    float grassGreen() const;
+    // One step of a tile's hoar frost and puddle ice (sunUp 0 night .. 1 noon sun).
+    static void stepFrost(GroundWater& g, const WeatherHere& w, float dtw, float sunUp);
     // Puts snow on the ground everywhere cold enough, as if `depth` metres had
     // fallen and the city had been out plowing and salting (screenshots,
     // --snow, the dev menu). 0 clears it.
@@ -225,6 +235,11 @@ public:
     // unsalted, as if the storm had just ended before the crews got round
     // (screenshots of the plows, --road-snow, tests).
     void setRoadSnow(float mm);
+    // The night's hoar frost and puddle ice as they would stand at `hour` after
+    // the last ten hours of today's weather (a new game, screenshots, a time
+    // skip). `puddles` >= 0 first leaves that much standing water on every tile
+    // (meltwater for a frozen-puddle shot: --puddles).
+    void settleFrost(float hour, float puddles = -1.0f);
     const std::vector<Cell>& cells() const { return m_cells; }
 
     // Change the weather now (dev menu, --weather, missions). `instant` skips the build-up.
