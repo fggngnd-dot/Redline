@@ -189,6 +189,25 @@ glm::vec3 darkWash(const glm::vec3& pants)
     return glm::mix(glm::vec3(0.18f + 0.35f * lum), pants * 0.9f, 0.3f);
 }
 
+// Real garments from the wardrobe pack (CharacterLook::wardrobe), chosen from
+// the look's painted-clothes fields: tee, jeans (or the jeans cut over-dyed),
+// trainers, and the bomber when they wear a jacket. Shorts and winter dress
+// (coats, hats, scarves, gloves) have no garments yet (C8): those looks keep
+// the painted clothes, which real garments would otherwise hide.
+void dressInWardrobe(CharacterLook& c)
+{
+    c.outfit.clear();
+    c.outfitTint.clear();
+    if (c.wardrobe.empty() || c.shorts || c.coatLength > 0.0f || c.hat != 0 || c.scarf || c.gloves)
+        return;
+    c.outfit = {"tee", "jeans", "trainers"};
+    c.outfitTint = {glm::min(c.shirt * 1.12f, glm::vec3(1.0f)), c.denim ? c.denimTint : darkWash(c.pants), c.shoes};
+    if (c.wearsJacket) {
+        c.outfit.push_back("bomber");
+        c.outfitTint.push_back(glm::min(c.jacket * 3.0f + glm::vec3(0.12f), glm::vec3(1.4f)));
+    }
+}
+
 const std::vector<PedLook>& pedLooks()
 {
     static const std::vector<PedLook> looks = [] {
@@ -299,19 +318,8 @@ const std::vector<PedLook>& pedLooks()
                 // Heavier people walk a little slower, built ones a little quicker.
                 l.walkSpeed += person->build == 2 ? -0.08f : person->build == 3 ? 0.05f : 0.0f;
                 // Real garments: Teo's wardrobe, refitted to their own body and dyed.
-                // (No shorts in it yet: the street wardrobes (C8) bring them; until
-                // then the shorts crowd wears the jeans.)
-                c.shorts = false;
-                {
-                    c.wardrobe = "teo";
-                    c.outfit = {"tee", "jeans", "trainers"}; // trousers: the jeans cut, dyed
-                    c.outfitTint = {glm::min(c.shirt * 1.12f, glm::vec3(1.0f)),
-                                    c.denim ? c.denimTint : darkWash(c.pants), c.shoes};
-                    if (c.wearsJacket) {
-                        c.outfit.push_back("bomber");
-                        c.outfitTint.push_back(glm::min(c.jacket * 3.0f + glm::vec3(0.12f), glm::vec3(1.4f)));
-                    }
-                }
+                c.wardrobe = "teo";
+                dressInWardrobe(c);
             }
             out.push_back(l);
         }
@@ -341,7 +349,7 @@ DressTier dressTierFor(float feelsLikeC)
     return DressTier::Bitter;
 }
 
-void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+static void dressForWeatherFields(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
 {
     CharacterLook& c = l.look;
     Random rng(hashOf(0x5eed, int(seed & 0x7fffffff), int(seed >> 31)));
@@ -418,6 +426,12 @@ void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
         c.shoes = bootCols[rng.range(0, 2)];
         c.soles = c.shoes * 0.35f;
     }
+}
+
+void dressForWeather(PedLook& l, DressTier tier, uint64_t seed, bool uniform)
+{
+    dressForWeatherFields(l, tier, seed, uniform);
+    dressInWardrobe(l.look); // the real garments follow what they now wear
 }
 
 std::vector<PedLook> dressedLooks(DressTier tier)
