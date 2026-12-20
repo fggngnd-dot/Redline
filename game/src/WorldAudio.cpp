@@ -1126,9 +1126,9 @@ void WorldAudio::update(const Simulation& sim, const World& world, const glm::ve
             call = next <= 0.0f && unit(m_seed) < 0.15f + 0.85f * night;
             if (next <= 0.0f) next = 50.0f + 90.0f * unit(m_seed);
             break;
-        case SpeciesId::Elk: // bulls bugle
-            call = a->male && next <= 0.0f;
-            if (next <= 0.0f) next = 35.0f + 60.0f * unit(m_seed);
+        case SpeciesId::Elk: // bulls bugle in the rut (late August into October), most at the peak (W4)
+            call = a->male && a->rut > 0.1f && next <= 0.0f;
+            if (next <= 0.0f) next = (20.0f + 60.0f * unit(m_seed)) / (0.4f + a->rut);
             break;
         case SpeciesId::RedFox:
             call = next <= 0.0f && unit(m_seed) < night;

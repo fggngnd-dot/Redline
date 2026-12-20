@@ -1663,6 +1663,13 @@ void Simulation::stepWildlife(const SimInput& input)
     in.playerDown = m_player->state() == Player::State::Ragdoll || m_player->state() == Player::State::GettingUp;
     in.noise = &m_combat->noise();
     in.cars = m_cars.get();
+    // The clock and the season (wildlife W4).
+    in.hour = m_hourOfDay;
+    if (m_weather) {
+        in.dayOfYear = m_weather->dayOfYear();
+        in.airC = m_weather->at(in.player).temperature;
+        in.snowDepth = m_weather->snowAt(in.player).depth;
+    }
     m_wildlife->step(*m_world, in, kStep);
 
     // Bites and swipes.

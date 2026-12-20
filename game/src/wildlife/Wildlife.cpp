@@ -1,5 +1,7 @@
 #include "Wildlife.h"
 
+#include "Rhythms.h"
+
 #include "Cars.h"
 #include "World.h"
 #include "wild/WildCountry.h"
@@ -60,6 +62,7 @@ const char* stateName(AnimalState s)
     case AnimalState::Retreat: return "backing off";
     case AnimalState::Dead: return "dead";
     case AnimalState::Rest: return "bedded down";
+    case AnimalState::Spar: return "sparring";
     }
     return "?";
 }
@@ -107,16 +110,27 @@ Bird* WildlifeSystem::findBird(uint32_t id)
     return nullptr;
 }
 
-int WildlifeSystem::buildFor(SpeciesId species, bool male, int legend)
+int WildlifeSystem::buildFor(SpeciesId species, bool male, int legend, float young)
 {
+    // Young ones come in a few sizes (W4), so the meshes are shared between litters.
+    young = young > 0.0f ? std::round(std::clamp(young, 0.0f, 0.7f) * 20.0f) / 20.0f : 0.0f;
+    // Antlers by the calendar (W4), in tenths. Legendary racks are always out (they're the story).
+    bool velvet = false;
+    float antlers = seasons() && legend < 0 ? antlerGrowth(species, m_day, velvet) : 1.0f;
+    antlers = std::round(antlers * 10.0f) / 10.0f;
     for (size_t i = 0; i < m_builds.size(); ++i) {
         const AnimalBuild& b = *m_builds[i];
-        if (b.look.species == species && b.look.male == male && b.legendary == legend)
+        if (b.look.species == species && b.look.male == male && b.legendary == legend && b.look.young == young &&
+            b.look.antlerGrowth == antlers && b.look.velvet == velvet)
             return int(i);
     }
     auto b = std::make_unique<AnimalBuild>();
     b->look.species = species;
     b->look.male = male;
+    b->look.young = young;
+    b->look.scale = 1.0f - young;
+    b->look.antlerGrowth = antlers;
+    b->look.velvet = velvet;
     b->look.seed = uint32_t(m_builds.size() * 7919u + 13u);
     b->legendary = legend;
     if (legend >= 0) {
@@ -193,7 +207,33 @@ float WildlifeSystem::habitat(const World& world, SpeciesId id, glm::vec2 p) con
     // Big Ernie's escapees only live out in the back country, far from any town.
     if (s.exotic)
         score *= remoteness(world, p);
+    // The seasons (W4). Elk, mule deer and bighorn summer high and walk down to the valleys when
+    // the snow comes; whitetail yard up in thick cover in deep snow.
+    if (seasons()) {
+        const Rhythm& r = rhythm(id);
+        const float pull = winterPull(m_day, m_snow);
+        if (r.descends) {
+            if (h > 330.0f)
+                score *= 1.0f - 0.85f * pull;
+            else if (h < 230.0f)
+                score *= 0.55f + 0.45f * pull + 0.8f * pull;
+        }
+        if (r.yards && m_snow > 0.25f)
+            score *= 0.25f + 1.5f * forest;
+    }
     return std::max(score, 0.0f) * s.spawnWeight;
+}
+
+float WildlifeSystem::presence(SpeciesId id) const
+{
+    if (!seasons())
+        return 1.0f;
+    const float asleep = dormant(id, m_day, m_air);
+    // Bedded deer are still there to be stumbled on; a fox asleep in its earth at noon isn't.
+    const float busy = m_hour < 0.0f ? 1.0f : activityAt(id, m_hour, m_day);
+    const Rhythm& r = rhythm(id);
+    const float hidden = r.activity == Activity::Nocturnal ? 0.25f + 0.75f * busy : 0.6f + 0.4f * busy;
+    return (1.0f - asleep) * hidden;
 }
 
 void WildlifeSystem::autoSpawnAround(const World& world, const glm::vec3& player)
@@ -211,7 +251,7 @@ void WildlifeSystem::autoSpawnAround(const World& world, const glm::vec3& player
             continue;
         float weights[kSpeciesCount], total = 0.0f;
         for (int s = 0; s < kSpeciesCount; ++s) {
-            weights[s] = habitat(world, SpeciesId(s), p);
+            weights[s] = habitat(world, SpeciesId(s), p) * presence(SpeciesId(s));
             total += weights[s];
         }
         if (total <= 0.01f)
@@ -252,6 +292,17 @@ uint32_t WildlifeSystem::spawn(const World& world, SpeciesId id, const glm::vec2
     a->state = rand01() < 0.6f ? AnimalState::Graze : AnimalState::Wander;
     a->senseTimer = rand01() * 0.25f;
     a->lastSeen = m_time;
+    a->home = at;
+    a->homeRange = rhythm(id).homeRange;
+    if (m_hour >= 0.0f) {
+        // Out of its hours, most of its kind are bedded or lying up (W4).
+        a->activity = activityAt(id, m_hour, std::max(m_day, 1.0f));
+        if (a->activity < 0.35f && !s.sprawl && !s.hopper && rand01() < 0.97f - a->activity) {
+            a->state = AnimalState::Rest;
+            a->stateTime = randRange(0.0f, 60.0f);
+            a->motion.rest = 1.0f;
+        }
+    }
     pose(world, *a, 0.0f);
     a->previous = a->bones;
     const uint32_t id32 = a->id;
@@ -263,11 +314,34 @@ void WildlifeSystem::spawnGroup(const World& world, SpeciesId id, const glm::vec
 {
     const int group = m_nextGroup++;
     const float yaw = randRange(-kPi, kPi);
+    const SpeciesInfo& si = species(id);
+    const bool antlered = si.horns == Horns::Antlers || si.horns == Horns::Palmate || si.mane == Mane::Lion ||
+                          si.horns == Horns::Curl;
+    // Who's in the group depends on the season (W4).
+    enum class Mix { Usual, LoneMale, Bachelors, Harem } mix = Mix::Usual;
+    if (seasons() && antlered && si.groupMax > 1) {
+        const float rut = rutAt(id, m_day);
+        const float born = daysSinceBirth(id, m_day);
+        if (rut > 0.3f && (id == SpeciesId::Elk || id == SpeciesId::Bighorn || id == SpeciesId::Bison)) {
+            mix = Mix::Harem; // a herd bull with his cows, or rams following the ewes
+            count = std::min(count + 2 + int(rand01() * 4.0f), si.groupMax + 6);
+        } else if (rut > 0.25f && rand01() < 0.35f + 0.3f * rut) {
+            mix = Mix::LoneMale; // a buck cruising for does on his own
+            count = 1;
+        } else if (born > -40.0f && born < 100.0f && rand01() < 0.3f) {
+            mix = Mix::Bachelors; // summer: the bucks keep to themselves in velvet
+            count = std::clamp(count, 2, 4);
+        }
+        // Deep snow: whitetail yard up together.
+        if (rhythm(id).yards && m_snow > 0.3f && mix == Mix::Usual)
+            count = std::min(count * 2, si.groupMax * 3);
+    }
+    const float youngDays = seasons() ? youngAge(id, m_day) : -1.0f;
     for (int i = 0; i < std::max(count, 1); ++i) {
         glm::vec2 p = at;
         if (i > 0)
             for (int t = 0; t < 6; ++t) {
-                const glm::vec2 q = at + glm::vec2(randRange(-9.0f, 9.0f), randRange(-9.0f, 9.0f)) * (species(id).bodyLength + 0.5f);
+                const glm::vec2 q = at + glm::vec2(randRange(-9.0f, 9.0f), randRange(-9.0f, 9.0f)) * (si.bodyLength + 0.5f);
                 if (walkable(world, q)) {
                     p = q;
                     break;
@@ -275,13 +349,58 @@ void WildlifeSystem::spawnGroup(const World& world, SpeciesId id, const glm::vec
             }
         // Herds: one antlered male among the females; packs: a mix.
         bool male = rand01() < 0.5f;
-        const SpeciesInfo& si = species(id);
-        if (si.horns == Horns::Antlers || si.horns == Horns::Palmate || si.mane == Mane::Lion || si.horns == Horns::Curl)
+        if (antlered)
             male = (i == 0 && rand01() < 0.55f) || (count == 1 && rand01() < 0.5f);
+        if (mix == Mix::LoneMale || mix == Mix::Bachelors || (mix == Mix::Harem && i == 0))
+            male = true;
+        else if (mix == Mix::Harem)
+            male = false;
         const uint32_t who = spawn(world, id, p, yaw + randRange(-0.6f, 0.6f), male, group);
+        Animal* a = find(who);
         if (i == 0)
-            find(who)->leader = true;
+            a->leader = true;
+        // Mothers with this year's young at heel (W4): fawns, calves, cubs, pups, piglets.
+        const Rhythm& r = rhythm(id);
+        const bool packYoung = si.temperament == Temperament::Predator; // a pack's pups tag along with anyone
+        if (youngDays >= 0.0f && (!male || packYoung) && a->legendary < 0 && rand01() < (packYoung ? 0.35f : 0.7f)) {
+            const int litter = 1 + int(rand01() * float(r.litterMax) * 0.999f);
+            for (int k = 0; k < litter; ++k)
+                spawnYoung(world, *a, youngDays + randRange(-6.0f, 6.0f));
+        }
     }
+}
+
+uint32_t WildlifeSystem::spawnYoung(const World& world, const Animal& mother, float ageDays)
+{
+    const float scale = youngScale(mother.species, std::max(ageDays, 0.0f));
+    const glm::vec2 at = flat(mother.position) + glm::vec2(randRange(-1.5f, 1.5f), randRange(-1.5f, 1.5f));
+    auto a = std::make_unique<Animal>();
+    a->id = m_nextId++;
+    a->species = mother.species;
+    a->male = rand01() < 0.5f;
+    a->young = 1.0f - scale;
+    a->build = buildFor(a->species, a->male, -1, a->young);
+    a->group = mother.group;
+    a->mother = mother.id;
+    const SpeciesInfo& s = species(a->species);
+    a->maxHealth = a->health = s.health * scale * scale;
+    a->position = {at.x, world.groundHeight(at), at.y};
+    a->yaw = mother.yaw + randRange(-0.5f, 0.5f);
+    a->goal = at;
+    a->home = mother.home;
+    a->homeRange = mother.homeRange;
+    a->motion.phase = rand01();
+    a->motion.time = randRange(0.0f, 100.0f);
+    a->state = mother.state == AnimalState::Rest ? AnimalState::Rest : AnimalState::Graze;
+    a->motion.rest = mother.motion.rest;
+    a->senseTimer = rand01() * 0.25f;
+    a->lastSeen = m_time;
+    a->activity = mother.activity;
+    pose(world, *a, 0.0f);
+    a->previous = a->bones;
+    const uint32_t id32 = a->id;
+    m_animals.push_back(std::move(a));
+    return id32;
 }
 
 uint32_t WildlifeSystem::spawnLegendary(const World& world, int which, const glm::vec2& at)
@@ -364,6 +483,10 @@ void WildlifeSystem::spawnShowcase(const World& world, const glm::vec3& centre, 
 void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt)
 {
     m_time += dt;
+    m_hour = in.hour;
+    m_day = in.dayOfYear;
+    m_air = in.airC;
+    m_snow = in.snowDepth;
     // The wind wanders slowly round the compass.
     m_windAngle += (std::sin(m_time * 0.013f) * 0.6f + std::sin(m_time * 0.0047f + 1.0f) * 0.4f) * 0.02f * dt;
     const float windSpeed = 2.5f + 1.8f * std::sin(m_time * 0.021f + 0.5f);
@@ -398,6 +521,9 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
             pose(world, a, dt);
             continue;
         }
+        // The hour and the season (W4).
+        a.activity = m_hour >= 0.0f ? activityAt(a.species, m_hour, std::max(m_day, 1.0f)) : 0.75f;
+        a.rut = seasons() && a.male && a.mother == 0 && a.legendary < 0 ? rutAt(a.species, m_day) : 0.0f;
         think(world, a, in, dt);
         move(world, a, dt);
         pose(world, a, dt);
@@ -432,6 +558,13 @@ void WildlifeSystem::step(const World& world, const WildlifeInputs& in, float dt
         if (d < despawnRadius * 0.6f)
             a.lastSeen = m_time;
         bool remove = d > despawnRadius && (a.legendary < 0 || d > despawnRadius * 2.0f);
+        // Gone to its den for the winter (or out of the cold), out of the player's sight (W4).
+        if (seasons() && a.state != AnimalState::Dead && d > 160.0f && a.legendary < 0 &&
+            dormant(a.species, m_day, m_air) > 0.6f)
+            remove = true;
+        // A young one that has lost its mother doesn't last long out of sight.
+        if (a.mother != 0 && d > 200.0f && !find(a.mother))
+            remove = true;
         if (a.state == AnimalState::Dead && ((d > 320.0f && a.deadTime > 30.0f) || a.deadTime > 900.0f ||
                                              (carcasses > 14 && a.deadTime > 120.0f))) {
             remove = true;
@@ -498,11 +631,16 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
     if (a.senseTimer <= 0.0f) {
         a.senseTimer = 0.25f;
         const float cover = wild::forestCover(world, me);
-        float sight = s.sight * m_playerVisibility * (1.0f - 0.45f * cover) * (ghost ? 1.5f : 1.0f);
+        // A buck deep in the rut has one thing on his mind (W4): he'll walk right past you.
+        const float careless = 1.0f - 0.4f * a.rut;
+        float sight = s.sight * m_playerVisibility * (1.0f - 0.45f * cover) * (ghost ? 1.5f : 1.0f) * careless;
+        // Bedded down in the grass it sees less, and trusts lying still (W4).
+        if (a.state == AnimalState::Rest)
+            sight *= 0.6f;
         const glm::vec2 fwd = heading(a.yaw);
         const bool inView = dPlayer < 0.25f * s.sight || glm::dot(fwd, toPlayer / std::max(dPlayer, 0.01f)) > -0.35f;
         const bool seen = dPlayer < sight && inView && !in.playerDown;
-        const bool heard = dPlayer < s.hearing * m_playerNoise;
+        const bool heard = dPlayer < s.hearing * m_playerNoise * careless;
         const glm::vec2 windDir = glm::length(m_wind) > 0.01f ? glm::normalize(m_wind) : glm::vec2(1, 0);
         const bool smelled = !in.playerInCar && dPlayer < s.smell && dPlayer > 0.5f && glm::dot(-toPlayer / dPlayer, windDir) > 0.6f;
         if (in.noise) {
@@ -539,24 +677,68 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
     const glm::vec2 toThreat = flat(a.threat) - me;
     const float dThreat = glm::length(toThreat);
 
-    // Helper: pick a fresh grazing spot nearby (herd members stay near their leader).
+    // Helper: pick a fresh spot nearby (herd members stay near their leader, young at their mother's
+    // heel). W4: inside the animal's home range; when it's feeding time, out toward the open and the
+    // edges where the food is, and when it's time to lie up, into thick cover.
+    Animal* mum = a.mother ? find(a.mother) : nullptr;
+    if (mum && mum->state == AnimalState::Dead)
+        mum = nullptr;
     auto newGoal = [&](float range) {
         glm::vec2 centre = me;
-        if (a.group >= 0 && !a.leader)
+        if (mum) {
+            centre = flat(mum->position);
+            range = std::min(range, 2.5f + 2.0f * (1.0f - a.young));
+        } else if (a.group >= 0 && !a.leader && a.rut < 0.3f) {
             for (const auto& op : m_animals)
                 if (op->group == a.group && op->leader && op->state != AnimalState::Dead)
                     centre = flat(op->position);
+        }
+        // Wandered off its range: head back toward the middle of it.
+        const glm::vec2 fromHome = centre - a.home;
+        const float out = glm::length(fromHome);
+        if (!mum && out > a.homeRange)
+            centre -= fromHome / out * std::min(range, out - a.homeRange * 0.8f);
+        const bool feeding = a.activity > 0.4f;
+        float best = -1e9f;
+        glm::vec2 pick = me;
         for (int t = 0; t < 6; ++t) {
             const glm::vec2 g = centre + glm::vec2(randRange(-range, range), randRange(-range, range));
-            if (walkable(world, g)) {
-                a.goal = g;
-                return;
+            if (!walkable(world, g))
+                continue;
+            float score = rand01() * 0.5f;
+            if (!mum && seasons()) {
+                const float cover = wild::forestCover(world, g);
+                // Food at the edges and in the open; beds in the thick stuff.
+                score += feeding ? (s.likesOpen * (1.0f - cover) + 0.6f * (1.0f - std::abs(cover - 0.45f) * 2.0f)) * 0.8f
+                                 : cover * 1.2f;
+            }
+            if (score > best) {
+                best = score;
+                pick = g;
             }
         }
-        a.goal = me;
+        a.goal = best > -1e8f ? pick : me;
     };
 
-    switch (s.temperament) {
+    // Rutting males and sparring (W4).
+    if (a.state == AnimalState::Spar) {
+        rutAndSpar(world, a, noticed, scared);
+        if (a.state == AnimalState::Flee)
+            alarmGroup(a, a.threat, a.threatIsPlayer);
+    }
+    // Young ones act like prey whatever they'll grow into: a cub runs up a tree, it doesn't charge.
+    const Temperament temper = a.mother ? Temperament::Prey : s.temperament;
+    // A mother with young near her is quick to defend them.
+    bool guarding = false;
+    if (!a.mother && seasons() && youngAge(a.species, m_day) >= 0.0f)
+        for (const auto& op : m_animals)
+            if (op->mother == a.id && op->state != AnimalState::Dead) {
+                guarding = true;
+                break;
+            }
+
+    if (a.state != AnimalState::Spar)
+    switch (temper) {
     case Temperament::Prey:
     case Temperament::Skittish: {
         switch (a.state) {
@@ -581,12 +763,39 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                     if (a.state == AnimalState::Chase)
                         break;
                 }
-                if (a.state == AnimalState::Graze && a.stateTime > randRange(6.0f, 40.0f)) {
-                    // Now and then, full of grazing, it beds down for a while (W3).
-                    if (!s.sprawl && !s.hopper && randRange(0.0f, 1.0f) < 0.22f) {
+                // A young one keeps close: if its mother has moved off, it trots after her, and
+                // when she beds down, so does it.
+                if (mum) {
+                    if (mum->state == AnimalState::Rest && glm::distance(me, flat(mum->position)) < 6.0f) {
                         setState(a, AnimalState::Rest);
+                        break;
+                    }
+                    if (glm::distance(me, flat(mum->position)) > 7.0f) {
+                        a.goal = flat(mum->position);
+                        if (a.state != AnimalState::Wander)
+                            setState(a, AnimalState::Wander);
+                        break;
+                    }
+                }
+                // In the rut a buck goes looking for does and squares up to other bucks (W4).
+                if (a.rut > 0.2f) {
+                    rutAndSpar(world, a, noticed, scared);
+                    if (a.state == AnimalState::Spar)
+                        break;
+                }
+                if (a.state == AnimalState::Graze && a.stateTime > randRange(6.0f, 40.0f) * (1.0f - 0.6f * a.rut)) {
+                    // Now and then, full of grazing, it beds down for a while (W3); out of its
+                    // hours (the middle of the day for deer) it mostly lies up (W4).
+                    const float bed = std::clamp(0.08f + 0.85f * (1.0f - a.activity) - 0.5f * a.rut, 0.05f, 0.9f);
+                    if (!s.sprawl && !s.hopper && randRange(0.0f, 1.0f) < bed) {
+                        if (seasons() && a.activity < 0.4f && wild::forestCover(world, me) < 0.4f && !mum) {
+                            newGoal(60.0f); // into cover first
+                            setState(a, AnimalState::Wander);
+                        } else {
+                            setState(a, AnimalState::Rest);
+                        }
                     } else {
-                        newGoal(a.leader || a.group < 0 ? 35.0f : 12.0f);
+                        newGoal((a.leader || a.group < 0 ? 35.0f : 12.0f) * (1.0f + 2.5f * a.rut));
                         setState(a, AnimalState::Wander);
                     }
                 } else if (a.state == AnimalState::Wander && glm::distance(me, a.goal) < 1.5f) {
@@ -604,8 +813,12 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 alarmGroup(a, a.threat, a.threatIsPlayer);
             } else if (noticed) {
                 setState(a, AnimalState::Alert);
-            } else if (a.stateTime > 40.0f + float(a.id % 7u) * 18.0f) {
+            } else if (a.stateTime > (40.0f + float(a.id % 7u) * 18.0f) * (a.activity < 0.35f ? 5.0f : 1.0f) &&
+                       !(mum && mum->state == AnimalState::Rest)) {
                 setState(a, AnimalState::Graze);
+            } else if (mum && mum->state != AnimalState::Rest && mum->motion.rest < 0.5f) {
+                setState(a, AnimalState::Wander); // up and after her
+                a.goal = flat(mum->position);
             }
             break;
         case AnimalState::Alert:
@@ -681,7 +894,21 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                     }
                 break;
             }
-            if (a.leader && a.stateTime > 8.0f) {
+            // Out of its hours the pack lies up (W4); the leader settles first and the rest follow.
+            if (a.state == AnimalState::Wander && !noticed && a.activity < 0.3f && a.stateTime > 15.0f &&
+                (a.leader || (leader && leader->state == AnimalState::Rest)) && !s.sprawl) {
+                setState(a, AnimalState::Rest);
+                break;
+            }
+            // A bold big cat that has had a good look at you, out in its hunting hours, starts to
+            // stalk you from further off (W4: by day it's more likely to slip away).
+            if (a.state == AnimalState::Alert && !in.playerInCar && !in.playerDown && bold && s.aggression >= 0.5f &&
+                a.sinceNoticed < 4.0f && a.threatIsPlayer && dPlayer < 70.0f && a.activity > 0.5f && a.stateTime > 1.5f) {
+                a.targetPlayer = true;
+                setState(a, AnimalState::Stalk);
+                break;
+            }
+            if (a.leader && a.stateTime > 8.0f && a.activity > 0.25f) {
                 // Look for prey.
                 Animal* best = nullptr;
                 float bestD = 170.0f;
@@ -722,6 +949,14 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 setState(a, AnimalState::Alert);
             break;
         }
+        case AnimalState::Rest:
+            if (shot || (noticed && dPlayer < 40.0f)) {
+                setState(a, AnimalState::Alert);
+            } else if (a.activity > 0.45f && a.stateTime > 30.0f + float(a.id % 5u) * 10.0f) {
+                newGoal(90.0f);
+                setState(a, AnimalState::Wander);
+            }
+            break;
         case AnimalState::Stalk:
         case AnimalState::Chase: {
             if (shot && !bold) {
@@ -809,6 +1044,8 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             space = 15.0f;
         if (legendaryBear)
             space = 45.0f;
+        if (guarding)
+            space *= 1.8f; // a sow with cubs (W4)
         const float reach = (bear ? 1.4f : 0.9f) + build(a.build).skeleton.length() * 0.6f;
         const float chaseLimit = std::max(40.0f, space * 2.5f);
         switch (a.state) {
@@ -820,9 +1057,16 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
             } else if (shot && dPlayer < 80.0f && !legendaryBear) {
                 a.threat = in.player;
                 setState(a, AnimalState::Flee);
+            } else if (a.rut > 0.2f && (rutAndSpar(world, a, noticed, scared), a.state == AnimalState::Spar)) {
+                break;
             } else if (a.state == AnimalState::Graze && a.stateTime > randRange(10.0f, 40.0f)) {
-                newGoal(30.0f);
-                setState(a, AnimalState::Wander);
+                // Out of its hours it lies up (W4).
+                if (!s.sprawl && rand01() < 0.85f - a.activity) {
+                    setState(a, AnimalState::Rest);
+                } else {
+                    newGoal(30.0f);
+                    setState(a, AnimalState::Wander);
+                }
             } else if (a.state == AnimalState::Wander && (glm::distance(me, a.goal) < 1.5f || a.stateTime > 30.0f)) {
                 setState(a, AnimalState::Graze);
             }
@@ -868,6 +1112,16 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
                 setState(a, AnimalState::Wander);
             }
             break;
+        case AnimalState::Rest:
+            if (!in.playerInCar && !in.playerDown && noticed && dPlayer < space * 1.2f) {
+                a.targetPlayer = true;
+                setState(a, bear ? AnimalState::Alert : AnimalState::Chase);
+            } else if (scared || (noticed && dPlayer < space * 3.0f)) {
+                setState(a, AnimalState::Alert);
+            } else if (a.activity > 0.4f && a.stateTime > 60.0f + float(a.id % 7u) * 15.0f) {
+                setState(a, AnimalState::Graze);
+            }
+            break;
         case AnimalState::Flee:
             if (a.stateTime > 10.0f && dThreat > 100.0f)
                 setState(a, AnimalState::Wander);
@@ -900,6 +1154,12 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         speed = s.walkSpeed * (a.state == AnimalState::Retreat ? 1.2f : 1.0f);
         if (a.group >= 0 && !a.leader && glm::length(to) > 25.0f)
             speed = s.trotSpeed;
+        // A young one trots to catch up with its mother (W4).
+        if (mum && a.state == AnimalState::Wander) {
+            const float d = glm::distance(me, flat(mum->position));
+            if (d > 4.0f)
+                speed = std::max(speed, std::min(s.trotSpeed, mum->speed + 0.4f * d));
+        }
         break;
     }
     case AnimalState::Alert:
@@ -914,6 +1174,13 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         const float zig = std::sin(m_time * 1.3f + float(a.id)) * 0.45f;
         want = glm::vec2(want.x * std::cos(zig) - want.y * std::sin(zig), want.x * std::sin(zig) + want.y * std::cos(zig));
         speed = s.runSpeed * (0.85f + 0.15f * std::sin(float(a.id))) * hurtFactor;
+        // A fawn or calf runs with its mother, tucked in behind her (W4).
+        if (mum && mum->state == AnimalState::Flee) {
+            const glm::vec2 to = flat(mum->position) - heading(mum->yaw) * 1.5f - me;
+            if (glm::length(to) > 0.3f)
+                want = glm::normalize(to);
+            speed = std::min(speed, mum->speed + std::min(glm::length(to), 4.0f));
+        }
         break;
     }
     case AnimalState::Stalk:
@@ -939,6 +1206,27 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
         speed = dPlayer > 1.2f ? s.walkSpeed : 0.0f;
         break;
     case AnimalState::Feed: speed = 0.0f; break;
+    case AnimalState::Spar: {
+        // Face the rival and lean in; rams back off and charge.
+        if (const Animal* r = find(a.rival)) {
+            const glm::vec2 to = flat(r->position) - me;
+            const float d = glm::length(to);
+            if (d > 0.05f)
+                want = to / d;
+            const float contact = sparGap(build(a.build).skeleton);
+            const bool rams = s.horns == Horns::Curl || s.horns == Horns::Bison || s.horns == Horns::Spike;
+            if (rams) {
+                const float cyc = std::fmod(a.stateTime, 7.0f);
+                speed = cyc < 2.5f ? -s.walkSpeed * 0.8f : cyc < 3.5f ? 0.0f : (d > contact ? s.trotSpeed * 1.2f : 0.0f);
+            } else {
+                // Locked together: a shove one way, then the other.
+                speed = d > contact * 1.05f ? s.walkSpeed * 0.7f
+                      : d < contact * 0.92f ? -0.4f
+                                            : 0.6f * std::sin(a.motion.time * 1.3f + float(a.id));
+            }
+        }
+        break;
+    }
     case AnimalState::Dead: break;
     }
     a.targetSpeed = speed;
@@ -963,13 +1251,113 @@ void WildlifeSystem::think(const World& world, Animal& a, const WildlifeInputs& 
     a.yaw = wrapAngle(a.yaw + delta);
 }
 
+float WildlifeSystem::sparGap(const AnimalSkeleton& sk)
+{
+    // Heads down the snout sits about level with the chest front; the foreheads (and the antler bases)
+    // meet a hand's width apart, so twice the reach of the skull, less the tuck.
+    const glm::vec3 head = sk.joint(Head), snout = sk.end(Head);
+    return 2.0f * (head.z * 0.92f + std::max(snout.z - head.z, 0.0f) * 0.35f + sk.radius(Head) * 0.4f);
+}
+
+// Wildlife W4: the rut. A male in the rut roams wide after the females of his kind and squares up
+// to the other males he meets. Deer, elk and moose lock antlers and shove; rams and bison back off
+// and run at each other. Most fights end with the smaller one giving way and running off.
+void WildlifeSystem::rutAndSpar(const World& world, Animal& a, bool noticed, bool scared)
+{
+    (void)world;
+    const SpeciesInfo& s = species(a.species);
+    const Rhythm& r = rhythm(a.species);
+    if (a.state == AnimalState::Spar) {
+        Animal* rival = find(a.rival);
+        if (scared) {
+            setState(a, AnimalState::Flee);
+            a.rival = 0;
+            return;
+        }
+        if (noticed && a.sinceNoticed < 0.01f && glm::distance(a.position, a.threat) < s.sight * 0.35f) {
+            setState(a, AnimalState::Alert);
+            a.rival = 0;
+            return;
+        }
+        if (!rival || rival->state != AnimalState::Spar || rival->rival != a.id) {
+            setState(a, AnimalState::Graze);
+            a.rival = 0;
+            return;
+        }
+        // A ram's clash: the moment they meet at a run.
+        const float contact = sparGap(build(a.build).skeleton);
+        if (a.speed > s.walkSpeed && glm::distance(a.position, rival->position) < contact * 1.05f) {
+            ++a.clashes;
+            a.speed = -1.0f; // knocked back
+            a.motion.lunge = 1.0f;
+        }
+        // Settle it: the lower id decides for both.
+        const float length = 9.0f + float((a.id + rival->id) % 6u) * 3.0f;
+        if (a.id < rival->id && a.stateTime > length) {
+            const float mine = a.maxHealth * (0.7f + 0.6f * rand01()) * (a.health / a.maxHealth);
+            const float theirs = rival->maxHealth * (0.7f + 0.6f * rand01()) * (rival->health / rival->maxHealth);
+            Animal& loser = mine < theirs ? a : *rival;
+            Animal& winner = mine < theirs ? *rival : a;
+            loser.threat = winner.position;
+            loser.threatIsPlayer = false;
+            setState(loser, AnimalState::Flee);
+            setState(winner, AnimalState::Graze);
+            loser.rival = winner.rival = 0;
+        }
+        return;
+    }
+    if (a.mother || a.rut < 0.2f)
+        return;
+    if (a.senseTimer < 0.2499f)
+        return; // look about four times a second
+    const glm::vec2 me = flat(a.position);
+    // Another male in the rut close by: square up.
+    if (r.rutFights) {
+        for (const auto& op : m_animals) {
+            Animal& o = *op;
+            if (&o == &a || o.species != a.species || !o.male || o.mother || o.rut < 0.2f || o.legendary >= 0)
+                continue;
+            if (o.state != AnimalState::Graze && o.state != AnimalState::Wander && o.state != AnimalState::Alert)
+                continue;
+            if (glm::distance(me, flat(o.position)) > 22.0f)
+                continue;
+            if (rand01() > 0.12f * (a.rut + o.rut))
+                continue;
+            setState(a, AnimalState::Spar);
+            setState(o, AnimalState::Spar);
+            a.rival = o.id;
+            o.rival = a.id;
+            a.clashes = o.clashes = 0;
+            return;
+        }
+    }
+    // Otherwise: off after the nearest female of his kind.
+    const Animal* best = nullptr;
+    float bestD = 140.0f;
+    for (const auto& op : m_animals) {
+        const Animal& o = *op;
+        if (o.species != a.species || o.male || o.mother || o.state == AnimalState::Dead)
+            continue;
+        const float d = glm::distance(me, flat(o.position));
+        if (d < bestD && d > 3.0f) {
+            bestD = d;
+            best = &o;
+        }
+    }
+    if (best && rand01() < 0.25f) {
+        a.goal = flat(best->position) - heading(best->yaw) * 3.0f; // following her nose to tail
+        if (a.state != AnimalState::Wander)
+            setState(a, AnimalState::Wander);
+    }
+}
+
 void WildlifeSystem::move(const World& world, Animal& a, float dt)
 {
     const SpeciesInfo& s = species(a.species);
     const float accel = a.targetSpeed > a.speed ? (s.runSpeed > 10.0f ? 7.0f : 5.0f) : 10.0f;
     a.speed = approach(a.speed, a.targetSpeed, accel * dt);
-    if (a.speed <= 0.001f)
-        return;
+    if (std::abs(a.speed) <= 0.001f)
+        return; // (negative: backing off, a ram squaring up for another run, W4)
     const glm::vec2 from = flat(a.position);
     glm::vec2 to = from + heading(a.yaw) * a.speed * dt;
     if (!walkable(world, to)) {
@@ -1060,8 +1448,10 @@ void WildlifeSystem::pose(const World& world, Animal& a, float dt)
     }
     case AnimalState::Chase:
     case AnimalState::Stalk: tail = s.tail == TailKind::Bushy ? 0.2f : 0.0f; alert = 0.3f; break;
+    case AnimalState::Spar: lunge = a.speed < -0.3f ? 0.5f : 0.0f; tail = 0.2f; break; // rocked back by a clash
     default: break;
     }
+    m.spar = approach(m.spar, a.state == AnimalState::Spar ? 1.0f : 0.0f, dt * 2.5f);
     const float rate = 3.0f * dt;
     m.graze = approach(m.graze, graze, rate);
     // Bedding down is slow and careful; getting up in a hurry is quick (W3).

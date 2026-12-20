@@ -393,6 +393,14 @@ void animate(const AnimalSkeleton& sk, const AnimalMotion& m, AnimalPose& out)
     neck -= 0.2f * m.rest;
     head += 0.1f * m.rest + std::sin(m.time * 5.5f) * 0.015f * m.rest;
     float yaw = std::clamp(m.headYaw + glance, -1.4f, 1.4f);
+    // Sparring (W4): head low and tucked so the antlers or horns meet the rival's, twisting and
+    // heaving as they shove, the front end braced low.
+    if (m.spar > 0.0f) {
+        neck += m.spar * (0.62f * reach + 0.07f * std::sin(m.time * 3.1f));
+        head += m.spar * 0.42f;
+        yaw += m.spar * 0.3f * std::sin(m.time * 1.7f) * std::sin(m.time * 0.9f + 0.5f);
+        out.local[Chest] = rx(0.08f * m.spar) * out.local[Chest];
+    }
     // A shake: of the head at the flies, or when wet the whole coat, front to back.
     if (m.shake > 0.0f) {
         const float w = std::sin(m.time * 24.0f) * m.shake;
@@ -711,7 +719,8 @@ private:
         for (int u : {HindUpperL, HindUpperR})
             leg(u, false);
         const bool male = m_sk.look().male;
-        if (m_s.horns != Horns::None && (male || m_s.hornsOnFemales))
+        const bool cast = (m_s.horns == Horns::Antlers || m_s.horns == Horns::Palmate) && m_sk.look().antlerGrowth < 0.04f;
+        if (m_s.horns != Horns::None && (male || m_s.hornsOnFemales) && m_sk.look().young < 0.25f && !cast)
             for (float side : {1.0f, -1.0f})
                 horn(side, male);
         if (m_s.tusks != Tusks::None && (m_s.tusks != Tusks::Elephant || male || m_detailed))
@@ -1368,7 +1377,8 @@ private:
         sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const float hl = glm::length(h1 - h0);
-        const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k;
+        const float sc = m_s.hornScale * (male ? 1.0f : 0.55f) * k *
+                         (m_s.horns == Horns::Palmate ? 0.25f + 0.75f * std::clamp(m_sk.look().antlerGrowth, 0.0f, 1.0f) : 1.0f);
         const glm::vec3 col = m_s.hornColour;
         const glm::vec3 up(0, 1, 0), out(side, 0, 0), fwd(0, 0, 1);
         const glm::vec3 top = h0 + hd * (headR * 0.15f) + a * (side * m_skullW * 0.45f) + b * (m_skullH * 0.85f);
@@ -1474,8 +1484,11 @@ private:
         sideAndUp(hd, a, b);
         const float headR = m_sk.radius(Head);
         const glm::vec3 base = h0 + hd * (headR * 0.15f) + a * (side * headR * 0.45f) + b * (headR * 0.85f);
-        const float L = elk ? 1.15f * k : 0.55f * k;
-        const float r0 = elk ? 0.03f * k : 0.017f * k;
+        // W4: through the summer they're still growing, thick and blunt in their velvet.
+        const float growth = std::clamp(m_sk.look().antlerGrowth, 0.05f, 1.0f);
+        const bool velvet = m_sk.look().velvet;
+        const float L = (elk ? 1.15f * k : 0.55f * k) * (0.2f + 0.8f * growth);
+        const float r0 = (elk ? 0.03f * k : 0.017f * k) * (velvet ? 1.3f : 1.0f);
         const glm::vec3 up(0, 1, 0), out = glm::vec3(side, 0, 0), fwd(0, 0, 1);
         std::vector<glm::vec3> beam;
         const int steps = 7;
@@ -1489,7 +1502,8 @@ private:
                             fwd * (0.65f * t * t)) * L;
             beam.push_back(p);
         }
-        const glm::vec3 bone(0.72f, 0.64f, 0.5f);
+        const glm::vec3 bone = velvet ? glm::vec3(0.36f, 0.29f, 0.22f) : glm::vec3(0.72f, 0.64f, 0.5f);
+        const float tipKeep = velvet ? 0.75f : 0.35f; // velvet tips are round knobs, not points
         auto tubeOld = [&](const std::vector<glm::vec3>& pts, float rStart, float rEnd) {
             std::vector<LoftRing> rings;
             for (size_t i = 0; i < pts.size(); ++i) {
@@ -1503,9 +1517,10 @@ private:
             m_mb.loft(rings, sa, sb, seg(7, 4), Material::Plain);
         };
         begin();
-        tubeOld(beam, r0, r0 * 0.35f);
+        tubeOld(beam, r0, r0 * tipKeep);
         Random rng(m_sk.look().seed * 7u + (side > 0 ? 1u : 2u));
-        const int points = std::max(1, m_sk.look().antlerPoints - 1);
+        // Tines come in as the beam grows: a spike in May, the full rack by August.
+        const int points = int(std::round(float(std::max(1, m_sk.look().antlerPoints - 1)) * std::clamp((growth - 0.25f) / 0.6f, 0.0f, 1.0f)));
         for (int i = 0; i < points; ++i) {
             const float t = glm::mix(elk ? 0.12f : 0.25f, 0.85f, float(i) / float(std::max(points - 1, 1)));
             const float ft = t * float(steps);
@@ -1515,7 +1530,7 @@ private:
             glm::vec3 dir = glm::normalize(up * 1.0f + fwd * (elk ? 0.55f : 0.15f) + out * (0.1f * rng.range(-1.0f, 1.0f)));
             if (elk && i == 0)
                 dir = glm::normalize(fwd * 1.0f + up * 0.35f); // the brow tine points forward
-            tubeOld({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * 0.18f);
+            tubeOld({p, p + dir * (tl * 0.5f) + out * (tl * 0.05f), p + dir * tl}, r0 * 0.65f, r0 * (velvet ? 0.5f : 0.18f));
         }
         end(Part::Antler, {Head});
     }
@@ -1652,6 +1667,57 @@ private:
     }
 
     // ---- Colour ----
+    // A young one's own markings (W4): a fawn's or elk calf's rows of white spots down the back and
+    // flanks, a wild piglet's pale stripes nose to tail, a cougar kitten's dark spots. They fade
+    // as it grows (look.young falls toward 0).
+    glm::vec3 babyMarks(const PartRange& part, const glm::vec3& p, const glm::vec3& n, glm::vec3 col) const
+    {
+        const float young = m_sk.look().young;
+        if (young < 0.12f || (part.part != Part::Body && part.part != Part::Neck))
+            return col;
+        const SpeciesId id = m_sk.look().species;
+        const float k = m_sk.size();
+        const float fade = std::clamp((young - 0.12f) / 0.25f, 0.0f, 1.0f);
+        if (id == SpeciesId::Whitetail || id == SpeciesId::MuleDeer || id == SpeciesId::Elk) {
+            // Spots in loose rows either side of the spine, thinning out down the flanks.
+            if (n.y < -0.15f || part.part == Part::Neck)
+                return col;
+            const float row = 0.045f * k, along = 0.05f * k;
+            const float side = std::abs(p.x);
+            const float r = side / row;
+            const int ri = int(std::floor(r));
+            if (ri > 5)
+                return col;
+            const float off = (ri & 1) ? 0.5f : 0.0f;
+            const float a = p.z / along + off + 0.3f * std::sin(float(ri) * 1.7f);
+            const float du = (a - std::floor(a) - 0.5f) * along, dv = (r - float(ri) - 0.5f) * row;
+            const float rad = 0.012f * k * (1.0f - 0.08f * float(ri));
+            const uint32_t h = uint32_t(ri * 131 + int(std::floor(a)) * 977 + 7);
+            if ((h * 2654435761u >> 29) == 0u)
+                return col; // a gap in the row
+            if (du * du + dv * dv < rad * rad)
+                return glm::mix(col, glm::vec3(0.93f, 0.9f, 0.84f), 0.9f * fade);
+            return col;
+        }
+        if (id == SpeciesId::Boar) {
+            // Watermelon stripes: pale bands along the body.
+            if (n.y < -0.3f)
+                return col;
+            const float u = (p.y + std::abs(p.x) * 0.7f) / (0.035f * k);
+            if (u - std::floor(u) < 0.38f)
+                return glm::mix(col, glm::vec3(0.78f, 0.62f, 0.42f), 0.75f * fade);
+            return col;
+        }
+        if (id == SpeciesId::Cougar || id == SpeciesId::Bobcat || id == SpeciesId::Lynx) {
+            float d1, d2;
+            uint32_t cid;
+            cells(p, 0.05f * k, 4242u, d1, d2, cid);
+            if (d1 < 0.28f)
+                return glm::mix(col, glm::vec3(0.12f, 0.09f, 0.07f), 0.7f * fade);
+        }
+        return col;
+    }
+
     // Stripes, spots, rosettes and patches: worked out from where the vertex sits on the bind pose.
     glm::vec3 pattern(const PartRange& part, const glm::vec3& p, const glm::vec3& n, glm::vec3 col) const
     {
@@ -1944,6 +2010,7 @@ private:
         case Part::Quill: col = v.color; break;
         }
         col = pattern(part, p, n, col);
+        col = babyMarks(part, p, n, col);
         const AnimalLook& look = m_sk.look();
         if (part.part != Part::Eye && part.part != Part::Nose && part.part != Part::Hoof && part.part != Part::Antler &&
             part.part != Part::Tusk && part.part != Part::Quill) {

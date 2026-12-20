@@ -496,6 +496,8 @@ bool writeRadioDemo(const std::string& path)
 //   --store-pick-at N K        at the counter: pick menu line K (1-8) at frame N
 //   --licence                  start with a hunting licence
 //   --pose                     animals spawned by these flags stand still for the camera
+//   --bed                      with --pose: bedded down (W3)
+//   --spar S D                 frame 1: two males of species S squared up, antlers locked, D m ahead (W4)
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 //   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
@@ -773,6 +775,8 @@ struct Options {
     int storePick = 0;
     bool licence = false;
     bool pose = false, bed = false;
+    int spar = -1; // wildlife W4: two rutting males of species N squared up, posed
+    float sparDistance = 12.0f;
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -1360,6 +1364,9 @@ Options parseOptions(int argc, char** argv)
             o.pose = true;
         } else if (!std::strcmp(argv[i], "--bed")) { // with --pose: the animals are bedded down (wildlife W3)
             o.pose = o.bed = true;
+        } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
+            o.spar = int(std::strtol(argv[++i], nullptr, 10));
+            o.sparDistance = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--look-at-animal")) {
             o.lookAtAnimal = true;
         } else if (!std::strcmp(argv[i], "--skip-menu")) {
@@ -4143,8 +4150,13 @@ int run(int argc, char** argv)
             // `angle` degrees round from its nose (0 = head on, 90 = its left side).
             const sandbox::wildlife::Animal* best = nullptr;
             float bestD = 1e30f;
+            // REDLINE_ANIMAL_CAM_YOUNG=S: frame a young one of species S (a fawn, a cub) (W4).
+            static const char* youngEnv = std::getenv("REDLINE_ANIMAL_CAM_YOUNG");
+            static const int youngOf = youngEnv ? std::atoi(youngEnv) : -1;
             for (const auto& a : sim.wildlife().animals()) {
                 const float d = glm::length(a->position - sim.player().feet());
+                if (youngOf >= 0 && (a->mother == 0 || int(a->species) != youngOf))
+                    continue;
                 if (a->state != sandbox::wildlife::AnimalState::Dead && d < bestD) {
                     bestD = d;
                     best = a.get();
@@ -4658,6 +4670,9 @@ int run(int argc, char** argv)
                 const float py = sim.player().yaw();
                 const glm::vec2 fwd(std::sin(py), std::cos(py));
                 const glm::vec2 me(feet.x, feet.z);
+                // The wildlife's season before anything is spawned (antlers, fawns, who's denned up: W4).
+                sim.wildlife().setSeason(sim.hourOfDay(), sim.weather().dayOfYear(), sim.weather().at(feet).temperature,
+                                         sim.weather().snowAt(feet).depth);
                 if (opt.animals > 0.0f)
                     sim.wildlife().spawnShowcase(*world.world, feet + glm::vec3(fwd.x, 0.0f, fwd.y) * opt.animals,
                                                  std::atan2(-fwd.x, -fwd.y), opt.animalsPage);
@@ -4670,6 +4685,24 @@ int run(int argc, char** argv)
                 if (opt.herdSpecies >= 0)
                     sim.wildlife().spawnGroup(*world.world, sandbox::wildlife::SpeciesId(opt.herdSpecies % sandbox::wildlife::kSpeciesCount),
                                               me + fwd * opt.herdDistance, std::max(opt.herdCount, 1));
+                if (opt.spar >= 0) {
+                    using sandbox::wildlife::AnimalState;
+                    const auto sp = sandbox::wildlife::SpeciesId(opt.spar % sandbox::wildlife::kSpeciesCount);
+                    const glm::vec2 mid = me + fwd * opt.sparDistance, side(fwd.y, -fwd.x);
+                    const uint32_t a = sim.wildlife().spawn(*world.world, sp, mid + side, std::atan2(-side.x, -side.y), true);
+                    const uint32_t b = sim.wildlife().spawn(*world.world, sp, mid - side, std::atan2(side.x, side.y), true);
+                    for (uint32_t id : {a, b})
+                        if (auto* x = sim.wildlife().find(id)) {
+                            // Foreheads together, at the gap the skeletons call for.
+                            const float g = sandbox::wildlife::WildlifeSystem::sparGap(sim.wildlife().build(x->build).skeleton);
+                            const glm::vec2 at = mid + side * (id == a ? 0.5f : -0.5f) * g;
+                            x->position = glm::vec3(at.x, world.world->groundHeight(at), at.y);
+                            x->state = AnimalState::Spar;
+                            x->rival = id == a ? b : a;
+                            x->posing = true;
+                            x->motion.spar = 1.0f;
+                        }
+                }
                 if (opt.legend >= 0)
                     sim.wildlife().spawnLegendary(*world.world, opt.legend % sandbox::wildlife::kLegendaryCount,
                                                   me + fwd * opt.legendDistance);

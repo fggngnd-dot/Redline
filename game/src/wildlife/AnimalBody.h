@@ -48,6 +48,9 @@ struct AnimalLook {
     bool albino = false;         // a white coat (the Kessick Ghost)
     int antlerPoints = 4;        // tines per side, for antlered males
     uint32_t seed = 1;
+    float young = 0.0f;          // W4: 0 grown .. a fawn, cub or piglet (no antlers yet, baby markings)
+    float antlerGrowth = 1.0f;   // W4: 0 cast .. 1 full grown (antlers regrow every summer)
+    bool velvet = false;         // W4: still growing, in their velvet skin
 };
 
 class AnimalSkeleton {
@@ -88,6 +91,7 @@ struct AnimalMotion {
     float rest = 0.0f;    // 0 standing .. 1 bedded down, legs folded under (W3)
     float shake = 0.0f;   // 0..1 a shake of the head (flies) or, wet, the whole body
     float wet = 0.0f;     // a shake throws the whole coat about when wet
+    float spar = 0.0f;    // 0..1 head down, braced: antlers locked with a rival (W4)
 };
 
 struct AnimalPose {

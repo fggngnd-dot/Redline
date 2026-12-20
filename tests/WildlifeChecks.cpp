@@ -25,11 +25,14 @@
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalBody.h"
 #include "wildlife/AnimalPack.h"
+#include "wildlife/Rhythms.h"
+#include "wildlife/Wildlife.h"
 
 #include <redline/Log.h>
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <glm/geometric.hpp>
 #include <memory>
 #include <set>
@@ -413,6 +416,139 @@ int main()
         check(stretch < 0.002f, "legs bend, never stretch (m)", stretch);
     }
 
+    std::printf("Days and seasons (W4):\n");
+    {
+        using namespace wildlife;
+        const float nov12 = 316.0f, jun20 = 171.0f, jan15 = 15.0f, sep25 = 268.0f, jul19 = 200.0f;
+        check(std::abs(sunrise(172.0f) - 4.25f) < 0.3f && std::abs(sunrise(355.0f) - 7.25f) < 0.3f,
+              "sunrise ~4:15 in June, ~7:15 in December", sunrise(355.0f));
+        const float dawn = activityAt(SpeciesId::Whitetail, sunrise(nov12) + 0.3f, nov12);
+        const float noon = activityAt(SpeciesId::Whitetail, 13.0f, nov12);
+        check(dawn > 0.8f && noon < 0.3f, "deer: up at first light, bedded at midday", dawn - noon);
+        const float coonNight = activityAt(SpeciesId::Raccoon, 0.5f, jul19), coonNoon = activityAt(SpeciesId::Raccoon, 13.0f, jul19);
+        check(coonNight > 0.7f && coonNoon < 0.2f, "raccoons: out at night", coonNight - coonNoon);
+        check(rutAt(SpeciesId::Whitetail, nov12) > 0.9f && rutAt(SpeciesId::Whitetail, 182.0f) == 0.0f,
+              "whitetail rut peaks mid November", rutAt(SpeciesId::Whitetail, nov12));
+        check(rutAt(SpeciesId::Elk, sep25) > 0.9f && rutAt(SpeciesId::Elk, 335.0f) == 0.0f, "elk rut peaks late September",
+              rutAt(SpeciesId::Elk, sep25));
+        check(dormant(SpeciesId::BlackBear, jan15, -5.0f) > 0.9f && dormant(SpeciesId::BlackBear, jun20, 20.0f) == 0.0f,
+              "black bears den all winter", dormant(SpeciesId::BlackBear, jan15, -5.0f));
+        check(dormant(SpeciesId::Alligator, 200.0f, 5.0f) > 0.9f && dormant(SpeciesId::Alligator, 200.0f, 26.0f) == 0.0f,
+              "gators lie low in the cold", dormant(SpeciesId::Alligator, 200.0f, 5.0f));
+        check(youngAge(SpeciesId::Whitetail, jun20) >= 0.0f && youngAge(SpeciesId::Whitetail, 335.0f) < 0.0f,
+              "spotted fawns in June, grown by December", youngAge(SpeciesId::Whitetail, jun20));
+        {
+            bool vJun = false, vMar = false, vOct = true;
+            const float gJun = antlerGrowth(SpeciesId::Whitetail, jun20, vJun);
+            const float gMar = antlerGrowth(SpeciesId::Whitetail, 60.0f, vMar);
+            const float gOct = antlerGrowth(SpeciesId::Whitetail, 290.0f, vOct);
+            check(gMar == 0.0f && vJun && gJun > 0.2f && gJun < 0.8f && gOct == 1.0f && !vOct,
+                  "antlers: cast by March, half grown in velvet in June, hard by October", gJun);
+        }
+                check(winterPull(40.0f, 0.0f) > 0.7f && winterPull(220.0f, 0.0f) < 0.05f, "winter pulls elk down in February, not August",
+              winterPull(40.0f, 0.0f));
+
+        WildlifeSystem& w = sim.wildlife();
+        sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+        run(sim, idle, 0.5f);
+        WildlifeInputs in;
+        in.player = sim.player().feet();
+        auto stepFor = [&](float seconds) {
+            for (int i = 0; i < int(seconds * 60.0f); ++i)
+                w.step(*world, in, Simulation::kStep);
+        };
+        const glm::vec2 here = flat(in.player);
+
+        // Midday in July: most of the deer and elk about are lying up.
+        w.clear();
+        w.autoSpawn = true;
+        in.hour = 13.0f, in.dayOfYear = jul19, in.airC = 26.0f;
+        stepFor(8.0f);
+        int cervids = 0, bedded = 0;
+        for (const auto& a : w.animals())
+            if (a->species == SpeciesId::Whitetail || a->species == SpeciesId::Elk || a->species == SpeciesId::MuleDeer) {
+                ++cervids;
+                bedded += a->state == AnimalState::Rest ? 1 : 0;
+            }
+        check(cervids == 0 || bedded * 2 >= cervids, "midday in July: deer and elk mostly bedded", cervids ? double(bedded) / cervids : 1.0);
+
+        // January in the snow: the bears are in their dens.
+        int bears = 0, animals = 0;
+        in.hour = 10.0f, in.dayOfYear = jan15, in.airC = -8.0f, in.snowDepth = 0.4f;
+        for (const glm::vec2& at : {den->position, meadow->position, den->position + glm::vec2(-900.0f, 500.0f)}) {
+            sim.dropPlayerAt(at.x, at.y, 0.0f);
+            run(sim, idle, 0.2f);
+            in.player = sim.player().feet();
+            w.clear();
+            stepFor(4.0f);
+            for (const auto& a : w.animals()) {
+                ++animals;
+                bears += a->species == SpeciesId::BlackBear || a->species == SpeciesId::Grizzly ? 1 : 0;
+            }
+        }
+        check(animals > 0 && bears == 0, "January: no bears out of their dens", bears);
+        in.snowDepth = 0.0f;
+        sim.dropPlayerAt(meadow->position.x, meadow->position.y, 0.0f);
+        run(sim, idle, 0.2f);
+        in.player = sim.player().feet();
+
+        // June: does with fawns at heel, and the fawns keep up with them.
+        w.clear();
+        w.autoSpawn = false;
+        in.hour = 7.0f, in.dayOfYear = jun20, in.airC = 18.0f;
+        stepFor(0.1f); // the system picks up the date
+        // (Some summer groups are bachelor bucks: try a few herds.)
+        int fawns = 0;
+        for (int tries = 0; tries < 4 && fawns == 0; ++tries) {
+            w.clear();
+            w.spawnGroup(*world, SpeciesId::Whitetail, here + glm::vec2(25.0f, 0.0f), 5);
+            for (const auto& a : w.animals())
+                fawns += a->mother != 0 ? 1 : 0;
+        }
+        check(fawns > 0, "June: does have fawns with them", fawns);
+        bool smaller = true;
+        for (const auto& a : w.animals())
+            if (a->mother)
+                smaller = smaller && w.build(a->build).skeleton.height() < 0.7f * species(SpeciesId::Whitetail).shoulderHeight;
+        check(smaller, "fawns stand well under a doe's height", fawns);
+        stepFor(40.0f);
+        float farthest = 0.0f;
+        for (const auto& a : w.animals())
+            if (a->mother)
+                if (const Animal* m = w.find(a->mother))
+                {
+                    farthest = std::max(farthest, glm::distance(flat(a->position), flat(m->position)));
+                    if (std::getenv("TIGER_DEBUG"))
+                        std::printf("    fawn %s, mother %s, %.1f m\n", wildlife::stateName(a->state), wildlife::stateName(m->state),
+                                    double(glm::distance(flat(a->position), flat(m->position))));
+                }
+        check(farthest < 12.0f, "40 s later every fawn is still at its mother's heel (m)", farthest);
+
+        // November 12: two bucks in the rut meet, square up, and one gives way.
+        w.clear();
+        in.hour = 7.0f, in.dayOfYear = nov12, in.airC = 4.0f;
+        stepFor(0.1f);
+        const uint32_t b1 = w.spawn(*world, SpeciesId::Whitetail, here + glm::vec2(30.0f, 0.0f), 1.57f, true);
+        const uint32_t b2 = w.spawn(*world, SpeciesId::Whitetail, here + glm::vec2(42.0f, 0.0f), -1.57f, true);
+        bool sparred = false, settled = false;
+        for (int i = 0; i < 90 * 60 && !settled; ++i) {
+            w.step(*world, in, Simulation::kStep);
+            const Animal* x = w.find(b1);
+            const Animal* y = w.find(b2);
+            if (!x || !y)
+                break;
+            const bool now = x->state == AnimalState::Spar && y->state == AnimalState::Spar;
+            sparred = sparred || now;
+            settled = sparred && !now && (x->state == AnimalState::Flee || y->state == AnimalState::Flee);
+        }
+        check(sparred, "rutting bucks square up and lock antlers", sparred ? 1.0 : 0.0);
+        check(settled, "and one gives way and runs", settled ? 1.0 : 0.0);
+        const Animal* buck = w.find(b1);
+        check(buck && buck->rut > 0.9f, "a buck is deep in the rut in mid November", buck ? buck->rut : 0.0);
+        w.clear();
+        w.autoSpawn = true;
+    }
+
     std::printf("Big Ernie's escapees keep to the back country:\n");
     {
         sim.wildlife().autoSpawn = true;
@@ -511,6 +647,8 @@ int main()
         const glm::vec3 f0 = sim.player().feet();
         const float y0 = sim.player().yaw();
         const glm::vec2 fw(std::sin(y0), std::cos(y0));
+        const float hour0 = sim.hourOfDay();
+        sim.setHourOfDay(22.0f); // big cats hunt by night; at noon they lie up (W4)
         sim.wildlife().spawnGroup(*world, SpeciesId::Tiger, flat(f0) + fw * 35.0f, 1);
         bool hunted = false, attacked = false;
         for (int i = 0; i < 25 * 60 && !attacked; ++i) {
@@ -519,10 +657,14 @@ int main()
                 if (a->species == SpeciesId::Tiger) {
                     hunted = hunted || ((a->state == AnimalState::Stalk || a->state == AnimalState::Chase) && a->targetPlayer);
                     attacked = attacked || a->state == AnimalState::Attack;
+                    if (std::getenv("TIGER_DEBUG") && i % 60 == 0)
+                        std::printf("    t=%d %s d=%.1f act=%.2f\n", i / 60, wildlife::stateName(a->state),
+                                    double(glm::distance(a->position, sim.player().feet())), double(a->activity));
                 }
         }
         check(hunted, "it came for you", hunted ? 1.0 : 0.0);
         check(attacked, "and attacked", attacked ? 1.0 : 0.0);
+        sim.setHourOfDay(hour0);
         sim.wildlife().clear();
         run(sim, idle, 3.0f);
     }

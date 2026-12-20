@@ -42,6 +42,7 @@ enum class AnimalState : uint8_t {
     Retreat, // walking off after a scuffle
     Dead,
     Rest,    // bedded down: lying with the legs folded under, chewing, watching (W3)
+    Spar,    // rutting males squaring up: antlers locked and shoving, or rams backing off and clashing (W4)
 };
 const char* stateName(AnimalState s);
 
@@ -126,6 +127,16 @@ struct Animal {
     bool printLeft = false;
     float lastSeen = 0.0f;    // the last time the player was within draw range (for tidying up)
     bool posing = false;      // stands still for the camera (screenshots): no thinking, no moving
+
+    // Wildlife W4: the animal's days and seasons.
+    glm::vec2 home{0.0f};     // the middle of the country it lives in
+    float homeRange = 800.0f; // metres
+    float activity = 1.0f;    // how busy its kind is at this hour, 0..1
+    float rut = 0.0f;         // 0..1 how deep in the rut a male is (wary of nothing else)
+    uint32_t mother = 0;      // a young one: the mother it follows at heel (0 = grown)
+    float young = 0.0f;       // 0 grown .. how small next to an adult (1 - its scale)
+    uint32_t rival = 0;       // sparring with this male
+    int clashes = 0;          // head-on clashes in this fight (rams)
 };
 
 struct WildlifeInputs {
@@ -135,6 +146,11 @@ struct WildlifeInputs {
     bool playerDown = false;   // lying on the ground (a predator leaves them be)
     const combat::CombatNoise* noise = nullptr;
     CarSystem* cars = nullptr;
+    // Wildlife W4: the clock and the season. hour < 0: no clock (tests): always busy, no seasons.
+    float hour = -1.0f;        // local clock, 0..24
+    float dayOfYear = -1.0f;   // 1..365 (day < 0: no seasons)
+    float airC = 10.0f;        // air temperature where the player is
+    float snowDepth = 0.0f;    // m of snow on open ground near the player
 };
 
 // A predator's bite or a bear's swipe landing on the player.
@@ -246,6 +262,10 @@ public:
     uint32_t spawn(const World& world, SpeciesId species, const glm::vec2& at, float yaw, bool male, int group = -1,
                    int legendary = -1);
     void spawnGroup(const World& world, SpeciesId species, const glm::vec2& at, int count);
+    // How far apart two sparring males of this build stand, root to root, foreheads together (W4).
+    static float sparGap(const AnimalSkeleton& sk);
+    // A young one of `mother`'s kind, `ageDays` old, at heel (W4).
+    uint32_t spawnYoung(const World& world, const Animal& mother, float ageDays);
     uint32_t spawnLegendary(const World& world, int which, const glm::vec2& at);
     // Species standing in a row (for screenshots): `centre`, facing `yaw`. `page` 0-4 shows one group
     // (0 small, 1 medium natives, 2 big natives, 3 exotic hunters, 4 exotic giants), -1 all of them in rows,
@@ -263,9 +283,23 @@ public:
     float playerNoise() const { return m_playerNoise; }
     float playerVisibility() const { return m_playerVisibility; }
 
+    // Set the clock and season now, before the next step (spawning from a script or a flag
+    // straight after loading would otherwise see last step's season).
+    void setSeason(float hour, float dayOfYear, float airC, float snowDepth)
+    {
+        m_hour = hour, m_day = dayOfYear, m_air = airC, m_snow = snowDepth;
+    }
+    // The season as this system sees it (W4): set at the start of each step.
+    float hour() const { return m_hour; }
+    float dayOfYear() const { return m_day; }
+    bool seasons() const { return m_day >= 0.0f; }
+    // How many of a species should be about here and now: dormancy and the hour (W4).
+    float presence(SpeciesId species) const;
+
 private:
-    int buildFor(SpeciesId species, bool male, int legendary);
+    int buildFor(SpeciesId species, bool male, int legendary, float young = 0.0f);
     void autoSpawnAround(const World& world, const glm::vec3& player);
+    void rutAndSpar(const World& world, Animal& a, bool noticed, bool scared);
     float habitat(const World& world, SpeciesId species, glm::vec2 p) const;
     float remoteness(const World& world, glm::vec2 p) const;
     bool walkable(const World& world, glm::vec2 p) const;
@@ -305,6 +339,7 @@ private:
     glm::vec2 m_wind{1.5f, 0.5f};
     float m_windAngle = 0.4f;
     float m_time = 0.0f;
+    float m_hour = -1.0f, m_day = -1.0f, m_air = 10.0f, m_snow = 0.0f;
     float m_spawnTimer = 0.0f;
     bool m_firstSpawn = true;
     uint32_t m_nextId = 1;
