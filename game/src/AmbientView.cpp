@@ -229,6 +229,36 @@ AmbientView::AmbientView()
         mb.box({-0.105f, 0.08f, 0.003f}, {0.105f, 0.14f, 0.004f}, {0.85f, 0.12f, 0.1f}, Material::Plain, true);
         mb.box({-0.09f, -0.12f, 0.003f}, {0.09f, 0.06f, 0.004f}, {0.25f, 0.4f, 0.55f}, Material::Plain, true);
     });
+    // The news crews' gear (city/NewsCrews.cpp).
+    make(Prop::Microphone, [&](MeshBuilder& mb) {
+        // A hand mic up along +Y: the black handle, the grey ball, the station's square flag.
+        mb.cylinder({0.0f, -0.09f, 0.0f}, 0.016f, 0.19f, black, Material::Plain, 10);
+        mb.ellipsoid({0.0f, 0.125f, 0.0f}, {0.03f, 0.033f, 0.03f}, {0.32f, 0.33f, 0.35f}, Material::Metal, 12, 8);
+        mb.box({-0.032f, 0.03f, -0.032f}, {0.032f, 0.08f, 0.032f}, {0.05f, 0.12f, 0.42f}, Material::Plain, false);
+        mb.box({-0.033f, 0.045f, -0.033f}, {0.033f, 0.062f, 0.033f}, white, Material::Plain, false);
+    });
+    make(Prop::NewsCamera, [&](MeshBuilder& mb) {
+        // A shoulder-mount camera hanging from its top handle (the origin), lens along +Z:
+        // the body, the lens and its hood, the viewfinder out on the left, the V-mount battery at
+        // the back, the shoulder pad underneath, a small LED light and the shotgun mic on top.
+        const glm::vec3 grey{0.16f, 0.16f, 0.17f};
+        mb.box({-0.065f, -0.26f, -0.2f}, {0.065f, -0.06f, 0.16f}, grey, Material::Plain, false);
+        mb.box({-0.07f, -0.24f, -0.31f}, {0.07f, -0.08f, -0.2f}, black, Material::Plain, false);     // battery
+        mb.box({-0.05f, -0.3f, -0.12f}, {0.05f, -0.26f, 0.1f}, black, Material::Plain, false);       // shoulder pad
+        mb.box({-0.012f, -0.06f, -0.12f}, {0.012f, 0.0f, -0.08f}, black, Material::Plain, false);   // handle posts
+        mb.box({-0.012f, -0.06f, 0.06f}, {0.012f, 0.0f, 0.1f}, black, Material::Plain, false);
+        mb.box({-0.014f, -0.005f, -0.12f}, {0.014f, 0.015f, 0.1f}, black, Material::Plain, false);  // the handle
+        mb.loft({{{0.0f, -0.16f, 0.16f}, 0.05f, 0.05f, black}, {{0.0f, -0.16f, 0.36f}, 0.045f, 0.045f, black},
+                 {{0.0f, -0.16f, 0.42f}, 0.065f, 0.055f, black}},
+                glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), 12, Material::Plain);
+        mb.ellipsoid({0.0f, -0.16f, 0.415f}, {0.04f, 0.04f, 0.008f}, {0.05f, 0.08f, 0.12f}, Material::CarGlass, 10, 6);
+        mb.box({0.065f, -0.12f, 0.08f}, {0.1f, -0.07f, 0.2f}, black, Material::Plain, false);       // viewfinder (left)
+        mb.box({-0.03f, 0.0f, 0.1f}, {0.03f, 0.04f, 0.14f}, {0.2f, 0.2f, 0.2f}, Material::Plain, false);  // LED light
+        mb.box({-0.028f, 0.005f, 0.141f}, {0.028f, 0.035f, 0.143f}, {1.0f, 0.97f, 0.9f}, Material::Plain, false);
+        mb.loft({{{-0.05f, -0.03f, 0.0f}, 0.011f, 0.011f, black}, {{-0.05f, -0.03f, 0.24f}, 0.011f, 0.011f, black}},
+                glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), 8, Material::Plain);                       // shotgun mic
+        mb.box({0.066f, -0.2f, -0.15f}, {0.067f, -0.1f, -0.02f}, {0.05f, 0.12f, 0.42f}, Material::Plain, false); // station sticker
+    });
     make(Prop::Violin, [&](MeshBuilder& mb) {
         // From the chin (origin) along +Z to the scroll; the top faces +Y.
         const glm::vec3 varnish{0.5f, 0.22f, 0.07f};
@@ -475,6 +505,29 @@ void AmbientView::draw(const PedestrianSystem& people, float blend, float time, 
                 if (held == Prop::Rake)
                     m = basisY(glm::vec3(0, 1, 0), side) * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1));
                 out.push_back({headMesh, m, end});
+                break;
+            }
+            case Prop::Microphone: {
+                // Held up under the chin, the ball toward the mouth.
+                glm::vec3 up = mouth - hand;
+                if (glm::length(up) < 0.05f)
+                    up = glm::vec3(0, 1, 0);
+                out.push_back({mesh, basisY(glm::normalize(glm::mix(glm::normalize(up), glm::vec3(0, 1, 0), 0.3f)), hrot * glm::vec3(1, 0, 0)), hand});
+                break;
+            }
+            case Prop::NewsCamera: {
+                if (p.activity == Activity::ShootVideo) {
+                    // Up on the right shoulder, the lens the way the head looks, the eyepiece at the right eye.
+                    const BoneTransform sh = bone(UpperArmR);
+                    glm::vec3 look = head.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    look.y = std::clamp(look.y, -0.3f, 0.2f);
+                    look = glm::length(look) > 1e-3f ? glm::normalize(look) : fwd;
+                    const glm::vec3 at = sh.position + glm::vec3(0.0f, 0.3f, 0.0f) + look * 0.02f;
+                    out.push_back({mesh, basisZ(look, glm::vec3(0, 1, 0)), at});
+                } else {
+                    // Carried at the side by the top handle.
+                    out.push_back({mesh, basisZ(fwd, glm::vec3(0, 1, 0)), hand});
+                }
                 break;
             }
             case Prop::ShoppingBag: case Prop::Suitcase: {

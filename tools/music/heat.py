@@ -54,7 +54,7 @@ def main():
     tuba = pitched_folder('tuba, staccato', vs('Brass', 'Tuba', 'stac'), octave_shift=12, release=0.1)
     tpt = pitched_folder('trumpet, staccato', vs('Brass', 'Trumpet', 'stac'), octave_shift=12, release=0.08)
     piano = pitched_folder('Steinway B grand, pedal down', vc('Chordophones', 'Zithers', 'Grand Piano, Steinway B', 'Sus'),
-                           release=1.0, dyn=2.0)
+                           release=1.0, dyn=2.0, tune=False)
     timp = hits('timpani', vs('Percussion', 'Timpani'), '_Hit_', tuned_to=True, keep=(36, 57), hold=True)
     timp_roll = hits('timpani roll', vs('Percussion', 'Timpani', 'Rolls'), '_Roll_', hold=True)
     kick = hits('bass drum', vc('Membranophones', 'Struck Membranophones', 'Bass Drum 1'), 'BDrumNew_hit', hold=True)

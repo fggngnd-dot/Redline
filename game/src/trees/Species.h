@@ -34,6 +34,11 @@ enum class Species : uint8_t {
     SilverMaple,
     Cottonwood,
     PaperBirch,
+    // The coast (after the islands thread's keys, barrier islands and marsh)
+    PitchPine,   // conifer: the barrier islands' and sandy shore's pine, open and crooked
+    SaltCedar,   // conifer: red cedar on the sea front, salt-pruned into a wind-swept wedge
+    RedMangrove, // broad, evergreen: the keys' shore fringe on arching prop roots
+    Buttonwood,  // broad, evergreen: a crooked, grey-green shrub tree just above the mangroves
     Count
 };
 constexpr int kSpecies = int(Species::Count);
@@ -53,6 +58,13 @@ const char* speciesName(Species s);
 bool isConifer(Species s);
 // How the species looks in a season (shape, bark, leaf colours).
 SpeciesLook speciesLook(Species s, Season season);
+
+// Coast species stand in salt wind: their library trees lean their crowns
+// toward +x (the lee). Turn them so +x points away from the sea.
+bool isSaltPruned(Species s);
+// The coast's own trees there, if any (Count if the place isn't coast):
+// keys, barrier islands, the sandy mainland shore and bluff tops.
+Species coastSpecies(const World& world, glm::vec3 ground, float pick);
 
 // Which species grows at a spot: `conifer` (decided by the woods' old
 // conifer/broadleaf mix) picks the group, the place picks within it.

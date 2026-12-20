@@ -33,6 +33,13 @@ public:
     void drawTracks(const WildlifeSystem& wildlife, const World& world, const glm::vec3& around, bool highlight,
                     std::vector<redline::MeshInstance>& out);
 
+    // Fur (wildlife W1): coats are drawn as the undercoat plus shells (layers of hair tips)
+    // up close: up to `furShells` of them within `furDistance` metres, fewer further off.
+    int furShells = 16;
+    float furDistance = 22.0f;
+    // How far into winter it is (0 high summer .. 1 the depth of winter): coats grow
+    // longer and thicker for the cold (set from the calendar).
+    float winter = 1.0f;
     int nearBodies = 6;
     float nearDistance = 45.0f;
     float drawDistance = 330.0f;

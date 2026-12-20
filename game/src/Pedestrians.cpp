@@ -124,6 +124,14 @@ void addResponderLooks(std::vector<PedLook>& out)
         {"african-female-young", true, srgb(0.42f, 0.28f, 0.19f), srgb(0.05f, 0.04f, 0.03f), 0.35f, 1, srgb(0.50f, 0.20f, 0.30f), srgb(0.10f, 0.14f, 0.28f), jeans, black, true, false},
         // Mister Melty's driver: a pink Mister Melty polo, khaki shorts-length trousers.
         {"asian-male-young", false, srgb(0.80f, 0.62f, 0.47f), srgb(0.06f, 0.05f, 0.04f), 0.0f, 2, srgb(0.95f, 0.55f, 0.68f), srgb(0.95f, 0.55f, 0.68f), khaki, srgb(0.90f, 0.90f, 0.90f), false, true},
+        // TV news. Reporters: a navy suit jacket over a pale blue shirt, charcoal trousers; a
+        // red blazer over a black top, black trousers.
+        {"caucasian-male-young", false, srgb(0.84f, 0.65f, 0.52f), srgb(0.22f, 0.15f, 0.09f), 0.0f, 3, srgb(0.66f, 0.76f, 0.88f), srgb(0.07f, 0.09f, 0.18f), srgb(0.17f, 0.17f, 0.19f), black, true, false},
+        {"african-female-young", true, srgb(0.48f, 0.32f, 0.22f), srgb(0.05f, 0.04f, 0.03f), 0.5f, 1, srgb(0.06f, 0.06f, 0.07f), srgb(0.66f, 0.08f, 0.10f), black, black, true, false},
+        // Photographers ("photogs"): a black station polo, grey cargo trousers, work boots; a dark
+        // fleece over a tee, jeans, trainers.
+        {"caucasian-male-old", false, srgb(0.80f, 0.61f, 0.49f), srgb(0.40f, 0.37f, 0.33f), 0.0f, 4, srgb(0.06f, 0.06f, 0.07f), srgb(0.06f, 0.06f, 0.07f), srgb(0.32f, 0.33f, 0.31f), boots, false, true},
+        {"asian-female-young", true, srgb(0.85f, 0.68f, 0.53f), srgb(0.06f, 0.05f, 0.04f), 0.35f, 1, srgb(0.55f, 0.55f, 0.57f), srgb(0.12f, 0.13f, 0.16f), jeans, srgb(0.85f, 0.85f, 0.85f), true, false},
     };
     for (const Uniform& x : u) {
         PedLook l;

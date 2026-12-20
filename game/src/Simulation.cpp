@@ -1421,10 +1421,55 @@ void Simulation::stepCity(const SimInput& input)
         in.temperature = here.temperature;
         in.rain = here.rainRate + here.snowRate;
     }
+    if (servicesEnabled && m_services) {
+        // The news: what's going on (the open calls, by how big a story each is), and the chase.
+        for (const Incident& inc : m_services->incidents()) {
+            if (inc.closed)
+                continue;
+            city::NewsLead l;
+            l.id = inc.id;
+            l.position = inc.position;
+            l.what = inc.what;
+            l.age = m_time - inc.time;
+            const std::string& w = inc.what;
+            auto has = [&](const char* s) { return w.find(s) != std::string::npos; };
+            switch (inc.type) {
+            case Incident::Type::Fire:
+                l.weight = inc.structureFire ? 2 + (inc.alarm >= 2 ? 1 : 0) + (inc.alarm >= 3 ? 1 : 0) : 1;
+                break;
+            case Incident::Type::Crime:
+                l.weight = has("nuclear") ? 5 : has("explosion") ? 3 : has("shots") || has("someone shot") ? 2 : has("carjacking") ? 1 : 0;
+                break;
+            case Incident::Type::Accident:
+                l.weight = has("hit-and-run") || has("run down") ? 2 : 1;
+                break;
+            default: l.weight = 0; break;
+            }
+            if (has("nuclear"))
+                l.weight = 5;
+            if (l.weight > 0)
+                in.leads.push_back(std::move(l));
+        }
+        const WantedLevel& wanted = m_services->wanted();
+        in.wantedStars = wanted.active() ? wanted.stars() : 0;
+        in.wantedAt = wanted.lastKnown();
+        in.policeSeeYou = wanted.active() && wanted.sinceSeen(m_time) < 3.0f;
+    }
     m_city->step(*m_world, in, trafficEnabled ? m_traffic.get() : nullptr, pedestriansEnabled ? m_peds.get() : nullptr, *m_cars,
                  kStep);
-    for (city::CityEvent& e : m_city->takeEvents())
+    for (city::CityEvent& e : m_city->takeEvents()) {
+        // The news's live pictures show the police where you are (a sighting, as if an officer saw you).
+        if (e.kind == city::CityEvent::Kind::Footage && servicesEnabled && m_services && m_services->wanted().active()) {
+            m_services->wanted().sighting(e.position, m_time, describePlayer());
+            RadioLine line;
+            line.voice = RadioVoice::Dispatcher;
+            line.who = "Dispatch";
+            line.text = "Units be advised, " + e.text + " has him live on the air. Suspect is at " +
+                        services::radioPlace(*m_world, e.position) + ".";
+            m_services->radioLine(line, 1.5f);
+        }
         m_cityEvents.push_back(std::move(e));
+    }
     potholeJolts();
     if (m_cityEvents.size() > 64)
         m_cityEvents.erase(m_cityEvents.begin(), m_cityEvents.begin() + 32);
@@ -1544,6 +1589,35 @@ bool Simulation::sendStreetVendor(city::VendorKind kind)
         return false;
     const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
     return m_city->sendVendor(*m_world, *m_traffic, *m_peds, kind, glm::vec2(at.x, at.z));
+}
+
+bool Simulation::sendNewsVan()
+{
+    if (!m_traffic || !m_peds)
+        return false;
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    // The nearest open story within a few blocks, or a "developing story" right here.
+    glm::vec3 scene = at;
+    std::string what = "a developing story";
+    uint32_t lead = 0;
+    float best = 300.0f;
+    if (servicesEnabled && m_services)
+        for (const Incident& inc : m_services->incidents())
+            if (!inc.closed && inc.type != Incident::Type::Hoax && glm::length(inc.position - at) < best) {
+                best = glm::length(inc.position - at);
+                scene = inc.position;
+                what = inc.what;
+                lead = inc.id;
+            }
+    return m_city->sendNewsVan(*m_world, *m_traffic, *m_peds, scene, what, lead);
+}
+
+bool Simulation::sendNewsChopper()
+{
+    const glm::vec3 at = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool chase = servicesEnabled && m_services && m_services->wanted().active();
+    m_city->sendNewsChopper(chase ? m_services->wanted().lastKnown() : at, chase ? "a police chase" : "a developing story", chase);
+    return true;
 }
 
 bool Simulation::towNearestCar()
