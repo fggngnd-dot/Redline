@@ -7,3 +7,4 @@ night-rain | Downtown at night in the rain | --time 3 --no-lens --rain 0.8 --cam
 aurora | Northern lights over the lakefront | --time 3 --aurora 1 --clouds 0 --no-lens --camera 1500 40 -300 0 9
 prism-front | Prism, the Halsted Strip's dance club, on a Saturday night: spectrum neon and the line under the canopy | --time 3 --day 5 --no-lens --night-venue Prism --camera 929 3.2 -2318 112 10
 prism-drop | Inside Prism when the beat drops: hands up, moving heads in the haze, the LED wall behind the DJ | --time 3 --day 5 --no-lens --night-venue Prism --club-part 2 --camera 965.9 5.5 -2308.7 90 -16
+neon-wall | A wall of neon signs at the end of a wet street: a chasing marquee, a failing NO, colour streaks on the road | --time 3 --wet --neon-demo --no-lens

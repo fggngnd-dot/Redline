@@ -502,9 +502,12 @@ public:
         // drawn where they stand (bikeAt) and nothing else in the world feels them.
         std::vector<int> bayModel;
         std::vector<bikes::Bike*> bayBike;
-        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * 0.8f, 0.0f, 0.0f); }
+        bool corral = false;      // a scooter corral (painted box, lock-to rail) rather than a bike dock
+        float spacing = 0.8f;     // m between bays
+        glm::vec3 bayPosition(int bay) const { return position + glm::vec3(float(bay) * spacing, 0.0f, 0.0f); }
     };
     const std::vector<BikeDock>& bikeDocks() const { return m_bikeDocks; }
+    static constexpr float kCorralSpacing = 1.3f; // m between scooters in a corral (parked nose to tail along the kerb)
     // A bike within reach to take with F ("F: ride the Divvy-Up"), or empty.
     const std::string& bikePrompt() const { return m_bikePrompt; }
     // What bikes did lately, for the sound: each with a running number, so a listener plays each once.
@@ -711,7 +714,9 @@ private:
     void stepBikesBefore(const SimInput& input);
     void stepBikesAfter();
     void stepBikeRider(bool snap);
+    void stepScooterRider(Player::BikeRide& ride, bool snap);
     float m_bikeStanding = 0.0f;
+    std::vector<uint64_t> m_bikeDockNoRoom; // blocks whose kerb has no clear stretch for a dock or corral
     std::vector<NumberedBikeEvent> m_bikeEvents; // the last 64
     uint64_t m_bikeEventCount = 0;
     // The excavator ride, and the machines' collision (tracks + house, kinematic: they push cars and stop people).

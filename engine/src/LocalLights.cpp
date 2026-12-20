@@ -30,7 +30,7 @@ void Renderer::buildLightGrid(const std::vector<LocalLight>& localLights, const 
     order.reserve(localLights.size());
     for (const LocalLight& l : localLights)
         if (l.radius > 0.0f && (l.color.r > 0.0f || l.color.g > 0.0f || l.color.b > 0.0f))
-            order.push_back({std::max(glm::length(l.position - camera.position) - l.radius, 0.0f), &l});
+            order.push_back({std::max(glm::length(l.position - camera.position) - l.radius - glm::length(l.lineHalf), 0.0f), &l});
     const size_t n = std::min(order.size(), kMaxLocalLights);
     std::partial_sort(order.begin(), order.begin() + std::ptrdiff_t(n), order.end(),
                       [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -53,7 +53,9 @@ void Renderer::buildLightGrid(const std::vector<LocalLight>& localLights, const 
     for (size_t i = 0; i < n; ++i) {
         const LocalLight& l = *order[i].second;
         const glm::vec3 v = glm::vec3(camera.view * glm::vec4(l.position, 1.0f));
-        const float depth = -v.z, r = l.radius;
+        // Line lights: a box round the whole line (r grows by its half length on every axis).
+        const glm::vec3 ext = l.radius + glm::abs(l.lineHalf);
+        const float depth = -v.z, r = l.radius + glm::length(l.lineHalf);
         Range rg{0, G::kTilesX - 1, 0, G::kTilesY - 1, sliceOf(std::max(depth - r, 0.0f)), 0};
         if (depth + r <= 0.0f) {
             ranges.push_back({1, 0, 1, 0, 1, 0}); // behind the camera: nowhere
@@ -64,7 +66,7 @@ void Renderer::buildLightGrid(const std::vector<LocalLight>& localLights, const 
             // Project the corners of its box; all are in front of the camera.
             glm::vec2 lo(1e9f), hi(-1e9f);
             for (int c = 0; c < 8; ++c) {
-                const glm::vec3 p = l.position + glm::vec3((c & 1) ? r : -r, (c & 2) ? r : -r, (c & 4) ? r : -r);
+                const glm::vec3 p = l.position + glm::vec3((c & 1) ? ext.x : -ext.x, (c & 2) ? ext.y : -ext.y, (c & 4) ? ext.z : -ext.z);
                 const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
                 if (clip.w <= 0.01f) { // a corner behind the camera after all: be safe
                     lo = glm::vec2(-1.0f);
@@ -111,8 +113,10 @@ void Renderer::buildLightGrid(const std::vector<LocalLight>& localLights, const 
     for (size_t i = 0; i < n; ++i) {
         const LocalLight& l = *order[i].second;
         grid.rows[i * 3 + 0] = bits(glm::vec4(l.position - origin, l.radius));
-        grid.rows[i * 3 + 1] = bits(glm::vec4(l.color, l.cosOuter));
-        grid.rows[i * 3 + 2] = bits(glm::vec4(glm::normalize(l.direction + glm::vec3(0.0f, 1e-6f, 0.0f)), l.cosInner));
+        const bool line = l.lineHalf != glm::vec3(0.0f);
+        grid.rows[i * 3 + 1] = bits(glm::vec4(l.color, line ? -3.0f : l.cosOuter));
+        grid.rows[i * 3 + 2] = line ? bits(glm::vec4(l.lineHalf, 0.0f))
+                                    : bits(glm::vec4(glm::normalize(l.direction + glm::vec3(0.0f, 1e-6f, 0.0f)), l.cosInner));
     }
     std::vector<uint32_t> fill(G::kClusters, 0);
     auto index = [&](uint32_t at) -> uint32_t& { return grid.rows[grid.indexRow + at / 4][int(at % 4)]; };
