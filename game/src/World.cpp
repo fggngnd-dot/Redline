@@ -688,6 +688,12 @@ void World::layRoads()
     const int n = blocksPerSide();
     m_stripsX.assign(size_t(n + 1) * size_t(n), Strip{});
     m_stripsZ.assign(size_t(n + 1) * size_t(n), Strip{});
+    m_spanX.reset(new std::atomic<uint8_t>[size_t(n + 1) * size_t(n)]);
+    m_spanZ.reset(new std::atomic<uint8_t>[size_t(n + 1) * size_t(n)]);
+    for (size_t k = 0; k < size_t(n + 1) * size_t(n); ++k) {
+        m_spanX[k].store(0, std::memory_order_relaxed);
+        m_spanZ[k].store(0, std::memory_order_relaxed);
+    }
     const float rw = roadWidth(), p = pitch();
 
     enum State { Good, Wet, Gap, Blocked };
@@ -849,13 +855,59 @@ const World::Strip* World::stripZ(int lineX, int bz) const
 RoadKind World::roadX(int bx, int lineZ) const
 {
     const Strip* s = stripX(bx, lineZ);
-    return s ? s->kind : RoadKind::None;
+    if (!s)
+        return RoadKind::None;
+    if (s->kind == RoadKind::Bridge && anySpansDown() && (spanState(0, lineZ, bx) & kSpanDeckDown))
+        return RoadKind::None; // fallen into the river
+    return s->kind;
+}
+
+std::atomic<uint8_t>* World::spanSlot(int axis, int line, int i) const
+{
+    const int n = blocksPerSide();
+    if (i < 0 || i >= n || line <= 0 || line >= n || !m_spanX)
+        return nullptr;
+    return &(axis == 0 ? m_spanX : m_spanZ)[size_t(line) * size_t(n) + size_t(i)];
+}
+
+uint8_t World::spanState(int axis, int line, int i) const
+{
+    if (!anySpansDown())
+        return 0;
+    const std::atomic<uint8_t>* a = spanSlot(axis, line, i);
+    return a ? a->load(std::memory_order_acquire) : 0;
+}
+
+void World::setSpanState(int axis, int line, int i, uint8_t bits) const
+{
+    std::atomic<uint8_t>* a = spanSlot(axis, line, i);
+    if (!a)
+        return;
+    const uint8_t before = a->exchange(bits, std::memory_order_acq_rel);
+    if ((before != 0) != (bits != 0))
+        m_spansDown.fetch_add(bits != 0 ? 1 : -1, std::memory_order_relaxed);
+}
+
+void World::clearSpanStates() const
+{
+    const int n = blocksPerSide();
+    if (!m_spanX)
+        return;
+    for (size_t k = 0; k < size_t(n + 1) * size_t(n); ++k) {
+        m_spanX[k].store(0, std::memory_order_relaxed);
+        m_spanZ[k].store(0, std::memory_order_relaxed);
+    }
+    m_spansDown.store(0, std::memory_order_release);
 }
 
 RoadKind World::roadZ(int lineX, int bz) const
 {
     const Strip* s = stripZ(lineX, bz);
-    return s ? s->kind : RoadKind::None;
+    if (!s)
+        return RoadKind::None;
+    if (s->kind == RoadKind::Bridge && anySpansDown() && (spanState(1, lineX, bz) & kSpanDeckDown))
+        return RoadKind::None;
+    return s->kind;
 }
 
 float World::bridgeDeckX(int bx, int lineZ) const

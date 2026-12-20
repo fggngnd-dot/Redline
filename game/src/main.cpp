@@ -543,6 +543,8 @@ struct Options {
     long demolishAt = -1;      // --demolish FRAME: bring down the nearest breakable building
     long heroAt = -1;          // --hero-collapse FRAME: bring down the nearest hero structure (cooling tower, stack, water tower)
     float heroSkip = 0.0f;     // --hero-skip S: ... and run it S seconds on at once
+    long spanAt = -1;          // --span-collapse FRAME bridge|el: bring down the nearest bridge deck or El bent (within 300 m)
+    bool spanBridge = true;
     long rebuildAt = -1;       // --rebuild FRAME STAGE: the nearest building wrecked and its rebuild at STAGE (0 debris .. 6 finishing)
     int rebuildStage = 0;
     bool rebuildGas = false;   // --rebuild-gas FRAME STAGE: the same for the nearest gas station
@@ -1029,6 +1031,9 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--army-roadblock") && i + 2 < argc) {
             o.armyBlockAt = std::strtol(argv[++i], nullptr, 10);
             o.armyBlockBlocks = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--span-collapse") && i + 2 < argc) {
+            o.spanAt = std::strtol(argv[++i], nullptr, 10);
+            o.spanBridge = !std::strcmp(argv[++i], "bridge");
         } else {
             matched = false;
         }
@@ -1736,6 +1741,7 @@ int run(int argc, char** argv)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
     sandbox::destruction::HeroView heroView;
+    sandbox::destruction::SpansView spansView;
     crowd.gore = &goreView.bodies();
     // Street life: what people hold, their tools and gear, their dogs (AmbientView.h).
     sim.pedestrians().ambient = opt.ambient;
@@ -2173,13 +2179,14 @@ int run(int argc, char** argv)
             sim.reactor().save(f);           // Unit 0 and its fallout
             sim.construction().save(f);      // rebuilds and the city's own building sites
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
+            sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
         places->loadExtra = [&sim, &phone](const std::string& line) {
             if (phone.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
-                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) ||
+                sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
                 sim.weather().loadLine(line))
                 return;
             if (!sim.grid().loadLine(line))
@@ -3008,6 +3015,17 @@ int run(int argc, char** argv)
                               const std::string name = sim.bringDownNearestHero(400.0f);
                               frontEnd.dev().notify(name.empty() ? "No tower, stack or water tower within 400 m" : "Coming down: " + name);
                           });
+            dev.addButton("WORLD", "Bring down the nearest bridge",
+                          "The deck of the nearest bridge within 300 m breaks where you are and folds into the river (the El "
+                          "goes with it if it runs over).", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, true);
+                              frontEnd.dev().notify(what.empty() ? "No bridge within 300 m" : "Coming down: " + what);
+                          });
+            dev.addButton("WORLD", "Bring down the nearest El span",
+                          "The El bent (pair of columns) nearest you within 300 m gives way: the spans either side drop onto the street.", [&] {
+                              const std::string what = sim.bringDownNearestSpan(300.0f, false);
+                              frontEnd.dev().notify(what.empty() ? "No El within 300 m" : "Coming down: " + what);
+                          });
             dev.addButton("WORLD", "Rebuild: next stage at the nearest site",
                           "The nearest construction site (within 80 m) finishes its stage now: debris hauled, fence up, "
                           "foundation, frame, enclosed, finishing, open. Wrecked buildings and gas stations go through all of it.", [&] {
@@ -3341,6 +3359,7 @@ int run(int argc, char** argv)
                 nuclearView.clear();
                 constructionView.clear();
                 heroView.clear();
+                spansView.clear();
                 if (sim.pedestriansEnabled && !crowd.loaded())
                     crowd.load(sim.pedestrians(), dressTierNow());
                 liveStats.mark(window.time(), what);
@@ -4875,6 +4894,15 @@ int run(int argc, char** argv)
                     sim.update(still, sandbox::Simulation::kStep);
             }
         }
+        if (frame == opt.spanAt) {
+            const std::string what = sim.bringDownNearestSpan(300.0f, opt.spanBridge);
+            std::printf("Span collapse: %s\n", what.empty() ? "nothing within 300 m" : what.c_str());
+            if (!what.empty() && opt.heroSkip > 0.0f) {
+                sandbox::SimInput still;
+                for (float t = 0.0f; t < opt.heroSkip; t += sandbox::Simulation::kStep)
+                    sim.update(still, sandbox::Simulation::kStep);
+            }
+        }
         if (frame == opt.rebuildAt) {
             const uint32_t site = opt.rebuildGas ? sim.startGasRebuildNear(120.0f, opt.rebuildStage) : sim.startRebuildNear(60.0f, opt.rebuildStage);
             std::printf("Construction: %s site %u at stage %d\n", opt.rebuildGas ? "gas station" : "building", site, opt.rebuildStage);
@@ -5796,6 +5824,7 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope heroScope("draw list: hero collapses");
             heroView.draw(sim.heroes(), viewPos, instances);
+            spansView.draw(sim.spans(), viewPos, instances);
         }
         // The places: furniture, doors, glass, for-sale signs.
         placesView->draw(*places, viewPos, instances);
@@ -6581,7 +6610,8 @@ int run(int argc, char** argv)
                     trauma.felt(e.position, viewPos, 0.12f, 30.0f);
                 }
                 const int kind = e.kind == K::Creak ? 0 : e.kind == K::Snap ? 1 : e.kind == K::Smash ? 2 : e.kind == K::Land ? 3
-                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7 : 4;
+                               : e.kind == K::GlassOut ? 5 : e.kind == K::Splash ? 6 : e.kind == K::GlassBreak ? 7
+                               : e.kind == K::SteelGroan ? 9 : e.kind == K::SteelSnap ? 10 : e.kind == K::SteelLand ? 11 : 4;
                 const bool wood = e.mat == sandbox::destruction::StructMat::WoodFrame || e.mat == sandbox::destruction::StructMat::Roof;
                 crumbles.push_back({kind, e.position, e.size, wood});
             }

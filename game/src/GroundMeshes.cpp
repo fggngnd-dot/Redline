@@ -365,9 +365,9 @@ void bridgePiece(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, in
 
 // ---- The El ---------------------------------------------------------------------
 
-constexpr float kElGirderTop = 7.2f; // top of the steel the ties sit on
+constexpr float kElGirderTop = kElSteelTop; // top of the steel the ties sit on
 constexpr float kElRailTop = kElGirderTop + 0.35f;
-constexpr float kElColumnInset = 7.35f; // columns stand at the kerbs
+constexpr float kElColumnInset = kElColumnOffset; // columns stand at the kerbs
 
 void elTrack(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, float trackC, bool far)
 {
@@ -383,14 +383,46 @@ void elTrack(MeshBuilder& mb, const RoadFrame& f, float a0, float a1, float trac
         f.box(mb, a0, a1, trackC + r - 0.04f, trackC + r + 0.04f, kElGirderTop + 0.18f, kElRailTop, kRailMetal, Material::Metal);
 }
 
-void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int axis, bool far, bool station, uint64_t seed)
+void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int axis, bool far, bool station, uint64_t seed,
+             uint8_t bentsDown)
 {
     const Surfaces& sf = surfaces();
     const RoadFrame f{axis == 0, axis == 0 ? (lo.y + hi.y) * 0.5f : (lo.x + hi.x) * 0.5f};
     const float a0 = axis == 0 ? lo.x : lo.y, a1 = axis == 0 ? hi.x : hi.y;
+    // Spans brought down (destruction/Spans.h) aren't part of the city any more:
+    // a bent that's down takes the spans either side of it with it.
+    float cut[6] = {a0, 0, 0, 0, 0, a1};
+    for (int k = 0; k < World::kElBents; ++k)
+        cut[k + 1] = elBentAt(a0, k);
+    auto spanUp = [&](int j) { return !((j > 0 && (bentsDown >> (j - 1)) & 1) || (j < World::kElBents && (bentsDown >> j) & 1)); };
+    // Calls fn(lo, hi) for each stretch of [from, to] still standing (neighbouring spans merged).
+    auto standing = [&](float from, float to, auto&& fn) {
+        float runLo = 0.0f, runHi = -1e9f;
+        bool inRun = false;
+        for (int j = 0; j <= World::kElBents; ++j) {
+            const float s0 = std::max(cut[j], from), s1 = std::min(cut[j + 1], to);
+            if (s1 <= s0)
+                continue;
+            if (!spanUp(j)) {
+                if (inRun)
+                    fn(runLo, runHi);
+                inRun = false;
+                continue;
+            }
+            if (!inRun)
+                runLo = s0;
+            runHi = s1;
+            inRun = true;
+        }
+        if (inRun)
+            fn(runLo, runHi);
+    };
     mb.texture = sf.metal;
     // Columns at the kerbs, with cross girders over the street.
-    for (float a = a0 + 8.0f; a < a1 - 4.0f; a += 16.0f) {
+    for (int k = 0; k < World::kElBents; ++k) {
+        if ((bentsDown >> k) & 1)
+            continue;
+        const float a = elBentAt(a0, k);
         for (float s : {-1.0f, 1.0f}) {
             const float c = s * kElColumnInset;
             f.box(mb, a - 0.25f, a + 0.25f, c - 0.25f, c + 0.25f, 0.0f, 6.2f, kElSteel, Material::Plain);
@@ -402,39 +434,52 @@ void elStrip(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, int ax
         f.box(mb, a - 0.3f, a + 0.3f, -kElColumnInset - 0.3f, kElColumnInset + 0.3f, 5.7f, 6.4f, kElSteel, Material::Plain);
     }
     // Plate girders under each track and along the edges.
-    for (float c : {-3.9f, -1.9f, 1.9f, 3.9f}) {
-        const bool edge = std::abs(c) > 3.0f;
-        f.box(mb, a0, a1, c - (edge ? 0.12f : 0.2f), c + (edge ? 0.12f : 0.2f), 6.4f, kElGirderTop + (edge ? 0.5f : 0.0f),
-              kElSteel, Material::Plain);
-    }
+    standing(a0, a1, [&](float s0, float s1) {
+        for (float c : {-3.9f, -1.9f, 1.9f, 3.9f}) {
+            const bool edge = std::abs(c) > 3.0f;
+            f.box(mb, s0, s1, c - (edge ? 0.12f : 0.2f), c + (edge ? 0.12f : 0.2f), 6.4f, kElGirderTop + (edge ? 0.5f : 0.0f),
+                  kElSteel, Material::Plain);
+        }
+        if (far)
+            f.box(mb, s0, s1, -3.9f, 3.9f, 6.9f, kElGirderTop, kElSteel, Material::Plain);
+    });
     if (far) {
-        f.box(mb, a0, a1, -3.9f, 3.9f, 6.9f, kElGirderTop, kElSteel, Material::Plain);
         mb.texture = -1;
         return;
     }
     // Lattice bracing between the girders, seen from the street below.
-    for (float a = a0 + 2.0f; a < a1 - 2.0f; a += 4.0f)
-        f.box(mb, a - 0.06f, a + 0.06f, -3.9f, 3.9f, 6.5f, 6.62f, kElSteel, Material::Plain);
+    standing(a0, a1, [&](float s0, float s1) {
+        for (float a = a0 + 2.0f; a < a1 - 2.0f; a += 4.0f)
+            if (a - 0.06f >= s0 && a + 0.06f <= s1)
+                f.box(mb, a - 0.06f, a + 0.06f, -3.9f, 3.9f, 6.5f, 6.62f, kElSteel, Material::Plain);
+    });
     mb.texture = -1;
-    elTrack(mb, f, a0, a1, -1.9f, false);
-    elTrack(mb, f, a0, a1, 1.9f, false);
+    standing(a0, a1, [&](float s0, float s1) {
+        elTrack(mb, f, s0, s1, -1.9f, false);
+        elTrack(mb, f, s0, s1, 1.9f, false);
+    });
 
     if (!station)
         return;
     // A station: platforms either side under canopies, stairs to the sidewalk.
     const float p0 = a0 + 8.0f, p1 = a1 - 8.0f, top = kElGirderTop + 0.6f;
     for (float s : {-1.0f, 1.0f}) {
-        mb.texture = sf.concrete;
-        f.box(mb, p0, p1, s * 3.55f, s * 6.8f, 6.4f, top, glm::vec3(0.75f), Material::Concrete);
-        mb.texture = sf.wood;
-        f.box(mb, p0, p1, s * 6.8f - (s > 0 ? 0.0f : 0.0f), s * 6.9f, top, top + 1.1f, glm::vec3(0.45f, 0.35f, 0.28f), Material::Plain);
-        mb.texture = sf.metal;
-        for (float a = p0 + 2.0f; a < p1; a += 6.0f)
-            f.box(mb, a - 0.08f, a + 0.08f, s * 6.2f - 0.08f, s * 6.2f + 0.08f, top, top + 3.0f, kElSteel, Material::Plain);
-        f.box(mb, p0, p1, s * 3.7f, s * 7.0f, top + 3.0f, top + 3.25f, kElSteel, Material::Plain);
-        mb.texture = -1;
-        // Yellow safety edge.
-        f.rect(mb, p0, p1, s * 3.55f, s * 3.95f, top + 0.01f, {0.95f, 0.8f, 0.15f}, Material::Plain);
+        standing(p0, p1, [&](float q0, float q1) {
+            mb.texture = sf.concrete;
+            f.box(mb, q0, q1, s * 3.55f, s * 6.8f, 6.4f, top, glm::vec3(0.75f), Material::Concrete);
+            mb.texture = sf.wood;
+            f.box(mb, q0, q1, s * 6.8f, s * 6.9f, top, top + 1.1f, glm::vec3(0.45f, 0.35f, 0.28f), Material::Plain);
+            mb.texture = sf.metal;
+            for (float a = p0 + 2.0f; a < p1; a += 6.0f)
+                if (a >= q0 && a <= q1)
+                    f.box(mb, a - 0.08f, a + 0.08f, s * 6.2f - 0.08f, s * 6.2f + 0.08f, top, top + 3.0f, kElSteel, Material::Plain);
+            f.box(mb, q0, q1, s * 3.7f, s * 7.0f, top + 3.0f, top + 3.25f, kElSteel, Material::Plain);
+            mb.texture = -1;
+            // Yellow safety edge.
+            f.rect(mb, q0, q1, s * 3.55f, s * 3.95f, top + 0.01f, {0.95f, 0.8f, 0.15f}, Material::Plain);
+        });
+        if (bentsDown)
+            continue; // (no name boards or stairs on a station that's half gone)
         // The station's name boards hang under the canopy, facing the tracks and the street.
         if (const SignRef* sign = signNamed("Constantly Tardy Authority")) {
             for (float a : {glm::mix(p0, p1, 0.3f), glm::mix(p0, p1, 0.7f)}) {
@@ -778,6 +823,14 @@ void naturalGround(MeshBuilder& mb, const World& w, glm::vec2 lo, glm::vec2 hi, 
         riverWalls(mb, w, lo, hi, 0.25f, true);
 }
 
+bool elStationAt(const World& w, int bx, int bz, int axis)
+{
+    // A station every so often, where the line runs straight.
+    const bool straight = axis == 0 ? (w.elX(bx - 1, bz) && w.elX(bx + 1, bz)) : (w.elZ(bx, bz - 1) && w.elZ(bx, bz + 1));
+    const RoadKind kind = axis == 0 ? w.roadX(bx, bz) : w.roadZ(bx, bz);
+    return straight && kind == RoadKind::Street && hashOf(w.settings().seed, 909, legacyBlock(bx), legacyBlock(bz), axis) % 5 == 0;
+}
+
 void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
 {
     const WorldSettings& s = w.settings();
@@ -859,9 +912,9 @@ void cellGround(MeshBuilder& mb, const World& w, int bx, int bz, bool far)
                 elJunction(mb, w, p.lo, p.hi, bx, bz, far);
             else {
                 // A station every so often, where the line runs straight.
-                const bool straight = p.axis == 0 ? (w.elX(bx - 1, bz) && w.elX(bx + 1, bz)) : (w.elZ(bx, bz - 1) && w.elZ(bx, bz + 1));
-                const bool station = straight && p.kind == RoadKind::Street && hashOf(s.seed, 909, legacyBlock(bx), legacyBlock(bz), p.axis) % 5 == 0;
-                elStrip(mb, w, p.lo, p.hi, p.axis, far, station, hashOf(s.seed, 910, legacyBlock(bx), legacyBlock(bz)));
+                const bool station = elStationAt(w, bx, bz, p.axis);
+                const uint8_t down = p.axis == 0 ? w.elBentsDown(0, bz, bx) : w.elBentsDown(1, bx, bz);
+                elStrip(mb, w, p.lo, p.hi, p.axis, far, station, hashOf(s.seed, 910, legacyBlock(bx), legacyBlock(bz)), down);
             }
         }
     }
