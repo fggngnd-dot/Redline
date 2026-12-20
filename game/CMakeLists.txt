@@ -468,6 +468,7 @@ add_library(RedlineGame STATIC
     src/activities/BarDice.cpp
     src/activities/BarDiceView.cpp
     src/activities/Sites.cpp
+    src/activities/Cornhole.cpp
     src/activities/DartsView.cpp
     src/dice/DiceView.h
     src/dice/DicePhysics.cpp

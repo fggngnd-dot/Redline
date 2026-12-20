@@ -114,7 +114,7 @@ void BarDiceView::drawHud(redline::OverlayCanvas& hud, glm::ivec2 size, const Ba
     // The dice as they lie, set-aside ones lifted and outlined, with the key to set each aside under it.
     if (game.cupDown() && !shake)
         return;
-    const float d = 64.0f * s, gap = 18.0f * s, x0 = mid - (5.0f * d + 4.0f * gap) * 0.5f, y0 = float(size.y) - 300.0f * s - d;
+    const float d = 64.0f * s, gap = 18.0f * s, x0 = mid - (5.0f * d + 4.0f * gap) * 0.5f, y0 = float(size.y) - 420.0f * s - d;
     static const float pips[7][6][2] = {{},
                                         {{0.5f, 0.5f}},
                                         {{0.25f, 0.25f}, {0.75f, 0.75f}},

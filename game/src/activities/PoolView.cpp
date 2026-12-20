@@ -26,7 +26,7 @@ const glm::vec3 kIvory{0.93f, 0.91f, 0.84f};
 std::unique_ptr<redline::Mesh> ballMesh(int n, float r)
 {
     MeshBuilder mb;
-    mb.ellipsoid(glm::vec3(0.0f), glm::vec3(r), kIvory, Material::Metal, 28, 18);
+    mb.ellipsoid(glm::vec3(0.0f), glm::vec3(r), kIvory, Material::Paint, 28, 18);
     auto& vs = mb.data().vertices;
     const glm::vec3 c = n == 0 ? kIvory : kColours[size_t((n - 1) % 8)];
     for (redline::Vertex& v : vs) {
@@ -42,7 +42,7 @@ std::unique_ptr<redline::Mesh> ballMesh(int n, float r)
         // The number in its circle: a dark dot standing in for the figures at this size.
         if (n > 0 && std::abs(p.x) > 0.975f && std::abs(p.y) < 0.13f && std::abs(p.z) < 0.1f)
             v.color = glm::vec3(0.05f);
-        v.uv = glm::vec2(0.12f, 0.0f); // (Metal: uv.x is the roughness: polished phenolic resin)
+        v.uv = glm::vec2(0.0f, 0.0f); // (Paint: a solid colour under a clear coat, like polished phenolic resin)
     }
     return std::make_unique<redline::Mesh>(mb.data());
 }
@@ -134,6 +134,7 @@ void PoolView::draw(const BarPool& pool, float dt, std::vector<redline::MeshInst
         mi.mesh = m_balls[size_t(i)].get();
         mi.rotation = glm::mat3_cast(m_turn[size_t(i)]);
         mi.position = pool.toWorld(b.pos, R);
+        mi.params = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f); // (Paint multiplies by the instance colour: white keeps the ball's own)
         out.push_back(mi);
     }
     if (!t.balls()[0].onTable)
@@ -198,10 +199,12 @@ bool PoolView::camera(const BarPool& pool, float dt, glm::vec3& position, glm::v
         look = pool.toWorld(c + d * 0.6f, 0.0f);
         fovY = 50.0f;
     } else {
-        // Over the table while the balls run (or the cue ball's in hand).
-        at = pool.toWorld({0.0f, -0.2f}, 2.1f) - pool.frame()[1] * 0.5f;
-        look = pool.toWorld({0.0f, 0.05f}, 0.0f);
-        fovY = 55.0f;
+        // From the side while the balls run (or the cue ball's in hand): high enough to see the whole bed,
+        // low enough to look under the lamp's shade (a metre over the cloth).
+        const float side = t.balls()[0].pos.x > 0.0f ? 1.0f : -1.0f; // the cue ball's side of the table
+        at = pool.toWorld({side * (t.spec().width * 0.5f + 1.25f), 0.0f}, 1.15f);
+        look = pool.toWorld({-side * 0.1f, 0.0f}, 0.0f);
+        fovY = 52.0f;
     }
     if (!m_camSet) {
         m_camAt = at;

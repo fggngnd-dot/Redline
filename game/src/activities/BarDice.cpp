@@ -217,7 +217,7 @@ void BarDice::update(Simulation& sim, const PlaceSystem& places, const BarDiceIn
                         // The spot is the stool's place, facing the bar: the dice go on the top in front of it.
                         m_out = glm::vec3(-std::sin(s.yaw), 0.0f, -std::cos(s.yaw));
                         m_counter = s.position - m_out * 0.65f;
-                        m_across = glm::cross(m_out, glm::vec3(0.0f, 1.0f, 0.0f));
+                        m_across = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), m_out); // Teo's right, so die 1 is on his left
                     }
                 }
         }

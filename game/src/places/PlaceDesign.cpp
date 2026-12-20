@@ -1838,7 +1838,7 @@ void shuffleboardTable(Designer& g, const Finishes& f, float cu, float cv)
 {
     const float L = 6.706f, half = L * 0.5f, w = 0.254f, alley = 0.075f, rail = 0.05f, endAlley = 0.24f;
     const float top = 0.79f;
-    const Style maple{-1, {0.6f, 0.44f, 0.26f}, Material::Interior}; // under the poured finish: honey, not raw
+    const Style maple{-1, {0.5f, 0.36f, 0.21f}, Material::Interior}; // under the poured finish: honey, not raw
     const Style pad{-1, {0.05f, 0.05f, 0.05f}, Material::Interior};
     const Style ink{-1, {0.12f, 0.08f, 0.06f}, Material::Interior};
     const Style red{-1, {0.6f, 0.07f, 0.06f}, Material::Interior};
@@ -2028,8 +2028,7 @@ void designPackersTavern(Designer& g, const Finishes& f, uint64_t seed)
     const float dv = barEnd + 1.6f;
     g.box(g.inner, W - t - 0.05f, W - t, dv - 0.42f, dv + 0.42f, 1.31f, 2.15f, f.darkWood);
     g.box(g.inner, W - t - 0.09f, W - t - 0.05f, dv - 0.23f, dv + 0.23f, 1.5f, 1.96f, {-1, {0.1f, 0.09f, 0.08f}, Material::Interior});
-    g.box(g.inner, W - t - 0.095f, W - t - 0.09f, dv - 0.17f, dv + 0.17f, 1.56f, 1.9f, {-1, {0.85f, 0.8f, 0.65f}, Material::Interior});
-    g.box(g.inner, W - t - 0.1f, W - t - 0.095f, dv - 0.02f, dv + 0.02f, 1.71f, 1.75f, {-1, {0.75f, 0.08f, 0.06f}, Material::Interior});
+    // (the board's face itself is drawn by activities/DartsView: sixty-two beds and the number ring)
     g.box(g.inner, W - t - 2.6f, W - t, dv - 0.45f, dv + 0.45f, 0.02f, 0.03f, {-1, {0.08f, 0.08f, 0.08f}, Material::Plain});
     g.box(g.inner, W - t - 2.37f - 0.05f, W - t - 2.37f, dv - 0.35f, dv + 0.35f, 0.03f, 0.05f, f.chrome);
     g.spot(SpotKind::Dartboard, W - t - 0.095f - 2.37f, dv, 0.0f, 1.2f, 0, 1.0f, 0.0f); // at the oche, facing the board

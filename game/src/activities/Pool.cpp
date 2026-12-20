@@ -228,7 +228,6 @@ void BarPool::update(Simulation& sim, const PlaceSystem& places, const PoolInput
         }
     }
     const float now = float(sim.time());
-
     switch (m_phase) {
     case Phase::Away:
         if (near && opp) {

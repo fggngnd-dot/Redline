@@ -12,6 +12,7 @@
 #include "activities/Darts.h"
 #include "activities/Shuffleboard.h"
 #include "activities/BarDice.h"
+#include "activities/Cornhole.h"
 #include "activities/EightBall.h"
 #include "activities/PoolPhysics.h"
 
@@ -406,6 +407,86 @@ int main()
             four += rankHand(d).count >= 4;
         }
         check(four > n * 45 / 100 && four < n * 4 / 5, "four of a kind or better in three shakes, aces wild (of 4000)", four);
+    }
+    std::printf("Bags (cornhole)\n");
+    {
+        CornholeBoard b;
+        const CornholeSpec& sp = b.spec();
+        check(std::abs(b.slope() * 57.2958f - 10.2f) < 0.5f, "the deck slopes about 10 degrees", b.slope() * 57.2958f);
+        // Aimed at a spot, it lands there (drag made up for): read where it first touched.
+        b.toss(0, {0.0f, 0.4f, 0.62f, false});
+        std::vector<CornholeEvent> ev;
+        while (b.moving() && ev.empty())
+            b.step(0.01f, &ev);
+        const float landS = (ev.empty() ? 0.0f : (ev[0].at.z - sp.distance) / std::cos(b.slope()));
+        check(!ev.empty() && ev[0].kind == CornholeEvent::Land && std::abs(landS - 0.4f) < 0.08f, "a toss at a spot lands there (s)", landS);
+        // A slide from just short of the hole, slick side down, carries over the lip and in.
+        CornholeBoard s1;
+        s1.toss(0, {0.0f, s1.hole().y - 0.3f, 0.6f, true});
+        s1.settle();
+        check(s1.bags()[0].state == Bag::State::InHole, "a slick slide from a foot short goes in", int(s1.bags()[0].state));
+        // Sticky side down, the same throw stops short: a blocker.
+        CornholeBoard s2;
+        s2.toss(0, {0.0f, s2.hole().y - 0.45f, 0.6f, false});
+        s2.settle();
+        check(s2.bags()[0].state == Bag::State::Resting && s2.bags()[0].deck.y < s2.hole().y, "sticky side down it stops short (s)",
+              s2.bags()[0].deck.y);
+        // Airmail: a lob straight in.
+        CornholeBoard s3;
+        s3.toss(0, {0.0f, s3.hole().y, 1.05f, true});
+        s3.settle();
+        check(s3.bags()[0].state == Bag::State::InHole, "an airmail lob drops straight in", int(s3.bags()[0].state));
+        // Short: it hits the ground first, dead.
+        CornholeBoard s4;
+        s4.toss(0, {0.0f, -0.4f, 0.6f, true});
+        s4.settle();
+        check(s4.bags()[0].state == Bag::State::Dead, "short: the ground first, dead", int(s4.bags()[0].state));
+        // A push: a bag resting in front of the hole, the next slides into it and drives it in.
+        CornholeBoard s5;
+        Bag rest;
+        rest.player = 0;
+        rest.deck = {0.0f, s5.hole().y - 0.12f};
+        rest.state = Bag::State::Resting;
+        s5.bags().push_back(rest);
+        s5.toss(0, {0.0f, s5.hole().y - 0.42f, 0.55f, true});
+        s5.settle();
+        check(s5.bags()[0].state == Bag::State::InHole, "a push shot drives the blocker into the hole", int(s5.bags()[0].state));
+        // Cancellation scoring.
+        CornholeBoard c;
+        Bag a;
+        a.state = Bag::State::InHole;
+        a.player = 0;
+        Bag on = a;
+        on.state = Bag::State::Resting;
+        Bag t1 = on;
+        t1.player = 1;
+        c.bags() = {a, on, t1, t1};
+        int who = -1, pts = 0;
+        c.inningScore(who, pts);
+        check(who == 0 && pts == 2, "cancellation: 4 against 2 scores 2", pts);
+        // Games: a league thrower (0.9) beats a beginner (0.25).
+        int league = 0, innings = 0;
+        bool stuck = false;
+        for (int g = 0; g < 8; ++g) {
+            CornholeGame game;
+            game.start(g % 2);
+            uint32_t seed = 777u + uint32_t(g) * 13u;
+            int throws = 0;
+            while (!game.over() && throws < 600) {
+                const float skill = game.turn() == 0 ? 0.9f : 0.25f;
+                game.board().toss(game.turn(), CornholeGame::wobble(game.plan(skill, seed++), skill, seed * 3u));
+                ++seed;
+                game.board().settle();
+                game.afterThrow();
+                if (game.inningDone() && !game.over())
+                    ++innings, game.nextInning();
+                ++throws;
+            }
+            stuck = stuck || !game.over();
+            league += game.winner() == 0;
+        }
+        check(!stuck, "every game to 21 finishes (innings)", innings);
+        check(league >= 6, "the league thrower beats the beginner (of 8)", league);
     }
     if (g_failures) {
         std::printf("\n%d pool check(s) failed\n", g_failures);
