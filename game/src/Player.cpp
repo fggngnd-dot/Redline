@@ -141,6 +141,8 @@ void Player::stagger(const motion::Hit& hit)
 {
     if (m_state == State::InCar || m_state == State::Hidden)
         return;
+    if (hit.kind == motion::Hit::Kind::Blow && hitMarks.size() < 16)
+        hitMarks.push_back({hit.point, hit.bone, false, std::max(hit.severity, 0.35f)});
     if (m_state != State::Ragdoll)
         startStagger();
     m_active.hit(hit);
@@ -152,6 +154,8 @@ bool Player::shot(const motion::Hit& hit, bool knocks)
     if (m_state == State::InCar || m_state == State::Hidden)
         return false;
     m_flinch = 0.35f;
+    if (hitMarks.size() < 16)
+        hitMarks.push_back({hit.point, hit.bone, true, std::max(hit.severity, 0.4f)});
     if (m_state == State::Ragdoll) {
         // Already reeling: it shakes him (a balance he may still catch). Down
         // or falling: the body jerks, but it doesn't keep him on the ground.

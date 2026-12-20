@@ -18,6 +18,7 @@
 #include <climits>
 #include <cmath>
 #include <iterator>
+#include <vector>
 
 namespace sandbox {
 
@@ -40,7 +41,34 @@ float roofHeight(float density, bool landmark)
 }
 } // namespace
 
-SceneAcoustics::SceneAcoustics() { m_listener.updateAir(); }
+SceneAcoustics::SceneAcoustics()
+{
+    m_listener.updateAir();
+    for (float& d : m_probeDist)
+        d = 1e9f;
+    for (glm::vec3& n : m_probeNormal)
+        n = glm::vec3(0.0f);
+}
+
+glm::vec3 SceneAcoustics::probeDirection(int i)
+{
+    // 16 level (a little up, so the street doesn't count as a wall), 8 at 35 degrees, 6 at 65, 2 near straight up.
+    float el, az;
+    if (i < 16) {
+        el = 0.06f;
+        az = float(i) / 16.0f * 6.2831853f;
+    } else if (i < 24) {
+        el = 0.61f;
+        az = (float(i - 16) + 0.5f) / 8.0f * 6.2831853f;
+    } else if (i < 30) {
+        el = 1.13f;
+        az = float(i - 24) / 6.0f * 6.2831853f;
+    } else {
+        el = 1.50f;
+        az = float(i - 30) * 3.14159265f;
+    }
+    return glm::vec3(std::cos(el) * std::sin(az), std::sin(el), std::cos(el) * std::cos(az));
+}
 
 SceneAcoustics::~SceneAcoustics()
 {
@@ -81,10 +109,179 @@ void SceneAcoustics::update(const glm::vec3& position, const glm::vec3& forward,
         m_listener.air.humidity = humidity;
         m_listener.updateAir();
     }
+    updateProbe();
+    updateEnvironment();
     // Forget lasting sounds nobody has asked about for a couple of seconds.
     if (m_frame % 60 == 0)
         for (auto it = m_lasting.begin(); it != m_lasting.end();)
             it = (m_frame - it->second.frame > 120) ? m_lasting.erase(it) : std::next(it);
+}
+
+void SceneAcoustics::updateProbe()
+{
+    m_probe.indoors = false;
+    if (m_world)
+        for (const PlaceSite& s : m_world->placeSites())
+            if (s.valid() && m_listener.position.x > s.x0 && m_listener.position.x < s.x1 && m_listener.position.z > s.z0 &&
+                m_listener.position.z < s.z1 && m_listener.position.y < 12.0f)
+                m_probe.indoors = true;
+    if (!m_physics)
+        return;
+    constexpr float kRange = 80.0f;
+    for (int k = 0; k < 8; ++k) {
+        const int i = m_probeNext;
+        m_probeNext = (m_probeNext + 1) % kProbeRays;
+        const glm::vec3 to = m_listener.position + probeDirection(i) * kRange;
+        ++m_raysFrame;
+        ++m_raysTotal;
+        const auto hit = m_physics->castRay(m_listener.position, to, true);
+        m_probeDist[i] = hit.hit ? std::max(0.3f, hit.fraction * kRange) : 1e9f;
+        m_probeNormal[i] = hit.hit ? hit.normal : glm::vec3(0.0f);
+        if (m_probeNext == 0)
+            m_probeReady = true;
+    }
+}
+
+void SceneAcoustics::updateEnvironment()
+{
+    using redline::audio::Space;
+    m_env = redline::audio::EnvironmentParams{};
+    Probe& pr = m_probe;
+    const bool indoors = pr.indoors;
+    // Each ray's hit, sorted into walls and ceilings by which way the surface faces.
+    float d[kProbeRays];
+    bool roof[kProbeRays];
+    for (int i = 0; i < kProbeRays; ++i) {
+        const bool hit = m_probeDist[i] < 1e8f;
+        roof[i] = hit && m_probeNormal[i].y < -0.5f;
+        const bool wall = hit && std::abs(m_probeNormal[i].y) <= 0.5f;
+        d[i] = wall ? m_probeDist[i] : 1e9f; // walls only
+    }
+    // Level rays: walls.
+    int hits = 0;
+    float sum = 0.0f;
+    for (int i = 0; i < 16; ++i)
+        if (d[i] < 60.0f) {
+            ++hits;
+            sum += d[i];
+        }
+    pr.enclosure = float(hits) / 16.0f;
+    pr.meanWall = hits ? sum / float(hits) : 1e9f;
+    pr.narrow = 1e9f;
+    pr.length = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const float w = (d[i] < 60.0f && d[i + 8] < 60.0f) ? d[i] + d[i + 8] : 1e9f;
+        pr.narrow = std::min(pr.narrow, w);
+        pr.length = std::max(pr.length, w);
+    }
+    // Overhead: sky, a roof, or the walls of a deep canyon (half open).
+    float open = 0.0f;
+    int high = 0;
+    pr.ceiling = 1e9f;
+    for (int i = 0; i < kProbeRays; ++i) {
+        const glm::vec3 dir = probeDirection(i);
+        if (roof[i])
+            pr.ceiling = std::min(pr.ceiling, m_probeDist[i] * dir.y);
+        if (i < 16)
+            continue;
+        ++high;
+        if (roof[i] && m_probeDist[i] < 40.0f)
+            continue;
+        open += d[i] < 40.0f ? 0.6f : 1.0f;
+    }
+    pr.sky = open / float(std::max(high, 1));
+    if (!m_physics) { // nothing to measure with: guess from the map
+        pr.sky = indoors ? 0.0f : 1.0f;
+        pr.enclosure = indoors ? 1.0f : 0.0f;
+    }
+
+    auto smooth = [](float a, float b, float x) {
+        const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    auto& w = m_env.weight;
+    float wet = 0.0f;
+    const float roofed = indoors ? 1.0f : smooth(0.55f, 0.1f, pr.sky);
+    if (m_insideCar) {
+        w[size_t(Space::Car)] = 1.0f;
+        wet = 0.35f;
+    } else if (indoors) {
+        // Small rooms, big halls, tall narrow stairwells.
+        const float size = pr.meanWall < 1e8f ? pr.meanWall : 6.0f;
+        const float tall = pr.ceiling < 1e8f ? pr.ceiling : 3.0f;
+        const float big = smooth(6.0f, 16.0f, size);
+        const float stair = smooth(6.0f, 12.0f, tall) * smooth(10.0f, 5.0f, pr.narrow < 1e8f ? pr.narrow : 20.0f);
+        w[size_t(Space::Room)] = (1.0f - big) * (1.0f - stair);
+        w[size_t(Space::Hall)] = big * (1.0f - stair);
+        w[size_t(Space::Stairwell)] = stair;
+        wet = 0.35f + 0.25f * big;
+    } else {
+        const float urban = m_world ? smooth(0.12f, 0.45f, m_world->density(glm::vec2(m_listener.position.x, m_listener.position.z))) : 0.5f;
+        // Under a roof: a tunnel (long and narrow), an underpass (short), a parking garage (low and wide).
+        const float narrowRoof = smooth(28.0f, 12.0f, pr.narrow);
+        const float longRoof = pr.length > 1e8f ? 1.0f : smooth(30.0f, 80.0f, pr.length);
+        const float low = pr.ceiling < 1e8f ? smooth(6.0f, 3.2f, pr.ceiling) : 0.0f;
+        const float wide = pr.meanWall < 1e8f ? smooth(10.0f, 25.0f, pr.meanWall) : 1.0f;
+        w[size_t(Space::Tunnel)] = roofed * narrowRoof * longRoof * (1.0f - low * wide);
+        w[size_t(Space::Underpass)] = roofed * (1.0f - narrowRoof * longRoof) * (1.0f - low * wide);
+        w[size_t(Space::Garage)] = roofed * low * wide;
+        // Open to the sky: an alley between close walls, a street between blocks, the woods.
+        const float sky = 1.0f - roofed;
+        const float alley = smooth(16.0f, 9.0f, pr.narrow);
+        const float walled = smooth(0.15f, 0.6f, pr.enclosure);
+        w[size_t(Space::Alley)] = sky * alley * walled;
+        w[size_t(Space::Street)] = sky * (1.0f - alley) * std::max(walled, urban * 0.6f);
+        w[size_t(Space::Woods)] = sky * (1.0f - urban) * (1.0f - walled);
+        wet = roofed * 0.8f + sky * (0.12f + 0.38f * walled * (0.5f + 0.5f * alley) + 0.12f * urban) * (1.0f - 0.3f * (1.0f - urban) * (1.0f - walled));
+    }
+    m_env.wet = wet;
+
+    // Early reflections: each wall answers from its own way, after the round trip.
+    const float c = redline::audio::speedOfSound(m_listener.air.temperatureC);
+    struct Echo {
+        float delay, gain, pan;
+    };
+    std::vector<Echo> echoes;
+    echoes.reserve(48);
+    auto panOf = [&](const glm::vec3& dir) { return std::clamp(glm::dot(dir, m_listener.right), -1.0f, 1.0f); };
+    for (int i = 0; i < kProbeRays; ++i) {
+        const float dist = m_probeDist[i];
+        if (dist > 50.0f || m_probeNormal[i].y > 0.5f)
+            continue; // nothing there, or the ground (the dry sound already has its own bounce)
+        const glm::vec3 dir = probeDirection(i);
+        // Brick and concrete give back ~70% of the sound; the farther the wall, the weaker
+        // its echo; a wall met at a slant sends it on elsewhere (only a square-on wall answers).
+        const float square = std::abs(glm::dot(dir, m_probeNormal[i]));
+        const float facing = square * square * square;
+        const float g = 0.7f * std::min(1.0f, 2.5f / (2.0f * dist)) * facing * (i < 16 ? 1.0f : 0.6f);
+        echoes.push_back({2.0f * dist / c, g, panOf(dir)});
+    }
+    // Two facing walls: the sound bounces between them (an alley's flutter).
+    for (int i = 0; i < 8; ++i)
+        if (d[i] < 25.0f && d[i + 8] < 25.0f) {
+            const float span = d[i] + d[i + 8];
+            const float g1 = 0.7f * 0.7f * std::min(1.0f, 2.5f / (2.0f * span));
+            echoes.push_back({2.0f * span / c, g1, 0.0f});
+            echoes.push_back({(2.0f * span + 2.0f * std::min(d[i], d[i + 8])) / c, g1 * 0.6f,
+                              d[i] < d[i + 8] ? panOf(probeDirection(i)) : panOf(probeDirection(i + 8))});
+            echoes.push_back({4.0f * span / c, g1 * 0.45f, 0.0f});
+        }
+    // Echoes within a millisecond of each other are one wall seen by two rays: keep the stronger.
+    std::sort(echoes.begin(), echoes.end(), [](const Echo& a, const Echo& b) { return a.delay < b.delay; });
+    std::vector<Echo> merged;
+    for (const Echo& e : echoes)
+        if (!merged.empty() && e.delay - merged.back().delay < 0.001f) {
+            if (e.gain > merged.back().gain)
+                merged.back() = e;
+        } else {
+            merged.push_back(e);
+        }
+    echoes.swap(merged);
+    std::sort(echoes.begin(), echoes.end(), [](const Echo& a, const Echo& b) { return a.gain > b.gain; });
+    m_env.reflectionCount = std::min<int>(int(echoes.size()), redline::audio::kMaxReflections);
+    for (int i = 0; i < m_env.reflectionCount; ++i)
+        m_env.reflections[size_t(i)] = {echoes[size_t(i)].delay, echoes[size_t(i)].gain, echoes[size_t(i)].pan};
+    m_env.early = m_insideCar ? 0.0f : 0.9f * std::max(pr.enclosure, 1.0f - pr.sky);
 }
 
 bool SceneAcoustics::rayBlocked(const glm::vec3& from, const glm::vec3& to)
@@ -322,6 +519,54 @@ bool renderAcousticsDemo(const std::string& path, bool phones)
                 fired = true;
                 device.add(std::make_shared<OneShotVoice>(shots[0], placedOneShot(at, ear, {1, 0, 0}, 0.9f / (1.0f + glm::length(at - ear) / 10.0f) * 6.0f, 1.0f, 20000.0f)));
             });
+        }
+    }
+    // 4) Spaces (audio A2): the same steps and shot in an open field, an alley, a tunnel and a parking garage.
+    device.environment().load(bank);
+    struct Room {
+        std::vector<std::pair<glm::vec3, glm::vec3>> boxes; // centre, half size
+    };
+    const Room rooms[4] = {
+        {},
+        {{{{-2.8f, 10, 0}, {0.3f, 10, 60}}, {{2.8f, 10, 0}, {0.3f, 10, 60}}}},
+        {{{{-4.3f, 3, 0}, {0.3f, 3, 150}}, {{4.3f, 3, 0}, {0.3f, 3, 150}}, {{0, 6.3f, 0}, {4.6f, 0.3f, 150}}}},
+        {{{{0, 3.0f, 0}, {45, 0.3f, 45}}, {{-45, 1.5f, 0}, {0.3f, 1.5f, 45}}, {{45, 1.5f, 0}, {0.3f, 1.5f, 45}}, {{0, 1.5f, -45}, {45, 1.5f, 0.3f}},
+          {{0, 1.5f, 45}, {45, 1.5f, 0.3f}}}},
+    };
+    const auto steps = bank.takes("steps/concrete_walk");
+    const auto shots = bank.takes("guns/pistol");
+    for (const Room& room : rooms) {
+        redline::physics::PhysicsWorld space;
+        JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(300, 1, 300));
+        space.addStatic(floor.GetPtr(), {0, -1, 0});
+        std::vector<JPH::RefConst<JPH::Shape>> keep;
+        for (const auto& [c, h] : room.boxes) {
+            keep.push_back(new JPH::BoxShape(JPH::Vec3(h.x, h.y, h.z)));
+            space.addStatic(keep.back().GetPtr(), c);
+        }
+        space.step(1.0f / 60.0f);
+        for (int i = 0; i < 8; ++i)
+            acoustics.update(ear, {0, 0, -1}, {0, 1, 0}, 18.0f, 65.0f, &space, nullptr, 0.01f);
+        int n = 0;
+        bool shot = false;
+        const int block = int(rate / 100.0f);
+        std::vector<float> buf(size_t(block) * 2);
+        for (int b = 0; b < 500; ++b) {
+            acoustics.update(ear, {0, 0, -1}, {0, 1, 0}, 18.0f, 65.0f, &space, nullptr, 0.01f);
+            device.environment().set(acoustics.environment());
+            const float t = float(b) * 0.01f;
+            if (!steps.empty() && t > 0.3f && t < 2.0f && int((t - 0.3f) / 0.45f) >= n) {
+                const glm::vec3 at(0.3f * float(n % 2 ? 1 : -1), 0.0f, -1.5f - 0.7f * float(n));
+                device.add(std::make_shared<OneShotVoice>(steps[size_t(n) % steps.size()], placedOneShot(at, ear, {1, 0, 0}, 0.8f, 1.0f, 20000.0f)));
+                ++n;
+            }
+            if (!shots.empty() && t > 2.4f && !shot) {
+                shot = true;
+                device.add(std::make_shared<OneShotVoice>(shots[0], placedOneShot({1.0f, 1.4f, -12.0f}, ear, {1, 0, 0}, 0.9f, 1.0f, 20000.0f)));
+            }
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            device.mix(buf.data(), block);
+            all.insert(all.end(), buf.begin(), buf.end());
         }
     }
     setHeadphones(false);

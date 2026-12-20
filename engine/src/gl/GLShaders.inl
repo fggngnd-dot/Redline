@@ -602,7 +602,7 @@ vec3 lakeWaves(vec2 xz, float time, float detail, out vec3 normal, out float cre
 
 constexpr const char* kLitVertex = R"GLSL(
 layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec3 aNormal;
+layout(location = 1) in vec4 aNormal; // w: a character's own wetness (Mesh.h withOwnWetness), 0 = none
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aMaterial;
 layout(location = 4) in vec2 aUV;
@@ -652,6 +652,7 @@ out float vClipW; // distance along the view axis, for the logarithmic depth bel
 flat out vec4 vDrawParams;
 flat out float vFade;
 flat out float vNoSnow;
+out float vOwnWet; // > 0: a character's own wetness (rain, sweat, fresh blood), 0.002 = dry
 uniform vec3 uSpriteCamera; // the camera, for light sprites // MeshInstance::fade (dithered detail-level cross-fade)
 out vec4 vCurClip;  // unjittered, this frame (motion vectors)
 out vec4 vPrevClip; // where this point was on last frame's screen
@@ -663,7 +664,7 @@ void main()
 {
     mat3 rotation = transpose(mat3(aInst0.xyz, aInst1.xyz, aInst2.xyz));
     vFade = aInstExtra.y;
-    vec3 position = aPosition, modelNormal = aNormal;
+    vec3 position = aPosition, modelNormal = aNormal.xyz;
     vec2 uvOut = aUV;
     if (uSkinned != 0)
         skinVertex(position, modelNormal);
@@ -720,9 +721,10 @@ void main()
         normal = toCam;
     } else if (int(aMaterial + 0.5) == 22) {
         // A decal: pulled toward the camera so it never fights the surface under it.
+        // A tattoo (on a character: own wetness set) only a hair, so it stays under the clothes.
         vec3 toCam = uSpriteCamera - worldPos;
         float d = length(toCam);
-        worldPos += toCam / max(d, 1e-3) * (0.01 + d * 0.0012);
+        worldPos += toCam / max(d, 1e-3) * (aNormal.w > 0.0 ? 0.0006 + d * 0.00025 : 0.01 + d * 0.0012);
     }
     vDrawParams = aInstParams;
     vWorldPos = worldPos;
@@ -731,6 +733,7 @@ void main()
     vRawColor = aColor;
     vUV = uvOut;
     vNoSnow = float(uSkinned); // people (skinned) don't wear the ground's snow
+    vOwnWet = aNormal.w;
     vMaterial = int(aMaterial + 0.5);
     vLayer = int(floor(aLayer + 0.5));
     // Push the lookup point slightly off the surface to avoid "shadow acne".
@@ -795,6 +798,7 @@ const int MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE = 3,
 flat in vec4 vDrawParams; // per instance: cars' paint colour (rgb) and lights (w)
 flat in float vFade;      // dithered cross-fade between detail levels: +t fading in, -t fading out
 flat in float vNoSnow;    // 1: skinned (people): no snow from the ground's cover
+in float vOwnWet;         // > 0: a character's own wetness (CharacterGrime): 0.002 dry .. 1 soaked
 const float PI = 3.14159265;
 
 // The scene probe (Renderer::sceneProbe): six square faces of the world
@@ -1172,6 +1176,12 @@ void main()
     bool wall = abs(N.y) < 0.5;
     float across = abs(N.x) > 0.5 ? P.z : P.x;
     float wet = uWetness * (wall ? 0.35 : 1.0);
+    // Characters carry their own wetness (soaked by rain where it hits them, sweat,
+    // fresh blood, a swim), in place of the street's.
+    bool ownWet = vOwnWet > 0.001;
+    if (ownWet) wet = clamp((vOwnWet - 0.002) / 0.998, 0.0, 1.0);
+    // Tattoo ink sits in the skin: lit as skin.
+    bool skinLit = vMaterial == MAT_SKIN || (vMaterial == MAT_DECAL && ownWet);
 
     bool textured = vLayer >= 0 && uTexturesLoaded != 0 && vMaterial != MAT_TERRAIN && vMaterial != MAT_ROCK;
     vec3 Ngeo = N; // before the normal map: skin's red light scatters past the fine bumps
@@ -1502,7 +1512,7 @@ void main()
         // Hair's sheen comes from the strand highlights below, not the sky.
         // Wet hair (rain) goes darker and glossier.
         albedo *= 1.0 - 0.45 * wet;
-        roughness = 0.7;
+        roughness = mix(0.7, 0.42, wet); // wet hair clumps and shines
         f0s = 0.012;
     } else if (vMaterial == MAT_FOLIAGE) {
         albedo *= 0.7 + 0.6 * valueNoise(P.xz * 1.3 + P.y * 2.1);
@@ -1608,7 +1618,7 @@ void main()
         mirror = max(mirror, ic * 0.7);
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), ic));
     }
-    bool snowable = vNoSnow < 0.5 && !pane && !grassDraw &&
+    bool snowable = vNoSnow < 0.5 && !ownWet && !pane && !grassDraw &&
         (vMaterial == MAT_PLAIN || vMaterial == MAT_FACADE || vMaterial == MAT_ASPHALT || vMaterial == MAT_CONCRETE ||
          vMaterial == MAT_FOLIAGE || vMaterial == MAT_PAINT || vMaterial == MAT_METAL || vMaterial == MAT_TERRAIN || leaves);
     // Trees carry their own snow (trees T8): what their boughs caught and
@@ -1662,16 +1672,31 @@ void main()
     // Wild grass sinks into deep snow.
     if (grassDraw && uSnow.y > 0.02 && hash12(floor(P.xz * 7.0)) < smoothstep(0.01, 0.08, uSnow.y)) discard;
     // While it rains, drops ring the water lying on flat ground (strongest in puddles).
-    if (uWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0) {
+    if (uWind.z > 0.0 && !wall && N.y > 0.7 && wet > 0.0 && !ownWet) {
         float d = length(uCameraPos - P);
         vec2 rg = rainRipples(P.xz, uTime) * uWind.z * wet * (1.0 - smoothstep(10.0, 25.0, d));
         N = normalize(N + vec3(rg.x, 0.0, rg.y) * (0.04 + 0.3 * mirror));
     }
     // Wet plants and soil drink the water: a little darker, a soft sheen, no mirror.
     bool plant = vMaterial == MAT_FOLIAGE || leaves || vMaterial == MAT_TERRAIN;
-    albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
-    roughness = mix(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
-    mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    if (ownWet) {
+        // On people: wet skin darkens a touch under a thin bright film; wet
+        // cloth drinks the water and goes much darker, with only a soft sheen
+        // (water fills the weave); hair is handled above; blood keeps its own.
+        if (skinLit) {
+            albedo *= mix(1.0, 0.86, wet);
+            roughness = mix(roughness, min(roughness, 0.17), wet);
+        } else if (!strands && vMaterial != MAT_EYE && vMaterial != MAT_BLOOD) {
+            // (bright cotton darkens most: wet, it lets light into the weave and out the far side)
+            float bright = dot(albedo, vec3(0.333));
+            albedo *= mix(1.0, mix(0.5, 0.36, clamp(bright * 1.5, 0.0, 1.0)), wet);
+            roughness = mix(roughness, min(roughness, 0.36), wet);
+        }
+    } else {
+        albedo *= mix(1.0, plant ? 0.82 : 0.55, wet);
+        roughness = mix(roughness, min(roughness, plant ? 0.45 : 0.12), wet);
+        mirror = max(mirror, wet * (wall ? 0.0 : (plant ? 0.03 : 0.25)));
+    }
 
     float ao = texAO * ((wall && vMaterial != MAT_WINDOW) ? mix(0.6, 1.0, smoothstep(0.0, 3.0, P.y)) : 1.0);
     float contact = groundOcclusion(P, N);
@@ -1727,7 +1752,7 @@ void main()
         vec3 F = fresnel3(f0, clamp(dot(V, H), 0.0, 1.0));
         vec3 radiance = uSunColor * uSunIntensity * PI;
         vec3 diffuse = diffuseColor / PI * (1.0 - F) * NdotL;
-        if (vMaterial == MAT_SKIN) {
+        if (skinLit) {
             // Subsurface scattering: light enters the skin and comes out a
             // little further on, red travelling furthest (blood), so the
             // shadow line is soft and warm and the fine bumps soften in red.
@@ -1744,7 +1769,7 @@ void main()
         }
         // The sun is a disc 0.53 degrees across, not a point: same widening as the lamps.
         vec3 spec = D_GGX(clamp(dot(N, H), 0.0, 1.0), min(a + 0.0016, 1.0)) * V_SmithGGX(NdotV, NdotL, a) * F * NdotL;
-        if (vMaterial == MAT_SKIN) {
+        if (skinLit) {
             // Two highlights: the oily film (sharp) and the skin's own roughness (broad).
             float a1 = max(a * 0.55, 0.002), a2 = min(a * 1.7, 1.0);
             spec = (D_GGX(clamp(dot(N, H), 0.0, 1.0), a1 + 0.0016) * V_SmithGGX(NdotV, NdotL, a1) * 0.55 +
@@ -1768,7 +1793,7 @@ void main()
         vec3 direct = (diffuse + spec) * radiance * shadow;
         vec3 hemi = mix(uGroundBounce, uSkyZenith * 0.6 + uSkyHorizon * 0.4, N.y * 0.5 + 0.5);
         // Skin's creases stay warm (light bounces around inside them: red survives).
-        vec3 ao3 = vMaterial == MAT_SKIN ? pow(vec3(ao), vec3(0.5, 0.85, 1.0)) : vec3(ao);
+        vec3 ao3 = skinLit ? pow(vec3(ao), vec3(0.5, 0.85, 1.0)) : vec3(ao);
         vec3 ambient = diffuseColor * hemi * uAmbientIntensity * ao3;
         color = direct + ambient + emissive + localLights(P, N, V, diffuseColor, f0, a, NdotV) * ao3;
         ambientPart = ambient;

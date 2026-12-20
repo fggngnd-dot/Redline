@@ -89,6 +89,11 @@ const CallRule* rosterRule(wildlife::SpeciesId s)
     static const CallRule guanaco{"animals/guanaco", 400.0f, 40.0f, 90.0f, 0.0f, false};
     static const CallRule buffalo{"animals/water_buffalo", 150.0f, 30.0f, 70.0f, 0.0f, false};
     static const CallRule zebra{"animals/zebra", 400.0f, 30.0f, 80.0f, 0.0f, false};
+    // Audio A3: a groundhog's alarm whistle (by day), a porcupine puffing and rattling
+    // its quills when pushed, white rhinos snorting and squealing when they square up.
+    static const CallRule groundhog{"animals/groundhog", 150.0f, 25.0f, 70.0f, -1.0f, false};
+    static const CallRule porcupine{"animals/porcupine", 35.0f, 3.0f, 7.0f, 0.0f, true};
+    static const CallRule rhino{"animals/rhino", 300.0f, 6.0f, 14.0f, 0.0f, true};
     switch (s) {
     case SpeciesId::Grizzly: return &grizzly;
     case SpeciesId::Bison: return &bison;
@@ -108,6 +113,9 @@ const CallRule* rosterRule(wildlife::SpeciesId s)
     case SpeciesId::Llama: return &guanaco;
     case SpeciesId::WaterBuffalo: return &buffalo;
     case SpeciesId::Zebra: return &zebra;
+    case SpeciesId::Groundhog: return &groundhog;
+    case SpeciesId::Porcupine: return &porcupine;
+    case SpeciesId::Rhino: return &rhino;
     default: return nullptr;
     }
 }
@@ -149,7 +157,9 @@ const char* birdCallName(wildlife::BirdKind k)
     case BirdKind::Macaw: return "birds/macaw";
     case BirdKind::Flamingo: return "birds/flamingo";
     case BirdKind::Peafowl: return "birds/peafowl";
-    default: return nullptr; // vultures, herons, pelicans, condors, ostriches
+    case BirdKind::Heron: return "birds/heron";     // a harsh croak, mostly at dusk and night
+    case BirdKind::Ostrich: return "birds/ostrich"; // a snort, a low boom
+    default: return nullptr; // vultures, pelicans and condors are near silent in life
     }
 }
 
@@ -348,6 +358,24 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_doorOpen = bank.takes("doors/open");
     m_doorClose = bank.takes("doors/close");
     m_shopBell = bank.takes("doors/shop_bell");
+    m_rollerStart = bank.takes("doors/roller_start");
+    m_rollerStop = bank.takes("doors/roller_stop");
+    m_vaultLock = bank.takes("doors/vault_lock");
+    m_vaultSwing = bank.takes("doors/vault_swing");
+    m_scan = bank.takes("shop/scan");
+    m_tillOpen = bank.takes("shop/till_open");
+    m_receipt = bank.takes("shop/receipt");
+    for (size_t i = 0; i < m_rollerRun.size(); ++i) {
+        m_rollerRun[i] = std::make_shared<LoopVoice>(bank.get("doors/roller_run"), redline::audio::Bus::Effects, 2.5f * float(i));
+        m_rollerRun[i]->gain = 0.0f;
+        m_device.add(m_rollerRun[i]);
+    }
+    m_drill = std::make_shared<LoopVoice>(bank.get("shop/vault_drill"));
+    m_drill->gain = 0.0f;
+    m_device.add(m_drill);
+    m_alarmBell = std::make_shared<LoopVoice>(bank.get("shop/alarm_bell"));
+    m_alarmBell->gain = 0.0f;
+    m_device.add(m_alarmBell);
     m_spark = bank.takes("power/spark");
     if (ClipPtr hum = bank.get("power/hum")) {
         m_hum = std::make_shared<LoopVoice>(hum);
@@ -451,6 +479,10 @@ WorldAudio::~WorldAudio()
             m_device.remove(b.get());
     if (m_hum)
         m_device.remove(m_hum.get());
+    for (auto& r : m_rollerRun)
+        m_device.remove(r.get());
+    m_device.remove(m_drill.get());
+    m_device.remove(m_alarmBell.get());
     for (FireVoice& f : m_fires) {
         m_device.remove(f.crackle.get());
         m_device.remove(f.roar.get());
@@ -1259,18 +1291,58 @@ void WorldAudio::powerGear(const Simulation& sim, const glm::vec3& listener, con
     m_hum->gain = hum * 0.55f;
 }
 
-void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& right)
+void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& right, float dt)
 {
     const auto& all = places.places();
+    // The loops this frame: the nearest roller doors running, the drill, the bell.
+    struct Running {
+        float d = 1e9f;
+        glm::vec3 at{0.0f};
+        uint32_t key = 0;
+    };
+    std::array<Running, 2> rollers{};
+    Running drill, bell;
     for (size_t pi = 0; pi < all.size(); ++pi) {
         const PlaceState& place = all[pi];
         const auto& specs = place.design.doors;
         for (size_t di = 0; di < place.doors.size() && di < specs.size() && di < 64; ++di) {
             const DoorSpec& spec = specs[di];
-            if (spec.style != DoorSpec::Style::Swing)
-                continue; // roller and vault doors: no recording yet
             const uint32_t key = uint32_t(pi * 64 + di);
-            const bool open = place.doors[di].open > 0.08f;
+            const float openNow = place.doors[di].open;
+            if (spec.style != DoorSpec::Style::Swing) {
+                // Roller doors and the vault: heard while they move.
+                const auto last = m_doorLast.find(key);
+                const float was = last == m_doorLast.end() ? openNow : last->second;
+                m_doorLast[key] = openNow;
+                const bool moving = std::abs(openNow - was) > 1e-5f && dt > 0.0f;
+                bool& wasMoving = m_doorMoving[key];
+                const glm::vec3 at = spec.style == DoorSpec::Style::Overhead
+                                         ? spec.hinge - glm::vec3(0, spec.height * 0.5f, 0) + spec.outward * 0.3f
+                                         : spec.hinge + spec.along * (spec.width * 0.5f) + glm::vec3(0, 1.0f, 0);
+                const float d = glm::length(at - listener);
+                if (moving != wasMoving && d < 60.0f) {
+                    const bool opening = openNow > was;
+                    if (spec.style == DoorSpec::Style::Overhead) {
+                        // The motor clunks in; at either end the slats bang home.
+                        oneShot(moving ? m_rollerStart : m_rollerStop, at, 0.75f, 0.95f + 0.1f * unit(m_seed), listener, right, 60.0f);
+                    } else if (moving) {
+                        // Tonnes of steel on its hinges: opening, or swung shut again.
+                        oneShot(m_vaultSwing, at, 0.9f, opening ? 0.92f : 0.8f, listener, right, 60.0f);
+                    }
+                    ++m_doorSounds;
+                }
+                wasMoving = moving;
+                if (moving && spec.style == DoorSpec::Style::Overhead) {
+                    if (d < rollers[0].d) {
+                        rollers[1] = rollers[0];
+                        rollers[0] = {d, at, key};
+                    } else if (d < rollers[1].d) {
+                        rollers[1] = {d, at, key};
+                    }
+                }
+                continue;
+            }
+            const bool open = openNow > 0.08f;
             const auto it = m_doorOpenNow.find(key);
             m_doorOpenNow[key] = open;
             if (it == m_doorOpenNow.end() || it->second == open)
@@ -1283,8 +1355,103 @@ void WorldAudio::doors(const PlaceSystem& places, const glm::vec3& listener, con
             if (open && spec.glass && spec.autoOpen && !m_shopBell.empty())
                 oneShot(m_shopBell, at + glm::vec3(0, 1.0f, 0), 0.45f, 1.0f, listener, right, 30.0f);
         }
+        // The vault: where its door is (the drill sits on the time lock).
+        glm::vec3 vaultAt(0.0f);
+        bool hasVault = false;
+        for (const Spot& spot : place.design.spots)
+            if (spot.kind == SpotKind::VaultDoor) {
+                vaultAt = spot.position + glm::vec3(0, 1.1f, 0);
+                hasVault = true;
+                break;
+            }
+        if (!hasVault)
+            continue;
+        const float d = glm::length(vaultAt - listener);
+        bool& wasOpen = m_vaultWasOpen[uint32_t(pi)];
+        if (place.vaultOpen && !wasOpen && d < 60.0f) {
+            oneShot(m_vaultLock, vaultAt, 0.9f, 0.9f, listener, right, 60.0f); // the bolts draw back
+            ++m_doorSounds;
+        }
+        wasOpen = place.vaultOpen;
+        if (place.drill >= 0.0f && !place.vaultOpen && d < drill.d)
+            drill = {d, vaultAt, uint32_t(pi)};
+        // The bell rings from the moment the drill goes on, for up to ten minutes.
+        float& rung = m_bellFor[uint32_t(pi)];
+        if (place.bell && place.alarm) {
+            rung += dt;
+            if (rung < 600.0f && d < bell.d)
+                bell = {d, vaultAt + glm::vec3(0, 1.4f, 0), uint32_t(pi)};
+        } else {
+            rung = 0.0f;
+        }
+    }
+    for (size_t i = 0; i < m_rollerRun.size(); ++i) {
+        const Running& r = rollers[i];
+        if (r.d < 60.0f)
+            placeLoop(*m_rollerRun[i], 0x2011e7000000ull + r.key, r.at, listener, right, 0.6f / (1.0f + (r.d / 9.0f) * (r.d / 9.0f)),
+                      1.0f, 20000.0f, 16000.0f / (1.0f + r.d / 80.0f));
+        else
+            m_rollerRun[i]->gain = 0.0f;
+    }
+    if (drill.d < 70.0f)
+        placeLoop(*m_drill, 0xd2111000000ull + drill.key, drill.at, listener, right, 0.7f / (1.0f + (drill.d / 8.0f) * (drill.d / 8.0f)),
+                  1.0f, 20000.0f, 16000.0f / (1.0f + drill.d / 80.0f));
+    else
+        m_drill->gain = 0.0f;
+    // A real alarm bell carries: heard down the block.
+    if (bell.d < 250.0f)
+        placeLoop(*m_alarmBell, 0xbe11000000ull + bell.key, bell.at, listener, right, 0.8f / (1.0f + (bell.d / 25.0f) * (bell.d / 25.0f)),
+                  1.0f, 20000.0f, 16000.0f / (1.0f + bell.d / 120.0f));
+    else
+        m_alarmBell->gain = 0.0f;
+}
+
+void WorldAudio::placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& right)
+{
+    for (const PlaceSound& s : sounds) {
+        switch (s.kind) {
+        case PlaceSoundKind::TillOpen:
+            oneShot(m_tillOpen, s.at, 0.7f, 0.95f + 0.1f * unit(m_seed), listener, right, 30.0f);
+            break;
+        case PlaceSoundKind::Sale: {
+            // Beep, the drawer springs, the receipt chatters out of the printer.
+            float after = 0.0f;
+            if (s.scan && !m_scan.empty()) {
+                oneShot(m_scan, s.at, 0.5f, 1.0f, listener, right, 25.0f);
+                after = 0.45f;
+            }
+            const glm::vec3 d = s.at - listener;
+            if (glm::length(d) < 30.0f) {
+                for (int k = 0; k < 2; ++k) {
+                    const auto& takes = k == 0 ? m_tillOpen : m_receipt;
+                    if (takes.empty())
+                        continue;
+                    OneShotVoice::Params p = placedOneShot(s.at, listener, right, k == 0 ? 0.6f : 0.35f,
+                                                           0.97f + 0.06f * unit(m_seed), 14000.0f);
+                    p.delay += after + (k == 0 ? 0.0f : 0.5f);
+                    if (p.gain > 0.002f)
+                        m_device.add(std::make_shared<OneShotVoice>(takes[hashStep(m_seed) % takes.size()], p));
+                }
+            }
+            break;
+        }
+        case PlaceSoundKind::SafeOpen:
+            oneShot(m_vaultLock, s.at, 0.6f, 1.15f, listener, right, 30.0f); // a smaller lock than the vault's
+            break;
+        }
+        ++m_tillSounds;
     }
 }
+
+float WorldAudio::rollerGain() const
+{
+    float g = 0.0f;
+    for (const auto& r : m_rollerRun)
+        g = std::max(g, r->gain.load());
+    return g;
+}
+float WorldAudio::drillGain() const { return m_drill->gain.load(); }
+float WorldAudio::alarmBellGain() const { return m_alarmBell->gain.load(); }
 
 bool renderWorldAudioDemo(const std::string& path)
 {
@@ -1442,6 +1609,101 @@ bool renderWorldAudioDemo(const std::string& path)
         play("power/spark", 0.8f, 0.0f);
         hum->gain = 0.0f;
     }
+    run(1.0f);
+    return redline::audio::writeWav(path, all, sr);
+}
+
+// Audio A3's sound gaps, one after another (for hearing them without the game):
+// a car on a dry road, then the road wet (rain on), cars throwing spray going
+// by, a flat tyre flapping; a roller shutter going up; the bank job (the drill
+// on the time lock, the alarm bell, the bolts drawing back, the vault door);
+// a sale rung up; and the animals that had no voice.
+bool renderSoundGapsDemo(const std::string& path)
+{
+    redline::audio::AudioDevice mixer(false);
+    const int sr = int(mixer.sampleRate());
+    SoundBank& bank = SoundBank::shared();
+    std::vector<float> all, block(size_t(512 * 2));
+    auto run = [&](float seconds) {
+        for (int b = 0; b < int(seconds * float(sr) / 512.0f); ++b) {
+            std::fill(block.begin(), block.end(), 0.0f);
+            mixer.mix(block.data(), 512);
+            all.insert(all.end(), block.begin(), block.end());
+        }
+    };
+    auto loop = [&](const char* name) {
+        auto v = std::make_shared<LoopVoice>(bank.get(name));
+        v->gain = 0.0f;
+        mixer.add(v);
+        return v;
+    };
+    auto play = [&](const char* name, float gain, float pan, float pitch, float after, int only = -1) {
+        const auto takes = bank.takes(name);
+        for (size_t k = 0; k < takes.size(); ++k) {
+            if (only >= 0 && int(k) != only)
+                continue;
+            OneShotVoice::Params p;
+            p.gain = gain;
+            p.pan = pan;
+            p.pitch = pitch;
+            mixer.add(std::make_shared<OneShotVoice>(takes[k], p));
+            run(after > 0.0f ? after : takes[k]->seconds() + 0.3f);
+        }
+    };
+    // Driving: dry, then the rain comes and the road hisses.
+    auto road = loop("cars/road"), wet = loop("cars/road_wet"), rain = loop("weather/rain_heavy");
+    road->gain = 0.6f;
+    run(4.0f);
+    for (int i = 0; i <= 40; ++i) {
+        const float w = float(i) / 40.0f;
+        road->gain = 0.6f * (1.0f - 0.55f * w);
+        wet->gain = 0.6f * w * 1.2f;
+        rain->gain = 0.35f * w;
+        run(0.1f);
+    }
+    run(4.0f);
+    road->gain = wet->gain = 0.0f;
+    // Standing at the kerb in the rain: cars going by on the wet road.
+    play("cars/wet_pass", 0.9f, 0.0f, 1.0f, 0.0f, 0);
+    play("cars/wet_pass", 0.9f, 0.0f, 1.0f, 0.0f, 4);
+    rain->gain = 0.0f;
+    // A flat: flapping faster as the car speeds up.
+    auto flap = loop("cars/tyre_flap");
+    for (int i = 0; i <= 50; ++i) {
+        flap->gain = 0.6f;
+        flap->pitch = 0.4f + 1.4f * float(i) / 50.0f;
+        run(0.1f);
+    }
+    flap->gain = 0.0f;
+    run(0.5f);
+    // A roller shutter going up (2.2 s, as in the game), and down again.
+    auto roller = loop("doors/roller_run");
+    for (int pass = 0; pass < 2; ++pass) {
+        play("doors/roller_start", 0.8f, 0.2f, 1.0f, 0.4f);
+        roller->gain = 0.6f;
+        run(2.2f);
+        roller->gain = 0.0f;
+        play("doors/roller_stop", 0.8f, 0.2f, 1.0f, 1.5f);
+    }
+    // The bank job.
+    auto drill = loop("shop/vault_drill"), bell = loop("shop/alarm_bell");
+    drill->gain = 0.6f;
+    run(1.5f);
+    bell->gain = 0.35f;
+    run(5.0f);
+    drill->gain = 0.0f;
+    play("doors/vault_lock", 0.9f, -0.1f, 0.9f, 1.6f, 0);
+    play("doors/vault_swing", 0.9f, -0.1f, 0.92f, 0.0f);
+    run(2.0f);
+    bell->gain = 0.0f;
+    run(0.5f);
+    // A sale at the convenience store.
+    play("shop/scan", 0.5f, 0.0f, 1.0f, 0.45f);
+    play("shop/till_open", 0.6f, 0.0f, 1.0f, 0.5f);
+    play("shop/receipt", 0.4f, 0.1f, 1.0f, 0.0f);
+    // New voices in the wild.
+    for (const char* a : {"animals/groundhog", "animals/porcupine", "animals/rhino", "birds/heron", "birds/ostrich"})
+        play(a, 0.8f, 0.0f, 1.0f, 0.0f);
     run(1.0f);
     return redline::audio::writeWav(path, all, sr);
 }

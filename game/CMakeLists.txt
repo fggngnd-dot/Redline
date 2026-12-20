@@ -53,9 +53,13 @@ add_library(RedlineGame STATIC
     src/CarAudio.cpp
     src/WorldAudio.cpp
     src/acoustics/SceneAcoustics.cpp
+    src/music/MusicDirector.cpp
+    src/music/GameMusic.cpp
     src/CarAudio.h
     src/WorldAudio.h
     src/acoustics/SceneAcoustics.h
+    src/music/MusicDirector.h
+    src/music/GameMusic.h
     src/CarModels.cpp
     src/CarModels.h
     src/Cars.cpp
@@ -146,6 +150,8 @@ add_library(RedlineGame STATIC
     src/HairSim.cpp
     src/ClothSim.cpp
     src/FaceSim.cpp
+    src/CharacterGrime.cpp
+    src/Tattoos.cpp
     src/HumanDetail.cpp
     src/Weather.cpp
     # Kaskaw's weather: regimes, storm cells, lightning, the ground's water.
