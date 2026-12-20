@@ -2620,16 +2620,23 @@ void main()
         // Wobble: the picture sways and swims.
         uv += uFxA.z * 0.012 * vec2(sin(t * 0.9 + uv.y * 6.0), cos(t * 0.7 + uv.x * 5.0));
         vec2 px = 1.0 / vec2(textureSize(uScene, 0));
-        // Blur: a soft ring of taps (a few pixels wide).
+        // Blur: three rings of taps, each turned against the last, 6 px wide per unit at 1080p
+        // (1 = a few pixels for a groggy head; ~3.3 = the 20 px behind the vehicle menu).
         c = sceneAt(uv);
         if (uFxA.x > 0.0) {
-            float r = uFxA.x * 6.0;
+            float r = uFxA.x * 6.0 * float(textureSize(uScene, 0).y) / 1080.0;
             vec3 sum = c;
-            for (int k = 0; k < 8; ++k) {
-                float a = float(k) * 0.7853982 + 0.4;
-                sum += sceneAt(uv + vec2(cos(a), sin(a)) * px * r);
+            // Each pixel turns the pattern by its own amount (interleaved gradient noise), so bright
+            // lights spread into a soft disc instead of a ring of dots.
+            float spin = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            for (int ring = 0; ring < 3; ++ring) {
+                float rr = r * (1.0 - 0.34 * float(ring));
+                for (int k = 0; k < 8; ++k) {
+                    float a = float(k) * 0.7853982 + spin + float(ring) * 0.26;
+                    sum += sceneAt(uv + vec2(cos(a), sin(a)) * px * rr);
+                }
             }
-            c = sum / 9.0;
+            c = sum / 25.0;
         }
         // Double vision: a ghost of the picture drifts off to one side.
         if (uFxA.y > 0.0) {

@@ -195,22 +195,31 @@ void headlights()
     check(vc.headlightsOn(), "Auto: on within a second into a tunnel", 0);
     in.covered = false;
 
-    // High beams only with the lamps lit; the flash works anyway.
-    vc.command(Command::LightsCycle); // On
-    step(vc, in, 0.1f);
-    check(vc.lightMode() == LightMode::On && vc.headlightsOn(), "On: lit in daylight", 0);
-    vc.command(Command::HighBeamToggle);
-    step(vc, in, 0.1f);
-    check(vc.highBeam() && (lampBits(vc) & kLampHighBeam), "high beams on with the lamps", int(lampBits(vc)));
+    // The switch's positions in turn: Automatic, Off, Low, High, Automatic.
     vc.command(Command::LightsCycle); // Off
     step(vc, in, 0.1f);
-    check(!vc.headlightsOn() && !vc.highBeam(), "Off: dark, no high beams", 0);
+    check(vc.lightMode() == LightMode::Off && !vc.headlightsOn(), "Automatic -> Off: dark", 0);
     vc.setHighBeamFlash(true);
     step(vc, in, 0.1f);
     check((lampBits(vc) & kLampHighBeam) != 0, "flashing the high beams works with the lights off", int(lampBits(vc)));
     vc.setHighBeamFlash(false);
-    vc.command(Command::LightsCycle); // Auto
-    vc.command(Command::LightsCycle); // On
+    vc.command(Command::LightsCycle); // Low
+    step(vc, in, 0.1f);
+    check(vc.lightMode() == LightMode::On && vc.headlightsOn() && !vc.highBeam(), "Off -> Low: lit in daylight", 0);
+    const TileState* lt = tile(vc.tiles(0, in), Command::LightsCycle);
+    check(lt && lt->state == "Low" && lt->action == "TURN ON - HIGH", "the tile says Low, next TURN ON - HIGH", 0);
+    vc.command(Command::LightsCycle); // High
+    step(vc, in, 0.1f);
+    check(vc.highBeam() && (lampBits(vc) & kLampHighBeam), "Low -> High: high beams", int(lampBits(vc)));
+    vc.command(Command::HighBeamToggle); // the stalk pulled back: low again
+    step(vc, in, 0.1f);
+    check(!vc.highBeam() && vc.headlightsOn(), "the high-beam stalk drops back to low", 0);
+    vc.command(Command::HighBeamToggle);
+    vc.command(Command::LightsCycle); // Automatic
+    step(vc, in, 0.1f);
+    check(vc.lightMode() == LightMode::Auto && !vc.highBeam(), "High -> Automatic", int(vc.lightMode()));
+    vc.command(Command::LightsCycle); // Off
+    vc.command(Command::LightsCycle); // Low
     vc.command(Command::EngineStop);
     in.speed = 0.0f;
     step(vc, in, 1.0f);
@@ -414,7 +423,7 @@ void tiles()
     } radio;
     f.radio = &radio;
     const auto withRadio = menu.pages(f);
-    check(withRadio.size() == 3 && withRadio[0] == sandbox::ui::VehicleMenu::Page::Radio, "with a radio: Radio, Vehicle, Drive", double(withRadio.size()));
+    check(withRadio.size() == 3 && withRadio[1] == sandbox::ui::VehicleMenu::Page::Radio, "with a radio: Vehicle, Radio, Drive", double(withRadio.size()));
     const auto stations = menu.items(sandbox::ui::VehicleMenu::Page::Radio, f);
     check(stations.size() == 13, "Radio page: every station and Off", double(stations.size()));
     const auto vehicleItems = menu.items(sandbox::ui::VehicleMenu::Page::Vehicle, f);

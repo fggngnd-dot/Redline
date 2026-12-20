@@ -21,14 +21,6 @@ const Rgba kAccent{0.86f, 0.13f, 0.16f, 1.0f};
 const Rgba kAmber{1.0f, 0.68f, 0.18f, 1.0f};
 const Rgba kLit{0.55f, 0.86f, 1.0f, 1.0f};
 
-// Slice i of n, slice 0 at the top, going clockwise (screen y down).
-float sliceAngle(int i, int n) { return -kPi * 0.5f + float(i) * 2.0f * kPi / float(std::max(n, 1)); }
-int sliceAt(glm::vec2 v, int n)
-{
-    float a = std::atan2(v.y, v.x) + kPi * 0.5f;
-    a = std::fmod(a + 2.0f * kPi + kPi / float(n), 2.0f * kPi);
-    return std::clamp(int(a / (2.0f * kPi / float(n))), 0, n - 1);
-}
 } // namespace
 
 const char* pageName(VehicleMenu::Page page, VehicleClass cls)
@@ -58,10 +50,10 @@ void VehicleMenu::loadHud()
 std::vector<VehicleMenu::Page> VehicleMenu::pages(const VehicleMenuFrame& f) const
 {
     std::vector<Page> out;
-    if (f.radio)
-        out.push_back(Page::Radio);
     if (f.controls && !f.controls->tiles(0, f.now).empty())
         out.push_back(Page::Vehicle);
+    if (f.radio)
+        out.push_back(Page::Radio);
     out.push_back(Page::Drive); // the camera tiles are always there
     return out;
 }
@@ -201,7 +193,8 @@ void VehicleMenu::readInput(redline::Window& window, const VehicleMenuFrame& fra
     m_tapped = m_padTapped = false;
     m_pulse = std::max(0.0f, m_pulse - dt * 3.0f);
     m_noteTime = std::max(0.0f, m_noteTime - dt);
-    m_slide *= std::exp(-dt * 14.0f);
+    m_slide *= std::exp(-dt * 14.0f); // a page change cross-fades in about 0.25 s
+    m_openTime = m_open ? m_openTime + dt : 0.0f;
     if (!allowed || !frame.inVehicle) {
         m_open = false;
         m_keyWasDown = m_padWasDown = false;
@@ -266,22 +259,21 @@ void VehicleMenu::readInput(redline::Window& window, const VehicleMenuFrame& fra
     (void)n;
     if (count == 0)
         return;
-    // Picking: point with the mouse; or step with Q / E, LB / RB.
-    const glm::vec2 md = window.mouseDelta();
-    if (md != glm::vec2(0.0f)) {
-        m_cursor += md;
-        const float len = glm::length(m_cursor);
-        if (len > 140.0f)
-            m_cursor *= 140.0f / len;
-        if (len > 22.0f)
-            m_hover = sliceAt(m_cursor, count);
+    // Picking along the row: Q / E or LB / RB, or the mouse slid left and right (a step per 90 px).
+    // The row wraps round when the list is longer than it; a short one stops at its ends.
+    int step = int(window.rawPressed(in::key(redline::Key::E)) || window.rawPressed(in::pad(in::PadRB))) -
+               int(window.rawPressed(in::key(redline::Key::Q)) || window.rawPressed(in::pad(in::PadLB)));
+    m_cursor.x += window.mouseDelta().x;
+    if (std::abs(m_cursor.x) > 90.0f) {
+        step += m_cursor.x > 0.0f ? 1 : -1;
+        m_cursor.x = 0.0f;
     }
-    const int step = int(window.rawPressed(in::key(redline::Key::E)) || window.rawPressed(in::pad(in::PadRB))) -
-                     int(window.rawPressed(in::key(redline::Key::Q)) || window.rawPressed(in::pad(in::PadLB)));
     if (step != 0) {
-        m_hover = m_hover < 0 ? (step > 0 ? 0 : count - 1) : ((m_hover + step) % count + count) % count;
-        m_cursor = glm::vec2(0.0f);
+        const int from = std::max(m_hover, 0);
+        m_hover = count > kVisibleTiles ? ((from + step) % count + count) % count : std::clamp(from + step, 0, count - 1);
     }
+    if (m_hover < 0)
+        m_hover = 0;
     m_hover = std::min(m_hover, count - 1);
     const bool act = window.rawPressed(in::mouse(redline::MouseButton::Left)) || window.rawPressed(in::key(redline::Key::Enter)) ||
                      window.rawPressed(in::pad(in::PadA));
@@ -451,116 +443,167 @@ void VehicleMenu::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Ve
     m_hud.append(renderer.overlay);
     const std::vector<Item> list = items(m_page, frame);
     const int n = int(list.size());
-    const float r0 = 110.0f * s, r1 = 300.0f * s;
-    const glm::vec2 ringCentre = centre + glm::vec2(0.0f, m_slide * 60.0f * s);
-    const float fade = 1.0f - std::min(std::abs(m_slide), 1.0f) * 0.6f;
-    m_hud.disc(ringCentre, r1 + 16.0f * s, Rgba::black(0.35f * fade));
+    // Tiles fade in as it opens; a page change cross-fades the row (m_slide decays to 0).
+    const float appear = std::clamp(m_openTime / kFadeIn, 0.0f, 1.0f);
+    const float a = appear * (1.0f - std::min(std::abs(m_slide), 1.0f) * 0.85f);
 
-    // The ring of tiles.
-    if (n > 0) {
-        const float seg = 2.0f * kPi / float(n);
-        for (int i = 0; i < n; ++i) {
-            const Item& it = list[size_t(i)];
-            const float mid = sliceAngle(i, n);
-            const bool hover = i == m_hover;
-            Rgba fill = hover ? kAccent.withAlpha(0.85f + 0.15f * m_pulse) : Rgba::black(0.55f);
-            if (!it.enabled && !hover)
-                fill = Rgba::black(0.42f);
-            m_hud.arc(ringCentre, r0, r1, mid - seg * 0.5f + 0.01f, mid + seg * 0.5f - 0.01f, fill.withAlpha(fill.a * fade));
-            if (it.on) // a lit strip on the outer edge: this one is on (open, armed, playing)
-                m_hud.arc(ringCentre, r1 - 7.0f * s, r1, mid - seg * 0.5f + 0.02f, mid + seg * 0.5f - 0.02f, kLit.withAlpha(0.9f * fade));
-            const glm::vec2 at = ringCentre + glm::vec2(std::cos(mid), std::sin(mid)) * ((r0 + r1) * 0.5f);
-            const Rgba ink = it.enabled ? Rgba::white(fade) : Rgba::white(0.4f * fade);
-            const bool many = n > 12;
-            const float label = (many ? 17.0f : 20.0f) * s;
-            if (it.station >= 0 || it.icon.empty()) {
-                // Radio stations: the name in two lines where it doesn't fit, the dial under it.
-                std::string a = it.label, b;
-                const size_t sp = a.find(' ', a.size() / 2 > 3 ? a.size() / 2 - 3 : 0);
-                if (sp != std::string::npos && m_hud.textWidth(a, label) > (r1 - r0) * 0.85f) {
-                    b = a.substr(sp + 1);
-                    a = a.substr(0, sp);
+    // A row of five square tiles across the top, the picked one in the middle.
+    const float tile = 112.0f * s, gap = 12.0f * s;
+    const float rowY = 92.0f * s;
+    const float rowX = centre.x - 2.5f * tile - 2.0f * gap;
+    const bool wraps = n > kVisibleTiles;
+    const int pick = n > 0 ? std::clamp(m_hover, 0, n - 1) : -1;
+    m_hud.rect({rowX - 22.0f * s, rowY - 18.0f * s}, {5.0f * tile + 4.0f * gap + 44.0f * s, tile + 150.0f * s}, Rgba::black(0.38f * appear));
+    for (int slot = 0; slot < kVisibleTiles; ++slot) {
+        const glm::vec2 at(rowX + float(slot) * (tile + gap), rowY + m_slide * 26.0f * s);
+        int idx = pick + slot - kVisibleTiles / 2;
+        if (wraps)
+            idx = ((idx % n) + n) % n;
+        const bool empty = n == 0 || idx < 0 || idx >= n;
+        const bool centreSlot = slot == kVisibleTiles / 2;
+        if (empty) { // an empty place: the list is shorter than the row
+            m_hud.rect(at, {tile, tile}, Rgba::black(0.22f * a));
+            m_hud.frame(at, {tile, tile}, 1.5f * s, Rgba::white(0.10f * a));
+            continue;
+        }
+        const Item& it = list[size_t(idx)];
+        const float dim = it.enabled ? 1.0f : 0.42f;
+        m_hud.rect(at, {tile, tile}, Rgba::black((centreSlot ? 0.72f : 0.55f) * a));
+        if (centreSlot)
+            m_hud.frame(at - glm::vec2(3.0f * s), {tile + 6.0f * s, tile + 6.0f * s}, 3.0f * s, Rgba::white((0.85f + 0.15f * m_pulse) * a));
+        const glm::vec2 mid = at + glm::vec2(tile * 0.5f);
+        if (it.station >= 0 || (it.icon.empty() && m_page == Page::Radio)) {
+            // A station: its name set like a logo, the dial under it.
+            std::string l1 = it.label, l2;
+            const float big = 21.0f * s;
+            if (m_hud.textWidth(l1, big) > tile * 0.86f) {
+                const size_t sp = l1.find(' ', l1.size() / 2 > 3 ? l1.size() / 2 - 3 : 0);
+                if (sp != std::string::npos) {
+                    l2 = l1.substr(sp + 1);
+                    l1 = l1.substr(0, sp);
                 }
-                m_hud.text(a, at + glm::vec2(0.0f, b.empty() ? -2.0f * s : -10.0f * s), label, ink, TextAlign::Center);
-                if (!b.empty())
-                    m_hud.text(b, at + glm::vec2(0.0f, 10.0f * s), label, ink, TextAlign::Center);
-                m_hud.text(it.state, at + glm::vec2(0.0f, b.empty() ? 18.0f * s : 30.0f * s), 16.0f * s, Rgba::white(0.7f * fade),
-                           TextAlign::Center);
-                continue;
             }
-            drawIcon(it.icon, at + glm::vec2(0.0f, -16.0f * s), (many ? 14.0f : 17.0f) * s, it.on ? kLit.withAlpha(fade) : ink);
-            std::string name = it.label;
-            if (m_hud.textWidth(name, label) > (r1 - r0) * 0.92f) {
-                const size_t sp = name.rfind(' ');
-                if (sp != std::string::npos)
-                    name = name.substr(0, sp);
-            }
-            m_hud.text(name, at + glm::vec2(0.0f, 16.0f * s), label, ink, TextAlign::Center);
-            m_hud.text(it.state, at + glm::vec2(0.0f, 34.0f * s), 15.0f * s, Rgba::white(0.62f * fade), TextAlign::Center);
+            m_hud.text(l1, mid + glm::vec2(0.0f, l2.empty() ? 2.0f * s : -8.0f * s), big, Rgba::white(dim * a), TextAlign::Center);
+            if (!l2.empty())
+                m_hud.text(l2, mid + glm::vec2(0.0f, 14.0f * s), big, Rgba::white(dim * a), TextAlign::Center);
+            m_hud.text(it.state, mid + glm::vec2(0.0f, 40.0f * s), 15.0f * s, Rgba::white(0.6f * a), TextAlign::Center);
+            if (it.on)
+                m_hud.rect(at + glm::vec2(0.0f, tile - 4.0f * s), {tile, 4.0f * s}, kLit.withAlpha(a));
+            continue;
         }
+        drawIcon(it.icon, mid, 30.0f * s, iconColour(it).withAlpha(dim * a));
     }
 
-    // The middle: what's picked, its state and what the button does.
-    m_hud.disc(ringCentre, r0 - 6.0f * s, Rgba::black(0.68f));
-    if (m_hover >= 0 && m_hover < n) {
-        const Item& it = list[size_t(m_hover)];
-        std::string title = it.label;
-        if (m_hud.textWidth(title, 24.0f * s) > r0 * 1.8f)
-            title = title.substr(0, 16) + "...";
-        m_hud.text(title, ringCentre + glm::vec2(0.0f, -22.0f * s), 24.0f * s, Rgba::white(), TextAlign::Center);
-        std::string sub = it.state;
+    // The LB / RB track: where the picked one sits in the whole list.
+    const float trackY = rowY + tile + 20.0f * s;
+    const float trackX = rowX + 34.0f * s, trackW = 5.0f * tile + 4.0f * gap - 68.0f * s;
+    m_hud.text(m_openedByPad ? "LB" : "Q", {rowX + 12.0f * s, trackY + 6.0f * s}, 17.0f * s, Rgba::white(0.75f * appear), TextAlign::Center);
+    m_hud.text(m_openedByPad ? "RB" : "E", {rowX + 5.0f * tile + 4.0f * gap - 12.0f * s, trackY + 6.0f * s}, 17.0f * s,
+               Rgba::white(0.75f * appear), TextAlign::Center);
+    m_hud.rect({trackX, trackY - 1.5f * s}, {trackW, 3.0f * s}, Rgba::white(0.22f * appear));
+    if (n > 0) {
+        const float thumbW = std::max(trackW / float(n), 18.0f * s);
+        const float tx = n > 1 ? trackX + (trackW - thumbW) * float(pick) / float(n - 1) : trackX;
+        m_hud.rect({tx, trackY - 3.0f * s}, {thumbW, 6.0f * s}, Rgba::white(0.9f * appear));
+    }
+
+    // Under the row: the name, its state, and what the button does now (greyed with the reason when it can't).
+    const float infoY = trackY + 40.0f * s;
+    if (pick >= 0) {
+        const Item& it = list[size_t(pick)];
+        std::string name = it.label;
+        for (char& c : name)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        m_hud.text(name, {rowX, infoY}, 30.0f * s, Rgba::white(appear), TextAlign::Left);
+        std::string state = it.state;
         if (m_page == Page::Radio && frame.radio && it.station >= 0) {
-            sub = frame.radio->genre(it.station);
-            std::string now = frame.radio->onAir(it.station);
-            if (m_hud.textWidth(now, 15.0f * s) > r0 * 1.8f)
-                now = now.substr(0, 22) + "...";
-            m_hud.text(now, ringCentre + glm::vec2(0.0f, 42.0f * s), 15.0f * s, Rgba::white(0.6f), TextAlign::Center);
+            state = frame.radio->genre(it.station);
+            const std::string now = frame.radio->onAir(it.station);
+            m_hud.text(now, {rowX, infoY + 48.0f * s}, 18.0f * s, Rgba::white(0.62f * appear), TextAlign::Left);
         }
-        m_hud.text(sub, ringCentre + glm::vec2(0.0f, 2.0f * s), 17.0f * s, Rgba::white(0.75f), TextAlign::Center);
-        if (!it.enabled)
-            m_hud.text(it.reason, ringCentre + glm::vec2(0.0f, 26.0f * s), 16.0f * s, kAmber, TextAlign::Center);
-        else if (m_page != Page::Radio) {
-            const std::string button = m_openedByPad ? "A" : "CLICK";
-            m_hud.text(button + "  " + it.action, ringCentre + glm::vec2(0.0f, 26.0f * s), 17.0f * s, kAccent, TextAlign::Center);
+        for (char& c : state)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        m_hud.text(state, {rowX, infoY + 24.0f * s}, 19.0f * s, Rgba::white(0.72f * appear), TextAlign::Left);
+        const float right = rowX + 5.0f * tile + 4.0f * gap;
+        const std::string button = m_openedByPad ? "A" : (m_page == Page::Radio ? "RELEASE" : "CLICK");
+        const std::string action = m_page == Page::Radio && it.station >= -1 ? (it.on ? "PLAYING" : it.action) : it.action;
+        const Rgba ink = it.enabled ? Rgba::white(appear) : Rgba::white(0.35f * appear);
+        const float aw = m_hud.textWidth(action, 22.0f * s);
+        m_hud.text(action, {right, infoY}, 22.0f * s, ink, TextAlign::Right);
+        // The button, in a small round badge before the verb.
+        const glm::vec2 badge(right - aw - 22.0f * s, infoY - 8.0f * s);
+        if (m_openedByPad) {
+            m_hud.ring(badge, 12.0f * s, 2.0f * s, ink);
+            m_hud.text(button, badge + glm::vec2(0.0f, 6.0f * s), 16.0f * s, ink, TextAlign::Center);
+        } else {
+            m_hud.text(button, badge + glm::vec2(10.0f * s, 6.0f * s), 15.0f * s, ink.withAlpha(0.8f), TextAlign::Right);
         }
-    } else {
-        m_hud.text(pageName(m_page, frame.cls), ringCentre + glm::vec2(0.0f, 9.0f * s), 28.0f * s, Rgba::white(), TextAlign::Center);
+        if (!it.enabled && !it.reason.empty())
+            m_hud.text(it.reason, {right, infoY + 24.0f * s}, 17.0f * s, kAmber.withAlpha(appear), TextAlign::Right);
     }
 
-    // The pages, stacked on the left of the wheel: the one open is lit, up and down arrows either side.
+    // The pages, a list down the left: the open one lit; the right stick (or the mouse wheel) moves between them.
     const std::vector<Page> list2 = pages(frame);
-    const float px = centre.x - r1 - 120.0f * s;
-    const float rowH = 40.0f * s;
-    const float top = centre.y - rowH * float(list2.size()) * 0.5f;
-    auto chevron = [&](glm::vec2 at, bool up, Rgba col) {
-        const float k = 9.0f * s, d = up ? -1.0f : 1.0f;
-        m_hud.triangle(at + glm::vec2(-k, -d * k * 0.5f), at + glm::vec2(k, -d * k * 0.5f), at + glm::vec2(0.0f, d * k * 0.6f), col);
-    };
-    chevron({px, top - 16.0f * s}, true, Rgba::white(0.7f));
+    const float px = rowX - 210.0f * s;
+    const float rowH = 34.0f * s;
+    m_hud.rect({px - 14.0f * s, rowY - 18.0f * s}, {176.0f * s, rowH * float(list2.size()) + 58.0f * s}, Rgba::black(0.38f * appear));
     for (size_t i = 0; i < list2.size(); ++i) {
         const bool here = list2[i] == m_page;
-        const glm::vec2 at(px, top + rowH * (float(i) + 0.5f));
-        if (here) {
-            m_hud.rect(at + glm::vec2(-70.0f * s, -rowH * 0.45f), glm::vec2(140.0f * s, rowH * 0.9f), Rgba::black(0.6f));
-            m_hud.rect(at + glm::vec2(-70.0f * s, -rowH * 0.45f), glm::vec2(5.0f * s, rowH * 0.9f), kAccent);
-        }
-        m_hud.text(pageName(list2[i], frame.cls), at + glm::vec2(0.0f, 10.0f * s), (here ? 28.0f : 22.0f) * s,
-                   Rgba::white(here ? 1.0f : 0.55f), TextAlign::Center);
+        const glm::vec2 at(px, rowY + rowH * float(i));
+        if (here)
+            m_hud.rect(at + glm::vec2(-14.0f * s, 0.0f), {4.0f * s, rowH - 6.0f * s}, Rgba::white(appear));
+        std::string name = pageName(list2[i], frame.cls);
+        for (char& c : name)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        m_hud.text(name, at + glm::vec2(0.0f, rowH * 0.62f), (here ? 24.0f : 20.0f) * s, Rgba::white((here ? 1.0f : 0.5f) * appear),
+                   TextAlign::Left);
     }
-    chevron({px, top + rowH * float(list2.size()) + 16.0f * s}, false, Rgba::white(0.7f));
+    m_hud.text(m_openedByPad ? "RS  PAGE" : "WHEEL  PAGE", {px, rowY + rowH * float(list2.size()) + 26.0f * s}, 15.0f * s,
+               Rgba::white(0.6f * appear), TextAlign::Left);
 
-    // Under the wheel: the vehicle, then how to work it.
-    if (!frame.vehicleName.empty())
-        m_hud.shadowedText(frame.vehicleName, centre + glm::vec2(0.0f, r1 + 40.0f * s), 26.0f * s, Rgba::white(0.92f), TextAlign::Center);
-    const char* hint = m_openedByPad
-                           ? (m_page == Page::Radio ? "Right stick up / down: page.  LB / RB: station.  Let go to tune in."
-                                                    : "Right stick up / down: page.  LB / RB: pick.  A: do it.")
-                           : (m_page == Page::Radio ? "Mouse wheel: page.  Point at a station, let go to tune in."
-                                                    : "Mouse wheel: page.  Point (or Q / E), click to do it.");
-    m_hud.shadowedText(hint, centre + glm::vec2(0.0f, r1 + 70.0f * s), 20.0f * s, Rgba::white(0.75f), TextAlign::Center);
+    // Bottom right: whose vehicle this is.
+    if (!frame.vehicleName.empty()) {
+        const glm::vec2 card(float(size.x) - 400.0f * s, float(size.y) - 250.0f * s);
+        const float h = frame.owned ? 104.0f * s : 150.0f * s;
+        m_hud.rect(card, {360.0f * s, h}, Rgba::black(0.55f * appear));
+        std::string name = frame.vehicleName;
+        for (char& c : name)
+            c = char(std::toupper(static_cast<unsigned char>(c)));
+        m_hud.text(name, card + glm::vec2(18.0f * s, 36.0f * s), 26.0f * s, Rgba::white(appear), TextAlign::Left);
+        auto row = [&](int k, const char* what, const std::string& value, Rgba col) {
+            const glm::vec2 at = card + glm::vec2(18.0f * s, 68.0f * s + float(k) * 26.0f * s);
+            m_hud.text(what, at, 17.0f * s, Rgba::white(0.6f * appear), TextAlign::Left);
+            m_hud.text(value, at + glm::vec2(324.0f * s, 0.0f), 17.0f * s, col.withAlpha(appear), TextAlign::Right);
+        };
+        if (frame.owned) {
+            row(0, "ACCESS", "REGISTERED", Rgba{0.55f, 0.9f, 0.6f, 1.0f});
+            if (!frame.sellValue.empty())
+                row(1, "SELL VALUE", frame.sellValue, Rgba::white());
+        } else {
+            row(0, "ACCESS", "UNLOCKED", kAmber);
+            row(1, "SECURITY", "DEACTIVATED", kAmber);
+            row(2, "TRACKER", "NONE", Rgba::white());
+        }
+    }
     if (m_noteTime > 0.0f)
-        m_hud.shadowedText(m_note, centre + glm::vec2(0.0f, -r1 - 36.0f * s), 26.0f * s, kAmber.withAlpha(std::min(1.0f, m_noteTime)),
+        m_hud.shadowedText(m_note, {centre.x, infoY + 110.0f * s}, 24.0f * s, kAmber.withAlpha(std::min(1.0f, m_noteTime)),
                            TextAlign::Center);
+}
+
+Rgba VehicleMenu::iconColour(const Item& it)
+{
+    if (!it.on)
+        return Rgba::white(0.82f);
+    switch (it.command) {
+    case Command::LightsCycle:
+    case Command::HighBeamToggle:
+    case Command::LandingLightsToggle:
+    case Command::SearchlightToggle: return Rgba{1.0f, 0.86f, 0.28f, 1.0f}; // lamps: yellow
+    case Command::UnderglowToggle: return Rgba{0.35f, 1.0f, 0.45f, 1.0f};
+    case Command::HazardsToggle:
+    case Command::EngineToggle: return Rgba{1.0f, 0.55f, 0.12f, 1.0f};      // hazards and the engine: orange
+    default: return kLit;
+    }
 }
 
 } // namespace sandbox::ui

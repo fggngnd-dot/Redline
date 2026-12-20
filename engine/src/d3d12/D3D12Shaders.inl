@@ -2732,13 +2732,19 @@ float4 TonemapPS(FullscreenOut i) : SV_Target
         float2 px = gInvScreenSize;
         c = sceneAt(uv);
         if (fxA.x > 0.0) {
-            float r = fxA.x * 6.0;
+            // Three rings of taps, 6 px wide per unit at 1080p (~3.3 = the 20 px behind the vehicle menu).
+            float r = fxA.x * 6.0 * (1.0 / gInvScreenSize.y) / 1080.0;
             float3 sum = c;
-            [unroll] for (int k = 0; k < 8; ++k) {
-                float a = k * 0.7853982 + 0.4;
-                sum += sceneAt(uv + float2(cos(a), sin(a)) * px * r);
+            // Each pixel turns the pattern by its own amount (interleaved gradient noise): a soft disc, not a ring of dots.
+            float spin = 6.2831853 * frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+            [unroll] for (int ring = 0; ring < 3; ++ring) {
+                float rr = r * (1.0 - 0.34 * ring);
+                [unroll] for (int k = 0; k < 8; ++k) {
+                    float a = k * 0.7853982 + spin + ring * 0.26;
+                    sum += sceneAt(uv + float2(cos(a), sin(a)) * px * rr);
+                }
             }
-            c = sum / 9.0;
+            c = sum / 25.0;
         }
         if (fxA.y > 0.0) {
             float2 off = fxA.y * 0.025 * float2(sin(t * 0.6), 0.35 * cos(t * 0.45));

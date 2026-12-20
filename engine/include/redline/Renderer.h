@@ -265,7 +265,7 @@ struct RenderStats {
 // Full-screen effects for how the person you play feels: drunk, high, hurt,
 // sick, in withdrawal. Applied at tone mapping. All zero = a clear head.
 struct ScreenEffects {
-    float blur = 0.0f;         // 0..1: soft focus (up to a few pixels)
+    float blur = 0.0f;         // soft focus: 6 px per unit at 1080p (0..1 a groggy head; ~3.3 behind the vehicle menu)
     float doubleVision = 0.0f; // 0..1: a drifting ghost of the picture
     float wobble = 0.0f;       // 0..1: the picture sways and warps
     float vignette = 0.0f;     // 0..1: dark edges closing in

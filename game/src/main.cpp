@@ -2091,6 +2091,7 @@ int run(int argc, char** argv)
     combatView.audio().tailAt = [&](const glm::vec3& p) { return sandbox::gunTailAt(*world.world, p); };
     carAudio.tailAt = combatView.audio().tailAt;
     sandbox::vehicles::VehicleAudio vehicleAudio(*audio);
+    float wheelSlow = 1.0f; // the world's speed under the wheels (1 = normal)
     combatView.loadHud(renderer);
     // The front end: title screen, menus, settings, subtitles, dev menu (its fonts share the HUD's image).
     sandbox::ui::FrontEnd frontEnd(window, *audio, settings, *world.world, showMenus);
@@ -4848,6 +4849,14 @@ int run(int argc, char** argv)
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
         const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || vehicleMenu.open() ||
                                (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        {
+            // The vehicle menu and the weapon wheel slow the world to a tenth, easing in over
+            // 0.35 s and back out over 0.3 s (never a pause: you keep driving); the emote wheel to 30%.
+            const bool deep = vehicleMenu.open() || combatView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+            const float target = deep ? 0.1f : emoteWheel.open() ? 0.3f : 1.0f;
+            const float rate = (target < wheelSlow ? 0.9f / 0.35f : 0.9f / 0.3f) * float(dt);
+            wheelSlow = target < wheelSlow ? std::max(target, wheelSlow - rate) : std::min(target, wheelSlow + rate);
+        }
         follow.mouseLook = !wheelOpen && !mapOpen;
         chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
@@ -4856,7 +4865,7 @@ int run(int argc, char** argv)
             speed *= 0.4f;
         speed *= beats.timeScale(); // an action beat's moment of slow motion
         if (!paused && !mapOpen) {
-            const float step = (wheelOpen ? dt * 0.3f : dt) * speed;
+            const float step = dt * wheelSlow * speed;
             sim.setDaylight(1.0f - std::clamp(environment.nightLights, 0.0f, 1.0f));
             {
                 // The automatic headlights' sensor: how light it is, and whether it's pouring.
@@ -6315,6 +6324,12 @@ int run(int argc, char** argv)
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
         renderer.screenEffects = (flying && !shotCam) || warming || titleShot ? redline::ScreenEffects{} : bodyView.screenEffects(sim, dt);
+        if (vehicleMenu.open() || combatView.wheelOpen()) {
+            // Behind the menu the world goes soft and dark at the edges, as fast as it slows.
+            const float k = std::clamp((1.0f - wheelSlow) / 0.9f, 0.0f, 1.0f);
+            renderer.screenEffects.blur = std::max(renderer.screenEffects.blur, 3.3f * k); // about 20 px at 1080p
+            renderer.screenEffects.vignette = std::max(renderer.screenEffects.vignette, 0.55f * k);
+        }
         if (phoneCamNow) {
             // The camera's filter, live: what you see is what the photo gets.
             const auto& fl = sandbox::phone::photoFilters()[size_t(

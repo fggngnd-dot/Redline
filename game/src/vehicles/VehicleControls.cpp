@@ -316,7 +316,19 @@ bool VehicleControls::command(Command c)
         emit(EventKind::EngineOff);
         return true;
     case Command::LightsCycle:
-        m_lightMode = m_lightMode == LightMode::Auto ? LightMode::On : m_lightMode == LightMode::On ? LightMode::Off : LightMode::Auto;
+        // The stalk's positions in turn: automatic, off, low beams, high beams, back to automatic.
+        if (m_lightMode == LightMode::Auto) {
+            m_lightMode = LightMode::Off;
+            m_highBeam = false;
+        } else if (m_lightMode == LightMode::Off) {
+            m_lightMode = LightMode::On;
+            m_highBeam = false;
+        } else if (!m_highBeam && has(kHighBeams)) {
+            m_highBeam = true;
+        } else {
+            m_lightMode = LightMode::Auto;
+            m_highBeam = false;
+        }
         emit(EventKind::SwitchClick);
         return true;
     case Command::HighBeamToggle:
@@ -712,34 +724,7 @@ std::vector<TileState> VehicleControls::tiles(int page, const ControlStepInput& 
                      m_parkingBrake ? "RELEASE" : "SET", m_parkingBrake));
         return out;
     }
-    const bool engineThere = has(kHasEngine);
-    if (engineThere) {
-        const char* st = m_engine == EngineState::Running ? (has(kElectric) ? "Ready" : "Running")
-                         : m_engine == EngineState::Cranking ? "Starting..."
-                         : m_engine == EngineState::Stalled ? "Stalled" : "Off";
-        add(tile(Command::EngineToggle, "engine", has(kElectric) ? "Power" : "Engine", st,
-                 m_engine == EngineState::Running || m_engine == EngineState::Cranking ? "TURN OFF" : "START", engineRunning()));
-    }
-    if (has(kHeadlights)) {
-        const char* st = m_lightMode == LightMode::Auto ? (m_headlightsLit ? "Auto (on)" : "Auto (off)")
-                         : m_lightMode == LightMode::On ? "On" : "Off";
-        const char* next = m_lightMode == LightMode::Auto ? "TURN ON" : m_lightMode == LightMode::On ? "TURN OFF" : "AUTO";
-        add(tile(Command::LightsCycle, "headlights", m_class == VehicleClass::Car || m_class == VehicleClass::Bike ? "Headlights" : "Lights", st,
-                 next, m_headlightsLit));
-    }
-    if (has(kHighBeams))
-        add(tile(Command::HighBeamToggle, "highbeam", "High beams", onOff(m_highBeam), m_highBeam ? "LOW BEAMS" : "HIGH BEAMS",
-                 m_highBeam));
-    if (has(kSignals))
-        add(tile(Command::HazardsToggle, "hazards", "Hazards", onOff(m_hazards), m_hazards ? "TURN OFF" : "TURN ON", m_hazards));
-    if (has(kSiren))
-        add(tile(Command::SirenToggle, "siren", "Lights and siren",
-                 sirenName(m_siren), m_siren == SirenMode::Off ? "TURN ON" : "TURN OFF", emergencyLights()));
-    if (has(kSiren))
-        add(tile(Command::SirenNextTone, "tone", "Siren tone", sirenName(m_siren == SirenMode::Off || m_siren == SirenMode::LightsOnly ? m_lastTone : m_siren),
-                 "NEXT TONE", sirenSounding()));
-    else if (has(kBeacons))
-        add(tile(Command::SirenToggle, "beacon", "Beacons", onOff(m_beacons), m_beacons ? "TURN OFF" : "TURN ON", m_beacons));
+    // In the order the row shows them: the glass, the lamps, the warnings, the engine, then the body.
     if (has(kWindows)) {
         int open = 0;
         for (size_t i = 0; i < m_windows.size(); ++i)
@@ -750,6 +735,36 @@ std::vector<TileState> VehicleControls::tiles(int page, const ControlStepInput& 
     if (has(kConvertible)) {
         const std::string st = m_roofMoving ? (m_roofDown ? "Opening..." : "Closing...") : m_roofDown ? "Open" : "Closed";
         add(tile(Command::RoofToggle, "roof", "Roof", st, m_roofDown ? "CLOSE ROOF" : "OPEN ROOF", m_roofDown));
+    }
+    if (has(kHeadlights)) {
+        // One switch through its positions: Automatic, Off, Low, High (the verb says where it goes next).
+        const bool high = m_lightMode == LightMode::On && m_highBeam;
+        const char* st = m_lightMode == LightMode::Auto ? (m_headlightsLit ? "Automatic (on)" : "Automatic")
+                         : m_lightMode == LightMode::Off ? "Off" : high ? "High" : "Low";
+        const char* next = m_lightMode == LightMode::Auto ? "TURN OFF"
+                           : m_lightMode == LightMode::Off ? "TURN ON - LOW"
+                           : (!high && has(kHighBeams)) ? "TURN ON - HIGH" : "AUTOMATIC";
+        add(tile(Command::LightsCycle, high ? "highbeam" : "headlights",
+                 m_class == VehicleClass::Car || m_class == VehicleClass::Bike ? "Headlights" : "Lights", st, next, m_headlightsLit));
+    }
+    if (has(kSignals))
+        add(tile(Command::HazardsToggle, "hazards", "Hazards", onOff(m_hazards), m_hazards ? "TURN OFF" : "TURN ON", m_hazards));
+    if (has(kSiren))
+        add(tile(Command::SirenToggle, "siren", "Lights and siren",
+                 sirenName(m_siren), m_siren == SirenMode::Off ? "TURN ON" : "TURN OFF", emergencyLights()));
+    if (has(kSiren))
+        add(tile(Command::SirenNextTone, "tone", "Siren tone", sirenName(m_siren == SirenMode::Off || m_siren == SirenMode::LightsOnly ? m_lastTone : m_siren),
+                 "NEXT TONE", sirenSounding()));
+    else if (has(kBeacons))
+        add(tile(Command::SirenToggle, "beacon", "Beacons", onOff(m_beacons), m_beacons ? "TURN OFF" : "TURN ON", m_beacons));
+    if (has(kUnderglow))
+        add(tile(Command::UnderglowToggle, "underglow", "Underglow", onOff(m_underglow), m_underglow ? "TURN OFF" : "TURN ON", m_underglow));
+    if (has(kHasEngine)) {
+        const char* st = m_engine == EngineState::Running ? (has(kElectric) ? "Ready" : "Running")
+                         : m_engine == EngineState::Cranking ? "Starting..."
+                         : m_engine == EngineState::Stalled ? "Stalled" : "Off";
+        add(tile(Command::EngineToggle, "engine", has(kElectric) ? "Power" : "Engine", st,
+                 m_engine == EngineState::Running || m_engine == EngineState::Cranking ? "TURN OFF" : "TURN ON", engineRunning()));
     }
     if (has(kTrunk) || has(kTailgate))
         add(tile(Command::TrunkToggle, has(kTailgate) ? "tailgate" : "trunk", has(kTailgate) ? "Tailgate" : "Trunk",
@@ -766,11 +781,9 @@ std::vector<TileState> VehicleControls::tiles(int page, const ControlStepInput& 
         add(tile(Command::LocksToggle, "lock", "Doors", m_locked ? "Locked" : "Unlocked", m_locked ? "UNLOCK" : "LOCK", m_locked));
     // Boats.
     if (has(kAnchor))
-        add(tile(Command::AnchorToggle, "anchor", "Anchor", m_anchored ? "Down" : "Up", m_anchored ? "WEIGH" : "DROP", m_anchored));
+        add(tile(Command::AnchorToggle, "anchor", "Anchor", m_anchored ? "Lowered" : "Raised", m_anchored ? "RAISE" : "LOWER", m_anchored));
     if (has(kNavLights))
         add(tile(Command::NavLightsToggle, "nav", "Nav lights", onOff(m_navLights), m_navLights ? "TURN OFF" : "TURN ON", m_navLights));
-    if (has(kUnderglow))
-        add(tile(Command::UnderglowToggle, "underglow", "Underglow", onOff(m_underglow), m_underglow ? "TURN OFF" : "TURN ON", m_underglow));
     if (has(kTrim)) {
         add(tile(Command::TrimUp, "trimup", "Trim up", std::to_string(m_trim), "BOW UP", m_trim > 0));
         add(tile(Command::TrimDown, "trimdown", "Trim down", std::to_string(m_trim), "BOW DOWN", m_trim < 0));

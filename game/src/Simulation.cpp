@@ -1031,10 +1031,9 @@ void Simulation::getInOrOut()
     m_playerCar = car;
     m_cars->playerCarId = car->id;
     m_playerCarVelocity = car->vehicle->state().velocity;
-    // In at the wheel: a car someone just left running runs on; otherwise Teo turns the key.
+    // In at the wheel: a car someone just left running runs on; otherwise it stays off until the
+    // engine is started from the vehicle menu or Teo drives off (the throttle turns the key: Cars.cpp).
     car->controls.driverEntered();
-    if (!car->controls.engineRunning())
-        car->controls.command(vehicles::Command::EngineStart);
     const CarDesign& d = carCatalogue()[size_t(car->model)];
     redline::log::info("Driving a " + d.make + " " + d.model);
 }
