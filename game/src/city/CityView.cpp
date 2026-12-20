@@ -251,9 +251,125 @@ CityView::CityView()
         mb.box({-0.14f, 1.05f, -0.03f}, {0.2f, 1.08f, 0.03f}, strap, Material::Plain); // up across the chest
         m_satchel = upload(mb.data());
     }
+    {
+        // KSHY-7's live truck. The dish: a white microwave dish on a short pedestal, tipped up
+        // (origin at the roof). The mast: a square base box on the roof, a section a metre tall
+        // (scaled up along Y as the mast rises), and the head: the transmit antenna and a small
+        // light on top.
+        const glm::vec3 white{0.90f, 0.90f, 0.90f}, dark{0.08f, 0.08f, 0.09f}, alloy{0.6f, 0.61f, 0.63f}, red{0.80f, 0.05f, 0.07f};
+        {
+            MeshBuilder mb;
+            mb.cylinder({0.0f, 0.12f, 0.0f}, 0.06f, 0.24f, dark, Material::Metal, 10);
+            MeshBuilder dish;
+            dish.cylinder({0.0f, 0.0f, 0.0f}, 0.48f, 0.05f, white, Material::Plain, 20);
+            dish.cylinder({0.0f, 0.03f, 0.0f}, 0.38f, 0.04f, {0.82f, 0.82f, 0.84f}, Material::Plain, 20); // the inner curve
+            dish.cylinder({0.0f, 0.1f, 0.0f}, 0.02f, 0.3f, dark, Material::Metal, 6);                      // the feed arm
+            mb.append(dish.data(), pitchMat(-0.9f), glm::vec3(0.0f, 0.3f, 0.0f));
+            m_dish = upload(mb.data());
+        }
+        {
+            MeshBuilder mb;
+            mb.box({-0.22f, 0.0f, -0.22f}, {0.22f, 0.32f, 0.22f}, dark, Material::Plain);
+            mb.box({-0.11f, 0.32f, -0.11f}, {0.11f, 0.5f, 0.11f}, alloy, Material::Metal);
+            m_mastBase = upload(mb.data());
+        }
+        {
+            MeshBuilder mb; // one metre of mast, origin at its foot
+            mb.cylinder({0.0f, 0.5f, 0.0f}, 0.075f, 1.0f, alloy, Material::Metal, 12);
+            m_mastSection = upload(mb.data());
+        }
+        {
+            MeshBuilder mb; // the head: a cross-arm, the transmit antenna, the station's red light
+            mb.box({-0.3f, 0.0f, -0.03f}, {0.3f, 0.05f, 0.03f}, alloy, Material::Metal);
+            mb.box({-0.12f, 0.05f, -0.1f}, {0.12f, 0.35f, 0.1f}, white, Material::Plain);
+            mb.cylinder({0.0f, 0.5f, 0.0f}, 0.02f, 0.3f, alloy, Material::Metal, 6);
+            mb.ellipsoid({0.0f, 0.68f, 0.0f}, {0.05f, 0.05f, 0.05f}, red, Material::Emissive, 8, 6);
+            m_mastHead = upload(mb.data());
+        }
+        {
+            // Sticks: three legs splayed from a head 1.45 m up, a pan handle out the back.
+            MeshBuilder mb;
+            for (int i = 0; i < 3; ++i) {
+                const float ang = float(i) * 2.0943951f + 3.14159265f;
+                const glm::vec3 foot{std::sin(ang) * 0.55f, 0.0f, std::cos(ang) * 0.55f};
+                const glm::vec3 top{0.0f, 1.45f, 0.0f};
+                const glm::vec3 mid = (foot + top) * 0.5f, d = top - foot;
+                const float len = glm::length(d);
+                const glm::vec3 up = d / len;
+                const glm::vec3 side = glm::normalize(glm::cross(up, glm::vec3(0, 0, 1)));
+                const glm::mat3 r(side, up, glm::cross(side, up));
+                MeshBuilder leg;
+                leg.cylinder({0.0f, 0.0f, 0.0f}, 0.018f, len, dark, Material::Metal, 8);
+                mb.append(leg.data(), r, mid);
+            }
+            mb.cylinder({0.0f, 1.5f, 0.0f}, 0.09f, 0.12f, dark, Material::Metal, 12); // the fluid head
+            mb.box({-0.012f, 1.42f, -0.55f}, {0.012f, 1.48f, -0.05f}, dark, Material::Metal); // the pan handle, back toward the photographer
+            m_tripod = upload(mb.data());
+        }
+        {
+            // The camera: a shoulder-mount ENG camera on the head (origin at the tripod's feet,
+            // +Z the way the lens points), the lens hood out front, a viewfinder, the station's
+            // red tally light, a mic on top.
+            MeshBuilder mb;
+            mb.box({-0.11f, 1.56f, -0.3f}, {0.11f, 1.78f, 0.22f}, dark, Material::Plain);
+            mb.cylinder({0.0f, 1.67f, 0.3f}, 0.065f, 0.2f, {0.12f, 0.12f, 0.13f}, Material::Metal, 12);
+            MeshBuilder lens;
+            lens.cylinder({0.0f, 0.0f, 0.0f}, 0.065f, 0.22f, {0.12f, 0.12f, 0.13f}, Material::Metal, 12);
+            lens.cylinder({0.0f, 0.1f, 0.0f}, 0.05f, 0.02f, {0.02f, 0.02f, 0.03f}, Material::CarGlass, 12);
+            mb.append(lens.data(), pitchMat(1.5707963f), glm::vec3(0.0f, 1.67f, 0.33f));
+            mb.box({-0.2f, 1.76f, -0.12f}, {-0.12f, 1.86f, 0.0f}, dark, Material::Plain);          // the viewfinder
+            mb.box({-0.19f, 1.78f, -0.125f}, {-0.13f, 1.84f, -0.12f}, {0.5f, 0.6f, 0.75f}, Material::Emissive); // ... lit
+            mb.ellipsoid({0.0f, 1.8f, 0.2f}, {0.02f, 0.02f, 0.02f}, red, Material::Emissive, 6, 4);   // tally
+            mb.cylinder({0.0f, 1.86f, 0.05f}, 0.02f, 0.3f, dark, Material::Plain, 6);                 // the shotgun mic (along Y: stands in)
+            mb.box({-0.07f, 1.5f, -0.33f}, {0.07f, 1.56f, -0.28f}, {0.80f, 0.05f, 0.07f}, Material::Plain); // the battery, station red
+            m_tvCamera = upload(mb.data());
+        }
+    }
     buildYardMeshes();
     buildWinterMeshes();
     buildVendorMeshes();
+}
+
+// KSHY-7's live truck: the dish and the mast on the roof (the mast telescopes up on scene),
+// and the camera on its sticks once the photographer has set up.
+void CityView::drawNews(const Simulation& sim, float blend, const glm::vec3& viewPos, std::vector<MeshInstance>& out)
+{
+    const CityServices& cs = sim.city();
+    for (const auto& c : cs.crews()) {
+        if (c->kind != CrewKind::News)
+            continue;
+        if (const TrafficAgent* a = c->agent ? sim.traffic().findAgent(c->agent) : nullptr; a && a->model >= 0) {
+            glm::vec3 pos;
+            glm::quat rot;
+            if (a->car) {
+                pos = glm::mix(a->car->previous.position, a->car->current.position, blend);
+                rot = glm::slerp(a->car->previous.rotation, a->car->current.rotation, blend);
+            } else {
+                pos = glm::mix(a->previousPosition, a->position, blend);
+                rot = glm::angleAxis(a->yaw, glm::vec3(0, 1, 0));
+            }
+            if (glm::length(pos - viewPos) < 300.0f) {
+                const CarDesign& d = carCatalogue()[size_t(a->model)];
+                const glm::mat3 r = glm::mat3_cast(rot);
+                const float half = d.length * 0.5f;
+                // The box's roof (the ambulance body the van is built on; a touch above it).
+                const float roof = d.beltFront + 1.12f;
+                auto at = [&](const glm::vec3& local) { return pos + r * local; };
+                out.push_back({m_dish.get(), r, at({-0.55f, roof, -half + 1.4f})});
+                out.push_back({m_mastBase.get(), r, at({0.55f, roof, -half + 1.2f})});
+                // The mast: 0.6 m stowed, 11 m up.
+                const float height = 0.6f + c->mast * 10.4f;
+                const glm::vec3 foot{0.55f, roof + 0.5f, -half + 1.2f};
+                out.push_back({m_mastSection.get(), r * glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, height, 0), glm::vec3(0, 0, 1)), at(foot)});
+                out.push_back({m_mastHead.get(), r, at(foot + glm::vec3(0.0f, height, 0.0f))});
+            }
+        }
+        if (c->tripodOut && glm::length(c->tripod - viewPos) < 200.0f) {
+            const glm::mat3 r = yawMat(c->tripodYaw);
+            out.push_back({m_tripod.get(), r, c->tripod});
+            out.push_back({m_tvCamera.get(), r, c->tripod});
+        }
+    }
 }
 
 namespace {
@@ -1034,6 +1150,7 @@ void CityView::draw(const Simulation& sim, float blend, const glm::vec3& viewPos
     }
 
     drawBusesAndYards(sim, blend, viewPos, time, out);
+    drawNews(sim, blend, viewPos, out);
     drawWinter(sim, blend, viewPos, time, out);
     drawVendors(sim, blend, viewPos, time, out);
 

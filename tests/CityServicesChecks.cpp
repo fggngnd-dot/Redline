@@ -9,7 +9,8 @@
 //     cart and it drives off;
 //   * a street sweeper brushes a face, which then counts as swept today;
 //   * a parking aide tickets a parked car, and a tow truck hauls one away;
-//   * your own car gets towed to the auto pound; paying at the gate gets it back.
+//   * your own car gets towed to the auto pound; paying at the gate gets it back;
+//   * a KSHY-7 news crew goes live from a scene, and Sky 7 circles a chase.
 //
 // Run RedlineCityServicesChecks; non-zero exit if any check failed.
 
@@ -21,6 +22,9 @@
 #include "city/CityAudio.h"
 #include "city/CitySchedule.h"
 #include "city/CityServices.h"
+#include "services/AirSupport.h"
+#include "services/Services.h"
+#include "motion/Activities.h"
 #include "construction/Construction.h"
 #include "weather/RoadGrip.h"
 #include "weather/SnowTracks.h"
@@ -1105,6 +1109,106 @@ int main()
             check(city.bodiesRemoved() > removed && !sim.pedestrians().find(id), "and driven to the morgue", took);
             check(heardEvent(CityEvent::Kind::Message), "you're told", 0.0);
         }
+        sim.godMode = false;
+    }
+
+    std::printf("A KSHY-7 news crew goes live from a shooting scene:\n");
+    freshScene(sim); // (earlier scenes' wrecks, fires and crowds would bleed into this one)
+    {
+        g_events.clear();
+        sim.godMode = true; // (the player only watches)
+        // A story: the police called to a shooting near the player (a crime incident with squads
+        // on it), then the desk sends the crew to it (as it would on its own after newsAfter
+        // seconds of responders on scene: the dev menu's send is the same path, sooner).
+        const glm::vec3 me = sim.player().feet();
+        sim.services().arrests = false; // (an arrest would carry the player off to the station, and the crew with them)
+        sim.services().wanted().crime(2, me, sim.time(), {}, false);
+        const int sent = city.newsCrewsSent(), hits = city.liveHits();
+        run(sim, 20.0f);
+        check(sim.sendCityCrew(CrewKind::News), "a news crew sent", 0.0);
+        bool van = false, newsModel = false, mastUp = false, tripod = false, reporterOnMic = false, photogBehind = false, spoken = false;
+        bool wentHome = false;
+        std::string firstLine;
+        float mastMax = 0.0f;
+        uint32_t crewId = 0;
+        const float took = run(sim, 900.0f, [&] {
+            const Crew* c = crewOf(city, CrewKind::News);
+            if (c && !crewId)
+                crewId = c->id;
+            if (c) {
+                van = true;
+                mastMax = std::max(mastMax, c->mast);
+                mastUp |= c->mast > 0.95f;
+                tripod |= c->tripodOut;
+                if (const TrafficAgent* a = sim.traffic().findAgent(c->agent))
+                    newsModel |= a->model >= 0 && carCatalogue()[size_t(a->model)].livery == Livery::News;
+                for (uint32_t pid : c->people)
+                    if (const Pedestrian* p = sim.pedestrians().find(pid)) {
+                        reporterOnMic |= p->activity == motion::Activity::Report && PedestrianSystem::heldProp(*p) == motion::Prop::Microphone;
+                        if (c->tripodOut && p->activity != motion::Activity::Report && !p->hidden)
+                            photogBehind |= glm::length(glm::vec2(p->position.x - c->tripod.x, p->position.z - c->tripod.z)) < 2.0f;
+                    }
+            }
+            for (const CityEvent& e : g_events)
+                if (e.kind == CityEvent::Kind::Spoken && !spoken) {
+                    spoken = true;
+                    firstLine = e.who + ": " + e.text;
+                }
+            // Done once the crew has gone (said its piece, packed up and driven off).
+            wentHome = crewId != 0 && !crewById(city, crewId);
+            return wentHome;
+        });
+        if (!firstLine.empty())
+            std::printf("    (%s)\n", firstLine.c_str());
+        check(city.newsCrewsSent() > sent, "the desk sent a crew", city.newsCrewsSent() - sent);
+        check(van, "a live truck came", took);
+        check(newsModel, "the Fraud E-350 live truck", newsModel);
+        check(mastUp, "the mast went all the way up", mastMax);
+        check(tripod, "the camera set up on its sticks", tripod);
+        check(photogBehind, "the photographer behind it", photogBehind);
+        check(reporterOnMic, "the reporter on camera with the mic", reporterOnMic);
+        check(city.liveHits() - hits >= 3, "three lines of a live hit said", city.liveHits() - hits);
+        check(spoken, "heard as spoken lines (with who and a voice)", spoken);
+        check(wentHome, "packed up and left", took);
+        check(heardEvent(CityEvent::Kind::Message), "you're told who went live", 0.0);
+        sim.services().standDown();
+        sim.services().arrests = true;
+        sim.godMode = false;
+    }
+
+    std::printf("Sky 7, the news helicopter, over a chase:\n");
+    freshScene(sim);
+    {
+        sim.godMode = true;
+        const glm::vec3 me = sim.player().feet();
+        sim.services().wanted().crime(3, me, sim.time(), {}, true);
+        sim.services().requestAir();
+        sim.services().requestNewsAir();
+        bool up = false, overhead = false, higher = false, noLight = true, wider = false;
+        float bestAlt = 0.0f, bestDist = 1e9f;
+        const float took = run(sim, 240.0f, [&] {
+            const AirUnit& sky = sim.services().newsAir();
+            const AirUnit& one = sim.services().air();
+            up |= sky.rotor > 0.9f;
+            if (sky.phase == AirUnit::Phase::OnStation) {
+                overhead = true;
+                const float d = glm::length(glm::vec2(sky.position.x - me.x, sky.position.z - me.z));
+                bestDist = std::min(bestDist, d);
+                bestAlt = std::max(bestAlt, sky.position.y - me.y);
+                higher |= one.phase == AirUnit::Phase::OnStation && sky.position.y > one.position.y + 20.0f;
+                wider |= d > 100.0f;
+                noLight &= !sky.lightOn;
+            }
+            return overhead && higher && sim.time() > 0.0f && bestAlt > 100.0f;
+        });
+        check(up, "Sky 7 lifted off", took);
+        check(overhead, "and came on station over the chase", took);
+        check(bestAlt > 100.0f, "well up (metres above the street)", bestAlt);
+        check(higher, "above Air One", higher);
+        check(wider, "and in a wider circle (nearest approach, m)", bestDist);
+        check(noLight, "no searchlight", noLight);
+        sim.services().standDown();
+        run(sim, 5.0f);
         sim.godMode = false;
     }
 

@@ -45,6 +45,9 @@ namespace sandbox::construction {
 class ConstructionSystem;
 struct Site;
 } // namespace sandbox::construction
+namespace sandbox {
+class EmergencyServices;
+}
 
 namespace sandbox::weather {
 class WeatherSystem;
@@ -68,6 +71,7 @@ enum class CrewKind : uint8_t {
     Mail,        // the U.S. Postal Disservice: a delivery truck and its carrier, walking a block's houses
     SchoolBus,   // a yellow school bus on its morning or afternoon run: stop arm out at each stop
     Landscaper,  // a landscaping crew: pickup and trailer, mowing, trimming and blowing a house's yard
+    News,        // KSHY-7 Eyewitless News: a live truck, a reporter and a camera operator at a big scene (NewsCrews.cpp)
     SnowPlow,    // Snow Command: a plow-spreader, blade down on the snow, salt flying off its spinner
     Vendor,      // a street vendor (city/StreetVendors.cpp): a cart, a cooler, a stack of papers or the ice cream truck
     Count
@@ -231,6 +235,20 @@ struct Crew {
     float mowerYaw = 0.0f, ramp = 0.0f, mowed = 0.0f;
     bool mowerOff = false, mowing = false;
 
+    // News crew: the story (an EmergencyServices incident id, 0 for a scene with no incident),
+    // where it is, the mast (0 down .. 1 up), the camera on its tripod (world, the tripod's feet;
+    // out once it's set up) and which way the lens points, the live hit (which line they're on,
+    // when the next one's due, how many said), and who's reporting (0 Lena Shaw, 1 Dale Kowalczyk).
+    uint32_t story = 0;
+    glm::vec2 sceneAt{0.0f};
+    float mast = 0.0f;
+    glm::vec3 tripod{0.0f};
+    float tripodYaw = 0.0f;
+    bool tripodOut = false;
+    int line = 0, said = 0;
+    float nextLine = 0.0f;
+    int reporter = 0;
+    float quietFor = 0.0f; // seconds the scene's been over (police gone, fire out)
     // Snow plow: the blade (0 up .. 1 down on the road) and the spinner throwing salt (0 off .. 1 full).
     float blade = 0.0f, spread = 0.0f;
     bool plowing = false, salting = false; // what this face needs
@@ -311,12 +329,15 @@ struct CityEvent {
         Paid,     // you paid at the impound (amount)
         Released, // your car is waiting outside the impound gate
         Message,  // something for the screen
+        Spoken,   // somebody said something out loud (a reporter's live hit): `who` says `text` in `voice`, from `position`
         Bought,   // you bought something from a street vendor (amount: its price; item: body::ItemId)
     };
     Kind kind = Kind::Message;
     int amount = 0;
     glm::vec3 position{0.0f};
     std::string text;
+    std::string who;  // Spoken: the subtitle name
+    int voice = 0;    // Spoken: a story::MissionVoice voice number
     int item = -1; // (Bought)
 };
 
@@ -329,12 +350,14 @@ struct WorkZone {
 
 struct CityInput {
     double clock = 8.0;         // game hours (body::Body::clock)
+    float hourOfDay = -1.0f;    // the hour the sky shows (0..24; Simulation::hourOfDay), -1: go by the clock
     glm::vec3 player{0.0f};     // feet (or the car, when driving)
     bool onFoot = true;
     const Car* playerCar = nullptr; // the car the player is in, if any
     bool interact = false;      // E pressed (the impound gate)
     int cash = 0;               // in the wallet (what the impound can take)
     construction::ConstructionSystem* construction = nullptr; // building sites to send trucks and trades to
+    const EmergencyServices* services = nullptr; // the police and fire department: what's a story (NewsCrews.cpp)
     const weather::WeatherSystem* weather = nullptr; // snow on the roads (Snow Command)
     weather::SnowTracks* tracks = nullptr;           // where the plows leave their scraped lanes and salt
     float time = 0.0f;                               // game seconds (for the marks)
@@ -460,6 +483,14 @@ public:
     // A body that's lain a while near the player (or one the paramedics called and covered) gets
     // the removal van: photographed, bagged, lifted onto the cot and driven to the morgue.
     bool sendCoroner(const World& world, TrafficSystem& traffic, PedestrianSystem& people, uint32_t bodyId);
+    // A news crew to the biggest story in reach of `near` (an open incident with the police or
+    // fire department on scene), or failing one, to `near` itself as the scene.
+    bool sendNewsCrew(const World& world, TrafficSystem& traffic, PedestrianSystem& people, glm::vec2 near,
+                      const EmergencyServices* services);
+    int liveHits() const { return m_liveHits; }      // live reports given (lines said)
+    int newsCrewsSent() const { return m_newsCrews; }
+    float newsCooldown = 240.0f;   // seconds after a crew leaves before another story's covered
+    float newsAfter = 45.0f;       // seconds a scene has to have had responders on it before it's news
     int bodiesRemoved() const { return m_bodiesRemoved; }
     int photosTaken() const { return m_photos; }   // camera shutters (CityAudio)
     int bagsZipped() const { return m_bagsZipped; } // body bag zips (CityAudio)
@@ -590,6 +621,9 @@ private:
     void markSite(uint32_t siteId, uint8_t need, const char* forcedWhy = nullptr);
     void coronerDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     void stepCoroner(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
+    void newsDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
+    bool startNewsCrew(const World& w, TrafficSystem& traffic, glm::vec2 scene, uint32_t story, const char* what);
+    void stepNews(const World& w, const CityInput& in, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
     void mailDirector(const World& w, const CityInput& in, TrafficSystem& traffic, PedestrianSystem& people);
     bool startMail(const World& w, TrafficSystem& traffic, int bx, int bz);
     void stepMail(const World& w, Crew& c, TrafficSystem& traffic, PedestrianSystem& people, float dt);
@@ -624,7 +658,15 @@ private:
     const std::vector<CarModelData>& m_models;
     int m_garbageModel = -1, m_sweeperModel = -1, m_towModel = -1, m_roadModel = -1, m_animalModel = -1, m_lineModel = -1, m_pickupModel = -1;
     int m_dumpModel = -1, m_mixerModel = -1, m_boomTruckModel = -1;
-    int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1, m_plowModel = -1;
+    int m_coronerModel = -1, m_mailModel = -1, m_busModel = -1, m_newsModel = -1;
+    // News: stories covered (incident ids), how long each has had responders on it, the pause
+    // between stories, what the crew's covering (for its lines).
+    std::unordered_set<uint32_t> m_storiesCovered;
+    std::unordered_map<uint32_t, float> m_storyAge;
+    float m_newsCooldown = 0.0f;
+    std::string m_storyWhat;
+    int m_liveHits = 0, m_newsCrews = 0;
+    int m_plowModel = -1;
     // Snow Command: each face's plowing and salting, faces a plow has taken on.
     std::unordered_map<uint64_t, FaceWinter> m_faceWinter;
     std::unordered_set<uint64_t> m_plowClaimed;

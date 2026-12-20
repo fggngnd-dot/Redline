@@ -89,6 +89,7 @@ const char* crewName(CrewKind k)
     case CrewKind::Mail: return "U.S. Postal Disservice carrier";
     case CrewKind::SchoolBus: return "school bus";
     case CrewKind::Landscaper: return "landscaping crew";
+    case CrewKind::News: return "KSHY-7 news crew";
     case CrewKind::SnowPlow: return "Snow Command plow";
     case CrewKind::Vendor: return "street vendor";
     default: return "city crew";
@@ -147,6 +148,7 @@ CityServices::CityServices(const std::vector<CarModelData>& models) : m_models(m
     m_coronerModel = carModelWithLivery(Livery::Coroner);
     m_mailModel = carModelWithLivery(Livery::Mail);
     m_busModel = carModelWithLivery(Livery::SchoolBus);
+    m_newsModel = carModelWithLivery(Livery::News);
     m_plowModel = carModelWithLivery(Livery::SnowPlow);
     m_iceCreamModel = carModelWithLivery(Livery::IceCream);
     const auto& list = carCatalogue();
@@ -1499,6 +1501,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
             rodentDirector(w, in, *traffic, *people);
             siteDirector(w, in, *traffic, *people);
             coronerDirector(w, in, *traffic, *people);
+            newsDirector(w, in, *traffic, *people);
             mailDirector(w, in, *traffic, *people);
             snowDirector(w, in, *traffic);
             banDirector(w, in, cars);
@@ -1545,6 +1548,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
         case CrewKind::Mail: stepMail(w, c, *traffic, *people, dt); break;
         case CrewKind::SchoolBus: stepBus(w, c, *traffic, dt); break;
         case CrewKind::Landscaper: stepLandscapers(w, c, *traffic, *people, dt); break;
+        case CrewKind::News: stepNews(w, in, c, *traffic, *people, dt); break;
         case CrewKind::SnowPlow: stepSnowPlow(w, in, c, *traffic, dt); break;
         case CrewKind::Vendor:
             stepVendor(w, in, c, *traffic, *people, dt);

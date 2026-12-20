@@ -15,7 +15,7 @@ GripPair gripsForProp(Prop prop, bool leftHanded)
     switch (prop) {
     case Prop::Phone: hand = Grip::Phone; break;
     case Prop::Cup: case Prop::Can: hand = Grip::Cup; break;
-    case Prop::Bottle: case Prop::BeerBag: hand = Grip::Bottle; break;
+    case Prop::Bottle: case Prop::BeerBag: case Prop::Microphone: hand = Grip::Bottle; break;
     case Prop::Sandwich: hand = Grip::Cup; break;
     case Prop::FoodBox: hand = Grip::Pinch; other = Grip::Flat; break; // a fork, the box on the other palm
     case Prop::Cigarette: hand = Grip::Cigarette; break;

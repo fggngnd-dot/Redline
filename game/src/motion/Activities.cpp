@@ -52,6 +52,7 @@ const ActivityInfo kInfo[int(A::Count)] = {
     {"dancing", {"dance_twist", "dance_charleston", nullptr}, P::None, false, false, true},
     {"throwing a frisbee", {"frisbee", nullptr}, P::Frisbee, false, false, true},
     {"playing catch", {"catch_throw", nullptr}, P::Football, false, false, true},
+    {"reporting", {"talk", "talk_b", "talk_c"}, P::Microphone, false, false, false},
     {"eating a paleta", {"eat_sandwich", nullptr}, P::Paleta, true, false, true},
     {"eating elote", {"eat_sandwich", nullptr}, P::Elote, true, false, true},
     {"eating a hot dog", {"eat_sandwich", nullptr}, P::HotDog, true, false, true},

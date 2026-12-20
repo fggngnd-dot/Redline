@@ -218,6 +218,11 @@ void CityAudio::update(const Simulation& sim, const glm::vec3& listener, const g
             if (a && c.phase == Crew::Phase::Working)
                 consider(brooms, 0.6f, truck, 110.0f);
             break;
+        case CrewKind::News:
+            // The mast's winch while it's going up or down (the tow truck's winch stands in).
+            if (a && c.mast > 0.0f && c.mast < 1.0f && c.phase != Crew::Phase::Driving)
+                consider(winch, 0.35f, truck + glm::vec3(0, 2.5f, 0), 70.0f);
+            break;
         case CrewKind::Tow: {
             const bool working = c.phase == Crew::Phase::Working;
             now.hooking = working && c.hook > 0.0f && !c.loaded;

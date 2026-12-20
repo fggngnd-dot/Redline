@@ -164,7 +164,7 @@ const ServiceView::LightBar& ServiceView::lightBar(const Simulation& sim, int mo
     return m_bars.emplace(model, std::move(bar)).first->second;
 }
 
-// Air One or Guard Six: the machine, its lights, and the searchlight.
+// Air One, Guard Six or Sky 7: the machine, its lights, and the searchlight.
 void ServiceView::drawAir(const Simulation& sim, const AirUnit& a, float blend, const glm::vec3& viewPos, float time, std::vector<MeshInstance>& out,
                           std::vector<redline::LocalLight>* lights)
 {
@@ -179,10 +179,11 @@ void ServiceView::drawAir(const Simulation& sim, const AirUnit& a, float blend, 
         m_heliRed = upload(heli::lamp({1.0f, 0.05f, 0.03f}));
         m_heliGreen = upload(heli::lamp({0.05f, 1.0f, 0.2f}));
         m_armyHeli = upload(heli::body(true));
+        m_newsHeli = upload(heli::body(false, true));
     }
     const float yaw = a.previousYaw + std::remainder(a.yaw - a.previousYaw, 2.0f * kPi) * blend;
     const glm::mat3 r = yawMat(yaw) * glm::mat3_cast(glm::angleAxis(a.pitch, glm::vec3(1, 0, 0)) * glm::angleAxis(a.roll, glm::vec3(0, 0, 1)));
-    out.push_back({(a.army ? m_armyHeli : m_heli).get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
+    out.push_back({(a.army ? m_armyHeli : a.news ? m_newsHeli : m_heli).get(), r, pos, glm::vec4(1.0f, 1.0f, 1.0f, 0.0f)});
     // The blades: 390 turns a minute, the tail's about five times that.
     const float spin = a.rotor * a.rotor;
     const float turn = std::fmod(time * 40.8f * spin, 2.0f * kPi), tail = std::fmod(time * 210.0f * spin, 2.0f * kPi);
@@ -227,6 +228,7 @@ void ServiceView::draw(const Simulation& sim, float blend, const glm::vec3& view
 {
     drawAir(sim, sim.services().air(), blend, viewPos, time, out, lights);
     drawAir(sim, sim.services().armyAir(), blend, viewPos, time, out, lights);
+    drawAir(sim, sim.services().newsAir(), blend, viewPos, time, out, lights);
     // Police dogs out of their cars.
     {
         using namespace wildlife;

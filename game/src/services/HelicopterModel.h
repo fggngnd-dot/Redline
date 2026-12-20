@@ -9,7 +9,8 @@
 
 namespace sandbox::heli {
 
-redline::MeshData body(bool army = false); // army: the National Guard's olive gunship, with pods and door guns
+// army: the National Guard's olive gunship, with pods and door guns. news: KSHY-7's Sky 7, white over a red belly and tail.
+redline::MeshData body(bool army = false, bool news = false);
 redline::MeshData mainRotor();                   // turns about +Y at kHub
 redline::MeshData tailRotor();                   // turns about +X at kTail
 redline::MeshData lamp(const glm::vec3& colour); // a small glowing lens (radius 1)

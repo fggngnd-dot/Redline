@@ -16,3 +16,4 @@ storm-downtown | Downtown under a thunderstorm | --weather thunderstorms --storm
 cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
 teo-close | Teo Marisol up close: his Blender-built character pack | --nopeople --notraffic --player-cam 0 0.8 25 1.62
 ironback-forest | Spruce and pine woods in the Ironback foothills, drawn from the shared tree library | --nopeople --notraffic --player-at -3698 -2450 45 --camera -3698 268 -2450 45 -2
+news-live | KSHY-7 Eyewitless News live from a car fire: the reporter on the mic, the photographer on the sticks, the live truck down the street | --time 21 --player-at -64 0.2 -50 --car-fire-at 1 --news-at 3 --news-skip 70 --news-cam 4.5 -30 1.7

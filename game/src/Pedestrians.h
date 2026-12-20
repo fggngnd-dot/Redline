@@ -100,6 +100,7 @@ enum class ResponderLook {
     MailCarrier, MailCarrierFemale, // the U.S. Postal Disservice: pale blue shirts, navy-grey trousers
     Landscaper, Landscaper2, // a lawn crew: lime hi-vis tees, work trousers or jeans, boots
     Soldier, Soldier2, SoldierFemale, // the Kaskaw National Guard (six stars): camouflage fatigues, tan boots
+    Reporter, ReporterMale, CameraOp, // KSHY-7 Eyewitless News (city/NewsCrews.cpp): blazers for the reporters, black for the camera operator
     // Street vendors (city/StreetVendors.cpp): their own everyday clothes, an apron, a badge.
     Paletero, Paletero2, Elotera, TamaleMan, HotDogVendor, StreetWiserVendor, StreetWiserVendor2, IceCreamDriver,
     Count

@@ -1353,6 +1353,8 @@ void Simulation::stepCity(const SimInput& input)
     in.interact = input.cityAct;
     in.cash = input.cash;
     in.construction = m_construction.get();
+    in.services = m_services.get();
+    in.hourOfDay = m_hourOfDay;
     in.weather = m_weather.get();
     in.tracks = &m_tracks;
     in.time = m_time;
@@ -1421,6 +1423,7 @@ bool Simulation::sendCityCrew(city::CrewKind kind)
     case city::CrewKind::Pothole: return m_city->sendPotholeCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::LineCrew: return m_city->sendLineCrew(*m_world, *m_traffic, *m_peds, near);
     case city::CrewKind::Rodent: return m_city->sendRodentCrew(*m_world, *m_traffic, *m_peds, near);
+    case city::CrewKind::News: return m_city->sendNewsCrew(*m_world, *m_traffic, *m_peds, near, m_services.get());
     case city::CrewKind::Construction: {
         // Everything the nearest building site's stage still needs, now.
         const construction::Site* best = nullptr;
