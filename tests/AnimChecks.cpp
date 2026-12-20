@@ -357,6 +357,27 @@ int main()
         check(sandbox::sinkSpeedScale(5.0f, 1.0f) > 0.2f, "never stuck dead in a drift", sandbox::sinkSpeedScale(5.0f, 1.0f));
     }
 
+    // --- Front crawl: breathing to the side ---
+    {
+        std::printf("Front crawl:\n");
+        const glm::quat lie = glm::angleAxis(1.35f, glm::vec3(1, 0, 0)); // face down, flat out
+        auto at = [&](float stroke, std::array<BoneTransform, BoneCount>& w) {
+            rig.poseToWorld(sandbox::swimPose(stroke, 1.0f, 0.0f), glm::vec3(0.0f), lie, w);
+        };
+        std::array<BoneTransform, BoneCount> down{}, breath{}, other{};
+        const float pi = 3.1415927f;
+        at(0.3f * pi, down);           // arms mid-stroke, no breath
+        at(1.3f * pi, breath);         // even cycle: the right arm coming out, the breath
+        at(2.0f * pi + 1.3f * pi, other); // odd cycle: the same arms, face stays down
+        auto face = [](const std::array<BoneTransform, BoneCount>& w) { return w[Head].rotation * glm::vec3(0, 0, 1); };
+        const glm::vec3 across = breath[UpperArmR].position - breath[UpperArmL].position;
+        check(face(down).y < -0.5f, "face down in the water between breaths (face dir y)", face(down).y);
+        check(face(breath).y > face(other).y + 0.3f, "turns up to breathe every other stroke (face y gain)", face(breath).y - face(other).y);
+        check(glm::dot(face(breath), glm::normalize(across)) > 0.2f, "to the side the body rolls up on", glm::dot(face(breath), glm::normalize(across)));
+        check(breath[UpperArmR].position.y > breath[UpperArmL].position.y, "the breathing side's shoulder is up (m)",
+              breath[UpperArmR].position.y - breath[UpperArmL].position.y);
+    }
+
     // --- Selfie gestures in the shot ---
     {
         std::printf("Selfie gestures:\n");

@@ -45,6 +45,10 @@ float sinkSpeedScale(float sink, float mud);
 // ankle-deep barely slows him, knee-deep is a slog, waist-deep about a
 // third of a jog (~1 m/s), chest-deep he's nearly swimming.
 float wadeSpeedScale(float depth);
+// The swimming body: treading water upright (pace 0) to a flat-out front
+// crawl (pace 1); `stroke` turns the arms over (2 pi a full cycle). The lie
+// (how far he tips forward) goes to poseToWorld separately.
+redline::physics::HumanoidPose swimPose(float stroke, float pace, float time);
 
 class Player {
 public:

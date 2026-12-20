@@ -428,8 +428,6 @@ void Player::ejectFromCar(const glm::vec3& hips, const glm::quat& carRotation, c
     startRagdoll(velocity);
 }
 
-namespace {
-
 // Swimming (water milestone 5): treading water upright (pace 0) to a flat-out
 // front crawl (pace 1). `stroke` turns the arms over. The body's lie (how
 // far it tips forward) is given separately to poseToWorld.
@@ -466,7 +464,13 @@ redline::physics::HumanoidPose swimPose(float stroke, float pace, float time)
     const float roll = 0.45f * std::sin(a);
     c.local[Spine] = ry(roll * 0.5f);
     c.local[Chest] = ry(roll * 0.5f);
-    c.local[Head] = rx(-0.55f) * ry(-roll * 0.6f + 0.6f * std::max(std::sin(stroke * 0.5f), 0.0f) * std::sin(a));
+    // Breathing: every other cycle, as the right arm comes out of the water,
+    // the face turns with the body's roll toward that side until the mouth
+    // clears the surface, then back down as the arm comes over.
+    const bool breathCycle = (int(std::floor(stroke / 6.2831853f)) & 1) == 0;
+    const float bw = (a - 0.8f * 3.1415927f) / 3.1415927f; // 0..1 over the window
+    const float breathe = breathCycle && bw > 0.0f && bw < 1.0f ? std::sin(bw * 3.1415927f) : 0.0f;
+    c.local[Head] = rx(-0.55f + 0.2f * breathe) * ry(-roll * 0.6f - 1.15f * breathe);
     const float kick = std::sin(stroke * 3.0f);
     c.local[ThighL] = rx(0.22f * kick);
     c.local[ThighR] = rx(-0.22f * kick);
@@ -478,6 +482,8 @@ redline::physics::HumanoidPose swimPose(float stroke, float pace, float time)
         p.local[size_t(b)] = glm::slerp(c.local[size_t(b)], t.local[size_t(b)], tread);
     return p;
 }
+
+namespace {
 
 } // namespace
 

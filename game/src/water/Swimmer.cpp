@@ -89,7 +89,8 @@ void Swimmer::step(WaterSampler& water, const SwimInput& in, float bottom, float
             d += 6.2831853f;
         yaw += d * std::min(dt * 3.0f, 1.0f);
     }
-    stroke += dt * (sprinting ? 7.0f : 4.2f) * std::max(want, 0.35f);
+    // A full arm cycle about every second (a steady recreational crawl; ~0.8 s flat out).
+    stroke += dt * (sprinting ? 7.8f : 6.0f) * std::max(want, 0.35f);
 
     // --- Breath ---
     depth = water.height(glm::vec2(chest.x, chest.z)) - chest.y;
