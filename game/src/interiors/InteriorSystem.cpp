@@ -137,9 +137,61 @@ InteriorSystem::~InteriorSystem()
         m_job.wait();
 }
 
+namespace {
+
+// The spots for people in one building, placed in the world, and its homes (I10b).
+void addPeoplePlaces(InteriorSystem::PeoplePlaces& out, const PlacedPlan& pp, const std::vector<Piece>& pieces,
+                     int building)
+{
+    const FloorPlan& p = pp.plan;
+    const Frame& fr = pp.frame;
+    const size_t first = out.spots.size();
+    for (const Spot& s : planSpots(p, pieces)) {
+        InteriorSystem::PlacedSpot ps;
+        ps.spot = s;
+        ps.feet = fr.P(s.at.x, s.at.y, p.floorY(s.floor) + (s.kind == Spot::Kind::Bed ? s.seat : 0.0f));
+        const glm::vec3 f = fr.dir(s.face.x, s.face.y);
+        ps.yaw = std::atan2(f.x, f.z);
+        ps.building = building;
+        ps.piece = fr.P(s.piece.x, s.piece.y, p.floorY(s.floor) + (s.kind == Spot::Kind::Bed ? s.seat : 0.0f));
+        if (s.workPost() && s.kind == Spot::Kind::Counter) {
+            if (s.unit >= 0 && p.units[size_t(s.unit)].kind == UnitKind::Shop) {
+                const Business b = businessFor(p, s.unit);
+                businessHours(b, ps.open, ps.close);
+                ps.place = businessName(p, s.unit);
+            } else if (s.unit < 0) {
+                ps.open = 7.0f; // the lobby's front desk
+                ps.close = 21.0f;
+                ps.place = "the front desk";
+            }
+        }
+        if (s.workPost())
+            out.posts.push_back(int(out.spots.size()));
+        out.spots.push_back(ps);
+    }
+    out.buildings.push_back(pp.lotSeed);
+    for (const Unit& u : p.units) {
+        if (u.kind != UnitKind::Flat && u.kind != UnitKind::Loft)
+            continue;
+        HomeSlot h;
+        h.building = building;
+        h.unit = u.id;
+        h.bedrooms = u.bedrooms;
+        for (size_t i = first; i < out.spots.size(); ++i)
+            if (out.spots[i].spot.unit == u.id && out.spots[i].spot.kind == Spot::Kind::Bed)
+                ++h.beds;
+        out.homes.push_back(h);
+        out.unitLabels.push_back(u.label);
+    }
+}
+
+} // namespace
+
 std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(const World& w, int bx, int bz)
 {
     auto out = std::make_shared<BlockContents>();
+    out->people.bx = bx;
+    out->people.bz = bz;
     // Every fitting gets a key, so whatever breaks one can say which (I10a).
     auto keyed = [bx, bz](std::shared_ptr<BlockContents>& c) {
         c->furnitureKeys.resize(c->furniture.size());
@@ -223,6 +275,7 @@ std::shared_ptr<const InteriorSystem::BlockContents> InteriorSystem::buildBlock(
             const std::vector<KitPart> kit = buildingKit(p, pieces);
             for (const KitPart& kp : kit)
                 bc.fixtures.push_back({kp.kit, kitMatrix(kp, du, dv), fr.P(kp.at.x, kp.at.y, p.floorY(kp.floor) + kp.y)});
+            addPeoplePlaces(bc.people, b.pp, pieces, int(bc.near.size()));
             const std::vector<PropPart> props = dressPlan(p, pieces, kit);
             for (size_t i = 0; i < props.size(); ++i) {
                 const PropPart& pr = props[i];
@@ -556,6 +609,28 @@ void InteriorSystem::setPieceTransform(uint64_t key, const glm::mat3& basis, con
         assemble();
 }
 
+std::vector<std::shared_ptr<const InteriorSystem::PeoplePlaces>> InteriorSystem::peoplePlaces() const
+{
+    std::vector<std::shared_ptr<const PeoplePlaces>> out;
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const auto it = m_cache.find({m_bx + dx, m_bz + dz});
+            if (it == m_cache.end() || !it->second)
+                continue;
+            auto alias = std::shared_ptr<const PeoplePlaces>(it->second, &it->second->people);
+            if (dx == 0 && dz == 0)
+                out.insert(out.begin(), alias);
+            else
+                out.push_back(alias);
+        }
+    return out;
+}
+
+InteriorSystem::PeoplePlaces InteriorSystem::placesFor(const World& world, int bx, int bz)
+{
+    return buildBlock(world, bx, bz)->people;
+}
+
 std::vector<const PlacedPlan*> InteriorSystem::buildings() const
 {
     std::vector<const PlacedPlan*> out;
@@ -763,6 +838,16 @@ glm::vec3 lightColour(buildings::Use use)
 
 } // namespace
 
+bool InteriorSystem::nearSleeper(const glm::vec3& p, float reach) const
+{
+    for (const glm::vec3& s : m_sleepers) {
+        const glm::vec3 d = p - s;
+        if (d.x * d.x + d.z * d.z < reach * reach && d.y > -1.5f && d.y < 2.6f)
+            return true;
+    }
+    return false;
+}
+
 void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float night, std::vector<LitRoom>& rooms,
                                   std::vector<redline::LocalLight>& lamps) const
 {
@@ -788,14 +873,20 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
         // Seen from the dark street (you're not inside), a lit room would blow out the
         // eye's night exposure: keep it a warm glow.
         const float n = std::clamp(night, 0.0f, 1.0f);
-        const float flat = 1.05f * (1.0f - (m_inside >= 0 ? 0.6f : 0.85f) * n);
+        float flat = 1.05f * (1.0f - (m_inside >= 0 ? 0.6f : 0.85f) * n);
+        // Someone asleep in here: lights out, only the street glow through the blinds.
+        for (const glm::vec3& s : m_sleepers)
+            if (s.x > b.min.x && s.x < b.max.x && s.z > b.min.z && s.z < b.max.z && s.y > b.min.y - 0.5f && s.y < b.max.y) {
+                flat *= 1.0f - 0.75f * n;
+                break;
+            }
         rooms.push_back({b, lightColour(use) * flat});
     }
     // The fittings' lamps: the ones on floors near you, nearest first.
     std::vector<std::pair<float, size_t>> near;
     for (size_t i = 0; i < m_fixtures.size(); ++i) {
         const KitInstance& f = m_fixtures[i];
-        if (!kitIsLight(f.kit))
+        if (!kitIsLight(f.kit) || nearSleeper(f.position, 4.2f))
             continue;
         const glm::vec3 d = f.position - around;
         if (std::abs(d.y) > 5.0f)
@@ -811,6 +902,8 @@ void InteriorSystem::roomLighting(const glm::vec3& around, float reach, float ni
         for (size_t i = 0; i < m_props.size(); ++i) {
             const PropInstance& pr = m_props[i];
             if (pr.prop != Prop::TableLamp && pr.prop != Prop::FloorLamp && pr.prop != Prop::DeskLamp)
+                continue;
+            if (nearSleeper(pr.position, 4.2f)) // lights out: someone's asleep in here
                 continue;
             const glm::vec3 d = pr.position - around;
             if (std::abs(d.y) > 5.0f)

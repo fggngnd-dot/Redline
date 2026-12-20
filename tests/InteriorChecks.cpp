@@ -15,6 +15,10 @@
 
 #include <redline/physics/PhysicsWorld.h>
 #include "Simulation.h"
+#include "Pedestrians.h"
+#include "interiors/Occupants.h"
+#include "interiors/Tenants.h"
+#include "life/Life.h"
 #include "World.h"
 #include "WorldMeshes.h"
 #include "buildings/Catalog.h"
@@ -39,6 +43,7 @@
 #include <cstdlib>
 #include <map>
 #include <sstream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -931,6 +936,195 @@ int main()
     check(bedroomsMax <= 6, "no flat has more than 6 bedrooms", bedroomsMax);
     check(homes > 200 && beds > homes, "blockSummary counts homes and beds", homes);
     check(jobs > 50, "blockSummary counts job posts", jobs);
+
+    // ---- I10b: who lives and works in them ---------------------------------
+    std::printf("Tenants and occupants\n");
+    {
+        life::LifeSystem life(world);
+        const life::Census& census = life.census();
+        // Spots and tenancy over the blocks round a sample of interiors.
+        int flats = 0, flatsWithBed = 0, spotsTotal = 0, spotsInRoom = 0, posts = 0, counters = 0, desks = 0;
+        int households = 0, housed = 0, upstairs = 0, homesTotal = 0, doubled = 0, tooMany = 0, wrongBlock = 0;
+        int workers = 0, posted = 0, staffWrong = 0, sameTwice = 1, blocks = 0;
+        std::set<std::pair<int, int>> seen;
+        for (int n = 0; n < 400 && blocks < 40; n += 7) {
+            PlacedPlan pp;
+            if (!interiors::InteriorSystem::find(world, n, pp))
+                continue;
+            float yw = 0.0f;
+            const glm::vec3 e = interiors::InteriorSystem::entry(pp, 0, yw);
+            const int bx = world.blockX(e.x), bz = world.blockZ(e.z);
+            if (!seen.insert({bx, bz}).second)
+                continue;
+            ++blocks;
+            const auto P = interiors::InteriorSystem::placesFor(world, bx, bz);
+            for (const auto& h : P.homes) {
+                ++flats;
+                if (h.beds > 0)
+                    ++flatsWithBed;
+            }
+            for (const auto& s : P.spots) {
+                ++spotsTotal;
+                posts += s.spot.workPost() ? 1 : 0;
+                counters += s.spot.kind == interiors::Spot::Kind::Counter ? 1 : 0;
+                desks += s.spot.kind == interiors::Spot::Kind::Desk ? 1 : 0;
+                // Standing in the building, on its floor (not in a wall, not in the air).
+                const glm::vec2 lo = world.blockMin(bx, bz);
+                spotsInRoom += (s.feet.x > lo.x - 2.0f && s.feet.z > lo.y - 2.0f && s.feet.x < lo.x + 66.0f &&
+                                s.feet.z < lo.y + 66.0f)
+                                   ? 1
+                                   : 0;
+            }
+            std::vector<interiors::Spot::Kind> kinds;
+            for (int i : P.posts)
+                kinds.push_back(P.spots[size_t(i)].spot.kind);
+            const interiors::Tenancy t = interiors::lease(census, bx, bz, P.homes, kinds);
+            const interiors::Tenancy t2 = interiors::lease(census, bx, bz, P.homes, kinds);
+            if (t.household != t2.household || t.staff != t2.staff)
+                sameTwice = 0;
+            households += t.households;
+            housed += t.housed;
+            upstairs += t.upstairs;
+            homesTotal += int(P.homes.size());
+            std::set<life::ResidentId> ids;
+            for (size_t h = 0; h < t.household.size(); ++h) {
+                for (life::ResidentId id : t.household[h]) {
+                    if (!ids.insert(id).second)
+                        ++doubled;
+                    const life::Resident r = census.resident(id);
+                    if (r.homeBx != bx || r.homeBz != bz)
+                        ++wrongBlock;
+                }
+                if (int(t.household[h].size()) > std::max(2, P.homes[h].beds) + 3)
+                    ++tooMany;
+            }
+            workers += t.workers;
+            posted += t.posted;
+            std::set<life::ResidentId> staffIds;
+            for (const auto& s : t.staff)
+                for (life::ResidentId id : s) {
+                    const life::Resident r = census.resident(id);
+                    if (!staffIds.insert(id).second || r.workBx != bx || r.workBz != bz)
+                        ++staffWrong;
+                }
+        }
+        std::printf("  %d blocks: %d homes (%d with beds), %d spots (%d posts: %d counters, %d desks)\n", blocks, flats,
+                    flatsWithBed, spotsTotal, posts, counters, desks);
+        std::printf("  %d households: %d in real flats, %d upstairs; %d of %d workers at a post\n", households, housed,
+                    upstairs, posted, workers);
+        check(blocks >= 20 && flats > 50, "the sample has blocks with homes", flats);
+        check(flatsWithBed * 100 >= flats * 95, "nearly every home has a bed to sleep in", flats ? 100.0 * flatsWithBed / flats : 0.0);
+        check(spotsInRoom == spotsTotal, "every spot is in its block", spotsTotal - spotsInRoom);
+        check(counters > 0 && desks > 0, "shops have someone behind the counter, offices someone at a desk", counters + desks);
+        check(housed + upstairs == households, "every household on a block lives in a flat or upstairs", households - housed - upstairs);
+        check(housed == std::min(households, homesTotal) || housed <= homesTotal, "no more households than homes get flats", housed);
+        check(housed * 10 >= std::min(households, homesTotal) * 9, "nearly every home is let while there are households to let it to", housed);
+        check(doubled == 0 && wrongBlock == 0, "nobody lives in two flats, everyone lives on their own block", doubled + wrongBlock);
+        check(tooMany == 0, "no household is crammed far past its flat's beds", tooMany);
+        check(staffWrong == 0, "staff work on their own work block, one post each", staffWrong);
+        check(posted > 0 && posted <= workers, "workers on a block are at its posts", posted);
+        check(sameTwice == 1, "the tenancy is the same every time", sameTwice);
+
+        // In the world: people asleep at night, home in the evening, at work by day.
+        {
+            Simulation::deterministic = true;
+            auto simWorld = std::make_shared<const World>(WorldSettings{});
+            Simulation sim(simWorld);
+            interiors::InteriorSystem sys(*simWorld);
+            life::LifeSystem L(*simWorld);
+            interiors::Occupants occ;
+            // A block with homes (a resident home now and then) and a block with a shop.
+            glm::vec3 homeAt{0.0f}, shopAt{0.0f};
+            bool gotHome = false, gotShop = false;
+            for (int n = 0; n < 600 && !(gotHome && gotShop); ++n) {
+                PlacedPlan pp;
+                if (!interiors::InteriorSystem::find(*simWorld, n, pp))
+                    continue;
+                bool flat = false, shop = false;
+                for (const auto& u : pp.plan.units) {
+                    flat = flat || (u.kind == interiors::UnitKind::Flat && u.floor >= 1);
+                    shop = shop || u.kind == interiors::UnitKind::Shop;
+                }
+                float yw = 0.0f;
+                if (flat && !gotHome) {
+                    homeAt = interiors::InteriorSystem::entry(pp, 1, yw);
+                    gotHome = true;
+                } else if (shop && !gotShop) {
+                    shopAt = interiors::InteriorSystem::entry(pp, 0, yw);
+                    gotShop = true;
+                }
+            }
+            auto at = [&](const glm::vec3& p, double clock) {
+                L.setTime(clock, 120.0f, 0.0f);
+                sys.update(p, 0.016f, nullptr);
+                occ.refresh(sys, L, p);
+                return occ.stats();
+            };
+            const auto night = at(homeAt, 24.0 + 3.0);   // Tuesday, 3 AM
+            const auto evening = at(homeAt, 24.0 + 20.5); // Tuesday, 8:30 PM
+            const auto day = at(shopAt, 48.0 + 11.0);     // Wednesday, 11 AM
+            if (g_verbose)
+                for (const auto& P : sys.peoplePlaces()) {
+                    const auto& t = occ.tenancy(L.census(), *P);
+                    std::printf("    places %d,%d: %zu spots %zu posts, %d workers %d posted\n", P->bx, P->bz, P->spots.size(), P->posts.size(), t.workers, t.posted);
+                    for (size_t k = 0; k < t.staff.size(); ++k)
+                        for (auto id : t.staff[k]) {
+                            const auto r = L.census().resident(id);
+                            const auto w = L.whereNow(r);
+                            std::printf("    block %d,%d post %zu %s: %s %s doing %s at %d,%d trav %d dist %.1f\n", P->bx, P->bz, k,
+                                        interiors::spotKindName(P->spots[size_t(P->posts[k])].spot.kind), r.name().c_str(),
+                                        life::occupationName(r.job), life::doingName(w.doing), w.bx, w.bz, int(w.travelling),
+                                        glm::length(P->spots[size_t(P->posts[k])].feet - shopAt));
+                        }
+                }
+            std::printf("  3 AM: %d asleep, %d up; 8:30 PM: %d home, %d asleep; 11 AM at a shop: %d at work (refresh %.2f ms)\n",
+                        night.asleep, night.home, evening.home, evening.asleep, day.working, day.refreshMs);
+            check(night.asleep > 0 && night.asleep > night.home, "at 3 AM people are asleep in their beds", night.asleep);
+            check(evening.home > 0, "in the evening people are home and up", evening.home);
+            check(day.working > 0, "at 11 AM someone is on shift at the shop", day.working);
+            check(day.refreshMs < 15.0, "working out who's in takes under 15 ms", day.refreshMs);
+
+            // Put the 3 AM sleepers in the world.
+            at(homeAt, 24.0 + 3.0);
+            PedestrianSystem& peds = sim.pedestrians();
+            const size_t before = peds.people().size();
+            occ.sync(peds);
+            int lying = 0, residents = 0;
+            for (const auto& q : occ.present()) {
+                const uint32_t id = occ.pedestrianOf(q.id);
+                for (const auto& p : peds.people())
+                    if (p->id == id) {
+                        residents += p->resident == q.id ? 1 : 0;
+                        // Lying: the head about level with the pelvis, both on the mattress.
+                        const auto& b = p->bones;
+                        if (q.asleep && std::abs(b[redline::physics::Head].position.y - b[redline::physics::Pelvis].position.y) < 0.35f &&
+                            std::abs(b[redline::physics::Pelvis].position.y - (q.feet.y + 0.11f)) < 0.3f)
+                            ++lying;
+                    }
+            }
+            const int spawned = int(peds.people().size() - before);
+            check(spawned == int(occ.present().size()) && spawned > 0, "everyone in is in the world", spawned);
+            check(residents == spawned, "they're the census's residents (the street crowd won't double them)", residents);
+            check(lying == night.asleep || lying == int(occ.present().size()), "sleepers lie in their beds", lying);
+            // A fright: the first one is let go and never put back at a spot.
+            const life::ResidentId first = occ.present().front().id;
+            for (auto& p : peds.people())
+                if (p->id == occ.pedestrianOf(first))
+                    p->state = Pedestrian::State::Cowering;
+            occ.sync(peds);
+            at(homeAt, 24.0 + 3.0);
+            occ.sync(peds);
+            check(occ.pedestrianOf(first) == 0, "someone who had a fright isn't put back in bed", occ.pedestrianOf(first));
+            // Morning: they've gone to work; the flat empties.
+            at(homeAt, 24.0 + 13.0);
+            occ.sync(peds);
+            std::printf("  1 PM: %d home, %d in the world\n", occ.stats().home + occ.stats().asleep, occ.inWorld());
+            check(occ.inWorld() <= int(occ.present().size()), "people who went out are out of the room", occ.inWorld());
+            occ.clear(peds);
+            check(occ.inWorld() == 0, "clear takes everyone out", occ.inWorld());
+            Simulation::deterministic = false;
+        }
+    }
 
     std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "all passed", g_failures);
     return g_failures ? 1 : 0;

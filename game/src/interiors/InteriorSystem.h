@@ -12,6 +12,7 @@
 #include "interiors/InteriorLifts.h"
 #include "interiors/InteriorPieces.h"
 #include "interiors/Interiors.h"
+#include "interiors/Tenants.h"
 #include "places/PlaceDesign.h"
 
 #include <glm/mat3x3.hpp>
@@ -149,6 +150,9 @@ public:
     // The same rooms with their light's colour (warm 2700 K in homes, 3500-4000 K in
     // offices and shops, dimmer at night when the lamps carry it), and the
     // lamps of the fittings near `around` as local lights (I3).
+    // Where people are asleep (Occupants.h): the lamps and ceiling lights round them stay off.
+    void setSleepers(std::vector<glm::vec3> beds) { m_sleepers = std::move(beds); }
+    bool nearSleeper(const glm::vec3& p, float reach) const;
     struct LitRoom {
         redline::Bounds box;
         glm::vec3 light;
@@ -165,6 +169,32 @@ public:
     // Just inside its street door, facing in, and the floor's height there (world).
     static glm::vec3 entry(const PlacedPlan& pp, int floor, float& yawDegrees);
 
+    // Where people can be in the generated buildings of a block (I10b): every
+    // spot (beds, seats, desks, counters) placed in the world, and the homes.
+    struct PlacedSpot {
+        Spot spot;
+        glm::vec3 feet{0.0f}; // lying: the pelvis's point on the mattress top
+        float yaw = 0.0f;     // radians, 0 = facing +Z
+        int building = 0;     // index into the block's buildings
+        glm::vec3 piece{0.0f}; // the piece's footprint centre (a bed: on the mattress top)
+        // Work posts: the hours someone is always there (a shop's opening hours, a lobby's
+        // front desk), whoever the census sends; open < 0: only when a worker comes in.
+        float open = -1.0f, close = -1.0f;
+        std::string place; // the shop's name ("Kelly's Tap"), the lobby's building
+    };
+    struct PeoplePlaces {
+        int bx = 0, bz = 0;
+        std::vector<PlacedSpot> spots;
+        std::vector<HomeSlot> homes;
+        std::vector<int> posts;          // indices into spots: the work posts, in order
+        std::vector<uint64_t> buildings; // each building's lot seed
+        std::vector<std::string> unitLabels; // per home slot: "2R", "3B"...
+    };
+    // The blocks round the player that are built (the centre one first).
+    std::vector<std::shared_ptr<const PeoplePlaces>> peoplePlaces() const;
+    // Worked out for one block (tests; the game uses the cached ones).
+    static PeoplePlaces placesFor(const World& world, int bx, int bz);
+
     static constexpr float kReach = 60.0f;     // buildings this close have their doors
     static constexpr float kOpenRange = 1.7f;  // a door opens for someone this close
 
@@ -175,6 +205,7 @@ private:
     };
     const World& m_world;
     std::vector<Building> m_near;
+    std::vector<glm::vec3> m_sleepers;
     std::vector<DoorLeaf> m_doors;
     std::vector<Fitting> m_furniture;
     std::vector<uint64_t> m_furnitureKeys;
@@ -208,6 +239,7 @@ private:
         std::vector<uint64_t> furnitureKeys;
         std::vector<KitInstance> fixtures;
         std::vector<PropInstance> props;
+        PeoplePlaces people;
     };
     static std::shared_ptr<const BlockContents> buildBlock(const World& world, int bx, int bz);
     std::map<std::pair<int, int>, std::shared_ptr<const BlockContents>> m_cache;

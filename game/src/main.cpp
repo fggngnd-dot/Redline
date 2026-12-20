@@ -149,6 +149,7 @@
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
 #include "interiors/InteriorSystem.h"
+#include "interiors/Occupants.h"
 #include "interiors/TheLean.h"
 #include "power/PowerView.h"
 #include "power/Yard.h"
@@ -1891,13 +1892,30 @@ int run(int argc, char** argv)
     for (int k = 0; k < int(sandbox::StreetPropKind::Count); ++k)
         streetPropFarMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::streetPropSimpleMesh(sandbox::StreetPropKind(k))));
     streetPropData = {};
-    std::vector<std::unique_ptr<redline::Mesh>> interiorKitMeshes;
-    for (const redline::MeshData& d : interiorKitData)
+    // Lights switched off (I10b: lamps by day, and round people asleep): the glowing
+    // parts as plain shades and bulbs. Null for pieces with nothing that glows.
+    auto switchedOff = [](const redline::MeshData& d) -> std::unique_ptr<redline::Mesh> {
+        redline::MeshData off = d;
+        bool any = false;
+        for (redline::Vertex& v : off.vertices)
+            if (int(v.material + 0.5f) == int(redline::Material::Emissive)) {
+                v.material = float(redline::Material::Interior);
+                v.color = glm::min(v.color, glm::vec3(1.0f)) * 0.82f;
+                any = true;
+            }
+        return any ? std::make_unique<redline::Mesh>(off) : nullptr;
+    };
+    std::vector<std::unique_ptr<redline::Mesh>> interiorKitMeshes, interiorKitMeshesOff;
+    for (const redline::MeshData& d : interiorKitData) {
         interiorKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+        interiorKitMeshesOff.push_back(switchedOff(d));
+    }
     interiorKitData = {};
-    std::vector<std::unique_ptr<redline::Mesh>> clutterKitMeshes;
-    for (const redline::MeshData& d : clutterKitData)
+    std::vector<std::unique_ptr<redline::Mesh>> clutterKitMeshes, clutterKitMeshesOff;
+    for (const redline::MeshData& d : clutterKitData) {
         clutterKitMeshes.push_back(std::make_unique<redline::Mesh>(d));
+        clutterKitMeshesOff.push_back(switchedOff(d));
+    }
     clutterKitData = {};
     // Street furniture of the blocks near the camera, worked out once per block.
     // Also each shop's room, so whoever walks in is lit by its lights, not the sun.
@@ -2368,6 +2386,9 @@ int run(int argc, char** argv)
     sandbox::buildings::CollectionView collectionView;
     // Generated interiors: their doors swing, the room you're in is lit as indoors.
     std::unique_ptr<sandbox::interiors::InteriorSystem> interiorSys;
+    std::unique_ptr<sandbox::interiors::Occupants> occupants; // the people at home and at work in them (I10b)
+    std::vector<std::unique_ptr<redline::Mesh>> duvetMeshes;  // the covers over whoever's asleep
+    float occupantsRefresh = 0.0f;
     std::unique_ptr<sandbox::interiors::TheLean> lean; // Handcuff 94's tilting windows
     std::unique_ptr<redline::Mesh> leanFrame, leanGlass;
     std::map<uint64_t, std::unique_ptr<redline::Mesh>> doorLeafMeshes;
@@ -2494,6 +2515,11 @@ int run(int argc, char** argv)
         interiorSys = std::make_unique<sandbox::interiors::InteriorSystem>(*world.world); // before the save loads
         interiorSys->streamInBackground(true); // furnishing the next blocks never stalls a frame
         interiorSys->setPhysics(&sim.physics()); // shut doors are solid
+        if (opt.life) {
+            occupants = std::make_unique<sandbox::interiors::Occupants>();
+            for (int s = 0; s < sandbox::interiors::Occupants::kDuvetStyles; ++s)
+                duvetMeshes.push_back(std::make_unique<redline::Mesh>(sandbox::interiors::Occupants::duvetMesh(s)));
+        }
         lean = std::make_unique<sandbox::interiors::TheLean>(*world.world);
         if (lean->present()) {
             lean->setPhysics(&sim.physics());
@@ -5817,11 +5843,32 @@ int run(int argc, char** argv)
                 // Flying the dev camera: the rooms round the camera, not round Teo left behind.
                 const glm::vec3 pf = flying ? camera.position - glm::vec3(0.0f, 1.6f, 0.0f) : sim.player().feet();
                 for (const auto& person : sim.pedestrians().people()) {
+                    if (person->stationed)
+                        continue; // staff and people at home stay put (they open nothing)
                     const glm::vec3 d = person->position - pf;
                     if (d.x * d.x + d.z * d.z < 40.0f * 40.0f && walkers.size() < 64)
                         walkers.push_back(person->position);
                 }
                 interiorSys->update(pf, step, &walkers);
+                // Who's home, asleep or on shift in the rooms round you (I10b).
+                if (occupants) {
+                    if (sim.pedestriansEnabled) {
+                        occupantsRefresh -= step;
+                        if (occupantsRefresh <= 0.0f) {
+                            occupantsRefresh = occupants->refreshEvery;
+                            occupants->refresh(*interiorSys, sim.life(), pf);
+                            interiorSys->setSleepers(occupants->sleepers()); // lights out round the beds
+                        }
+                        occupants->sync(sim.pedestrians());
+                        if (opt.interior >= 0 && frame == 6)
+                            for (const auto& o : occupants->present())
+                                std::printf("[redline] Occupant: %s at %.2f %.2f %.2f yaw %.0f (%s)\n", o.what.c_str(), o.feet.x,
+                                            o.feet.y, o.feet.z, glm::degrees(o.yaw),
+                                            sandbox::interiors::spotKindName(o.kind));
+                    } else if (occupants->inWorld() > 0) {
+                        occupants->clear(sim.pedestrians());
+                    }
+                }
                 if (opt.liftCall >= 0 && frame == 2)
                     interiorSys->lifts().callAll(opt.liftCall, true);
                 if (lean && opt.leanAt >= 0 && frame == opt.leanAt)
@@ -7111,7 +7158,9 @@ int run(int argc, char** argv)
                 const glm::vec3 d = f.position - viewPos;
                 if (glm::dot(d, d) > 32.0f * 32.0f)
                     continue;
-                instances.push_back({interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
+                const redline::Mesh* off = interiorKitMeshesOff[size_t(f.kit)].get();
+                const bool lightsOut = off && interiorSys->nearSleeper(f.position, 4.2f);
+                instances.push_back({lightsOut ? off : interiorKitMeshes[size_t(f.kit)].get(), f.basis, f.position});
             }
         if (interiorSys)
             for (const auto& pr : interiorSys->props()) {
@@ -7119,8 +7168,16 @@ int run(int argc, char** argv)
                 const glm::vec3 d = pr.position - viewPos;
                 if (d.x * d.x + d.z * d.z > 18.0f * 18.0f || std::abs(d.y) > 7.0f)
                     continue;
-                instances.push_back({clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
+                // Lamps come on at dusk, and go out round anyone asleep.
+                const redline::Mesh* off = clutterKitMeshesOff[size_t(pr.prop)].get();
+                const bool lightsOut = off && (environment.nightLights < 0.05f || interiorSys->nearSleeper(pr.position, 4.2f));
+                instances.push_back({lightsOut ? off : clutterKitMeshes[size_t(pr.prop)].get(), pr.basis, pr.position});
             }
+        // The covers pulled up over people asleep in their beds.
+        if (occupants && !duvetMeshes.empty())
+            for (const auto& d : occupants->duvets())
+                if (glm::length(d.position - viewPos) < 30.0f)
+                    instances.push_back({duvetMeshes[size_t(d.style)].get(), d.basis, d.position});
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
         // Light bars, fires, hoses, stretchers, officers' guns.
