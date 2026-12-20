@@ -27,6 +27,8 @@
 #include "damage/Scene.h"
 #include "fight/FightSystem.h"
 #include "hunting/Hunting.h"
+#include "infra/Bridges.h"
+#include "infra/RiverTraffic.h"
 #include "hud/HudLogic.h"
 #include "power/PowerGrid.h"
 #include "stealth/Stealth.h"
@@ -86,6 +88,7 @@ struct SimInput : PlayerInput {
     bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
+    bool boatHorn = false;               // at a boat's helm: the horn (H): asks the bridge ahead to open
     bool encounterAct = false;           // E at a street event (encounters/): pick up the bag, give it back, help...
     bool encounterHeld = false;          // ... E held down: the darker option (keep it, rob them)
     float bikeLean = 0.0f;               // on a bike: the rider's weight, -1 back (wheelie) .. +1 forward over the bars
@@ -473,6 +476,15 @@ public:
     bool boatTrafficEnabled = false;
     static constexpr int kMaxBoatTraffic = 4;
     size_t boatTrafficCount() const { return m_boatTraffic.size(); }
+    // Shy Town's bascule bridges (infra/Bridges.h) and the boats on the
+    // Kessick that ask them to open (infra/RiverTraffic.h; on with boat traffic).
+    infra::BridgeSystem& bridges() { return *m_bridges; }
+    const infra::BridgeSystem& bridges() const { return *m_bridges; }
+    infra::RiverTraffic& riverTraffic() { return *m_river; }
+    const infra::RiverTraffic& riverTraffic() const { return *m_river; }
+    bool riverTrafficEnabled = false;
+    // Bridge sounds and signals since the last call (bells, horns, motors, locks), for InfraAudio.
+    std::vector<infra::BridgeEvent> takeBridgeEvents() { return m_bridges->takeEvents(); }
     // A boat within reach to board with F ("F: take the Big Shoulders 25"), or empty.
     const std::string& boatPrompt() const { return m_boatPrompt; }
 
@@ -678,6 +690,10 @@ private:
     void stepSwimming(const SimInput& input);
     bool m_toldBreath = false;
     std::unique_ptr<water::BoatSystem> m_boats;
+    std::unique_ptr<infra::BridgeSystem> m_bridges;
+    std::unique_ptr<infra::RiverTraffic> m_river;
+    void makeBridges();
+    void stepBridges(const SimInput& input, glm::vec3 me);
     water::Boat* m_playerBoat = nullptr;
     std::vector<water::Boat*> m_marina;
     struct BoatTraffic {

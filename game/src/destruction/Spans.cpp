@@ -516,7 +516,30 @@ void SpanSystem::collapseDeck(Span& s, float breakAlong)
     uint64_t seed = s.id ^ m_seed++;
     breakAlong = std::clamp(breakAlong, -h, h);
     const glm::vec3 snapAt = s.toWorld({breakAlong, s.deck - 1.0f, 0.0f});
-    if (std::abs(breakAlong) > h - 12.0f) {
+    const int bascule = s.bridge ? m_world->movableBridgeAt(s.axis, s.line, s.i) : -1;
+    if (bascule >= 0) {
+        // An opening bridge: the channel between a0 and a1 is the leaves'
+        // (infra::BridgeSystem), not deck. The short approach decks either side
+        // drop off their abutments, and the leaves are broken where they stand.
+        const MovableBridge& mb = m_world->movableBridges()[size_t(bascule)];
+        const float start = s.axis == 0 ? s.lo.x : s.lo.y;
+        const float la0 = mb.a0 - start - h, la1 = mb.a1 - start - h;
+        for (int side : {-1, 1}) {
+            SpanPiece p;
+            p.kind = SpanPiece::Kind::Deck;
+            p.a0 = side < 0 ? -h + 0.1f : la1 + 0.1f;
+            p.a1 = side < 0 ? la0 - 0.1f : h - 0.1f;
+            if (p.a1 - p.a0 < 1.0f)
+                continue;
+            p.deck = s.deck;
+            p.brokeAt = side < 0 ? 1 : -1;
+            p.keepHinge = unit(seed) < 0.5f;
+            addPiece(s, p, glm::vec3(0.0f), glm::vec3(0.0f));
+            hingePiece(s, s.pieces.back(), side < 0 ? -h : h, s.deck - kDeckBearing);
+        }
+        if (onBasculeDown)
+            onBasculeDown(bascule);
+    } else if (std::abs(breakAlong) > h - 12.0f) {
         // Hit near one end: that end comes off its bearings and the whole deck swings down off the other.
         SpanPiece p;
         p.kind = SpanPiece::Kind::Deck;

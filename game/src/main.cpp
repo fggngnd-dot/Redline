@@ -143,6 +143,8 @@
 #include "buildings/Buildings.h"
 #include "buildings/TowerSystem.h"
 #include "buildings/TowerView.h"
+#include "infra/InfraAudio.h"
+#include "infra/InfraView.h"
 #include "buildings/Collection.h"
 #include "buildings/CollectionView.h"
 #include "power/PowerView.h"
@@ -315,6 +317,8 @@ bool writeRadioDemo(const std::string& path)
 //   --opengl / --d3d12         pick the renderer (default: Direct3D 12 on Windows)
 //   --require-d3d12            quit with an error if Direct3D 12 can't start (instead of falling back to OpenGL)
 //   --screenshot-at N FILE     save frame N (HUD included) as a .bmp (repeat for more frames)
+//   --bridge-angle DEG         the opening bridge nearest the player raised DEG degrees (0..72)
+//   --bridge-open              ... or starting to open, as if a boat had sounded for it
 //   (env REDLINE_D3D12_WARP=1 draws with Windows' software renderer: build servers with no graphics card)
 //   --time N                   time of day: 0 noon, 1 golden hour, 2 dusk, 3 night
 //   --wet                      start with rain-wet streets
@@ -646,6 +650,8 @@ struct Options {
     long bikeCam = -1;                 // --bike-cam F dist angle height: from frame F, a screenshot camera on the player's bike
     float bikeCamDistance = 3.0f, bikeCamAngle = 90.0f, bikeCamHeight = 1.2f;
     bool boatTraffic = true;           // --no-boat-traffic
+    float bridgeAngle = -1.0f;         // --bridge-angle DEG: the bridge nearest the player raised this far
+    bool bridgeOpen = false;           // --bridge-open: the bridge nearest the player starts opening
     int boatHoles = 0;                 // --boat-holes N
     bool swim = false;                 // --swim
     float seaFrom = 280.0f;
@@ -1248,6 +1254,10 @@ Options parseOptions(int argc, char** argv)
             o.boatHoles = std::max(std::atoi(argv[++i]), 0);
         } else if (!std::strcmp(argv[i], "--no-boat-traffic")) {
             o.boatTraffic = false;
+        } else if (!std::strcmp(argv[i], "--bridge-angle") && i + 1 < argc) {
+            o.bridgeAngle = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--bridge-open")) {
+            o.bridgeOpen = true;
         } else if (!std::strcmp(argv[i], "--bike")) {
             o.bike = true;
             if (i + 1 < argc && argv[i + 1][0] != '-')
@@ -2301,6 +2311,10 @@ int run(int argc, char** argv)
     sandbox::GameMusic gameMusic(*audio);
     // Boat engines, the water on the hull, splashes, swimming (water/BoatAudio.h).
     sandbox::water::BoatAudio boatAudio(*audio);
+    // The bascule bridges: bells, machinery, locks, horn signals (infra/InfraAudio.h).
+    sandbox::infra::InfraAudio infraAudio(*audio);
+    sandbox::infra::InfraView infraView; // their leaves, gates and signals
+    bool playerHornNow = false;          // H at a boat's helm this frame
     // Freewheel, chain, tyres, bells, kickstands and crashes (bikes/BikeAudio.h).
     sandbox::bikes::BikeAudio bikeAudio(*audio);
     sandbox::water::BoatSpray boatSpray; // bow spray and splashes (particles)
@@ -3293,6 +3307,38 @@ int run(int argc, char** argv)
                     crowd.load(sim.pedestrians(), dressTierNow());
             });
             dev.addToggle("WORLD", "Wildlife", "", [&] { return sim.wildlifeEnabled; }, [&](bool v) { sim.wildlifeEnabled = v; });
+            dev.addHeader("WORLD", "BRIDGES");
+            dev.addToggle("WORLD", "River boats", "Tour boats and cruisers on the Kessick that sound for the bridges to open.",
+                          [&] { return sim.riverTrafficEnabled; }, [&](bool v) { sim.riverTrafficEnabled = v; });
+            auto nearestBridge = [&]() {
+                const glm::vec3 p = sim.player().focus();
+                return sim.bridges().nearest({p.x, p.z}, 5000.0f);
+            };
+            dev.addButton("WORLD", "Open the nearest bridge", "As if a boat sounded for it: lights, bell, gates, then the leaves go up.", [&] {
+                const int b = nearestBridge();
+                if (b >= 0) {
+                    sim.bridges().openNow(b);
+                    frontEnd.dev().notify("Opening " + sim.bridges().name(b));
+                }
+            });
+            dev.addButton("WORLD", "Nearest bridge straight up", "Jumps its leaves fully open (no waiting).", [&] {
+                const int b = nearestBridge();
+                if (b >= 0)
+                    sim.bridges().setAngle(b, sandbox::infra::BridgeSystem::kMaxAngle);
+            });
+            dev.addButton("WORLD", "Nearest bridge straight down", "", [&] {
+                const int b = nearestBridge();
+                if (b >= 0)
+                    sim.bridges().setAngle(b, 0.0f);
+            });
+            dev.addButton("WORLD", "Go to the next bridge", "Stands you by the tender's house of the next opening bridge.", [&] {
+                static int next = 0;
+                if (sim.bridges().count() == 0)
+                    return;
+                next = (next + 1) % sim.bridges().count();
+                const glm::vec3 h = sim.bridges().houseAt(next);
+                teleport({h.x, h.z}, sim.bridges().name(next));
+            });
             dev.addHeader("WORLD", "POWER AND STEALTH");
             auto nearestStation = [&]() -> int {
                 const glm::vec3 me = sim.player().feet();
@@ -3924,6 +3970,17 @@ int run(int argc, char** argv)
         follow.snapTo(sim.player().focus());
     }
     sim.boatTrafficEnabled = opt.boatTraffic;
+    sim.riverTrafficEnabled = opt.boatTraffic;
+    if (opt.bridgeAngle >= 0.0f || opt.bridgeOpen) {
+        const glm::vec3 p = sim.player().focus();
+        const int b = sim.bridges().nearest({p.x, p.z}, 5000.0f);
+        if (b >= 0 && opt.bridgeOpen)
+            sim.bridges().openNow(b);
+        else if (b >= 0)
+            sim.bridges().setAngle(b, glm::radians(std::min(opt.bridgeAngle, 72.0f)));
+        if (b >= 0)
+            std::printf("[redline] %s: %s\n", sim.bridges().name(b).c_str(), opt.bridgeOpen ? "opening" : "raised");
+    }
     sim.bikeDocksEnabled = opt.bikeDocks;
     if (opt.bike) {
         int model = int(sandbox::bikes::BikeModel::DivvyUp);
@@ -4774,6 +4831,11 @@ int run(int argc, char** argv)
             d.steer = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
             if (d.steer == 0.0f)
                 d.steer = opt.steer;
+            // The horn: one prolonged and one short, asks the bridge ahead to open.
+            if (window.wasKeyPressed(redline::Key::H)) {
+                in.boatHorn = true;
+                playerHornNow = true;
+            }
         }
         if (!flying && driving) {
             redline::physics::DriverInput& d = in.drive;
@@ -6866,6 +6928,7 @@ int run(int argc, char** argv)
         lootView.draw(loot, viewPos, instances);
         for (size_t i = 0; i < towers.size(); ++i)
             towerViews[i]->draw(*towers[i], viewPos, instances);
+        infraView.draw(sim.bridges(), viewPos, sim.time(), instances);
         collectionView.draw(*world.world, story, viewPos, instances);
         // Street-food cart, storefronts, the back-alley door.
         bodyView.draw(*bodyShops, viewPos, instances);
@@ -7680,6 +7743,10 @@ int run(int argc, char** argv)
             gameMusic.enabled = settings.scoreInPlay;
             gameMusic.update(sim, paused, paused ? 0.0f : dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
+            if (playerHornNow && sim.playerBoat())
+                infraAudio.playerHorn(sim.playerBoat()->current.position, viewPos, right);
+            playerHornNow = false;
+            infraAudio.update(sim.bridges(), sim.takeBridgeEvents(), viewPos, right, paused);
             bikeAudio.update(sim, viewPos, right, paused);
             cityAudio.update(sim, viewPos, right, paused, dt);
             diceAudio.update(sim, viewPos, right, paused);

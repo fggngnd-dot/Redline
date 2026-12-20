@@ -186,6 +186,15 @@ SOUNDS = [
     ('boats/jetski', 'loop', [T(212441, 4.6, 8.6)]),
     ('boats/hull_slap', 'amb', [T(637206, 4.0, 36.0)]),
     ('boats/bow_rush', 'amb', [T(852108, 3.0, 45.0)]),
+    # Bascule bridges (infra M1): a real crossing warning bell, a real 22-ton overhead crane's
+    # drive for the leaves' machinery and its brakes/contactors for the locks and seating,
+    # a real ship's horn (second blast = a prolonged 5 s one, first = cut short by the game).
+    ('infra/bridge_bell', 'loop', [T(457125, 1.5, 13.5)]),
+    ('infra/bridge_motor', 'loop', [T(832356, 96.0, 102.5)]),
+    ('infra/bridge_clank', 'hit', [T(832356, 2.3, 3.4), T(832356, 9.8, 10.9), T(832356, 18.7, 20.0),
+                                   T(832356, 27.5, 28.7), T(832356, 50.5, 51.8)]),
+    ('infra/horn_long', 'hit', [T(504567, 6.2, 12.8)]),
+    ('infra/horn_short', 'hit', [T(504567, 0.0, 4.2)]),
     ('water/splash_big', 'hit', [T(434978, 0.0, 3.5), T(280220, 0.25, 2.2)]),
     ('water/splash_small', 'hit', [T(280219, 0.0, 1.6), T(9508, 0.0, 2.0)]),
     ('water/sink_gulp', 'hit', [T(173439, 0.0, 5.6)]),

@@ -200,6 +200,10 @@ wildlife-showcase.jpg | 2a354e60431d0c440571e328e3a24a0e10482988b503b2a7ad45d153
 wildlife-store.jpg | ab8470f7f35edd148a8cbaeaab89378c7d089d347ae36db550e1731e0f59de24 | Redline engine screenshot, added in ea26842 (2026-12-18)
 wildlife-wolves.jpg | 334ea23a91355d6a3ba8e2c63316c5b93866f1de82f4dc3a72e1468d0c21a13f | Redline engine screenshot, added in ea26842 (2026-12-18)
 crime-scene-tape.jpg | 445e16e6846932060acf31e66588a3df24909f82cdbca370a34fdf2fe9c20b94 | Redline engine screenshot, added in 230edbf (2026-12-20)
+bridges-river.jpg | 4dbc2bf554da7cf1311e327f2659838f3786c86f1120d122674d0cbef0c02235 | Redline engine screenshot (RedlineSandbox --opengl, PR 193 opening bridges), 2026-12-20
+bridges-street.jpg | d52165ae34eab8437dfd9756601be127f9d0502cfe44758a1cf6fc9d5f030c09 | Redline engine screenshot (RedlineSandbox --opengl, PR 193 opening bridges), 2026-12-20
+bridges-up-day.jpg | a23ec7f881f2e0195e5196867cc2bd519dfcb39ce0f4f6a814032bd77eaa7987 | Redline engine screenshot (RedlineSandbox --opengl, PR 193 opening bridges), 2026-12-20
+bridges-up-night.jpg | 8543ddf50cb45b27751339324782709ebc6b1a94d32a14268e0c33afa5f74687 | Redline engine screenshot (RedlineSandbox --opengl, PR 193 opening bridges), 2026-12-20
 valuables/banknotes.jpg | 8d9b4a45562bd860531d72d3f92b8ab7ff2fa05fbc1009944def02381dae50da | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-closeup.jpg | f7ada899125581a5943e9e06b73e921f0e212bc72a68732c21904e8a5931e7aa | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20
 valuables/loot-spread.jpg | abdde58bed19c5e74ee449c8db29a2d19dfd0fa0dff3c8938831f56b186a423b | Redline engine screenshot (G1 loot kit, gems from vvslov's GemProject), added 2026-12-20

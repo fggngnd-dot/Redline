@@ -437,6 +437,14 @@ void CityServices::stepNews(const World& w, const CityInput& in, Crew& c, Traffi
     // ---- Live shots ----
     if (c.slot != PackUp) {
         c.nextLive -= dt;
+        // A reporter who can't get onto the mark (wedged against the truck, a
+        // parked car in the way) does the shot from where they stand once it's
+        // 20 s overdue: the photographer swings the camera round to them.
+        if (cameraUp && linked && reporter && c.nextLive < -20.0f && !near(*reporter, c.reporterSpot, 0.8f)) {
+            const glm::vec2 at = flat(reporter->position);
+            if (glm::length(at - c.reporterSpot) < 8.0f && glm::length(at - c.cameraSpot) > 1.5f)
+                c.reporterSpot = at;
+        }
         const bool ready = cameraUp && linked && reporter && near(*reporter, c.reporterSpot, 0.8f);
         if (c.liveTime < 0.0f && ready && c.nextLive <= 0.0f) {
             c.liveTime = 0.0f;

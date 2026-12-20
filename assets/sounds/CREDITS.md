@@ -377,6 +377,9 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| infra/bridge_bell | [Railway Crossing Warning Bell / Signal](https://freesound.org/people/mycompasstv/sounds/457125/) | mycompasstv | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| infra/bridge_clank, infra/bridge_motor | [22 Ton Bridge Crane (up down horn and move)](https://freesound.org/people/AstraPLanetshine/sounds/832356/) | AstraPLanetshine | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| infra/horn_long, infra/horn_short | [Ship Horn Blast (wav)](https://freesound.org/people/DominikBraun/sounds/504567/) | DominikBraun | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | loot/coin | [Coin dropping.wav](https://freesound.org/people/Jace/sounds/17502/) | Jace | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coin | [Coin dropped on table 5](https://freesound.org/people/HoseNoseSounds/sounds/510735/) | HoseNoseSounds | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | loot/coins | [Coins Being Dropped-Assorted](https://freesound.org/people/TheWoodlandNomad/sounds/363090/) | TheWoodlandNomad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

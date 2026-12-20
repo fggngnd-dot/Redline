@@ -121,6 +121,11 @@ public:
     SpanSystem(redline::physics::PhysicsWorld& physics, std::shared_ptr<const World> world);
     ~SpanSystem();
 
+    // An opening (bascule) bridge's deck went down: the game breaks its two
+    // moving leaves (infra::BridgeSystem::breakLeaf). Argument: the index in
+    // World::movableBridges().
+    std::function<void(int)> onBasculeDown;
+
     // Spans that have taken damage, are falling, down or being rebuilt.
     const std::vector<Span>& spans() const { return m_spans; }
     const Span* span(uint64_t id) const;

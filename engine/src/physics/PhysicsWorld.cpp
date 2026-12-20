@@ -259,9 +259,10 @@ JPH::BodyID PhysicsWorld::addDynamic(const JPH::Shape* shape, const glm::vec3& p
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);
 }
 
-JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation)
+JPH::BodyID PhysicsWorld::addKinematic(const JPH::Shape* shape, const glm::vec3& position, const glm::quat& rotation,
+                                       JPH::ObjectLayer layer)
 {
-    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, Layers::Moving);
+    JPH::BodyCreationSettings s(shape, toJolt(position), toJolt(rotation), JPH::EMotionType::Kinematic, layer);
     s.mFriction = 0.8f;
     s.mUserData = 0;
     return bodies().CreateAndAddBody(s, JPH::EActivation::Activate);

@@ -109,6 +109,37 @@ void setPowerQuery(PowerQuery query, const void* context)
 
 bool hasPower(glm::vec2 point) { return !g_powerQuery || g_powerQuery(g_powerContext, point); }
 
+namespace {
+BridgeQuery g_bridgeQuery = nullptr;
+const void* g_bridgeContext = nullptr;
+} // namespace
+
+void setBridgeQuery(BridgeQuery query, const void* context)
+{
+    g_bridgeQuery = query;
+    g_bridgeContext = context;
+}
+
+void roadStrip(int lx, int lz, Heading h, int& axis, int& line, int& k)
+{
+    switch (h) {
+    case Heading::PosX: axis = 0, line = lz, k = lx; break;
+    case Heading::NegX: axis = 0, line = lz, k = lx - 1; break;
+    case Heading::PosZ: axis = 1, line = lx, k = lz; break;
+    default: axis = 1, line = lx, k = lz - 1; break;
+    }
+}
+
+bool bridgeClosed(const World& w, int lx, int lz, Heading h)
+{
+    if (!g_bridgeQuery || w.movableBridges().empty())
+        return false;
+    int axis, line, k;
+    roadStrip(lx, lz, h, axis, line, k);
+    const RoadKind kind = axis == 0 ? w.roadX(k, line) : w.roadZ(line, k);
+    return kind == RoadKind::Bridge && g_bridgeQuery(g_bridgeContext, axis, line, k);
+}
+
 bool signalsWorking(const World& w, int lx, int lz)
 {
     return hasSignals(w, lx, lz) && hasPower(junctionCentre(w, lx, lz));

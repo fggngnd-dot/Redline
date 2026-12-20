@@ -85,6 +85,16 @@ float signalTimeLeft(const World& w, int lx, int lz, bool travellingAlongX, floa
 // Walking across a road is safe when the traffic along that road has a red light.
 bool walkSignal(const World& w, int lx, int lz, bool crossingRoadAlongX, float time);
 
+// Movable bridges (infra/Bridges.h): is the road leaving junction (lx, lz)
+// going `h` shut by a bridge's gates right now? Traffic waits at the stop
+// line for it, as for a red light. The game sets who answers; unset, never.
+using BridgeQuery = bool (*)(const void* context, int axis, int line, int k);
+void setBridgeQuery(BridgeQuery query, const void* context);
+bool bridgeClosed(const World& w, int lx, int lz, Heading h);
+// The strip the road leaving junction (lx, lz) going `h` runs on: axis 0 =
+// roadX(k, line), axis 1 = roadZ(line, k) (World::movableBridgeAt's terms).
+void roadStrip(int lx, int lz, Heading h, int& axis, int& line, int& k);
+
 // Height of the road surface at a point on a road (bridges and country roads
 // aren't at street level).
 float roadHeight(const World& w, glm::vec2 p);

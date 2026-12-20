@@ -426,6 +426,7 @@ Simulation::Simulation(std::shared_ptr<const World> world) : m_world(std::move(w
     m_boats = std::make_unique<water::BoatSystem>(*m_physics);
     m_bikes = std::make_unique<bikes::BikeSystem>(*m_physics);
     placeMarina();
+    makeBridges();
     m_city = std::make_unique<city::CityServices>(m_carModels);
     m_city->setWorld(m_world.get());
     m_dice = std::make_unique<dice::DiceSystem>();
@@ -462,6 +463,11 @@ Simulation::~Simulation()
     m_excavatorBodies.clear(); // (they go with the physics world)
     m_marina.clear();
     m_boatTraffic.clear();
+    if (m_river)
+        m_river->clear(*m_boats);
+    m_river.reset();
+    streets::setBridgeQuery(nullptr, nullptr);
+    m_bridges.reset();
     m_boats.reset();
     m_playerBike = nullptr;
     m_bikes.reset();
@@ -534,12 +540,18 @@ void Simulation::setWorld(std::shared_ptr<const World> world)
     m_excavatorBodies.clear();
     m_marina.clear();
     m_boatTraffic.clear();
+    if (m_river)
+        m_river->clear(*m_boats);
+    m_river.reset();
+    streets::setBridgeQuery(nullptr, nullptr);
+    m_bridges.reset();
     m_boats->clear();
     m_playerBike = nullptr;
     m_bikeDocks.clear();
     m_bikes->clear();
     m_world = std::move(world);
     placeMarina();
+    makeBridges();
     m_city->setWorld(m_world.get());
     m_grid = std::make_unique<power::PowerGrid>(*m_world);
     streets::setPowerQuery([](const void* grid, glm::vec2 p) { return static_cast<const power::PowerGrid*>(grid)->powered(p); },
@@ -830,6 +842,78 @@ bool Simulation::clearRun(glm::vec2 a, glm::vec2 b, float depth) const
         if (!deepWater(glm::mix(a, b, float(i) / float(n)), depth))
             return false;
     return true;
+}
+
+void Simulation::makeBridges()
+{
+    m_bridges = std::make_unique<infra::BridgeSystem>(*m_world, *m_physics);
+    m_river = std::make_unique<infra::RiverTraffic>(*m_world, *m_bridges);
+    streets::setBridgeQuery([](const void* b, int axis, int line, int k) {
+        return static_cast<const infra::BridgeSystem*>(b)->stripClosed(axis, line, k);
+    }, m_bridges.get());
+}
+
+void Simulation::stepBridges(const SimInput& input, glm::vec3 me)
+{
+    // The player at a boat's helm sounds the horn: the bridge ahead is asked.
+    if (input.boatHorn && m_playerBoat) {
+        const glm::vec3 f3 = m_playerBoat->current.rotation * glm::vec3(0, 0, 1);
+        const glm::vec2 fwd = glm::normalize(glm::vec2(f3.x, f3.z) + glm::vec2(1e-6f, 0.0f));
+        const glm::vec2 at(m_playerBoat->current.position.x, m_playerBoat->current.position.z);
+        int b = m_bridges->bridgeAhead(at, fwd, 320.0f);
+        if (b < 0)
+            b = m_bridges->nearest(at, 160.0f);
+        if (b >= 0)
+            m_bridges->request(b, m_playerBoat->current.position, true);
+        if (b >= 0)
+            m_bridges->hold(b);
+    }
+    if (m_playerBoat) {
+        // Keep a bridge up while the player's boat is under or just short of it.
+        const glm::vec2 at(m_playerBoat->current.position.x, m_playerBoat->current.position.z);
+        const int b = m_bridges->nearest(at, 90.0f);
+        if (b >= 0 && m_bridges->state(b).phase >= infra::BridgePhase::Raising)
+            m_bridges->hold(b);
+    }
+    m_river->step(kStep, *m_boats, *m_bridges, me, riverTrafficEnabled, m_playerBoat);
+    // Who is on a deck the tender wants clear: traffic, people, the player.
+    const TrafficSystem* traffic = m_traffic.get();
+    const PedestrianSystem* peds = m_peds.get();
+    const glm::vec3 player = m_playerCar ? m_playerCar->current.position : m_player->feet();
+    const bool playerOnDeck = !m_playerBoat;
+    auto inside = [](glm::vec2 p, glm::vec2 lo, glm::vec2 hi, float pad) {
+        return p.x > lo.x - pad && p.x < hi.x + pad && p.y > lo.y - pad && p.y < hi.y + pad;
+    };
+    const World& w = *m_world;
+    const infra::BridgeSystem& bridges = *m_bridges;
+    const infra::DeckQuery deck = [&](int bridge, glm::vec2 lo, glm::vec2 hi) {
+        if (playerOnDeck && inside({player.x, player.z}, lo, hi, 0.5f) && player.y > -2.0f)
+            return true;
+        const MovableBridge& b = bridges.spec(bridge);
+        for (const auto& a : traffic->agents()) {
+            if (inside({a->position.x, a->position.z}, lo, hi, a->halfLength))
+                return true;
+            // On its way across (this road is the bridge), or through the stop
+            // line and turning onto it (waiting in the junction box).
+            int axis, line, k;
+            streets::roadStrip(a->lx, a->lz, a->heading, axis, line, k);
+            if (axis == b.axis && line == b.line && k == b.k)
+                return true;
+            if (a->pathS.size() >= 2 && a->s + a->halfLength > a->pathS[1] - 8.0f) {
+                int nx = a->lx, nz = a->lz;
+                sandbox::step(nx, nz, a->heading);
+                streets::roadStrip(nx, nz, a->next, axis, line, k);
+                if (axis == b.axis && line == b.line && k == b.k)
+                    return true;
+            }
+        }
+        (void)w;
+        for (const auto& p : peds->people())
+            if (inside({p->position.x, p->position.z}, lo, hi, 0.3f) && p->position.y > -2.0f)
+                return true;
+        return false;
+    };
+    m_bridges->step(kStep, deck, me);
 }
 
 void Simulation::stepBoatTraffic(glm::vec3 me)
@@ -1845,6 +1929,7 @@ void Simulation::step(const SimInput& rawInput)
     {
         const glm::vec3 me = m_playerBoat ? m_playerBoat->current.position : m_playerCar ? m_playerCar->current.position : m_player->feet();
         stepBoatTraffic(me);
+        stepBridges(input, me);
         m_boats->beforePhysics(*m_water, m_waterWind, kStep, me, true);
         // Winter S5: ice in the way. Pancakes drag like porridge; a sheet has to be
         // broken by the bow (thin ice opens up a channel, thick ice stops it dead).
@@ -2630,6 +2715,11 @@ void Simulation::makeDestruction()
     m_destruction = std::make_unique<destruction::DestructionSystem>(*m_physics, m_world);
     m_heroes = std::make_unique<destruction::HeroSystem>(*m_physics, m_world);
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
+    m_spans->onBasculeDown = [this](int bridge) {
+        if (m_bridges)
+            for (int side = 0; side < 2; ++side)
+                m_bridges->breakLeaf(bridge, side);
+    };
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
     m_destruction->extraContact = [this](const JPH::Body& a, const JPH::Body& b, const glm::vec3& p) {
         return !m_spans || m_spans->allowContact(a, b, p);

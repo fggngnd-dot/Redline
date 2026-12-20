@@ -9,6 +9,8 @@
 #include "roads/RoadNetwork.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -243,7 +245,98 @@ World::World(const WorldSettings& s) : m_s(s)
             m_stripsZ[i].kind = RoadKind::None;
         m_streetsClosed = int(closeX.size() + closeZ.size());
     }
+    findMovableBridges();
     findPlaceSites();
+}
+
+void World::findMovableBridges()
+{
+    // A street bridge whose channel is a walled river and lies wholly inside
+    // the one strip, with dry ground for the trunnions at both ends: the
+    // bridges of the Kessick (and any other walled river) that open for boats.
+    m_movable.clear();
+    const int n = blocksPerSide();
+    const float rw = roadWidth(), p = pitch();
+    for (int axis = 0; axis < 2; ++axis)
+        for (int line = 1; line < n; ++line)
+            for (int k = 0; k < n; ++k) {
+                const Strip& st = axis == 0 ? m_stripsX[size_t(line) * size_t(n) + size_t(k)] : m_stripsZ[size_t(line) * size_t(n) + size_t(k)];
+                if (st.kind != RoadKind::Bridge || std::abs(st.deck) > 0.01f)
+                    continue;
+                const float across = m_origin[1 - axis] + float(line) * p + rw * 0.5f;
+                const float start = m_origin[axis] + float(k) * p + rw, end = start + m_s.blockSize;
+                auto q = [&](float a, float c) { return axis == 0 ? glm::vec2(a, across + c) : glm::vec2(across + c, a); };
+                // Where the water is: along the centre line (where the river
+                // crosses the street) and under either kerb (how far the leaves
+                // must reach on a skewed crossing).
+                float w0 = 1e9f, w1 = -1e9f, c0 = 1e9f, c1 = -1e9f;
+                for (float a = start - rw; a <= end + rw; a += 0.5f) {
+                    // (An expressway trench is below the water line too, but dry.)
+                    auto wet = [&](glm::vec2 at) { return m_island->heightAt(at) < kWaterLevel + 0.4f && !m_roads->dryBelowSea(at); };
+                    bool any = false;
+                    for (float c : {-rw * 0.5f, 0.0f, rw * 0.5f})
+                        any = any || wet(q(a, c));
+                    if (any) {
+                        w0 = std::min(w0, a);
+                        w1 = std::max(w1, a);
+                    }
+                    if (wet(q(a, 0.0f))) {
+                        c0 = std::min(c0, a);
+                        c1 = std::max(c1, a);
+                    }
+                }
+                // The river's middle must cross inside the strip (not under a
+                // junction square, which stays a fixed deck), and the leaves
+                // (from strip end to strip end at most) must open a channel
+                // wide enough for a tow.
+                const float mid = (c0 + c1) * 0.5f;
+                if (c0 > c1 || mid < start + 8.0f || mid > end - 8.0f)
+                    continue;
+                w0 = std::max(w0 - 0.25f, start);
+                w1 = std::min(w1 + 0.25f, end);
+                if (std::min(c1, w1) - std::max(c0, w0) < 30.0f)
+                    continue;
+                const RiverInfo r = m_island->river(q(mid, 0.0f));
+                if (!r.walled || r.distance > r.halfWidth + 6.0f)
+                    continue;
+                // An expressway alongside or over the channel (at grade or on a
+                // viaduct): leaves swinging up would hit it. That one stays fixed.
+                bool expressway = false;
+                for (float a = w0; a <= w1 && !expressway; a += 4.0f)
+                    for (float c : {-rw * 0.5f, 0.0f, rw * 0.5f})
+                        expressway = expressway || m_roads->nearestEdge(q(a, c)).distance < 12.0f;
+                if (expressway)
+                    continue;
+                MovableBridge b;
+                b.axis = axis;
+                b.line = line;
+                b.k = k;
+                b.a0 = w0;
+                b.a1 = w1;
+                b.across = across;
+                b.deck = st.deck;
+                b.halfWidth = rw * 0.5f;
+                m_movable.push_back(b);
+            }
+    // Two in a row on one street: the street runs along the river there (a
+    // long fixed deck), not across it.
+    std::vector<MovableBridge> keep;
+    for (const MovableBridge& b : m_movable) {
+        bool run = false;
+        for (const MovableBridge& o : m_movable)
+            run = run || (o.axis == b.axis && o.line == b.line && std::abs(o.k - b.k) == 1);
+        if (!run)
+            keep.push_back(b);
+    }
+    m_movable = std::move(keep);
+}
+
+int World::movableBridgeAt(int axis, int line, int k) const
+{
+    for (size_t i = 0; i < m_movable.size(); ++i)
+        if (m_movable[i].axis == axis && m_movable[i].line == line && m_movable[i].k == k)
+            return int(i);
+    return -1;
 }
 
 World::~World() = default;

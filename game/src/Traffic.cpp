@@ -118,7 +118,7 @@ bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, 
     for (int i = 0; i < 3; ++i) {
         open[i] = streets::roadFrom(w, nx, nz, options[i]) != RoadKind::None;
         if (open[i])
-            total += weights[i];
+            total += weights[i] * (streets::bridgeClosed(w, nx, nz, options[i]) ? 0.15f : 1.0f); // a bridge up ahead: most go round
     }
     a.deadEnd = total <= 0.0f;
     a.next = h;
@@ -131,9 +131,10 @@ bool TrafficSystem::startRoute(const World& w, TrafficAgent& a, int lx, int lz, 
             if (!open[i])
                 continue;
             a.next = options[i];
-            if (r < weights[i])
+            const float wgt = weights[i] * (streets::bridgeClosed(w, nx, nz, options[i]) ? 0.15f : 1.0f);
+            if (r < wgt)
                 break;
-            r -= weights[i];
+            r -= wgt;
         }
     }
     buildPath(w, a);
@@ -1004,7 +1005,7 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
     bool waitingAtLight = false;
     // An emergency vehicle stuck behind us for a while: edge through the red to let it by.
     const bool clearingWay = !a.unit && a.sirenWait > 4.0f;
-    if ((siren || clearingWay) && beforeLine && !a.deadEnd && (light == Signal::Red || light == Signal::Yellow ||
+    if ((siren || clearingWay) && beforeLine && !a.deadEnd && !streets::bridgeClosed(w, bx, bz, a.next) && (light == Signal::Red || light == Signal::Yellow ||
                                               (light == Signal::None && streets::armCount(w, bx, bz) >= 3))) {
         // Lights and siren: through the junction, but slowly enough to stop for anyone in it.
         const float toLine = std::max(0.0f, stopLine - front);
@@ -1020,7 +1021,14 @@ void TrafficSystem::drive(const World& w, TrafficAgent& a, const std::vector<Tra
             }
     } else if (beforeLine && !a.deadEnd) {
         const float toLine = stopLine - front;
-        if (light == Signal::Red) {
+        if (streets::bridgeClosed(w, bx, bz, a.next)) {
+            // The bridge we're turning onto is going up: wait at the line (unless
+            // too close to stop: through, and the tender waits for us).
+            if (toLine > speed * speed / (2.0f * 7.0f) - 0.5f || std::abs(speed) < 2.0f) {
+                stopAt = std::min(stopAt, stopLine);
+                waitingAtLight = true;
+            }
+        } else if (light == Signal::Red) {
             stopAt = std::min(stopAt, stopLine);
             waitingAtLight = true;
         } else if (light == Signal::Yellow) {
