@@ -637,4 +637,11 @@ void buildYard(MeshBuilder& mb, const Lot& lot, float k, bool far, bool forColli
 
 } // namespace
 
+void chainLinkFence(MeshBuilder& mb, glm::vec3 a, glm::vec3 b, float gapFrom, float gapTo, bool barbed, uint64_t seed, bool far,
+                    bool forCollision)
+{
+    Random rng(seed);
+    fenceRun(mb, a, b, gapFrom, gapTo, barbed, rng, far, forCollision);
+}
+
 } // namespace sandbox

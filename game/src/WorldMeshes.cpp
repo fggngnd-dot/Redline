@@ -7,6 +7,7 @@
 #include "Foliage.h"
 #include "trees/Rocks.h"
 #include "trees/TreeSpots.h"
+#include "trees/CityGreen.h"
 #include "GroundMeshes.h"
 #include "Landmarks.h"
 #include "Signs.h"
@@ -166,13 +167,6 @@ thread_local bool g_buildingCollision = false;
 thread_local bool g_midDetail = false;
 
 
-void tree(MeshBuilder& mb, glm::vec3 base, Random& rng, bool far, bool simple = false)
-{
-    // A street tree at real size (Foliage.cpp): 7-10 m, a bark trunk that
-    // forks into limbs, and a crown of cut-out leaf cards.
-    const uint64_t seed = (uint64_t(rng.next()) << 32) | rng.next();
-    broadleafTree(mb, base, seed, simple ? 0.9f : 1.0f, far, simple);
-}
 
 // One side of a building, in its own coordinates: u runs along the wall
 // (left to right seen from the street), v is height above the ground, d is
@@ -941,6 +935,22 @@ void rooftop(MeshBuilder& mb, const Massing& m, const FacadeLook& f, Random& rng
     mb.texture = -1;
 }
 
+} // namespace
+
+void houseFootprint(const Lot& lot, glm::vec2& lo, glm::vec2& hi)
+{
+    // The same draws house() starts with.
+    Random rng(lot.seed);
+    (void)vary(rng, pick(rng, kHouseColors), 0.06f);
+    (void)pick(rng, kRoofColors);
+    (void)rng.range(1, 2);
+    const float inset = rng.range(1.0f, 3.0f);
+    lo = {lot.x0 + inset, lot.z0 + inset};
+    hi = {lot.x1 - inset, lot.z1 - inset};
+}
+
+namespace {
+
 void house(MeshBuilder& mb, const Lot& lot, float baseY, bool far)
 {
     Random rng(lot.seed);
@@ -1490,17 +1500,118 @@ void sidewalkProps(MeshBuilder& mb, const BlockPlan& b, float k, Random& rng)
             // its glowing glass is part of the chunk, so it shines from far away.
             mb.ellipsoid(e.start + e.dir * t - e.out * 0.6f + glm::vec3(0, kStreetLampLightHeight, 0), glm::vec3(0.12f, 0.2f, 0.12f),
                          {1.0f, 0.86f, 0.62f}, Material::Emissive, 8, 5);
-            const glm::vec3 treeBase = e.start + e.dir * (t + 11.0f) - e.out * 1.6f;
-            if (t + 11.0f < e.length - 8.0f && rng.chance(0.75f)) {
-                mb.quadXZ(treeBase.x - 0.7f, treeBase.z - 0.7f, treeBase.x + 0.7f, treeBase.z + 0.7f, k + 0.03f, kSoil,
-                          Material::Foliage);
-                tree(mb, treeBase, rng, false);
+        }
+    }
+    (void)rng; // the street trees are the tree field's now (trees/CityGreen.h)
+}
+
+// The block's green that is part of the street: parkway grass, tree pits
+// and grates, raised planters (trees/CityGreen.h decides where).
+void streetGreen(MeshBuilder& mb, const World& w, const BlockPlan& b, float k, bool far)
+{
+    trees::BlockGreen g;
+    trees::blockGreen(w, b, g);
+    const Surfaces& sf = surfaces();
+    if (!far && !g_buildingCollision) {
+        Random tone(hashOf(b.seed, 0x6A55));
+        mb.texture = sf.grass;
+        for (const glm::vec4& r : g.parkways)
+            mb.quadXZ(r.x, r.y, r.z, r.w, k + 0.012f, vary(tone, kGrass * glm::vec3(0.86f, 0.8f, 0.82f), 0.08f), Material::Foliage); // worn, kerb-side grass
+        mb.texture = -1;
+        for (const trees::StreetPit& pit : g.pits) {
+            const glm::vec2 c = pit.at;
+            if (pit.grate) {
+                // A square cast-iron grate: a frame and radial slots over dark soil.
+                mb.quadXZ(c.x - 0.64f, c.y - 0.64f, c.x + 0.64f, c.y + 0.64f, k + 0.004f, kSoil * 0.7f, Material::Plain);
+                const glm::vec3 iron{0.09f, 0.085f, 0.08f};
+                mb.texture = sf.metal;
+                mb.box({c.x - 0.64f, k - 0.02f, c.y - 0.64f}, {c.x + 0.64f, k + 0.012f, c.y - 0.55f}, iron, Material::Metal);
+                mb.box({c.x - 0.64f, k - 0.02f, c.y + 0.55f}, {c.x + 0.64f, k + 0.012f, c.y + 0.64f}, iron, Material::Metal);
+                mb.box({c.x - 0.64f, k - 0.02f, c.y - 0.55f}, {c.x - 0.55f, k + 0.012f, c.y + 0.55f}, iron, Material::Metal);
+                mb.box({c.x + 0.55f, k - 0.02f, c.y - 0.55f}, {c.x + 0.64f, k + 0.012f, c.y + 0.55f}, iron, Material::Metal);
+                for (int i = 0; i < 8; ++i) {
+                    const float off = -0.48f + 0.137f * float(i);
+                    if (std::abs(off) < 0.2f)
+                        continue; // the trunk's hole
+                    mb.box({c.x + off - 0.025f, k - 0.01f, c.y - 0.55f}, {c.x + off + 0.025f, k + 0.008f, c.y + 0.55f}, iron, Material::Metal);
+                }
+                mb.texture = -1;
+            } else {
+                // An open pit: soil, a little mulch, in the parkway or cut in the paving.
+                const float r = 0.5f;
+                mb.quadXZ(c.x - r, c.y - r, c.x + r, c.y + r, k + 0.02f, pit.planted ? kSoil * 0.8f : kSoil, Material::Plain);
             }
         }
     }
+    // Planters: solid (the people and the cars meet them), so in the collision too.
+    mb.texture = sf.concrete;
+    for (const trees::Planter& p : g.planters) {
+        const float h = trees::kPlanterHeight;
+        if (g_buildingCollision) {
+            mb.box({p.lo.x, k, p.lo.y}, {p.hi.x, k + h, p.hi.y}, glm::vec3(0.8f), Material::Concrete);
+            continue;
+        }
+        const glm::vec3 stone{0.74f, 0.72f, 0.68f};
+        const float t = 0.12f;
+        mb.box({p.lo.x, k, p.lo.y}, {p.hi.x, k + h, p.lo.y + t}, stone, Material::Concrete);
+        mb.box({p.lo.x, k, p.hi.y - t}, {p.hi.x, k + h, p.hi.y}, stone, Material::Concrete);
+        mb.box({p.lo.x, k, p.lo.y + t}, {p.lo.x + t, k + h, p.hi.y - t}, stone, Material::Concrete);
+        mb.box({p.hi.x - t, k, p.lo.y + t}, {p.hi.x, k + h, p.hi.y - t}, stone, Material::Concrete);
+        mb.texture = -1;
+        if (!far)
+            mb.quadXZ(p.lo.x + t, p.lo.y + t, p.hi.x - t, p.hi.y - t, k + h - 0.06f, {0.18f, 0.12f, 0.08f}, Material::Plain);
+        mb.texture = sf.concrete;
+    }
+    mb.texture = -1;
 }
 
-void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool far)
+// An empty lot: an old slab or gravel and dirt, gone back to weeds (the
+// undergrowth field grows them), behind a sagging chain-link fence on the
+// street side or not.
+void vacantLot(MeshBuilder& mb, const BlockPlan& b, const Lot& lot, float k, bool far)
+{
+    const Surfaces& sf = surfaces();
+    Random r(hashOf(lot.seed, 0xA12B));
+    const bool slab = r.chance(0.5f); // the same roll as the weeds (trees/CityGreen.cpp)
+    if (!g_buildingCollision) {
+        mb.texture = sf.grass;
+        mb.quadXZ(lot.x0, lot.z0, lot.x1, lot.z1, k + 0.008f, glm::vec3(0.62f, 0.58f, 0.36f), Material::Foliage); // trampled, sun-browned
+        mb.texture = -1;
+        if (!far) {
+            Random dirt(hashOf(lot.seed, 0xD127));
+            for (int i = dirt.range(3, 7); i > 0; --i) { // bare dirt and gravel where people cut through
+                const float x = dirt.range(lot.x0 + 1.0f, lot.x1 - 3.0f), z = dirt.range(lot.z0 + 1.0f, lot.z1 - 3.0f);
+                mb.quadXZ(x, z, x + dirt.range(1.0f, 3.0f), z + dirt.range(1.0f, 3.0f), k + 0.011f,
+                          dirt.chance(0.5f) ? glm::vec3(0.33f, 0.27f, 0.21f) : glm::vec3(0.42f, 0.4f, 0.37f), Material::Plain);
+            }
+        }
+        if (slab) {
+            const float x0 = glm::mix(lot.x0, lot.x1, 0.2f), z0 = glm::mix(lot.z0, lot.z1, 0.2f);
+            const float x1 = glm::mix(lot.x0, lot.x1, 0.8f), z1 = glm::mix(lot.z0, lot.z1, 0.8f);
+            mb.texture = sf.concrete;
+            mb.box({x0, k - 0.05f, z0}, {x1, k + 0.06f, z1}, glm::vec3(0.62f, 0.6f, 0.56f), Material::Concrete);
+            mb.texture = -1;
+        }
+    }
+    // The fence along the street side(s), a gap where it's been pulled down.
+    Random f(hashOf(lot.seed, 0xFE4C));
+    if (!f.chance(0.6f))
+        return;
+    const float m = 0.3f;
+    const glm::vec3 c00{lot.x0 + m, k, lot.z0 + m}, c10{lot.x1 - m, k, lot.z0 + m}, c11{lot.x1 - m, k, lot.z1 - m}, c01{lot.x0 + m, k, lot.z1 - m};
+    const float sw = 4.5f;
+    const bool streetSide[4] = {lot.z0 - b.z0 < sw, b.z1 - lot.z1 < sw, lot.x0 - b.x0 < sw, b.x1 - lot.x1 < sw};
+    const glm::vec3 a[4] = {c00, c11, c01, c10}, z[4] = {c10, c01, c00, c11};
+    for (int i = 0; i < 4; ++i) {
+        if (!streetSide[i])
+            continue;
+        const float len = glm::length(z[i] - a[i]);
+        const float g0 = f.range(0.2f, 0.6f) * len;
+        chainLinkFence(mb, a[i], z[i], g0, g0 + f.range(1.2f, 2.5f), false, f.next(), far, g_buildingCollision);
+    }
+}
+
+void townBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, const WorldSettings& s, bool far)
 {
     const float k = s.kerbHeight;
     const Surfaces& sf = surfaces();
@@ -1513,6 +1624,15 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
     Random props(hashOf(b.seed, 3));
     if (!far)
         sidewalkProps(mb, b, k, props);
+    streetGreen(mb, w, b, k, far);
+    if (g_buildingCollision) {
+        // The trees' trunks, up to where the branches start (trees/CityGreen.h).
+        std::vector<trees::TreeSpot> spots;
+        trees::wildTreeSpots(w, b, spots);
+        for (const trees::TreeSpot& t : spots)
+            mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f, glm::vec3(1.0f),
+                        Material::Plain, 6, false, true);
+    }
 
     const float sw = s.sidewalkWidth;
     const float ix0 = b.x0 + sw, iz0 = b.z0 + sw, ix1 = b.x1 - sw, iz1 = b.z1 - sw;
@@ -1525,13 +1645,7 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
             mb.quadXZ(ix0, cz - 1.5f, ix1, cz + 1.5f, k + 0.07f, kSidewalk, Material::Concrete);
         }
         mb.texture = -1;
-        Random trees(hashOf(b.seed, 4));
-        for (int i = 0; i < 18; ++i) {
-            const glm::vec3 p{trees.range(ix0 + 3.0f, ix1 - 3.0f), k, trees.range(iz0 + 3.0f, iz1 - 3.0f)};
-            if (std::abs(p.x - cx) > 3.5f && std::abs(p.z - cz) > 3.5f)
-                tree(mb, p, trees, far);
-        }
-        return;
+        return; // the park's trees and beds: trees/CityGreen.h
     }
     if (b.density < 0.3f && !far && b.coastTown == CoastTown::None) // suburbs: grass between the houses (island towns lay their own yards)
         mb.quadXZ(ix0, iz0, ix1, iz1, k + 0.02f, vary(props, kGrass, 0.1f), Material::Foliage);
@@ -1550,6 +1664,8 @@ void townBlock(MeshBuilder& mb, const BlockPlan& b, const WorldSettings& s, bool
         else
             building(mb, lot, b, k, b.density, far);
     }
+    for (const Lot& lot : b.vacant)
+        vacantLot(mb, b, lot, k, far);
 }
 
 void windowPanesImpl(const BlockPlan& b, const Lot& lot, float baseY, std::vector<WindowPane>& out)
@@ -1654,15 +1770,13 @@ void shoreBlock(MeshBuilder& mb, const World& w, const BlockPlan& b, bool far)
 {
     const glm::vec2 lo{b.x0, b.z0}, hi{b.x1, b.z1};
     naturalGround(mb, w, lo, hi, far);
-    Random rng(b.seed);
-    const int trees = far ? 4 : 9;
-    for (int i = 0; i < trees; ++i) {
-        const glm::vec2 p{rng.range(b.x0 + 3.0f, b.x1 - 3.0f), rng.range(b.z0 + 3.0f, b.z1 - 3.0f)};
-        const float h = groundAt(w, p);
-        if (h < 1.2f || w.island().shoreDistance(p) < 25.0f || w.roads().onCorridor(p, 6.0f))
-            continue; // keep the beach and Shore Parkway open
-        Random tr(hashOf(b.seed, 50, i));
-        tree(mb, {p.x, h - 0.1f, p.y}, tr, far);
+    // Its trees are the tree field's (trees/CityGreen.h); the trunks are solid.
+    if (g_buildingCollision) {
+        std::vector<trees::TreeSpot> spots;
+        trees::wildTreeSpots(w, b, spots);
+        for (const trees::TreeSpot& t : spots)
+            mb.cylinder(t.base - glm::vec3(0, 0.2f, 0), t.trunkRadius * 1.15f, std::min(t.height * 0.55f, 6.0f) + 0.2f, glm::vec3(1.0f),
+                        Material::Plain, 6, false, true);
     }
 }
 
@@ -1757,7 +1871,7 @@ redline::MeshData buildChunk(const World& world, int chunkX, int chunkZ, int lay
             switch (plan.kind) {
             case BlockKind::Urban:
             case BlockKind::Park:
-                townBlock(mb, plan, world.settings(), far);
+                townBlock(mb, world, plan, world.settings(), far);
                 for (const Lot& lot : plan.lots)
                     if (lot.place != PlaceId::None)
                         buildPlaceGeometry(mb, world, lot, far ? LayerFar : LayerDetailed);

@@ -40,6 +40,8 @@ struct BuildingBox {
     bool farSide = false; // occluders: only its far walls hide things (see into it, not through it)
 };
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
+// The walls of an ordinary (not island-town) house on a house lot.
+void houseFootprint(const Lot& lot, glm::vec2& lo, glm::vec2& hi);
 
 // How tall a city lot's building is (floors) and whether it's a glass tower:
 // the same rolls the city builds it from.

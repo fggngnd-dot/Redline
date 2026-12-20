@@ -8,6 +8,7 @@
 #include "Island.h"
 #include "Random.h"
 #include "coast/CoastFeatures.h"
+#include "trees/CityGreen.h"
 #include "trees/Coast.h"
 #include "roads/RoadNetwork.h"
 #include "wild/WildCountry.h"
@@ -69,6 +70,10 @@ glm::vec2 wildGroundMin(const World& w, const BlockPlan& b)
 void wildTreeSpots(const World& w, const BlockPlan& b, std::vector<TreeSpot>& out)
 {
     out.clear();
+    if (b.kind == BlockKind::Urban || b.kind == BlockKind::Park || b.kind == BlockKind::Shore) {
+        cityTreeSpots(w, b, out); // street trees, yards, parks, the lakefront (trees/CityGreen.h)
+        return;
+    }
     if (b.kind != BlockKind::Rural)
         return;
     // The same draws, in the same order, as the countryside has always used

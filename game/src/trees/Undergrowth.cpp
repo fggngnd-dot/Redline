@@ -7,6 +7,8 @@
 #include "World.h"
 #include "coast/CoastFeatures.h"
 #include "trees/Coast.h"
+#include "trees/CityGreen.h"
+#include "trees/CityPlants.h"
 #include "trees/CoastPlants.h"
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
@@ -191,6 +193,8 @@ MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter)
         return d;
     }
     default:
+        if (int(plant) >= int(Plant::Hedge) && plant != Plant::Count)
+            return buildCityPlant(CityPlant(int(plant) - int(Plant::Hedge)), variant, season);
         if (int(plant) >= int(Plant::DuneGrass) && plant != Plant::Count)
             return buildCoastPlant(CoastPlant(int(plant) - int(Plant::DuneGrass)), variant, season);
         break;
@@ -201,6 +205,12 @@ MeshData buildPlant(Plant plant, int variant, Season season, bool needleLitter)
 void undergrowthSpots(const World& w, const BlockPlan& b, std::vector<PlantSpot>& out)
 {
     out.clear();
+    if (b.kind == BlockKind::Urban || b.kind == BlockKind::Park || b.kind == BlockKind::Shore) {
+        std::vector<TreeSpot> trees;
+        wildTreeSpots(w, b, trees);
+        cityPlantSpots(w, b, trees, out);
+        return;
+    }
     if (b.kind != BlockKind::Rural)
         return;
     const wild::WildCountry& wild = wild::wildCountry(w);
@@ -498,18 +508,26 @@ void UndergrowthField::draw(const glm::vec3& view, std::vector<redline::MeshInst
         const glm::vec2 c = (b.lo + b.hi) * 0.5f;
         const glm::vec3 wind = localWindAt({c.x, b.spots.front().base.y + 1.0f, c.y}, time, forcedWind);
         const glm::vec4 params(wind.x, wind.z, wind.y, 1024.0f);
+        // Clipped hedges and tight shrubs barely stir; ivy is fixed to its wall.
+        const glm::vec4 stiff(wind.x * 0.25f, wind.z * 0.25f, wind.y * 0.25f, 1024.0f);
+        const glm::vec4 still(wind.x * 0.04f, wind.z * 0.04f, wind.y * 0.04f, 1024.0f);
         for (const PlantSpot& s : b.spots) {
             const float d = glm::length(glm::vec2(s.base.x, s.base.z) - v);
-            // Small things go first: litter and tufts by 60 m, the rest by kRange.
-            const float range = s.plant == Plant::Litter || s.plant == Plant::Tuft ? 60.0f
-                                : s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass ? 80.0f
-                                                                                             : kRange;
+            // Small things go first: litter, tufts and crack weeds by 45-60 m, the rest by kRange.
+            const float range = s.plant == Plant::CrackWeed                                       ? 45.0f
+                                : s.plant == Plant::Litter || s.plant == Plant::Tuft             ? 60.0f
+                                : s.plant == Plant::Flowers || s.plant == Plant::Perennial       ? 70.0f
+                                : s.plant == Plant::DuneGrass || s.plant == Plant::Cordgrass     ? 80.0f
+                                                                                                 : kRange;
             if (d > range)
                 continue;
             const redline::Mesh* m = mesh(s);
             if (!m)
                 continue;
-            redline::MeshInstance mi{m, plantFrame(s), s.base, params};
+            const glm::vec4& sway = s.plant == Plant::Ivy                                       ? still
+                                    : s.plant == Plant::Hedge || s.plant == Plant::Foundation ? stiff
+                                                                                              : params;
+            redline::MeshInstance mi{m, plantFrame(s), s.base, sway};
             const float band = std::min(kFadeBand, range * 0.4f);
             if (d > range - band)
                 mi.fade = -std::clamp((d - (range - band)) / band, 0.0f, 0.999f); // thinning out

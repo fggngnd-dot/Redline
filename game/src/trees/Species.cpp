@@ -38,6 +38,16 @@ const char* speciesName(Species s)
     case Species::SaltCedar: return "salt-pruned red cedar";
     case Species::RedMangrove: return "red mangrove";
     case Species::Buttonwood: return "buttonwood";
+    case Species::HoneyLocust: return "honey locust";
+    case Species::Linden: return "littleleaf linden";
+    case Species::AmericanElm: return "American elm";
+    case Species::LondonPlane: return "London plane";
+    case Species::NorwayMaple: return "Norway maple";
+    case Species::CalleryPear: return "Callery pear";
+    case Species::Crabapple: return "crabapple";
+    case Species::Arborvitae: return "arborvitae";
+    case Species::BlueSpruce: return "Colorado blue spruce";
+    case Species::TreeOfHeaven: return "tree of heaven";
     default: return "tree";
     }
 }
@@ -45,8 +55,10 @@ const char* speciesName(Species s)
 bool isConifer(Species s)
 {
     return s == Species::WhitePine || s == Species::Spruce || s == Species::Hemlock || s == Species::RedCedar ||
-           s == Species::PitchPine || s == Species::SaltCedar;
+           s == Species::PitchPine || s == Species::SaltCedar || s == Species::Arborvitae || s == Species::BlueSpruce;
 }
+
+bool isCityTree(Species s) { return int(s) >= int(Species::HoneyLocust) && s != Species::Count; }
 
 bool isSaltPruned(Species s)
 {
@@ -64,6 +76,11 @@ const glm::vec3 kGold{3.6f, 1.75f, 0.35f};      // hickory, birch, cottonwood
 const glm::vec3 kRusset{2.4f, 0.9f, 0.45f};     // oaks
 const glm::vec3 kBrown{1.9f, 0.95f, 0.6f};      // oaks holding dead leaves into winter
 const glm::vec3 kTurning{1.6f, 1.2f, 0.6f};     // yellowing green
+const glm::vec3 kYellow{3.3f, 2.0f, 0.4f};      // linden, elm, Norway maple: clear butter yellow
+const glm::vec3 kWine{2.6f, 0.45f, 0.75f};      // Callery pear in November
+// Blossom: the leaf picture's dark green pushed up to white and to pink.
+const glm::vec3 kWhiteBloom{8.2f, 3.8f, 16.5f};
+const glm::vec3 kPinkBloom{9.0f, 2.6f, 13.5f};
 
 void broadSeason(SpeciesLook& L, Season season, glm::vec3 fall1, glm::vec3 fall2, bool holdsLeaves)
 {
@@ -191,9 +208,106 @@ SpeciesLook speciesLook(Species s, Season season)
         L.cardSize = 0.9f; L.leafCell = 3; L.leafTint = {0.95f, 1.05f, 0.95f}; L.leafTint2 = {1.15f, 1.2f, 1.15f};
         L.barkTint = {0.6f, 0.55f, 0.5f}; L.windswept = 0.4f;
         break;
+    // ---- Planted trees ----
+    case Species::HoneyLocust: // open, spreading, fine twice-cut leaves letting the sun through; thornless street form
+        L.height = 13.0f; L.clearTrunk = 0.32f; L.crownWidth = 0.4f; L.crownSquash = 0.7f; L.crownFlare = 0.3f;
+        L.leader = 0.3f; L.limbs = 5; L.limbRise = 0.85f; L.trunkGirth = 0.85f; L.lean = 0.3f; L.density = 0.55f;
+        L.cardSize = 0.85f; L.leafCell = 3; L.leafTint = {1.2f, 1.25f, 0.85f}; L.barkTint = {0.7f, 0.65f, 0.65f};
+        broadSeason(L, season, kGold * 1.05f, kYellow, false);
+        break;
+    case Species::Linden: // a dense, tidy cone; tiny heart-shaped leaves; yellow in fall
+        L.height = 12.0f; L.clearTrunk = 0.22f; L.crownWidth = 0.3f; L.crownSquash = 1.3f; L.crownFlare = -0.35f;
+        L.leader = 0.9f; L.limbs = 8; L.limbRise = 0.7f; L.trunkGirth = 0.9f; L.lean = 0.05f; L.density = 1.4f;
+        L.cardSize = 0.95f; L.leafCell = 0; L.leafTint = {0.95f, 1.05f, 0.95f};
+        broadSeason(L, season, kYellow, kGold, false);
+        break;
+    case Species::AmericanElm: // the vase: a short trunk splitting into upswept limbs that arch over at the top
+        L.height = 22.0f; L.clearTrunk = 0.3f; L.crownWidth = 0.4f; L.crownSquash = 0.8f; L.crownFlare = 0.6f;
+        L.leader = 0.05f; L.limbs = 5; L.limbRise = 1.45f; L.trunkGirth = 1.2f; L.lean = 0.2f; L.density = 0.85f;
+        L.cardSize = 1.1f; L.leafCell = 0; L.barkTint = {0.85f, 0.82f, 0.8f};
+        broadSeason(L, season, kYellow, kGold * 0.9f, false);
+        break;
+    case Species::LondonPlane: // big rounded crown of broad leaves; bark peels in cream, olive and grey patches
+        L.height = 20.0f; L.clearTrunk = 0.3f; L.crownWidth = 0.42f; L.crownSquash = 0.85f; L.crownFlare = 0.15f;
+        L.leader = 0.45f; L.limbs = 6; L.limbRise = 0.8f; L.trunkGirth = 1.3f; L.density = 1.0f; L.cardSize = 1.4f;
+        L.leafCell = 1; L.leafTint = {1.15f, 1.15f, 0.95f}; L.barkTint = {1.45f, 1.4f, 1.15f};
+        broadSeason(L, season, kBrown * 1.1f, kTurning, false);
+        break;
+    case Species::NorwayMaple: // a dense round dark dome, the shade that kills the lawn under it
+        L.height = 15.0f; L.clearTrunk = 0.22f; L.crownWidth = 0.42f; L.crownSquash = 0.85f; L.crownFlare = 0.0f;
+        L.leader = 0.55f; L.limbs = 7; L.limbRise = 0.9f; L.trunkGirth = 1.05f; L.density = 1.5f; L.leafCell = 1;
+        L.leafTint = {0.85f, 0.95f, 0.8f};
+        broadSeason(L, season, kYellow * 1.05f, kYellow * 0.85f, false);
+        if (season == Season::EarlyFall) L.leafTint2 = L.leafTint; // turns late, all at once
+        break;
+    case Species::CalleryPear: // a tight upright oval; a cloud of white flowers before the leaves
+        L.height = 10.0f; L.clearTrunk = 0.2f; L.crownWidth = 0.3f; L.crownSquash = 1.35f; L.crownFlare = -0.2f;
+        L.leader = 0.2f; L.limbs = 8; L.limbRise = 1.35f; L.trunkGirth = 0.8f; L.lean = 0.05f; L.density = 1.35f;
+        L.cardSize = 0.9f; L.leafCell = 1;
+        broadSeason(L, season, kWine * 0.8f, kGreen, false);
+        if (season == Season::Spring) { L.leafTint = kWhiteBloom; L.leafTint2 = kWhiteBloom * 0.85f; L.density *= 1.15f; }
+        if (season == Season::LateFall) { L.bare = false; L.leafTint = kWine; L.leafTint2 = kOrange * 0.8f; L.leafShare = 0.75f; }
+        break;
+    case Species::Crabapple: // low, wide, twiggy; pink blossom in spring, small red apples into winter
+        L.height = 6.5f; L.clearTrunk = 0.2f; L.crownWidth = 0.48f; L.crownSquash = 0.8f; L.crownFlare = 0.25f;
+        L.leader = 0.1f; L.limbs = 7; L.limbRise = 0.75f; L.trunkGirth = 0.8f; L.lean = 0.45f; L.density = 1.1f;
+        L.cardSize = 0.8f; L.leafCell = 3; L.barkTint = {0.75f, 0.65f, 0.6f};
+        broadSeason(L, season, kGold * 0.8f, kOrange * 0.85f, false);
+        if (season == Season::Spring) { L.leafTint = kPinkBloom; L.leafTint2 = kWhiteBloom * 0.9f; }
+        break;
+    case Species::Arborvitae: // a slim, dense column of flat scale-leaf sprays; bronzes a little in winter
+        L.conifer = true; L.height = 6.0f; L.coniferWidth = 0.13f; L.droop = -0.05f; L.whorlGap = 0.03f;
+        L.topRound = 0.3f; L.sprayWidth = 0.9f; L.leafCell = 3; L.leafTint = {0.8f, 0.95f, 0.62f}; L.sprayDark = 0.85f;
+        L.pineBark = true; L.barkTint = {1.0f, 0.75f, 0.6f};
+        if (season == Season::Winter) L.leafTint = {1.05f, 0.85f, 0.5f};
+        break;
+    case Species::BlueSpruce: // a stiff, symmetrical spire, silver-blue needles to the ground
+        L.conifer = true; L.height = 13.0f; L.coniferWidth = 0.24f; L.droop = 0.1f; L.whorlGap = 0.045f;
+        L.sprayWidth = 0.48f; L.leafCell = 2; L.leafTint = {0.95f, 1.15f, 1.75f}; L.sprayDark = 1.0f; L.pineBark = true;
+        break;
+    case Species::TreeOfHeaven: // fast, gawky, few thick limbs ending in tufts of long leaves; grows out of anything
+        L.height = 14.0f; L.clearTrunk = 0.35f; L.crownWidth = 0.36f; L.crownSquash = 0.75f; L.crownFlare = 0.35f;
+        L.leader = 0.15f; L.limbs = 4; L.limbRise = 1.0f; L.trunkGirth = 0.85f; L.lean = 0.7f; L.density = 0.6f;
+        L.cardSize = 1.1f; L.leafCell = 0; L.leafTint = {1.1f, 1.15f, 0.85f}; L.barkTint = {1.15f, 1.12f, 1.05f};
+        broadSeason(L, season, kTurning * 1.1f, kGold * 0.7f, false);
+        break;
     default: break;
     }
     return L;
+}
+
+float leafShare(Species s, int day)
+{
+    if (isConifer(s) || s == Species::RedMangrove || s == Species::Buttonwood)
+        return 1.0f;
+    // Leaf-out window, drop window (days of the year), and what's left on in winter.
+    struct Calendar { int out0, out1, drop0, drop1; float kept; };
+    Calendar c{110, 135, 278, 303, 0.0f}; // most: late April to mid May; early October to the end of the month
+    switch (s) {
+    case Species::SilverMaple: c = {100, 125, 274, 301, 0.0f}; break;
+    case Species::Cottonwood: c = {105, 130, 268, 298, 0.0f}; break;
+    case Species::PaperBirch: c = {108, 132, 271, 298, 0.0f}; break;
+    case Species::WhiteOak:
+    case Species::RedOak: c = {121, 145, 298, 349, 0.12f}; break; // marcescent: some brown leaves all winter
+    case Species::BurOak: c = {125, 148, 295, 340, 0.06f}; break;
+    case Species::HoneyLocust: c = {125, 150, 268, 298, 0.0f}; break;
+    case Species::TreeOfHeaven: c = {118, 140, 268, 293, 0.0f}; break;
+    case Species::NorwayMaple: c = {105, 128, 298, 319, 0.0f}; break; // green to late October, then all at once
+    case Species::LondonPlane: c = {115, 140, 293, 329, 0.0f}; break;
+    case Species::CalleryPear: c = {95, 118, 305, 339, 0.0f}; break;  // blossom in early April, red into late November
+    case Species::Linden:
+    case Species::Crabapple: c = {108, 130, 283, 309, 0.0f}; break;
+    case Species::AmericanElm: c = {110, 133, 278, 305, 0.0f}; break;
+    default: break;
+    }
+    const float d = float(std::clamp(day, 1, 365));
+    auto ramp = [](float x, float a, float b) {
+        const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    if (d < float(c.drop0)) // spring: the oaks' last dead leaves go as the buds break, then the new leaves fill out
+        return std::max(c.kept * (1.0f - ramp(d, float(c.out0) - 10.0f, float(c.out0))), ramp(d, float(c.out0), float(c.out1)));
+    return glm::mix(1.0f, c.kept, ramp(d, float(c.drop0), float(c.drop1)));
 }
 
 Species coastSpecies(const World& world, glm::vec3 g, float pick)

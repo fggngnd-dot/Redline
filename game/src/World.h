@@ -137,6 +137,10 @@ struct BlockPlan {
     float x0, z0, x1, z1;  // the block inside its roads (world metres)
     uint64_t seed = 0;
     std::vector<Lot> lots;
+    // Empty plots (no building): an old foundation, gravel and rubble gone
+    // over to weeds, sumac and tree of heaven (trees/CityGreen.h). Not in
+    // `lots`, so nothing else builds, staffs or breaks anything there.
+    std::vector<Lot> vacant;
     LandmarkId landmark = LandmarkId::None;
     CoastTown coastTown = CoastTown::None; // an island town: its own houses
 };
