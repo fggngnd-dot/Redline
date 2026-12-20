@@ -79,6 +79,9 @@ public:
     // column of water about 8-10 m straight up out of the stub, breaking up
     // into drops that rain back over a few metres round it. Call each frame.
     void hydrantGeyser(const glm::vec3& stub, float dt);
+    // A surcharged sewer pushing up out of a manhole (storm floods): a boiling dome of
+    // brown water, strength 0..1 (a bulge .. a fountain over a metre high).
+    void manholeSurge(const glm::vec3& hole, float strength, float dt);
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);

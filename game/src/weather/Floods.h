@@ -48,6 +48,7 @@ struct FloodGround {
     float height = 0.0f;
     FloodBed kind = FloodBed::Ground;
     float level = -1.0f; // Lake: the water's own level there (the lake's, a stream's)
+    bool rough = false;  // only the terrain and the road plan (the collision isn't loaded yet): look again later
 };
 
 // A manhole pushing water up out of a surcharged sewer.
@@ -132,6 +133,7 @@ private:
     std::vector<float> m_silt;
     std::vector<FloodBed> m_kind;
     std::vector<uint8_t> m_manhole;
+    std::vector<uint8_t> m_rough;
     std::vector<FloodGeyser> m_geysers;
     float m_acc = 0.0f;
     float m_rainUsed = 0.0f, m_drainFree = 1.0f, m_surcharge = 0.0f;

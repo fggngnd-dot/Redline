@@ -62,6 +62,7 @@ void FloodField::clear()
     m_silt.clear();
     m_kind.clear();
     m_manhole.clear();
+    m_rough.clear();
     m_geysers.clear();
     m_acc = 0.0f;
     m_wetFor = 0.0f;
@@ -83,6 +84,7 @@ void FloodField::sampleCell(int x, int z)
     const int wx = int(std::floor(p.x / kCell)), wz = int(std::floor(p.y / kCell));
     m_manhole[i] = (g.kind == FloodBed::Street && hashCell(wx, wz) % 211u == 0u) ? 1 : 0;
     m_lake[i] = g.level;
+    m_rough[i] = g.rough ? 1 : 0;
     if (g.kind == FloodBed::Lake)
         m_h[i] = std::max(0.0f, g.level - m_b[i]);
 }
@@ -102,6 +104,7 @@ void FloodField::place(glm::vec2 focus)
     m_silt.assign(n, 0.3f);
     m_kind.assign(n, FloodBed::Unknown);
     m_manhole.assign(n, 0);
+    m_rough.assign(n, 0);
     for (int z = 0; z < kN; ++z)
         for (int x = 0; x < kN; ++x)
             sampleCell(x, z);
@@ -118,7 +121,7 @@ void FloodField::shift(int dx, int dz)
     std::vector<float> b(n), lake(n, kWaterLevel), h(n, 0.0f), fl(n, 0.0f), fr(n, 0.0f), ft(n, 0.0f), fb(n, 0.0f), silt(n, 0.3f);
     std::vector<glm::vec2> v(n, glm::vec2(0.0f));
     std::vector<FloodBed> kind(n, FloodBed::Unknown);
-    std::vector<uint8_t> man(n, 0), fresh(n, 1);
+    std::vector<uint8_t> man(n, 0), rough(n, 0), fresh(n, 1);
     for (int z = 0; z < kN; ++z)
         for (int x = 0; x < kN; ++x) {
             const int ox = x + dx, oz = z + dz;
@@ -126,11 +129,11 @@ void FloodField::shift(int dx, int dz)
                 continue;
             const int i = idx(x, z), o = idx(ox, oz);
             b[i] = m_b[o], lake[i] = m_lake[o], h[i] = m_h[o], fl[i] = m_fL[o], fr[i] = m_fR[o], ft[i] = m_fT[o], fb[i] = m_fB[o];
-            v[i] = m_v[o], silt[i] = m_silt[o], kind[i] = m_kind[o], man[i] = m_manhole[o];
+            v[i] = m_v[o], silt[i] = m_silt[o], kind[i] = m_kind[o], man[i] = m_manhole[o], rough[i] = m_rough[o];
             fresh[i] = 0;
         }
     m_b.swap(b), m_lake.swap(lake), m_h.swap(h), m_fL.swap(fl), m_fR.swap(fr), m_fT.swap(ft), m_fB.swap(fb);
-    m_v.swap(v), m_silt.swap(silt), m_kind.swap(kind), m_manhole.swap(man);
+    m_v.swap(v), m_silt.swap(silt), m_kind.swap(kind), m_manhole.swap(man), m_rough.swap(rough);
     m_origin += glm::vec2(float(dx), float(dz)) * kCell;
     for (int z = 0; z < kN; ++z)
         for (int x = 0; x < kN; ++x)
@@ -172,12 +175,13 @@ void FloodField::lookAgain(int budget)
     const int n = kN * kN;
     for (int k = 0; k < n && budget > 0; ++k) {
         m_lookCursor = (m_lookCursor + 1) % n;
-        if (m_kind[m_lookCursor] != FloodBed::Unknown)
+        if (m_kind[m_lookCursor] != FloodBed::Unknown && !m_rough[m_lookCursor])
             continue;
-        const float level = m_b[m_lookCursor] + m_h[m_lookCursor];
-        sampleCell(m_lookCursor % kN, m_lookCursor / kN);
-        if (m_kind[m_lookCursor] != FloodBed::Lake)
-            m_h[m_lookCursor] = std::max(0.0f, level - m_b[m_lookCursor]); // keep the water's level
+        const int i = m_lookCursor;
+        const float oldH = m_h[i], level = m_b[i] + oldH;
+        sampleCell(i % kN, i / kN);
+        if (m_kind[i] != FloodBed::Lake)
+            m_h[i] = oldH > 0.0f ? std::max(0.0f, level - m_b[i]) : 0.0f; // keep the water's level
         --budget;
     }
 }

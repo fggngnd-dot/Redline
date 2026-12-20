@@ -489,6 +489,7 @@ private:
     std::unordered_map<uint32_t, float> m_carFlooded;
     std::unordered_map<uint64_t, glm::vec4> m_floodBlocks;
     std::vector<uint32_t> m_drownedEngines;
+    std::unordered_set<uint32_t> m_hydrolocked; // cars whose engines drowned (for good)
     void stepFloods();
     std::unordered_map<uint32_t, float> m_tornadoKnocked; // pedestrian id -> game time knocked down by the wind
     float m_tornadoShockIn = 0.0f, m_tornadoHurt = 0.0f;

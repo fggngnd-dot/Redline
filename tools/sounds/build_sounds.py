@@ -178,6 +178,14 @@ SOUNDS = [
     ('weather/hail_car', 'loop', [T(594271, 6.0, 42.0)]),      # hail on a car's roof and windscreen (wipers going)
     ('weather/hail_ground', 'loop', [T(851610, 38.0, 68.0)]),  # a hailstorm outside: stones on roofs, cars, the street
     ('weather/hail_window', 'loop', [T(516087, 8.0, 34.0)]),   # rain and hail against a window (heard indoors)
+    # Flash floods (storm damage SD4): a flooded street pouring into a storm drain (Roland R-05 on the
+    # sidewalk), a river in flood after a cloudburst, rain water running down a gutter (LA), water
+    # surging out under a manhole cover, and a car driving through a burst water main (London).
+    ('weather/flood_street', 'loop', [T(258187, 60.0, 100.0)]),
+    ('weather/flood_torrent', 'loop', [T(436576, 0.3, 9.7)]),
+    ('weather/flood_gutter', 'loop', [T(467181, 2.0, 40.0)]),
+    ('weather/manhole_surge', 'loop', [T(583301, 5.0, 45.0)]),
+    ('weather/flood_car_splash', 'hit', [T(381698, 2.8, 8.0)]),
     ('weather/thunder_near', 'thunder', [T(572432, 1.5, 15.0), T(572432, 92.5, 110.0), T(796529, 33.5, 47.0),
                                          T(796529, 47.5, 60.0), T(376828, 89.5, 104.0), T(376828, 103.5, 118.0)]),
     ('weather/thunder_far', 'thunder', [T(572432, 69.5, 84.0), T(572432, 116.5, 130.0), T(572432, 167.5, 182.0),

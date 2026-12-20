@@ -328,6 +328,11 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | weather/hail_car | [Hail Storm.wav](https://freesound.org/people/AinzOoalGown041/sounds/594271/) | AinzOoalGown041 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/hail_ground | [Hail Storm](https://freesound.org/people/codgold2/sounds/851610/) | codgold2 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | weather/hail_window | [Heavy rain and hail spring storm hitting window.wav](https://freesound.org/people/nickmaysoundmusic/sounds/516087/) | nickmaysoundmusic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_street | [Storm Drain](https://freesound.org/people/martialway47/sounds/258187/) | martialway47 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_torrent | [Flooded river.wav](https://freesound.org/people/deleted_user_8803593/sounds/436576/) | deleted_user_8803593 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_gutter | [FIELD_LA Rain_Park_Water in gutter_01.wav](https://freesound.org/people/WilliamJMeyer/sounds/467181/) | WilliamJMeyer | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/manhole_surge | [FX SaSc Heavy Water Splashes Canalisation Manhole Cover Splashing Close.wav](https://freesound.org/people/Profispiesser/sounds/583301/) | Profispiesser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| weather/flood_car_splash | [16_Car driving through burst water main on Wilton Way.MP3](https://freesound.org/people/bengomori/sounds/381698/) | bengomori | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard | [River boat with outboard engine (at a constant speed)](https://freesound.org/people/nomadas/sounds/690161/) | nomadas | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/outboard_onboard | [outboard motor boat onboard high speed.flac](https://freesound.org/people/kyles/sounds/637744/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | boats/idle | [fishing boat idle rumbly engine and wood flopping on left India.flac](https://freesound.org/people/kyles/sounds/451396/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

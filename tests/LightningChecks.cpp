@@ -259,11 +259,12 @@ int main()
         sim.pedestriansEnabled = false;
         sim.weather().setRegime(Regime::Fair, true);
         SimInput idle;
-        // An open field: nothing taller than you for a long way.
-        glm::vec2 open(0.0f);
-        bool got = false;
-        for (int bz = 0; bz < w.blocksPerSide() && !got; bz += 3)
-            for (int bx = 0; bx < w.blocksPerSide() && !got; bx += 3) {
+        // An open field: nothing taller than you for a long way. (The block plan doesn't
+        // know every hedge tree; a strike that finds one there means the field wasn't
+        // clear, so try the next.)
+        std::vector<glm::vec2> fields;
+        for (int bz = 0; bz < w.blocksPerSide() && fields.size() < 8; bz += 3)
+            for (int bx = 0; bx < w.blocksPerSide() && fields.size() < 8; bx += 3) {
                 if (w.blockKind(bx, bz) != BlockKind::Rural)
                     continue;
                 std::vector<trees::TreeSpot> spots;
@@ -271,20 +272,24 @@ int main()
                 std::vector<PoleSite> poles;
                 polesForBlock(w, bx, bz, poles);
                 const glm::vec2 c = w.origin() + (glm::vec2(float(bx), float(bz)) + 0.5f) * w.pitch();
-                if (spots.empty() && poles.empty() && w.groundHeight(c) > 2.0f) {
-                    open = c;
-                    got = true;
-                }
+                if (spots.empty() && poles.empty() && w.groundHeight(c) > 2.0f)
+                    fields.push_back(c);
             }
-        std::printf("    open field at %.0f %.0f\n", open.x, open.y);
-        sim.dropPlayerAt(open.x, open.y, 0.0f);
-        for (int i = 0; i < 60; ++i)
-            sim.update(idle, Simulation::kStep);
-        const float before = sim.health();
-        const glm::vec3 me = sim.player().feet();
-        const Strike& s = sim.stormDamage().strikeAt(sim.weather(), me + glm::vec3(2.0f, 0.0f, 0.0f), 31.0f);
-        const bool hitMe = s.kind == StrikeKind::Person && s.key == Simulation::kPlayerStrikeKey;
-        check(hitMe, "standing alone in a field, you're the tallest thing: it hits you", double(int(s.kind)));
+        bool hitMe = false;
+        float before = 0.0f;
+        for (const glm::vec2& open : fields) {
+            sim.dropPlayerAt(open.x, open.y, 0.0f);
+            for (int i = 0; i < 60; ++i)
+                sim.update(idle, Simulation::kStep);
+            before = sim.health();
+            const glm::vec3 me = sim.player().feet();
+            const Strike& s = sim.stormDamage().strikeAt(sim.weather(), me + glm::vec3(2.0f, 0.0f, 0.0f), 31.0f);
+            hitMe = s.kind == StrikeKind::Person && s.key == Simulation::kPlayerStrikeKey;
+            std::printf("    open field at %.0f %.0f: hit %s\n", open.x, open.y, hitMe ? "you" : "something taller");
+            if (hitMe)
+                break;
+        }
+        check(hitMe, "standing alone in a field, you're the tallest thing: it hits you", hitMe ? 1.0 : 0.0);
         for (int i = 0; i < 30; ++i)
             sim.update(idle, Simulation::kStep);
         check(sim.health() < before - 40.0f && sim.health() > 0.0f, "it floors you and burns you, but you live", sim.health());

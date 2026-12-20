@@ -1583,6 +1583,39 @@ LitOut LitPS(LitVSOut i)
         // Shop signs: printed, and lit from inside after dark.
         emissive = albedo * lerp(0.3, 2.4, gNightLights);
         roughness = 0.3;
+    } else if (i.mat == MAT_WATER && (drawFlags(drawParams) & 8192u) != 0u) {
+        // Flood water (storm damage SD4): shallow, brown with silt and running. Colour r
+        // = silt (0 clear .. 1 thick brown), g = depth (m, to 1); uv = the flow (m/s).
+        float silt = saturate(i.rawColor.r);
+        float deep = saturate(i.rawColor.g);
+        float2 flow = i.uv;
+        float spd = length(flow);
+        float fade = 1.0 / (1.0 + dist * 0.012);
+        // Ripples carried along by the current: two copies a half cycle apart, each
+        // dragged downstream and faded out before it has gone far (a flow map).
+        float ph1 = frac(gTime * 0.35), ph2 = frac(gTime * 0.35 + 0.5);
+        float w1 = 1.0 - abs(ph1 * 2.0 - 1.0);
+        float2 g1 = waveGrad(P.xz * 0.8 - flow * ph1 * 2.2);
+        float2 g2 = waveGrad(P.xz * 0.8 - flow * ph2 * 2.2 + 13.7);
+        float2 g = lerp(g2, g1, w1) * (0.06 + 0.22 * min(spd, 2.5)) +
+                   waveGrad(P.xz * 0.21 + float2(gTime * 0.04, -gTime * 0.03)) * 0.05;
+        // Standing waves and boils where it runs fast and deep.
+        g += waveGrad(P.xz * 2.3 - flow * gTime * 0.6) * 0.12 * smoothstep(1.0, 3.0, spd) * fade;
+        N = normalize(float3(-g.x * fade, 1.0, -g.y * fade));
+        // Thin water lets the road show through (dark, wet); from ~20 cm it's opaque silty brown.
+        float3 mud = lerp(float3(0.060, 0.058, 0.050), float3(0.175, 0.130, 0.080), silt);
+        albedo = lerp(albedo * 0.35, mud, smoothstep(0.0, 0.22, deep));
+        // Foam and scum in streaks along the current (stretched with it), denser in fast water.
+        float2 dir = spd > 0.05 ? flow / spd : float2(1.0, 0.0);
+        float2 fq = float2(dot(P.xz, dir) - gTime * spd * 0.9, dot(P.xz, float2(-dir.y, dir.x)));
+        float streak = valueNoise(float2(fq.x * 0.35, fq.y * 2.6)) * 0.65 + valueNoise(fq * float2(1.3, 6.0)) * 0.35;
+        float foam = smoothstep(0.62, 0.82, streak) * smoothstep(0.5, 2.2, spd) * (0.4 + 0.6 * silt);
+        albedo = lerp(albedo, float3(0.42, 0.38, 0.31), foam * 0.8);
+        roughness = lerp(0.03 + 0.04 * min(spd, 2.0), 0.6, foam);
+        metal = 0.0;
+        f0s = 0.02;
+        mirror = 0.9 * (1.0 - foam);
+        textured = false;
     } else if (i.mat == MAT_WATER) {
         // The flat far water gives way to the moving wave patch round the camera
         // (troughs reach below the still level now the waves are real size).

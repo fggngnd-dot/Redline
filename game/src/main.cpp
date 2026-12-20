@@ -107,6 +107,7 @@
 #include "Grass.h"
 #include "trees/TreeField.h"
 #include "weather/StormDamageView.h"
+#include "weather/FloodView.h"
 #include "trees/Impostors.h"
 #include "trees/Rocks.h"
 #include "trees/Undergrowth.h"
@@ -317,6 +318,8 @@ bool writeRadioDemo(const std::string& path)
 //   --fell-pole FRAME          storm damage: at FRAME the nearest utility pole comes down with its wires (lands at once)
 //   --tornado X Z EF [SECS]    a tornado (EF 0-5) touches down at world X Z under a supercell, warned for, lasting SECS
 //   --hail MM                  hail of MM mm (19 quarters, 44 golf balls, 70 baseballs) everywhere, whatever the weather
+//   --flood [MM]               a flash flood: the sewers this full (ground storage, default 110 mm) under a cloudburst
+//   --flood-cut-pumps          ... and the expressway trench pumps lose power
 //   --strike X Z [KA]          a lightning flash comes down at world X Z (peak current KA, default rolled): it finds the
 //                              tallest thing in reach; with --screenshot-at it strikes the frame before the first shot
 //                              (default: as long as its rating's track), moving east-north-east
@@ -568,6 +571,8 @@ struct Options {
     float tornadoAt[4] = {0.0f, 0.0f, 2.0f, -1.0f};
     bool strike = false;       // --strike X Z [KA]
     float hail = -1.0f;        // --hail MM
+    float flood = -1.0f;       // --flood [STORAGE]: sewers this full (mm of ground storage) and a cloudburst
+    bool floodNoPumps = false; // --flood-cut-pumps: the trench pump stations lose power
     float strikeAt[3] = {0.0f, 0.0f, -1.0f};
     bool sirens = false;       // --sirens
     float gustAt[4] = {0.0f, 0.0f, 45.0f, 220.0f};
@@ -1191,6 +1196,12 @@ Options parseOptions(int argc, char** argv)
             o.tornadoAt[2] = std::strtof(argv[++i], nullptr);
             if (i + 1 < argc && argv[i + 1][0] != '-')
                 o.tornadoAt[3] = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--flood")) {
+            o.flood = 110.0f;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                o.flood = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--flood-cut-pumps")) {
+            o.floodNoPumps = true;
         } else if (!std::strcmp(argv[i], "--hail") && i + 1 < argc) {
             o.hail = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--strike") && i + 2 < argc) {
@@ -1776,6 +1787,7 @@ int run(int argc, char** argv)
     std::unique_ptr<redline::Mesh> breathPuffMesh;
     sandbox::destruction::DestructionView destructionView;
     sandbox::weather::StormDamageView stormView; // trees, poles and wires a storm brought down
+    sandbox::weather::FloodView floodView;       // flash floods (SD4)
     std::unordered_set<uint32_t> weaAlerted;      // tornado warnings this phone has already alerted for
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -3041,6 +3053,24 @@ int run(int argc, char** argv)
                           [&](int v) {
                               static const float sizes[] = {-1.0f, 10.0f, 25.0f, 44.0f, 70.0f};
                               sim.weather().hailOverride = sizes[std::clamp(v, 0, 4)];
+                          });
+            dev.addChoice("WORLD", "Flash flood",
+                          "The sewers this full under a cloudburst: streets fill kerb to kerb, the sunk expressway "
+                          "becomes a lake, manhole lids lift. Cars that drive in drown their engines.",
+                          {"The storms decide", "Sewers full (60 mm)", "Overwhelmed (90 mm)", "Hundred-year storm (130 mm)", "+ pumps lose power"},
+                          [&] {
+                              const float s = sim.floods().storageOverride;
+                              return s < 0.0f ? 0 : s < 75.0f ? 1 : s < 110.0f ? 2 : sim.floods().pumpsPowered ? 3 : 4;
+                          },
+                          [&](int v) {
+                              static const float full[] = {-1.0f, 60.0f, 90.0f, 130.0f, 130.0f};
+                              sandbox::weather::FloodField& F = sim.floods();
+                              F.storageOverride = full[std::clamp(v, 0, 4)];
+                              F.rainOverride = v == 0 ? -1.0f : 90.0f;
+                              if (v == 4)
+                                  F.pumpsPowered = [](glm::vec2) { return false; };
+                              else
+                                  F.pumpsPowered = [&sim](glm::vec2 p) { return sim.grid().powered(p); };
                           });
             dev.addButton("WORLD", "Lightning strikes near me",
                           "A ground flash comes down 40-150 m away: it takes the tallest thing in reach (a tree, a pole, a roof, "
@@ -5005,6 +5035,27 @@ int run(int argc, char** argv)
                           s.split ? ", split it" : "", s.transformer ? ", blew the transformer" : "");
             redline::log::info(msg);
         }
+        if (frame == 0 && opt.flood >= 0.0f) {
+            sim.floods().storageOverride = opt.flood;
+            sim.floods().rainOverride = 90.0f;
+            if (opt.floodNoPumps)
+                sim.floods().pumpsPowered = [](glm::vec2) { return false; };
+        }
+        if (opt.flood >= 0.0f && !opt.screenshots.empty() && frame + 2 == opt.screenshots.front().first) {
+            glm::vec2 at(0.0f);
+            const float deep = sim.floods().deepest(&at);
+            const glm::vec3 me = sim.player().feet();
+            char msg[200];
+            std::snprintf(msg, sizeof msg, "Flood: %.0f m3 lying, deepest %.2f m at %.0f %.0f, %.2f m at the player, %zu manholes surging, %d corners wet",
+                          sim.floods().volume(), deep, at.x, at.y, sim.floods().depthAt({me.x, me.z}), sim.floods().geysers().size(),
+                          floodView.wetCorners());
+            redline::log::info(msg);
+        }
+        for (const uint32_t id : sim.takeDrownedEngines()) {
+            char msg[96];
+            std::snprintf(msg, sizeof msg, "Flood: car %u sucked water into its engine (hydrolocked)", id);
+            redline::log::info(msg);
+        }
         if (frame == 0 && opt.hail >= 0.0f) {
             sim.weather().hailOverride = opt.hail;
             if (!opt.screenshots.empty())
@@ -5373,6 +5424,33 @@ int run(int argc, char** argv)
             {
                 const glm::vec2 w = sim.stormDamage().windAt(sim.weather(), viewPos);
                 stormView.update(paused ? 0.0f : dt, glm::vec3(w.x, 0.0f, w.y));
+            }
+            floodView.update(sim.floods(), paused ? 0.0f : dt);
+            if (!paused && dt > 0.0f && sim.floods().active()) {
+                const sandbox::weather::FloodField& F = sim.floods();
+                // Surcharged sewers pushing water up out of the manholes.
+                for (const sandbox::weather::FloodGeyser& g : F.geysers())
+                    if (glm::distance(glm::vec2(viewPos.x, viewPos.z), g.at) < 140.0f)
+                        combatView.manholeSurge(glm::vec3(g.at.x, F.levelAt(g.at), g.at.y), g.strength, dt);
+                // Cars pushing through it: a bow wave off the front, sheets off the sides.
+                for (const auto& c : sim.cars().cars()) {
+                    const auto& vs = c->vehicle->state();
+                    const float speed = glm::length(glm::vec2(vs.velocity.x, vs.velocity.z));
+                    if (speed < 2.0f || glm::distance(vs.position, viewPos) > 80.0f)
+                        continue;
+                    const glm::vec3 fwd = c->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    const glm::vec3 nose = vs.position + fwd * 2.2f;
+                    const float d = F.depthAt({nose.x, nose.z});
+                    if (d < 0.06f)
+                        continue;
+                    static float acc = 0.0f;
+                    acc += dt * 14.0f;
+                    if (acc >= 1.0f) {
+                        acc -= std::floor(acc);
+                        combatView.waterSplash(glm::vec3(nose.x, F.levelAt({nose.x, nose.z}), nose.z), vs.velocity * 0.6f,
+                                               std::min(3.0f, d * speed * 0.35f));
+                    }
+                }
             }
             if (chasing)
                 chase.kick(kick.x, kick.y);
@@ -6205,6 +6283,7 @@ int run(int argc, char** argv)
                 };
                 const sandbox::weather::WeatherHere hereWx = sim.weather().at(viewPos);
                 stormView.drawHail(hereWx.hail, hereWx.temperature, viewPos, paused ? 0.0f : dt, hailGround, instances);
+                floodView.draw(sim.floods(), viewPos, instances);
             }
             undergrowth.setSeason(sandbox::trees::seasonForMonth(sim.weather().month()));
             undergrowth.update(*world.world, viewPos, warming ? (frame + 1 == opt.warmup ? 100000 : 0) : 3);

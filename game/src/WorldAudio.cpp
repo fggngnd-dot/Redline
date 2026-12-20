@@ -377,6 +377,7 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_alarmBell->gain = 0.0f;
     m_device.add(m_alarmBell);
     m_spark = bank.takes("power/spark");
+    m_floodSplash = bank.takes("weather/flood_car_splash");
     m_treeCrack = bank.takes("weather/tree_crack");
     m_treeFall = bank.takes("weather/tree_fall");
     if (ClipPtr hum = bank.get("power/hum")) {
@@ -467,6 +468,10 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
         m_hailCar = loop("weather/hail_car", 2.0f);
         m_hailGround = loop("weather/hail_ground", 7.0f);
         m_hailWindow = loop("weather/hail_window", 4.0f);
+        m_floodStreet = loop("weather/flood_street", 3.0f);
+        m_floodTorrent = loop("weather/flood_torrent", 1.0f);
+        m_floodGutter = loop("weather/flood_gutter", 6.0f);
+        m_manholeSurge = loop("weather/manhole_surge", 2.0f);
         m_stormWind = loop("weather/wind_storm", 9.0f);
         m_twSirenNear = loop("weather/siren_near", 0.0f);
         m_twSirenFar = loop("weather/siren_far", 11.0f);
@@ -519,7 +524,7 @@ WorldAudio::~WorldAudio()
     if (m_jetFire)
         m_device.remove(m_jetFire.get());
     for (auto* v : {&m_siren, &m_sirenFar, &m_geigerStorm, &m_siteBed, &m_hydrantGush, &m_excavator, &m_framing, &m_rainLight, &m_rainHeavy,
-                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_hailCar, &m_hailGround, &m_hailWindow, &m_stormWind, &m_twSirenNear,
+                    &m_rainLeaves, &m_rainRoof, &m_rainWindow, &m_hailCar, &m_hailGround, &m_hailWindow, &m_floodStreet, &m_floodTorrent, &m_floodGutter, &m_manholeSurge, &m_stormWind, &m_twSirenNear,
                     &m_twSirenFar, &m_tornadoRush, &m_tornadoRoar})
         if (*v)
             m_device.remove(v->get());
@@ -928,6 +933,74 @@ float WorldAudio::rainGain() const
     return g;
 }
 
+void WorldAudio::floodSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, float through, float cutoff,
+                             float rate)
+{
+    auto set = [&](const std::shared_ptr<redline::audio::LoopVoice>& v, float g) {
+        if (v) {
+            v->gain = std::clamp(g, 0.0f, 1.5f);
+            v->cutoffHz = cutoff;
+        }
+    };
+    const weather::FloodField& F = sim.floods();
+    if (!F.active()) {
+        for (const auto* v : {&m_floodStreet, &m_floodTorrent, &m_floodGutter, &m_manholeSurge})
+            set(*v, 0.0f);
+        return;
+    }
+    // What's round us: water lying within ~25 m (how much, how fast), and the strongest
+    // current within ~60 m (a trench or underpass running like a river).
+    float sum = 0.0f, speed = 0.0f, torrent = 0.0f, thin = 0.0f;
+    int n = 0;
+    for (float dz = -60.0f; dz <= 60.0f; dz += 4.0f)
+        for (float dx = -60.0f; dx <= 60.0f; dx += 4.0f) {
+            const glm::vec2 p(listener.x + dx, listener.z + dz);
+            const float d = F.depthAt(p);
+            const float r = std::sqrt(dx * dx + dz * dz);
+            if (d <= 0.0f || r > 60.0f)
+                continue;
+            const float v = glm::length(F.flowAt(p));
+            torrent = std::max(torrent, smooth(0.4f, 2.5f, d * v) / (1.0f + (r / 22.0f) * (r / 22.0f)));
+            if (r < 25.0f) {
+                sum += d;
+                speed += v * d;
+                thin += d < 0.05f ? 1.0f : 0.0f;
+                ++n;
+            }
+        }
+    const float area = 3.14159f * 25.0f * 25.0f / 16.0f; // samples in the near circle
+    const float lying = sum / area;                      // mean depth round us
+    const float moving = sum > 0.0f ? speed / sum : 0.0f;
+    const float street = smooth(0.01f, 0.12f, lying) * (0.45f + 0.55f * smooth(0.15f, 1.2f, moving));
+    set(m_floodStreet, street * 0.9f * through);
+    set(m_floodTorrent, torrent * 1.1f * through);
+    // Rain running off along the kerbs: a thin film, still raining.
+    set(m_floodGutter, smooth(4.0f, 35.0f, rate) * smooth(2.0f, 20.0f, thin) * (1.0f - 0.7f * street) * 0.7f * through);
+    // The nearest manhole pushing water up.
+    float surge = 0.0f;
+    for (const weather::FloodGeyser& g : F.geysers()) {
+        const float r = glm::distance(g.at, glm::vec2(listener.x, listener.z));
+        surge = std::max(surge, (0.3f + 0.7f * g.strength) / (1.0f + (r / 9.0f) * (r / 9.0f)));
+    }
+    set(m_manholeSurge, surge * 1.2f * through);
+    // Cars ploughing through deep water: a whoosh of spray (each a few seconds apart).
+    m_floodSplashIn -= 1.0f / 60.0f;
+    if (m_floodSplashIn <= 0.0f && !m_floodSplash.empty()) {
+        for (const auto& c : sim.cars().cars()) {
+            const auto& vs = c->vehicle->state();
+            const float v = glm::length(glm::vec2(vs.velocity.x, vs.velocity.z));
+            if (v < 4.0f || glm::distance(vs.position, listener) > 90.0f)
+                continue;
+            const float d = F.depthAt({vs.position.x, vs.position.z});
+            if (d < 0.1f)
+                continue;
+            oneShot(m_floodSplash, vs.position, std::min(1.2f, 0.4f + d * v * 0.08f), 0.9f + 0.2f * unit(m_seed), listener, right, 160.0f);
+            m_floodSplashIn = 2.2f;
+            break;
+        }
+    }
+}
+
 void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener, const glm::vec3& right, const AmbienceMix& mix,
                                bool indoors, bool inCar)
 {
@@ -965,6 +1038,7 @@ void WorldAudio::weatherSounds(const Simulation& sim, const glm::vec3& listener,
             (*v)->pitch = 0.9f + 0.2f * smooth(10.0f, 50.0f, here.hail);
     set(m_stormWind, smooth(8.0f, 24.0f, wind) * (0.9f + 0.4f * here.gustFront) * through, cutoff);
     tornadoSounds(sim, listener, right, through, cutoff);
+    floodSounds(sim, listener, right, (indoors ? 0.25f : 1.0f) * through, cutoff, rate);
     // Thunder: each flash's crack and roll reaches us at the speed of sound.
     const float now = wx.clock();
     if (m_thunderClock < 0.0f || now < m_thunderClock)

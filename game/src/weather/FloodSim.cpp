@@ -6,12 +6,15 @@
 
 #include "Island.h"
 #include "roads/RoadNetwork.h"
+#include "vehicles/softbody/CrashSystem.h"
 #include "water/BoatHull.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Body/BodyInterface.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <unordered_map>
 
@@ -116,8 +119,7 @@ void Simulation::stepFloods()
                 g.kind = weather::FloodBed::Paved;
             else
                 g.kind = weather::FloodBed::Ground;
-            if (!hit.hit)
-                g.kind = weather::FloodBed::Unknown;
+            g.rough = !hit.hit; // terrain and the road plan only, for now
             return g;
         };
         F.pumpsPowered = [this](glm::vec2 p) { return !m_grid || m_grid->powered(p); };
@@ -140,6 +142,10 @@ void Simulation::stepFloods()
     }
     if (!F.active()) {
         m_carFlooded.clear();
+        // Engines that drowned stay dead after the water's gone.
+        for (const auto& car : m_cars->cars())
+            if (car->vehicle && !m_hydrolocked.empty() && m_hydrolocked.count(car->id))
+                car->vehicle->setEnginePower(0.0f);
         return;
     }
 
@@ -174,6 +180,11 @@ void Simulation::stepFloods()
     for (const auto& car : m_cars->cars()) {
         if (!car->vehicle)
             continue;
+        if (!m_hydrolocked.empty() && m_hydrolocked.count(car->id)) {
+            car->vehicle->setEnginePower(0.0f);
+            if (car->crash)
+                car->crash->seized = true;
+        }
         const glm::vec3 pos = car->current.position;
         if (!F.covers({pos.x, pos.z}))
             continue;
@@ -222,9 +233,11 @@ void Simulation::stepFloods()
         }
         // Water in through the door seals once it's over the sills.
         // (A car afloat fills in a minute or three, settles, and sinks nose first.)
-        const float sill = 0.2f;
+        // Water finds the door seals, vents and the holes in the floor pan as soon as
+        // the floor is under: most cars are full and going down in one to two minutes.
+        const float sill = 0.1f;
         if (wet > sill)
-            cabin = std::min(1.0f, cabin + kStep * (wet - sill) / 30.0f);
+            cabin = std::min(1.0f, cabin + kStep * (0.006f + (wet - sill) / 22.0f));
         // Drag: the hull against the water moving past it (both ways: the current pushes
         // a floating car, and driving in fast throws up a bow wave that stops you hard).
         const glm::vec3 v3 = car->vehicle->state().velocity;
@@ -252,7 +265,12 @@ void Simulation::stepFloods()
             // A bow wave at speed lifts the water at the grille.
             const float bow = std::min(0.35f, speed * speed * 0.012f);
             if (atNose + bow > intake) {
+                // Hydrolock: water doesn't compress, the rods bend. Dead for good (the crash
+                // model's own engine state says so too, so nothing brings it back).
                 car->vehicle->setEnginePower(0.0f);
+                if (car->crash)
+                    car->crash->seized = true;
+                m_hydrolocked.insert(car->id);
                 m_drownedEngines.push_back(car->id);
             }
         }

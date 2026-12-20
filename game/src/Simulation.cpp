@@ -2368,6 +2368,7 @@ void Simulation::makeDestruction()
     if (m_floods)
         m_floods->clear();
     m_carFlooded.clear();
+    m_hydrolocked.clear();
     m_stormOutages = 0;
     m_spans = std::make_unique<destruction::SpanSystem>(*m_physics, m_world);
     m_spans->collisionPending = [this](redline::ChunkCoord c) { return m_collision->rebuilding(c); };
