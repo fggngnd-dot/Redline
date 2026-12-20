@@ -89,10 +89,36 @@ phone is out those keys belong to it, so nothing else fires.
 Signal depends on where you are: full bars downtown, fewer out in the country, on the lake and high up,
 none underground. Holding the phone while driving is a $75 ticket if the police see it. Every ring,
 buzz and tap is a real recording (CC0, credited in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md)).
-Camera, news, social apps, rideshare and car delivery come in later milestones.
+News, social apps, rideshare and car delivery come in later milestones.
 
 ![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
 ![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
+
+### Camera and photos
+
+Open **Cam** and the screen becomes the phone's camera: Teo raises the phone in both hands and you see
+through its lens, with the grid, focus box and shutter button over the picture. Nothing else of the HUD
+gets in the shot.
+
+- **Shoot**: left click or Enter (A on a pad). A flash, the real shutter sound, and the picture is saved.
+- **Zoom**: Up and Down or the mouse wheel, 1x to 4x on the back camera.
+- **Filters**: Left and Right: Natural, Golden, Lake, Faded, Mono and Noir, shown live as you frame.
+- **Selfie**: F (Y on a pad) flips to the front camera. Teo turns round, holds the phone out at arm's
+  length and smiles; Up and Down pick a pose (smile, peace sign, thumbs up, pointing at the lens, a
+  tough look with a fist, a wave). Move the mouse to swing the angle round him. (For now the head tilt
+  and face come through in the photo, but the free hand's gesture mostly sits just out of the frame;
+  the animation rework fixes that.)
+- The camera only opens on foot: get out of the car first.
+
+Every photo is a real JPEG file in your Photos folder, `%APPDATA%\Redline\Photos` on Windows (next to the
+saves folder), named by the in-game date and time, so you can open them, share them or set one as your
+desktop. **Pix** is the gallery: a grid of thumbnails, newest first. Open one to see it full size with the
+date, time and street it was taken on and the filter used; Left and Right flip through them, and Enter
+twice deletes one (from the folder too).
+
+![The back camera with the Golden filter, framing the street](docs/screenshots/phone-camera.jpg)
+![A selfie Teo took with the Plumm Ego's front camera](docs/screenshots/phone-selfie.jpg)
+![Pix: the photo full size, with when and where it was taken](docs/screenshots/phone-photo.jpg)
 
 ## Water and boats
 
@@ -1001,6 +1027,7 @@ press Ctrl+F5 again in Visual Studio.
 | N (hold, driving) | Cinematic camera: auto-directed angles on your car (tracking, long lens up the road, chase, hood, bumper) |
 | Up arrow (D-pad up) | Take out the phone (on foot or driving); Up again answers a ringing call |
 | Arrows, Enter, Backspace (D-pad, A, B) | With the phone out: move, open, back. Backspace on the home screen puts it away |
+| Left click or Enter (A), F (Y) | In the phone's camera: take a photo, flip to the selfie camera. Arrows pick the filter and the zoom or selfie pose |
 
 On foot:
 

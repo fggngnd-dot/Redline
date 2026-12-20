@@ -24,6 +24,7 @@ add_library(RedlineEngine STATIC
     src/Frustum.cpp
     src/LocalLights.cpp
     src/Graphics.cpp
+    src/Image.cpp
     src/Mesh.cpp
     src/MeshBuilder.cpp
     src/Model.cpp

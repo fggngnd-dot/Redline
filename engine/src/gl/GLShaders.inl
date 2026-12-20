@@ -2561,10 +2561,14 @@ constexpr const char* kOverlayFragment = R"GLSL(
 in vec2 vUv;
 in vec4 vColor;
 uniform sampler2D uOverlayImage;
+uniform sampler2D uOverlayPictures; // full-colour pictures (uv.x >= 2)
 out vec4 fragColor;
 void main()
 {
-    fragColor = vColor * texture(uOverlayImage, vUv).r;
+    if (vUv.x >= 2.0)
+        fragColor = vec4(texture(uOverlayPictures, vec2(vUv.x - 2.0, vUv.y)).rgb * vColor.rgb, vColor.a);
+    else
+        fragColor = vColor * texture(uOverlayImage, vUv).r;
 }
 )GLSL";
 
