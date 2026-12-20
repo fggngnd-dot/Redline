@@ -773,6 +773,7 @@ struct Options {
     float fuelLevel = -1.0f;            // --fuel F: the car's tank at F (0..1) at the start
     int atPump = -1, pumpCar = 0;       // --at-pump SITE [PUMP SIDE]: on foot at a pump, a car (--pump-car MODEL) at it
     int atPumpPump = 0, atPumpSide = 1;
+    bool pumpCam = false;               // --pump-cam: the camera on the filler, nozzle and hose
     int refuelSteps = -1;               // --refuel-demo F: from frame F, walk the whole fill (pay, grade, lift, pump, hang)
     long storePickAt = -1;
     int storePick = 0;
@@ -1313,6 +1314,8 @@ Options parseOptions(int argc, char** argv)
                 o.atPumpPump = std::atoi(argv[++i]);
                 o.atPumpSide = std::atoi(argv[++i]) < 0 ? -1 : 1;
             }
+        } else if (!std::strcmp(argv[i], "--pump-cam")) {
+            o.pumpCam = true;
         } else if (!std::strcmp(argv[i], "--pump-car") && i + 1 < argc) {
             o.pumpCar = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--refuel-demo") && i + 1 < argc) {
@@ -4470,10 +4473,32 @@ int run(int argc, char** argv)
             if (window.wasKeyPressed(redline::Key::P))
                 places->teleportNext(sim);
         }
+        if (opt.pumpCam && frame >= 3 && sim.cars().lastCarId) {
+            // Screenshot helper (shops S1): from behind the car's quarter, on the pump's side,
+            // looking at the filler, the nozzle in it and the hose up to the dispenser.
+            for (const auto& c : sim.cars().cars())
+                if (c->id == sim.cars().lastCarId) {
+                    const sandbox::fuel::TankSpec spec = sandbox::fuel::tankSpecFor(sandbox::carCatalogue()[size_t(c->model)]);
+                    const glm::vec3 filler = sandbox::fuel::Refuel::fillerOf(*c, spec);
+                    const glm::vec3 out = c->current.rotation * glm::vec3(float(spec.fillerSide), 0.0f, 0.0f);
+                    const glm::vec3 back = c->current.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+                    camera.position = filler + out * 1.15f + back * 2.3f + glm::vec3(0.0f, 0.55f, 0.0f);
+                    const glm::vec3 look = filler + out * 0.45f + glm::vec3(0.0f, 0.1f, 0.0f) - back * 0.6f;
+                    const glm::vec3 d = look - camera.position;
+                    camera.yaw = glm::degrees(std::atan2(d.x, -d.z));
+                    camera.pitch = glm::degrees(std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))));
+                    flying = true;
+                    shotCam = true;
+                }
+        }
         if (frame == 2 && opt.atPump >= 0 && !flying) {
             if (sandbox::Car* c = sandbox::fuel::Refuel::parkAtPump(sim, opt.atPump, opt.atPumpPump, opt.atPumpSide, opt.pumpCar)) {
+                const glm::vec3 f = sandbox::fuel::Refuel::fillerOf(*c, sandbox::fuel::tankSpecFor(sandbox::carCatalogue()[size_t(c->model)]));
+                char where[200];
+                std::snprintf(where, sizeof where, " (car at %.1f %.1f %.1f, filler at %.1f %.1f %.1f)", double(c->current.position.x),
+                              double(c->current.position.y), double(c->current.position.z), double(f.x), double(f.y), double(f.z));
                 redline::log::info("Parked car " + std::to_string(c->id) + " at a pump of " +
-                                   world.world->fuelSites()[size_t(opt.atPump) % world.world->fuelSites().size()].name);
+                                   world.world->fuelSites()[size_t(opt.atPump) % world.world->fuelSites().size()].name + where);
                 faceCameraBehindPlayer();
             }
         }
@@ -4743,7 +4768,7 @@ int run(int argc, char** argv)
         }
         // Filling up: at a pump or a gas station's counter E, N/M and Backspace work the pump.
         sandbox::fuel::RefuelInput refuelIn;
-        if (!flying) {
+        if (!flying || shotCam) {
             refuelIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
             refuelIn.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
             refuelIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
