@@ -154,6 +154,19 @@ std::string SuspectDescription::text(float time) const
     return out;
 }
 
+std::string shortLook(const SuspectDescription& d) {
+    const std::string& sex = d.get(Trait::Sex);
+    const std::string who = sex == "female" ? "woman" : sex == "male" ? "man" : "suspect";
+    std::string top = d.get(Trait::Top);
+    if (top.empty())
+        top = d.get(Trait::Shirt);
+    if (top.empty())
+        return sex.empty() ? std::string() : who;
+    const char c = top[0];
+    const bool vowel = c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+    return who + " in " + (vowel ? "an " : "a ") + top;
+}
+
 SuspectDescription witnessed(const SuspectDescription& truth, float distance, bool saw, int callers, uint32_t seed,
                              float time)
 {

@@ -138,6 +138,7 @@ jobs:
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
+            @{ name = "teo-phone-flexagram"; args = "--textures 512 --city-news 1 --phone 2 --phone-app flexagram" }, # the city talking (P3): a night's news from the city log, Flexagram's feed with its drawn pictures
             @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
             @{ name = "teo-gear-wheel"; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
             @{ name = "teo-binoculars"; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder

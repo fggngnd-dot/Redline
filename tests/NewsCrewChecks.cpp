@@ -115,7 +115,7 @@ bool findHouseBlock(const World& w, glm::vec2 near, int& bx, int& bz, int skip =
     return false;
 }
 
-int events(CityEvent::Kind k)
+int eventCount(CityEvent::Kind k)
 {
     int n = 0;
     for (const auto& e : g_events)
@@ -254,8 +254,8 @@ int main()
                   lines >= 4, "signed off for the station", lines);
         check(broll, "B-roll shot on the shoulder between live shots", broll);
         check(city.onlookersWaving() - lookers >= 1, "people gathered behind the shot", city.onlookersWaving() - lookers);
-        check(youWalkedIn && onCamera && events(CityEvent::Kind::OnTheNews) >= 1, "walked into the shot: you're on TV",
-              events(CityEvent::Kind::OnTheNews));
+        check(youWalkedIn && onCamera && eventCount(CityEvent::Kind::OnTheNews) >= 1, "walked into the shot: you're on TV",
+              eventCount(CityEvent::Kind::OnTheNews));
         check(generator > 0.01f, "the generator heard by the truck", generator);
         check(overhead || compressor > 0.01f, "the mast's compressor heard as it went up", compressor);
         check(mastDownFirst, "the mast down before the truck moved", mastDownFirst);
@@ -336,7 +336,7 @@ int main()
     freshScene(sim);
     {
         const glm::vec3 me = sim.player().feet();
-        const int footage = events(CityEvent::Kind::Footage);
+        const int footage = eventCount(CityEvent::Kind::Footage);
         sim.services().wanted().crime(3, me, sim.time(), {}, true);
         city.scheduledRuns = true;
         const float took = run(sim, 120.0f, [&] { return city.newsChopper().phase == NewsChopper::Phase::Orbit; });
@@ -357,8 +357,8 @@ int main()
         check(sees, "the camera on you", sees);
         check(rotor > 0.01f, "its blades heard from below", rotor);
         // The police lose you (no officer about): the station's pictures put them back on you.
-        check(events(CityEvent::Kind::Footage) > footage, "the police watching its live pictures", events(CityEvent::Kind::Footage) - footage);
-        check(events(CityEvent::Kind::OnTheNews) >= 2, "you're told you're on TV", events(CityEvent::Kind::OnTheNews));
+        check(eventCount(CityEvent::Kind::Footage) > footage, "the police watching its live pictures", eventCount(CityEvent::Kind::Footage) - footage);
+        check(eventCount(CityEvent::Kind::OnTheNews) >= 2, "you're told you're on TV", eventCount(CityEvent::Kind::OnTheNews));
         sim.services().wanted().clear();
         bool gone = false;
         run(sim, 150.0f, [&] {

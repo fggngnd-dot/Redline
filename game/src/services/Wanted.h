@@ -78,6 +78,9 @@ struct SuspectDescription {
     bool empty() const;
 };
 
+// The few words a headline uses: "man in a red bomber jacket" ("" when nothing's known).
+std::string shortLook(const SuspectDescription& d);
+
 // What one witness standing `distance` metres away could make out (`saw`:
 // false if they only heard it). `seed` varies who notices what.
 SuspectDescription witnessed(const SuspectDescription& truth, float distance, bool saw, int callers, uint32_t seed,

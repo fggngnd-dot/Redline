@@ -191,6 +191,7 @@
 #include "phone/PhoneView.h"
 #include "gear/GearView.h"
 #include "phone/PhoneWorld.h"
+#include "phone/Social.h"
 #include "story/Missions.h"
 #include "story/SaveGame.h"
 #include "story/StoryState.h"
@@ -426,6 +427,8 @@ bool writeRadioDemo(const std::string& path)
 //                              (thread: Ma's texts)
 //   --phone-shoot FRAME        the phone's camera takes a photo at FRAME (with --phone-app camera or selfie)
 //   --phone-then APP FRAME     switch the phone to APP (gallery, photo, camera...) at FRAME, e.g. after --phone-shoot
+//   --city-news FRAME          at FRAME, a night's news: a shooting and a manhunt round Teo, a crash, the city's
+//                              chatter, all published at once (news, squawk, flexagram screenshots)
 //   --phone-pose N             the selfie pose (phone::SelfiePose: 0 smile, 1 peace, 2 thumbs up, 3 point, 4 tough, 5 wave)
 //   --phone-filter N           the camera filter (phone::photoFilters order)
 //   --phone-ring FRAME         Ma calls at FRAME (--phone-answer: he picks up a second later)
@@ -729,6 +732,7 @@ struct Options {
     long phoneShootAt = -1;
     std::string phoneThenApp;
     long phoneThenAt = -1;
+    long cityNewsAt = -1;
     int phonePose = -1, phoneFilter = -1;
     bool hasOrbit = false;
     float orbit[3] = {0, 0, 0};
@@ -1199,6 +1203,8 @@ Options parseOptions(int argc, char** argv)
         } else if (!std::strcmp(argv[i], "--phone-then") && i + 2 < argc) {
             o.phoneThenApp = argv[++i];
             o.phoneThenAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--city-news") && i + 1 < argc) {
+            o.cityNewsAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--phone-pose") && i + 1 < argc) {
             o.phonePose = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--phone-filter") && i + 1 < argc) {
@@ -2395,6 +2401,9 @@ int run(int argc, char** argv)
     // Teo's phone (phone/Phone.h): Up arrow / D-pad up.
     sandbox::phone::Phone phone;
     sandbox::phone::PhoneView phoneView(opt.mute ? nullptr : audio.get());
+    // The city talking: the news, Squawk and Flexagram (phone/Social.h), from the city's log.
+    sandbox::phone::Social social;
+    phone.social = &social;
     phoneView.setPhotoDirectory(sandbox::phone::photoDirectory());
     phoneView.loadHud();
     sandbox::phone::PhoneProp phoneProp;
@@ -2435,8 +2444,9 @@ int run(int argc, char** argv)
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
         loot.reset(); // a new game: nothing taken, nothing carried
-        places->saveExtra = [&sim, &phone, &gearSys, &loot](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &social, &gearSys, &loot](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            social.save(f);                  // the news and the feeds
             for (const std::string& l : gearSys.kit().save())
                 f << l << "\n";             // his equipment: what he owns, charge, what he has on
             loot.save(f);                    // valuables taken, the haul
@@ -2450,12 +2460,13 @@ int run(int argc, char** argv)
             sim.heroes().save(f);            // cooling towers, stacks and water towers brought down
             sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
+            sim.cityEvents().save(f);        // what the city knows happened (the news, posts, detectives)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
             sim.encounters().save(f);        // street events: how each has gone (helped, took advantage, walked on)
         };
-        places->loadExtra = [&sim, &phone, &gearSys, &loot](const std::string& line) {
-            if (phone.loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
+        places->loadExtra = [&sim, &phone, &social, &gearSys, &loot](const std::string& line) {
+            if (phone.loadLine(line) || social.loadLine(line) || sim.cityEvents().loadLine(line) || gearSys.kit().load(line) || loot.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -5306,6 +5317,88 @@ int run(int argc, char** argv)
                 phone.notify("911", a.banner);
                 redline::log::info("[phone] 911: " + a.banner);
             }
+            // The city talking about itself (phone/Social.h): the news, Squawk, Flexagram.
+            {
+                namespace ev = sandbox::events;
+                sandbox::phone::SocialContext sc;
+                sc.time = sim.time();
+                sc.hour = phoneCtx.hour;
+                sc.date = phoneCtx.date;
+                sc.teo = sim.playerCar() ? sim.playerCar()->current.position : pl.feet();
+                static std::string placeHere;
+                static float placeAt = -1e9f;
+                if (std::abs(sim.time() - placeAt) > 1.0f) { // the street changes slowly: once a game second
+                    placeHere = sandbox::services::radioPlace(*world.world, sc.teo);
+                    placeAt = sim.time();
+                }
+                sc.place = placeHere;
+                sc.wanted = phoneCtx.wanted;
+                sc.driving = inVehicle;
+                {
+                    using R = sandbox::weather::Regime;
+                    const sandbox::weather::WeatherSystem& w = sim.weather();
+                    sc.temperature = w.temperatureAt(sc.teo);
+                    const bool cold = sc.temperature < 1.0f;
+                    switch (w.regime()) {
+                    case R::Fair: sc.weather = "clear"; break;
+                    case R::Overcast: sc.weather = "overcast"; break;
+                    case R::Showery:
+                    case R::Rainy: sc.weather = cold ? "snow" : "rain"; break;
+                    case R::Thunderstorms:
+                    case R::Squall:
+                    case R::Tropical: sc.weather = "storm rain"; break;
+                    case R::Fog: sc.weather = "fog"; break;
+                    case R::LakeEffect: sc.weather = cold ? "lake effect snow" : "rain"; break;
+                    case R::Blizzard: sc.weather = "blizzard snow"; break;
+                    default: sc.weather = "clear"; break;
+                    }
+                }
+                {
+                    const int doy = sim.hunting().date().dayOfYear;
+                    sc.month = std::clamp(1 + (doy - 1) * 12 / 365, 1, 12);
+                }
+                if (frame == opt.cityNewsAt) {
+                    // A night's worth of news round Teo, for screenshots and the CI frame.
+                    ev::CityEventLog& log = sim.cityEvents();
+                    const sandbox::SuspectDescription d = sim.describePlayer();
+                    auto add = [&](ev::Kind k, glm::vec3 at, float ago, const char* what, int sev, int stars, int callers, bool teo) {
+                        ev::CityEvent e;
+                        e.kind = k;
+                        e.incident = 0xDE000000u + uint32_t(k) * 16u + uint32_t(callers);
+                        e.position = at;
+                        e.time = sim.time() - ago;
+                        e.hour = phoneCtx.hour - ago / 120.0f;
+                        e.place = sandbox::services::radioPlace(*world.world, at);
+                        e.what = what;
+                        e.severity = sev;
+                        e.stars = stars;
+                        e.callers = callers;
+                        e.player = teo;
+                        if (teo) {
+                            e.suspect = d.text(sim.time());
+                            e.look = sandbox::shortLook(d);
+                            e.outfitHash = sandbox::memory::outfitHash(d);
+                        }
+                        log.record(e);
+                    };
+                    add(ev::Kind::Crash, sc.teo + glm::vec3(420.0f, 0.0f, -310.0f), 600.0f, "a bad crash", 2, 0, 2, false);
+                    add(ev::Kind::Fight, sc.teo + glm::vec3(-260.0f, 0.0f, 180.0f), 420.0f, "someone beaten up", 2, 0, 1, false);
+                    add(ev::Kind::Shooting, sc.teo + glm::vec3(35.0f, 0.0f, 20.0f), 150.0f, "shots fired", 3, 0, 5, true);
+                    add(ev::Kind::Manhunt, sc.teo + glm::vec3(20.0f, 0.0f, 10.0f), 90.0f, "a manhunt", 2, 3, 0, true);
+                    social.seedForTest(sc, 14);
+                    social.publishAllForTest(log, sc, phone);
+                }
+                sandbox::phone::SocialOutput so;
+                social.step(sim.cityEvents(), sc, phone, so);
+                for (const sandbox::phone::Sighting& sg : so.sightings) {
+                    // The police (and, once they read it, the detectives) get a fresh fix on him.
+                    sim.logSighting(sg.where, sg.source);
+                    const int leads = sim.reportSighting(sg.where, sg.source); // the detectives' open cases in the same clothes
+                    if (leads > 0)
+                        redline::log::info("[phone] the post gave detectives a lead on " + std::to_string(leads) + " case(s)");
+                    redline::log::info("[phone] sighting from " + sg.source + " at " + sandbox::services::radioPlace(*world.world, sg.where));
+                }
+            }
             pl.phoneRaise = phone.raise();
             pl.phoneAtEar = phone.onCall() || (phone.call().state == sandbox::phone::CallState::Ended && phone.raise() > 0.0f &&
                                                phone.screen() == sandbox::phone::Screen::Call);
@@ -7757,6 +7850,10 @@ int run(int argc, char** argv)
                 gearPhoto = false;
                 p.when = phoneCtx.date + ", " + sandbox::phone::clockText(phoneCtx.hour);
                 p.place = sandbox::services::radioPlace(*world.world, sim.player().feet());
+                p.located = true;
+                p.x = sim.player().feet().x;
+                p.z = sim.player().feet().z;
+                p.takenAt = sim.time();
                 redline::image::Rgba img;
                 img.width = renderer.capture.width;
                 img.height = renderer.capture.height;

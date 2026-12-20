@@ -21,6 +21,7 @@
 namespace sandbox::phone {
 
 class PhoneView;
+enum class Art : uint8_t; // phone/Social.h
 // "9:05 PM".
 std::string clockText(float hour);
 // Where photos go: REDLINE_PHOTO_DIR, else a Photos folder beside the saves
@@ -70,6 +71,10 @@ private:
     void drawBanners(glm::ivec2 size, const Phone& phone, float s);
     void drawCaption(glm::ivec2 size, float s);
     void drawViewfinder(glm::ivec2 size, const Phone& phone, float s);
+    // The news and the social apps (phone/Social.h), under the status bar from `y`.
+    void drawSocial(const Phone& phone, const PhoneContext& ctx, glm::vec2 scrAt, glm::vec2 scr, float y, float a, float s);
+    void drawArt(Art art, uint32_t seed, glm::vec2 at, glm::vec2 size, float a);
+    int thumbSlot(const std::string& file) const; // the atlas slot holding a photo's thumbnail (-1: none)
     // Draws slot `slot` of the picture image's thumbnails (false: not loaded).
     bool drawThumb(int slot, glm::vec2 at, float side, float alpha);
     const redline::image::Rgba& thumbnail(const std::string& file);

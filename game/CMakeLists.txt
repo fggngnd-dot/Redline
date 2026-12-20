@@ -299,6 +299,8 @@ add_library(RedlineGame STATIC
     src/places/PlaceCatalog.h
     src/places/PlaceDesign.cpp
     src/places/PlaceDesign.h
+    src/events/CityEvents.cpp
+    src/events/CityEvents.h
     src/gear/Entry.cpp
     src/gear/Entry.h
     src/gear/Gear.cpp
@@ -324,6 +326,8 @@ add_library(RedlineGame STATIC
     src/phone/PhoneView.cpp
     src/phone/PhoneView.h
     src/phone/PhoneWorld.cpp
+    src/phone/Social.cpp
+    src/phone/Social.h
     src/phone/PhoneWorld.h
     src/places/PlaceSystem.cpp
     src/places/PlaceSystem.h

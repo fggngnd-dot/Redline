@@ -1,4 +1,5 @@
 #include "phone/PhoneView.h"
+#include "phone/Social.h"
 
 #include "story/SaveGame.h"
 
@@ -405,6 +406,14 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
                 badge = phone.unreadTexts();
             if (list[i].screen == Screen::Contacts)
                 badge = phone.missedCalls();
+            if (phone.social) {
+                if (list[i].screen == Screen::News)
+                    badge = std::min(99, phone.social->unreadNews());
+                if (list[i].screen == Screen::Squawk)
+                    badge = std::min(99, phone.social->newPosts(Network::Squawk));
+                if (list[i].screen == Screen::Flexagram)
+                    badge = std::min(99, phone.social->newPosts(Network::Flexagram));
+            }
             if (badge > 0) {
                 m_hud.disc(c + glm::vec2(27.0f * s, -27.0f * s), 12.0f * s, Rgba{0.9f, 0.15f, 0.15f, a});
                 m_hud.text(std::to_string(badge), c + glm::vec2(27.0f * s, -21.0f * s), 18.0f * s, Rgba::white(a), TextAlign::Center);
@@ -636,14 +645,29 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
         m_hud.setFont(0);
         m_hud.text(std::to_string(int(photos.size()) - v) + " / " + std::to_string(photos.size()), {left + width, scrAt.y + 70.0f * s},
                    18.0f * s, dim, TextAlign::Right);
-        if (phone.confirmingDelete()) {
-            const glm::vec2 b(left, scrAt.y + scr.y - 118.0f * s);
-            roundRect(m_hud, b, {width, 52.0f * s}, 12.0f * s, Rgba{0.8f, 0.12f, 0.12f, a});
-            m_hud.text("ENTER AGAIN TO DELETE", b + glm::vec2(width * 0.5f, 34.0f * s), 22.0f * s, Rgba::white(a), TextAlign::Center);
+        if (ph.posted)
+            m_hud.text("ON FLEXAGRAM", {left + width, ty}, 16.0f * s, hex(0xf58529, a), TextAlign::Right);
+        if (phone.photoMenu() >= 0) {
+            // The menu, sliding up from the bottom.
+            const auto rows = Phone::photoMenuRows();
+            const float rh = 50.0f * s;
+            glm::vec2 b(left - 6.0f * s, scrAt.y + scr.y - 52.0f * s - rh * float(rows.size()) - 12.0f * s);
+            roundRect(m_hud, b, {width + 12.0f * s, rh * float(rows.size()) + 12.0f * s}, 16.0f * s, Rgba{0.12f, 0.12f, 0.14f, 0.96f * a});
+            for (size_t i = 0; i < rows.size(); ++i) {
+                const glm::vec2 r0 = b + glm::vec2(6.0f * s, 6.0f * s + rh * float(i));
+                if (int(i) == phone.photoMenu())
+                    roundRect(m_hud, r0, {width, rh - 4.0f * s}, 12.0f * s, i == 1 ? Rgba{0.8f, 0.12f, 0.12f, a} : Rgba{0.3f, 0.32f, 0.38f, a});
+                const bool done = i == 0 && ph.posted;
+                m_hud.text(done ? "Post to Flexagram again" : rows[i], r0 + glm::vec2(width * 0.5f, 32.0f * s), 21.0f * s,
+                           i == 1 && int(i) != phone.photoMenu() ? Rgba{1.0f, 0.45f, 0.42f, a} : Rgba::white(a), TextAlign::Center);
+            }
         }
         break;
     }
-    default: break;
+    default:
+        if (socialApp(screen))
+            drawSocial(phone, ctx, scrAt, scr, y, a, s);
+        break;
     }
 
     // A note on the screen itself (the banners are hidden while it's in the hand).
@@ -672,7 +696,13 @@ void PhoneView::drawPhone(glm::ivec2 size, const Phone& phone, const PhoneContex
     else if (screen == Screen::Home)
         hint = "ARROWS   ENTER OPEN   BACKSPACE PUT AWAY";
     else if (screen == Screen::Photo)
-        hint = phone.confirmingDelete() ? "ENTER DELETE   BACKSPACE KEEP" : "LEFT RIGHT BROWSE   ENTER DELETE   BACKSPACE BACK";
+        hint = phone.photoMenu() >= 0 ? "UP DOWN   ENTER PICK   BACKSPACE CLOSE" : "LEFT RIGHT BROWSE   ENTER MENU   BACKSPACE BACK";
+    else if (screen == Screen::Article)
+        hint = "UP DOWN SCROLL   BACKSPACE BACK";
+    else if (screen == Screen::Squawk || screen == Screen::Flexagram)
+        hint = "UP DOWN   ENTER LIKE / POST   BACKSPACE BACK";
+    else if (screen == Screen::Compose || screen == Screen::Caption)
+        hint = "UP DOWN   ENTER POST   BACKSPACE CANCEL";
     else
         hint = "ARROWS   ENTER SELECT   BACKSPACE BACK";
     if (!hint.empty() && at.y + body.y + 30.0f * s < float(size.y))
@@ -858,8 +888,20 @@ void PhoneView::updatePictures(redline::Renderer& renderer, const Phone& phone)
         first = std::max(0, (cur / 3 - 3) * 3);
     }
     std::vector<std::string> want;
-    for (int slot = 0; slot < kThumbCols * kThumbRows && first + slot < n; ++slot)
-        want.push_back(photos[size_t(n - 1 - (first + slot))].file);
+    if (phone.social && (phone.screen() == Screen::Flexagram || phone.screen() == Screen::Caption)) {
+        // Flexagram: the photo being posted, and Teo's posts round the cursor.
+        if (const Photo* p = phone.social->pendingPhoto())
+            want.push_back(p->file);
+        const auto feed = phone.social->feed(Network::Flexagram);
+        const int from = std::max(0, phone.cursor() - 4);
+        for (int i = from; i < int(feed.size()) && int(want.size()) < kThumbCols * kThumbRows; ++i)
+            if (feed[size_t(i)]->teo && !feed[size_t(i)]->photo.empty() &&
+                std::find(want.begin(), want.end(), feed[size_t(i)]->photo) == want.end())
+                want.push_back(feed[size_t(i)]->photo);
+    } else {
+        for (int slot = 0; slot < kThumbCols * kThumbRows && first + slot < n; ++slot)
+            want.push_back(photos[size_t(n - 1 - (first + slot))].file);
+    }
     std::string view;
     if (phone.screen() == Screen::Photo && phone.viewedPhoto() >= 0 && phone.viewedPhoto() < n)
         view = photos[size_t(phone.viewedPhoto())].file;
@@ -902,6 +944,534 @@ bool PhoneView::drawThumb(int slot, glm::vec2 at, float side, float alpha)
     const glm::vec2 uv1 = uv0 + glm::vec2(float(kThumb) / float(kAtlasW), float(kThumb) / float(kAtlasH));
     m_hud.picture(at, {side, side}, uv0, uv1, Rgba::white(alpha));
     return true;
+}
+
+// ---- The news and the social apps (phone/Social.h) ------------------------------------
+
+namespace {
+
+std::string thousands(int n)
+{
+    if (n >= 10000)
+        return std::to_string(n / 1000) + "K";
+    if (n >= 1000) {
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%d,%03d", n / 1000, n % 1000);
+        return buf;
+    }
+    return std::to_string(n);
+}
+
+uint32_t mix(uint32_t h)
+{
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return h;
+}
+
+float unit(uint32_t seed, int k) { return float(mix(seed + uint32_t(k) * 0x9e3779b9u) % 1000u) / 1000.0f; }
+
+} // namespace
+
+int PhoneView::thumbSlot(const std::string& file) const
+{
+    for (size_t i = 0; i < m_slotFiles.size(); ++i)
+        if (m_slotFiles[i] == file)
+            return int(i);
+    return -1;
+}
+
+// An NPC's picture, drawn from shapes (they post a lot; we don't ship their photos).
+void PhoneView::drawArt(Art art, uint32_t seed, glm::vec2 at, glm::vec2 size, float a)
+{
+    const float w = size.x, h = size.y;
+    auto R = [&](float x, float y, float rw, float rh, Rgba c) { m_hud.rect(at + glm::vec2(x * w, y * h), {rw * w, rh * h}, c); };
+    auto D = [&](float x, float y, float r, Rgba c) { m_hud.disc(at + glm::vec2(x * w, y * h), r * w, c); };
+    auto skyline = [&](float base, float top, Rgba c, bool windows) {
+        float x = 0.0f;
+        for (int i = 0; x < 1.0f; ++i) {
+            const float bw = 0.05f + 0.07f * unit(seed, i);
+            const float bh = (top * (0.35f + 0.65f * unit(seed, i + 40)));
+            R(x, base - bh, bw - 0.006f, bh, c);
+            if (windows)
+                for (int wy = 0; wy < int(bh * 30.0f); ++wy)
+                    for (int wx = 0; wx < 3; ++wx)
+                        if (unit(seed, i * 97 + wy * 7 + wx) > 0.55f)
+                            R(x + 0.01f + float(wx) * bw * 0.28f, base - bh + 0.02f + float(wy) * 0.033f, bw * 0.12f, 0.012f,
+                              Rgba{1.0f, 0.85f, 0.55f, 0.85f * a});
+            // The tallest gets antennas (Wheelie's Tower).
+            if (bh > top * 0.9f) {
+                R(x + bw * 0.25f, base - bh - 0.06f, 0.006f, 0.06f, c);
+                R(x + bw * 0.6f, base - bh - 0.06f, 0.006f, 0.06f, c);
+            }
+            x += bw;
+        }
+    };
+    const float hue = unit(seed, 1);
+    switch (art) {
+    case Art::Skyline: {
+        const Rgba top = hue < 0.5f ? Rgba{0.18f, 0.16f, 0.42f, a} : Rgba{0.12f, 0.28f, 0.55f, a};
+        const Rgba bottom = hue < 0.5f ? Rgba{0.98f, 0.55f, 0.32f, a} : Rgba{0.95f, 0.75f, 0.55f, a};
+        m_hud.verticalGradient(at, size, top, bottom);
+        D(0.25f + 0.5f * unit(seed, 2), 0.62f, 0.07f, Rgba{1.0f, 0.88f, 0.6f, 0.9f * a});
+        skyline(0.82f, 0.55f, Rgba{0.07f, 0.07f, 0.12f, a}, hue < 0.5f);
+        m_hud.verticalGradient(at + glm::vec2(0.0f, 0.82f * h), {w, 0.18f * h}, Rgba{0.1f, 0.12f, 0.2f, a}, Rgba{0.05f, 0.05f, 0.09f, a});
+        break;
+    }
+    case Art::Lakefront: {
+        m_hud.verticalGradient(at, {w, 0.5f * h}, Rgba{0.35f, 0.62f, 0.92f, a}, Rgba{0.78f, 0.88f, 0.97f, a});
+        skyline(0.5f, 0.16f, Rgba{0.45f, 0.52f, 0.62f, a}, false);
+        m_hud.verticalGradient(at + glm::vec2(0.0f, 0.5f * h), {w, 0.3f * h}, Rgba{0.15f, 0.42f, 0.62f, a}, Rgba{0.22f, 0.58f, 0.72f, a});
+        for (int i = 0; i < 9; ++i)
+            R(0.1f + 0.8f * unit(seed, i + 3), 0.54f + 0.24f * unit(seed, i + 20), 0.06f + 0.05f * unit(seed, i), 0.006f,
+              Rgba::white(0.55f * a));
+        m_hud.verticalGradient(at + glm::vec2(0.0f, 0.8f * h), {w, 0.2f * h}, Rgba{0.93f, 0.84f, 0.64f, a}, Rgba{0.86f, 0.74f, 0.52f, a});
+        // An umbrella and a towel.
+        m_hud.arc(at + glm::vec2(0.72f * w, 0.8f * h), 0.0f, 0.1f * w, 3.14159f, 6.28318f, hex(hue < 0.5f ? 0xe8453c : 0x2b8fd6, a), 16);
+        R(0.718f, 0.8f, 0.006f, 0.12f, Rgba{0.3f, 0.3f, 0.3f, a});
+        R(0.2f, 0.88f, 0.16f, 0.05f, hex(0xf2c14e, a));
+        break;
+    }
+    case Art::Food: {
+        // A checked tablecloth, a plate, an Italian beef (or a hot dog), peppers.
+        R(0.0f, 0.0f, 1.0f, 1.0f, Rgba{0.95f, 0.95f, 0.93f, a});
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                if ((x + y) % 2 == 0)
+                    R(float(x) / 8.0f, float(y) / 8.0f, 0.125f, 0.125f, Rgba{0.82f, 0.18f, 0.16f, 0.85f * a});
+        D(0.5f, 0.52f, 0.36f, Rgba{0.98f, 0.98f, 0.97f, a});
+        D(0.5f, 0.52f, 0.3f, Rgba{0.93f, 0.93f, 0.92f, a});
+        roundRect(m_hud, at + glm::vec2(0.22f * w, 0.42f * h), {0.56f * w, 0.2f * h}, 0.08f * w, hex(0xd9a35b, a));
+        roundRect(m_hud, at + glm::vec2(0.24f * w, 0.47f * h), {0.52f * w, 0.1f * h}, 0.04f * w, hex(hue < 0.5f ? 0x7a3b1d : 0xb5452a, a));
+        for (int i = 0; i < 7; ++i)
+            D(0.28f + 0.44f * unit(seed, i + 5), 0.47f + 0.08f * unit(seed, i + 12), 0.02f,
+              hex(i % 2 ? 0x3d8b37 : 0xe9c43b, a));
+        break;
+    }
+    case Art::Car: {
+        m_hud.verticalGradient(at, {w, 0.6f * h}, Rgba{0.55f, 0.68f, 0.85f, a}, Rgba{0.85f, 0.85f, 0.88f, a});
+        skyline(0.6f, 0.25f, Rgba{0.5f, 0.52f, 0.58f, a}, false);
+        R(0.0f, 0.6f, 1.0f, 0.4f, Rgba{0.25f, 0.25f, 0.27f, a});
+        R(0.0f, 0.78f, 1.0f, 0.01f, Rgba{0.95f, 0.85f, 0.2f, a});
+        const uint32_t paints[] = {0xc8102e, 0x1f4fa8, 0xf2f2f2, 0x161616, 0xe0a100, 0x2e7d4f};
+        const Rgba paint = hex(paints[mix(seed) % 6u], a);
+        roundRect(m_hud, at + glm::vec2(0.12f * w, 0.52f * h), {0.76f * w, 0.16f * h}, 0.05f * w, paint);
+        roundRect(m_hud, at + glm::vec2(0.3f * w, 0.4f * h), {0.4f * w, 0.16f * h}, 0.06f * w, paint);
+        R(0.34f, 0.43f, 0.15f, 0.09f, Rgba{0.15f, 0.2f, 0.28f, a});
+        R(0.51f, 0.43f, 0.15f, 0.09f, Rgba{0.15f, 0.2f, 0.28f, a});
+        R(0.14f, 0.55f, 0.72f, 0.015f, Rgba::white(0.45f * a)); // the gleam down its flank
+        for (float x : {0.27f, 0.73f}) {
+            D(x, 0.69f, 0.075f, Rgba{0.06f, 0.06f, 0.06f, a});
+            D(x, 0.69f, 0.042f, Rgba{0.75f, 0.76f, 0.8f, a});
+        }
+        D(0.86f, 0.57f, 0.02f, Rgba{1.0f, 0.95f, 0.75f, a});
+        break;
+    }
+    case Art::Neon: {
+        R(0.0f, 0.0f, 1.0f, 1.0f, Rgba{0.05f, 0.03f, 0.09f, a});
+        const char* signs[] = {"OPEN", "LIVE", "BAR", "LATE"};
+        const Rgba glow = hue < 0.5f ? hex(0xff3fa4, a) : hex(0x3fd7ff, a);
+        const glm::vec2 c = at + glm::vec2(0.5f * w, 0.48f * h);
+        for (int k = 3; k >= 1; --k)
+            m_hud.text(signs[mix(seed) % 4u], c, 0.26f * w + float(k) * 2.0f, glow.withAlpha(0.18f * a), TextAlign::Center);
+        m_hud.text(signs[mix(seed) % 4u], c, 0.26f * w, Rgba{1.0f, 0.92f, 0.98f, a}, TextAlign::Center);
+        m_hud.frame(at + glm::vec2(0.18f * w, 0.25f * h), {0.64f * w, 0.32f * h}, 3.0f, glow);
+        for (int i = 0; i < 12; ++i)
+            D(unit(seed, i + 30), 0.72f + 0.25f * unit(seed, i + 50), 0.01f + 0.02f * unit(seed, i), hex(i % 2 ? 0xffc04d : 0x8a5cff, 0.6f * a));
+        break;
+    }
+    case Art::Gym: {
+        m_hud.verticalGradient(at, size, Rgba{0.96f, 0.66f, 0.45f, a}, Rgba{0.42f, 0.6f, 0.82f, a});
+        skyline(0.7f, 0.3f, Rgba{0.2f, 0.22f, 0.3f, a}, false);
+        R(0.0f, 0.7f, 1.0f, 0.3f, Rgba{0.35f, 0.38f, 0.42f, a});
+        R(0.15f, 0.58f, 0.7f, 0.025f, Rgba{0.7f, 0.72f, 0.75f, a});
+        for (float x : {0.14f, 0.2f, 0.8f, 0.86f})
+            R(x - 0.02f, 0.5f, 0.04f, 0.2f, Rgba{0.1f, 0.1f, 0.12f, a});
+        break;
+    }
+    case Art::Coffee: {
+        m_hud.verticalGradient(at, size, hex(0x8a5a3c, a), hex(0x5e3a24, a));
+        for (int i = 0; i < 6; ++i)
+            R(0.0f, float(i) / 6.0f + 0.07f, 1.0f, 0.006f, hex(0x4a2c1a, 0.5f * a));
+        D(0.5f, 0.55f, 0.34f, Rgba{0.96f, 0.95f, 0.92f, a});
+        D(0.5f, 0.52f, 0.24f, Rgba{0.94f, 0.94f, 0.94f, a});
+        D(0.5f, 0.52f, 0.2f, hex(0x9b6a43, a));
+        // Latte art: a heart, more or less.
+        D(0.46f, 0.5f, 0.06f, hex(0xf3e2c9, a));
+        D(0.54f, 0.5f, 0.06f, hex(0xf3e2c9, a));
+        m_hud.triangle(at + glm::vec2(0.4f * w, 0.52f * h), at + glm::vec2(0.6f * w, 0.52f * h), at + glm::vec2(0.5f * w, 0.62f * h),
+                       hex(0xf3e2c9, a));
+        R(0.76f, 0.47f, 0.08f, 0.06f, Rgba{0.96f, 0.95f, 0.92f, a});
+        break;
+    }
+    case Art::Street:
+    default: {
+        // Night under the El tracks: girders, a streetlamp, wet pavement. Odd seeds: police lights.
+        m_hud.verticalGradient(at, size, Rgba{0.06f, 0.07f, 0.12f, a}, Rgba{0.18f, 0.16f, 0.2f, a});
+        skyline(0.75f, 0.45f, Rgba{0.1f, 0.1f, 0.14f, a}, true);
+        R(0.0f, 0.12f, 1.0f, 0.06f, Rgba{0.16f, 0.2f, 0.18f, a});
+        for (int i = 0; i < 6; ++i)
+            R(0.05f + float(i) * 0.18f, 0.18f, 0.025f, 0.57f, Rgba{0.14f, 0.18f, 0.16f, a});
+        R(0.0f, 0.75f, 1.0f, 0.25f, Rgba{0.12f, 0.12f, 0.14f, a});
+        D(0.8f, 0.3f, 0.05f, Rgba{1.0f, 0.8f, 0.45f, 0.35f * a});
+        D(0.8f, 0.3f, 0.02f, Rgba{1.0f, 0.9f, 0.7f, a});
+        R(0.78f, 0.8f, 0.04f, 0.18f, Rgba{1.0f, 0.8f, 0.45f, 0.18f * a}); // its reflection
+        if (seed & 1u) {
+            for (int i = 0; i < 3; ++i) {
+                const float x = 0.2f + 0.25f * float(i);
+                D(x, 0.72f, 0.09f, Rgba{0.9f, 0.1f, 0.12f, 0.28f * a});
+                D(x + 0.08f, 0.72f, 0.09f, Rgba{0.1f, 0.3f, 1.0f, 0.28f * a});
+                R(x - 0.06f, 0.7f, 0.22f, 0.06f, Rgba{0.85f, 0.85f, 0.88f, a}); // a squad car
+                D(x, 0.68f, 0.018f, Rgba{1.0f, 0.2f, 0.2f, a});
+                D(x + 0.08f, 0.68f, 0.018f, Rgba{0.3f, 0.5f, 1.0f, a});
+            }
+            R(0.0f, 0.86f, 1.0f, 0.012f, hex(0xf2c200, a)); // the tape
+        }
+        break;
+    }
+    }
+}
+
+void PhoneView::drawSocial(const Phone& phone, const PhoneContext& ctx, glm::vec2 scrAt, glm::vec2 scr, float y, float a, float s)
+{
+    const Social* so = phone.social;
+    const Screen screen = phone.screen();
+    const float left = scrAt.x + 20.0f * s, width = scr.x - 40.0f * s;
+    const float bottom = scrAt.y + scr.y - 44.0f * s;
+    const Rgba ink{0.07f, 0.07f, 0.09f, a}, soft{0.38f, 0.39f, 0.43f, a};
+    const float big = phone.settings.textSize ? 1.15f : 1.0f;
+    const int cursor = phone.cursor();
+    auto masthead = [&](const std::string& name, uint32_t colour, const std::string& sub) {
+        m_hud.rect({scrAt.x, y - 24.0f * s}, {scr.x, 62.0f * s}, hex(colour, a));
+        m_hud.text(name, {scrAt.x + scr.x * 0.5f, y + 16.0f * s}, 32.0f * s, Rgba::white(a), TextAlign::Center);
+        if (!sub.empty()) {
+            m_hud.setFont(1);
+            m_hud.text(sub, {scrAt.x + scr.x * 0.5f, y + 32.0f * s}, 12.0f * s, Rgba::white(0.8f * a), TextAlign::Center);
+            m_hud.setFont(0);
+        }
+        y += 50.0f * s;
+    };
+    auto lines = [&](const std::string& text, float px, float maxW, Rgba c, int maxLines, float lead = 1.2f) {
+        int n = 0;
+        for (const std::string& l : wrap(m_hud, text, maxW, px)) {
+            if (n == maxLines - 1 && maxLines > 0) {
+                m_hud.text(clip(m_hud, l + " ...", maxW, px), {left, y + px}, px, c);
+                y += px * lead;
+                ++n;
+                break;
+            }
+            m_hud.text(l, {left, y + px}, px, c);
+            y += px * lead;
+            if (++n == maxLines)
+                break;
+        }
+    };
+    auto avatar = [&](glm::vec2 c, float r, uint32_t colour, const std::string& name) {
+        m_hud.disc(c, r, hex(colour, a));
+        m_hud.text(initials(name), c + glm::vec2(0.0f, r * 0.36f), r * 0.95f, Rgba::white(a), TextAlign::Center);
+    };
+    if (!so) {
+        m_hud.text("NO CONNECTION", {left, y + 30.0f * s}, 22.0f * s, soft);
+        return;
+    }
+    switch (screen) {
+    case Screen::News: {
+        masthead("TRIBULATION", 0x1c2433, "THE SHY TOWN TRIBULATION  +  WGUN CHANNEL 9");
+        const auto& news = so->news();
+        if (news.empty()) {
+            m_hud.setFont(1);
+            m_hud.text("Nothing new in Shy Town.", {left, y + 24.0f * s}, 19.0f * s, soft);
+            m_hud.text("(Give it time.)", {left, y + 48.0f * s}, 19.0f * s, soft);
+            m_hud.setFont(0);
+            break;
+        }
+        const int count = int(news.size());
+        const int first = std::max(0, cursor - 2);
+        for (int row = first; row < count && y < bottom - 40.0f * s; ++row) {
+            const NewsStory& st = news[size_t(count - 1 - row)];
+            const float top = y;
+            m_hud.setFont(1);
+            std::vector<std::string> head = wrap(m_hud, st.headline, width - 8.0f * s, 18.0f * s * big);
+            if (head.size() > 3)
+                head.resize(3);
+            const float h = (30.0f + 21.0f * float(head.size()) * big + 22.0f) * s;
+            if (row == cursor)
+                roundRect(m_hud, {left - 8.0f * s, top}, {width + 16.0f * s, h}, 10.0f * s, Rgba{0.86f, 0.89f, 0.96f, a});
+            // The outlet's tag.
+            const bool nine = st.outlet == Outlet::Channel9;
+            const std::string tag = nine ? (st.breaking ? "WGUN 9  BREAKING" : "WGUN 9") : "TRIBULATION";
+            m_hud.setFont(0);
+            const float tw = m_hud.textWidth(tag, 13.0f * s) + 12.0f * s;
+            roundRect(m_hud, {left, top + 8.0f * s}, {tw, 18.0f * s}, 4.0f * s, nine ? hex(0xc8102e, a) : hex(0x1c2433, a));
+            m_hud.text(tag, {left + 6.0f * s, top + 22.0f * s}, 13.0f * s, Rgba::white(a));
+            if (!st.read)
+                m_hud.disc({left + width - 6.0f * s, top + 17.0f * s}, 5.0f * s, hex(0x2a7de1, a));
+            if (st.aboutTeo && st.read)
+                m_hud.text("YOU?", {left + width, top + 22.0f * s}, 13.0f * s, hex(0xc8102e, 0.8f), TextAlign::Right);
+            m_hud.setFont(1);
+            float ly = top + 32.0f * s;
+            for (const std::string& l : head) {
+                m_hud.text(l, {left, ly + 16.0f * s * big}, 18.0f * s * big, ink);
+                ly += 21.0f * s * big;
+            }
+            m_hud.text(clip(m_hud, st.when + (st.place.empty() ? "" : "  -  " + st.place), width, 13.0f * s),
+                       {left, ly + 15.0f * s}, 13.0f * s, soft);
+            m_hud.setFont(0);
+            y = top + h + 4.0f * s;
+            m_hud.rect({left, y - 2.0f * s}, {width, 1.0f * s}, Rgba{0.8f, 0.81f, 0.84f, a});
+        }
+        break;
+    }
+    case Screen::Article: {
+        const NewsStory* st = so->openStory();
+        if (!st)
+            break;
+        const bool nine = st->outlet == Outlet::Channel9;
+        masthead(nine ? "WGUN 9" : "TRIBULATION", nine ? 0xc8102e : 0x1c2433, nine ? "CHANNEL 9 NEWS  -  LIVE" : "THE SHY TOWN TRIBULATION");
+        // Scrolled by the cursor: 0 shows the top, each step one paragraph further.
+        if (cursor == 0) {
+            if (st->breaking) {
+                roundRect(m_hud, {left, y + 2.0f * s}, {96.0f * s, 20.0f * s}, 4.0f * s, hex(0xc8102e, a));
+                m_hud.text("BREAKING", {left + 8.0f * s, y + 17.0f * s}, 14.0f * s, Rgba::white(a));
+                y += 28.0f * s;
+            }
+            m_hud.setFont(0);
+            lines(st->headline, 24.0f * s * big, width, ink, 5, 1.1f);
+            y += 4.0f * s;
+            m_hud.setFont(1);
+            lines(st->dek, 16.0f * s * big, width, soft, 4);
+            y += 4.0f * s;
+            m_hud.text(clip(m_hud, st->byline, width, 13.0f * s), {left, y + 13.0f * s}, 13.0f * s, soft);
+            y += 17.0f * s;
+            m_hud.text(clip(m_hud, st->when, width, 13.0f * s), {left, y + 13.0f * s}, 13.0f * s, soft);
+            y += 22.0f * s;
+            m_hud.rect({left, y}, {width, 1.0f * s}, Rgba{0.8f, 0.81f, 0.84f, a});
+            y += 8.0f * s;
+        }
+        m_hud.setFont(1);
+        const int from = std::max(0, cursor - 1);
+        for (size_t i = size_t(from); i < st->body.size() && y < bottom - 20.0f * s; ++i) {
+            for (const std::string& l : wrap(m_hud, st->body[i], width, 16.0f * s * big)) {
+                if (y > bottom - 18.0f * s)
+                    break;
+                m_hud.text(l, {left, y + 16.0f * s * big}, 16.0f * s * big, ink);
+                y += 20.0f * s * big;
+            }
+            y += 9.0f * s;
+        }
+        m_hud.setFont(0);
+        // How far down: a thin bar on the right.
+        const int n = std::max(1, so->itemCount(Screen::Article) - 1);
+        const float barTop = scrAt.y + 130.0f * s, barH = bottom - barTop;
+        m_hud.rect({scrAt.x + scr.x - 7.0f * s, barTop + barH * float(cursor) / float(n + 1)}, {3.0f * s, barH / float(n + 1)},
+                   Rgba{0.5f, 0.5f, 0.55f, 0.6f * a});
+        break;
+    }
+    case Screen::Squawk:
+    case Screen::Compose: {
+        masthead("SQUAWK", 0xf5a623, "");
+        if (screen == Screen::Compose) {
+            m_hud.text("NEW SQUAWK", {left, y + 18.0f * s}, 22.0f * s, ink);
+            y += 30.0f * s;
+            m_hud.setFont(1);
+            if (ctx.wanted > 0) {
+                roundRect(m_hud, {left - 4.0f * s, y}, {width + 8.0f * s, 40.0f * s}, 8.0f * s, Rgba{1.0f, 0.9f, 0.88f, a});
+                m_hud.text("The police are after you. A post", {left + 4.0f * s, y + 16.0f * s}, 13.0f * s, hex(0xa3201a, a));
+                m_hud.text("shows them where you are.", {left + 4.0f * s, y + 32.0f * s}, 13.0f * s, hex(0xa3201a, a));
+                y += 48.0f * s;
+            }
+            const auto& opts = so->composeOptions();
+            for (size_t i = 0; i < opts.size() && y < bottom - 30.0f * s; ++i) {
+                const auto ls = wrap(m_hud, opts[i], width - 20.0f * s, 16.0f * s * big);
+                const float h = (16.0f + 20.0f * float(ls.size())) * s * big;
+                roundRect(m_hud, {left - 4.0f * s, y}, {width + 8.0f * s, h}, 12.0f * s,
+                          int(i) == cursor ? hex(0xf5a623, a) : Rgba{0.9f, 0.91f, 0.93f, a});
+                float ly = y + 6.0f * s;
+                for (const std::string& l : ls) {
+                    m_hud.text(l, {left + 6.0f * s, ly + 16.0f * s * big}, 16.0f * s * big, int(i) == cursor ? Rgba::white(a) : ink);
+                    ly += 20.0f * s * big;
+                }
+                y += h + 8.0f * s;
+            }
+            m_hud.setFont(0);
+            break;
+        }
+        if (!so->toast().empty()) {
+            roundRect(m_hud, {left - 6.0f * s, y}, {width + 12.0f * s, 26.0f * s}, 8.0f * s, Rgba{0.15f, 0.15f, 0.18f, 0.9f * a});
+            m_hud.setFont(1);
+            m_hud.text(clip(m_hud, so->toast(), width, 13.0f * s), {left, y + 18.0f * s}, 13.0f * s, Rgba::white(a));
+            m_hud.setFont(0);
+            y += 32.0f * s;
+        }
+        const auto feed = so->feed(Network::Squawk);
+        const int first = std::max(0, cursor - 2);
+        if (first == 0) {
+            const float h = 40.0f * s;
+            roundRect(m_hud, {left - 4.0f * s, y}, {width + 8.0f * s, h}, 20.0f * s, cursor == 0 ? hex(0xf5a623, a) : Rgba{0.9f, 0.91f, 0.93f, a});
+            avatar({left + 14.0f * s, y + h * 0.5f}, 13.0f * s, 0x2f6f9f, "Teo Marisol");
+            m_hud.setFont(1);
+            m_hud.text("What's happening, Teo?", {left + 34.0f * s, y + 26.0f * s}, 16.0f * s, cursor == 0 ? Rgba::white(a) : soft);
+            m_hud.setFont(0);
+            y += h + 8.0f * s;
+        }
+        for (int row = std::max(1, first); row <= int(feed.size()) && y < bottom - 40.0f * s; ++row) {
+            const Post& p = *feed[size_t(row - 1)];
+            m_hud.setFont(1);
+            const auto ls = wrap(m_hud, p.text, width - 44.0f * s, 15.0f * s * big);
+            const size_t shown = std::min<size_t>(ls.size(), 5);
+            const float h = (44.0f + 18.0f * float(shown) * big + 18.0f) * s + (p.teo && !p.comments.empty() ? 18.0f * s : 0.0f);
+            const float top = y;
+            if (row == cursor)
+                roundRect(m_hud, {left - 8.0f * s, top}, {width + 16.0f * s, h}, 10.0f * s, Rgba{1.0f, 0.94f, 0.82f, a});
+            else if (p.teo)
+                roundRect(m_hud, {left - 8.0f * s, top}, {width + 16.0f * s, h}, 10.0f * s, Rgba{0.95f, 0.97f, 1.0f, a});
+            m_hud.setFont(0);
+            avatar({left + 16.0f * s, top + 24.0f * s}, 16.0f * s, p.color, p.name);
+            m_hud.setFont(1);
+            const float tx = left + 40.0f * s, tw = width - 44.0f * s;
+            m_hud.text(clip(m_hud, p.name, tw * 0.62f, 15.0f * s), {tx, top + 20.0f * s}, 15.0f * s, ink);
+            m_hud.text(p.when, {left + width, top + 20.0f * s}, 12.0f * s, soft, TextAlign::Right);
+            m_hud.text(clip(m_hud, p.handle + (p.verified ? "  (verified)" : ""), tw, 12.0f * s), {tx, top + 36.0f * s}, 12.0f * s, soft);
+            float ly = top + 44.0f * s;
+            for (size_t i = 0; i < shown; ++i) {
+                m_hud.text(i == 4 && ls.size() > 5 ? ls[i] + " ..." : ls[i], {tx, ly + 15.0f * s * big}, 15.0f * s * big, ink);
+                ly += 18.0f * s * big;
+            }
+            const std::string counts = thousands(p.likes) + (p.liked ? " likes (you)" : " likes") +
+                                       (p.reposts ? "   " + thousands(p.reposts) + " resquawks" : "") +
+                                       (p.comments.empty() ? "" : "   " + std::to_string(p.comments.size()) + " replies");
+            m_hud.text(clip(m_hud, counts, tw, 12.0f * s), {tx, ly + 14.0f * s}, 12.0f * s, p.liked ? hex(0xd9367a, a) : soft);
+            ly += 18.0f * s;
+            if (p.teo && !p.comments.empty())
+                m_hud.text(clip(m_hud, p.comments.back().first + ": " + p.comments.back().second, tw, 12.0f * s), {tx, ly + 12.0f * s},
+                           12.0f * s, Rgba{0.2f, 0.35f, 0.6f, a});
+            m_hud.setFont(0);
+            y = top + h + 2.0f * s;
+            m_hud.rect({left, y - 1.0f * s}, {width, 1.0f * s}, Rgba{0.84f, 0.85f, 0.87f, a});
+        }
+        break;
+    }
+    case Screen::Flexagram:
+    case Screen::Caption: {
+        // The masthead: a warm gradient.
+        m_hud.horizontalGradient({scrAt.x, y - 24.0f * s}, {scr.x, 62.0f * s}, hex(0xf58529, a), hex(0xc13584, a));
+        m_hud.text("Flexagram", {scrAt.x + scr.x * 0.5f, y + 16.0f * s}, 32.0f * s, Rgba::white(a), TextAlign::Center);
+        y += 50.0f * s;
+        if (screen == Screen::Caption) {
+            m_hud.text("NEW POST", {left, y + 18.0f * s}, 22.0f * s, ink);
+            y += 28.0f * s;
+            const Photo* ph = so->pendingPhoto();
+            const float side = 120.0f * s;
+            if (ph) {
+                const int slot = thumbSlot(ph->file);
+                if (slot < 0 || !drawThumb(slot, {left, y}, side, a))
+                    m_hud.rect({left, y}, {side, side}, Rgba{0.8f, 0.8f, 0.82f, a});
+                m_hud.setFont(1);
+                float ty = y + 16.0f * s;
+                for (const std::string& l : wrap(m_hud, districtOf(ph->place), width - side - 12.0f * s, 14.0f * s)) {
+                    m_hud.text(l, {left + side + 12.0f * s, ty}, 14.0f * s, soft);
+                    ty += 17.0f * s;
+                }
+                m_hud.text(ph->when, {left + side + 12.0f * s, ty}, 13.0f * s, soft);
+                m_hud.text("Pick a caption:", {left + side + 12.0f * s, y + side - 6.0f * s}, 14.0f * s, ink);
+                m_hud.setFont(0);
+            }
+            y += side + 12.0f * s;
+            m_hud.setFont(1);
+            if (ctx.wanted > 0) {
+                m_hud.text("The police are after you right now.", {left, y + 12.0f * s}, 12.0f * s, hex(0xa3201a, a));
+                y += 18.0f * s;
+            }
+            const auto& opts = so->captionOptions();
+            for (size_t i = 0; i < opts.size() && y < bottom - 26.0f * s; ++i) {
+                const auto ls = wrap(m_hud, opts[i], width - 16.0f * s, 15.0f * s * big);
+                const float h = (12.0f + 19.0f * float(ls.size())) * s * big;
+                roundRect(m_hud, {left - 4.0f * s, y}, {width + 8.0f * s, h}, 10.0f * s,
+                          int(i) == cursor ? hex(0xc13584, a) : Rgba{0.92f, 0.92f, 0.94f, a});
+                float ly = y + 4.0f * s;
+                for (const std::string& l : ls) {
+                    m_hud.text(l, {left + 4.0f * s, ly + 15.0f * s * big}, 15.0f * s * big, int(i) == cursor ? Rgba::white(a) : ink);
+                    ly += 19.0f * s * big;
+                }
+                y += h + 6.0f * s;
+            }
+            m_hud.setFont(0);
+            break;
+        }
+        if (!so->toast().empty()) {
+            roundRect(m_hud, {left - 6.0f * s, y}, {width + 12.0f * s, 26.0f * s}, 8.0f * s, Rgba{0.15f, 0.15f, 0.18f, 0.9f * a});
+            m_hud.setFont(1);
+            m_hud.text(clip(m_hud, so->toast(), width, 13.0f * s), {left, y + 18.0f * s}, 13.0f * s, Rgba::white(a));
+            m_hud.setFont(0);
+            y += 32.0f * s;
+        }
+        const auto feed = so->feed(Network::Flexagram);
+        if (cursor <= 1) {
+            // Teo's profile, and the way to post.
+            const float h = 64.0f * s;
+            if (cursor == 0)
+                roundRect(m_hud, {left - 8.0f * s, y}, {width + 16.0f * s, h}, 10.0f * s, Rgba{0.98f, 0.9f, 0.95f, a});
+            m_hud.ring({left + 26.0f * s, y + h * 0.5f}, 25.0f * s, 3.0f * s, hex(0xd9367a, a));
+            avatar({left + 26.0f * s, y + h * 0.5f}, 21.0f * s, 0x2f6f9f, "Teo Marisol");
+            m_hud.setFont(1);
+            m_hud.text(Social::kTeoHandle, {left + 58.0f * s, y + 22.0f * s}, 15.0f * s, ink);
+            m_hud.text(std::to_string(so->teoPosts(Network::Flexagram)) + " posts   " + thousands(so->followers(Network::Flexagram)) + " followers",
+                       {left + 58.0f * s, y + 40.0f * s}, 13.0f * s, soft);
+            m_hud.text("+ Post a photo from Pix", {left + 58.0f * s, y + 57.0f * s}, 13.0f * s, hex(0xc13584, a));
+            m_hud.setFont(0);
+            y += h + 6.0f * s;
+        }
+        for (int row = std::max(1, cursor); row <= int(feed.size()) && y < bottom - 60.0f * s; ++row) {
+            const Post& p = *feed[size_t(row - 1)];
+            const float top = y;
+            if (row == cursor)
+                roundRect(m_hud, {left - 8.0f * s, top}, {width + 16.0f * s, std::min(bottom - top, width + 110.0f * s)}, 10.0f * s,
+                          Rgba{0.98f, 0.9f, 0.95f, a});
+            avatar({left + 14.0f * s, top + 18.0f * s}, 13.0f * s, p.color, p.name);
+            m_hud.setFont(1);
+            m_hud.text(clip(m_hud, p.handle.substr(p.handle[0] == '@' ? 1 : 0) + (p.verified ? "  (verified)" : ""), width - 90.0f * s, 14.0f * s),
+                       {left + 34.0f * s, top + 16.0f * s}, 14.0f * s, ink);
+            m_hud.text(clip(m_hud, districtOf(p.place), width - 40.0f * s, 11.0f * s), {left + 34.0f * s, top + 30.0f * s}, 11.0f * s, soft);
+            m_hud.text(p.when, {left + width, top + 16.0f * s}, 11.0f * s, soft, TextAlign::Right);
+            m_hud.setFont(0);
+            y = top + 38.0f * s;
+            const float side = width;
+            const float picH = std::min(side, bottom - y - 30.0f * s);
+            if (picH < 40.0f * s)
+                break;
+            if (p.teo) {
+                const int slot = thumbSlot(p.photo);
+                if (slot < 0 || !drawThumb(slot, {left, y}, side, a))
+                    m_hud.rect({left, y}, {side, picH}, Rgba{0.82f, 0.82f, 0.85f, a});
+            } else {
+                drawArt(p.art, p.artSeed, {left, y}, {side, picH}, a);
+            }
+            y += std::min(side, picH) + 6.0f * s;
+            m_hud.setFont(1);
+            if (y < bottom - 12.0f * s) {
+                m_hud.text(thousands(p.likes) + (p.liked ? " likes (you)" : " likes"), {left, y + 14.0f * s}, 14.0f * s,
+                           p.liked ? hex(0xd9367a, a) : ink);
+                y += 18.0f * s;
+            }
+            if (y < bottom - 12.0f * s) {
+                m_hud.text(clip(m_hud, p.handle.substr(1) + "  " + p.text, width, 13.0f * s), {left, y + 13.0f * s}, 13.0f * s, ink);
+                y += 17.0f * s;
+            }
+            for (size_t c = p.comments.size() > 2 ? p.comments.size() - 2 : 0; c < p.comments.size() && y < bottom - 12.0f * s; ++c) {
+                m_hud.text(clip(m_hud, p.comments[c].first.substr(1) + "  " + p.comments[c].second, width, 12.0f * s), {left, y + 12.0f * s},
+                           12.0f * s, soft);
+                y += 15.0f * s;
+            }
+            m_hud.setFont(0);
+            y += 10.0f * s;
+        }
+        break;
+    }
+    default: break;
+    }
 }
 
 } // namespace sandbox::phone
