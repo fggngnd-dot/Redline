@@ -1,5 +1,6 @@
 #include "D3D12Renderer.h"
 #include "Streamline.h"
+#include "redline/Crash.h"
 #include "redline/DiskCache.h"
 #include "redline/Profiler.h"
 #include "redline/ShaderBake.h"
@@ -155,11 +156,131 @@ std::string hex(HRESULT hr)
     return buf;
 }
 
+// ---- GPU crashes (device removed): DRED's report -------------------------
+
+ID3D12Device* g_dredDevice = nullptr; // the renderer's device, for the report
+
+const char* breadcrumbOpName(D3D12_AUTO_BREADCRUMB_OP op)
+{
+    static const char* const names[] = {
+        "SetMarker", "BeginEvent", "EndEvent", "DrawInstanced", "DrawIndexedInstanced", "ExecuteIndirect", "Dispatch",
+        "CopyBufferRegion", "CopyTextureRegion", "CopyResource", "CopyTiles", "ResolveSubresource",
+        "ClearRenderTargetView", "ClearUnorderedAccessView", "ClearDepthStencilView", "ResourceBarrier", "ExecuteBundle",
+        "Present", "ResolveQueryData", "BeginSubmission", "EndSubmission", "DecodeFrame", "ProcessFrames",
+        "AtomicCopyBufferUint", "AtomicCopyBufferUint64", "ResolveSubresourceRegion", "WriteBufferImmediate",
+        "DecodeFrame1", "SetProtectedResourceSession", "DecodeFrame2", "ProcessFrames1",
+        "BuildRaytracingAccelerationStructure", "EmitRaytracingAccelerationStructurePostbuildInfo",
+        "CopyRaytracingAccelerationStructure", "DispatchRays", "InitializeMetaCommand", "ExecuteMetaCommand",
+        "EstimateMotion", "ResolveMotionVectorHeap", "SetPipelineState1", "InitializeExtensionCommand",
+        "ExecuteExtensionCommand", "DispatchMesh"};
+    const size_t i = size_t(op);
+    return i < std::size(names) ? names[i] : "(newer operation)";
+}
+
+const char* removedReasonName(HRESULT hr)
+{
+    switch (hr) {
+    case DXGI_ERROR_DEVICE_HUNG: return "DEVICE_HUNG: the GPU took too long on something (a shader stuck in a loop, or too much work at once)";
+    case DXGI_ERROR_DEVICE_REMOVED: return "DEVICE_REMOVED: the graphics card was physically removed, or its driver was updated or crashed";
+    case DXGI_ERROR_DEVICE_RESET: return "DEVICE_RESET: a badly formed command (the game's fault)";
+    case DXGI_ERROR_DRIVER_INTERNAL_ERROR: return "DRIVER_INTERNAL_ERROR: the graphics driver hit an error";
+    case DXGI_ERROR_INVALID_CALL: return "INVALID_CALL: the game used Direct3D wrongly";
+    case S_OK: return "none (the device is fine)";
+    default: return "other";
+    }
+}
+
+std::string wideToUtf8(const wchar_t* w);
+std::string toUtf8(const wchar_t* w);
+
+// What DRED (Device Removed Extended Data) saw: for each command list the GPU
+// was running, how far it got (the "breadcrumbs"), and any GPU page fault.
+std::string dredReport(ID3D12Device* device)
+{
+    std::string r = "Redline GPU crash report (Direct3D 12 device removed)\n";
+    r += "=====================================================\n";
+    const HRESULT reason = device->GetDeviceRemovedReason();
+    r += "Reason: " + hex(reason) + " " + removedReasonName(reason) + "\n\n";
+    ComPtr<ID3D12DeviceRemovedExtendedData> dred;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dred)))) {
+        r += "DRED was not on (needs Windows 10 1903 or newer), so there are no breadcrumbs.\n";
+        return r;
+    }
+    auto name = [](const char* a, const wchar_t* w) {
+        if (a && *a)
+            return std::string(a);
+        if (w && *w)
+            return wideToUtf8(w);
+        return std::string("(unnamed)");
+    };
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs{};
+    if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput(&crumbs))) {
+        r += "GPU work in flight (\">>\" = where the GPU stopped):\n";
+        int lists = 0;
+        for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n && lists < 32; n = n->pNext, ++lists) {
+            const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+            const UINT count = n->BreadcrumbCount;
+            r += "  Command list " + name(n->pCommandListDebugNameA, n->pCommandListDebugNameW) + " on queue " +
+                 name(n->pCommandQueueDebugNameA, n->pCommandQueueDebugNameW) + ": " + std::to_string(done) + " of " +
+                 std::to_string(count) + " operations finished" + (done >= count ? " (all done)\n" : "\n");
+            if (done >= count || !n->pCommandHistory)
+                continue;
+            const UINT from = done > 12 ? done - 12 : 0, to = std::min(count, done + 6);
+            for (UINT i = from; i < to; ++i)
+                r += std::string(i == done ? "    >> " : "       ") + std::to_string(i) + " " +
+                     breadcrumbOpName(n->pCommandHistory[i]) + "\n";
+        }
+        if (lists == 0)
+            r += "  (none recorded)\n";
+    } else {
+        r += "No breadcrumbs (DRED auto-breadcrumbs were off).\n";
+    }
+    D3D12_DRED_PAGE_FAULT_OUTPUT fault{};
+    if (SUCCEEDED(dred->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA) {
+        char line[96];
+        std::snprintf(line, sizeof line, "\nGPU page fault at address 0x%llx\n", static_cast<unsigned long long>(fault.PageFaultVA));
+        r += line;
+        int k = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* a = fault.pHeadExistingAllocationNode; a && k < 16; a = a->pNext, ++k)
+            r += "  Still alive there: " + name(a->ObjectNameA, a->ObjectNameW) + "\n";
+        k = 0;
+        for (const D3D12_DRED_ALLOCATION_NODE* a = fault.pHeadRecentFreedAllocationNode; a && k < 16; a = a->pNext, ++k)
+            r += "  Recently freed there (used after free?): " + name(a->ObjectNameA, a->ObjectNameW) + "\n";
+    } else {
+        r += "\nNo GPU page fault recorded.\n";
+    }
+    return r;
+}
+
+bool isDeviceLost(HRESULT hr)
+{
+    return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG || hr == DXGI_ERROR_DEVICE_RESET ||
+           hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+}
+
+// Writes the GPU crash report once (later failures are the same crash).
+// Returns " GPU crash report: <path>." or "".
+std::string reportDeviceLost()
+{
+    static std::atomic<bool> done{false};
+    if (!g_dredDevice || done.exchange(true))
+        return {};
+    const std::string path = crash::writeFile("gpu-crash", dredReport(g_dredDevice));
+    if (path.empty())
+        return {};
+    log::error("The graphics card stopped: GPU crash report (DRED) saved to " + path);
+    return " GPU crash report: " + path + ".";
+}
+
 void check(HRESULT hr, const char* what)
 {
-    if (FAILED(hr))
-        throw std::runtime_error(std::string(what) + " failed (" + hex(hr) + ")");
+    if (FAILED(hr)) {
+        const std::string gpu = isDeviceLost(hr) ? reportDeviceLost() : std::string();
+        throw std::runtime_error(std::string(what) + " failed (" + hex(hr) + ")" + gpu);
+    }
 }
+
+std::string wideToUtf8(const wchar_t* w) { return toUtf8(w); }
 
 std::string toUtf8(const wchar_t* w)
 {
@@ -335,6 +456,7 @@ struct ShaderSources {
     std::string post = std::string(d3d12shaders::kCommon) + d3d12shaders::kPost;
     std::string overlay = d3d12shaders::kOverlay;
     std::string rayTracing = post + d3d12shaders::kRayTracing;
+    std::string cull = std::string(d3d12shaders::kCommon) + d3d12shaders::kCull;
 };
 
 struct SceneShaders {
@@ -373,6 +495,22 @@ SceneShaders queueSceneShaders(ShaderBatch& b, const ShaderSources& src)
     s.dlssMotionPS = &b.add(src.post, "DlssMotionPS", "ps_5_0");
     s.stretchPS = &b.add(src.post, "StretchPS", "ps_5_0");
     return s;
+}
+
+// Virtual geometry G2: the GPU cluster culling compute shaders.
+struct CullShaders {
+    ComPtr<ID3DBlob> *early, *late, *clear, *hizFirst, *hizDown;
+};
+
+CullShaders queueCullShaders(ShaderBatch& b, const ShaderSources& src)
+{
+    CullShaders c{};
+    c.early = &b.add(src.cull, "CullEarlyCS", "cs_5_0");
+    c.late = &b.add(src.cull, "CullLateCS", "cs_5_0");
+    c.clear = &b.add(src.cull, "CullClearCS", "cs_5_0");
+    c.hizFirst = &b.add(src.cull, "HizFirstCS", "cs_5_0");
+    c.hizDown = &b.add(src.cull, "HizDownCS", "cs_5_0");
+    return c;
 }
 
 // The HUD and ray-traced AO shaders, compiled on their own (each has its own fallback).
@@ -545,7 +683,14 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     const bool skinned = !data.skin.empty() && data.skin.size() == data.vertices.size();
     const uint64_t skinOffset = (ibOffset + ibBytes + 255) & ~uint64_t(255);
     const uint64_t skinBytes = skinned ? data.skin.size() * sizeof(SkinVertex) : 0;
-    const uint64_t total = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
+    const uint64_t meshEnd = skinned ? skinOffset + skinBytes : ibOffset + ibBytes;
+    // Virtual geometry G2: a clustered static mesh keeps its clusters in the
+    // same buffer, for the GPU culling pass (same rule as Mesh::clusters()).
+    const std::vector<Cluster>& clusters = data.clusters.clusters;
+    const bool gpuClusters = usage == MeshUsage::Static && !skinned && !clusters.empty();
+    const uint64_t clusterOffset = (meshEnd + 255) & ~uint64_t(255);
+    const uint64_t clusterBytes = gpuClusters ? clusters.size() * sizeof(Cluster) : 0;
+    const uint64_t total = gpuClusters ? clusterOffset + clusterBytes : meshEnd;
 
     // The real buffer lives in video memory. Buffers start in the COMMON
     // state and are promoted automatically for the copy and for drawing.
@@ -569,6 +714,8 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
     std::memcpy(mapped + ibOffset, data.indices.data(), size_t(ibBytes));
     if (skinned)
         std::memcpy(mapped + skinOffset, data.skin.data(), size_t(skinBytes));
+    if (gpuClusters)
+        std::memcpy(mapped + clusterOffset, clusters.data(), size_t(clusterBytes));
     staging->Unmap(0, nullptr);
 
     openUploadList();
@@ -591,8 +738,13 @@ std::unique_ptr<GpuMesh> D3D12Renderer::upload(const MeshData& data, MeshUsage u
         skinView.SizeInBytes = UINT(skinBytes);
         skinView.StrideInBytes = sizeof(SkinVertex);
     }
+    const D3D12_GPU_VIRTUAL_ADDRESS bufferAddress = buffer->GetGPUVirtualAddress();
     auto mesh = std::make_unique<D3D12Mesh>(*this, std::move(buffer), vbv, ibv, uint32_t(data.indices.size()));
     mesh->skinView = skinView;
+    if (gpuClusters) {
+        mesh->clusterAddress = bufferAddress + clusterOffset;
+        mesh->clusterCount = uint32_t(clusters.size());
+    }
     if (usage == MeshUsage::Dynamic && vbBytes > 0) {
         // One copy of the vertices per frame in flight, in CPU-writable memory.
         const uint64_t slot = (vbBytes + 255) & ~uint64_t(255);
@@ -656,6 +808,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].allocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_commandList)),
           "CreateCommandList");
+    m_commandList->SetName(L"Redline frame");
     {
         // GPU timestamps for the per-pass timings (optional: skipped if anything fails).
         D3D12_QUERY_HEAP_DESC qd{};
@@ -680,6 +833,7 @@ D3D12Renderer::D3D12Renderer(Window& window)
     check(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_frames[0].uploadAllocator.Get(), nullptr,
                                       IID_PPV_ARGS(&m_uploadList)),
           "CreateCommandList");
+    m_uploadList->SetName(L"Redline uploads");
     m_uploadList->Close();
 
     // Descriptor heaps: render targets, depth targets, and the shader-visible
@@ -732,6 +886,8 @@ D3D12Renderer::D3D12Renderer(Window& window)
 D3D12Renderer::~D3D12Renderer()
 {
     setMeshUploader(nullptr);
+    if (g_dredDevice == m_device.Get())
+        g_dredDevice = nullptr;
     if (m_queue && m_fence) {
         if (m_uploadListOpen) {
             m_uploadList->Close();
@@ -769,6 +925,19 @@ void D3D12Renderer::createDevice()
 #endif
     if (FAILED(CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(&m_factory))))
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_factory)), "CreateDXGIFactory2");
+
+    // DRED (Device Removed Extended Data): if the graphics card ever stops,
+    // Windows records which GPU work was running and any bad GPU memory access,
+    // for bin/crashes/gpu-crash-*.txt. Costs next to nothing (Windows 10 2004+).
+    // REDLINE_NO_DRED=1 turns it off.
+    {
+        const char* noDred = std::getenv("REDLINE_NO_DRED");
+        ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred;
+        if (!(noDred && *noDred && std::strcmp(noDred, "0") != 0) && SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dred)))) {
+            dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+            dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+        }
+    }
 
     // Prefer the fastest graphics card (on laptops: the NVIDIA/AMD one, not
     // the one built into the CPU).
@@ -818,6 +987,9 @@ void D3D12Renderer::createDevice()
     }
     if (!m_device)
         throw std::runtime_error("No graphics card here supports Direct3D 12");
+    g_dredDevice = m_device.Get();
+    crash::note("Graphics card", m_deviceName);
+    crash::note("Renderer", "Direct3D 12");
 
     // DLSS: on an NVIDIA card, load and start NVIDIA Streamline now (before
     // the swap chain, which it has to see). A no-op anywhere else.
@@ -826,6 +998,7 @@ void D3D12Renderer::createDevice()
         streamline::start(m_device.Get(), m_adapter.Get(), status);
         dlssStatus = status;
         log::info("DLSS: " + status);
+        crash::note("DLSS", status);
         reflexSupported = streamline::reflexAvailable();
         frameGenSupported = streamline::frameGenAvailable();
         frameGenMax = streamline::frameGenMaxMultiplier();
@@ -839,6 +1012,7 @@ void D3D12Renderer::createDevice()
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     // Through Streamline when it is loaded: Frame Generation presents from this queue.
     check(streamline::createCommandQueue(m_device.Get(), q, &m_queue), "CreateCommandQueue");
+    m_queue->SetName(L"Redline main queue"); // names show in GPU crash reports and PIX
 
     ComPtr<IDXGIFactory5> factory5;
     if (SUCCEEDED(m_factory.As(&factory5))) {
@@ -1138,6 +1312,7 @@ void D3D12Renderer::createRootSignatureAndPipelines()
     }
     createOverlayPipeline();
     createRayTracing(post);
+    createGpuCulling();
     m_pipelineMs = msSince(pipelineStart);
 }
 
@@ -2016,6 +2191,12 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     m_stats.gpuPasses = m_lastGpuPasses;
     m_stats.gpuFrameMs = m_lastGpuFrameMs;
+    // GPU cluster culling's counters from this slot's last frame (finished, like the timestamps).
+    if (m_cullReadbackPtr && m_cullReadbackFilled[m_frameIndex]) {
+        std::memcpy(m_lastCullStats.data(), m_cullReadbackPtr + size_t(m_frameIndex) * kCullStatSlots,
+                    sizeof(uint32_t) * kCullStatSlots);
+        m_cullReadbackFilled[m_frameIndex] = false;
+    }
     m_timestampCount[m_frameIndex] = 0;
     const glm::vec3 camPos = camera.position;
     const glm::mat4& glProj = camera.projection;
@@ -2221,6 +2402,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         mainClusters.view.camera = camera.position;
         mainClusters.view.occlusion = occlusion ? &m_occlusion : nullptr;
         mainClusters.main = true;
+        // Virtual geometry G2: the graphics card culls them instead (two-pass Hi-Z, below).
+        mainClusters.gpu = gpuCulling && clusterCulling && !wireframe && m_cullEarlyPso && m_drawIndexedSignature;
         m_clusterPass = &mainClusters;
         batchDraws(m_picked, camPos, camPos, m_records, m_batches);
         m_clusterPass = nullptr;
@@ -2263,6 +2446,52 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     }
     if (!m_records.empty())
         std::memcpy(frame.instancesPtr, m_records.data(), m_records.size() * sizeof(InstanceRecord));
+    // Virtual geometry G2: the main pass's meshes whose clusters the GPU culls.
+    // Each gets a run of draw slots (one per cluster) and of retest slots.
+    m_cullJobs.clear();
+    uint64_t cullSlots = 0;
+    for (size_t b = sceneBegin; b < glassBegin; ++b) {
+        const DrawBatch& batch = m_batches[b];
+        if (!batch.gpuClusters)
+            continue;
+        const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
+        if (!gm || !gm->clusterAddress) {
+            m_batches[b].gpuClusters = false; // no clusters in video memory: drawn whole
+            continue;
+        }
+        m_cullJobs.push_back({gm, uint32_t(b), uint32_t(cullSlots)});
+        cullSlots += gm->clusterCount;
+    }
+    const bool gpuCull = !m_cullJobs.empty();
+    if (gpuCull) {
+        ensureUavBuffer(m_cullArgs, m_cullArgsBytes, cullSlots * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), "Creating the cluster draw buffer");
+        ensureUavBuffer(m_cullRetest, m_cullRetestBytes, cullSlots * sizeof(uint32_t), "Creating the cluster retest buffer");
+        ensureUavBuffer(m_cullCounters, m_cullCounterBytes, (kCullStatSlots + 3 * m_cullJobs.size()) * sizeof(uint32_t),
+                        "Creating the cluster counters");
+        // The depth pyramid: level 0 is half the render size (rounded up), down to 1x1.
+        if (m_hizW != m_width || m_hizH != m_height || !m_hiz) {
+            uint64_t texels = 0;
+            for (uint32_t w = (m_width + 1) / 2, h = (m_height + 1) / 2;; w = (w + 1) / 2, h = (h + 1) / 2) {
+                texels += uint64_t(w) * h;
+                if (w == 1 && h == 1)
+                    break;
+            }
+            ensureUavBuffer(m_hiz, m_hizBytes, texels * sizeof(float), "Creating the depth pyramid");
+            m_hizW = m_width;
+            m_hizH = m_height;
+            m_hizValid = false;
+        }
+        m_stats.gpuClustersTested = m_lastCullStats[0];
+        m_stats.gpuClustersOffScreen = m_lastCullStats[1];
+        m_stats.gpuClustersBackface = m_lastCullStats[2];
+        m_stats.gpuClustersEarly = m_lastCullStats[4];
+        m_stats.gpuClustersLate = m_lastCullStats[5];
+        m_stats.gpuClustersOccluded = m_lastCullStats[6];
+        m_stats.gpuClusterTriangles = m_lastCullStats[7];
+        m_stats.triangles += m_lastCullStats[7];
+    } else {
+        m_hizValid = false; // not built this frame: next frame's pass 1 must not trust it
+    }
     // The bone palette for skinned meshes (always bound: the root signature wants a buffer).
     const size_t paletteBytes = std::max<size_t>(bonePalette.size(), 4) * sizeof(glm::vec4);
     if (paletteBytes > frame.boneBytes) {
@@ -2318,6 +2547,8 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         bool skinning = false;
         for (size_t b = begin; b < end; ++b) {
             const DrawBatch& batch = m_batches[b];
+            if (batch.gpuClusters)
+                continue; // drawn by drawCulledClusters (GPU culling)
             const auto* gm = static_cast<const D3D12Mesh*>(batch.mesh->gpu());
             if (batch.skinned != skinning) {
                 if (!skinnedPso || !gm->skinView.SizeInBytes)
@@ -2462,7 +2693,82 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         stamp("reflection probe");
     }
 
-    // 2) Scene.
+    // 2) Scene. Virtual geometry G2 first: the GPU culls the clusters of the
+    // big static meshes (pass 1 against last frame's depth pyramid).
+    auto bufferBarrier = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = r;
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        b.Transition.StateBefore = from;
+        b.Transition.StateAfter = to;
+        cl->ResourceBarrier(1, &b);
+    };
+    auto uavBarrier = [&](ID3D12Resource* r) {
+        D3D12_RESOURCE_BARRIER b{};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        b.UAV.pResource = r;
+        cl->ResourceBarrier(1, &b);
+    };
+    auto cullSetup = [&] {
+        cl->SetComputeRootSignature(m_cullRootSignature.Get());
+        cl->SetComputeRootConstantBufferView(0, frame.constants->GetGPUVirtualAddress());
+        cl->SetComputeRootShaderResourceView(2, m_cullJobs.front().mesh->clusterAddress);
+        cl->SetComputeRootUnorderedAccessView(3, m_cullArgs->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(4, m_cullCounters->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(5, m_cullRetest->GetGPUVirtualAddress());
+        cl->SetComputeRootUnorderedAccessView(6, m_hiz->GetGPUVirtualAddress());
+        cl->SetComputeRootDescriptorTable(7, tableGpu(T_SSAO)); // slot 1 = the scene depth
+    };
+    // Per mesh: its rotation rows + camera-relative origin (its instance record), its slots, flags.
+    auto dispatchJobs = [&](ID3D12PipelineState* pso) {
+        cl->SetPipelineState(pso);
+        for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
+            const CullJob& j = m_cullJobs[k];
+            const InstanceRecord& r = m_records[m_batches[j.batch].first];
+            uint32_t c[20] = {};
+            std::memcpy(c, r.rows, sizeof r.rows);
+            float scale = 0.0f;
+            for (int col = 0; col < 3; ++col)
+                scale = std::max(scale, glm::length(glm::vec3(r.rows[0][col], r.rows[1][col], r.rows[2][col])));
+            c[12] = j.mesh->clusterCount;
+            c[13] = j.argsBase;
+            c[14] = k;
+            c[15] = m_batches[j.batch].first;
+            c[16] = (m_hizValid ? 1u : 0u) | 2u; // 1: last frame's pyramid holds; 2: skip clusters facing away
+            c[17] = uint32_t(m_cullJobs.size());
+            c[18] = (m_hizW & 0xFFFFu) | (m_hizH << 16);
+            std::memcpy(&c[19], &scale, sizeof scale);
+            cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+            cl->SetComputeRootShaderResourceView(2, j.mesh->clusterAddress);
+            cl->Dispatch((j.mesh->clusterCount + 63) / 64, 1, 1);
+        }
+    };
+    if (gpuCull) {
+        cullSetup();
+        const uint32_t counters = kCullStatSlots + 3 * uint32_t(m_cullJobs.size());
+        uint32_t c[20] = {counters};
+        cl->SetPipelineState(m_cullClearPso.Get());
+        cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+        cl->Dispatch((counters + 63) / 64, 1, 1);
+        uavBarrier(m_cullCounters.Get());
+        dispatchJobs(m_cullEarlyPso.Get());
+        bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        stamp("cluster cull");
+    }
+    // The kept clusters' draws: countBase 0 = pass 1, m_cullJobs.size() = pass 2.
+    auto drawCulledClusters = [&](uint32_t countBase) {
+        cl->SetPipelineState(m_litPso.Get());
+        for (uint32_t k = 0; k < uint32_t(m_cullJobs.size()); ++k) {
+            const CullJob& j = m_cullJobs[k];
+            cl->IASetVertexBuffers(0, 1, &j.mesh->vbv);
+            cl->IASetIndexBuffer(&j.mesh->ibv);
+            cl->ExecuteIndirect(m_drawIndexedSignature.Get(), j.mesh->clusterCount, m_cullArgs.Get(),
+                                uint64_t(j.argsBase) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), m_cullCounters.Get(),
+                                uint64_t(kCullStatSlots + countBase + k) * sizeof(uint32_t));
+        }
+    };
     transition(cl, m_sceneColor, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_surface, D3D12_RESOURCE_STATE_RENDER_TARGET);
     transition(cl, m_ambient, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -2485,6 +2791,38 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         cl->SetGraphicsRootDescriptorTable(2, tableGpu(T_LIT));
         passConstants(0);
         drawBatches(sceneBegin, glassBegin, wireframe ? nullptr : m_litSkinnedPso.Get());
+        if (gpuCull) {
+            // Pass 1's clusters, then this frame's depth pyramid from everything drawn so far.
+            drawCulledClusters(0);
+            transition(cl, m_depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            cullSetup();
+            uavBarrier(m_hiz.Get()); // pass 1 read last frame's pyramid: done before it is overwritten
+            uint32_t srcW = m_width, srcH = m_height, offset = 0;
+            for (bool first = true;; first = false) {
+                const uint32_t dstW = (srcW + 1) / 2, dstH = (srcH + 1) / 2;
+                const uint32_t dstOffset = first ? 0 : offset + srcW * srcH;
+                uint32_t c[20] = {srcW, srcH, offset, dstOffset};
+                cl->SetPipelineState(first ? m_hizFirstPso.Get() : m_hizDownPso.Get());
+                cl->SetComputeRoot32BitConstants(1, 20, c, 0);
+                cl->Dispatch((dstW + 7) / 8, (dstH + 7) / 8, 1);
+                uavBarrier(m_hiz.Get());
+                if (dstW == 1 && dstH == 1)
+                    break;
+                srcW = dstW;
+                srcH = dstH;
+                offset = dstOffset;
+            }
+            transition(cl, m_depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            // Pass 2: what pass 1 thought hidden, against this frame's pyramid.
+            uavBarrier(m_cullRetest.Get());
+            dispatchJobs(m_cullLatePso.Get());
+            bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            drawCulledClusters(uint32_t(m_cullJobs.size()));
+            m_hizValid = true;
+        }
         // See-through glass last, farthest first (up to probeBegin: the probe faces' solid draws come after it).
         if (glassBegin < probeBegin && m_glassPso && !wireframe) {
             cl->SetPipelineState(m_glassPso.Get());
@@ -2497,6 +2835,15 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
     transition(cl, m_motion, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(cl, m_depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
+    if (gpuCull) {
+        // The cull counters, for the stats a few frames from now; back to UAV for next frame.
+        bufferBarrier(m_cullArgs.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        cl->CopyBufferRegion(m_cullReadback.Get(), uint64_t(m_frameIndex) * kCullStatSlots * sizeof(uint32_t),
+                             m_cullCounters.Get(), 0, kCullStatSlots * sizeof(uint32_t));
+        bufferBarrier(m_cullCounters.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        m_cullReadbackFilled[m_frameIndex] = true;
+    }
     stamp("scene");
     // 3) Ambient occlusion (the composite pass takes the occluded sky light back out).
     if (ambientOcclusion) {
@@ -2758,9 +3105,11 @@ void D3D12Renderer::render(const std::vector<const Mesh*>& meshes, const std::ve
         streamline::presentEnd();
     }
     m_stats.framesPresented = streamline::framesPresented();
-    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+    if (isDeviceLost(hr)) {
+        const std::string gpu = reportDeviceLost();
         throw std::runtime_error("The graphics card stopped responding (Direct3D device removed, reason " +
-                                 hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver.");
+                                 hex(m_device->GetDeviceRemovedReason()) + "). Try updating the graphics driver." + gpu);
+    }
     check(hr, "Present");
 
     frame.fenceValue = ++m_lastSignaled;
@@ -2997,6 +3346,118 @@ void D3D12Renderer::createRayTracing(const std::string& postSource)
     log::info("Ray tracing off: " + why);
 }
 
+void D3D12Renderer::createGpuCulling()
+{
+    m_cullEarlyPso.Reset();
+    m_cullLatePso.Reset();
+    m_cullClearPso.Reset();
+    m_hizFirstPso.Reset();
+    m_hizDownPso.Reset();
+    m_drawIndexedSignature.Reset();
+    m_cullRootSignature.Reset();
+    m_hizValid = false;
+    try {
+        // Root signature (compute):
+        //   0: frame constants (b0)  1: 20 cull constants (b2)  2: the mesh's clusters (t20)
+        //   3-6: draws, counters, retest list, depth pyramid (u0-u3)  7: texture table (t0-t9: the depth at t1)
+        D3D12_DESCRIPTOR_RANGE range{};
+        range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        range.NumDescriptors = kTableSize;
+        range.BaseShaderRegister = 0;
+        range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_ROOT_PARAMETER params[8]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        params[0].Descriptor.ShaderRegister = 0;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[1].Constants.ShaderRegister = 2;
+        params[1].Constants.Num32BitValues = 20;
+        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[2].Descriptor.ShaderRegister = 20;
+        for (uint32_t u = 0; u < 4; ++u) {
+            params[3 + u].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+            params[3 + u].Descriptor.ShaderRegister = u;
+        }
+        params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[7].DescriptorTable.NumDescriptorRanges = 1;
+        params[7].DescriptorTable.pDescriptorRanges = &range;
+        for (D3D12_ROOT_PARAMETER& p : params)
+            p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_ROOT_SIGNATURE_DESC rs{};
+        rs.NumParameters = UINT(std::size(params));
+        rs.pParameters = params;
+        ComPtr<ID3DBlob> blob, errors;
+        if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors)))
+            throw std::runtime_error(std::string("cull root signature: ") +
+                                     (errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown error"));
+        check(m_device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                            IID_PPV_ARGS(&m_cullRootSignature)),
+              "Creating the cull root signature");
+
+        const ShaderSources sources;
+        ShaderBatch batch;
+        const CullShaders sh = queueCullShaders(batch, sources);
+        batch.run();
+        auto make = [&](const ComPtr<ID3DBlob>& cs, ComPtr<ID3D12PipelineState>& pso, const char* name) {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC d{};
+            d.pRootSignature = m_cullRootSignature.Get();
+            d.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
+            check(m_device->CreateComputePipelineState(&d, IID_PPV_ARGS(&pso)), name);
+        };
+        make(*sh.early, m_cullEarlyPso, "Cluster culling pipeline (pass 1)");
+        make(*sh.late, m_cullLatePso, "Cluster culling pipeline (pass 2)");
+        make(*sh.clear, m_cullClearPso, "Cull counter clear pipeline");
+        make(*sh.hizFirst, m_hizFirstPso, "Depth pyramid pipeline (first level)");
+        make(*sh.hizDown, m_hizDownPso, "Depth pyramid pipeline");
+
+        // One indirect draw = D3D12_DRAW_INDEXED_ARGUMENTS (the instance record rides in StartInstanceLocation).
+        D3D12_INDIRECT_ARGUMENT_DESC arg{};
+        arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        D3D12_COMMAND_SIGNATURE_DESC sd{};
+        sd.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        sd.NumArgumentDescs = 1;
+        sd.pArgumentDescs = &arg;
+        check(m_device->CreateCommandSignature(&sd, nullptr, IID_PPV_ARGS(&m_drawIndexedSignature)),
+              "Creating the indirect draw signature");
+
+        if (!m_cullReadback) {
+            const D3D12_HEAP_PROPERTIES rb = heapProps(D3D12_HEAP_TYPE_READBACK);
+            const D3D12_RESOURCE_DESC bd = bufferDesc(uint64_t(kFrames) * kCullStatSlots * sizeof(uint32_t));
+            check(m_device->CreateCommittedResource(&rb, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                    nullptr, IID_PPV_ARGS(&m_cullReadback)),
+                  "Creating the cull stats readback buffer");
+            void* mapped = nullptr;
+            check(m_cullReadback->Map(0, nullptr, &mapped), "Mapping the cull stats readback buffer");
+            m_cullReadbackPtr = static_cast<const uint32_t*>(mapped);
+        }
+        log::info("GPU cluster culling on: two-pass Hi-Z occlusion, ExecuteIndirect");
+    } catch (const std::exception& e) {
+        if (g_requireDxc)
+            throw; // CI: a shader mistake fails the build check
+        m_cullEarlyPso.Reset();
+        m_cullLatePso.Reset();
+        m_cullClearPso.Reset();
+        m_hizFirstPso.Reset();
+        m_hizDownPso.Reset();
+        m_drawIndexedSignature.Reset();
+        log::info(std::string("GPU cluster culling off (the CPU culls clusters): ") + e.what());
+    }
+}
+
+void D3D12Renderer::ensureUavBuffer(ComPtr<ID3D12Resource>& buffer, uint64_t& capacity, uint64_t bytes, const char* what)
+{
+    if (buffer && capacity >= bytes)
+        return;
+    if (buffer)
+        retire(std::move(buffer));
+    capacity = std::max<uint64_t>((bytes * 3 / 2 + 255) & ~uint64_t(255), 64 * 1024);
+    const D3D12_HEAP_PROPERTIES heap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
+    D3D12_RESOURCE_DESC d = bufferDesc(capacity);
+    d.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    check(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                            nullptr, IID_PPV_ARGS(&buffer)),
+          what);
+}
+
 void D3D12Renderer::forgetBlas(const D3D12Mesh* mesh)
 {
     const auto it = m_blas.find(mesh);
@@ -3176,6 +3637,7 @@ bool bakeShaders(std::string& report)
         ShaderBatch batch;
         queueSceneShaders(batch, sources);
         queueExtraShaders(batch, sources);
+        queueCullShaders(batch, sources);
         batch.run();
         const cache::Counters c = cache::counters("d3d12-shaders");
         char line[200];

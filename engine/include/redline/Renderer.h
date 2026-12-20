@@ -143,6 +143,8 @@ struct MeshInstance {
     // 1024: its own wind (leaves, grass): xy = the wind where it stands (m/s,
     // x east, y south), z = how deep in a storm's gust front (0..1).
     // 2048 with 1024: a tree, leaning and swinging about its origin (the foot of the trunk).
+    // 8192: a fur shell (Material::Fur): x = how far out (0..1 of the fur's length), y = the
+    // season's share of that length, z = the gap between shells (for dithering). No shadow.
     // Zero for everything else.
     glm::vec4 params{0.0f};
     // Skinned meshes (MeshData::skin): where this copy's bones start in
@@ -242,6 +244,17 @@ struct RenderStats {
     size_t clusterTrianglesCulled = 0; // main pass: triangles the skipped clusters would have drawn (not in `triangles`)
     size_t clusterShadowTrianglesCulled = 0; // the same for the shadow maps (not in shadowTriangles)
     size_t clusterRanges = 0;      // draw calls the kept clusters took (merged runs)
+    // Virtual geometry G2 (Direct3D 12): clusters culled on the graphics card,
+    // with two-pass occlusion against a depth pyramid (Hi-Z). Counted by the
+    // GPU, so these are a few frames late. gpuClusterMeshes is this frame's.
+    size_t gpuClusterMeshes = 0;     // meshes whose clusters the GPU culled this frame
+    size_t gpuClustersTested = 0;
+    size_t gpuClustersEarly = 0;     // drawn in the first pass (seen last frame)
+    size_t gpuClustersLate = 0;      // drawn in the second pass (newly uncovered)
+    size_t gpuClustersOffScreen = 0;
+    size_t gpuClustersBackface = 0;
+    size_t gpuClustersOccluded = 0;  // still hidden after the second pass
+    size_t gpuClusterTriangles = 0;  // triangles the kept clusters drew (in `triangles`)
     size_t probeFaces = 0;     // scene-probe faces redrawn this frame (reflections)
     size_t probeTriangles = 0; // triangles drawn into them
     // How long each pass took on the graphics card (Direct3D 12, a few frames
@@ -427,6 +440,11 @@ public:
     // skip pieces outside their area. Draws exactly the same picture with less
     // work. Off = every mesh drawn whole (for comparing).
     bool clusterCulling = true;
+    // Virtual geometry G2: cull the clusters on the graphics card instead
+    // (Direct3D 12 only; frustum, facing and two-pass Hi-Z occlusion against
+    // the real depth buffer, drawn with ExecuteIndirect). Off, or on the
+    // OpenGL renderer = the CPU culling above. Shadows always use the CPU.
+    bool gpuCulling = true;
     // Skip meshes hidden behind `occluders` (buildings), tested on a small
     // CPU depth buffer (OcclusionBuffer). Shadows are not affected.
     bool occlusionCulling = true;
@@ -575,6 +593,9 @@ public:
         // m_ranges[firstRange, firstRange + rangeCount), instead of the whole mesh.
         uint32_t firstRange = 0;
         uint32_t rangeCount = 0;
+        // One copy of a clustered mesh whose clusters the GPU culls and draws
+        // (ClusterPass::gpu): the renderer draws it with ExecuteIndirect.
+        bool gpuClusters = false;
     };
     // Triangles one batch draws (its ranges, or the whole mesh per copy).
     size_t batchTriangles(const DrawBatch& b) const;
@@ -608,6 +629,7 @@ protected:
     struct ClusterPass {
         ClusterView view;
         bool main = false;
+        bool gpu = false; // the renderer culls this pass's clusters on the GPU (DrawBatch::gpuClusters)
     };
     const ClusterPass* m_clusterPass = nullptr;
     std::vector<IndexRange> m_ranges; // emptied by gatherDraws
@@ -618,6 +640,8 @@ protected:
     // See-through glass (params.w flag 32): drawn after everything else, blended,
     // without writing depth, and casting no shadow.
     static bool isGlassDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 32) != 0; }
+    // Fur shells (params.w flag 8192): the coat's outer layers, left out of shadows and probes.
+    static bool isFurShellDraw(const glm::vec4& params) { return (int(params.w + 0.5f) & 8192) != 0; }
     // Fills m_draws from both lists (skipping meshes not on the GPU yet).
     void gatherDraws(const std::vector<const Mesh*>& meshes, const std::vector<MeshInstance>& instances);
     // The sun's shadow cascades (Direct3D 12): four slices of the view, each

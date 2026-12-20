@@ -20,6 +20,7 @@
 
 #include "World.h"
 #include "roads/RoadNetwork.h"
+#include "coast/CoastFeatures.h"
 #include "GroundMeshes.h"
 #include "WorldMeshes.h"
 
@@ -48,12 +49,21 @@ void check(bool ok, const std::string& what, double value)
 
 void writePicture(const World& w, const RoadNetwork& net, const char* path)
 {
-    const int size = 1250;
-    const float mpp = w.sizeMetres() / float(size);
+    // REDLINE_ROADS_VIEW="x z metres" zooms in on a square of the world.
+    int size = 1250;
+    float mpp = w.sizeMetres() / float(size);
+    glm::vec2 corner = w.origin();
+    if (const char* v = std::getenv("REDLINE_ROADS_VIEW")) {
+        float x = 0, z = 0, m = 0;
+        if (std::sscanf(v, "%f %f %f", &x, &z, &m) == 3 && m > 0.0f) {
+            corner = {x, z};
+            mpp = m / float(size);
+        }
+    }
     std::vector<unsigned char> img(size_t(size) * size * 3);
     for (int y = 0; y < size; ++y)
         for (int x = 0; x < size; ++x) {
-            const glm::vec2 p = w.origin() + (glm::vec2(float(x), float(y)) + 0.5f) * mpp;
+            const glm::vec2 p = corner + (glm::vec2(float(x), float(y)) + 0.5f) * mpp;
             const float h = w.groundHeight(p);
             unsigned char* c = &img[(size_t(y) * size + size_t(x)) * 3];
             if (h < kWaterLevel + 0.3f || w.island().inLake(p)) {
@@ -61,13 +71,18 @@ void writePicture(const World& w, const RoadNetwork& net, const char* path)
             } else {
                 const float t = std::clamp(h / 700.0f, 0.0f, 1.0f);
                 const bool city = w.districtAt(p) != nullptr;
-                c[0] = (unsigned char)(city ? 70 : 52 + 120 * t);
-                c[1] = (unsigned char)(city ? 70 : 78 + 90 * t);
-                c[2] = (unsigned char)(city ? 76 : 50 + 110 * t);
+                // Lit from the north-west, so valleys and ridges read.
+                const float dx = w.groundHeight(p + glm::vec2(mpp, 0.0f)) - h;
+                const float dz = w.groundHeight(p + glm::vec2(0.0f, mpp)) - h;
+                const glm::vec3 nrm = glm::normalize(glm::vec3(-dx, mpp, -dz));
+                const float lit = std::clamp(0.55f + 0.9f * glm::dot(nrm, glm::normalize(glm::vec3(-1.0f, 1.2f, -1.0f))) - 0.5f, 0.35f, 1.25f);
+                c[0] = (unsigned char)std::min(255.0f, (city ? 70 : 52 + 120 * t) * lit);
+                c[1] = (unsigned char)std::min(255.0f, (city ? 70 : 78 + 90 * t) * lit);
+                c[2] = (unsigned char)std::min(255.0f, (city ? 76 : 50 + 110 * t) * lit);
             }
         }
     auto plot = [&](glm::vec2 p, int r, unsigned char R, unsigned char G, unsigned char B) {
-        const glm::vec2 q = (p - w.origin()) / mpp;
+        const glm::vec2 q = (p - corner) / mpp;
         for (int dy = -r; dy <= r; ++dy)
             for (int dx = -r; dx <= r; ++dx) {
                 const int x = int(q.x) + dx, y = int(q.y) + dy;
@@ -158,6 +173,13 @@ void writeScript(const World& w, const RoadNetwork& net, const char* path)
         }
         std::fprintf(f, "]],\n");
     }
+    // const FERRY=[[name, cars aboard, minutes, x1, y1, x2, y2], ...]; mainland dock first.
+    std::fprintf(f, "];\nconst FERRY=[");
+    for (const FerryLine& fl : RoadNetwork::ferries()) {
+        const glm::vec2 a = shytown::toMap(fl.from, w.origin()), b = shytown::toMap(fl.to, w.origin());
+        std::fprintf(f, "['%s',%d,%.0f,%.0f,%.0f,%.0f,%.0f],", esc(fl.name).c_str(), fl.carsAboard ? 1 : 0, fl.crossingMinutes,
+                     a.x, a.y, b.x, b.y);
+    }
     std::fprintf(f, "];\n");
     std::fclose(f);
     std::printf("  wrote %s\n", path);
@@ -179,7 +201,9 @@ int main()
     const double buildMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
     std::printf("  world %.0f ms, road network alone %.0f ms\n",
                 std::chrono::duration<double, std::milli>(t1 - t0).count(), buildMs);
-    check(buildMs < 1500.0, "road network builds quickly (ms)", buildMs);
+    // (Finding the mountain routes over the land is most of it, one route a
+    // thread: ~1 s here, ~2 s on CI's few-core Windows runner. Once, at load.)
+    check(buildMs < 3000.0, "road network builds quickly (ms)", buildMs);
 
     std::printf("Routes\n");
     const size_t mains = size_t(std::count_if(net.routes().begin(), net.routes().end(),
@@ -193,13 +217,16 @@ int main()
         const RouteSample& a = r.samples.front();
         const RouteSample& b = r.samples.back();
         float tightest = 1e9f, steepest = 0.0f;
-        int tight = 0, trenchOutside = 0, bridgeDry = 0;
+        int tight = 0, unsigns = 0, trenchOutside = 0, bridgeDry = 0;
         float bridgeTop = 0.0f;
         for (size_t i = 0; i < r.samples.size(); ++i) {
             const RouteSample& s = r.samples[i];
             if (s.curvature > 0.0f) {
                 tightest = std::min(tightest, 1.0f / s.curvature);
                 tight += 1.0f / s.curvature < r.minRadius * 0.999f;
+                if (std::getenv("REDLINE_ROADS_STEPS") && 1.0f / s.curvature < 30.0f)
+                    std::printf("    tight: %s s=%.0f at (%.0f, %.0f) r %.1f\n", r.spec.name.c_str(), s.s, s.p.x, s.p.y, 1.0f / s.curvature);
+                unsigns += 1.0f / s.curvature < r.minRadius * 0.999f && s.advisoryKmh <= 0.0f;
             }
             if (i > 0) {
                 const RouteSample& p = r.samples[i - 1];
@@ -212,20 +239,56 @@ int main()
                 bridgeTop = std::max(bridgeTop, s.height);
         }
         const char* n = r.spec.name.c_str();
+        float deepest = 0.0f;
+        int deepCut = 0;
+        for (const RouteSample& s : r.samples) {
+            deepest = std::max(deepest, s.cut);
+            deepCut += s.cut > 5.0f;
+        }
+        std::printf("  %s: cut up to %.1f m, %d m cut deeper than 5 m, %d legs found over the land (%d cramped), %d not\n", n,
+                    deepest, deepCut * 8, r.legsRouted, r.legsCramped, r.legsUnrouted);
+        check(r.legsUnrouted == 0, std::string(n) + ": every leg that would cut into the hills found a way over them (legs)", r.legsUnrouted);
+        check(deepest <= 6.5f, std::string(n) + ": no deep cut into the land (m)", deepest);
         std::printf("  %s (%s, %s): %.1f km, %zu samples, tightest curve %.0f m (min %.0f), steepest %.1f%%, bridges up to %.0f m\n",
                     n, r.spec.shortName.c_str(), toString(r.spec.kind), r.length / 1000.0f, r.samples.size(),
                     tightest > 1e8f ? 0.0f : tightest, r.minRadius, steepest * 100.0f, bridgeTop);
-        check(r.length > 1500.0f, std::string(n) + ": long enough (km)", r.length / 1000.0f);
+        // A causeway out to an island is a short road; anything else a long one.
+        check(r.length > (r.spec.isles.empty() ? 1500.0f : 500.0f), std::string(n) + ": long enough (km)", r.length / 1000.0f);
         check(a.ground > kWaterLevel && b.ground > kWaterLevel, std::string(n) + ": both ends on dry land (m)",
               std::min(a.ground, b.ground));
         check(steepest <= r.maxGrade + 0.001f, std::string(n) + ": within its maximum grade (%)", steepest * 100.0f);
         // Where the plan's corners are close together a curve can be tighter
         // than ideal (each curve only uses up to half of each straight); keep
         // that to a small share of the curves, and never below a third.
+        // A road found over the land (LandRouter) bends as the hills make it:
+        // its tight curves are signed with a speed instead, down to hairpins
+        // on a pass road.
         const int curved = int(std::count_if(r.samples.begin(), r.samples.end(), [](const RouteSample& s) { return s.curvature > 0.0f; }));
-        check(curved == 0 || tight <= curved / 3 + 2, std::string(n) + ": curves mostly as wide as its design speed wants (tight samples)", tight);
-        check(tightest > r.minRadius / 3.0f, std::string(n) + ": no curve below a third of its minimum radius (m)", tightest > 1e8f ? 0.0 : tightest);
+        check(unsigns == 0, std::string(n) + ": every curve tighter than its design speed has a speed sign (samples)", unsigns);
+        if (r.legsRouted == 0) {
+            check(curved == 0 || tight <= curved / 3 + 2, std::string(n) + ": curves mostly as wide as its design speed wants (tight samples)", tight);
+            check(tightest > r.minRadius / 3.0f, std::string(n) + ": no curve below a third of its minimum radius (m)", tightest > 1e8f ? 0.0 : tightest);
+        } else {
+            const float least = 12.0f; // a hairpin's half circle: 20 m and more round its middle
+            check(tightest > least, std::string(n) + ": no bend tighter than a " + std::to_string(int(least)) + " m hairpin (m)",
+                  tightest > 1e8f ? 0.0 : tightest);
+        }
         check(trenchOutside == 0, std::string(n) + ": trenches only inside Shy Town", trenchOutside);
+        // A road found over the land never runs back over itself.
+        int overlaps = 0;
+        for (size_t i = 0; i < r.samples.size(); i += 2)
+            for (size_t k = i + 40; k < r.samples.size(); k += 2) {
+                const float d = glm::distance(r.samples[i].p, r.samples[k].p);
+                if (d < r.halfWidth * 2.0f + 2.0f && std::abs(r.samples[i].deck - r.samples[k].deck) < 6.0f) {
+                    if (std::getenv("REDLINE_ROADS_STEPS"))
+                        std::printf("    overlap: %s s=%.0f and s=%.0f at (%.0f, %.0f)\n", n, r.samples[i].s, r.samples[k].s,
+                                    r.samples[i].p.x, r.samples[i].p.y);
+                    ++overlaps;
+                }
+                if (d > 600.0f)
+                    k += size_t(d / 8.0f) - 2; // far away: skip ahead
+            }
+        check(overlaps == 0, std::string(n) + ": never runs back over itself (sample pairs)", overlaps);
         check(bridgeDry == 0, std::string(n) + ": bridges only over water", bridgeDry);
     }
     std::printf("  %.0f km of expressway, tollway, parkway and highway in all\n", total / 1000.0f);
@@ -369,6 +432,46 @@ int main()
     for (const Interchange& ic : net.interchanges())
         kennerlyExits += !ic.system && ic.routeA >= 0 && net.routes()[size_t(ic.routeA)].spec.name == "Kennerly Expressway";
     check(kennerlyExits >= 3, "the Kennerly has exits onto the mile arterials", kennerlyExits);
+    // Every road out to the islands joins the rest of the network: no
+    // island road you can't drive to.
+    for (int i = 0; i < int(net.routes().size()); ++i) {
+        const Route& r = net.routes()[size_t(i)];
+        if (r.spec.isles.empty())
+            continue;
+        int joins = 0;
+        float step = 0.0f;
+        for (const Interchange& ic : net.interchanges()) {
+            joins += ic.routeA == i || ic.routeB == i;
+            // Where it ends on another road, the two meet level (a junction
+            // at grade, not a bridge end hanging over the other road).
+            if (ic.routeA == i && ic.routeB >= 0)
+                step = std::max(step, std::abs(r.at(ic.sA).deck - net.routes()[size_t(ic.routeB)].at(ic.sB).deck));
+        }
+        check(joins > 0, r.spec.name + ": joined to the rest of the roads (junctions)", joins);
+        check(step < 1.0f, r.spec.name + ": meets the road it joins level (m)", step);
+    }
+
+    std::printf("Ferries\n");
+    for (const FerryLine& fl : RoadNetwork::ferries()) {
+        // Each end at its pier, and a road down to the mainland dock.
+        float landing = 1e9f, pier = 1e9f, road = 1e9f;
+        for (const coast::Feature& ft : world.coast().features()) {
+            if (ft.kind != coast::FeatureKind::Pier)
+                continue;
+            if (ft.name == fl.landing)
+                landing = glm::distance(ft.at, fl.from);
+            if (ft.name == fl.pier)
+                pier = glm::distance(ft.at, fl.to);
+        }
+        for (const Route& r : net.routes())
+            if (!r.samples.empty())
+                road = std::min({road, glm::distance(r.samples.front().p, fl.from), glm::distance(r.samples.back().p, fl.from)});
+        std::printf("  %s: %.1f km over the water, %.0f min%s\n", fl.name.c_str(), glm::distance(fl.from, fl.to) / 1000.0f,
+                    fl.crossingMinutes, fl.carsAboard ? ", cars aboard" : ", foot and bikes only");
+        check(landing < 150.0f, fl.name + ": leaves from its mainland dock (m)", landing);
+        check(pier < 150.0f, fl.name + ": lands at the island's pier (m)", pier);
+        check(road < 120.0f, fl.name + ": a road runs down to the dock (m)", road);
+    }
 
     std::printf("Drivable roads (first pass)\n");
     {
@@ -383,7 +486,7 @@ int main()
                     const float g = groundAt(world, s.p + side * o);
                     under += s.deck < g - 0.05f;
                     if (s.deck < g - 0.05f && std::getenv("REDLINE_ROADS_STEPS"))
-                        std::printf("    under: %s s=%.0f o=%.0f deck %.2f ground %.2f raised %d carved %d\n", r.spec.name.c_str(), s.s, o,
+                        std::printf("    under: %s s=%.0f (%.0f,%.0f) o=%.0f deck %.2f ground %.2f raised %d carved %d\n", r.spec.name.c_str(), s.s, s.p.x, s.p.y, o,
                                     s.deck, g, int(s.raised), int(s.carved));
                 }
                 if (i > 0) {

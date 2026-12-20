@@ -19,7 +19,9 @@ jobs:
   windows:
     name: Windows (MSVC, Direct3D 12 WARP)
     runs-on: windows-latest
-    timeout-minutes: 120
+    # Build ~13 min, checks ~25 (four at a time), D3D12 frames ~65 and growing, crash reports ~5;
+    # the cap leaves room for a slow runner and for checks other threads add.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -64,19 +66,42 @@ jobs:
 
       - name: Headless checks
         shell: pwsh
+        # Four at a time (the runner has 4 cores; ~48 min one by one, ~25 this
+        # way: each check runs ~2x slower beside the others), longest first. Checks that time themselves (CPU budgets, build
+        # speed, threads) run alone afterwards, so a busy runner can't fail them.
         run: |
-          $bin = "out/build/x64-release/bin"
-          $failed = @()
+          $bin = (Resolve-Path "out/build/x64-release/bin").Path
           Push-Location $bin
-          foreach ($t in Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name) {
-            Write-Host "::group::$($t.Name)"
+          # (CityServicesChecks too: its garbage-truck scene ran out of its 60 s
+          # "moved on" window when it shared the runner on PR 213; alone it passes.)
+          $alone = @("RedlineAcousticsChecks", "RedlineSimBudgetChecks", "RedlineRoadChecks", "RedlineClusterChecks",
+                     "RedlineTreeChecks", "RedlineParallelChecks", "RedlineStreamingChecks", "RedlineCrashChecks",
+                     "RedlineCityServicesChecks")
+          $longFirst = @("RedlineMissionChecks", "RedlineDiceChecks", "RedlineBoatChecks",
+                         "RedlineServicesChecks", "RedlineAmbientChecks", "RedlineDestructionChecks", "RedlinePursuitChecks")
+          $all = Get-ChildItem -Filter "Redline*Checks.exe" | Sort-Object Name
+          $together = @($all | Where-Object { $alone -notcontains $_.BaseName } |
+                        Sort-Object @{ Expression = { $i = $longFirst.IndexOf($_.BaseName); if ($i -lt 0) { 999 } else { $i } } }, Name)
+          $results = @($together | ForEach-Object -ThrottleLimit 4 -Parallel {
+            Set-Location $using:bin # (each parallel runspace starts elsewhere)
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            & $t.FullName 2>&1 | Tee-Object -FilePath "$($t.BaseName).log"
-            $code = $LASTEXITCODE
-            Write-Host "::endgroup::"
-            Write-Host ("{0}: exit {1} in {2:n0} s" -f $t.Name, $code, $sw.Elapsed.TotalSeconds)
-            if ($code -ne 0) { $failed += $t.Name; Write-Host "::error::$($t.Name) failed (exit $code)" }
+            & $_.FullName *> "$($_.BaseName).log"
+            [pscustomobject]@{ Name = $_.Name; Base = $_.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
+          })
+          foreach ($t in @($all | Where-Object { $alone -contains $_.BaseName })) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $t.FullName *> "$($t.BaseName).log"
+            $results += [pscustomobject]@{ Name = $t.Name; Base = $t.BaseName; Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
           }
+          $failed = @()
+          foreach ($r in ($results | Sort-Object Name)) {
+            Write-Host "::group::$($r.Name)"
+            Get-Content "$($r.Base).log" -ErrorAction SilentlyContinue
+            Write-Host "::endgroup::"
+            Write-Host ("{0}: exit {1} in {2:n0} s" -f $r.Name, $r.Code, $r.Seconds)
+            if ($r.Code -ne 0) { $failed += $r.Name; Write-Host "::error::$($r.Name) failed (exit $($r.Code))" }
+          }
+          if ($results.Count -ne $all.Count) { Write-Host "::error::ran $($results.Count) of $($all.Count) checks"; exit 1 }
           Pop-Location
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
 
@@ -94,6 +119,7 @@ jobs:
           # frames per scene only (the crash demo needs ~100, too slow here).
           $runs = @(
             @{ name = "on-foot-noon";  args = "--textures 512"; bench = $true }, # also a benchmark: D3D12 work counters vs tools/perf/baseline.json
+            @{ name = "on-foot-noon-cpu-clusters"; args = "--textures 512 --no-gpu-culling" }, # virtual geometry G2: must match on-foot-noon (compared below)
             @{ name = "thunderstorm-country"; args = "--textures 512 --weather thunderstorms --storm-here --player-at 946 4600 0 --camera 946 18 4700 0 -4" }, # weather: a storm over a country road
             @{ name = "night-wet";     args = "--textures 512 --time 3 --wet --render-scale 0.67" },
             @{ name = "winter-snowfall-city"; args = "--textures 512 --date 01-20 --snow 0.15 --weather snow --cold -4 --nopeople --fly-at 2 --camera 1012 3.5 -530 -61 -12" }, # winter S1: snow cover, slush, falling flakes
@@ -111,7 +137,13 @@ jobs:
             @{ name = "walk-up-rebuild"; args = "--textures 512 --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4" }, # a wrecked walk-up being rebuilt: fence, footings, concrete frame, hoist
             @{ name = "teo-phone-texts"; args = "--textures 512 --phone 2 --phone-app thread" }, # Teo's phone up in his hand: a Yapp thread with Ma
             @{ name = "teo-phone-photo"; args = "--textures 512 --phone 1 --phone-app selfie --phone-pose 1 --phone-shoot 3 --phone-then photo 4" }, # a selfie captured before the HUD (D3D12 readback), then shown full size in Pix (colour overlay pictures)
-            @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" } # a Kaskaw Point cooling tower coming down (baked hero collapse)
+            @{ name = "cooling-tower-collapse"; args = "--textures 512 --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3" }, # a Kaskaw Point cooling tower coming down (baked hero collapse)
+            @{ name = "teo-gear-wheel"; args = "--textures 512 --gear-wheel 2 --gear-at 1" }, # the equipment wheel (stand-in on J): 29 items, teal
+            @{ name = "teo-binoculars"; args = "--textures 512 --gear binoculars --gear-at 1 --gear-raise 1" }, # through the binoculars: eyepieces, reticle, rangefinder
+            @{ name = "el-span-down"; args = "--textures 512 --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25" }, # M7: an El bent knocked out, the spans either side lying across the street
+            @{ name = "street-crater"; args = "--textures 512 --player-at -40 30 0 --camera -50 4.5 13 -45 -28 --crater 1 -56 7 50 --crater-stage 1 --hero-skip 25" } # D12: a 50 kg charge's crater in the street, coned off
+            @{ name = "facade-blast"; args = "--textures 512 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --facade-blast 1 200 --hero-skip 25" } # D13: a 200 kg car bomb blows the bays out of a framed building that stays up
+            @{ name = "tower-fire"; args = "--textures 512 --time 21 --player-at -40 30 0 --camera -34 2.6 -2.5 168 15 --fire-speed 20 --tower-fire 1 2 --hero-skip 60" } # D11: a fire climbing a framed building floor by floor at night
           )
           $failed = @()
           Push-Location $bin
@@ -135,6 +167,13 @@ jobs:
             }
           }
           Pop-Location
+          # Virtual geometry G2: GPU cluster culling must draw the same picture as the CPU culling.
+          $gpu = Join-Path $shots "on-foot-noon.bmp"; $cpu = Join-Path $shots "on-foot-noon-cpu-clusters.bmp"
+          if ((Test-Path $gpu) -and (Test-Path $cpu)) {
+            python tools/ci/compare_frames.py $gpu $cpu (Join-Path $shots "gpu-vs-cpu-clusters-diff.bmp")
+            $global:LASTEXITCODE = 0 # a report, not a gate (WARP runs may differ slightly)
+          }
+          Select-String -Path "$shots\on-foot-noon.log" -Pattern "GPU cluster" -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { Write-Host $_.Line }
           # Frame-time regression check on the benchmark runs: Direct3D 12 work
           # counters vs tools/perf/baseline.json (warnings only: WARP's frame
           # times say nothing about a real card).
@@ -149,6 +188,39 @@ jobs:
             $img.Dispose(); Remove-Item $b.FullName
           }
           if ($failed.Count -gt 0) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+
+      - name: Crash reports (crash on purpose, check the report and minidump)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          REDLINE_D3D12_WARP: "1"
+        run: |
+          $bin = Resolve-Path "out/build/x64-release/bin"
+          $crashes = Join-Path $bin "crashes"
+          $failed = @()
+          Push-Location $bin
+          # segv: a bad memory read (unhandled exception filter); stack: a stack
+          # overflow (the report must be written from a second thread).
+          foreach ($kind in @("segv", "stack", "abort")) {
+            Remove-Item $crashes -Recurse -Force -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath ".\RedlineSandbox.exe" -NoNewWindow -PassThru `
+                 -ArgumentList "--require-d3d12 --skip-menu --mute --noradio --novsync --frames 10 --crash-test $kind" `
+                 -RedirectStandardOutput "crash-$kind.log" -RedirectStandardError "crash-$kind.err.log"
+            if (-not $p.WaitForExit(1200000)) { $p.Kill(); $failed += "$kind (hung)"; continue }
+            Write-Host "::group::crash test $kind (exit $($p.ExitCode))"
+            $report = Join-Path $crashes "crash.txt"
+            if (Test-Path $report) { Get-Content $report | Select-Object -First 60 } else { Get-Content "crash-$kind.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 30 }
+            Get-ChildItem $crashes -ErrorAction SilentlyContinue | Format-Table Name, Length
+            Write-Host "::endgroup::"
+            $dump = Get-ChildItem $crashes -Filter "crash-*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 }
+            if ($p.ExitCode -eq 0) { $failed += "$kind (exit code 0)" }
+            elseif (-not (Test-Path $report)) { $failed += "$kind (no crash.txt)" }
+            elseif (-not $dump) { $failed += "$kind (no minidump)" }
+            elseif (-not (Select-String -Path $report -Pattern "Call stack" -Quiet)) { $failed += "$kind (no call stack)" }
+          }
+          Pop-Location
+          Copy-Item $crashes -Destination "ci-shots/crashes" -Recurse -ErrorAction SilentlyContinue
+          if ($failed.Count -gt 0) { Write-Host "::error::Crash reports not right: $($failed -join ', ')"; exit 1 }
 
       - name: Upload screenshots and logs
         if: ${{ always() }}
@@ -217,6 +289,19 @@ jobs:
           bench street --fly-at 0 --camera 1012 3.5 -530 -61 -12
           bench aerial --fly-at 0 --camera 700 140 200 20 -8
           python3 "$GITHUB_WORKSPACE/tools/perf/check_perf.py" perf/street.txt.json perf/aerial.txt.json
+      - name: Crash reports (crash on purpose, check the report)
+        if: ${{ always() }}
+        run: |
+          cd out/build/unix-release/bin
+          rm -rf crashes
+          code=0
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x900x24" ./RedlineSandbox --skip-menu --mute --noradio \
+            --novsync --frames 10 --crash-test segv < /dev/null > crash-segv.log 2>&1 || code=$?
+          echo "exit code $code"
+          cat crashes/crash.txt || true
+          [ $code -ne 0 ] || { echo "::error::the crash test didn't crash"; exit 1; }
+          grep -q "SIGSEGV" crashes/crash.txt || { echo "::error::no crash report written"; exit 1; }
+          grep -q "Call stack" crashes/crash.txt || { echo "::error::the report has no call stack"; exit 1; }
       - name: Upload logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

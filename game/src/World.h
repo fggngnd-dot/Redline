@@ -13,11 +13,13 @@
 #include "ShyTown.h"
 #include "places/PlaceCatalog.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -150,6 +152,39 @@ struct LandmarkPlacement {
     int anchorX = 0, anchorZ = 0;           // the block whose chunk builds it
 };
 
+// A crater blown in the ground (destruction/Craters.h has the sizes and the
+// carving). Kept by World so the mesh and collision workers cut it in.
+struct GroundCrater {
+    glm::vec2 centre{0.0f};
+    float radius = 0.0f;   // to the rim crest
+    float depth = 0.0f;    // below the ground it was blown in
+    float surfaceY = 0.0f; // that ground's height
+    uint32_t seed = 0;
+    bool soil = false;     // natural ground (else pavement over a base)
+    enum class Stage : uint8_t { Open = 0, Coned = 1, Plated = 2, Patched = 3 } stage = Stage::Open;
+    float hours = 0.0f;    // game hours since it was blown
+    float scorch = 1.0f;   // 1 fresh soot .. 0 weathered
+};
+
+// A window bay blown out of a building that stays standing (destruction/
+// Facades.h): the hole, the gutted room behind it, then the boards. Kept by
+// World so the mesh and collision workers cut it in.
+struct FacadeWound {
+    uint64_t lot = 0;             // the lot's seed
+    int pane = 0;                 // which bay (its window pane's index)
+    glm::vec3 centre{0.0f};       // on the wall's face, halfway up the bay
+    glm::vec3 right{1, 0, 0}, normal{0, 0, 1};
+    float halfWidth = 1.0f, y0 = 0.0f, y1 = 3.0f, storey = 3.4f, depth = 5.0f;
+    uint32_t seed = 0;
+    bool glass = false, shop = false;
+    bool slab = false;            // the floor above blown through too
+    glm::vec3 wallTint{1.0f};     // the facade's material (broken edges, rubble)
+    int wallLayer = -1;
+    enum class Stage : uint8_t { Open = 0, Boarded = 1 } stage = Stage::Open;
+    float hours = 0.0f;           // game hours since
+    float scorch = 1.0f;          // soot (1 fresh)
+};
+
 class World {
 public:
     explicit World(const WorldSettings& settings);
@@ -192,6 +227,34 @@ public:
     bool elX(int bx, int lineZ) const;
     bool elZ(int lineX, int bz) const;
     bool elAt(int lineX, int lineZ) const; // over this intersection
+
+    // Spans brought down (destruction/Spans.h). Set from the main thread,
+    // read by the mesh and collision workers (lock-free bytes per strip).
+    //   kSpanDeckDown: a bridge's deck has fallen: roadX/roadZ say None there
+    //                  (meshes, collision, roadHeight, traffic and the map see the gap).
+    //   kSpanClosed:   closed to traffic (an El span lying across the street).
+    //   kSpanBent0 << k: the El's k-th bent (column pair, 16 m apart) along the strip is down.
+    static constexpr uint8_t kSpanDeckDown = 1, kSpanClosed = 2, kSpanBent0 = 4; // bents use bits 2..7
+    static constexpr int kElBents = 4;
+    uint8_t spanState(int axis, int line, int i) const;
+    void setSpanState(int axis, int line, int i, uint8_t bits) const;
+    bool anySpansDown() const { return m_spansDown.load(std::memory_order_relaxed) > 0; }
+    void clearSpanStates() const;
+    // The El's bents down along a strip (bit k = bent k), 0 if none.
+    uint8_t elBentsDown(int axis, int line, int i) const { return uint8_t(spanState(axis, line, i) >> 2) & 0x0F; }
+    bool closedX(int bx, int lineZ) const { return (spanState(0, lineZ, bx) & (kSpanClosed | kSpanDeckDown)) != 0; }
+    bool closedZ(int lineX, int bz) const { return (spanState(1, lineX, bz) & (kSpanClosed | kSpanDeckDown)) != 0; }
+
+    // Craters (destruction/CraterSystem): set from the main thread, read by
+    // the mesh and collision workers as a snapshot.
+    std::shared_ptr<const std::vector<GroundCrater>> craters() const;
+    void setCraters(std::vector<GroundCrater> craters) const;
+    bool anyCraters() const { return m_craterCount.load(std::memory_order_relaxed) > 0; }
+    uint32_t craterVersion() const { return m_craterVersion.load(std::memory_order_relaxed); }
+    // Blown-out bays (destruction/FacadeDamage), the same way.
+    std::shared_ptr<const std::vector<FacadeWound>> wounds() const;
+    void setWounds(std::vector<FacadeWound> wounds) const;
+    bool anyWounds() const { return m_woundCount.load(std::memory_order_relaxed) > 0; }
 
     BlockPlan planBlock(int bx, int bz) const;
 
@@ -246,6 +309,7 @@ private:
     void classifyBlocks();
     void layRoads();
     void layEl();
+    std::atomic<uint8_t>* spanSlot(int axis, int line, int i) const;
     float townDensity(glm::vec2 p) const;
     // How a building block is cut into lots: the cut lines along X and Z.
     CoastTown coastTownAt(glm::vec2 p) const;
@@ -255,6 +319,14 @@ private:
                        const std::vector<std::pair<int, int>>& used, bool allowIndustrial) const;
 
     WorldSettings m_s;
+    std::unique_ptr<std::atomic<uint8_t>[]> m_spanX, m_spanZ; // per strip, like m_stripsX/Z (see spanState)
+    mutable std::atomic<int> m_spansDown{0};                  // strips with any span state set
+    mutable std::mutex m_craterMutex;
+    mutable std::shared_ptr<const std::vector<GroundCrater>> m_craters;
+    mutable std::atomic<int> m_craterCount{0};
+    mutable std::atomic<uint32_t> m_craterVersion{0};
+    mutable std::shared_ptr<const std::vector<FacadeWound>> m_wounds;
+    mutable std::atomic<int> m_woundCount{0};
     glm::vec2 m_origin{0.0f};
     std::unique_ptr<Island> m_island;
     std::vector<County> m_counties;

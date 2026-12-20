@@ -33,7 +33,9 @@ class World;
 
 namespace sandbox::destruction {
 
-enum class PaneState : uint8_t { Intact = 0, Broken = 1, Boarded = 2 };
+// Gone: its whole bay was blown out of the building (Facades.h): no plywood,
+// no new glass, until the bay itself is rebuilt.
+enum class PaneState : uint8_t { Intact = 0, Broken = 1, Boarded = 2, Gone = 3 };
 
 struct LotGlass {
     int bx = 0, bz = 0, lot = 0;
@@ -63,8 +65,10 @@ public:
 
     // A charge (kg TNT) went off at `centre`: windows out to where the
     // pressure drops below what any pane survives start breaking as the
-    // shock reaches them.
-    void blast(const glm::vec3& centre, float tntKg);
+    // shock reaches them. `maxReach` (> 0) stops the front there: wind
+    // loading is not a point blast, it is strong all across the path and
+    // nothing past it, so storms pass the path width instead.
+    void blast(const glm::vec3& centre, float tntKg, float maxReach = 0.0f);
     // Something solid going through the glass right here: a bullet (radius
     // ~0), a bat, a car or a body through a shop window (a metre or two).
     // Breaks every intact pane within `radius` of `point` (and no further than
@@ -75,6 +79,9 @@ public:
     // out of sight of `viewer`.
     void step(float dt, const glm::vec3& viewer);
     void clear();
+    // A bay blown out (gone) or rebuilt with new glass (!gone). `inside` is any
+    // point in the building (finds its block).
+    void setGone(uint64_t lotSeed, const glm::vec3& inside, int pane, bool gone);
 
     const std::map<uint64_t, std::unique_ptr<LotGlass>>& lots() const { return m_lots; }
     std::vector<GlassBreak> takeBreaks();

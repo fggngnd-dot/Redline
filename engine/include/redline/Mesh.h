@@ -59,8 +59,17 @@ enum class Material : uint32_t {
     Rock = 25,    // natural stone (boulders, crags, scree): its texture set projected from all three
                   // directions in the world (no UVs; for things that don't move), lichen-spotted,
                   // mossy on top by MeshInstance params.x (0..1). Colour multiplies it
+    Fur = 27,     // an animal's coat: hairs grown in the shader in the coat's own surface coordinates
+                  // (uv, metres; u runs the way the hair lies, root to tip), layer = -1 - the fur's
+                  // length in millimetres (no texture). The mesh itself is the dense undercoat;
+                  // copies drawn with MeshInstance params.w flag 8192 are fur shells, pushed out
+                  // along the normal by params.x (0..1) of the length, showing only the hairs that
+                  // reach that high. Colour = the coat's
 };
 
+// Fur's length rides in Vertex::layer (see Material::Fur).
+inline float furLayer(float lengthMetres) { return -1.0f - float(int(lengthMetres * 1000.0f + 0.5f)); }
+inline float furLengthOf(float layer) { return layer < -1.0f ? (-layer - 1.0f) * 0.001f : 0.0f; }
 // A character's own wetness (rain soaking in, sweat, fresh blood: the game's
 // CharacterGrime) rides in the fractional part of Vertex::material, so the
 // vertex stays 52 bytes: material = M + 0.01 + 0.47 x wet (0..1). The whole
@@ -137,6 +146,7 @@ struct Cluster {
     uint32_t firstIndex = 0;              // into the mesh's index buffer
     uint32_t indexCount = 0;              // 3 per triangle
 };
+static_assert(sizeof(Cluster) == 40, "the Direct3D 12 culling shader's cluster layout assumes 40 bytes");
 // Neighbouring clusters under one sphere: one test skips (or keeps) them all.
 struct ClusterGroup {
     glm::vec3 center{0.0f};

@@ -845,6 +845,14 @@ LitVSOut LitVS(VSIn i)
     float3 instOrigin = float3(i.inst0.w, i.inst1.w, i.inst2.w) + gCameraPos;
     float3 swayed = treeBend(o.rel + gCameraPos, instOrigin, i.instParams, gTime);
     o.rel = windSway(swayed, (uint)(i.mat + 0.5), i.layer, i.uv, gTime, localWind(i.instParams)) - gCameraPos;
+    if ((uint)(i.mat + 0.5) == 27u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 8192u) != 0u) {
+        // A fur shell (params.w flag 8192, x = how far out, 0..1): the skin pushed out along
+        // its normal by that share of the fur's length (layer = -1 - mm), the hairs sagging a
+        // little under their own weight toward their tips.
+        float furLen = max(-i.layer - 1.0, 0.0) * 0.001 * (i.instParams.y > 0.0 ? i.instParams.y : 1.0); // y: the season's share
+        float s = saturate(i.instParams.x);
+        o.rel += normalize(o.nrm) * (furLen * s) - float3(0.0, furLen * s * s * 0.3, 0.0);
+    }
     if ((uint)(i.mat + 0.5) == 16u && (((uint)(max(i.instParams.w, 0.0) + 0.5)) & 512u) != 0u) {
         // The wave patch round the camera (params.w flag 512): the lake's surface moves,
         // calming to the flat far water at its edge.
@@ -924,7 +932,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26, MAT_FUR = 27;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -1035,6 +1043,30 @@ float3 eyeAlbedo(float2 e, float3 irisColor, out float occ)
 // Skin's diffuse light (a cheap stand-in for pre-integrated subsurface
 // scattering): each colour wraps past the shadow line by how far it travels
 // in skin, and red and green see a smoother normal (the bumps blur in them).
+// Fur (Material 27): see furCoverage in the OpenGL shaders (the same hairs).
+float furCoverage(float2 uv, float len, float h, float wet, float dist, out float shade, out float tone)
+{
+    float cell = lerp(0.0017, 0.0045, saturate(len / 0.09)); // hair spacing grows with length
+    float2 q = uv / cell;
+    q.x -= h * len * 0.45 / cell;                              // tips lie back along the coat
+    float2 sway = float2(valueNoise(uv / (cell * 3.0) + 7.1), valueNoise(uv / (cell * 3.0) + 3.7)) - 0.5;
+    q += sway * ((1.0 + 2.6 * wet) * h * 2.0);                 // wavy, clumping when wet
+    float clump = valueNoise(uv / (cell * 6.0));
+    float2 id = floor(q);
+    float2 f = frac(q) - 0.5;
+    float2 off = (float2(hash12(id), hash12(id + 17.31)) - 0.5) * 0.45;
+    float hairLen = lerp(0.5, 1.0, hash12(id + 5.13)) * lerp(0.7, 1.0, clump) * lerp(1.0, 0.72, wet);
+    // Hairs finer than ~2 pixels would shimmer into moire: their tones blend to the average.
+    float2 px = fwidth(uv) / cell;
+    float fine = smoothstep(0.3, 0.8, max(px.x, px.y));
+    tone = lerp(0.8 + 0.38 * hash12(id + 9.71), 1.0, max(fine, smoothstep(6.0, 22.0, dist)));
+    float nearCoat = 1.0 - smoothstep(14.0, 24.0, dist);       // shells are only drawn close up
+    shade = h > 0.0 ? lerp(0.42, 1.0, h) : lerp(1.0, 0.5, nearCoat);
+    if (h <= 0.0) return 1.0;
+    float r = 0.4 * (1.0 - h / max(hairLen, 1e-3)) * lerp(1.0, 0.75, wet);
+    return smoothstep(-0.06, 0.06, r - length(f - off)) * step(h, hairLen);
+}
+
 float3 skinScatter(float3 Ngeo, float3 N, float3 L)
 {
     float nlBump = dot(N, L), nlGeo = dot(Ngeo, L);
@@ -1427,6 +1459,17 @@ LitOut LitPS(LitVSOut i)
     // See-through glass (params.w flag 32): drawn last, blended over what is behind it.
     bool pane = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 32u) != 0u;
     float paneAlpha = 1.0;
+    // Fur: the undercoat, or a shell showing only the hairs that reach its height.
+    bool fur = i.mat == 27u;
+    float furH = 0.0, furShade = 1.0, furTone = 1.0;
+    if (fur) {
+        furH = (((uint)(max(drawParams.w, 0.0) + 0.5)) & 8192u) != 0u ? saturate(drawParams.x) : 0.0;
+        // Each pixel tests a slightly different height (z = the gap between shells), so the
+        // layers' edges blur into one another under temporal AA instead of showing as terraces.
+        float furTest = furH > 0.0 ? max(furH + (hash12(i.svPos.xy + frac(gTime * 7.3) * 61.0) - 0.5) * 2.0 * drawParams.z, 0.001) : 0.0;
+        float cov = furCoverage(i.uv, max((float)(-i.layer - 1), 0.0) * 0.001, furTest, gWetness, dist, furShade, furTone);
+        if (cov < 0.5) discard;
+    }
 
     float3 albedo = i.albedo;
     float roughness = 0.75;
@@ -1457,6 +1500,8 @@ LitOut LitPS(LitVSOut i)
         float3 dp1 = ddx(i.rel), dp2 = ddy(i.rel);
         float2 du1 = ddx(i.uv), du2 = ddy(i.uv);
         strandT = cross(dp2, N) * du1.y + cross(N, dp1) * du2.y;
+        if (i.mat == 27u) // fur: the hair lies along u, not v
+            strandT = cross(dp2, N) * du1.x + cross(N, dp1) * du2.x;
     }
     if (textured) {
         TextureLayerParams lp = gLayers[i.layer];
@@ -1889,6 +1934,12 @@ LitOut LitPS(LitVSOut i)
         f0s = 0.025;
         mirror = 0.6 * occ;
         textured = false;
+    } else if (fur) {
+        // Each hair its own shade, tips catching a little more light than roots.
+        albedo *= furTone * lerp(1.0, 1.1, furH);
+        roughness = 0.62;
+        f0s = 0.035;
+        texAO = furShade;
     } else if (i.mat == MAT_HAIR) {
         float strands = valueNoise(float2(i.uv.x * 900.0, i.uv.y * 40.0));
         albedo *= 0.65 + 0.7 * strands;
@@ -2170,6 +2221,26 @@ LitOut LitPS(LitVSOut i)
             diffuse = diffuseColor / PI * wrap;
             NdotL = 1.0;
             spec = (0.085 * s1 + tint * 0.075 * s2) * (1.0 + 1.6 * wet) * saturate(NdotLraw * 0.8 + 0.25); // silky
+        }
+        if (fur) {
+            // Fur: light wraps round and scatters through the coat (soft terminator,
+            // a fuzzy glow at the rim), with a dull sheen running across the hairs,
+            // which stand a little off the skin (Kajiya-Kay on the tilted strand).
+            // The hair's direction: down the coat as it hangs (the smooth normal's own slope,
+            // so the sheen flows across the body instead of banding with its triangles).
+            float3 T = float3(0.0, -1.0, 0.0) - N * (-N.y);
+            T = dot(T, T) > 1e-6 ? normalize(T) : normalize(strandT - N * dot(strandT, N) + float3(1e-4, 0.0, 0.0));
+            T = normalize(T + N * (0.35 + 0.5 * furH));
+            float wrap = saturate((NdotLraw + 0.55) / 1.55);
+            float t1 = dot(T, H);
+            float t2 = dot(normalize(T + N * 0.3), H);
+            float s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 60.0);
+            float s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 12.0);
+            float3 tint = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.02);
+            float rim = pow(1.0 - saturate(dot(N, V)), 3.0) * 0.35;
+            diffuse = diffuseColor / PI * (wrap + rim * saturate(NdotLraw + 0.4));
+            NdotL = 1.0;
+            spec = (0.04 * s1 + tint * 0.06 * s2) * (1.0 + 1.2 * wet) * saturate(NdotLraw * 0.8 + 0.25) * furShade;
         }
         float3 direct = (diffuse * NdotL + spec) * radiance * shadow;
 
@@ -3124,6 +3195,232 @@ float4 RtaoPS(FullscreenOut i) : SV_Target
     float ao = pow(saturate(1.0 - occlusion / kRays), 1.3);
     ao = lerp(ao, 1.0, smoothstep(90.0, 140.0, viewDist));
     return float4(ao, ao, ao, 1.0);
+}
+)HLSL";
+
+// Virtual geometry G2: cluster culling on the graphics card, with two-pass
+// occlusion against a depth pyramid (Hi-Z). Compute shaders, after kCommon.
+//
+//   CullEarlyCS  one thread per cluster of one mesh: off screen? facing away?
+//                hidden in LAST frame's depth pyramid? Kept clusters become
+//                indirect draws (pass 1); the hidden ones are listed for a retest.
+//   HizFirstCS   this frame's depth (after pass 1) -> pyramid level 0 (half size)
+//   HizDownCS    level L-1 -> level L, down to 1x1
+//   CullLateCS   the listed clusters, against THIS frame's pyramid: the ones
+//                that do show after all (newly uncovered) are drawn (pass 2).
+//   CullClearCS  zeroes the counters at the start of a frame.
+//
+// The pyramid keeps the FARTHEST depth under each texel (reversed-Z: the
+// smallest value), so a cluster is hidden when its nearest point is farther
+// than everything drawn over its whole screen rectangle. Every depth pixel
+// belongs to exactly one texel of each level (sizes round up), so the test
+// never hides what shows. Pass 1 only guesses; pass 2 makes it exact: a
+// wrong guess costs a second draw, never a missing piece.
+constexpr const char* kCull = R"HLSL(
+struct ClusterGpu // redline::Cluster
+{
+    float3 center; float radius;
+    float3 coneAxis; float coneCutoff;
+    uint firstIndex; uint indexCount;
+};
+StructuredBuffer<ClusterGpu> gClusters : register(t20); // root SRV: this mesh's clusters
+RWByteAddressBuffer gArgs : register(u0);     // indirect draws, 5 uints each (D3D12_DRAW_INDEXED_ARGUMENTS)
+RWByteAddressBuffer gCounters : register(u1); // stats, then per mesh: pass 1 draws, pass 2 draws, retests
+RWByteAddressBuffer gRetest : register(u2);   // clusters hidden in pass 1, per mesh
+RWStructuredBuffer<float> gHiz : register(u3); // the depth pyramid, level after level
+cbuffer CullConstants : register(b2)
+{
+    uint4 gC[5];
+};
+
+// Counter slots (D3D12Renderer::kCullStatSlots = 16 first).
+static const uint STAT_TESTED = 0, STAT_OFFSCREEN = 1, STAT_BACKFACE = 2, STAT_RETEST = 3,
+                  STAT_EARLY = 4, STAT_LATE = 5, STAT_OCCLUDED = 6, STAT_TRIANGLES = 7;
+static const uint kStatSlots = 16;
+
+void bump(uint slot, uint by)
+{
+    uint ignored;
+    gCounters.InterlockedAdd(slot * 4u, by, ignored);
+}
+
+// Where level `level` of the pyramid starts in gHiz, and its size.
+void hizLevel(uint2 depthSize, uint level, out uint offset, out uint2 size)
+{
+    offset = 0u;
+    size = (depthSize + 1u) / 2u;
+    for (uint l = 0u; l < level; ++l) {
+        if (size.x == 1u && size.y == 1u)
+            break; // the top: 1x1 covers it all
+        offset += size.x * size.y;
+        size = (size + 1u) / 2u;
+    }
+}
+
+// Is a camera-relative box hidden in the pyramid, seen through viewProj?
+bool hiddenInPyramid(float3 lo, float3 hi, float4x4 viewProj, uint2 depthSize)
+{
+    float2 pmin = float2(1e30, 1e30), pmax = float2(-1e30, -1e30);
+    float nearest = 0.0;
+    [unroll] for (uint k = 0u; k < 8u; ++k) {
+        float3 p = float3((k & 1u) ? hi.x : lo.x, (k & 2u) ? hi.y : lo.y, (k & 4u) ? hi.z : lo.z);
+        float4 c = mul(viewProj, float4(p, 1.0));
+        if (c.w <= 1e-4)
+            return false; // reaches behind the camera: can't tell, so it shows
+        float3 n = c.xyz / c.w;
+        float2 px = float2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5) * float2(depthSize);
+        pmin = min(pmin, px);
+        pmax = max(pmax, px);
+        nearest = max(nearest, n.z); // reversed-Z: nearer = larger
+    }
+    if (nearest >= 1.0)
+        return false;
+    // One pixel of slack: the depth was drawn with temporal AA's sub-pixel jitter.
+    int2 a = int2(floor(pmin)) - 1, b = int2(floor(pmax)) + 1;
+    if (b.x < 0 || b.y < 0 || a.x >= int(depthSize.x) || a.y >= int(depthSize.y))
+        return false; // off screen (the frustum test decides those)
+    uint2 ua = uint2(max(a, int2(0, 0)));
+    uint2 ub = min(uint2(b), depthSize - 1u);
+    // The level where the rectangle spans at most 2x2 texels.
+    uint level = 0u;
+    [loop] while (level < 15u && (((ub.x >> (level + 1u)) - (ua.x >> (level + 1u))) > 1u ||
+                                  ((ub.y >> (level + 1u)) - (ua.y >> (level + 1u))) > 1u))
+        ++level;
+    uint offset;
+    uint2 size;
+    hizLevel(depthSize, level, offset, size);
+    uint2 t0 = min(ua >> (level + 1u), size - 1u);
+    uint2 t1 = min(ub >> (level + 1u), size - 1u);
+    float farthest = 1.0;
+    [unroll] for (uint y = 0u; y < 2u; ++y)
+        [unroll] for (uint x = 0u; x < 2u; ++x) {
+            uint2 t = min(t0 + uint2(x, y), t1);
+            farthest = min(farthest, gHiz[offset + t.y * size.x + t.x]);
+        }
+    return nearest < farthest;
+}
+
+struct PlacedCluster
+{
+    float3 center; // camera-relative
+    float radius;
+    ClusterGpu c;
+};
+
+PlacedCluster placeCluster(uint index)
+{
+    PlacedCluster p;
+    p.c = gClusters[index];
+    float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+    p.center = float3(dot(r0.xyz, p.c.center), dot(r1.xyz, p.c.center), dot(r2.xyz, p.c.center)) + float3(r0.w, r1.w, r2.w);
+    p.radius = p.c.radius * asfloat(gC[4].w);
+    return p;
+}
+
+bool hidden(PlacedCluster p, float4x4 viewProj)
+{
+    uint2 depthSize = uint2(gC[4].z & 0xFFFFu, gC[4].z >> 16);
+    return hiddenInPyramid(p.center - p.radius, p.center + p.radius, viewProj, depthSize);
+}
+
+void emitDraw(PlacedCluster p, uint countSlot)
+{
+    uint slot;
+    gCounters.InterlockedAdd(countSlot * 4u, 1u, slot);
+    uint at = (gC[3].y + slot) * 20u;
+    gArgs.Store4(at, uint4(p.c.indexCount, 1u, p.c.firstIndex, 0u));
+    gArgs.Store(at + 16u, gC[3].w); // StartInstanceLocation: this copy's instance record
+    bump(STAT_TRIANGLES, p.c.indexCount / 3u);
+}
+
+[numthreads(64, 1, 1)]
+void CullEarlyCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= gC[3].x)
+        return;
+    PlacedCluster p = placeCluster(id.x);
+    bump(STAT_TESTED, 1u);
+    // Off screen: outside a side of the (unjittered) view, or behind the near plane.
+    float4x4 m = gViewProjNoJitter;
+    float4 planes[5] = {m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]};
+    [unroll] for (uint k = 0u; k < 5u; ++k) {
+        float4 pl = planes[k];
+        if (dot(pl.xyz, p.center) + pl.w < -p.radius * length(pl.xyz)) {
+            bump(STAT_OFFSCREEN, 1u);
+            return;
+        }
+    }
+    // Facing away: every triangle's back is to the camera (the camera is at 0).
+    if ((gC[4].x & 2u) != 0u && p.c.coneCutoff < 1.0) {
+        float4 r0 = asfloat(gC[0]), r1 = asfloat(gC[1]), r2 = asfloat(gC[2]);
+        float3 axis = float3(dot(r0.xyz, p.c.coneAxis), dot(r1.xyz, p.c.coneAxis), dot(r2.xyz, p.c.coneAxis));
+        axis /= max(length(axis), 1e-6);
+        if (dot(p.center, axis) >= p.c.coneCutoff * length(p.center) + p.radius) {
+            bump(STAT_BACKFACE, 1u);
+            return;
+        }
+    }
+    // Hidden last frame: try again after pass 1 has drawn (CullLateCS).
+    if ((gC[4].x & 1u) != 0u && hidden(p, gPrevViewProj)) {
+        uint slot;
+        gCounters.InterlockedAdd((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u, 1u, slot);
+        gRetest.Store((gC[3].y + slot) * 4u, id.x);
+        bump(STAT_RETEST, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[3].z);
+    bump(STAT_EARLY, 1u);
+}
+
+[numthreads(64, 1, 1)]
+void CullLateCS(uint3 id : SV_DispatchThreadID)
+{
+    uint count = gCounters.Load((kStatSlots + 2u * gC[4].y + gC[3].z) * 4u);
+    if (id.x >= count)
+        return;
+    PlacedCluster p = placeCluster(gRetest.Load((gC[3].y + id.x) * 4u));
+    if (hidden(p, gViewProjNoJitter)) {
+        bump(STAT_OCCLUDED, 1u);
+        return;
+    }
+    emitDraw(p, kStatSlots + gC[4].y + gC[3].z);
+    bump(STAT_LATE, 1u);
+}
+
+// gC[0] = (source width, height, source offset (levels after the first), destination offset)
+[numthreads(8, 8, 1)]
+void HizFirstCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    float d = min(min(tSrc1.Load(int3(a, 0)).r, tSrc1.Load(int3(b.x, a.y, 0)).r),
+                  min(tSrc1.Load(int3(a.x, b.y, 0)).r, tSrc1.Load(int3(b, 0)).r));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+[numthreads(8, 8, 1)]
+void HizDownCS(uint3 id : SV_DispatchThreadID)
+{
+    uint2 src = gC[0].xy;
+    uint2 dst = (src + 1u) / 2u;
+    if (id.x >= dst.x || id.y >= dst.y)
+        return;
+    uint2 a = id.xy * 2u, b = min(a + 1u, src - 1u);
+    uint s = gC[0].z;
+    float d = min(min(gHiz[s + a.y * src.x + a.x], gHiz[s + a.y * src.x + b.x]),
+                  min(gHiz[s + b.y * src.x + a.x], gHiz[s + b.y * src.x + b.x]));
+    gHiz[gC[0].w + id.y * dst.x + id.x] = d;
+}
+
+// gC[0].x = how many counters
+[numthreads(64, 1, 1)]
+void CullClearCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < gC[0].x)
+        gCounters.Store(id.x * 4u, 0u);
 }
 )HLSL";
 

@@ -1,4 +1,5 @@
 #include "redline/Graphics.h"
+#include "redline/Crash.h"
 #include "redline/Log.h"
 #include "redline/Frustum.h"
 #include "redline/Profiler.h"
@@ -180,7 +181,14 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
         DrawBatch batch{m_draws[picked[g.begin]].mesh, uint32_t(records.size()), uint32_t(g.end - g.begin),
                         skinned(picked[g.begin])};
         // One copy of a clustered mesh: only the pieces this pass can see.
-        if (m_clusterPass && clusterCulling && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
+        if (m_clusterPass && m_clusterPass->gpu && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
+            // The graphics card culls its clusters (virtual geometry G2): it
+            // counts the triangles it keeps (RenderStats::gpuClusterTriangles).
+            batch.gpuClusters = true;
+            ++m_stats.gpuClusterMeshes;
+            if (m_clusterPass->main)
+                m_stats.triangles -= std::min(m_stats.triangles, batch.mesh->triangleCount());
+        } else if (m_clusterPass && clusterCulling && batch.count == 1 && !batch.skinned && !batch.mesh->clusters().empty()) {
             const DrawEntry& d = m_draws[picked[g.begin]];
             ClusterCounters cc;
             batch.firstRange = uint32_t(m_ranges.size());
@@ -211,6 +219,8 @@ void Renderer::batchDraws(std::vector<uint32_t>& picked, const glm::vec3& camera
 
 size_t Renderer::batchTriangles(const DrawBatch& b) const
 {
+    if (b.gpuClusters)
+        return 0; // counted by the graphics card
     if (b.rangeCount == 0)
         return b.mesh->triangleCount() * b.count;
     size_t indices = 0;
@@ -322,7 +332,7 @@ void Renderer::pickProbeDraws(int face, const glm::vec3& center, std::vector<uin
     for (uint32_t i = 0; i < uint32_t(m_draws.size()); ++i) {
         const DrawEntry& d = m_draws[i];
         // Horizon meshes (distant land, the skyline) are a thin band at this size: fog and sky stand in.
-        if (d.bones >= 0 || isGlassDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
+        if (d.bones >= 0 || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || isHorizonDraw(d.params) || m_coarseHidden.count(d.mesh) ||
             d.hasProxy || d.shadowProxy)
             continue;
         const glm::vec3 size = d.bounds.max - d.bounds.min;
@@ -629,6 +639,8 @@ Graphics createGraphics(const WindowSettings& settings, GraphicsApi api)
 #endif
     Graphics g = openGLGraphics(settings);
     log::info(std::string("Renderer: OpenGL on ") + g.renderer->deviceName());
+    crash::note("Renderer", "OpenGL");
+    crash::note("Graphics card", g.renderer->deviceName());
     return g;
 }
 
@@ -680,7 +692,7 @@ void Renderer::pickCascadeCasters(const CascadeFit& fit, uint32_t c, std::vector
             continue;
         if (c == 0 ? d.shadowProxy : d.hasProxy)
             continue; // the nearest cascade gets the real mesh, the rest its stand-in
-        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
+        if (isHorizonDraw(d.params) || isGlassDraw(d.params) || isFurShellDraw(d.params) || isFadingIn(d) || !lightFrustum.intersects(d.bounds, true))
             continue;
         // Too small to show up in this cascade (under ~3 of its pixels): no shadow to draw.
         const glm::vec3 size = d.bounds.max - d.bounds.min;

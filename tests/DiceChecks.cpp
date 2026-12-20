@@ -590,6 +590,9 @@ void checkRobbed()
         } else {
             check(t.until([&] { return t.sim->dice().jump().stage == Stage::Fight; }, 12.0f), "no money, so they fight", 1);
             const bool robbed = t.until([&] { return t.sim->dice().jump().stage == Stage::Away; }, 100.0f);
+            if (!robbed)
+                std::printf("    (stage %d after 100 s, %zu after him, health %.0f)\n", int(t.sim->dice().jump().stage),
+                            t.sim->dice().jump().who.size(), double(t.sim->health()));
             check(robbed && t.wallet == before - want, "beaten down, he's robbed", before - t.wallet);
         }
     }

@@ -49,6 +49,10 @@ enum class Livery {
                 // a reversible plow blade out front (the spinner and the salt are drawn by the game)
     // Street vendors (city/StreetVendors.cpp).
     IceCream,   // an ice cream truck: white step van, pastel stripes, a serving window, a giant cone on the roof
+    // TV news (city/NewsCrews.cpp): a live truck in a station's colours (CarDesign::liveryVariant
+    // is the station, city::NewsStation). The mast, its microwave dish and the satellite dish are
+    // drawn by the game so they can go up.
+    NewsVan,
 };
 inline bool armyLivery(Livery l) { return l == Livery::Army || l == Livery::ArmyApc; }
 // The city's trucks have amber beacons and never run lights and siren.
@@ -62,7 +66,8 @@ inline bool cityLivery(Livery l)
 // Trucks (ambulance, fire engine, the city's trucks): heavier, slower, and they don't corner like cars.
 inline bool heavyLivery(Livery l)
 {
-    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream;
+    return l == Livery::Ambulance || l == Livery::FireEngine || cityLivery(l) || armyLivery(l) || l == Livery::IceCream ||
+           l == Livery::NewsVan;
 }
 
 // Which real engine recordings the car plays (CarAudio reads this).
@@ -98,6 +103,7 @@ struct CarDesign {
     float rimRoughness = 0.22f;
     bool redCalipers = false;
     Livery livery = Livery::None;
+    int liveryVariant = 0;         // which of a livery's schemes (NewsVan: the station)
     std::vector<glm::vec3> paints; // sRGB paint colours this model is sold in
     float metallicShare = 0.6f;    // how many of them are metallic
 
