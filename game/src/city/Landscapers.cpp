@@ -404,7 +404,12 @@ void CityServices::stepLandscapers(const World& w, Crew& c, TrafficSystem& traff
                     j.stage = TrimEdge;
                     j.count = 1;
                 } else if (++j.count > 3) {
-                    j.stage = TrimBack;
+                    // Edging done. If the one with the blower's gone (run off, hurt), the
+                    // trimmer picks it up and blows the walk too.
+                    bool blower = false;
+                    for (const Crew::Job& other : c.jobs)
+                        blower |= other.stage == BlowWait || other.stage == BlowWalk || other.stage == BlowBack;
+                    j.stage = blower ? TrimBack : BlowWait;
                 }
             }
             break;

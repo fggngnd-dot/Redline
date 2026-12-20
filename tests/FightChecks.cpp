@@ -266,6 +266,9 @@ int main()
     Simulation sim(world);
     sim.fight().ambient = false;
     sim.trafficEnabled = true;
+    // No school buses, landscapers or street vendors turning up on their own: who's nearest to
+    // Teo (and so who picks the fight) shifts with every extra person on the street.
+    sim.city().scheduledRuns = false;
     SimInput idle;
     run(sim, idle, 6.0f);
 

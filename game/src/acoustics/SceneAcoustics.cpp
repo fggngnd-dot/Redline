@@ -2,6 +2,7 @@
 
 #include "Island.h"
 #include "World.h"
+#include "places/PlaceSystem.h"
 
 #include <redline/physics/PhysicsWorld.h>
 
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <iterator>
@@ -31,6 +33,7 @@ constexpr float kRayRange = 150.0f;  // m: past this the static world may not be
 constexpr int kRayBudget = 120;      // rays per frame
 constexpr float kRecast = 0.12f;     // s between a lasting sound's ray checks
 constexpr float kGlide = 0.15f;      // s for blocking to settle
+constexpr int kMaxBendTries = 16;    // A6 pathing: bend points tried per sound (up to 2 rays each)
 
 // How tall a city block's buildings stand (m above the ground), from how dense the city is there.
 float roofHeight(float density, bool landmark)
@@ -304,24 +307,117 @@ Blocking SceneAcoustics::rayBlocking(const glm::vec3& at)
     const float len = glm::length(d);
     if (len < 1.0f)
         return b;
-    const bool centre = rayBlocked(from, to);
-    if (!centre)
-        return b; // clear line: nothing in the way
-    // Around the sides (the way sound bends round a corner or over a wall).
-    glm::vec3 side = glm::cross(d / len, glm::vec3(0.0f, 1.0f, 0.0f));
-    side = glm::length(side) > 1e-3f ? glm::normalize(side) * 1.6f : glm::vec3(1.6f, 0.0f, 0.0f);
-    const glm::vec3 mid = from + d * 0.5f;
-    int blocked = 0;
-    blocked += rayBlocked(from, mid + side) || rayBlocked(mid + side, to) ? 1 : 0;
-    blocked += rayBlocked(from, mid - side) || rayBlocked(mid - side, to) ? 1 : 0;
-    const glm::vec3 over = mid + glm::vec3(0.0f, 3.0f, 0.0f);
-    const bool overBlocked = rayBlocked(from, over) || rayBlocked(over, to);
-    if (blocked == 2 && overBlocked)
-        b.occlusion = 1.0f; // walled off: through the wall
-    else {
-        b.obstruction = 1.0f; // round the corner, or over a low wall
-        b.occlusion = 0.15f * float(blocked);
+    // The centre ray: where it hits says where the obstacle is along the line.
+    ++m_raysFrame;
+    ++m_raysTotal;
+    const auto centre = m_physics->castRay(from, to, true);
+    if (!centre.hit || glm::length(centre.point - to) <= 0.8f) {
+        // Clear for the rays, but a shut door has no collision unless it is
+        // locked: a line through a shut doorway is muffled by the door.
+        for (const SoundPortal& portal : m_portals) {
+            const glm::vec3 q = portal.centre - from;
+            const float t = std::clamp(glm::dot(q, d) / (len * len), 0.0f, 1.0f);
+            if (glm::length(from + d * t - portal.centre) < portal.radius && portal.open < 0.95f)
+                b.occlusion = std::max(b.occlusion, 0.7f * (1.0f - portal.open));
+        }
+        return b;
     }
+    // Audio A6 portals: through a nearby doorway first (a wall has no way
+    // round, but the shop's door does). Doors are tried nearest the line first.
+    {
+        struct Near {
+            const SoundPortal* portal;
+            float path;
+        };
+        std::array<Near, 6> near{};
+        size_t n = 0;
+        for (const SoundPortal& portal : m_portals) {
+            const float path = glm::length(portal.centre - from) + glm::length(to - portal.centre);
+            if (path > len * 2.0f + 20.0f)
+                continue;
+            if (n < near.size())
+                near[n++] = {&portal, path};
+            else {
+                auto worst = std::max_element(near.begin(), near.end(), [](const Near& a, const Near& c) { return a.path < c.path; });
+                if (path < worst->path)
+                    *worst = {&portal, path};
+            }
+        }
+        std::sort(near.begin(), near.begin() + long(n), [](const Near& a, const Near& c) { return a.path < c.path; });
+        for (size_t i = 0; i < n && i < 3 && m_raysFrame + 2 <= kRayBudget; ++i) {
+            const SoundPortal& portal = *near[i].portal;
+            if (rayBlocked(from, portal.centre) || rayBlocked(portal.centre, to))
+                continue;
+            b.bends = true;
+            b.via = portal.centre;
+            b.doorway = true;
+            b.obstruction = 0.8f;
+            b.occlusion = 0.7f * (1.0f - portal.open); // a shut door: muffled, but louder than the wall
+            return b;
+        }
+    }
+    // Audio A6 pathing: look for the shortest way round. At the obstacle and
+    // halfway along the line, each side and over the top: the widest bend
+    // (24 m out, or 16 m up) first; if even that is blocked that way is shut,
+    // otherwise narrow it down to the tightest clear one. The shortest clear
+    // two-leg path is where the sound comes from. None: through the wall.
+    glm::vec3 side = glm::cross(d / len, glm::vec3(0.0f, 1.0f, 0.0f));
+    side = glm::length(side) > 1e-3f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
+    const float tHit = std::clamp(glm::length(centre.point - from) / len, 0.15f, 0.85f);
+    int tests = 0;
+    auto clearVia = [&](const glm::vec3& p) {
+        ++tests;
+        return !rayBlocked(from, p) && !rayBlocked(p, to);
+    };
+    bool found = false;
+    glm::vec3 best(0.0f);
+    float bestPath = 1e9f;
+    const float widths[] = {24.0f, 10.0f, 5.0f, 2.0f}; // 16 between 24 and 10
+    for (float t : {tHit, 0.5f}) {
+        if (t != tHit && std::abs(t - tHit) < 0.12f)
+            continue; // the same place twice
+        const glm::vec3 base = from + d * t;
+        const glm::vec3 dirs[3] = {side, -side, glm::vec3(0.0f, 1.0f, 0.0f)};
+        for (int k = 0; k < 3; ++k) {
+            const float scale = k == 2 ? 16.0f / 24.0f : 1.0f; // over the top: 16, 6.7, 3.3, 1.3 m
+            if (tests >= kMaxBendTries || m_raysFrame + 2 > kRayBudget)
+                break;
+            glm::vec3 clear(0.0f);
+            if (!clearVia(base + dirs[k] * (widths[0] * scale))) {
+                continue; // shut that way
+            }
+            clear = base + dirs[k] * (widths[0] * scale);
+            // 24 is clear: is 10? then 5, then 2; if 10 isn't, try 16.
+            if (tests < kMaxBendTries && clearVia(base + dirs[k] * (widths[1] * scale))) {
+                clear = base + dirs[k] * (widths[1] * scale);
+                for (int w = 2; w < 4 && tests < kMaxBendTries; ++w) {
+                    if (!clearVia(base + dirs[k] * (widths[w] * scale)))
+                        break;
+                    clear = base + dirs[k] * (widths[w] * scale);
+                }
+            } else if (tests < kMaxBendTries && clearVia(base + dirs[k] * (16.0f * scale))) {
+                clear = base + dirs[k] * (16.0f * scale);
+            }
+            const float path = glm::length(clear - from) + glm::length(to - clear);
+            if (path < bestPath) {
+                bestPath = path;
+                best = clear;
+                found = true;
+            }
+        }
+    }
+    if (found && bestPath < len * 3.0f + 30.0f) {
+        // How sharply it bends: the high end fades the more it turns (a few
+        // degrees past a post: about -4 dB, dull above ~4 kHz; 90 round a
+        // building's corner: the full -5 dB and ~2.5 kHz).
+        const glm::vec3 a = glm::normalize(best - from), c = glm::normalize(to - best);
+        const float turn = std::acos(std::clamp(glm::dot(a, c), -1.0f, 1.0f)); // radians
+        b.bends = true;
+        b.via = best;
+        b.obstruction = std::clamp(0.8f + turn / 4.0f, 0.8f, 1.0f);
+        return b;
+    }
+    b.occlusion = 1.0f; // walled off: through the wall
     return b;
 }
 
@@ -381,7 +477,7 @@ Blocking SceneAcoustics::farBlocking(const glm::vec3& at) const
 Blocking SceneAcoustics::blockingTo(const glm::vec3& at)
 {
     const float dist = glm::length(at - m_listener.position);
-    if (m_physics && dist < kRayRange && m_raysFrame + 7 <= kRayBudget)
+    if (m_physics && dist < kRayRange && m_raysFrame + 9 <= kRayBudget)
         return rayBlocking(at);
     return farBlocking(at);
 }
@@ -399,7 +495,7 @@ Placement SceneAcoustics::placeLasting(uint64_t key, const glm::vec3& at, const 
     l.age += m_dt;
     const float dist = glm::length(at - m_listener.position);
     const bool rays = m_physics && dist < kRayRange;
-    if (l.age >= kRecast && (!rays || m_raysFrame + 7 <= kRayBudget)) {
+    if (l.age >= kRecast && (!rays || m_raysFrame + 9 <= kRayBudget)) {
         l.target = rays ? rayBlocking(at) : farBlocking(at);
         l.age = 0.0f;
     }
@@ -408,6 +504,21 @@ Placement SceneAcoustics::placeLasting(uint64_t key, const glm::vec3& at, const 
     const float k = std::min(1.0f, m_dt / kGlide);
     l.now.occlusion += (l.target.occlusion - l.now.occlusion) * k;
     l.now.obstruction += (l.target.obstruction - l.now.obstruction) * k;
+    // The bend point glides too (kept as an offset from the source, so a car
+    // that drives on carries it along), and how much it counts fades in and
+    // out: a corner you walk past swings smoothly back to the straight line.
+    if (l.target.bends) {
+        const glm::vec3 offset = l.target.via - at;
+        if (l.bendWeight < 0.01f)
+            l.via = offset;
+        l.via += (offset - l.via) * k;
+    } else {
+        l.via -= l.via * k;
+    }
+    l.bendWeight += ((l.target.bends ? 1.0f : 0.0f) - l.bendWeight) * k;
+    l.now.bends = l.bendWeight > 0.01f;
+    l.now.doorway = l.target.doorway;
+    l.now.via = at + l.via * l.bendWeight;
     return redline::audio::place(m_listener, at, velocity, l.now);
 }
 
@@ -573,6 +684,143 @@ bool renderAcousticsDemo(const std::string& path, bool phones)
     if (before)
         before->makeCurrent();
     return writeWav(path, all, int(rate));
+}
+
+} // namespace sandbox
+
+namespace sandbox {
+
+bool renderPathingDemo(const std::string& path, bool phones)
+{
+    using namespace redline::audio;
+    SoundBank& bank = SoundBank::shared();
+    AudioDevice device(false);
+    device.environment().load(bank);
+    const float rate = device.sampleRate();
+    SceneAcoustics acoustics;
+    SceneAcoustics* before = SceneAcoustics::current();
+    acoustics.makeCurrent();
+    setHeadphones(phones);
+    std::vector<float> all;
+    const int block = int(rate / 100.0f);
+    std::vector<float> buf(size_t(block) * 2);
+    auto keepShape = [](std::vector<JPH::RefConst<JPH::Shape>>& keep, redline::physics::PhysicsWorld& w, const glm::vec3& c,
+                        const glm::vec3& h) {
+        keep.push_back(new JPH::BoxShape(JPH::Vec3(h.x, h.y, h.z)));
+        w.addStatic(keep.back().GetPtr(), c);
+    };
+    auto run = [&](redline::physics::PhysicsWorld& w, float seconds, const std::function<glm::vec3(float)>& ear,
+                   const std::function<void(float, const glm::vec3&)>& each) {
+        for (int b = 0; b < int(seconds * 100.0f); ++b) {
+            const float t = float(b) * 0.01f;
+            const glm::vec3 e = ear(t);
+            acoustics.update(e, {0, 0, -1}, {0, 1, 0}, 18.0f, 65.0f, &w, nullptr, 0.01f);
+            device.environment().set(acoustics.environment());
+            each(t, e);
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            device.mix(buf.data(), block);
+            all.insert(all.end(), buf.begin(), buf.end());
+        }
+    };
+    auto rolloff = [](const glm::vec3& a, const glm::vec3& b) { return 1.0f / (1.0f + glm::length(a - b) / 8.0f); };
+    // 1) A car idling behind a building on the corner. You walk past the corner:
+    //    first it comes round the corner (from the corner, dull), then it's in sight.
+    if (ClipPtr idle = bank.get("engines/inline4_idle")) {
+        redline::physics::PhysicsWorld w;
+        std::vector<JPH::RefConst<JPH::Shape>> keep;
+        keepShape(keep, w, {0, -1, 0}, {300, 1, 300});
+        keepShape(keep, w, {16, 10, -16}, {14, 10, 14});
+        w.step(1.0f / 60.0f);
+        auto v = std::make_shared<LoopVoice>(idle);
+        device.add(v);
+        const glm::vec3 car(20.0f, 0.6f, -40.0f);
+        run(w, 11.0f, [](float t) { return glm::vec3(-0.12f * t * 9.0f, 1.7f, -0.35f * t * 9.0f); },
+            [&](float, const glm::vec3& e) { placeLoop(*v, 11, car, e, {1, 0, 0}, 4.0f * rolloff(car, e), 1.0f, 20000.0f, 20000.0f); });
+        device.remove(v.get());
+        run(w, 0.5f, [](float) { return glm::vec3(0, 1.7f, 0); }, [](float, const glm::vec3&) {});
+    }
+    // 2) Inside a small shop, an ambulance siren out in the street: the door
+    //    stands open (heard through the doorway, behind you), swings shut
+    //    (muffled), and opens again.
+    if (ClipPtr siren = bank.get("cars/siren_ambulance")) {
+        redline::physics::PhysicsWorld w;
+        std::vector<JPH::RefConst<JPH::Shape>> keep;
+        keepShape(keep, w, {0, -1, 0}, {300, 1, 300});
+        keepShape(keep, w, {0, 2, -5}, {5.3f, 2, 0.15f});
+        keepShape(keep, w, {5, 2, 0}, {0.15f, 2, 5.3f});
+        keepShape(keep, w, {-5, 2, 0}, {0.15f, 2, 5.3f});
+        keepShape(keep, w, {0, 4.15f, 0}, {5.3f, 0.15f, 5.3f});
+        keepShape(keep, w, {-2.8f, 2, 5}, {2.2f, 2, 0.15f});
+        keepShape(keep, w, {2.8f, 2, 5}, {2.2f, 2, 0.15f});
+        keepShape(keep, w, {0, 3.1f, 5}, {0.6f, 0.9f, 0.15f});
+        w.step(1.0f / 60.0f);
+        auto v = std::make_shared<LoopVoice>(siren);
+        device.add(v);
+        const glm::vec3 street(15.0f, 1.2f, 25.0f);
+        run(w, 10.0f, [](float) { return glm::vec3(0, 1.7f, -1.0f); },
+            [&](float t, const glm::vec3& e) {
+                const float open = t < 3.0f ? 1.0f : t < 3.6f ? 1.0f - (t - 3.0f) / 0.6f : t < 7.0f ? 0.0f : std::min(1.0f, (t - 7.0f) / 0.6f);
+                acoustics.setPortals({SoundPortal{{0.0f, 1.1f, 5.0f}, open, 0.6f}});
+                placeLoop(*v, 12, street, e, {1, 0, 0}, 3.0f * rolloff(street, e), 1.0f, 20000.0f, 20000.0f);
+            });
+        acoustics.setPortals({});
+        device.remove(v.get());
+        run(w, 0.5f, [](float) { return glm::vec3(0, 1.7f, 0); }, [](float, const glm::vec3&) {});
+    }
+    // 3) A helicopter circling you, then hovering straight overhead and
+    //    dropping down in front (on headphones: the measured head's above and behind).
+    if (ClipPtr heli = bank.get("cars/helicopter")) {
+        redline::physics::PhysicsWorld w;
+        std::vector<JPH::RefConst<JPH::Shape>> keep;
+        keepShape(keep, w, {0, -1, 0}, {300, 1, 300});
+        w.step(1.0f / 60.0f);
+        auto v = std::make_shared<LoopVoice>(heli);
+        device.add(v);
+        run(w, 12.0f, [](float) { return glm::vec3(0, 1.7f, 0); },
+            [&](float t, const glm::vec3& e) {
+                glm::vec3 at;
+                if (t < 7.0f) {
+                    const float a = t / 7.0f * 6.2831853f;
+                    at = {std::sin(a) * 25.0f, 15.0f, -std::cos(a) * 25.0f};
+                } else if (t < 9.5f) {
+                    const float k = (t - 7.0f) / 2.5f;
+                    at = {0.0f, 15.0f + 5.0f * k, -25.0f * (1.0f - k)};
+                } else {
+                    const float k = (t - 9.5f) / 2.5f;
+                    at = {0.0f, 20.0f - 17.0f * k, -18.0f * k};
+                }
+                placeLoop(*v, 13, at, e, {1, 0, 0}, 3.0f * rolloff(at, e), 1.0f, 20000.0f, 20000.0f);
+            });
+        device.remove(v.get());
+        run(w, 0.5f, [](float) { return glm::vec3(0, 1.7f, 0); }, [](float, const glm::vec3&) {});
+    }
+    setHeadphones(false);
+    if (before)
+        before->makeCurrent();
+    return writeWav(path, all, int(rate));
+}
+
+std::vector<SoundPortal> placePortals(const PlaceSystem& places, const glm::vec3& near, float range)
+{
+    std::vector<SoundPortal> out;
+    for (const PlaceState& place : places.places()) {
+        const auto& specs = place.design.doors;
+        for (size_t i = 0; i < specs.size() && i < place.doors.size(); ++i) {
+            const DoorSpec& spec = specs[i];
+            SoundPortal p;
+            p.centre = spec.style == DoorSpec::Style::Overhead ? spec.hinge - glm::vec3(0.0f, spec.height * 0.5f, 0.0f)
+                                                               : spec.hinge + spec.along * (spec.width * 0.5f) +
+                                                                     glm::vec3(0.0f, spec.height * 0.5f, 0.0f);
+            if (glm::length(p.centre - near) > range)
+                continue;
+            p.open = place.doors[i].open;
+            if (spec.style == DoorSpec::Style::Vault)
+                p.open *= 0.5f; // half a metre of steel even when it's open a crack
+            p.radius = std::max(0.5f, spec.width * 0.5f);
+            out.push_back(p);
+        }
+    }
+    return out;
 }
 
 } // namespace sandbox

@@ -20,6 +20,7 @@
 #include <redline/Acoustics.h>
 #include <redline/Reverb.h>
 #include <redline/SoundBank.h>
+#include <redline/Textures.h>
 #include <redline/physics/PhysicsWorld.h>
 
 #include <Jolt/Jolt.h>
@@ -181,6 +182,7 @@ int main()
 
     // ---- Head model ---------------------------------------------------------
     {
+        useMeasuredHead(false); // the spherical head (the measured one is checked below)
         check(std::abs(headShadowAlpha(0.0f) - 2.0f) < 0.01f, "ear facing the sound: +6 dB of highs (alpha)", headShadowAlpha(0.0f));
         check(std::abs(headShadowAlpha(150.0f / 180.0f * kPi) - 0.1f) < 0.01f, "ear in the shadow: -20 dB (alpha)",
               headShadowAlpha(150.0f / 180.0f * kPi));
@@ -202,6 +204,80 @@ int main()
         const Ears sr = render(kPi / 2, 0.0f, false);
         check(energy(sr.right) > 20.0 * energy(sr.left), "speakers: hard right is mostly in the right speaker", energy(sr.right) / energy(sr.left));
         setHeadphones(false);
+    }
+
+    // ---- Measured head (audio A6: MIT KEMAR) -------------------------------
+    {
+        useMeasuredHead(true);
+        const bool loaded = loadHrtf((redline::assetPath("sounds") + "/hrtf/kemar.hrtf").c_str());
+        check(loaded && hrtf() && hrtf()->directions() == 710, "the measured KEMAR head loads (directions)", loaded && hrtf() ? hrtf()->directions() : 0);
+        if (loaded) {
+            const Ears r = render(kPi / 2, 0.0f, true);
+            const int l = lag(r.right, r.left);
+            check(l >= 26 && l <= 33, "measured head: from the right, the left ear ~0.62 ms later (samples)", l);
+            check(energy(r.right) > 3.0 * energy(r.left), "measured head: the right ear hears it louder (right/left)",
+                  energy(r.right) / energy(r.left));
+            const Ears f = render(0.0f, 0.0f, true);
+            const double lr = 10.0 * std::log10(energy(f.left) / energy(f.right));
+            check(std::abs(lr) < 1.5, "measured head: dead ahead is centred (dB)", lr);
+            check(std::abs(lag(f.right, f.left)) <= 1, "measured head: dead ahead reaches both ears at once (samples)", lag(f.right, f.left));
+            const Ears b = render(kPi, 0.0f, true);
+            const double fb = highEnergy(f.left) / energy(f.left), bb = highEnergy(b.left) / energy(b.left);
+            check(bb < 0.85 * fb, "measured head: the outer ear darkens what's behind you (bright ratio)", bb / fb);
+            float a[Hrtf::kMaxTaps], c[Hrtf::kMaxTaps], d[Hrtf::kMaxTaps], e[Hrtf::kMaxTaps], itd = 0.0f;
+            hrtf()->lookup(0.0f, 0.0f, a, c, itd);
+            hrtf()->lookup(0.0f, 1.0f, d, e, itd);
+            double diff = 0.0, norm = 0.0;
+            for (int t = 0; t < hrtf()->taps(); ++t) {
+                diff += (a[t] - d[t]) * (a[t] - d[t]);
+                norm += a[t] * a[t];
+            }
+            check(diff > 0.1 * norm, "measured head: above you sounds different from ahead (filter change)", diff / norm);
+            // A sound swinging round you never clicks: the output's curvature
+            // (second difference, where a click shows) stays like a still sound's.
+            setHeadphones(true);
+            auto curvature = [&](bool move) {
+                SpatialPanner p;
+                std::vector<float> y;
+                for (int start = 0; start < 48000; start += 480) {
+                    p.begin(move ? -kPi + 2.0f * kPi * float(start) / 48000.0f : kPi / 2, 0.0f, 48000.0f, 480);
+                    for (int i = 0; i < 480; ++i) {
+                        const float x = 0.5f * std::sin(2.0f * kPi * 500.0f * float(start + i) / 48000.0f);
+                        float l, r;
+                        p.process(x, l, r);
+                        y.push_back(r);
+                    }
+                }
+                float peak = 0.0f, bend = 0.0f;
+                for (size_t i = 2400; i < y.size(); ++i) {
+                    peak = std::max(peak, std::abs(y[i]));
+                    bend = std::max(bend, std::abs(y[i] - 2.0f * y[i - 1] + y[i - 2]));
+                }
+                return bend / std::max(peak, 1e-6f);
+            };
+            const float still = curvature(false), moving = curvature(true);
+            check(moving < 1.5f * still, "measured head: a sound circling you glides, no clicks (curvature ratio)", moving / still);
+            // What it costs: 64 voices for one second of sound, every block a new direction.
+            {
+                std::vector<SpatialPanner> voices(64);
+                float sink = 0.0f;
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int start = 0; start < 48000; start += 512) {
+                    for (size_t v = 0; v < voices.size(); ++v) {
+                        voices[v].begin(float(v) * 0.1f + float(start) * 1e-4f, 0.0f, 48000.0f, 512);
+                        for (int i = 0; i < 512; ++i) {
+                            float l, r;
+                            voices[v].process(float((i * 7 + int(v)) % 13) * 0.01f, l, r);
+                            sink += l + r;
+                        }
+                    }
+                }
+                const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                std::printf("      64 measured-head voices, 1 s of sound: %.1f ms (%g)\n", secs * 1000.0, double(sink) * 0.0);
+                check(secs < 0.35, "measured head: 64 moving voices take a fraction of one core (s per s of sound)", secs);
+            }
+            setHeadphones(false);
+        }
     }
 
     // ---- A spatial voice through the mixer ---------------------------------
@@ -248,7 +324,8 @@ int main()
         acoustics.makeCurrent();
         acoustics.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
         const Placement through = acoustics.place({0, 1.0f, -25});
-        check(through.gainScale < 0.25f && through.cutoffHz < 1000.0f, "a sound behind a wall: quiet and muffled (gain)", through.gainScale);
+        // (12 m tall: some comes over the top, the long way: A6 pathing.)
+        check(through.gainScale < 0.25f && through.cutoffHz < 1500.0f, "a sound behind a tall wall: quiet and muffled (gain)", through.gainScale);
         const Placement clear = acoustics.place({-40, 1.0f, 15});
         check(clear.gainScale > 0.99f, "a sound with nothing in the way: untouched (gain)", clear.gainScale);
         const Placement round = acoustics.place({90, 1.0f, -15}); // straight behind the stub
@@ -275,6 +352,107 @@ int main()
         check(last > 0.9f, "and comes clear when it drives out (gain)", last);
         check(jump < 0.2f, "without jumping (largest step a frame)", jump);
 
+    }
+
+    // ---- Pathing round a building (audio A6) --------------------------------
+    {
+        redline::physics::PhysicsWorld world;
+        JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(200, 1, 200));
+        world.addStatic(floor.GetPtr(), {0, -1, 0});
+        // A 20 m tall building filling x 2..30, z -30..-2: you stand at its corner, a car idles behind it.
+        JPH::RefConst<JPH::Shape> building = new JPH::BoxShape(JPH::Vec3(14, 10, 14));
+        world.addStatic(building.GetPtr(), {16, 10, -16});
+        world.step(1.0f / 60.0f);
+        sandbox::SceneAcoustics acoustics;
+        acoustics.makeCurrent();
+        acoustics.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+        const glm::vec3 car(20, 1.0f, -40);
+        const Placement straight = redline::audio::place(acoustics.listener(), car, {0, 0, 0});
+        const Placement round = acoustics.place(car);
+        check(round.gainScale > 0.2f && round.gainScale < 0.9f, "behind a building with a way round: heard round it, louder than through it (gain)",
+              round.gainScale);
+        check(round.azimuth < straight.azimuth - 0.25f, "and from the corner it bends round, not through the bricks (rad)",
+              round.azimuth);
+        check(round.delay > straight.delay + 0.002f, "a little later: the long way round (s)", round.delay - straight.delay);
+        // Shut in a box with no way round: through the wall, as before A6.
+        JPH::RefConst<JPH::Shape> boxWall = new JPH::BoxShape(JPH::Vec3(30, 30, 0.3f));
+        redline::physics::PhysicsWorld sealedWorld;
+        sealedWorld.addStatic(floor.GetPtr(), {0, -1, 0});
+        sealedWorld.addStatic(boxWall.GetPtr(), {0, 30, -10});
+        sealedWorld.step(1.0f / 60.0f);
+        sandbox::SceneAcoustics sealed;
+        sealed.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &sealedWorld, nullptr, 1.0f / 60.0f);
+        const Placement shut = sealed.place({0, 1.0f, -20});
+        check(shut.gainScale < 0.2f && shut.cutoffHz < 700.0f, "a wall too wide and tall to go round: through it (gain)", shut.gainScale);
+        acoustics.makeCurrent();
+        // Walk out past the corner (x < 0): it swings smoothly back to the straight line.
+        float az = acoustics.placeLasting(9, car).azimuth, swing = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            const glm::vec3 me(-float(i) * 0.12f, 1.7f, -float(i) * 0.35f);
+            acoustics.update(me, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+            const float now = acoustics.placeLasting(9, car).azimuth;
+            swing = std::max(swing, std::abs(now - az));
+            az = now;
+        }
+        const Placement line = redline::audio::place(acoustics.listener(), car, {0, 0, 0});
+        check(std::abs(az - line.azimuth) < 0.08f, "in sight again: heard straight from the car (rad off)", std::abs(az - line.azimuth));
+        check(swing < 0.12f, "the direction never jumps (largest step a frame, rad)", swing);
+    }
+    // ---- Through a doorway (audio A6 portals) -------------------------------
+    {
+        // A 10 x 10 m room, 4 m tall with a roof, its door in the south wall
+        // (x -0.6..0.6, 2.2 m tall). You stand in the middle; a siren outside to the south-east.
+        redline::physics::PhysicsWorld world;
+        JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(200, 1, 200));
+        world.addStatic(floor.GetPtr(), {0, -1, 0});
+        JPH::RefConst<JPH::Shape> ns = new JPH::BoxShape(JPH::Vec3(5.3f, 2, 0.15f));
+        JPH::RefConst<JPH::Shape> ew = new JPH::BoxShape(JPH::Vec3(0.15f, 2, 5.3f));
+        JPH::RefConst<JPH::Shape> roof = new JPH::BoxShape(JPH::Vec3(5.3f, 0.15f, 5.3f));
+        JPH::RefConst<JPH::Shape> jamb = new JPH::BoxShape(JPH::Vec3(2.2f, 2, 0.15f));
+        JPH::RefConst<JPH::Shape> lintel = new JPH::BoxShape(JPH::Vec3(0.6f, 0.9f, 0.15f));
+        world.addStatic(ns.GetPtr(), {0, 2, -5});
+        world.addStatic(ew.GetPtr(), {5, 2, 0});
+        world.addStatic(ew.GetPtr(), {-5, 2, 0});
+        world.addStatic(roof.GetPtr(), {0, 4.15f, 0});
+        world.addStatic(jamb.GetPtr(), {-2.8f, 2, 5});
+        world.addStatic(jamb.GetPtr(), {2.8f, 2, 5});
+        world.addStatic(lintel.GetPtr(), {0, 3.1f, 5});
+        world.step(1.0f / 60.0f);
+        const glm::vec3 siren(15, 1.0f, 25);
+        sandbox::SceneAcoustics room;
+        room.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+        const Placement walled = room.place(siren);
+        check(walled.gainScale < 0.2f, "shut in a room, no doorway known: through the wall (gain)", walled.gainScale);
+        room.setPortals({sandbox::SoundPortal{{0, 1.1f, 5}, 1.0f, 0.6f}});
+        room.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+        const Placement open = room.place(siren);
+        const Placement straight = redline::audio::place(room.listener(), siren, {0, 0, 0});
+        check(open.gainScale > 2.0f * walled.gainScale, "the door open: it comes in through the doorway, louder (gain)", open.gainScale);
+        check(std::abs(open.azimuth) > std::abs(straight.azimuth) + 0.3f, "and from the doorway behind you, not the wall (rad)", open.azimuth);
+        room.setPortals({sandbox::SoundPortal{{0, 1.1f, 5}, 0.0f, 0.6f}});
+        room.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+        const Placement shut = room.place(siren);
+        check(shut.gainScale < 0.8f * open.gainScale && shut.gainScale > walled.gainScale && shut.cutoffHz < open.cutoffHz,
+              "the door shut: muffled, but still more than through the wall (gain)", shut.gainScale);
+        std::printf("      open %.0f Hz, shut %.0f Hz\n", open.cutoffHz, shut.cutoffHz);
+        // Standing right in line with the shut door (no collision on it): the door still muffles it.
+        sandbox::SceneAcoustics porch;
+        porch.setPortals({sandbox::SoundPortal{{0, 1.1f, 5}, 0.0f, 0.6f}});
+        porch.update({0, 1.2f, 0}, {0, 0, 1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
+        const Placement inLine = porch.place({0, 0.6f, 20});
+        check(inLine.gainScale < 0.6f, "straight through the shut door's opening: the door muffles it (gain)", inLine.gainScale);
+    }
+
+    {
+        redline::physics::PhysicsWorld world;
+        JPH::RefConst<JPH::Shape> floor = new JPH::BoxShape(JPH::Vec3(200, 1, 200));
+        world.addStatic(floor.GetPtr(), {0, -1, 0});
+        JPH::RefConst<JPH::Shape> wall = new JPH::BoxShape(JPH::Vec3(20, 6, 0.3f));
+        world.addStatic(wall.GetPtr(), {0, 6, -10});
+        world.step(1.0f / 60.0f);
+        sandbox::SceneAcoustics acoustics;
+        acoustics.makeCurrent();
+        acoustics.update({0, 1.7f, 0}, {0, 0, -1}, {0, 1, 0}, 20.0f, 60.0f, &world, nullptr, 1.0f / 60.0f);
         // Without acoustics a one-shot still plays, panned the old way.
         redline::audio::OneShotVoice::Params p = sandbox::placedOneShot({10, 0, 0}, {0, 0, 0}, {1, 0, 0}, 1.0f, 1.0f, 9000.0f);
         check(p.spatial, "with acoustics, one-shots are placed in 3D", 0);

@@ -110,6 +110,10 @@ public:
     void startSwimming();
     void stopSwimming(const glm::vec3& feet);
     const water::Swimmer& swimmer() const { return m_swim; }
+    water::Swimmer& swimmer() { return m_swim; } // the sim keeps a swimmer in an ice hole (winter S5)
+    // How well the feet grip what they stand on (1 = dry ground; bare lake ice
+    // ~0.1): starting, stopping and turning can't push harder than this x g. Set each step.
+    float footGrip = 1.0f;
     bool swimming() const { return m_state == State::Swimming; }
 
     State state() const { return m_state; }
@@ -140,6 +144,13 @@ public:
     // (0 pocket .. 1 held), and whether it's at his ear (a call) or held to read.
     float phoneRaise = 0.0f;
     bool phoneAtEar = false;
+    // The phone's camera app: 0 off, 1 rear camera (he faces phoneCameraYaw and holds it
+    // up at the eye), 2 selfie (he faces phoneCameraYaw, his right arm out to phoneCameraAt,
+    // his left hand doing selfiePose).
+    int phoneCamera = 0;
+    float phoneCameraYaw = 0.0f; // radians, same convention as yaw()
+    glm::vec3 phoneCameraAt{0.0f};
+    int selfiePose = 0;
     glm::vec3 fightDrive{0.0f};
     bool fightRooted = false;
     // Round a dice game (set before each step by dice/DiceSystem.h): how he's
@@ -182,6 +193,8 @@ private:
 
     State m_state = State::OnFoot;
     float m_yaw = 0.0f;               // facing, radians (0 = facing +Z)
+    float m_cameraBlend = 0.0f;       // how far into the phone-camera hold (0..1)
+    int m_cameraMode = 0;             // the last phone-camera mode (held while blending out)
     glm::vec3 m_horizontalVelocity{0.0f};
     LocomotionState m_loco;
     float m_time = 0.0f;

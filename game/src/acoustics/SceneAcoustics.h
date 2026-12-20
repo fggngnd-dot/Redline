@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace redline::physics {
 class PhysicsWorld;
@@ -34,6 +35,17 @@ class PhysicsWorld;
 namespace sandbox {
 
 class World;
+class PlaceSystem;
+
+// A doorway sound can pass through (audio A6 portals): the places' doors.
+struct SoundPortal {
+    glm::vec3 centre{0.0f}; // the middle of the opening
+    float open = 1.0f;      // 0 shut .. 1 wide open
+    float radius = 1.0f;    // about half the opening's width
+};
+
+// The doors of the places near `near` (within `range`) as sound portals.
+std::vector<SoundPortal> placePortals(const PlaceSystem& places, const glm::vec3& near, float range = 70.0f);
 
 class SceneAcoustics {
 public:
@@ -59,6 +71,13 @@ public:
 
     // What blocks the line from the listener to `at` right now (rays + terrain + buildings).
     redline::audio::Blocking blockingTo(const glm::vec3& at);
+
+    // ---- Doorways (audio A6) ----
+    // The doors sound can come through this frame. A street heard from inside
+    // a shop comes in through its door, from the door; a shut door muffles it
+    // (no wall to go round). Set before update().
+    void setPortals(std::vector<SoundPortal> portals) { m_portals = std::move(portals); }
+    const std::vector<SoundPortal>& portals() const { return m_portals; }
 
     // ---- The listener's space (audio A2) ----
     // A probe of 32 rays round the listener (16 level, 8 at 35 degrees, 6 at 65,
@@ -101,6 +120,8 @@ private:
     bool m_havePos = false;
     struct Lasting {
         redline::audio::Blocking now, target;
+        glm::vec3 via{0.0f}; // A6: the bend point (as an offset from the source), gliding
+        float bendWeight = 0.0f; // 0 heard from the source .. 1 from the bend point
         float age = 1e9f;  // seconds since its rays were last cast
         uint32_t frame = 0; // last frame it was asked about
     };
@@ -114,6 +135,7 @@ private:
     bool m_probeReady = false;
     bool m_insideCar = false;
     Probe m_probe;
+    std::vector<SoundPortal> m_portals;
     redline::audio::EnvironmentParams m_env;
     long long m_raysTotal = 0;
 };
@@ -137,5 +159,8 @@ void placeLoop(redline::audio::LoopVoice& voice, uint64_t key, const glm::vec3& 
 // shot in an open field, an alley, a tunnel and a parking garage) to a WAV file.
 // phones: the headphone head model instead of speaker panning.
 bool renderAcousticsDemo(const std::string& path, bool phones);
+// Audio A6: walking past a corner with a car idling behind it, a siren heard
+// through a shop's door as it shuts and opens, a helicopter circling overhead.
+bool renderPathingDemo(const std::string& path, bool phones);
 
 } // namespace sandbox
