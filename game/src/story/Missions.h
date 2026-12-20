@@ -275,8 +275,10 @@ private:
     int m_pc = 0;
     float m_stepTime = 0.0f; // seconds on this step
     float m_winch = 0.0f;
-    int m_plowBase = -1;
-    std::set<uint64_t> m_autoFaces; // the autopilot's plowed faces     // a `plow` under way: Teo's plowed faces when it started    // a `winch` under way: seconds of winching so far
+    int m_plowBase = -1;     // (and a `sell`'s: sold when it started)
+    int m_takingsBase = 0;
+    float m_autoMoved = -1e9f;
+    std::set<uint64_t> m_autoFaces; // the autopilot's plowed faces (or blocks sold on)     // a `plow` under way: Teo's plowed faces when it started    // a `winch` under way: seconds of winching so far
     int m_phase = 0;         // a waiting step's own progress
     bool m_failed = false, m_passed = false;
     float m_endTime = 0.0f;

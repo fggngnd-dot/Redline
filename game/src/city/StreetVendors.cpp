@@ -733,6 +733,84 @@ void CityServices::stepIceCream(const World& w, Crew& c, TrafficSystem& traffic,
     traffic.setDestination(w, *a, c.busStops[c.busAt], true);
 }
 
+// ---- Teo's own truck (gigs J6) ----------------------------------------------------------
+
+void CityServices::playerIceCreamStep(const World& w, const CityInput& in, PedestrianSystem* people, float dt)
+{
+    const Car* car = in.onFoot ? nullptr : in.playerCar;
+    const bool truck = car && car->model >= 0 && size_t(car->model) < carCatalogue().size() &&
+                       carCatalogue()[size_t(car->model)].livery == Livery::IceCream;
+    if (!truck) {
+        if (m_iceCream) { // out of the truck: the window shuts, the line breaks up
+            m_iceCream->selling = false;
+            m_iceCream->tune = false;
+            if (people)
+                vendorCustomers(w, *m_iceCream, *people, dt);
+            if (m_iceCream->queue.empty())
+                m_iceCream.reset();
+        }
+        return;
+    }
+    if (!m_iceCream) {
+        m_iceCream = std::make_unique<Crew>();
+        m_iceCream->id = 0xFFF1u;
+        m_iceCream->kind = CrewKind::Vendor;
+        m_iceCream->vendor = VendorKind::IceCream;
+        m_iceCream->phase = Crew::Phase::Driving;
+    }
+    Crew& c = *m_iceCream;
+    const glm::vec3 f3 = car->current.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec2 f = glm::length(glm::vec2(f3.x, f3.z)) > 0.1f ? glm::normalize(glm::vec2(f3.x, f3.z)) : glm::vec2(0.0f, 1.0f);
+    const glm::vec2 left{f.y, -f.x}; // (+X is a vehicle's left; the window's on the kerb side, -left)
+    const glm::vec3 he = m_models[size_t(car->model)].halfExtents;
+    const glm::vec2 pos(car->current.position.x, car->current.position.z);
+    const float speed = dt > 0.0f ? glm::length(car->current.position - car->previous.position) / dt : 0.0f;
+    // Parked at a kerb: the window side against the sidewalk.
+    Face face;
+    const bool atKerb = faceAt(w, pos - left * (he.x + 1.2f), face, w.roadWidth() * 0.5f + 0.5f);
+    const bool parked = speed < 0.3f && atKerb;
+    if (!parked) {
+        if (c.phase == Crew::Phase::Working) {
+            c.phase = Crew::Phase::Driving;
+            c.phaseTime = 0.0f;
+        }
+        c.phaseTime += dt;
+        c.selling = false;
+        c.tune = speed < 11.0f; // cruising the block (~25 mph); flat out on the expressway it's off
+    } else {
+        if (c.phase != Crew::Phase::Working) {
+            c.phase = Crew::Phase::Working;
+            c.phaseTime = 0.0f;
+            c.nextCustomer = 2.0f;
+        }
+        c.phaseTime += dt;
+        c.tune = c.phaseTime < 20.0f; // a little longer so they hear it's here
+        c.selling = true;
+        const float windowZ = he.z - 3.975f;
+        c.servePoint = pos + f * windowZ - left * (he.x + 0.75f);
+        c.serveFacing = left;
+        c.cartAt = pos;
+        c.cartYaw = std::atan2(f.x, f.y);
+        WorkZone z; // (traffic goes round it)
+        z.centre = pos;
+        z.forward = f;
+        z.halfLength = he.z + 1.0f;
+        z.halfWidth = he.x + 0.2f;
+        m_workZones.push_back(z);
+    }
+    if (!people)
+        return;
+    const int before = c.sold;
+    vendorCustomers(w, c, *people, dt);
+    if (c.sold > before) {
+        // What they bought: a Choco Tako $5, a rainbow sno-cone $4, a paleta $3 (2026 truck prices).
+        const auto menu = vendorMenu(c.vendor);
+        const int item = menu.empty() ? 0 : int((c.sold - 1) % int(menu.size()));
+        m_iceCreamSold += c.sold - before;
+        m_iceCreamTakings += item == 0 ? 5 : item == 1 ? 4 : 3;
+    }
+}
+
 // ---- Customers ------------------------------------------------------------------------
 
 void CityServices::vendorCustomers(const World& w, Crew& c, PedestrianSystem& people, float dt)

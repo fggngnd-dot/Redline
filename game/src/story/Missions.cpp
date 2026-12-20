@@ -600,6 +600,47 @@ void MissionSystem::autopilot(Simulation& sim, MissionInput& in, int answer)
         }
         break;
     }
+    case Op::Sell: { // pull up at the kerb of a block and let the line come; after a while, the next block
+        Car* truck = jobCar(sim, s.a);
+        if (!truck)
+            break;
+        const city::Crew* mine = sim.city().playerIceCream();
+        const bool selling = sim.playerCar() == truck && mine && mine->selling;
+        if (m_stepTime < m_autoMoved) // (a new step)
+            m_autoMoved = -1e9f;
+        if (m_stepTime - m_autoMoved < (selling ? 150.0f : 4.0f))
+            break;
+        m_autoMoved = m_stepTime;
+        const glm::vec3 p3 = sim.playerCar() == truck ? truck->current.position : sim.player().feet();
+        const glm::vec2 p(p3.x, p3.z);
+        const int bx = m_world.blockX(p.x), bz = m_world.blockZ(p.y);
+        float best = 1e9f;
+        city::FaceGeometry pick;
+        city::Face pickFace;
+        bool found = false;
+        for (int dz = -2; dz <= 2; ++dz)
+            for (int dx = -2; dx <= 2; ++dx)
+                for (int side = 0; side < 4; ++side) {
+                    const city::Face f{bx + dx, bz + dz, side};
+                    if (m_autoFaces.count(city::faceKey(f)))
+                        continue;
+                    const city::FaceGeometry fg = city::faceGeometry(m_world, f);
+                    if (!fg.street || fg.length() < 30.0f)
+                        continue;
+                    const float d = glm::length(fg.lane(fg.length() * 0.5f) - p);
+                    if (d > 25.0f && d < best) { // (a different block from the last)
+                        best = d;
+                        pick = fg;
+                        found = true;
+                        pickFace = f;
+                    }
+                }
+        if (!found)
+            break;
+        m_autoFaces.insert(city::faceKey(pickFace));
+        moveCar(*truck, pick.lane(pick.length() * 0.5f), std::atan2(pick.drive.x, pick.drive.y));
+        break;
+    }
     case Op::Plow: { // work the faces round a block and the next, blade down, at plowing speed
         Car* truck = jobCar(sim, s.a);
         if (!truck)
@@ -1770,6 +1811,7 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         const float yaw = s.x > 1e8f ? markerYaw(m, s.b) : yawFromHeading(s.x);
         int model = s.n == -2   ? std::max(carModelWithLivery(Livery::TowTruck), 0)
                     : s.n == -4 ? std::max(carModelWithLivery(Livery::SnowPlow), 0)
+                    : s.n == -5 ? std::max(carModelWithLivery(Livery::IceCream), 0)
                     : !s.c.empty() ? story.get(s.c)
                                    : s.n;
         if (s.n == -3) { // the quickest everyday car: most torque for its weight
@@ -2246,6 +2288,34 @@ bool MissionSystem::stepOnce(Simulation& sim, StoryState& story, const MissionIn
         m_cars.erase(s.a);
         m_winch = 0.0f;
         return true;
+    }
+    case Op::Sell: {
+        Car* truck = jobCar(sim, s.a);
+        const int sold = sim.city().playerIceCreamSold(), cash = sim.city().playerIceCreamTakings();
+        if (m_plowBase < 0) {
+            m_plowBase = sold;
+            m_takingsBase = cash;
+        }
+        story.set("ice.sold", sold - m_plowBase);
+        story.set("ice.cash", cash - m_takingsBase);
+        const int left = int(s.x) - (sold - m_plowBase);
+        if (left <= 0) {
+            m_plowBase = -1;
+            return true;
+        }
+        if (!truck || sim.playerCar() != truck) {
+            m_hint = "Get in the truck";
+            return false;
+        }
+        const city::Crew* mine = sim.city().playerIceCream();
+        char buf[128];
+        std::snprintf(buf, sizeof buf, "%s - %d sold, $%d. %d to go",
+                      mine && mine->selling ? (mine->queue.empty() ? "Window's open" : "Serving")
+                      : mine && mine->tune  ? "Tune's playing: find a busy block and pull up at the kerb"
+                                            : "Slow down so they hear you",
+                      sold - m_plowBase, cash - m_takingsBase, left);
+        m_hint = buf;
+        return false;
     }
     case Op::Plow: {
         Car* truck = jobCar(sim, s.a);

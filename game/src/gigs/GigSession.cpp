@@ -84,6 +84,7 @@ void GigSession::frame(Simulation& sim, story::MissionSystem& missions, story::S
         const weather::WeatherHere w = sim.weather().at(me);
         m_ctx.rain = w.rainRate;
         m_ctx.snow = w.snowRate;
+        story.set("gig.hot", w.temperature >= 20.0f && w.rainRate < 0.2f ? 1 : 0); // ice cream weather (68 F, dry)
     }
     m_ctx.teo = {me.x, me.z};
     m_ctx.wanted = sim.services().wanted().stars();

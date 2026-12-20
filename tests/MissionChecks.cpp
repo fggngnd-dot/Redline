@@ -452,7 +452,9 @@ pass
                           // The Operator's payphone contracts (24_operator): shot, then run over ("an accident")
                           "operator",
                           // Kowal Towing's snow route (25_snow_route): a plow on a snowy morning
-                          "snow_route"};
+                          "snow_route",
+                          // a Mister Melty truck on a hot afternoon (26_ice_cream): the line comes to the window
+                          "ice_cream"};
     const char* onlyJob = std::getenv("MISSION_JOB"); // (one job while writing it)
     for (const char* job : jobs) {
         if (onlyJob && std::string(job) != onlyJob)
@@ -478,6 +480,11 @@ pass
         if (std::string(job) == "operator")
             story.set("jobs.bail_skip", 3); // the payphone rings once Teo's brought in a few skips
         const bool snow = std::string(job) == "snow_route";
+        const bool iceCream = std::string(job) == "ice_cream";
+        if (iceCream) {
+            story.set("gig.hour", 15);
+            story.set("gig.hot", 1);
+        }
         if (snow) { // a January morning after a storm: ~2.5 inches packed on the streets
             sim.weather().setDayOfYear(20.0f);
             sim.weather().pushAnomaly(-4.0f);
@@ -507,7 +514,7 @@ pass
         const int runs = std::string(job) == "bail_skip" ? 9 : repo ? 6 : valet ? 3 : snow ? 1 : std::string(job) == "mabel" || rider ? 2 : 3;
         std::vector<glm::vec2> firstMarkers;
         std::set<int> nerves;
-        bool allPassed = true, braces = false, placesDiffer = false, operatorOk = true, snowOk = true;
+        bool allPassed = true, braces = false, placesDiffer = false, operatorOk = true, snowOk = true, iceOk = true;
         for (int run = 0; run < runs; ++run) {
             if (std::string(job) == "mabel")
                 story.erase("done.mabel");
@@ -573,12 +580,19 @@ pass
                             sim.city().playerFacesPlowed(), plowedFaces, sim.city().playerPlowMetres());
                 snowOk = snowOk && sim.city().playerFacesPlowed() >= 8 && plowedFaces >= 8 && cash - cashBefore == 400;
             }
+            if (iceCream) {
+                std::printf("      sold %d from the truck, $%d through the window\n", sim.city().playerIceCreamSold(),
+                            sim.city().playerIceCreamTakings());
+                iceOk = iceOk && sim.city().playerIceCreamSold() >= 20 * (run + 1) && sim.city().playerIceCreamTakings() >= 60 * (run + 1);
+            }
             if (std::string(job) == "operator")
                 operatorOk = operatorOk && story.get("hit.operator.mark") == (run % 2 == 0 ? 1 : 3) && cash - cashBefore >= 3000;
             std::printf("      run %d: %.0f s, +$%d (fees so far $%d, cash tips $%d)\n", run, frames / 60.0,
                         cash - cashBefore, fees, cashTips);
         }
         check(allPassed, std::string(job) + ": passed every run, paid each time", cash);
+        if (iceCream)
+            check(iceOk, "Mister Melty: twenty sold to people who walked up to the window, the takings counted");
         if (snow)
             check(snowOk, "Snow route: 8 blocks really plowed, paid with the storm rate", sim.city().playerFacesPlowed());
         if (std::string(job) == "operator")

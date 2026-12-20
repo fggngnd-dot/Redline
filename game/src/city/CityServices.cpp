@@ -1528,6 +1528,7 @@ void CityServices::step(const World& w, const CityInput& in, TrafficSystem* traf
     }
     const glm::vec2 me = flat(in.player);
     m_workZones.clear();
+    playerIceCreamStep(w, in, people, dt);
     stepRats(w, in, people, traffic, dt);
     stepExcavators(w, *traffic, dt);
     for (size_t i = 0; i < m_crews.size();) {
