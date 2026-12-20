@@ -4893,7 +4893,8 @@ int run(int argc, char** argv)
                 // People walking about open doors too (unlocked ones; they don't carry your keys).
                 static std::vector<glm::vec3> walkers;
                 walkers.clear();
-                const glm::vec3 pf = sim.player().feet();
+                // Flying the dev camera: the rooms round the camera, not round Teo left behind.
+                const glm::vec3 pf = flying ? camera.position - glm::vec3(0.0f, 1.6f, 0.0f) : sim.player().feet();
                 for (const auto& person : sim.pedestrians().people()) {
                     const glm::vec3 d = person->position - pf;
                     if (d.x * d.x + d.z * d.z < 40.0f * 40.0f && walkers.size() < 64)

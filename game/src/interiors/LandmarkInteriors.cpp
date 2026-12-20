@@ -366,8 +366,8 @@ void dressHusk(const World& world, LandmarkDressing& out)
         d.prop(Prop::Magazines, 6.0f, top, 4.6f, 0.2f);
         d.prop(Prop::Candles, 6.05f, top, 5.4f, 0.0f);
         d.prop(Prop::Remote, 5.9f, top, 5.0f, 1.2f);
-        d.prop(Prop::FloorLamp, 10.6f, 0.0f, 8.2f, -2.4f);
-        d.prop(Prop::FloorLamp, 1.4f, 0.0f, 8.2f, 2.4f);
+        d.prop(Prop::FloorLamp, 8.6f, 0.0f, 8.4f, kPi);
+        d.prop(Prop::FloorLamp, 3.4f, 0.0f, 8.4f, kPi);
         d.prop(Prop::Guitar, 11.8f, 0.0f, 2.0f, -h);
     }
     // The bedroom (bed at -6, -8; nightstands either side; the screen wall to the south).

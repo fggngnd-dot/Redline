@@ -665,6 +665,8 @@ int main()
                     lights += interiors::kitIsLight(k.kit) ? 1 : 0;
                 for (const auto& p : d.props)
                     loot += p.value > 0 ? 1 : 0;
+                const auto F = buildings::wheeliesFrame(world);
+                std::printf("  Wheelie's Tower frame centre %.1f %.1f, street %.2f\n", double(F.centre.x), double(F.centre.y), double(F.base));
             }
             if (const LandmarkPlacement* mp = buildings::marinaPlacement(world))
                 husk = int(interiors::landmarkDressing(world, mp->bx0, mp->bz0).props.size());
