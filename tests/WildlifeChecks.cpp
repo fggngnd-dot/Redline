@@ -1173,6 +1173,171 @@ int main()
         sim.wildlife().clear();
         run(sim, idle, 1.0f);
     }
+    std::printf("Fish and fishing (W8):\n");
+    {
+        using namespace wildlife;
+        // Real length-weight curves.
+        const float lmb = fishWeightKg(FishKind::LargemouthBass, 50.0f), musky = fishWeightKg(FishKind::Muskellunge, 120.0f);
+        const float gill = fishWeightKg(FishKind::Bluegill, 20.0f), eye = fishWeightKg(FishKind::Walleye, 60.0f);
+        std::printf("    50 cm largemouth %.2f kg, 120 cm muskie %.1f kg, 20 cm bluegill %.2f kg, 60 cm walleye %.2f kg\n", double(lmb),
+                    double(musky), double(gill), double(eye));
+        check(lmb > 1.6f && lmb < 2.6f && musky > 9.0f && musky < 15.0f && gill > 0.14f && gill < 0.32f && eye > 1.7f && eye < 2.8f,
+              "fish weigh what real ones do at their length", lmb);
+        check(waterTempC(WaterLake, 40.0f) < 5.0f && waterTempC(WaterLake, 225.0f) > 18.0f, "the lake is cold in February, warm in August",
+              waterTempC(WaterLake, 225.0f));
+        check(feedingChance(FishKind::Walleye, 23.0f, 18.0f, LureJig) > feedingChance(FishKind::Walleye, 13.0f, 18.0f, LureJig) &&
+                  feedingChance(FishKind::ChannelCatfish, 23.0f, 26.0f, LureSpinner) == 0.0f,
+              "walleye feed at night, catfish ignore a spinner", feedingChance(FishKind::Walleye, 23.0f, 18.0f, LureJig));
+
+        // A shore with deep enough water in front: the lake, or a tarn.
+        glm::vec2 shore(0.0f), out(0.0f);
+        bool found = false;
+        const glm::vec2 from(sim.player().feet().x, sim.player().feet().z);
+        for (int ring = 1; ring < 400 && !found; ++ring) {
+            for (int k = 0; k < 24 && !found; ++k) {
+                const float a = float(k) / 24.0f * 6.2831853f;
+                const glm::vec2 p = from + glm::vec2(std::sin(a), std::cos(a)) * (float(ring) * 40.0f);
+                if (watersAt(*world, p) != WaterNone || world->groundHeight(p) > 12.0f)
+                    continue;
+                for (int j = 0; j < 16 && !found; ++j) {
+                    const float b = float(j) / 16.0f * 6.2831853f;
+                    const glm::vec2 dir(std::sin(b), std::cos(b));
+                    bool wet = true;
+                    for (float d = 4.0f; d <= 18.0f && wet; d += 1.5f)
+                        wet = waterDepth(*world, p + dir * d) > (d < 9.0f ? 0.3f : 1.0f);
+                    if (wet && watersAt(*world, p + dir * 1.0f) == WaterNone) {
+                        shore = p;
+                        out = dir;
+                        found = true;
+                    }
+                }
+            }
+        }
+        check(found, "found a shore with deep water in front", found ? 1.0 : 0.0);
+        if (found) {
+            std::printf("    fishing from (%.0f, %.0f), water kind %d, %.1f m deep 10 m out\n", double(shore.x), double(shore.y),
+                        int(watersAt(*world, shore + out * 10.0f)), double(waterDepth(*world, shore + out * 10.0f)));
+            sim.wildlife().clear();
+            sim.dropPlayerAt(shore.x, shore.y, std::atan2(out.x, out.y));
+            run(sim, idle, 1.0f);
+            hunting::Fishing& rod = sim.hunting().fishing();
+            rod.owned = true;
+            const glm::vec3 look = glm::normalize(glm::vec3(out.x, -0.05f, out.y));
+            SimInput f;
+            f.cameraYaw = std::atan2(out.x, -out.y);
+            f.combat.cameraDir = look;
+            f.combat.cameraPos = sim.player().focus();
+            SimInput e = f;
+            e.hunting.interact = e.hunting.interactHeld = true;
+            sim.update(e, Simulation::kStep);
+            run(sim, f, 0.5f);
+            check(rod.state() == hunting::RodState::Ready, "E by the water gets the rod out", double(rod.state()));
+            const float tipUp = rod.tip().y - sim.player().feet().y;
+            check(tipUp > 1.2f && glm::distance(rod.tip(), rod.butt()) > 1.8f, "the rod stands up out of his hands", tipUp);
+            // Cast a spinner.
+            SimInput load = f;
+            load.hunting.fishing.castHeld = true;
+            run(sim, load, 0.9f);
+            run(sim, f, 4.0f);
+            const float castLen = glm::length(glm::vec2(rod.lurePosition().x - shore.x, rod.lurePosition().z - shore.y));
+            std::printf("    cast %.1f m, state %d\n", double(castLen), int(rod.state()));
+            check(rod.state() == hunting::RodState::Fishing && castLen > 8.0f, "a cast lands out in the water", castLen);
+            // A hungry trout or bass right by the lure: work it in until one takes it, set the hook, play it, land it.
+            bool hooked = false, landed = false, lostOne = false;
+            float fightTime = 0.0f;
+            for (int attempt = 0; attempt < 8 && !landed; ++attempt) {
+                if (rod.state() == hunting::RodState::Ready) {
+                    run(sim, load, 0.8f);
+                    run(sim, f, 3.5f);
+                }
+                if (rod.state() != hunting::RodState::Fishing)
+                    continue;
+                const glm::vec3 lp = rod.lurePosition();
+                const uint32_t id = sim.wildlife().fishes().spawn(*world, FishKind::LargemouthBass, lp + glm::vec3(out.x, 0.0f, out.y) * 1.2f, 42.0f);
+                (void)id;
+                for (int i = 0; i < 60 * 60 && !hooked && rod.state() == hunting::RodState::Fishing; ++i) {
+                    SimInput step = f;
+                    step.hunting.fishing.castHeld = (i / 20) % 3 != 0; // reel, pause, reel
+                    if (sim.hunting().prompt().find("Lift the rod") != std::string::npos)
+                        step.hunting.fishing.rodUpPressed = step.hunting.fishing.rodUpHeld = true;
+                    sim.update(step, Simulation::kStep);
+                    hooked = rod.state() == hunting::RodState::Hooked;
+                }
+                if (!hooked)
+                    continue;
+                // The fight: rod up, reel when it isn't taking drag.
+                for (int i = 0; i < 60 * 240 && rod.state() == hunting::RodState::Hooked; ++i) {
+                    SimInput step = f;
+                    step.hunting.fishing.rodUpHeld = true;
+                    step.hunting.fishing.castHeld = !rod.dragSinging();
+                    if (sim.hunting().prompt().find("land it") != std::string::npos) {
+                        step.hunting.interact = step.hunting.interactHeld = true;
+                        landed = true;
+                    }
+                    sim.update(step, Simulation::kStep);
+                    fightTime += Simulation::kStep;
+                }
+                if (!landed) {
+                    lostOne = true;
+                    hooked = false;
+                }
+            }
+            std::printf("    hooked %d, landed %d after a %.0f s fight (lost one first: %d), lost %d\n", int(hooked), int(landed),
+                        double(fightTime), int(lostOne), rod.lost);
+            check(hooked, "a fish took the lure and the hook was set", hooked ? 1.0 : 0.0);
+            check(landed && rod.state() == hunting::RodState::Holding, "played it out and landed it", double(rod.state()));
+            if (rod.held()) {
+                std::printf("    landed: %s\n", sim.hunting().prompt().c_str());
+                const size_t before = rod.creel.size();
+                run(sim, e, Simulation::kStep);
+                run(sim, f, 0.3f);
+                check(rod.creel.size() == before + 1 && rod.state() == hunting::RodState::Ready, "kept it in the creel",
+                      double(rod.creel.size()));
+                check(rod.creelValue() > 0, "and Earl will pay for it", rod.creelValue());
+            }
+            sim.update(e, Simulation::kStep);
+            run(sim, f, 0.3f);
+            check(rod.state() == hunting::RodState::Away, "E again puts the rod away", double(rod.state()));
+
+            // A frog on the bank leaps in as you come up; a basking turtle slides off long before.
+            {
+                FishSystem& fs = sim.wildlife().fishes();
+                const glm::vec2 side(out.y, -out.x);
+                const uint32_t frog = fs.spawnHerp(*world, HerpKind::GreenFrog, shore + side * 6.0f, out);
+                const uint32_t turtle = fs.spawnHerp(*world, HerpKind::PaintedTurtle, shore - side * 25.0f, out);
+                sim.dropPlayerAt(shore.x + side.x * 14.0f - out.x * 2.0f, shore.y + side.y * 14.0f - out.y * 2.0f, 0.0f);
+                run(sim, idle, 0.5f);
+                auto herp = [&](uint32_t id) -> const Herp* {
+                    for (const Herp& h : fs.herps())
+                        if (h.id == id)
+                            return &h;
+                    return nullptr;
+                };
+                check(herp(frog) && herp(frog)->state == HerpState::Sit, "a green frog sits on the bank", herp(frog) ? double(herp(frog)->state) : -1.0);
+                SimInput walk2;
+                walk2.move = {0.0f, 1.0f};
+                const glm::vec2 to = glm::normalize((shore + side * 6.0f) - glm::vec2(sim.player().feet().x, sim.player().feet().z));
+                walk2.cameraYaw = std::atan2(to.x, -to.y);
+                int plops = 0;
+                bool turtleSlid = false;
+                for (int i = 0; i < 60 * 8; ++i) {
+                    sim.update(walk2, Simulation::kStep);
+                    plops += int(fs.takePlops().size());
+                    if (const Herp* t = herp(turtle))
+                        turtleSlid = turtleSlid || t->state != HerpState::Bask;
+                    const Herp* h = herp(frog);
+                    if (h && (h->state == HerpState::Swim || h->state == HerpState::Float))
+                        break;
+                }
+                const Herp* h = herp(frog);
+                std::printf("    frog %s, %d plop(s), turtle slid in: %d\n", h ? (h->state == HerpState::Swim ? "swimming" : "elsewhere") : "gone", plops,
+                            int(turtleSlid));
+                check(h && (h->state == HerpState::Swim || h->state == HerpState::Float) && plops > 0, "it leapt into the water with a plop",
+                      double(plops));
+            }
+        }
+        sim.wildlife().clear();
+    }
     std::printf(g_failures == 0 ? "\nAll wildlife checks passed\n" : "\n%d wildlife check(s) FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

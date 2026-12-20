@@ -1801,6 +1801,16 @@ void Simulation::stepWildlife(const SimInput& input)
     }
     m_hunting->step(input.hunting, ctx, m_wildlife->takeDeaths(), kStep);
     m_player->burden = m_hunting->burden();
+    // The fish round the player, and the lure among them (W8).
+    {
+        const hunting::Fishing& rod = m_hunting->fishing();
+        m_wildlife->fishes().enabled = m_wildlife->enabled;
+        m_wildlife->fishes().step(*m_world, m_player->feet(), m_hourOfDay, m_weather ? m_weather->dayOfYear() : -1.0f, rod.lure(), kStep);
+        m_player->rodHold = rod.active() && ctx.onFoot;
+        m_player->rodYaw = rod.facing();
+        m_player->rodReelHand = rod.reelHand();
+        m_player->rodCrankHand = rod.gripHand();
+    }
 }
 
 void Simulation::step(const SimInput& rawInput)
@@ -1824,6 +1834,32 @@ void Simulation::step(const SimInput& rawInput)
         input.combat.cameraDir = rawInput.combat.cameraDir;
     }
     readDice(input); // in a dice game the keys are for the game
+    {
+        // The rod (W8): with it out the mouse is for casting, reeling and lifting the rod, R lets
+        // a fish go and the wheel changes lures; from the cast on, you stand and fish.
+        hunting::FishingInput& fi = input.hunting.fishing;
+        fi.toggle = fi.toggle || input.hunting.interact;
+        if (glm::length(input.combat.cameraDir) > 0.01f)
+            fi.aim = glm::normalize(input.combat.cameraDir);
+        const bool rawUp = input.combat.aim;
+        if (m_hunting->fishing().active() && !m_playerCar) {
+            fi.castHeld = fi.castHeld || input.combat.fire;
+            fi.rodUpHeld = fi.rodUpHeld || input.combat.aim;
+            fi.rodUpPressed = fi.rodUpPressed || (input.combat.aim && !m_rodUpWas);
+            fi.release = fi.release || input.combat.reload;
+            fi.lureStep = fi.lureStep != 0 ? fi.lureStep : input.combat.cycle;
+            const glm::vec3 camPos = input.combat.cameraPos, camDir = input.combat.cameraDir;
+            input.combat = combat::CombatInput{};
+            input.combat.cameraPos = camPos;
+            input.combat.cameraDir = camDir;
+            input.fight = fight::FightInput{};
+            if (m_hunting->fishing().pinned()) {
+                input.move = glm::vec2(0.0f);
+                input.sprint = input.jump = false;
+            }
+        }
+        m_rodUpWas = rawUp;
+    }
     for (Moving& m : m_playerBones)
         m.previous = m.current;
     for (Prop& p : m_props)

@@ -80,6 +80,7 @@
 #include "weather/Breath.h"
 #include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
+#include "hunting/FishingView.h"
 #include "wild/WildCountry.h"
 #include "wildlife/AnimalMeshes.h"
 #include "TrafficLights.h"
@@ -501,6 +502,7 @@ bool writeRadioDemo(const std::string& path)
 //   --bed                      with --pose: bedded down (W3)
 //   --carcasses D              frame 1: five dead deer in a row D m ahead, fresh, eaten, bloated, dried, bones (W5)
 //   --spar S D                 frame 1: two males of species S squared up, antlers locked, D m ahead (W4)
+//   --fish-scene K             frame 1: Teo fishing from the nearest shore: 0 fish in the shallows, 1 a bass on, 2 landed (W8)
 //   --look-at-animal           keep the on-foot camera turned toward the nearest animal (screenshots)
 //   --mission ID               start a mission at frame 2 (e.g. out); --new-story: the story from the beginning
 //   --mission-autoplay         play the mission like a very fast player (teleports to each objective)
@@ -790,6 +792,7 @@ struct Options {
     float sparDistance = 12.0f;
     float carcasses = -1.0f; // wildlife W5: a row of deer carcasses at each stage, this far ahead
     int roadScene = -1;      // wildlife W6: 0 deer in the headlights, 1 roadkill on the shoulder, 2 a raccoon in town
+    int fishScene = -1;      // wildlife W8: 0 fish in the shallows, 1 a bass on the line, 2 a landed bass
     bool lookAtAnimal = false;
     bool skipMenu = false;
     std::string menu;
@@ -1011,6 +1014,8 @@ Options parseOptions(int argc, char** argv)
             o.carcasses = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--road-scene") && i + 1 < argc) { // W6 (0 headlights, 1 roadkill, 2 town)
             o.roadScene = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--fish-scene") && i + 1 < argc) { // W8 (0 shallows, 1 fish on, 2 landed)
+            o.fishScene = int(std::strtol(argv[++i], nullptr, 10));
         } else if (!std::strcmp(argv[i], "--spar") && i + 2 < argc) { // two males of species S sparring D m ahead (W4)
             o.spar = int(std::strtol(argv[++i], nullptr, 10));
             o.sparDistance = std::strtof(argv[++i], nullptr);
@@ -1895,6 +1900,7 @@ int run(int argc, char** argv)
     // Wildlife: every animal build's body, birds, tracks; and the hunting HUD.
     sim.wildlifeEnabled = opt.wildlife;
     sandbox::wildlife::AnimalMeshes animalMeshes;
+    sandbox::hunting::FishingView fishingView;
     sandbox::hunting::HuntingView huntingView;
     huntingView.loadHud();
     if (opt.licence)
@@ -4882,6 +4888,17 @@ int run(int argc, char** argv)
                     }
                     sim.wildlife().roadkill = false;
                 }
+                if (opt.fishScene >= 0) {
+                    glm::vec2 shore, out;
+                    if (sandbox::wildlife::findShore(*world.world, me, shore, out)) {
+                        sim.dropPlayerAt(shore.x, shore.y, std::atan2(out.x, out.y));
+                        sim.hunting().fishing().stage(opt.fishScene, *world.world, sim.wildlife().fishes(), sim.player().feet(), out);
+                        char msg[128];
+                        std::snprintf(msg, sizeof msg, "Fish scene %d at (%.0f, %.0f) facing the water", opt.fishScene, double(shore.x),
+                                      double(shore.y));
+                        redline::log::info(msg);
+                    }
+                }
                 if (opt.spar >= 0) {
                     using sandbox::wildlife::AnimalState;
                     const auto sp = sandbox::wildlife::SpeciesId(opt.spar % sandbox::wildlife::kSpeciesCount);
@@ -6258,6 +6275,9 @@ int run(int argc, char** argv)
         animalMeshes.draw(sim.wildlife(), blend, viewPos, redline::Frustum(view.projection * view.view), instances);
         animalMeshes.drawTracks(sim.wildlife(), *world.world, flying ? viewPos : sim.player().feet(),
                                 sim.hunting().senseOn(), instances);
+        // Fish under the water, and the rod, line and lure (W8).
+        fishingView.draw(sim.wildlife().fishes(), sim.hunting().fishing(), float(sim.time()), blend, viewPos,
+                         redline::Frustum(view.projection * view.view), instances);
         // Substation yards (sparks, burning transformers), dumpsters, security cameras.
         powerView.draw(sim, viewPos, float(sim.time()), instances);
         stealthView.draw(sim, viewPos, float(sim.time()), instances);

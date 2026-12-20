@@ -82,6 +82,7 @@ void WildlifeSystem::clear()
     m_birds.clear();
     m_flocks.clear();
     m_snakes.clear();
+    m_fishes.clear();
     m_venom = 0.0f;
     m_tracks.clear();
     m_attacks.clear();

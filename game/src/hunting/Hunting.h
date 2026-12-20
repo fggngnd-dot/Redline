@@ -1,4 +1,5 @@
 #pragma once
+
 // Hunting: the calendar and its seasons, the licence, skinning what you
 // shoot and what the pelt is worth (a clean shot with the right gun makes
 // a perfect pelt; a car or a shotgun to a deer makes a poor one), selling
@@ -8,6 +9,7 @@
 //
 // Pure simulation, stepped with the rest at 60 Hz. HuntingView draws its HUD.
 
+#include "Fishing.h"
 #include "wildlife/Wildlife.h"
 
 #include <array>
@@ -33,6 +35,7 @@ struct HuntingInput {
     bool sense = false;        // C held: the hunter's eye
     int menuPick = -1;         // in the store: a number key
     bool menuClose = false;
+    FishingInput fishing;      // the rod (W8)
 };
 
 // A pickup's (or flatbed's) bed, where a carcass can ride (W7). Filled in by the game each step.
@@ -114,6 +117,9 @@ public:
     // The store.
     bool storeOpen() const { return m_storeOpen; }
     const std::vector<StoreItem>& storeItems() const { return m_items; }
+    // The rod and the creel (W8).
+    Fishing& fishing() { return m_fishing; }
+    const Fishing& fishing() const { return m_fishing; }
     int peltsValue() const;
     // Whole carcasses Earl would buy right now (in your truck out front or dragged to the
     // counter), refreshed while the counter is open (W7).
@@ -201,6 +207,7 @@ private:
     bool m_wasHeld = false;
     bool m_tap = false;        // E pressed and let go quickly this step
     CarcassOffer m_carcassOffer;
+    Fishing m_fishing;
     bool m_spent = false;      // this press already did a job (field dressing): wait for E to come up
     std::string m_study;
 };

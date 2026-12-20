@@ -48,8 +48,8 @@ HuntingInput HuntingView::readInput(const redline::Window& window, const Hunting
     in.interactHeld = window.isKeyDown(Key::E);
     in.sense = window.isKeyDown(Key::C);
     if (hunting.storeOpen()) {
-        const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8};
-        for (int i = 0; i < 8; ++i)
+        const Key numbers[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9};
+        for (int i = 0; i < 9; ++i)
             if (window.wasKeyPressed(numbers[i]))
                 in.menuPick = i;
         in.menuClose = window.wasKeyPressed(Key::Backspace);
@@ -103,6 +103,39 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             char pelts[48];
             std::snprintf(pelts, sizeof pelts, "%d pelts ($%d)", int(h.pelts().size()), h.peltsValue());
             m_hud.shadowedText(pelts, {screen.x - 42.0f * s, (top + 48.0f) * s}, 20.0f * s, kHunter, TextAlign::Right);
+        }
+    }
+
+    // --- Fishing (W8): the cast's power, then the fight: line tension against the break,
+    // the drag's setting, the fish's fight left, and how much line is out ---
+    {
+        const Fishing& f = h.fishing();
+        const glm::vec2 base(centre.x, screen.y - 210.0f * s);
+        const float bw = 360.0f * s, bh = 10.0f * s;
+        auto bar = [&](float y, const char* label, float value, Rgba col, float mark) {
+            const glm::vec2 p(base.x - bw * 0.5f, base.y + y);
+            m_hud.shadowedText(label, p - glm::vec2(0.0f, 6.0f * s), 15.0f * s, Rgba::white(0.8f));
+            m_hud.rect(p, {bw, bh}, Rgba::black(0.5f));
+            m_hud.rect(p, {bw * std::clamp(value, 0.0f, 1.0f), bh}, col);
+            if (mark > 0.0f)
+                m_hud.rect(p + glm::vec2(bw * std::min(mark, 1.0f) - 1.0f * s, -3.0f * s), {2.0f * s, bh + 6.0f * s}, Rgba::white(0.9f));
+        };
+        if (f.state() == RodState::Loading)
+            bar(0.0f, "CAST", f.load(), Rgba{0.95f, 0.85f, 0.45f, 0.95f}, 0.0f);
+        if (f.state() == RodState::Hooked) {
+            const float t = f.tension() / std::max(f.strength(), 1.0f);
+            const Rgba tc = t > 0.8f ? Rgba{0.95f, 0.25f, 0.2f, 0.95f} : t > 0.5f ? Rgba{0.95f, 0.75f, 0.3f, 0.95f} : Rgba{0.5f, 0.9f, 0.5f, 0.95f};
+            bar(0.0f, f.dragSinging() ? "LINE  -  DRAG RUNNING" : "LINE", t, tc, f.dragSetting() / std::max(f.strength(), 1.0f));
+            bar(34.0f * s, "FISH", f.fishStamina(), Rgba{0.55f, 0.75f, 0.95f, 0.95f}, 0.0f);
+            char out[32];
+            std::snprintf(out, sizeof out, "%.0f M OUT", double(f.lineOut()));
+            m_hud.shadowedText(out, {base.x + bw * 0.5f, base.y - 6.0f * s}, 15.0f * s, Rgba::white(0.8f), TextAlign::Right);
+        }
+        if (!f.creel.empty()) {
+            char creel[48];
+            std::snprintf(creel, sizeof creel, "%d fish in the creel ($%d)", int(f.creel.size()), f.creelValue());
+            m_hud.shadowedText(creel, {screen.x - 42.0f * s, (sim.services().wanted().active() ? 308.0f : 222.0f) * s}, 20.0f * s,
+                               kHunter, TextAlign::Right);
         }
     }
 
@@ -236,15 +269,18 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
             case 0: {
                 // Pelts you carry, and whole carcasses out front (W7).
                 const Hunting::CarcassOffer& co = h.carcassOffer();
-                price = h.peltsValue() + co.value;
-                name = co.count > 0 ? "Sell pelts and carcasses" : name;
+                const size_t fish = h.fishing().creel.size();
+                price = h.peltsValue() + co.value + h.fishing().creelValue();
+                name = co.count > 0 || fish > 0 ? "Sell your take" : name;
                 std::string what;
                 if (!h.pelts().empty())
                     what = std::to_string(h.pelts().size()) + (h.pelts().size() == 1 ? " pelt" : " pelts");
                 if (co.count > 0)
                     what += (what.empty() ? "" : ", ") + std::to_string(co.count) + (co.count == 1 ? " whole carcass" : " whole carcasses");
+                if (fish > 0)
+                    what += (what.empty() ? "" : ", ") + std::to_string(fish) + " fish";
                 blurb = what.empty() ? "Nothing to sell" : what + "; poached go half price";
-                dim = h.pelts().empty() && co.count == 0;
+                dim = h.pelts().empty() && co.count == 0 && fish == 0;
                 break;
             }
             case 1: dim = h.licence(); break;
@@ -256,6 +292,7 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
                 price = h.fine();
                 dim = h.fine() <= 0;
                 break;
+            case 8: dim = h.fishing().owned; break;
             default: break;
             }
             const float a = dim ? 0.45f : 1.0f;
@@ -285,21 +322,21 @@ void HuntingView::drawHud(redline::Renderer& renderer, glm::ivec2 size, const Si
         std::sort(board.begin(), board.end(), [](wildlife::SpeciesId x, wildlife::SpeciesId y) {
             return wildlife::species(x).peltValue > wildlife::species(y).peltValue;
         });
-        if (board.size() > 12)
-            board.resize(12);
-        const float bw = 430.0f * s, bRow = 26.0f * s;
+        if (board.size() > 16)
+            board.resize(16);
+        const float bw = 470.0f * s, bRow = 25.0f * s;
         const float bh = float(board.size()) * bRow + 104.0f * s;
         const float bl = left - bw - 18.0f * s, bt = centre.y - bh * 0.5f;
         m_hud.rect({bl, bt}, {bw, bh}, Rgba{0.10f, 0.08f, 0.05f, 0.82f});
         m_hud.rect({bl, bt}, {bw, 4.0f * s}, Rgba{0.55f, 0.42f, 0.22f, 1.0f});
         m_hud.shadowedText("EARL'S PRICES", {bl + 18.0f * s, bt + 36.0f * s}, 26.0f * s, Rgba{0.95f, 0.85f, 0.6f, 1.0f});
-        const float c3 = bl + bw - 190.0f * s, c2 = bl + bw - 130.0f * s, c1 = bl + bw - 76.0f * s, cm = bl + bw - 18.0f * s;
+        const float c3 = bl + bw - 222.0f * s, c2 = bl + bw - 154.0f * s, c1 = bl + bw - 86.0f * s, cm = bl + bw - 18.0f * s;
         const float hy = bt + 64.0f * s;
         const Rgba head = Rgba::white(0.55f);
-        m_hud.text("HIDE 3*", {c3, hy}, 14.0f * s, head, TextAlign::Right);
-        m_hud.text("2*", {c2, hy}, 14.0f * s, head, TextAlign::Right);
-        m_hud.text("1*", {c1, hy}, 14.0f * s, head, TextAlign::Right);
-        m_hud.text("+MEAT", {cm, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("3 STAR HIDE", {c3, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("2 STAR", {c2, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("1 STAR", {c1, hy}, 14.0f * s, head, TextAlign::Right);
+        m_hud.text("WHOLE: MEAT", {cm, hy}, 14.0f * s, head, TextAlign::Right);
         for (size_t k = 0; k < board.size(); ++k) {
             const wildlife::SpeciesInfo& sp = wildlife::species(board[k]);
             const float y = hy + 26.0f * s + float(k) * bRow;

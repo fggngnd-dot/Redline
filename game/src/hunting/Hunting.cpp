@@ -141,13 +141,14 @@ Hunting::Hunting()
 {
     m_items = {
         {"Sell pelts", "Earl buys every hide you carry", 0},
-        {"Hunting licence", "One season, all game in season", 35},
+        {"Hunting and fishing licence", "One season, all game in season, hook and line", 35},
         {"Wimpchester Model 70", ".30-06 bolt-action, 4-12x scope, 20 rounds", 650},
         {".30-06 rounds x20", "Soft-point hunting loads", 40},
         {"Bare Bones compound bow", "70 lb draw, sight, 12 broadhead arrows", 480},
         {"Broadhead arrows x12", "Carbon shafts, three-blade heads", 30},
         {"Ask Earl about the legends", "Free, and worth every penny", 0},
         {"Pay the warden's fine", "Clears your name with the DNR", 0},
+        {"Spinning rod and tackle box", "7 ft rod, 12 lb line, spinners, plugs, jigs, spoons, crawlers", 140},
     };
 }
 
@@ -334,7 +335,22 @@ void Hunting::step(const HuntingInput& in, const HuntingContext& ctx, std::vecto
     m_prompt.clear();
     m_progress = 0.0f;
     store(in, ctx);
-    if (!m_storeOpen)
+    // The rod (W8): by the water it takes E and the hands; nothing to skin while it's out.
+    bool fishing = false;
+    if (!m_storeOpen && ctx.world && ctx.wildlife && !m_dragging) {
+        fishing = m_fishing.step(in.fishing, *ctx.world, ctx.wildlife->fishes(), ctx.player, ctx.playerYaw, ctx.onFoot, m_licence,
+                                 dt);
+        if (!m_fishing.prompt().empty() && (fishing || m_prompt.empty()))
+            m_prompt = m_fishing.prompt();
+        const std::string m = m_fishing.takeMessage();
+        if (!m.empty())
+            say(m);
+        if (m_fishing.fine > 0) {
+            m_fine += m_fishing.fine;
+            m_fishing.fine = 0;
+        }
+    }
+    if (!m_storeOpen && !fishing)
         skinning(in, ctx, dt);
     m_sense = in.sense && ctx.onFoot;
     m_trackTimer -= dt;
@@ -536,7 +552,7 @@ void Hunting::store(const HuntingInput& in, const HuntingContext& ctx)
         m_storeOpen = false;
         return;
     }
-    m_prompt = "1-8 to buy or sell, E to leave the counter";
+    m_prompt = "1-9 to buy or sell, E to leave the counter";
     if (in.menuPick >= 0 && in.menuPick < int(m_items.size()))
         buy(in.menuPick, ctx);
     sellCarcasses(ctx, false); // what's out front, for the menu
@@ -558,6 +574,17 @@ void Hunting::buy(int index, const HuntingContext& ctx)
         // Whole carcasses first: in your truck out front, or dragged in to the counter (W7).
         const int whole = sellCarcasses(ctx);
         m_cash += whole;
+        // The creel (W8): Earl buys fish by the pound for the cooler.
+        if (!m_fishing.creel.empty()) {
+            const int fish = m_fishing.creelValue();
+            m_cash += fish;
+            say("Earl weighed out " + std::to_string(m_fishing.creel.size()) + (m_fishing.creel.size() == 1 ? " fish" : " fish") +
+                    " for $" + std::to_string(fish),
+                true);
+            m_fishing.creel.clear();
+            if (m_pelts.empty())
+                return;
+        }
         if (m_pelts.empty()) {
             if (whole == 0)
                 say("\"You got nothing to sell. Go shoot something. In season.\"");
@@ -629,6 +656,14 @@ void Hunting::buy(int index, const HuntingContext& ctx)
         say("The legendary animals' haunts are marked on your compass.");
         break;
     }
+    case 8:
+        if (m_fishing.owned) {
+            say("\"You got a rod. Go wet a line: the lake, the tarns up top, any creek.\"");
+        } else if (pay(m_items[8].price)) {
+            m_fishing.owned = true;
+            say("Bought a spinning rod and a tackle box. By the water, E gets the rod out; the mouse wheel changes lures.", true);
+        }
+        break;
     case 7:
         if (m_fine <= 0)
             say("\"You don't owe the state a dime. Yet.\"");

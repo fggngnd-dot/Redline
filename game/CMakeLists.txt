@@ -366,6 +366,8 @@ add_library(RedlineGame STATIC
     src/wild/WildCountry.cpp
     src/wild/WildCountry.h
     src/hunting/Hunting.cpp
+    src/hunting/Fishing.cpp
+    src/hunting/FishingView.cpp
     src/hunting/Hunting.h
     src/hunting/HuntingView.cpp
     src/hunting/HuntingView.h
@@ -374,6 +376,7 @@ add_library(RedlineGame STATIC
     src/wildlife/Rhythms.cpp
     src/wildlife/Ecology.cpp
     src/wildlife/Roadside.cpp
+    src/wildlife/Fish.cpp
     src/wildlife/AnimalBody.h
     src/wildlife/AnimalMeshes.cpp
     src/wildlife/AnimalMeshes.h

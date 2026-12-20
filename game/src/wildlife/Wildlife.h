@@ -12,6 +12,7 @@
 #include "AnimalBody.h"
 #include "AnimalRagdoll.h"
 #include "Critters.h"
+#include "Fish.h"
 #include "Species.h"
 #include "combat/CombatEvents.h"
 
@@ -276,6 +277,9 @@ public:
     Animal* find(uint32_t id);
     const Animal* find(uint32_t id) const;
     const AnimalBuild& build(int index) const { return *m_builds[size_t(index)]; }
+    // The fish (W8): stepped by the game after the angler (it needs the lure).
+    FishSystem& fishes() { return m_fishes; }
+    const FishSystem& fishes() const { return m_fishes; }
     // What a carcass weighs now (W7): the body less what's been eaten, less the guts once it's
     // been field dressed (about a fifth of a deer's live weight).
     float carcassKg(const Animal& a) const;
@@ -441,6 +445,7 @@ private:
     double m_heardUpTo = -1.0;
     float m_playerNoise = 0.0f, m_playerVisibility = 0.0f;
     std::mt19937 m_rng{20261217u};
+    FishSystem m_fishes;
 };
 
 } // namespace sandbox::wildlife

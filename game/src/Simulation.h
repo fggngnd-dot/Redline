@@ -734,6 +734,7 @@ private:
     uint32_t m_arrestCarId = 0; // the car Teo was busted in or beside
     static constexpr float kWakeFade = 1.5f;
     bool m_waking = false, m_wakePressed = false;
+    bool m_rodUpWas = false; // the right mouse last step (fishing W8: lifting the rod)
     float m_wokeAt = -100.0f;
     bool m_blastFromCar = false; // blastAt is a car going up (its neighbours cook off)
     float m_time = 0.0f;
