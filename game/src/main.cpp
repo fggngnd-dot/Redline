@@ -76,6 +76,7 @@
 #include "HumanDetail.h"
 #include "Weather.h"
 #include "weather/Seasons.h"
+#include "weather/LakeIceView.h"
 #include "weather/SnowTrackView.h"
 #include "hunting/HuntingView.h"
 #include "wild/WildCountry.h"
@@ -313,6 +314,9 @@ bool writeRadioDemo(const std::string& path)
 //   --road-snow MM             then leave MM (water) of packed snow on the roads, unplowed (Snow Command's
 //                              plows come for it; 6 is about 2-3 inches)
 //   --cold C                   push the temperature C degrees (negative: a cold snap)
+//   --ice CM                   CM centimetres of ice on the sheltered lake shore, harbours and river
+//                              (tapering out to open water); 0 clears it. Default: whatever a typical
+//                              winter has made by the date (none from spring to late autumn)
 //   --tracks-demo X Z          lay a sample of tracks in the snow round (X, Z): boots, deer, tyres, a body, birds
 //   --sea WIND [FROM]          force the wind over the water (m/s; FROM = compass bearing it blows
 //                              from, default 280) and start with the sea it would have built
@@ -587,6 +591,7 @@ struct Options {
     float date = -1.0f;                // --date MM-DD (day of the year)
     float snow = -1.0f;                // --snow D (metres)
     float roadSnow = -1.0f;            // --road-snow MM
+    float ice = -1.0f;                 // --ice CM
     float cold = 0.0f;                 // --cold C
     bool tracksDemo = false;           // --tracks-demo X Z
     glm::vec2 tracksDemoAt{0.0f};
@@ -1121,6 +1126,8 @@ Options parseOptions(int argc, char** argv)
             o.snow = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--road-snow") && i + 1 < argc) {
             o.roadSnow = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--ice") && i + 1 < argc) {
+            o.ice = std::max(0.0f, std::strtof(argv[++i], nullptr));
         } else if (!std::strcmp(argv[i], "--cold") && i + 1 < argc) {
             o.cold = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--tracks-demo") && i + 2 < argc) {
@@ -1669,6 +1676,7 @@ int run(int argc, char** argv)
     // Blood and gore: sprays, stains, pools, severed limbs (gore/GoreView.h).
     sandbox::gore::GoreView goreView;
     sandbox::weather::SnowTrackView snowTrackView; // winter S3: tracks in the snow
+    sandbox::weather::LakeIceView lakeIceView;     // winter S5: ice on the water
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
@@ -1743,6 +1751,17 @@ int run(int argc, char** argv)
             wx.settleSnow(sandbox::weather::typicalSnowDepth(wx.dayOfYear()));
         if (opt.roadSnow >= 0.0f)
             wx.setRoadSnow(opt.roadSnow);
+        // Ice on the water (winter S5): --ice, or what the season has made by now.
+        if (opt.ice >= 0.0f)
+            sim.lakeIce().force(opt.ice * 0.01f);
+        else if (sandbox::weather::iceSeason(wx.dayOfYear()))
+            sim.lakeIce().settle(wx);
+        redline::log::info(sim.lakeIce().describe());
+        if (!sim.lakeIce().camps().empty()) {
+            const glm::vec3 c = sim.lakeIce().camps().front().pos;
+            redline::log::info("Ice fishing: " + std::to_string(sim.lakeIce().camps().size()) + " out on the ice (one at " +
+                               std::to_string(int(c.x)) + ", " + std::to_string(int(c.z)) + ")");
+        }
         if (opt.tracksDemo) {
             sim.demoTracks({opt.tracksDemoAt.x, 0.0f, opt.tracksDemoAt.y});
             redline::log::info("Tracks demo: " + std::to_string(sim.snowTracks().count()) + " marks in the snow");
@@ -2764,6 +2783,22 @@ int run(int argc, char** argv)
                                   if (v > 0)
                                       sim.weather().settleSnow(depths[std::clamp(v, 0, 4)]);
                               });
+                // Winter S5: the ice on the water.
+                dev.addChoice("WORLD", "Lake ice", "Ice on the sheltered shore, the harbours and the river (tapering out over open water).",
+                              {"Leave it", "The season's own", "None", "Thin (4 cm)", "Walkable (12 cm)", "Drive on it (35 cm)"},
+                              [] { return 0; },
+                              [&](int v) {
+                                  static const float cm[] = {0.0f, 0.0f, 0.0f, 4.0f, 12.0f, 35.0f};
+                                  if (v == 1)
+                                      sim.lakeIce().settle(sim.weather());
+                                  else if (v >= 2)
+                                      sim.lakeIce().force(cm[std::clamp(v, 0, 5)] * 0.01f);
+                                  redline::log::info(sim.lakeIce().describe());
+                              });
+                dev.addButton("WORLD", "Break the ice here", "Breaks a hole in the ice where you stand (or in front of the camera).", [&] {
+                    const glm::vec3 p = sim.player().feet();
+                    sim.lakeIce().breakAt({p.x, p.z}, 1.6f);
+                });
                 dev.addButton("WORLD", "Cold snap", "Arctic air: 8 C colder for a couple of days.", [&] { sim.weather().pushAnomaly(-8.0f); });
                 dev.addButton("WORLD", "Thaw", "A mild spell: 8 C warmer for a couple of days.", [&] { sim.weather().pushAnomaly(8.0f); });
                 dev.addButton("WORLD", "Blizzard", "A north-west gale with heavy snow, right now (colder, too).", [&] {
@@ -5420,6 +5455,13 @@ int run(int argc, char** argv)
         {
             redline::profile::Scope tracksScope("draw list: snow tracks");
             snowTrackView.draw(sim.snowTracks(), sandbox::surfaces().snowTracks, viewPos, instances);
+        }
+        // Ice on the lake, the harbours and the river (winter S5).
+        {
+            redline::profile::Scope iceScope("draw list: lake ice");
+            lakeIceView.draw(sim.lakeIce(), viewPos, instances);
+            lakeIceView.drawCamps(sim.lakeIce().camps(), viewPos, instances);
+            lakeIceView.drawCamps(sim.iceSigns(), viewPos, instances);
         }
         // Blood: drops in flight, splats, pools, stumps and bone.
         {

@@ -853,6 +853,11 @@ LitVSOut LitVS(VSIn i)
         float crest, wake;
         o.rel += lakeWaves(o.rel.xz + gCameraPos.xz, gTime, 1.0, wn, crest, wake) * edge;
     }
+    if ((uint)(i.mat + 0.5) == 26u) {
+        // Lake ice floats a centimetre or two above the still water: far off, the depth
+        // buffer can't tell the two apart, so the ice is lifted a little with distance.
+        o.rel.y += max(length(o.rel.xz) - 30.0, 0.0) * 4e-4;
+    }
     if ((uint)(i.mat + 0.5) == 23u) {
         // A raindrop: falls with the wind through a box round the camera
         // (wrapping round it), drawn as a thin streak along its fall.
@@ -919,7 +924,7 @@ static const uint MAT_PLAIN = 0, MAT_FACADE = 1, MAT_ASPHALT = 2, MAT_CONCRETE =
                   MAT_FOLIAGE = 4, MAT_GLASS = 5, MAT_EMISSIVE = 6, MAT_INTERIOR = 7,
                   MAT_WINDOW = 8, MAT_SKIN = 9, MAT_HAIR = 10, MAT_PAINT = 11,
                   MAT_METAL = 12, MAT_CARGLASS = 13, MAT_LAMP = 14, MAT_SIGN = 15, MAT_WATER = 16,
-                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25;
+                  MAT_TERRAIN = 17, MAT_LEAVES = 18, MAT_STRANDS = 19, MAT_BLOOD = 20, MAT_LIGHTSPRITE = 21, MAT_DECAL = 22, MAT_RAIN = 23, MAT_EYE = 24, MAT_ROCK = 25, MAT_ICE = 26;
 
 // Slope of a smooth noise field (for water waves).
 float2 waveGrad(float2 p)
@@ -927,6 +932,23 @@ float2 waveGrad(float2 p)
     const float e = 0.35;
     return float2(valueNoise(p + float2(e, 0.0)) - valueNoise(p - float2(e, 0.0)),
                   valueNoise(p + float2(0.0, e)) - valueNoise(p - float2(0.0, e))) / (2.0 * e);
+}
+
+// Lake ice (winter S5): how close p is to a crack between the ice's plates
+// (cells of a jittered grid `scale` metres across; 0 on the crack).
+float iceCrack(float2 p, float scale)
+{
+    float2 g = p / scale;
+    float2 c = floor(g);
+    float f1 = 9.0, f2 = 9.0;
+    for (int j = -1; j <= 1; ++j)
+        for (int k = -1; k <= 1; ++k) {
+            float2 o = c + float2((float)k, (float)j);
+            float2 pt = o + float2(hash12(o), hash12(o + 17.3)) * 0.9 + 0.05;
+            float dd = length(g - pt);
+            if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+        }
+    return (f2 - f1) * scale;
 }
 
 // One texture set sampled at world-space coordinates (metres).
@@ -1510,6 +1532,81 @@ LitOut LitPS(LitVSOut i)
         roughness = lerp(roughness, 0.7, foam);
         mirror *= 1.0 - foam;
         wet = 0.0;
+        textured = false;
+    } else if (i.mat == MAT_ICE) {
+        // Ice on the water (winter S5): as the OpenGL shader. Clear "black" ice
+        // with frozen bubbles and white crack planes, mottled white ice, snow
+        // drifted in wind streaks, thawing ice grey and pooled.
+        float snowC = saturate(i.rawColor.r);
+        float whiteC = saturate(i.rawColor.g);
+        float rotC = saturate(i.rawColor.b);
+        float thick = max(i.uv.x, 0.0);
+        float nearF = 1.0 - smoothstep(40.0, 260.0, dist);
+        float2 q = P.xz;
+        float3 clearIce = lerp(float3(0.010, 0.018, 0.022), float3(0.030, 0.052, 0.060), smoothstep(0.015, 0.2, thick));
+        float mott = valueNoise(q * 0.6) * 0.6 + valueNoise(q * 2.9) * 0.4;
+        float3 whiteIce = lerp(float3(0.40, 0.44, 0.46), float3(0.63, 0.67, 0.69), mott);
+        albedo = lerp(clearIce, whiteIce, whiteC);
+        roughness = lerp(0.05, 0.42, whiteC);
+        mirror = lerp(0.55, 0.04, whiteC);
+        f0s = 0.02;
+        if (dist < 35.0) {
+            // Round specks in drifting clusters (the gas came out of the water in streams).
+            float2 bc = floor(q * 14.0);
+            float2 bp = (bc + float2(hash12(bc), hash12(bc + 5.1)) * 0.8 + 0.1) / 14.0;
+            float br = 0.006 + 0.012 * hash12(bc + 9.7);
+            float cluster = smoothstep(0.5, 0.8, valueNoise(q * 0.35) * 0.7 + valueNoise(q * 2.0) * 0.3);
+            float b = (1.0 - smoothstep(br * 0.6, br, length(q - bp))) * step(0.55, hash12(bc + 3.3)) * cluster;
+            albedo = lerp(albedo, float3(0.6, 0.65, 0.67), b * (1.0 - whiteC) * (1.0 - smoothstep(15.0, 35.0, dist)) * 0.85);
+        }
+        // Cracks wander (warped), come and go along their length, and fade into the distance.
+        float2 qw = q + (float2(valueNoise(q * 0.07), valueNoise(q * 0.07 + 31.0)) - 0.5) * 9.0 +
+                  (float2(valueNoise(q * 0.6 + 3.0), valueNoise(q * 0.6 + 17.0)) - 0.5) * 0.8;
+        float c1 = iceCrack(qw, 31.0), c2 = iceCrack(qw + 7.7, 6.5);
+        float crack = (1.0 - smoothstep(0.015, 0.05 + 0.0015 * dist, c1)) * smoothstep(0.3, 0.55, valueNoise(q * 0.05 + 11.0)) *
+                          (1.0 - smoothstep(150.0, 700.0, dist)) +
+                      (1.0 - smoothstep(0.006, 0.02, c2)) * smoothstep(0.45, 0.7, valueNoise(q * 0.2 + 5.0)) * nearF * 0.6;
+        crack = saturate(crack) * (1.0 - 0.7 * whiteC);
+        albedo = lerp(albedo, float3(0.62, 0.68, 0.70), crack * 0.75);
+        roughness = lerp(roughness, 0.3, crack);
+        // Drifts are long along the wind but ragged: warp the field so no two run parallel,
+        // and soften their edges with distance (else they comb into stripes from the air).
+        float2 qs = q + (float2(valueNoise(q * 0.013 + 41.0), valueNoise(q * 0.013 + 87.0)) - 0.5) * 70.0;
+        float streak = valueNoise(float2(qs.x * 0.022, qs.y * 0.07)) * 0.45 + valueNoise(qs * 0.04) * 0.35 +
+                       valueNoise(q * 0.5) * 0.2;
+        float soft = 0.1 + min(0.0008 * dist, 0.3);
+        float snowMask = smoothstep(0.52 - soft, 0.52 + soft, snowC * 0.85 + (streak - 0.5) * 0.75 + 0.18);
+        float glint = step(0.986, hash12(floor(q * 160.0) + floor(dot(V, float3(13.1, 7.7, 3.3)) * 3.0)));
+        float3 snowCol = float3(0.86, 0.88, 0.92) * (0.93 + 0.07 * valueNoise(q * 4.1));
+        albedo = lerp(albedo, snowCol, snowMask);
+        roughness = lerp(roughness, lerp(0.75, 0.2, glint), snowMask);
+        mirror *= 1.0 - snowMask;
+        f0s = lerp(f0s, 0.02 + 0.4 * glint, snowMask);
+        // Wind-packed snow lies in low ripples and drifts across the wind (sastrugi).
+        // Close up only: far off, ripples this small would shimmer into a false sea.
+        float2 sg = (waveGrad(float2(qs.x * 0.06, qs.y * 0.3)) * float2(0.06, 0.3) + waveGrad(q * 0.45) * 0.08) *
+                  (1.0 - smoothstep(30.0, 160.0, dist));
+        N = normalize(lerp(N, float3(0.0, 1.0, 0.0), 0.3 * snowMask) + float3(-sg.x, 0.0, -sg.y) * snowMask * 0.9);
+        albedo *= 1.0 - 0.08 * snowMask * smoothstep(0.0, 0.25, length(sg)); // a touch bluer-grey in the hollows
+        float pool = rotC * smoothstep(0.5, 0.7, valueNoise(q * 0.09) * 0.7 + valueNoise(q * 0.7) * 0.3);
+        albedo *= 1.0 - 0.3 * rotC;
+        albedo = lerp(albedo, float3(0.02, 0.03, 0.035), pool * 0.7);
+        roughness = lerp(roughness, 0.03, pool);
+        mirror = max(mirror, pool * 0.8);
+        wet = max(wet, rotC * 0.6);
+        float kind = i.uv.y;
+        if (kind > 0.5 && kind < 1.5) {
+            float below = saturate((-1.0 - P.y) / max(thick, 0.02));
+            albedo = lerp(float3(0.42, 0.55, 0.55), float3(0.03, 0.07, 0.08), below) * (0.85 + 0.3 * valueNoise(q * 3.0 + P.y * 9.0));
+            roughness = 0.25;
+            mirror = 0.1;
+        } else if (kind > 1.5) {
+            float rim = saturate(i.rawColor.r);
+            albedo = lerp(float3(0.5, 0.55, 0.57), float3(0.8, 0.83, 0.85), rim * 0.6 + 0.3 * valueNoise(q * 5.0));
+            roughness = 0.6;
+            mirror = 0.05;
+        }
+        metal = 0.0;
         textured = false;
     } else if (i.mat == MAT_TERRAIN) {
         // Grass (or paving), rock and sand, blended per vertex by height (the
