@@ -1,75 +1,83 @@
 # Redline
 
-<!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
-## How it looks now
-
-Drawn on 2026-12-20 by the README shots job (Linux, software OpenGL), redrawn every day from the latest `main`.
-
-<table>
-<tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-on-fire.jpg" alt="A walk-up on fire at night"><br><sub>A walk-up on fire at night</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/gas-station-fire.jpg" alt="A gas station fire at night"><br><sub>A gas station fire at night</sub></td><td width="50%"><img src="docs/screenshots/latest/kaskaw-point.jpg" alt="Kaskaw Point Nuclear Generating Station"><br><sub>Kaskaw Point Nuclear Generating Station</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/car-bomb-corner.jpg" alt="A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out"><br><sub>A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/el-span-down.jpg" alt="An El bent knocked out: the spans either side lie across the street"><br><sub>An El bent knocked out: the spans either side lie across the street</sub></td><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/cooling-tower-collapse.jpg" alt="A Kaskaw Point cooling tower coming down, three seconds in"><br><sub>A Kaskaw Point cooling tower coming down, three seconds in</sub></td><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td></tr>
-<tr><td width="50%"><img src="docs/screenshots/latest/ironback-forest.jpg" alt="Spruce and pine woods in the Ironback foothills, drawn from the shared tree library"><br><sub>Spruce and pine woods in the Ironback foothills, drawn from the shared tree library</sub></td></tr>
-</table>
-<!-- latest-shots:end -->
-
-![Redline: main menu](docs/screenshots/menu-main.jpg)
+<!-- hero:start (written by tools/readme/render_shots.sh) -->
+<p align="center"><img src="docs/screenshots/latest/hero.jpg" width="100%" alt="Shy Town at night from over the lake: Navel Pier's wheel, the river mouth and the Loop"><br><sub>Shy Town at night from over the lake: Navel Pier's wheel, the river mouth and the Loop</sub></p>
+<!-- hero:end -->
 
 Redline is an in-house game engine, written from scratch in C++, for an
 original open-world crime game (working title also **Redline**). It is being
 built one milestone at a time, and every milestone is something you can run
 and look at.
 
-![Police on scene at 4 stars: officers search by the witnesses' description (top right: what the police know)](docs/screenshots/m9-police-on-scene.jpg)
-![Firefighters hose down a burning car while traffic waits](docs/screenshots/m9-firefighters.jpg)
-![An ambulance taking a patient to Northlake Memorial Hospital](docs/screenshots/m9-ambulance-transport.jpg)
-![A unit arrives code three while the radio reads out the full description (subtitles on)](docs/screenshots/m9-radio-units-arrive.jpg)
-![With subtitles on, the panel lists everything police know: hair, each clothing item, the duffel bag](docs/screenshots/m9-radio-description.jpg)
-![Downtown Shy Town after the visual pass: real trees, ambient occlusion, clouds, high-rise piers](docs/screenshots/visual-downtown-street.jpg)
-![Before / after the visual pass: blob trees and flat light, then real trees with cut-out leaves, clouds and ambient occlusion](docs/screenshots/visual-before-street.jpg)
-![After](docs/screenshots/visual-after-street.jpg)
-![Office towers from above: offices behind every pane, tower lobbies, piers](docs/screenshots/visual-towers-from-above.jpg)
-![Night downtown](docs/screenshots/visual-night.jpg)
-![Shy Town's skyline 4 km away across Lake Kaskaw, drawn from the far skyline tiles](docs/screenshots/m8-skyline-from-the-lake.jpg)
-![The whole city from the Ironback Mountains](docs/screenshots/m8-skyline-from-the-mountains.jpg)
-![Traffic downtown: signal heads on mast arms, cars in their lanes, people at the corners](docs/screenshots/m8-traffic-lights.jpg)
-![People on the sidewalk](docs/screenshots/m8-pedestrians.jpg)
-![A gunshot: people run (the player with the pistol, back by the shop door)](docs/screenshots/m8-gunshot-panic.jpg)
-![The player aiming the pistol](docs/screenshots/m8-pistol.jpg)
-![Evening traffic](docs/screenshots/m8-evening-traffic.jpg)
-![Shy Town from Lake Kaskaw: the Loop, Wheelie's Tower, the Handcuff, Navel Pier](docs/screenshots/m7-downtown-from-the-lake.jpg)
-![The island of Kaskaw: the Ironback Mountains, the rivers, Lake Kaskaw](docs/screenshots/m7-island-of-kaskaw.jpg)
-![The Ironback Mountains above a country town](docs/screenshots/m7-ironback-mountains.jpg)
-![The Kessick River downtown: riverwalk, bridges, the El overhead](docs/screenshots/m7-kessick-river.jpg)
-![Navel Pier and The Navel Gazer](docs/screenshots/m7-navel-pier.jpg)
-![Wriggly Field in its neighbourhood](docs/screenshots/m7-wriggly-field.jpg)
-![The museum campus: Field Museum of Natural Hysteria, Shedding Aquarium, Addled Planetarium](docs/screenshots/m7-museum-campus.jpg)
-![The Legume at dusk](docs/screenshots/m7-the-legume-dusk.jpg)
-![Every shop has its parody brand on the sign](docs/screenshots/m7-shop-sign.jpg)
-![Every car model lined up along a Shy Town kerb](docs/screenshots/m6-showroom.jpg)
-![A Toyoyo Calmly parked at the kerb: grille, mirrors, alloy wheels](docs/screenshots/m6-closeup.jpg)
-![Driving a Dodgy Chargeback, chase camera](docs/screenshots/m6-chase-cam.jpg)
-![Night: tail lights, headlights on the wall ahead](docs/screenshots/m6-night.jpg)
-![A Chargeback after nosing into a building](docs/screenshots/m6-after-crash.jpg)
-![A Shy Town street corner: brick and stone facades, real window openings, cast-iron lamps](docs/screenshots/m5-street-corner.jpg)
-![The player: a realistic body in a leather jacket and jeans](docs/screenshots/m5-player.jpg)
-![Looking down a street from above](docs/screenshots/m5-aerial.jpg)
-![Inside a shop: lit by the room's lights, not the sun](docs/screenshots/m5-inside-shop.jpg)
-![On foot outside a shop, Direct3D 12](docs/screenshots/m4-on-foot.jpg)
-![Ragdoll: knocked down, arms out to break the fall](docs/screenshots/m4-ragdoll.jpg)
-![A blast throws the player and the crates](docs/screenshots/m4-blast.jpg)
-![Walking into a shop and up to the counter](docs/screenshots/m4-inside-shop.jpg)
-![Wet streets at dusk, Direct3D 12](docs/screenshots/d3d12-wet-dusk.jpg)
-![Night, Direct3D 12](docs/screenshots/d3d12-night.jpg)
-![The city of Shy Town from above](docs/screenshots/city-aerial.jpg)
-![Down an avenue](docs/screenshots/street.jpg)
-![Walk up to a shop](docs/screenshots/shop-front.jpg)
-![...and straight inside, no loading screen](docs/screenshots/shop-inside.jpg)
-![Farmland and a small town in another county](docs/screenshots/countryside.jpg)
+Older pictures, kept as a record of how far it has come: [docs/HISTORY.md](docs/HISTORY.md).
+
+<!-- latest-shots:start (written by tools/readme/render_shots.sh) -->
+## How it looks now
+
+Drawn on 2026-12-20 by the README shots job from the latest `main` (Linux, software OpenGL), redrawn every day. Every picture is a frame the game draws itself. To add one, see [docs/README-SHOTS.md](docs/README-SHOTS.md).
+
+### Shy Town by day
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/street-noon.jpg" alt="A Shy Town street at noon"><br><sub>A Shy Town street at noon</sub></td><td width="50%"><img src="docs/screenshots/latest/downtown-aerial.jpg" alt="Downtown from the air"><br><sub>Downtown from the air</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/loop-golden-hour.jpg" alt="The Loop at golden hour from over the lakefront"><br><sub>The Loop at golden hour from over the lakefront</sub></td><td width="50%"><img src="docs/screenshots/latest/wheelies-tower.jpg" alt="Wheelie's Tower over the Loop"><br><sub>Wheelie's Tower over the Loop</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/river-golden-hour.jpg" alt="The Kessick River at golden hour: Marina Pity's corncobs, the bridges"><br><sub>The Kessick River at golden hour: Marina Pity's corncobs, the bridges</sub></td><td width="50%"><img src="docs/screenshots/latest/navel-pier.jpg" alt="Navel Pier and the Navel Gazer from the lake"><br><sub>Navel Pier and the Navel Gazer from the lake</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/museum-campus.jpg" alt="The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium"><br><sub>The museum campus on the lake: Field Museum, Shedding Aquarium, Addled Planetarium</sub></td></tr>
+</table>
+
+### Shy Town at night
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/night-skyline.jpg" alt="The skyline at night across Lake Kaskaw, Navel Pier reaching out"><br><sub>The skyline at night across Lake Kaskaw, Navel Pier reaching out</sub></td><td width="50%"><img src="docs/screenshots/latest/night-aerial.jpg" alt="Downtown at night from the air"><br><sub>Downtown at night from the air</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/night-street.jpg" alt="A downtown street at night: lamps, lit windows, parked cars"><br><sub>A downtown street at night: lamps, lit windows, parked cars</sub></td><td width="50%"><img src="docs/screenshots/latest/night-rain.jpg" alt="Downtown at night in the rain"><br><sub>Downtown at night in the rain</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/aurora.jpg" alt="Northern lights over the lakefront"><br><sub>Northern lights over the lakefront</sub></td></tr>
+</table>
+
+### Teo and the people of Shy Town
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/teo-close.jpg" alt="Teo Marisol up close: his Blender-built character pack"><br><sub>Teo Marisol up close: his Blender-built character pack</sub></td><td width="50%"><img src="docs/screenshots/latest/people-lineup.jpg" alt="Shy Town's people: bodies, faces and clothes"><br><sub>Shy Town's people: bodies, faces and clothes</sub></td></tr>
+</table>
+
+### Cars
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/showroom.jpg" alt="The car models lined up along a Shy Town kerb"><br><sub>The car models lined up along a Shy Town kerb</sub></td><td width="50%"><img src="docs/screenshots/latest/chase-cam.jpg" alt="Driving, chase camera"><br><sub>Driving, chase camera</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/crash-demo.jpg" alt="Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street"><br><sub>Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street</sub></td></tr>
+</table>
+
+### Weather and seasons
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/storm-country.jpg" alt="A thunderstorm on a country road: dark storm sky, rain murk, the road running with water"><br><sub>A thunderstorm on a country road: dark storm sky, rain murk, the road running with water</sub></td><td width="50%"><img src="docs/screenshots/latest/storm-downtown.jpg" alt="Downtown under a thunderstorm"><br><sub>Downtown under a thunderstorm</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/snow-street.jpg" alt="Winter: snow on a downtown street"><br><sub>Winter: snow on a downtown street</sub></td><td width="50%"><img src="docs/screenshots/latest/snow-country.jpg" alt="Winter in the country"><br><sub>Winter in the country</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/autumn-road.jpg" alt="October on a country road"><br><sub>October on a country road</sub></td></tr>
+</table>
+
+### Fire and destruction
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/walk-up-on-fire.jpg" alt="A walk-up on fire at night"><br><sub>A walk-up on fire at night</sub></td><td width="50%"><img src="docs/screenshots/latest/gas-station-fire.jpg" alt="A gas station fire at night"><br><sub>A gas station fire at night</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/car-bomb-corner.jpg" alt="A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out"><br><sub>A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out</sub></td><td width="50%"><img src="docs/screenshots/latest/el-span-down.jpg" alt="An El bent knocked out: the spans either side lie across the street"><br><sub>An El bent knocked out: the spans either side lie across the street</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/walk-up-rebuild.jpg" alt="A wrecked walk-up going back up: fenced site, concrete frame, hoist"><br><sub>A wrecked walk-up going back up: fenced site, concrete frame, hoist</sub></td><td width="50%"><img src="docs/screenshots/latest/cooling-tower-collapse.jpg" alt="A Kaskaw Point cooling tower coming down, three seconds in"><br><sub>A Kaskaw Point cooling tower coming down, three seconds in</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/unit-0-meltdown.jpg" alt="Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck"><br><sub>Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck</sub></td><td width="50%"><img src="docs/screenshots/latest/street-crater.jpg" alt="A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off"><br><sub>A 50 kg charge's crater in a Shy Town street: torn asphalt, soot and thrown chunks, coned off</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/facade-blast.jpg" alt="A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street"><br><sub>A 200 kg car bomb at the kerb: the bays blown out of a framed block, the frame still standing, rubble in the street</sub></td><td width="50%"><img src="docs/screenshots/latest/tower-fire.jpg" alt="Night: a fire climbing a brick loft block floor by floor, flames out of the windows, the 3-11 alarm going out"><br><sub>Night: a fire climbing a brick loft block floor by floor, flames out of the windows, the 3-11 alarm going out</sub></td></tr>
+</table>
+
+### The island of Kaskaw
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/ironback-forest.jpg" alt="Spruce and pine woods in the Ironback foothills, drawn from the shared tree library"><br><sub>Spruce and pine woods in the Ironback foothills, drawn from the shared tree library</sub></td><td width="50%"><img src="docs/screenshots/latest/kaskaw-point.jpg" alt="Kaskaw Point Nuclear Generating Station"><br><sub>Kaskaw Point Nuclear Generating Station</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/country-road.jpg" alt="A country road at golden hour"><br><sub>A country road at golden hour</sub></td><td width="50%"><img src="docs/screenshots/latest/skyline-from-afar.jpg" alt="Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland"><br><sub>Shy Town from the west at golden hour: the Loop, the neighbourhoods, the farmland</sub></td></tr>
+</table>
+
+### Playing
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/latest/map-city.jpg" alt="The full map over Shy Town"><br><sub>The full map over Shy Town</sub></td><td width="50%"><img src="docs/screenshots/latest/menu-main.jpg" alt="The main menu over Shy Town at dusk"><br><sub>The main menu over Shy Town at dusk</sub></td></tr>
+<tr><td width="50%"><img src="docs/screenshots/latest/police-station.jpg" alt="The 1st District police station"><br><sub>The 1st District police station</sub></td><td width="50%"><img src="docs/screenshots/latest/phone-texts.jpg" alt="Texting on Teo's phone"><br><sub>Texting on Teo's phone</sub></td></tr>
+</table>
+<!-- latest-shots:end -->
 
 ## Teo's phone
 
@@ -92,8 +100,8 @@ none underground. Holding the phone while driving is a $75 ticket if the police 
 buzz and tap is a real recording (CC0, credited in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md)).
 News, social apps, rideshare and car delivery come in later milestones.
 
-![Texting Ma on the Plumm Ego: two quick replies to pick from](docs/screenshots/phone-texts.jpg)
-![On a call: Teo holds the phone to his ear and keeps walking](docs/screenshots/phone-call.jpg)
+![Texting on Teo's phone](docs/screenshots/latest/phone-texts.jpg)
+![Teo's phone, the Plumm Ego, out in his hand: the home screen](docs/screenshots/latest/phone-home.jpg)
 
 ### Camera and photos
 
@@ -117,9 +125,8 @@ desktop. **Pix** is the gallery: a grid of thumbnails, newest first. Open one to
 date, time and street it was taken on and the filter used; Left and Right flip through them, and Enter
 twice deletes one (from the folder too).
 
-![The back camera with the Golden filter, framing the street](docs/screenshots/phone-camera.jpg)
-![A selfie Teo took with the Plumm Ego's front camera](docs/screenshots/phone-selfie.jpg)
-![Pix: the photo full size, with when and where it was taken](docs/screenshots/phone-photo.jpg)
+![The phone's back camera with the Golden filter](docs/screenshots/latest/phone-camera.jpg)
+![A selfie with the front camera](docs/screenshots/latest/phone-selfie.jpg)
 
 ## Water and boats
 
@@ -129,17 +136,12 @@ from a jet ski and a canoe to a tug and a fireboat, float on their real hull sha
 in each other's wakes, take holes from gunfire and blasts, flood and sink. You can swim, dive and run out
 of breath. Every engine, splash and slap of water on a hull is a real recording.
 
-![The Lakefront Lightning 39 flat out: spray off the bow, the wake breaking up behind](docs/screenshots/water-lightning-spray.jpg)
-![A Big Shoulders 25 shot through the bottom, settling at the dock as the cockpit fills](docs/screenshots/water-sinking.jpg)
+![A boat out on Lake Kaskaw](docs/screenshots/latest/water-boat.jpg)
 
 ## Street dice: shooting craps on the curb
 
-![A dice game against a shuttered shop in the afternoon](docs/screenshots/dice-day.jpg)
-![The same corner at night, one of them sitting on the stoop](docs/screenshots/dice-night.jpg)
-![In the game: the point's on, money's down, the dice are out](docs/screenshots/dice-play.jpg)
-![Teo's dice: shaking them, about to throw](docs/screenshots/dice-throw.jpg)
-![Reading the dice where they stopped](docs/screenshots/dice-read.jpg)
-![Walked away a winner: two people want it back](docs/screenshots/dice-jumped.jpg)
+![A dice game against a shuttered shop in the afternoon](docs/screenshots/latest/dice-day.jpg)
+![In the game: the point's on, money's down](docs/screenshots/latest/dice-play.jpg)
 
 Little groups shoot dice against a wall or beside a stoop, squatting, kneeling
 or leaning in for a look. Neighbourhood games run from the afternoon into the small hours,
@@ -183,8 +185,7 @@ OpenGL renderer, Linux, and the sounds by ear.
 
 ## The police station, the 911 room and decoy calls
 
-![The 1st District station on the Ring: blue lamps, glass doors, the sign band](docs/screenshots/police-hq-outside.jpg)
-![The 911 room: consoles, dispatchers at work, the wall map](docs/screenshots/police-hq-911-room.jpg)
+![The 1st District police station](docs/screenshots/latest/police-station.jpg)
 
 The 1st District station of the Shy Town P.D. ("Shy Town Police", on the Ring)
 is a real building you can walk into. Police cars for that district leave from
@@ -214,10 +215,8 @@ Flags: `--place 5` starts you at the station.
 
 ## Soft-body car crashes
 
-![Before: a head-on in the making and a car heading for a concrete barrier](docs/screenshots/crash-before.jpg)
-![After the offset head-on at 55 km/h each: crushed noses, bumpers off, a hood torn loose](docs/screenshots/crash-head-on.jpg)
-![Into the barrier at 80 km/h: the front end folds back, the cabin holds](docs/screenshots/crash-barrier.jpg)
-![A minute later: the wrecked engine smoulders (soft, see-through smoke)](docs/screenshots/crash-smoke.jpg)
+![Before: a head-on in the making and a car heading for a concrete barrier](docs/screenshots/latest/crash-before.jpg)
+![Soft-body crash test seconds after impact: crumpled cars and the barrier on a Shy Town street](docs/screenshots/latest/crash-demo.jpg)
 
 Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, and crashes bend it for real:
 
@@ -234,10 +233,9 @@ Every car now has a **node-and-beam structure** (BeamNG-style) under its skin, a
 
 ## The map: minimap and full-screen map
 
-![The full map over Shy Town: robbery targets with their tier, activities, the GPS route](docs/screenshots/map-city.jpg)
-![Zoomed out to the whole island of Kaskaw](docs/screenshots/map-island.jpg)
-![Street level: hover a place for what it is, its rob tier and how far it is](docs/screenshots/map-street.jpg)
-![The minimap: turns with the camera, GPS route to the waypoint, the police search area while you're wanted](docs/screenshots/map-minimap.jpg)
+![The full map over Shy Town](docs/screenshots/latest/map-city.jpg)
+![The full map zoomed out to the whole island of Kaskaw](docs/screenshots/latest/map-island.jpg)
+![On foot with the HUD: minimap, health, the street you're on](docs/screenshots/latest/minimap.jpg)
 
 - **Minimap** (bottom left): turns with the camera and pulls back as you drive faster. Roads, water, parks and blocks, icons for the places around you, the **GPS route** to your waypoint (with the distance), police cars and their **search area** while you're wanted (the frame flashes red and blue while they can see you), your **health**, and the street and district you're in.
 - **Full map** (press **M**, pauses the game): from the whole island of Kaskaw (coast, Lake Kaskaw, woods, hills and the snowy Ironbacks, every county and town) down to Shy Town's streets (blocks, parks, the river, the El lines in their colours, district names).
@@ -278,14 +276,8 @@ industrial edges of town are no longer bare.
   a warmer, softer sun and a paler distance, thickest over the flat south
   and the lake, thinner in the mountains.
 
-![Woods before](docs/screenshots/outskirts-before-rural.jpg)
-![Woods after](docs/screenshots/outskirts-after-rural.jpg)
-![Country road before](docs/screenshots/outskirts-before-meadow.jpg)
-![Country road after](docs/screenshots/outskirts-after-meadow.jpg)
-![Industrial street before](docs/screenshots/outskirts-before-yard.jpg)
-![Industrial street after](docs/screenshots/outskirts-after-yard.jpg)
-![A rail spur through a yard](docs/screenshots/outskirts-after-track.jpg)
-![The industrial district from above](docs/screenshots/outskirts-after-over.jpg)
+![Spruce and pine woods in the Ironback foothills, drawn from the shared tree library](docs/screenshots/latest/ironback-forest.jpg)
+![A country road at golden hour](docs/screenshots/latest/country-road.jpg)
 
 ## Visual pass 6: distant buildings
 
@@ -300,8 +292,7 @@ Buildings far from the camera (the far layer and the skyline tiles) are less box
   sits 22 cm back in the wall with its reveal lit by the sun, a stone sill,
   a mullion, and blinds drawn in some.
 
-![Far city before](docs/screenshots/far-before-detail.jpg)
-![Far city after](docs/screenshots/far-after-detail.jpg)
+![Downtown from the air](docs/screenshots/latest/downtown-aerial.jpg)
 
 ## Visual pass 5: city lights at night
 
@@ -317,22 +308,15 @@ Lamps now light the world around them instead of only glowing.
   lights on.
 - **Lit shops** spill their light out of the windows onto the pavement.
 
-![Night before](docs/screenshots/lights-before-drive.jpg)
-![Night after](docs/screenshots/lights-after-drive.jpg)
-
+![A downtown street at night: lamps, lit windows, parked cars](docs/screenshots/latest/night-street.jpg)
 
 ## Title screen, menus, settings, accessibility and a dev menu
 
-![Main menu over Shy Town at dusk](docs/screenshots/menu-main.jpg)
-![The intro: a tachometer needle climbs into the red, then the logo hits](docs/screenshots/menu-intro-tach.jpg)
-![The logo](docs/screenshots/menu-intro-hit.jpg)
-![Title screen](docs/screenshots/menu-title.jpg)
-![Settings: display](docs/screenshots/menu-settings-display.jpg)
-![Settings: controls, every action rebindable on keyboard, mouse and gamepad](docs/screenshots/menu-settings-controls.jpg)
-![Settings: accessibility, with a live subtitle preview](docs/screenshots/menu-access.jpg)
-![Pause menu](docs/screenshots/menu-pause.jpg)
-![Dev menu (~ key) with the stats corner](docs/screenshots/menu-dev.jpg)
-![Dev menu: god mode and body cheats](docs/screenshots/menu-dev-player.jpg)
+![The main menu over Shy Town at dusk](docs/screenshots/latest/menu-main.jpg)
+![The title screen](docs/screenshots/latest/menu-title.jpg)
+![Settings: display](docs/screenshots/latest/menu-settings.jpg)
+![The pause menu](docs/screenshots/latest/menu-pause.jpg)
+![The dev menu (~ key)](docs/screenshots/latest/menu-dev.jpg)
 
 - **Intro**: a tachometer needle revs into the red, the logo slams in with a code-made sting (rev, sub drop, chord stab). Any key skips.
 - **Title and main menu** over a live camera tour of Shy Town at dusk (the lake, Navel Pier, an orbit of the Loop, a downtown street, the Handcuff), with a code-made menu theme. Story mode and Online say "coming soon"; Free Roam starts the game.
@@ -373,10 +357,7 @@ far version is unchanged.
 - **Paint** has a deeper clear coat; **tyres** have tread blocks and a lighter
   sidewall.
 
-![Cars before](docs/screenshots/cars-before-row.jpg)
-![Cars after](docs/screenshots/cars-after-row.jpg)
-![Front three-quarter](docs/screenshots/cars-after-front.jpg)
-![Headlights at night](docs/screenshots/cars-after-night.jpg)
+![The car models lined up along a Shy Town kerb](docs/screenshots/latest/showroom.jpg)
 
 ## The body: food, sleep, habits, injuries
 
@@ -398,17 +379,14 @@ Your character now has a body to look after (`game/src/body/`).
 Keys: walk up to a counter and the menu opens (**N / M** choose, **E** buy). **I** opens the body panel (habits, pocket, build, looks), **U** uses the chosen pocket item (N / M choose while the panel is open).
 New flags: `--body "drunk 6;break leg;..."` runs body dev commands (see `Body::devCommandList()`, ready for the dev menu), `--vendor N` stands you at a vendor's counter, `--body-panel`, `--nobody`. Checks: `RedlineBodyChecks`.
 
-![The Shady Dog cart](docs/screenshots/body-cart.jpg)
-![Drunk at The Dry Heave Tavern: blur and double vision](docs/screenshots/body-bar-drunk.jpg)
-![Ink & Clippers, with the body panel open](docs/screenshots/body-panel.jpg)
-![A bad batch of Vial No. 9 at the back-alley doc](docs/screenshots/body-alley-vial.jpg)
+![The body and pockets panel](docs/screenshots/latest/body-panel.jpg)
 
 Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mapping shader compiles in a validator and the Windows build compiles with MinGW, but nobody has seen it run), and how the body feels to play at real speed.
 
 ## Visual pass 3: volumetric clouds and the northern lights
 
-![Volumetric clouds at golden hour](docs/screenshots/sky-volumetric-golden.jpg)
-![The northern lights over the north of Kaskaw](docs/screenshots/sky-aurora.jpg)
+![Volumetric clouds over the lakefront at golden hour](docs/screenshots/latest/clouds.jpg)
+![Northern lights over the lakefront](docs/screenshots/latest/aurora.jpg)
 
 - **Volumetric clouds**: a layer of cumulus 1.5-3.4 km up, ray-marched in the sky pass (36 steps, 4 toward the sun for self-shadowing, forward-scattering silver linings, fading into the haze), drifting with the wind. Both renderers.
 - **Regional sky** (`game/src/Weather.cpp`): cloud cover is worked out for wherever the camera is (drifting patches, more over the western mountains and up north). Kaskaw's own weather drives it now (see Weather below).
@@ -423,7 +401,7 @@ Not yet checked on Windows: the screen effects under Direct3D 12 (the tone-mappi
 | ![](docs/screenshots/people-before-face.jpg) | ![](docs/screenshots/people-after-face.jpg) |
 | ![](docs/screenshots/people-before-lineup.jpg) | ![](docs/screenshots/people-after-lineup.jpg) |
 
-![](docs/screenshots/people-after-face-man.jpg)
+![Teo Marisol up close: his Blender-built character pack](docs/screenshots/latest/teo-close.jpg)
 
 - **Skin and faces** baked by the game onto the MakeHuman body's own UV layout (`game/src/HumanDetail.cpp`): eyebrows, lips, lash lines, eyelid creases, rosy cheeks, nose and ears, creases darkened from the mesh's curvature, pores in the normal map, a shinier T-zone. Three versions: men, men with stubble, women.
 - **Eyes** with sclera, iris fibres, limbal ring and pupil; **eyelashes** as cut-out cards.
@@ -448,14 +426,7 @@ outside look. Press **P** to go to the next one's front door.
 
 **Engine.** Real see-through glass: instances flagged 32 are drawn last, blended, with no depth writes and no shadows, in OpenGL and Direct3D 12. Doors swing, roll up or (the vault) slowly open, and a locked door is a solid physics panel. Staff are pedestrians who stay at their posts (`Pedestrian::stationed`). Furniture models are from Poly Haven (CC0). New flags: `--place N`, `--fresh` (ignore the save), `--own-homes`.
 
-![Portly's Italian Beef from across the street](docs/screenshots/places-portly-out.jpg)
-![Portly's counter, menus and kitchen](docs/screenshots/places-portly-in.jpg)
-![7-Elevated aisles, coolers and ATM](docs/screenshots/places-seven-in.jpg)
-![Chased Bank HQ front](docs/screenshots/places-bank-out.jpg)
-![Chased Bank HQ banking hall and tellers](docs/screenshots/places-bank-in.jpg)
-![Mill Ave two-flat, for sale](docs/screenshots/places-flat-out.jpg)
-![Lorrance Ave bungalow, sold, with its garage](docs/screenshots/places-bung-out.jpg)
-![The bungalow's furnished living room](docs/screenshots/places-bung-in.jpg)
+![Walk up to a shop](docs/screenshots/latest/shop-front.jpg)
 
 Not yet checked on Windows: the Direct3D 12 glass pipeline, the place art and furniture downloads in Visual Studio, and frame rate inside the places. 60 more texture sets make startup slower.
 ## Milestone 9: police, ambulances and the fire department
@@ -558,9 +529,6 @@ comes is the nearest, from a real station, through real traffic.
   roadblock drove there from its station; if none can get ahead of you in time,
   there's no roadblock.
 
-  ![Two cruisers across the road behind a spike strip](docs/screenshots/pursuit-roadblock.jpg)
-  ![The same trap at night](docs/screenshots/pursuit-roadblock-night.jpg)
-
 - **Air One.** Shy Town P.D. has one helicopter. From three stars it spools up
   on its pad behind the 1st District and flies to you over the rooftops, so it
   takes about a minute. Overhead it moves to wherever its crew can see down into
@@ -570,14 +538,9 @@ comes is the nearest, from a real station, through real traffic.
   more so if your headlights are off. It goes home when it's low on fuel, and
   high winds keep it on the ground. The rotor is a real police helicopter.
 
-  ![Air One over the Ring](docs/screenshots/air-one.jpg)
-  ![Its searchlight on the car](docs/screenshots/air-one-searchlight.jpg)
-
 - **Speed traps.** Now and then a patrol car parks by a corner with its lights
   off and its radar on. Go by at the limit and nothing happens; go by too fast
   and it clocks you, pulls out and lights you up.
-
-  ![A patrol car waiting by the corner](docs/screenshots/speed-trap.jpg)
 
 New keys: **J** sets the nearest car on fire, **K** makes the nearest person
 collapse (to call an ambulance). New flags: `--wanted N`, `--car-fire-at N`,
@@ -1046,7 +1009,7 @@ On foot:
 | Right mouse (hold) | Aim the pistol |
 | Left click | Fire (with the pistol out and the mouse grabbed) |
 | F | Get into a car (a traffic car's driver is pulled out) |
-| J | Set the nearest car on fire (the fire department comes) |
+| J (hold) | Equipment wheel: binoculars, flashlight, masks, the duffel, tools (Shift+J sets the nearest car on fire for testing) |
 | K | The nearest person collapses (an ambulance comes) |
 | N / M, E | At a shop counter: choose from the menu, buy |
 | I | Body panel: habits, pocket, build, looks |

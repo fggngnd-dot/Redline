@@ -184,6 +184,7 @@
 #include "phone/PhoneContent.h"
 #include "phone/PhoneProp.h"
 #include "phone/PhoneView.h"
+#include "gear/GearView.h"
 #include "phone/PhoneWorld.h"
 #include "story/Missions.h"
 #include "save/GameSave.h"
@@ -734,6 +735,16 @@ struct Options {
     float animalCamDistance = 3.0f, animalCamAngle = 60.0f, animalCamHeight = 1.0f;
     int wanted = 0;
     long carFireAt = -1;
+    // Equipment (gear/): --gear-all owns everything; --gear KEY puts it in his hands (or on him) at
+    // --gear-at F (default 2); --gear-raise F holds the right mouse from F (binoculars/camera up,
+    // flashlight pointed); --gear-use F clicks it once; --gear-wheel F holds the gear wheel open;
+    // --gear-mask K wears mask K (0 balaclava, 1 hockey, 2 bandana, 3 clown).
+    bool gearAll = false;
+    std::string gearPick;
+    long gearAt = 2, gearRaise = -1, gearUse = -1, gearWheel = -1;
+    int gearMask = -1;
+    float gearLook[2] = {0.0f, 0.0f}; // --gear-look YAW PITCH: the follow camera from --gear-at (screenshots)
+    bool hasGearLook = false;
     long crashDemo = -1;
     int cityCrew = -1;   // --city-crew K N: 0 garbage truck, 1 sweeper, 2 parking aide, 3 tow the nearest car, 4 pothole crew, 5 animal control, 6 line crew, 7 rat baiter, 8 building site crew, 9 medical examiner, 10 mail carrier, 11 school bus, 12 landscapers, 13 snow plow, 14-19 street vendors (paletero, elotero, tamale man, hot dog, StreetWiser, ice cream truck), 20 TV news live truck, 21 news helicopter, 22 park an excavator ahead, 23 park one and climb in (then raises the boom)
     long cityCrewAt = -1;
@@ -1298,6 +1309,27 @@ Options parseOptions(int argc, char** argv)
             o.pedCamHeight = std::strtof(argv[++i], nullptr);
         } else if (!std::strcmp(argv[i], "--wanted") && i + 1 < argc) {
             o.wanted = int(std::strtol(argv[++i], nullptr, 10));
+        } else if (!std::strcmp(argv[i], "--gear-all")) {
+            o.gearAll = true;
+        } else if (!std::strcmp(argv[i], "--gear") && i + 1 < argc) {
+            o.gearPick = argv[++i];
+            o.gearAll = true;
+        } else if (!std::strcmp(argv[i], "--gear-at") && i + 1 < argc) {
+            o.gearAt = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gear-raise") && i + 1 < argc) {
+            o.gearRaise = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gear-use") && i + 1 < argc) {
+            o.gearUse = std::strtol(argv[++i], nullptr, 10);
+        } else if (!std::strcmp(argv[i], "--gear-wheel") && i + 1 < argc) {
+            o.gearWheel = std::strtol(argv[++i], nullptr, 10);
+            o.gearAll = true;
+        } else if (!std::strcmp(argv[i], "--gear-look") && i + 2 < argc) {
+            o.gearLook[0] = std::strtof(argv[++i], nullptr);
+            o.gearLook[1] = std::strtof(argv[++i], nullptr);
+            o.hasGearLook = true;
+        } else if (!std::strcmp(argv[i], "--gear-mask") && i + 1 < argc) {
+            o.gearMask = std::atoi(argv[++i]);
+            o.gearAll = true;
         } else if (!std::strcmp(argv[i], "--car-fire-at") && i + 1 < argc) {
             o.carFireAt = std::strtol(argv[++i], nullptr, 10);
         } else if (!std::strcmp(argv[i], "--injure-at") && i + 1 < argc) {
@@ -2244,6 +2276,22 @@ int run(int argc, char** argv)
     sandbox::phone::PhoneProp phoneProp;
     phoneProp.build();
     sandbox::phone::PhoneContext phoneCtx;
+    // Teo's equipment (gear/): binoculars, flashlight, masks, the duffel... J holds the gear wheel.
+    sandbox::gear::GearSystem gearSys;
+    sandbox::gear::GearView gearView(opt.mute ? nullptr : audio.get());
+    gearView.loadHud();
+    gearView.build();
+    gearView.fitHead(humanSkin); // masks and headphones sized to his head
+    auto giveStarterGear = [&gearSys] {
+        // What a man like Teo already has at home: the rest is bought, stolen or fenced.
+        using G = sandbox::gear::GearId;
+        gearSys.kit() = sandbox::gear::GearKit();
+        for (G id : {G::Flashlight, G::Binoculars, G::Duffel, G::Headphones, G::Camera, G::FirstAid, G::Lighter})
+            gearSys.kit().give(id);
+        gearSys.kit().giveMask(sandbox::gear::MaskKind::Bandana);
+    };
+    giveStarterGear();
+    bool gearPhoto = false; // the photo being captured was taken with the gear camera, not the phone
     uint32_t phoneSerial = 0x50000000u;
     if (opt.phoneAt >= 0 || opt.phoneRingAt >= 0 || opt.phone911At >= 0)
         phone.ambientCalls = false; // test runs: only what the flags ask for
@@ -2262,8 +2310,10 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
+        places->saveExtra = [&sim, &phone, &gearSys](std::ostream& f) {
             phone.save(f);                   // Teo's phone: texts, settings
+            for (const std::string& l : gearSys.kit().save())
+                f << l << "\n";             // his equipment: what he owns, charge, what he has on
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -2277,8 +2327,8 @@ int run(int argc, char** argv)
             sim.memory().save(f);            // what the residents remember of Teo
             sim.cases().save(f);             // the detectives' case files on him
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+        places->loadExtra = [&sim, &phone, &gearSys](const std::string& line) {
+            if (phone.loadLine(line) || gearSys.kit().load(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -2290,6 +2340,9 @@ int run(int argc, char** argv)
         sim.body() = sandbox::body::Body();
         sim.memory().clear();
         sim.cases().clear();
+        giveStarterGear();
+        if (opt.gearAll)
+            gearSys.kit().giveAll();
         if (opt.ownHomes) {
             places->savePath = "redline_save_screenshots.txt";
             places->ownAllHomes();
@@ -4057,6 +4110,13 @@ int run(int argc, char** argv)
 
         // --- Menus (they take the input while open; Esc opens the pause menu, ` the dev menu) ---
         frontEnd.update(rawDt > 0.0f ? std::min(rawDt, 0.1f) : dt);
+        // Noise-cancelling headphones on: the world (and the car radio) pulled down under them.
+        if (audio && gearSys.hush() > 0.0f) {
+            using redline::audio::Bus;
+            const float k = 1.0f - gearSys.hush();
+            audio->busVolume[int(Bus::Effects)] = audio->busVolume[int(Bus::Effects)].load() * k;
+            audio->busVolume[int(Bus::Radio)] = audio->busVolume[int(Bus::Radio)].load() * k;
+        }
         if (frontEnd.quitRequested())
             window.close();
         if (frontEnd.takeDisplayChanged()) {
@@ -4848,10 +4908,11 @@ int run(int argc, char** argv)
                 bi.SetLinearAndAngularVelocity(run.car->vehicle->body(), redline::physics::toJolt(run.velocity),
                                                redline::physics::toJolt(run.spin));
             }
-        // Emergency services test keys: J sets the nearest car on fire, K makes someone collapse.
+        // Emergency services test keys: Shift+J sets the nearest car on fire (J alone is the gear wheel), K makes someone collapse.
         {
             const glm::vec3 here = sim.playerCar() ? sim.playerCar()->current.position : sim.player().feet();
-            if ((!flying && window.wasKeyPressed(redline::Key::J)) || frame == opt.carFireAt)
+            if ((!flying && window.wasKeyPressed(redline::Key::J) && window.rawDown(redline::input::key(redline::Key::LeftShift))) ||
+                frame == opt.carFireAt)
                 redline::log::info(sim.igniteNearestCar(here) ? "A car is on fire" : "No car near enough to set on fire");
             if (window.wasKeyPressed(redline::Key::Comma)) {
                 settings.minimap3d = !settings.minimap3d;
@@ -5232,6 +5293,141 @@ int run(int argc, char** argv)
             if (opt.missionAutoplay || devMissionAutoplay)
                 missions->autopilot(sim, missionIn, opt.missionAutoplay ? opt.missionAnswer : devMissionAnswer);
         }
+        // Equipment (gear/): the gear wheel on J, the tool in his hands, worn things.
+        {
+            using namespace sandbox::gear;
+            sandbox::Player& pl = sim.player();
+            GearKit& kit = gearSys.kit();
+            // (--player-cam films Teo with the fly camera: his gear still works for the screenshot.)
+            const bool onFootG = (!flying || opt.playerCam >= 0) && !driving && !boating && pl.state() == sandbox::Player::State::OnFoot;
+            const bool allowedG = !flying && frontEnd.playing() && !mapOpen && !combatView.wheelOpen() && !emoteWheel.open() &&
+                                  !phone.takesInput() && (onFootG || driving || boating);
+            gearView.holdWheel = opt.gearWheel >= 0 && frame >= opt.gearWheel;
+            GearInput gin = gearView.readInput(window, gearSys, allowedG || gearView.holdWheel);
+            if (!opt.gearPick.empty() && frame == opt.gearAt) {
+                // --gear flashlight,duffel,headphones: the hand tool into his hands, the rest on him.
+                std::string list = opt.gearPick + ",";
+                for (size_t a = 0, b; (b = list.find(',', a)) != std::string::npos; a = b + 1) {
+                    const std::string key = list.substr(a, b - a);
+                    const GearId id = gearByKey(key);
+                    if (id == GearId::Count)
+                        redline::log::warn("--gear: no item called " + key);
+                    else if (gearInfo(id).carry == Carry::Hand)
+                        gin.pick = int(id);
+                    else
+                        kit.setWorn(id, true);
+                }
+            }
+            if (opt.gearMask >= 0 && frame == opt.gearAt) {
+                kit.setMask(MaskKind(std::clamp(opt.gearMask, 0, kMaskCount - 1)));
+                kit.setWorn(GearId::Mask, true);
+            }
+            if (opt.gearRaise >= 0 && frame >= opt.gearRaise)
+                gin.aim = true;
+            if (opt.hasGearLook && frame >= opt.gearAt) {
+                follow.yaw = opt.gearLook[0];
+                follow.pitch = opt.gearLook[1];
+            }
+            if (frame == opt.gearUse)
+                gin.use = gin.usePressed = true;
+            // In a car: only the worn things and switches come off the wheel.
+            if (!onFootG && gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand)
+                gin.pick = -1;
+            // A tool out puts the gun away; reaching for a weapon puts the tool away.
+            if (gin.pick >= 0 && gearInfo(GearId(gin.pick)).carry == Carry::Hand && kit.held() != GearId(gin.pick))
+                in.combat.select = int(sandbox::combat::WeaponId::Fists);
+            else if (kit.held() != GearId::Count && (in.combat.select > int(sandbox::combat::WeaponId::Fists) || in.combat.cycle != 0))
+                gin.holster = true;
+            if (!onFootG && kit.held() != GearId::Count)
+                kit.holster(); // got into a car, fell, swam: it goes back in the pocket
+            GearWorld gw;
+            gw.time = float(sim.time());
+            gw.hour = peopleHour();
+            gw.onFoot = onFootG;
+            gw.canUse = onFootG && pl.fightStance.mode == sandbox::fight::Stance::Mode::Off;
+            gw.eye = pl.bones()[redline::physics::Head].position + glm::vec3(0.0f, 0.11f, 0.0f);
+            gw.viewPos = follow.position();
+            gw.viewDir = follow.forward();
+            gw.rayDistance = [&sim](const glm::vec3& from, const glm::vec3& dir, float max) {
+                const redline::physics::RayHit h = sim.physics().castRay(from, from + dir * max, false);
+                return h.hit ? h.fraction * max : -1.0f;
+            };
+            gw.targets = [&sim, &gw] {
+                // People and cars near the line of sight (GearSystem picks the one in the reticle).
+                std::vector<GearWorld::Target> out;
+                for (const auto& p : sim.pedestrians().people()) {
+                    const glm::vec3 c = p->position + glm::vec3(0.0f, 1.2f, 0.0f);
+                    const glm::vec3 d = c - gw.viewPos;
+                    const float len = glm::length(d);
+                    if (len < 2.0f || len > 1500.0f || glm::dot(d / len, gw.viewDir) < 0.995f)
+                        continue;
+                    out.push_back({p->id, 0, c, "Person"});
+                }
+                for (const auto& a : sim.traffic().agents()) {
+                    const glm::vec3 c = a->position + glm::vec3(0.0f, 0.8f, 0.0f);
+                    const glm::vec3 d = c - gw.viewPos;
+                    const float len = glm::length(d);
+                    if (len < 3.0f || len > 1500.0f || glm::dot(d / len, gw.viewDir) < 0.995f)
+                        continue;
+                    out.push_back({a->id, 1, c, "Car"});
+                }
+                return out;
+            };
+            gw.locate = [&sim](uint32_t id, int kind, glm::vec3& at) {
+                if (kind == 0) {
+                    if (const sandbox::Pedestrian* p = sim.pedestrians().find(id)) {
+                        at = p->position;
+                        return true;
+                    }
+                    return false;
+                }
+                for (const auto& a : sim.traffic().agents())
+                    if (a->id == id) {
+                        at = a->position;
+                        return true;
+                    }
+                return false;
+            };
+            gw.heal = [&sim](float amount) {
+                if (sim.health() >= 99.5f)
+                    return false;
+                sim.changeHealth(amount);
+                return true;
+            };
+            const bool pausedG = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame() || mapOpen;
+            if (!pausedG)
+                gearSys.step(gin, gw, float(dt));
+            if ((!opt.gearPick.empty() || opt.gearMask >= 0) && frame == opt.gearAt + 30)
+                redline::log::info(std::string("[gear] in hand: ") + (kit.held() == GearId::Count ? "nothing" : gearInfo(kit.held()).key) +
+                                   ", mask " + (kit.masked() ? maskInfo(kit.mask()).key : "off") + " (" +
+                                   std::to_string(gearSys.maskBlend()) + "), duffel " + (kit.worn(GearId::Duffel) ? "on" : "off") +
+                                   ", hold posed " + (pl.gearHold.posed ? "yes" : "no"));
+            if (gearSys.takePhoto() && !renderer.captureFrame) {
+                renderer.captureFrame = true; // saved into the phone's gallery below, once drawn
+                gearPhoto = true;
+            }
+            // The arms: holding it, raised to the eyes, pointed.
+            const GearId held = kit.held();
+            GearHold& gh = pl.gearHold;
+            gh.pose = onFootG && held != GearId::Count ? holdPoseFor(held) : HoldPose::None;
+            gh.raise = held == GearId::Flashlight ? (gin.aim ? 1.0f : 0.0f) : gearSys.raise();
+            gh.aimPitch = std::asin(std::clamp(follow.forward().y, -1.0f, 1.0f));
+            gh.time = float(sim.time());
+            gh.work = gearSys.working();
+            pl.gearAim = gh.pose != HoldPose::None && gin.aim;
+            if (pl.gearAim)
+                pl.aimYaw = std::atan2(follow.forward().x, follow.forward().z);
+            // No punches or gunfire while a tool is in his hands: the mouse is the tool's.
+            if (gearSys.handsBusy()) {
+                in.combat.fire = in.combat.firePressed = in.combat.aim = false;
+                in.fight.strike = in.fight.guard = false;
+            }
+            // Witnesses describe the mask, the bag, the tool.
+            sim.setGearLook(gearSys.maskDescription(), gearSys.carryingDescription(), gearSys.toolDescription());
+            const glm::vec3 ear = follow.position();
+            const glm::vec3 earRight = glm::normalize(glm::cross(follow.forward(), glm::vec3(0, 1, 0)));
+            gearView.update(gearSys, float(dt), ear, earRight, pausedG || warming);
+        }
         in.cameraYaw = follow.yawRadians();
         const bool paused = (opt.pauseAt >= 0 && frame >= opt.pauseAt) || frontEnd.pausesGame();
         {
@@ -5249,7 +5445,7 @@ int run(int argc, char** argv)
         if (audio)
             audio->paused = frontEnd.pausesGame() || mapOpen;
         // The weapon wheel slows everything down while it's open, and keeps the mouse off the camera.
-        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
+        const bool wheelOpen = combatView.wheelOpen() || emoteWheel.open() || gearView.wheelOpen() || (opt.wheelAt >= 0 && frame >= opt.wheelAt);
         follow.mouseLook = !wheelOpen && !mapOpen;
         chase.mouseLook = !wheelOpen && !mapOpen;
         // Accessibility (game speed, slow motion while aiming) and the dev menu's time scale.
@@ -5417,8 +5613,12 @@ int run(int argc, char** argv)
                               sim.player().state() == sandbox::Player::State::OnFoot;
             follow.aimZoom += (float(zoom) - follow.aimZoom) * (1.0f - std::exp(-14.0f * dt));
             const bool scope = zoom && sandbox::combat::hasScope(sim.combat().current()) && !sim.combat().reloading();
-            follow.scope += (float(scope) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
-            if (!scope && follow.scope < 0.02f)
+            // Binoculars or the camera at his eye: the same first-person view, at the optic's field of view.
+            const bool optic = !flying && !driving && gearSys.opticFov() > 0.0f && gearSys.raise() > 0.5f;
+            follow.scopeFov = optic ? gearSys.opticFov() : 8.0f;
+            const bool lookThrough = scope || optic;
+            follow.scope += (float(lookThrough) - follow.scope) * (1.0f - std::exp(-20.0f * dt));
+            if (!lookThrough && follow.scope < 0.02f)
                 follow.scope = 0.0f;
             chase.holdLook = driving && sim.combat().raised();
         }
@@ -5900,6 +6100,19 @@ int run(int argc, char** argv)
                     g.right = pl.phoneAtEar ? redline::anim::Grip::PhoneEar : redline::anim::Grip::Phone;
                 if (pl.phoneCamera != 0)
                     g = sandbox::motion::phoneCameraGrips(pl.phoneCamera, pl.selfiePose);
+                // Equipment: a hand round its handle (both for the two-handed holds).
+                if (pl.gearHold.posed) {
+                    using HP = sandbox::gear::HoldPose;
+                    using AG = redline::anim::Grip;
+                    switch (pl.gearHold.pose) {
+                    case HP::Eyes: g = {AG::Cup, AG::Cup}; break;
+                    case HP::Small: g.right = AG::Pinch; break;
+                    case HP::Point: g.right = AG::Handle; break;
+                    case HP::Rod:
+                    case HP::TwoHand: g = {AG::Handle, AG::Handle}; break;
+                    default: g.right = AG::Handle; break;
+                    }
+                }
                 playerGrips.set(g.left, g.right);
                 playerGrips.step(dt);
             }
@@ -5912,6 +6125,26 @@ int run(int argc, char** argv)
                     core[size_t(b)] = bones[size_t(b)].at(blend);
                 phoneProp.draw(core, playerHands, humanSkin.detailRig ? *humanSkin.detailRig : redline::anim::defaultDetailRig(),
                                sim.player().phoneRaise, sim.player().phoneAtEar, phone.settings.wallpaper, instances);
+            }
+            // His equipment: the tool in his hand (moved with the drawn forearm, so it never lags the
+            // hand between physics steps), the mask, headphones, the duffel; the flashlight's beam.
+            {
+                std::array<redline::physics::BoneTransform, redline::physics::BoneCount> core;
+                for (int b = 0; b < redline::physics::BoneCount; ++b)
+                    core[size_t(b)] = bones[size_t(b)].at(blend);
+                const sandbox::Player& pl = sim.player();
+                sandbox::gear::GearHold h = pl.gearHold;
+                if (h.posed) {
+                    const glm::quat facing = glm::angleAxis(pl.yaw(), glm::vec3(0, 1, 0));
+                    const redline::physics::BoneTransform& was = pl.bones()[redline::physics::ForeArmR];
+                    const redline::physics::BoneTransform& now = core[redline::physics::ForeArmR];
+                    const glm::quat d = now.rotation * glm::inverse(was.rotation);
+                    h.gripModel = now.position + d * (pl.feet() + facing * h.gripModel - was.position);
+                    h.forwardModel = d * (facing * h.forwardModel);
+                    h.upModel = d * (facing * h.upModel);
+                }
+                gearView.draw(gearSys, core, h, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 1.0f, false,
+                              float(sim.time()), instances, renderer.localLights);
             }
             sandbox::updateHair(playerHair, playerHairRig, humanSkin, boneMatrices, anchor, dt,
                                 {opt.wind ? opt.windVector : sandbox::windAt(headAt, environment.time), environment.wetness}, 0x7e0,
@@ -6757,6 +6990,12 @@ int run(int argc, char** argv)
         }
         combatView.drawHud(renderer, size, sim, flying || warming || hideHud || dashNow,
                            flying ? camera.fovY : chasing ? chase.currentFov() : follow.currentFov());
+        {
+            const glm::vec3 f = follow.forward();
+            const float heading = glm::degrees(std::atan2(f.x, -f.z)); // 0 = north (-Z), 90 = east
+            gearView.drawHud(gearSys, renderer, size, view.projection * view.view, follow.position(), heading,
+                             flying || warming || hideHud || dashNow);
+        }
         for (const std::string& m : sim.takeMessages()) {
             serviceView.message(m, float(sim.time()));
             if (m.rfind("Wasted: taken to", 0) == 0 && places->cash() > 0) {
@@ -7067,7 +7306,7 @@ int run(int argc, char** argv)
                 mapIn.clearKey = window.rawPressed(key(Key::Backspace));
             }
             mapUi->update(*world.world, live, places.get(), mapIn, size, dt);
-            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow);
+            mapUi->draw(renderer.overlay, size, live, (flying && !shotCam) || warming || hideHud || dashNow || gearSys.lookingThrough());
         }
         {
             const float missionClock = std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count();
@@ -7227,8 +7466,9 @@ int run(int argc, char** argv)
                 photosSaved = renderer.capture.serial;
                 photoWanted = false;
                 sandbox::phone::Photo p;
-                p.selfie = phone.camera().selfie;
-                p.filter = phone.camera().filter;
+                p.selfie = gearPhoto ? false : phone.camera().selfie;
+                p.filter = gearPhoto ? 0 : phone.camera().filter;
+                gearPhoto = false;
                 p.when = phoneCtx.date + ", " + sandbox::phone::clockText(phoneCtx.hour);
                 p.place = sandbox::services::radioPlace(*world.world, sim.player().feet());
                 redline::image::Rgba img;
