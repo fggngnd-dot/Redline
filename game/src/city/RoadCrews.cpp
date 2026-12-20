@@ -496,7 +496,9 @@ void CityServices::stepPothole(const World& w, Crew& c, TrafficSystem& traffic, 
             goTo(*p, holeSide, 1.2f, 0.4f);
             p->orders.hasFace = false;
             doing(*p, Pedestrian::Action::Carry);
-            if (near(*p, holeSide, 0.55f)) {
+            // (Something in the way of the exact spot, a wreck or a parked car: tip the
+            // shovelful in from as close as they can get, as at the hot box.)
+            if (near(*p, holeSide, 0.55f) || (j.time > 12.0f && near(*p, holeSide, 2.2f)) || j.time > 30.0f) {
                 j.stage = Rake;
                 j.time = 0.0f;
             }
