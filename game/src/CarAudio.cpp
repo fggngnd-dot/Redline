@@ -696,7 +696,7 @@ void CarAudio::update(const Car* car, const std::vector<CrashEvent>& crashes, co
         const auto& s = car->vehicle->state();
         m_engine->rpm = s.rpm;
         m_engine->load = s.throttle;
-        m_engine->volume = 0.9f * std::min(1.0f, distanceGain(car->current.position) * 1.5f);
+        m_engine->volume = 0.9f * engineFuel * std::min(1.0f, distanceGain(car->current.position) * 1.5f);
         m_engine->pan = panOf(car->current.position) * 0.4f;
 
         float skid = 0.0f;

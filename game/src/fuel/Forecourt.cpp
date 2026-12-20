@@ -174,7 +174,7 @@ void forecourtColliders(const FuelSite& site, std::vector<redline::Bounds>& out)
             L.bulkCentre + glm::vec3(L.bulkLength * 0.5f + 1.0f, 2.0f - L.bulkCentre.y, 1.4f));
 }
 
-MeshData buildDispenser(Brand brand, bool burnt)
+MeshData buildDispenser(Brand brand, bool burnt, int withoutHose)
 {
     MeshBuilder mb;
     const BrandLook b = look(brand);
@@ -196,6 +196,8 @@ MeshData buildDispenser(Brand brand, bool burnt)
                 mb.box({x - 0.015f, 0.72f, -0.22f + float(g) * 0.1f}, {x + 0.015f, 0.78f, -0.15f + float(g) * 0.1f},
                        g == 0 ? kWhite : g == 1 ? glm::vec3(0.1f, 0.3f, 0.8f) : glm::vec3(0.1f, 0.6f, 0.2f), Material::Plain);
             // The nozzle in its holster and the hose looping down to it.
+            if (side == withoutHose)
+                continue;
             const glm::vec3 holster{x * 1.04f, 0.95f, -0.28f};
             const size_t first = mb.vertexCount();
             mb.box(holster - glm::vec3(0.04f, 0.12f, 0.05f), holster + glm::vec3(0.04f, 0.05f, 0.05f), kSteel * 0.5f, Material::Metal);

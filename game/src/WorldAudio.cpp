@@ -376,6 +376,16 @@ WorldAudio::WorldAudio(redline::audio::AudioDevice& device) : m_device(device)
     m_alarmBell = std::make_shared<LoopVoice>(bank.get("shop/alarm_bell"));
     m_alarmBell->gain = 0.0f;
     m_device.add(m_alarmBell);
+    m_fuelShutoff = bank.takes("fuel/shutoff");
+    m_fuelStart = bank.takes("fuel/start");
+    m_nozzleHang = bank.takes("fuel/nozzle_hang");
+    m_fuelCap = bank.takes("fuel/cap");
+    m_fuelFlow = std::make_shared<LoopVoice>(bank.get("fuel/flow"));
+    m_fuelFlow->gain = 0.0f;
+    m_device.add(m_fuelFlow);
+    m_forecourt = std::make_shared<LoopVoice>(bank.get("amb/gas_station"));
+    m_forecourt->gain = 0.0f;
+    m_device.add(m_forecourt);
     m_spark = bank.takes("power/spark");
     if (ClipPtr hum = bank.get("power/hum")) {
         m_hum = std::make_shared<LoopVoice>(hum);
@@ -1491,6 +1501,51 @@ float WorldAudio::rollerGain() const
         g = std::max(g, r->gain.load());
     return g;
 }
+void WorldAudio::refuel(const fuel::Refuel& refuel, std::vector<fuel::RefuelEvent> events, const World& world,
+                        const glm::vec3& listener, const glm::vec3& right)
+{
+    using K = fuel::RefuelEvent::Kind;
+    for (const fuel::RefuelEvent& e : events) {
+        switch (e.kind) {
+        case K::Beep: oneShot(m_scan, e.at, 0.25f, 1.35f, listener, right, 15.0f); break; // the keypad (a real scanner beep, pitched up)
+        case K::Lift: oneShot(m_nozzleHang, e.at, 0.35f, 1.1f, listener, right, 20.0f); break;
+        case K::Hang: oneShot(m_nozzleHang, e.at, 0.6f, 1.0f, listener, right, 25.0f); break;
+        case K::CapOff:
+        case K::CapOn: oneShot(m_fuelCap, e.at, 0.55f, e.kind == K::CapOn ? 1.06f : 1.0f, listener, right, 15.0f); break;
+        case K::Start: oneShot(m_fuelStart, e.at, 0.45f, 1.0f, listener, right, 20.0f); break;
+        case K::Shutoff: oneShot(m_fuelShutoff, e.at, 0.8f, 0.97f + 0.06f * unit(m_seed), listener, right, 30.0f); break;
+        case K::Receipt: oneShot(m_receipt, e.at, 0.4f, 1.0f, listener, right, 15.0f); break;
+        case K::Paid: oneShot(m_tillOpen, e.at, 0.6f, 1.0f, listener, right, 25.0f); break;
+        case K::Breakaway: oneShot(m_clatter, e.at, 0.7f, 1.3f, listener, right, 60.0f); break;
+        case K::DriveOff: break;
+        }
+    }
+    // The flow: the steady rush into the filler neck, louder as the valve opens.
+    if (refuel.flowGpm() > 0.1f) {
+        const float d = glm::length(refuel.nozzle() - listener);
+        placeLoop(*m_fuelFlow, 0xf1000000ull, refuel.nozzle(), listener, right,
+                  0.5f * std::min(1.0f, refuel.flowGpm() / 9.2f) / (1.0f + (d / 5.0f) * (d / 5.0f)),
+                  0.9f + 0.1f * std::min(1.0f, refuel.flowGpm() / 9.2f), 20000.0f, 16000.0f / (1.0f + d / 40.0f));
+    } else {
+        m_fuelFlow->gain = 0.0f;
+    }
+    // A forecourt's own bed (pumps humming, cars pulling in and out) round the nearest station.
+    float best = 1e9f;
+    glm::vec3 at(0.0f);
+    for (const FuelSite& f : world.fuelSites()) {
+        const float d = glm::length(glm::vec2(f.centre.x - listener.x, f.centre.y - listener.z));
+        if (d < best) {
+            best = d;
+            at = {f.centre.x, listener.y, f.centre.y};
+        }
+    }
+    if (best < 70.0f)
+        placeLoop(*m_forecourt, 0xf0c0000000ull, at, listener, right, 0.35f / (1.0f + (best / 18.0f) * (best / 18.0f)), 1.0f, 20000.0f,
+                  12000.0f / (1.0f + best / 60.0f));
+    else
+        m_forecourt->gain = 0.0f;
+}
+
 float WorldAudio::drillGain() const { return m_drill->gain.load(); }
 float WorldAudio::alarmBellGain() const { return m_alarmBell->gain.load(); }
 

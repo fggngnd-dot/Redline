@@ -86,6 +86,7 @@
 #include "Decals.h"
 #include "destruction/DestructionView.h"
 #include "fuel/FuelView.h"
+#include "fuel/RefuelView.h"
 #include "fx/ExplosionFx.h"
 #include "nuclear/NuclearView.h"
 #include "construction/ConstructionView.h"
@@ -760,6 +761,10 @@ struct Options {
     float legendDistance = 40.0f;
     bool sense = false;
     long pressEAt = -1, holdEFrom = -1;
+    float fuelLevel = -1.0f;            // --fuel F: the car's tank at F (0..1) at the start
+    int atPump = -1, pumpCar = 0;       // --at-pump SITE [PUMP SIDE]: on foot at a pump, a car (--pump-car MODEL) at it
+    int atPumpPump = 0, atPumpSide = 1;
+    int refuelSteps = -1;               // --refuel-demo F: from frame F, walk the whole fill (pay, grade, lift, pump, hang)
     long storePickAt = -1;
     int storePick = 0;
     bool licence = false;
@@ -1287,6 +1292,18 @@ Options parseOptions(int argc, char** argv)
             o.services = false;
         } else if (!std::strcmp(argv[i], "--collection") && i + 1 < argc) {
             o.collectionFound = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--fuel") && i + 1 < argc) {
+            o.fuelLevel = std::strtof(argv[++i], nullptr);
+        } else if (!std::strcmp(argv[i], "--at-pump") && i + 1 < argc) {
+            o.atPump = std::atoi(argv[++i]);
+            if (i + 2 < argc && argv[i + 1][0] != '-') {
+                o.atPumpPump = std::atoi(argv[++i]);
+                o.atPumpSide = std::atoi(argv[++i]) < 0 ? -1 : 1;
+            }
+        } else if (!std::strcmp(argv[i], "--pump-car") && i + 1 < argc) {
+            o.pumpCar = std::atoi(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--refuel-demo") && i + 1 < argc) {
+            o.refuelSteps = std::atoi(argv[++i]);
         } else if (!std::strcmp(argv[i], "--noradio")) {
             o.radio = false;
         } else if (!std::strcmp(argv[i], "--subtitles")) {
@@ -1735,6 +1752,9 @@ int run(int argc, char** argv)
     std::unique_ptr<redline::Mesh> breathPuffMesh;
     sandbox::destruction::DestructionView destructionView;
     sandbox::fuel::FuelView fuelView;
+    sandbox::fuel::Refuel refuel;         // shops S1: tanks, pumps, paying for fuel
+    sandbox::fuel::RefuelView refuelView; // the hose and nozzle, the pump's screen, the gauge
+    refuelView.loadHud();
     sandbox::fx::ExplosionFx explosionFx; // flash, sparks, fireball, debris, smoke, scorch (playtest 2)
     sandbox::nuclear::NuclearView nuclearView;
     sandbox::construction::ConstructionView constructionView;
@@ -2166,8 +2186,9 @@ int run(int argc, char** argv)
         places = std::make_unique<sandbox::PlaceSystem>(*world.world);
         bodyShops = std::make_unique<sandbox::body::BodyShops>(*world.world);
         // The body is saved in the same file as the places.
-        places->saveExtra = [&sim, &phone](std::ostream& f) {
-            phone.save(f);                   // Teo's phone: texts, settings
+        places->saveExtra = [&sim, &phone, &refuel](std::ostream& f) {
+            phone.save(f);
+            refuel.save(f, sim);             // fuel prices' day, cents owed                   // Teo's phone: texts, settings
             sim.body().save(f);
             sim.grid().save(f);              // the Blackout Sequence's progress
             sim.services().record().save(f); // fines owed, warrants
@@ -2179,8 +2200,8 @@ int run(int argc, char** argv)
             sim.spans().save(f);             // bridge decks and El spans brought down
             sim.weather().save(f);           // the weather: regime, storm cells, the ground's water
         };
-        places->loadExtra = [&sim, &phone](const std::string& line) {
-            if (phone.loadLine(line))
+        places->loadExtra = [&sim, &phone, &refuel](const std::string& line) {
+            if (phone.loadLine(line) || refuel.loadLine(line))
                 return;
             if (sim.services().record().loadLine(line) || sim.destruction().loadLine(line) || sim.fuel().loadLine(line) ||
                 sim.reactor().loadLine(line) || sim.construction().loadLine(line) || sim.heroes().loadLine(line) || sim.spans().loadLine(line) ||
@@ -4368,6 +4389,15 @@ int run(int argc, char** argv)
             if (window.wasKeyPressed(redline::Key::P))
                 places->teleportNext(sim);
         }
+        if (frame == 2 && opt.atPump >= 0 && !flying) {
+            if (sandbox::Car* c = sandbox::fuel::Refuel::parkAtPump(sim, opt.atPump, opt.atPumpPump, opt.atPumpSide, opt.pumpCar)) {
+                redline::log::info("Parked car " + std::to_string(c->id) + " at a pump of " +
+                                   world.world->fuelSites()[size_t(opt.atPump) % world.world->fuelSites().size()].name);
+                faceCameraBehindPlayer();
+            }
+        }
+        if (frame == 3 && opt.fuelLevel >= 0.0f)
+            refuel.setLastCarFuel(sim, opt.fuelLevel);
         if (opt.place >= 0 && frame == 2) {
             places->teleport(sim, opt.place);
             faceCameraBehindPlayer();
@@ -4630,6 +4660,36 @@ int run(int argc, char** argv)
             in.hunting.interact = in.hunting.interactHeld = false;
             in.combat.cycle = std::min(in.combat.cycle, 0);
         }
+        // Filling up: at a pump or a gas station's counter E, N/M and Backspace work the pump.
+        sandbox::fuel::RefuelInput refuelIn;
+        if (!flying) {
+            refuelIn.interact = window.wasKeyPressed(redline::Key::E) || frame == opt.pressEAt;
+            refuelIn.interactHeld = window.isKeyDown(redline::Key::E) || (opt.holdEFrom >= 0 && frame >= opt.holdEFrom);
+            refuelIn.browse = int(window.wasKeyPressed(redline::Key::M)) - int(window.wasKeyPressed(redline::Key::N));
+            refuelIn.back = window.wasKeyPressed(redline::Key::Backspace);
+            if (opt.refuelSteps >= 0 && frame >= opt.refuelSteps) {
+                // --refuel-demo: a scripted fill for shots and the soak (card, regular, lift, pump, hang).
+                const long k = frame - opt.refuelSteps;
+                refuelIn.interact = k == 0 || k == 6 || k == 12 || k == 18;
+                refuelIn.interactHeld = k >= 18;
+                refuelIn.back = refuel.session().stage == sandbox::fuel::PumpStage::Pumping && refuel.session().full;
+                if (refuelIn.back)
+                    opt.refuelSteps = -1; // (one fill)
+            }
+            if (refuel.keysTaken() && !sim.grid().keysTaken()) {
+                placeIn.interact = placeIn.interactHeld = false;
+                placeIn.browse = 0;
+                placeIn.remove = false;
+                towerIn.interact = towerIn.interactHeld = false;
+                towerIn.browse = 0;
+                shopIn.interact = false;
+                shopIn.browse = 0;
+                in.hunting.interact = in.hunting.interactHeld = false;
+            } else if (!refuel.keysTaken()) {
+                refuelIn.browse = 0;
+                refuelIn.back = false;
+            }
+        }
         if (!flying && !driving) {
             in.move.y = float(window.isKeyDown(redline::Key::W)) - float(window.isKeyDown(redline::Key::S));
             in.move.x = float(window.isKeyDown(redline::Key::D)) - float(window.isKeyDown(redline::Key::A));
@@ -4849,7 +4909,9 @@ int run(int argc, char** argv)
             }
             sim.pedestrians().hour = peopleHour();
             redline::profile::Scope simScope("simulation");
+            in.drive.throttle *= refuel.throttleFactor(sim); // a dry tank sputters, then the engine dies
             sim.update(in, step);
+            refuel.update(sim, *places, refuelIn, step);
             places->update(sim, placeIn, step);
             for (auto& t : towers)
                 t->update(sim.player(), towerIn, step);
@@ -5801,7 +5863,9 @@ int run(int argc, char** argv)
         }
         {
             redline::profile::Scope fuelScope("draw list: gas stations");
+            refuelView.holster(refuel, fuelView.emptyHolsterSite, fuelView.emptyHolsterPump, fuelView.emptyHolsterSide);
             fuelView.draw(sim, viewPos, float(sim.time()), instances, &renderer.localLights);
+            refuelView.draw(refuel, sim, instances);
             nuclearView.draw(sim, viewPos, float(sim.time()), paused ? 0.0f : dt, instances, &renderer.localLights);
         }
         {
@@ -6276,6 +6340,7 @@ int run(int argc, char** argv)
             phoneView.drawHud(renderer, size, phone, phoneCtx);
         }
         bodyView.drawHud(sim, *bodyShops, places->cash(), renderer, size, (flying && !shotCam) || warming || hideHud || dashNow);
+        refuelView.drawHud(refuel, sim, renderer, size, std::chrono::duration<float>(std::chrono::steady_clock::now() - hudClock).count(), (flying && !shotCam) || warming || hideHud || dashNow);
         fightView.drawHud(sim, renderer, size, view.projection * view.view, (flying && !shotCam) || warming || hideHud || dashNow || sim.dice().playerIn());
         stealthView.drawHud(sim, renderer, size, view.projection * view.view, viewPos,
                             (flying && !shotCam) || warming || hideHud || dashNow || !sim.stealthEnabled);
@@ -6570,6 +6635,7 @@ int run(int argc, char** argv)
 
         {
             const glm::vec3 right = glm::normalize(glm::cross(viewFwd, glm::vec3(0, 1, 0)));
+            carAudio.engineFuel = refuel.throttleFactor(sim) > 0.0f ? std::max(0.35f, refuel.throttleFactor(sim)) : 0.0f;
             carAudio.update(sim.playerCar(), std::move(crashes), viewPos, right, horn && !paused, dt);
             carAudio.tyres(tyreEventsThisFrame, paused ? nullptr : sim.playerCar(), viewPos, right);
             carAudio.events(std::move(horns), sim.takeServiceShots(), viewPos, right); // player's gunshots: CombatView's GunAudio
@@ -6651,6 +6717,8 @@ int run(int argc, char** argv)
                 worldAudio.doors(*places, viewPos, right, dt);
                 worldAudio.placeSounds(places->takeSounds(), viewPos, right);
             }
+            if (!paused)
+                worldAudio.refuel(refuel, refuel.takeEvents(), *world.world, viewPos, right);
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

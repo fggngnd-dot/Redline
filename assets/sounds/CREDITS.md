@@ -21,6 +21,7 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/city_night | [Night city atmosphere](https://freesound.org/people/Soundkrampf/sounds/237329/) | Soundkrampf | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/el_train | [Astoria NYC - Elevated train passes above, water droplets](https://freesound.org/people/flood-mix/sounds/413387/) | flood-mix | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| amb/gas_station | [busy gas station.wav](https://freesound.org/people/cognito%20perceptu/sounds/115381/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/lake | [LakeWavesOct25th2015.WAV](https://freesound.org/people/kvgarlic/sounds/326097/) | kvgarlic | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/night | [Night Crickets Back Porch.aiff](https://freesound.org/people/hdfreema/sounds/333221/) | hdfreema | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | amb/park | [Spring Birds Loop with Low-Cut (New Jersey)](https://freesound.org/people/hargissssound/sounds/345852/) | hargissssound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -166,6 +167,12 @@ restrictions with a request to cite them (see `hrtf/README.md`).
 | fire/explosion | [USAT BOMB.wav](https://freesound.org/people/sandyrb/sounds/35643/) | sandyrb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fire/explosion_far | [Quarry blasting.wav](https://freesound.org/people/juskiddink/sounds/82682/) | juskiddink | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | fire/large_fire | [R27-25-Large Fire Burning.wav](https://freesound.org/people/craigsmith/sounds/483318/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fuel/cap | [plastic gas container fill car tank auto cu gurgle +car gas cap remove.wav](https://freesound.org/people/kyles/sounds/452651/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| fuel/flow, fuel/shutoff | [gasoline_nozzle.wav](https://freesound.org/people/joedeshon/sounds/117419/) | joedeshon | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fuel/nozzle_hang | [hanging up gas pump nozzel](https://freesound.org/people/DerrickMckinnon/sounds/747048/) | DerrickMckinnon | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fuel/nozzle_hang | [replacing_gas_nozzle.wav](https://freesound.org/people/joedeshon/sounds/117420/) | joedeshon | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fuel/shutoff | [Gas Station Pump Filling](https://freesound.org/people/nebyoolae/sounds/209608/) | nebyoolae | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| fuel/shutoff, fuel/start | [Gas Pump.wav](https://freesound.org/people/WryFighter/sounds/451551/) | WryFighter | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/casing | [Brass bullet shell casing drop onto concrete, multiple takes](https://freesound.org/people/GrayJoy/sounds/210102/) | GrayJoy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Distant gun shots with wind noise.wav](https://freesound.org/people/moosegravy/sounds/435407/) | moosegravy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | guns/distant | [Gunshot, Distant, A.wav](https://freesound.org/people/InspectorJ/sounds/417345/) | InspectorJ | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

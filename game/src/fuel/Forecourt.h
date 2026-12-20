@@ -74,7 +74,8 @@ enum class ForecourtPart {
 };
 redline::MeshData buildForecourt(const FuelSite& site, ForecourtPart part, int seed);
 // One dispenser (local to its base centre), whole or burnt out.
-redline::MeshData buildDispenser(Brand brand, bool burnt);
+// withoutHose: +1 / -1 leaves that face's nozzle and hose off (it's out, in someone's hand: fuel/RefuelView).
+redline::MeshData buildDispenser(Brand brand, bool burnt, int withoutHose = 0);
 // One 20 lb propane cylinder (local to its base), for the cage and for the ones that fly.
 redline::MeshData buildCylinder();
 // The canopy roof alone (local), so it can sag and fall when it burns.

@@ -216,3 +216,7 @@ target_link_libraries(RedlineMusicChecks PRIVATE RedlineGame)
 # Winter S6: breath, winter dress and Teo's body in the cold.
 add_executable(RedlineColdChecks ColdChecks.cpp)
 target_link_libraries(RedlineColdChecks PRIVATE RedlineGame)
+
+# Shops S1: fuel economy, pumps that really fill, misfuels, prices.
+add_executable(RedlineRefuelChecks RefuelChecks.cpp)
+target_link_libraries(RedlineRefuelChecks PRIVATE RedlineGame)
