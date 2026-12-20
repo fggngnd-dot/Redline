@@ -1457,11 +1457,13 @@ int main()
             w.clear();
             // An osprey over the water: it hovers, stoops, hits the water and (mostly) flies off with a fish.
             int plunges = 0, fish = 0;
-            for (int attempt = 0; attempt < 6 && fish == 0; ++attempt) {
+            for (int attempt = 0; attempt < 12 && fish == 0; ++attempt) {
                 w.clear();
-                w.spawnFlock(*world, BirdKind::Osprey, deep, 1, false);
+                w.spawnFlock(*world, BirdKind::Osprey, deep + glm::vec2(float(attempt % 3) * 7.0f, float(attempt / 3) * 5.0f), 1, false);
+                for (int skip = 0; skip < attempt * 17; ++skip) // (a different draw each try, should clear() reseed)
+                    w.step(*world, in, Simulation::kStep);
                 int lastDive = 0;
-                for (int i = 0; i < 90 * 60 && fish == 0; ++i) {
+                for (int i = 0; i < 240 * 60 && fish == 0; ++i) {
                     w.step(*world, in, Simulation::kStep);
                     for (const Bird* b : birdsOf(BirdKind::Osprey)) {
                         if (b->dive == 3 && lastDive != 3)
