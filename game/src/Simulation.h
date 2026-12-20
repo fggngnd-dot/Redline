@@ -65,6 +65,7 @@ struct SimInput : PlayerInput {
     bool wakeUp = false;                 // wasted: done watching, wake up at the hospital
     bool reactorValve = false;           // E at Unit 0's annex door: open the emergency cooling valve
     bool cityAct = false;                // E at the impound gate: pay and get your car back
+    bool cityBrowse = false;             // N at a street vendor's cart: the next thing on the menu
     int cash = 0;                        // the wallet (places/ keeps it): what the impound can take
     bool diceAct = false;                // E at a dice game: get in, do what's picked; hand it over to a robber
 };
@@ -293,6 +294,7 @@ public:
     bool scatterDiceGame();
     // Dev menu: a city crew to the player's block now (false if none could come).
     bool sendCityCrew(city::CrewKind kind);
+    bool sendStreetVendor(city::VendorKind kind); // (dev menu, tests: whatever the hour and weather)
     // Your car's wheels hitting potholes (city/): where, and how hard (0..1), since last taken.
     struct PotholeThump {
         glm::vec3 position{0.0f};
