@@ -1,0 +1,8 @@
+@section Fire and destruction
+walk-up-on-fire | A walk-up on fire at night | --time 21 --player-at -64 0.2 -50 --camera -90 40 25 49 -31 --house-fire 1 --fire-speed 3000
+gas-station-fire | A gas station fire at night | --time 21 --player-at -897 -3102 180 --camera -870 30 -3095 -32 -29 --pump-fire 1
+car-bomb-corner | A 20 kg car bomb at a Shy Town corner: fireball, the block's windows blown out | --player-at -64 -90 0 --camera -80 9 12 52 -12 --blast-at 1 --blast-spot -64 0.2 --charge 20
+el-span-down | An El bent knocked out: the spans either side lie across the street | --player-at -100 -125 0 --camera -76 4 -149 -92 -3 --span-collapse 2 el --hero-skip 25
+walk-up-rebuild | A wrecked walk-up going back up: fenced site, concrete frame, hoist | --player-at -64 0.2 -50 --camera -80 9 12 52 -12 --rebuild 2 4
+cooling-tower-collapse | A Kaskaw Point cooling tower coming down, three seconds in | --player-at 6144 380 180 --camera 5880 40 600 90 8 --hero-collapse 2 --hero-skip 3
+unit-0-meltdown | Kaskaw Point hours into the Unit 0 meltdown: towers cold, steam pouring from the wreck | --player-at 5800 1250 45 --camera 5750 90 1300 45 -6 --meltdown 1 --meltdown-skip 16500
