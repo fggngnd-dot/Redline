@@ -36,4 +36,19 @@ bool Frustum::intersects(const Bounds& b, bool ignoreNear) const
     return true;
 }
 
+int Frustum::classifySphere(const glm::vec3& center, float radius, bool ignoreNear) const
+{
+    int result = 1;
+    for (int i = 0; i < 6; ++i) {
+        if (ignoreNear && i == 4)
+            continue;
+        const float d = glm::dot(glm::vec3(m_planes[i]), center) + m_planes[i].w;
+        if (d < -radius)
+            return -1;
+        if (d < radius)
+            result = 0;
+    }
+    return result;
+}
+
 } // namespace redline

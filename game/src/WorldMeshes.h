@@ -41,6 +41,14 @@ struct BuildingBox {
 };
 void buildingShape(const Lot& lot, float density, std::vector<BuildingBox>& out);
 
+// How tall a city lot's building is (floors) and whether it's a glass tower:
+// the same rolls the city builds it from.
+struct LotShape {
+    int floors = 1;
+    bool glass = false;
+};
+LotShape lotShape(const Lot& lot, float density);
+
 // Boxes that are solid all through, inside the block's buildings, for
 // occlusion culling (heights above street level, kerb included). Smaller
 // than the walls (set back behind glass lobbies), so they never hide
@@ -59,6 +67,18 @@ struct StructureSpec;
 // gets the building as structural pieces (walls between the windows, floor
 // slabs, columns, roof), matching what the city draws. `baseY` = ground level.
 bool breakableBuilding(const BlockPlan& block, const Lot& lot, float baseY, destruction::StructureSpec* out);
+
+// A window pane of a lot's building as the near city draws it (glass with
+// the room behind): its corners (a b c d, counter-clockwise seen from
+// outside: bottom left, bottom right, top right, top left) and its outward
+// face. destruction/GlassSystem breaks them.
+struct WindowPane {
+    glm::vec3 corner[4]{};
+    glm::vec3 normal{0.0f, 0.0f, 1.0f};
+};
+// Every pane of the building on `lot` (houses, walk-ups, shops, towers;
+// nothing on yards, hand-built places or lots already gone). baseY = kerb height.
+void windowPanes(const BlockPlan& block, const Lot& lot, float baseY, std::vector<WindowPane>& out);
 
 // Lots whose building is gone (blown up, fallen down): the city leaves them
 // out of the chunks it builds from then on (and the destruction code draws

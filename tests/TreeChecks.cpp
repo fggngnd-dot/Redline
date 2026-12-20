@@ -24,6 +24,13 @@
 #include "roads/RoadNetwork.h"
 #include "trees/TreeField.h"
 #include "trees/Impostors.h"
+#include "trees/Rocks.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <glm/gtc/quaternion.hpp>
+#include <redline/physics/PhysicsWorld.h>
 #include "trees/Undergrowth.h"
 #include "Foliage.h"
 #include "trees/TreeSpots.h"
@@ -237,6 +244,183 @@ int main()
         check(mb.data().indices.size() / 3 == 12, "a far tree is 12 triangles", double(mb.data().indices.size() / 3));
     }
 
+
+    std::printf("Rocks\n");
+    {
+        // The library: closed, outward-facing, finer at lower LODs, sat in the ground.
+        size_t inward = 0, faces = 0;
+        bool finer = true, sunk = true;
+        for (int k = 0; k < kRockKinds; ++k)
+            for (int v = 0; v < kRockVariants; ++v) {
+                size_t prev = 0;
+                for (int l = kRockLods - 1; l >= 0; --l) {
+                    const redline::MeshData d = buildRock(RockKind(k), v, l);
+                    finer &= d.indices.size() > prev;
+                    prev = d.indices.size();
+                    float lo = 1e9f;
+                    glm::vec3 c(0.0f);
+                    for (const auto& vx : d.vertices) {
+                        lo = std::min(lo, vx.position.y);
+                        c += vx.position;
+                    }
+                    c /= float(d.vertices.size());
+                    sunk &= lo < -0.02f;
+                    for (size_t i = 0; i + 2 < d.indices.size(); i += 3) {
+                        const glm::vec3 a = d.vertices[d.indices[i]].position, b = d.vertices[d.indices[i + 1]].position,
+                                        e = d.vertices[d.indices[i + 2]].position;
+                        const glm::vec3 n = glm::cross(b - a, e - a);
+                        ++faces;
+                        inward += glm::dot(n, (a + b + e) / 3.0f - c) < 0.0f;
+                    }
+                }
+            }
+        check(finer, "every rock has more triangles the closer its level of detail", 0.0);
+        check(sunk, "every rock sits partly in the ground", 0.0);
+        check(inward < faces / 50, "rock faces point outward (inward share)", faces ? double(inward) / double(faces) : 1.0);
+
+        // Placement.
+        size_t rockBlocks = 0, rocksTotal = 0, crags = 0, badRoad = 0, badTrunk = 0, differ = 0, bestCrags = 0;
+        glm::vec2 cragAt(0.0f);
+        double rockMs = 0.0;
+        std::vector<RockSpot> ra, rb;
+        std::vector<TreeSpot> ts;
+        for (int bz = 1; bz < side; bz += 3)
+            for (int bx = 1; bx < side; bx += 3) {
+                const BlockPlan plan = world.planBlock(bx, bz);
+                if (plan.kind != BlockKind::Rural)
+                    continue;
+                const auto t0 = std::chrono::steady_clock::now();
+                wildRockSpots(world, plan, ra);
+                rockMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                wildRockSpots(world, plan, rb);
+                ++rockBlocks;
+                differ += ra.size() != rb.size();
+                wildTreeSpots(world, plan, ts);
+                size_t here = 0;
+                for (const RockSpot& r : ra) {
+                    const glm::vec2 p(r.base.x, r.base.z);
+                    ++rocksTotal;
+                    if (r.kind == RockKind::Crag)
+                        ++crags, ++here;
+                    badRoad += world.roads().onCorridor(p, 1.0f);
+                    for (const TreeSpot& t : ts)
+                        badTrunk += r.kind != RockKind::Scree && glm::length(glm::vec2(t.base.x, t.base.z) - p) < t.trunkRadius + 0.05f;
+                }
+                if (here > bestCrags) {
+                    bestCrags = here;
+                    cragAt = {(plan.x0 + plan.x1) * 0.5f, (plan.z0 + plan.z1) * 0.5f};
+                }
+            }
+        std::printf("  %zu blocks, %zu rocks, %zu crags, %.3f ms per block; most crags (%zu) round %.0f %.0f ground %.0f\n", rockBlocks, rocksTotal,
+                    crags, rockMs / double(std::max<size_t>(rockBlocks, 1)), bestCrags, cragAt.x, cragAt.y, groundAt(world, cragAt));
+        check(rocksTotal > 2000, "the countryside has rocks", double(rocksTotal));
+        check(crags > 200, "the mountains have crags", double(crags));
+        check(differ == 0, "every block's rocks come out the same each time", double(differ));
+        check(badRoad == 0, "no rock on a road corridor", double(badRoad));
+        check(badTrunk == 0, "no rock through a tree trunk", double(badTrunk));
+        check(rockMs / double(std::max<size_t>(rockBlocks, 1)) < 3.0, "under 3 ms to work out a block's rocks", rockMs / double(std::max<size_t>(rockBlocks, 1)));
+        {
+            // Where to point a camera at the crags.
+            std::vector<RockSpot> spots;
+            wildRockSpots(world, world.planBlock(world.blockX(cragAt.x), world.blockZ(cragAt.y)), spots);
+            int shown = 0;
+            for (const RockSpot& r : spots)
+                if (r.kind == RockKind::Crag && shown++ < 3)
+                    std::printf("  crag at %.0f %.0f %.0f, %.1f m\n", r.base.x, r.base.y, r.base.z, r.size);
+        }
+        redline::MeshBuilder col;
+        const int cbx = world.blockX(cragAt.x), cbz = world.blockZ(cragAt.y);
+        appendRockCollision(col, world, world.planBlock(cbx, cbz));
+        check(col.data().indices.size() > 300 && col.data().indices.size() / 3 < 12000, "a craggy block's rocks are solid, in a light collision shape (triangles)", double(col.data().indices.size() / 3));
+    }
+
+    std::printf("Snow on the boughs\n");
+    {
+        // A heavy snowfall (3 mm/h of water, ~4 cm/h of snow) at -6 C, no wind:
+        // the crowns catch about half of it (H&P) and never go past their capacity.
+        BoughWeather snowing{3.0f, -6.0f, 0.0f};
+        float held = 0.0f;
+        for (int i = 0; i < 4 * 60; ++i)
+            held = boughSnowStep(held, snowing, 60.0f);
+        const float cap = boughSnowCapacity(-6.0f);
+        check(cap > 6.0f && cap < 20.0f, "a conifer crown holds 6-20 mm of water (Hedstrom-Pomeroy)", cap);
+        check(held > 0.4f * cap, "four hours of heavy snow (15 cm) half fills the boughs (mm)", held);
+        check(held <= cap + 1e-3f, "never more than they can hold (mm)", held);
+        check(boughSnowLoad(held) > 0.6f, "laden boughs look laden (load)", boughSnowLoad(held));
+        // Still cold air afterwards: most of it is still there the next morning.
+        float still = held;
+        for (int i = 0; i < 12 * 60; ++i)
+            still = boughSnowStep(still, {0.0f, -8.0f, 0.5f}, 60.0f);
+        check(still > 0.6f * held, "12 h of still cold air keeps most of it (mm)", still);
+        // A breezy day (10 m/s) clears it within an hour or two.
+        float windy = held;
+        for (int i = 0; i < 90; ++i)
+            windy = boughSnowStep(windy, {0.0f, -8.0f, 10.0f}, 60.0f);
+        check(windy < 0.2f * held, "90 min of 10 m/s wind shakes it off (mm)", windy);
+        // A thaw (+3 C) slumps it off within a couple of hours.
+        float thaw = held;
+        for (int i = 0; i < 120; ++i)
+            thaw = boughSnowStep(thaw, {0.0f, 3.0f, 1.0f}, 60.0f);
+        check(thaw < 0.25f * held, "2 h of thaw at +3 C slides it off (mm)", thaw);
+        // Rain doesn't build snow on the boughs.
+        check(boughSnowStep(0.0f, {5.0f, 4.0f, 0.0f}, 3600.0f) == 0.0f, "rain at +4 C leaves none (mm)", 0.0);
+        // A fresh guess from the ground: fresh deep snow in the cold, bare in a thaw.
+        check(boughSnowGuess(0.25f, 1.0f, -5.0f) > 5.0f, "fresh deep snow: laden from the start (mm)", boughSnowGuess(0.25f, 1.0f, -5.0f));
+        check(boughSnowGuess(0.25f, 0.0f, -5.0f) < boughSnowGuess(0.25f, 1.0f, -5.0f) * 0.3f, "old snow: mostly shed already (mm)",
+              boughSnowGuess(0.25f, 0.0f, -5.0f));
+        check(boughSnowGuess(0.25f, 1.0f, 4.0f) == 0.0f, "thawing: none (mm)", 0.0);
+        // The shaders unpack it again.
+        const float z = packGustSnow(0.37f, 0.62f);
+        check(std::abs(std::floor(z) * 0.01f - 0.62f) < 0.006f && std::abs((z - std::floor(z)) - 0.37f) < 1e-3f,
+              "gust and snow load packed in one value", z);
+        check(packGustSnow(1.0f, 1.0f) - 100.0f < 1.0f, "a full gust stays in the fraction", packGustSnow(1.0f, 1.0f));
+    }
+
+    std::printf("Felled trees\n");
+    {
+        // Struck out of the woods: the block's other trees stay as they were.
+        const BlockPlan plan = world.planBlock(world.blockX(-3698.0f), world.blockZ(-2450.0f));
+        std::vector<TreeSpot> before, after;
+        wildTreeSpots(world, plan, before);
+        check(before.size() > 20, "a wooded block to fell in (trees)", double(before.size()));
+        const TreeSpot victim = before[before.size() / 2];
+        markFelled(plan.bx, plan.bz, victim.index);
+        wildTreeSpots(world, plan, after);
+        bool gone = true, othersSame = after.size() + 1 == before.size();
+        for (const TreeSpot& t : after) {
+            gone &= t.index != victim.index;
+            bool found = false;
+            for (const TreeSpot& u : before)
+                found |= u.index == t.index && glm::length(u.base - t.base) < 1e-4f;
+            othersSame &= found;
+        }
+        check(gone, "a felled tree is gone from its block", 0.0);
+        check(othersSame, "and the rest of the block's trees stay where they were", 0.0);
+        clearFelled();
+        wildTreeSpots(world, plan, after);
+        check(after.size() == before.size(), "a new world has its trees back", double(after.size()));
+
+        // It really falls: a trunk on flat ground, pushed east, lies down
+        // east of its foot within a few seconds and stays there.
+        redline::physics::PhysicsWorld phys;
+        JPH::Ref<JPH::Shape> ground = new JPH::BoxShape(JPH::Vec3(200.0f, 1.0f, 200.0f));
+        phys.addStatic(ground.GetPtr(), {0.0f, -1.0f, 0.0f});
+        TreeSpot t = victim;
+        t.base = {0.0f, 0.0f, 0.0f};
+        float lift = 0.0f;
+        const JPH::BodyID body = spawnFallingTrunk(phys, t, {1.0f, 0.0f}, lift);
+        for (int i = 0; i < 60 * 8; ++i)
+            phys.step(1.0f / 60.0f);
+        JPH::RVec3 p;
+        JPH::Quat q;
+        phys.bodies().GetPositionAndRotation(body, p, q);
+        const glm::vec3 up = glm::mat3_cast(redline::physics::toGlm(q)) * glm::vec3(0, 1, 0);
+        std::printf("  a %.0f m %s: after 8 s its trunk points %.2f up, centre %.1f m east, %.1f m up\n", t.height, speciesName(t.species),
+                    up.y, float(p.GetX()), float(p.GetY()));
+        check(std::abs(up.y) < 0.35f, "a felled tree ends up lying down (trunk's up share)", std::abs(up.y));
+        check(p.GetX() > 1.0f, "fallen the way it was pushed (metres east)", double(p.GetX()));
+        check(p.GetY() < 1.5f, "and lying on the ground (centre height, m)", double(p.GetY()));
+    }
     std::printf("Undergrowth\n");
     {
         // The thick block found above: a forest floor.

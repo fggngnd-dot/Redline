@@ -16,6 +16,8 @@ public:
     // False only if the box is certainly outside. With ignoreNear, things in
     // front of the near plane still count as inside (the shadow pass wants that).
     bool intersects(const Bounds& box, bool ignoreNear = false) const;
+    // A sphere: -1 entirely outside, 0 partly inside, 1 entirely inside.
+    int classifySphere(const glm::vec3& center, float radius, bool ignoreNear = false) const;
 
 private:
     // left, right, bottom, top, near, far; each as (normal, distance).
