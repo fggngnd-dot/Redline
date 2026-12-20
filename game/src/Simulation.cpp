@@ -3238,6 +3238,11 @@ std::vector<HornEvent> Simulation::takeHorns()
 
 // ---- Construction: wrecked things rebuilt over in-game days (construction/) ----
 
+bool Simulation::collisionRebuilding(glm::vec2 p) const
+{
+    return m_collision && m_collision->rebuilding(m_collision->chunkOf({p.x, 0.0f, p.y}));
+}
+
 void Simulation::rebuildChunksAround(glm::vec2 lo, glm::vec2 hi)
 {
     const World& w = *m_world;

@@ -367,6 +367,10 @@ public:
     uint32_t startGasRebuildNear(float reach, int stage);
     // City chunks whose meshes must be built again (a building left them): main.cpp's WorldStreamer.
     std::vector<redline::ChunkCoord> takeChunkRebuilds() { return std::exchange(m_chunkRebuilds, {}); }
+    // The world's collision there is built again (e.g. felled trees' trunks
+    // gone); collisionRebuilding says while that is still on its way.
+    void rebuildCollisionAround(glm::vec2 lo, glm::vec2 hi) { rebuildChunksAround(lo, hi); }
+    bool collisionRebuilding(glm::vec2 p) const;
     power::PowerGrid& grid() { return *m_grid; }
     const power::PowerGrid& grid() const { return *m_grid; }
     // Being seen or not (stealth/Stealth.h): detection meters, takedowns, hiding.
