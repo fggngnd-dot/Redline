@@ -342,6 +342,58 @@ int main()
         check(a1.y > a0.y + 0.02f, "a shot kicks the muzzle up (m)", a1.y - a0.y);
     }
 
+    // --- Selfie gestures in the shot ---
+    {
+        std::printf("Selfie gestures:\n");
+        const glm::quat facing(1, 0, 0, 0); // facing +z, toward the lens
+        const glm::vec3 feet(0.0f), up(0, 1, 0), f(0, 0, -1); // f: the follow camera looking back at him
+        const char* names[] = {"smile", "peace", "thumbs up", "point", "tough", "wave"};
+        for (int g = 1; g <= 5; ++g) {
+            HumanoidPose pose;
+            std::array<BoneTransform, BoneCount> w;
+            glm::vec3 lens(0.0f), camPos(0.0f), camAt(0.0f);
+            for (int pass = 0; pass < 3; ++pass) { // the lens follows last frame's body, as in the game
+                rig.poseToWorld(pose, feet, facing, w);
+                const glm::vec3 eye = w[Head].position + up * 0.12f;
+                glm::vec3 outward = w[UpperArmR].position - w[Chest].position;
+                outward.y = 0.0f;
+                outward = glm::normalize(outward);
+                const glm::vec3 reach = glm::normalize(-f * 0.82f + up * 0.5f + outward * 0.12f);
+                lens = w[UpperArmR].position + reach * 0.53f;
+                const glm::vec3 phoneUp = glm::normalize(up - reach * glm::dot(up, reach));
+                camPos = lens + phoneUp * 0.1f + glm::normalize(eye - lens) * 0.03f;
+                camAt = eye - up * 0.07f;
+                pose = HumanoidPose{};
+                sandbox::motion::applyPhoneCamera(2, g, 0.3f, lens, rig, pose, feet, facing, 1.0f);
+            }
+            rig.poseToWorld(pose, feet, facing, w);
+            const auto grips = sandbox::motion::phoneCameraGrips(2, g);
+            DetailPose dp;
+            dp.left = gripPose(grips.left, Side::Left);
+            dp.right = gripPose(grips.right, Side::Right);
+            std::array<BoneTransform, DetailCount> d;
+            detailTransforms(w, dp, defaultDetailRig(), d);
+            const glm::mat4 vp = glm::perspective(glm::radians(56.0f), 16.0f / 9.0f, 0.05f, 50.0f) * glm::lookAt(camPos, camAt, up);
+            float worst = 0.0f;
+            for (const int b : {int(HandL), int(ThumbL3), int(IndexL3), int(MiddleL3)}) {
+                const glm::vec4 c = vp * glm::vec4(d[size_t(b)].position, 1.0f);
+                const float out = c.w <= 0.0f ? 9.0f : std::max(std::abs(c.x / c.w), std::abs(c.y / c.w));
+                worst = std::max(worst, out);
+                if (std::getenv("SELFIE_DEBUG")) {
+                    const glm::vec4 v = glm::lookAt(camPos, camAt, up) * glm::vec4(d[size_t(b)].position, 1.0f);
+                    std::printf("      bone %d view %.2f %.2f %.2f ndc %.2f %.2f\n", b, v.x, v.y, v.z, c.x / c.w, c.y / c.w);
+                }
+            }
+            if (std::getenv("SELFIE_DEBUG")) {
+                const glm::vec4 hv = glm::lookAt(camPos, camAt, up) * glm::vec4(w[Head].position, 1.0f);
+                std::printf("      head view %.2f %.2f %.2f; shoulderL %.2f %.2f %.2f\n", hv.x, hv.y, hv.z, w[UpperArmL].position.x,
+                            w[UpperArmL].position.y, w[UpperArmL].position.z);
+            }
+            std::printf("    %-10s farthest finger at %.2f of the frame's half-size\n", names[g], worst);
+            check(worst < 0.85f, (std::string("selfie ") + names[g] + ": the gesture hand inside the viewfinder's corners").c_str(), worst);
+        }
+    }
+
     // --- Lip sync ---
     {
         using namespace sandbox::voice;

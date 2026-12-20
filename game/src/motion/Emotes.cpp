@@ -236,38 +236,40 @@ void applyPhoneCamera(int mode, int gesture, float time, const glm::vec3& phoneA
     // Selfie: the right hand holds the phone just behind the lens, the arm straight (it stays out of
     // the shot, like a real selfie).
     arm(Side::Right, phoneAt, outR * 0.6f - up * 0.5f);
-    // KNOWN GAP (P2): the arm solver falls ~10 cm short this close to his chin, so in the photo the
-    // hand still ends up just under or beside the frame; the animation rework's selfie clips should
-    // replace these targets.
-    // The free hand is posed in the shot, placed in the lens's own frame: how far in front of his
-    // face, then out toward his free shoulder, and up, in metres.
-    const glm::vec3 lensFwd = glm::normalize(face - phoneAt);
-    // "Right" here is toward his free (left) shoulder as the lens sees it, away from the phone arm.
-    glm::vec3 lensRight = glm::normalize(glm::cross(lensFwd, up));
-    if (glm::dot(shL - shR, lensRight) < 0.0f)
-        lensRight = -lensRight;
-    const glm::vec3 lensUp = glm::normalize(glm::cross(glm::cross(lensFwd, up), lensFwd));
-    const float faceDepth = glm::length(face - phoneAt);
-    auto inShot = [&](float before, float right, float lift) {
-        // (+0.1 up and 4 cm in: the arm falls that far short of a target this close to his chin.)
-        return phoneAt + lensFwd * (faceDepth - before * s) + (lensRight * (right - 0.04f) + lensUp * (lift + 0.1f)) * s;
-    };
+    // The free hand is posed in the shot itself: placed in the selfie camera's
+    // own view (main.cpp puts the lens a hand above the phone hand, looking at
+    // his face, 56 degrees tall), x out toward his free shoulder as the picture
+    // shows it, y up the picture, z away from the lens, in metres. Kept where
+    // the whole hand, fingertips too, lands inside the viewfinder's corners
+    // (AnimChecks "Selfie gestures" projects it): a real selfie gesture sits
+    // just off the face and below it, not up by the lens.
+    const glm::vec3 eye = head + up * (0.12f * s);
+    const glm::vec3 reach = glm::normalize(phoneAt - shR);
+    const glm::vec3 phoneUp = glm::normalize(up - reach * glm::dot(up, reach));
+    const glm::vec3 camPos = phoneAt + phoneUp * (0.1f * s) + glm::normalize(eye - phoneAt) * (0.03f * s);
+    const glm::vec3 camFwd = glm::normalize(eye - up * (0.07f * s) - camPos);
+    glm::vec3 camRight = glm::normalize(glm::cross(camFwd, up));
+    if (glm::dot(shL - shR, camRight) < 0.0f)
+        camRight = -camRight;
+    const glm::vec3 camUp = glm::normalize(glm::cross(camRight, camFwd)) * (glm::dot(glm::cross(camRight, camFwd), up) < 0.0f ? -1.0f : 1.0f);
+    auto inView = [&](float x, float y, float z) { return camPos + (camFwd * z + camRight * x + camUp * y) * s; };
+    const glm::vec3 outFree = glm::normalize(shL - shR);
     switch (gesture) {
-    case 1: // peace sign up beside the face
-        arm(Side::Left, inShot(0.08f, 0.13f, 0.0f), lensRight * 0.25f - up * 0.8f);
+    case 1: // peace sign beside his cheek, fingers up
+        arm(Side::Left, inView(0.17f, -0.13f, 0.42f), outFree * 0.3f - up * 0.9f);
         break;
     case 2: // thumbs up in front of the chest
-        arm(Side::Left, inShot(0.12f, 0.07f, -0.17f), lensRight * 0.2f - up * 0.8f);
+        arm(Side::Left, inView(0.1f, -0.14f, 0.38f), outFree * 0.2f - up * 0.8f);
         break;
-    case 3: // pointing at the lens
-        arm(Side::Left, inShot(0.18f, 0.05f, -0.12f), lensRight * 0.2f - up * 0.8f);
+    case 3: // pointing at the lens, the hand low in the corner
+        arm(Side::Left, inView(0.09f, -0.15f, 0.4f), outFree * 0.25f - up * 0.8f);
         break;
     case 4: // a fist up by the chin
-        arm(Side::Left, inShot(0.1f, 0.05f, -0.15f), lensRight * 0.2f - up * 0.8f);
+        arm(Side::Left, inView(0.08f, -0.12f, 0.38f), outFree * 0.2f - up * 0.8f);
         break;
-    case 5: { // a wave, up beside the head
-        const float swing = std::sin(time * 9.0f) * 0.06f;
-        arm(Side::Left, inShot(0.04f, 0.2f + swing, 0.05f), lensRight * 0.4f - up * 0.6f);
+    case 5: { // a wave beside the head, the hand swinging side to side
+        const float swing = std::sin(time * 9.0f) * 0.05f;
+        arm(Side::Left, inView(0.24f + swing, -0.04f, 0.46f), outFree * 0.45f - up * 0.6f);
         break;
     }
     default: break;
