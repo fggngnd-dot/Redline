@@ -22,6 +22,7 @@
 #include <memory>
 #include <random>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace redline {
@@ -82,6 +83,8 @@ public:
     void bowSpray(const glm::vec3& root, const glm::vec3& outward, const glm::vec3& boatVelocity, float strength, float dt);
     // A splash: something hitting the water (a hull slamming down, a body going in). `strength` ~ 0.3..3.
     void waterSplash(const glm::vec3& at, const glm::vec3& velocity, float strength);
+    // Where bullets went into the water since the last call (water look W2: their ripples).
+    std::vector<glm::vec3> takeWaterEntries() { return std::exchange(m_waterEntries, {}); }
     // A tyre's bad moment (vehicle V1): a blowout's puff of rubber dust and
     // shreds, strips of tread flung off a shredding flat, a kerb hit's dust.
     void tyreEvent(const redline::physics::TyreEvent& e);
@@ -177,6 +180,7 @@ private:
 
     // Effects.
     std::vector<Particle> m_particles;
+    std::vector<glm::vec3> m_waterEntries;
     std::unique_ptr<redline::Mesh> m_particleMesh;
     redline::MeshData m_particleData;
     std::deque<Decal> m_decals;

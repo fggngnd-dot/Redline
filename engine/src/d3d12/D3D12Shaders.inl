@@ -70,6 +70,9 @@ cbuffer FrameConstants : register(b0)
     float4 gWaveGrid[25];    // 10 x 10 cells: how much of the sea reaches each (0..1), four to a row
     float4 gWaveGridInfo;    // xy grid origin (world X/Z), z 1 / cell size, w sum of k * amplitude
     float4 gWaveLook;        // x whitecap cover, y rough-sea murk, z fine-detail strength, w wind direction (rad)
+    float4 gWaterBed;        // water look W2: the bed map's low corner (world X/Z), 1 / cell
+    float4 gWaterRipple;     // the ripple sheet's low corner (world X/Z), 1 / cell
+    float4 gWaterField;      // x bed cells (0 none), y ripple cells (0 none), z first row in gLights, w ripple rows start (after the bed's)
     float4 gWakes[120];       // water milestone 3: boats' wakes, three rows a ring: (x, z, k, seconds since), (height, height 2, k2, 0), (back x, back z, foam, foam half width)
     float4 gWakeInfo;        // x rings
     float4 gUpscale;         // x texture mip bias (DLSS: < 0 so textures keep the window's detail), yzw spare
@@ -739,6 +742,82 @@ float4 waterDetail(float2 xz, float time, float windAngle, float near)
     sl += float2(0.8 * s2.x + 0.6 * s2.y, -0.6 * s2.x + 0.8 * s2.y);
     float fold = max(smoothstep(0.62, 0.8, d.b), smoothstep(0.62, 0.8, e.b) * near * 0.7);
     return float4(c * sl.x - s * sl.y, s * sl.x + c * sl.y, fold, 1.0);
+}
+// The water's close-up fields (water look W2, game/src/water/WaterFields.h), in rows
+// of gLights after the clustered light grid. The bed: 2 bytes a cell (depth code,
+// hardness), 8 cells a row. The ripple sheet: 4 bytes a cell (height, slope x, slope z
+// signed, foam).
+float2 bedCell(int2 c)
+{
+    int n = (int)gWaterField.x;
+    c = clamp(c, int2(0, 0), int2(n - 1, n - 1));
+    uint i = (uint)(c.y * n + c.x);
+    uint w = gLights[(uint)gWaterField.z + i / 8u][(i / 2u) % 4u];
+    uint b = w >> (16u * (i % 2u));
+    return float2((float)(b & 255u), (float)((b >> 8u) & 255u)) / 255.0;
+}
+// x: metres of water down to the bed (negative: dry land), y: the bed's hardness
+// (0 sand .. 1 rock or a wall). x = 1000 off the map (open deep water).
+float2 waterBedAt(float2 xz)
+{
+    if (gWaterField.x < 1.0)
+        return float2(1000.0, 0.0);
+    float2 g = (xz - gWaterBed.xy) * gWaterBed.z - 0.5;
+    if (g.x < 0.0 || g.y < 0.0 || g.x > gWaterField.x - 1.0 || g.y > gWaterField.x - 1.0)
+        return float2(1000.0, 0.0);
+    int2 c = (int2)floor(g);
+    float2 f = g - (float2)c;
+    float2 v = lerp(lerp(bedCell(c), bedCell(c + int2(1, 0)), f.x), lerp(bedCell(c + int2(0, 1)), bedCell(c + int2(1, 1)), f.x), f.y);
+    float s = (v.x - 0.25) / 0.75;
+    return float2(v.x >= 0.25 ? 48.0 * s * s : -(1.0 - v.x / 0.25) * 3.0, v.y);
+}
+float4 rippleCell(int2 c)
+{
+    int n = (int)gWaterField.y;
+    if (c.x < 0 || c.y < 0 || c.x >= n || c.y >= n)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    uint i = (uint)(c.y * n + c.x);
+    uint w = gLights[(uint)(gWaterField.z + gWaterField.w) + i / 4u][i % 4u];
+    int3 sb = (int3(uint3(w, w >> 8u, w >> 16u) & 255u) ^ 128) - 128; // signed bytes
+    return float4((float3)sb / 127.0, (float)(w >> 24u) / 255.0);
+}
+// The ripple sheet here: xy surface slope (dh/dx, dh/dz), z height (m), w foam.
+float4 waterRipples(float2 xz)
+{
+    if (gWaterField.y < 1.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float2 g = (xz - gWaterRipple.xy) * gWaterRipple.z - 0.5;
+    if (g.x < 0.0 || g.y < 0.0 || g.x > gWaterField.y - 1.0 || g.y > gWaterField.y - 1.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    int2 c = (int2)floor(g);
+    float2 f = g - (float2)c;
+    float4 r = lerp(lerp(rippleCell(c), rippleCell(c + int2(1, 0)), f.x), lerp(rippleCell(c + int2(0, 1)), rippleCell(c + int2(1, 1)), f.x), f.y);
+    // fades out toward the sheet's edges, so its square never shows
+    float2 e = min(g, (gWaterField.y - 1.0) - g) / (gWaterField.y * 0.12);
+    float edge = saturate(min(e.x, e.y));
+    return float4(r.xy * 0.6, r.z * 0.06, r.w) * edge; // RippleField::kSlopeScale, kHeightScale
+}
+// Light focused by the waves onto the bed (caustics): bright webs drifting with the
+// surface. Two warped layers of cells, their thin edges summed (0..~1.5).
+float causticWeb(float2 p, float t)
+{
+    float c = 0.0;
+    [unroll] for (int l = 0; l < 2; ++l) {
+        float2 q = p * (l == 0 ? 0.55 : 0.9) + float2(t * 0.11, -t * 0.07) * (l == 0 ? 1.0 : -1.3);
+        q += 0.35 * float2(sin(q.y * 1.7 + t * 0.9), cos(q.x * 1.9 - t * 0.8));
+        float2 cell = floor(q), fr = frac(q);
+        float d1 = 8.0, d2 = 8.0;
+        [unroll] for (int j = -1; j <= 1; ++j)
+            [unroll] for (int i = -1; i <= 1; ++i) {
+                float2 o = float2(i, j);
+                float2 h = float2(hash12(cell + o), hash12(cell + o + 17.3));
+                h = 0.5 + 0.4 * sin(t * 0.6 + 6.2831 * h);
+                float d = length(o + h - fr);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+            }
+        c += pow(1.0 - smoothstep(0.0, 0.22, d2 - d1), 3.0) * (l == 0 ? 0.9 : 0.6);
+    }
+    return c;
 }
 
 float boatWakes(float2 xz, out float2 slope, out float foam)
@@ -1821,9 +1900,44 @@ LitOut LitPS(LitVSOut i)
         lakeWaves(P.xz, gTime, 1.0 - smoothstep(60.0, 200.0, dist), wn, crest, wake);
         float waveFade = 1.0 - smoothstep(300.0, 1500.0, dist);
         wn = normalize(lerp(float3(0.0, 1.0, 0.0), wn, waveFade));
-        N = normalize(wn + float3(ripple.x, 0.0, ripple.z));
+        // The ripple sheet round the camera (water look W2): rings from wading, swimming,
+        // bullets, blasts, rain and slow hulls, and the white water they churn.
+        float4 rip = waterRipples(P.xz);
+        N = normalize(wn + float3(ripple.x - rip.x, 0.0, ripple.z - rip.y));
         // Rough water is churned full of bubbles and silt: lighter, greener.
         albedo = lerp(float3(0.010, 0.030, 0.040), float3(0.030, 0.055, 0.050), gWaveLook.y);
+        // Seeing down to the bed (water look W2; GLShaders.inl explains): per-channel
+        // absorption with depth, the bed bent by refraction, caustics, surf along the shore.
+        float2 bed = waterBedAt(P.xz);
+        float shoreFoam = 0.0;
+        if (bed.x < 999.0) {
+            float3 tr = refract(-V, N, 1.0 / 1.333);
+            float down = max(-tr.y, 0.2);
+            float2 hit = P.xz + tr.xz / down * clamp(bed.x, 0.0, 12.0);
+            float2 bed2 = waterBedAt(hit);
+            float depth = max(bed2.x < 999.0 ? lerp(bed.x, bed2.x, 0.8) : bed.x, 0.0);
+            float3 sigma = float3(0.42, 0.075, 0.11) * (1.0 + 3.0 * gWaveLook.y) + 0.02;
+            float3 T = exp(-sigma * (depth / down + depth));
+            float n1 = valueNoise(hit * 0.7), n2 = valueNoise(hit * 3.9);
+            float3 sand = float3(0.50, 0.44, 0.33) * (0.84 + 0.26 * n1) * (0.93 + 0.12 * n2);
+            float3 rock = float3(0.21, 0.20, 0.18) * (0.65 + 0.55 * valueNoise(hit * 1.6));
+            sand *= 1.0 - 0.35 * smoothstep(0.55, 0.8, valueNoise(hit * 0.13 + 7.0)) * smoothstep(1.5, 4.0, depth);
+            float3 bedCol = lerp(sand, rock, smoothstep(0.3, 0.7, bed2.y + (n1 - 0.5) * 0.5));
+            float sunDown = smoothstep(-0.02, 0.2, gSunDir.y) * gSunIntensity;
+            float caust = causticWeb(hit, gTime) * smoothstep(0.03, 0.5, depth) * exp(-0.1 * depth) *
+                          (1.0 - 0.7 * gWaveLook.y) * (1.0 - smoothstep(30.0, 140.0, dist));
+            bedCol *= 1.0 + 1.4 * caust * min(sunDown, 1.0);
+            albedo = bedCol * T + albedo * (1.0 - T);
+            float sea = saturate(gWaveGridInfo.w * 4.0 + gWaveLook.x * 6.0);
+            float band = 1.0 - smoothstep(0.0, 0.25 + 1.2 * sea, bed.x);
+            float swash = 0.5 + 0.5 * sin(gTime * 1.2 - bed.x * 8.0 + valueNoise(P.xz * 0.12) * 6.0);
+            float laceS = valueNoise(P.xz * 1.4 + float2(gTime * 0.12, -gTime * 0.09)) * 0.6 + valueNoise(P.xz * 4.1) * 0.4;
+            shoreFoam = band * smoothstep(0.45, 0.8, laceS * 0.75 + swash * 0.45 - 0.1 * (1.0 - sea)) * (0.45 + 0.5 * sea);
+            float hard = bed.y * (1.0 - smoothstep(0.6, 3.5 + 2.0 * sea, bed.x)) * step(-0.3, bed.x);
+            float burst = smoothstep(0.5, 0.85, valueNoise(P.xz * 0.9 + float2(gTime * 0.4, gTime * 0.25)) * 0.7 + crest * 0.6);
+            shoreFoam = max(shoreFoam, hard * burst * (0.25 + 0.7 * sea));
+            shoreFoam *= 1.0 - smoothstep(150.0, 600.0, dist);
+        }
         roughness = 0.05 + 0.1 * gWaveLook.y;
         metal = 0.0;
         f0s = 0.02;
@@ -1843,6 +1957,8 @@ LitOut LitPS(LitVSOut i)
         foam = max(foam, smoothstep(1.1 - 0.75 * churn, 1.3 - 0.75 * churn, lace + 0.1 * churn) * (0.5 + 0.4 * churn) * waveFade);
         // Wavelets breaking on their own crests once the wind freshens (folding FFT surface).
         foam = max(foam, det.z * det.w * detailNear * smoothstep(4.0, 9.0, gWaveLook.z * 8.0) * min(cover * 80.0, 0.85));
+        foam = max(foam, shoreFoam);
+        foam = max(foam, rip.w * smoothstep(0.25, 0.6, lace * 0.6 + rip.w * 0.6));
         // Light through the thin tops of the waves (subsurface scatter).
         float through = pow(saturate(dot(V, -L) * 0.5 + 0.5), 4.0) * saturate(crest * 1.4 - 0.2);
         float glance = saturate(1.0 - abs(N.y)) * 0.6 + 0.4;

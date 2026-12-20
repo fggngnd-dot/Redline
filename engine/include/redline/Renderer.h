@@ -108,6 +108,14 @@ struct Environment {
         // foam half width m). wakeInfo.x = how many.
         glm::vec4 wakes[120]{};
         glm::vec4 wakeInfo{0.0f};
+        // The close-up fields (water look W2, Renderer::setWaterFields): the bed under the
+        // water and the ripple sheet round the camera. bed / ripple: xy the low corner (world
+        // X/Z), z 1 / cell size. fields: x bed cells a side (0 = none), y ripple cells a side
+        // (0 = none), z (the renderer fills it) the fields' first row, w the ripple's first row
+        // counted from there.
+        glm::vec4 bed{0.0f};
+        glm::vec4 ripple{0.0f};
+        glm::vec4 fields{0.0f};
     } water;
 
     // Ready-made times of day.
@@ -527,6 +535,14 @@ public:
                                const glm::vec3& origin, LightGrid& grid);
     // This frame's grid (both renderers fill it before the lit pass).
     LightGrid m_lightGrid;
+    // Appends the water's fields after the grid's rows; returns their first row.
+    uint32_t appendWaterFields(LightGrid& grid) const
+    {
+        const uint32_t first = uint32_t(grid.rows.size());
+        grid.rows.insert(grid.rows.end(), m_waterFields.begin(), m_waterFields.end());
+        return first;
+    }
+    std::vector<glm::uvec4> m_waterFields;
 
     // Puts a set of surface textures on the graphics card (replacing any
     // earlier set). Vertices pick a layer with Vertex::layer.
@@ -549,6 +565,10 @@ public:
     // (n + 2) texels with a wrapped border (game/src/water/WaterDetail.h). Water reads it; until it is
     // set, water keeps its plain ripples.
     virtual void setWaterDetail(uint32_t size, const std::vector<uint8_t>& rgba) = 0;
+    // The water's close-up fields for the next frames (water look W2): the rows the
+    // shaders read through Environment::WaterWaves::fields (the bed's cells, then the
+    // ripple sheet's). Uploaded each frame after the clustered light grid. Empty: none.
+    void setWaterFields(std::vector<glm::uvec4> rows) { m_waterFields = std::move(rows); }
     static constexpr float kPictureU = 2.0f;
     // Bytes of video memory the textures take.
     size_t textureBytes() const { return m_textureBytes; }

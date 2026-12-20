@@ -27,6 +27,7 @@ struct GameSettings {
     int textureQuality = 2;       // 0 low (512), 1 medium (1024), 2 high (2048)
     int shadows = 3;              // 0 off, 1 low, 2 medium, 3 high, 4 ultra (how far they reach)
     int worldDetail = 2;          // 0 low .. 3 ultra: how far buildings keep their modelled windows and trim
+    int waterQuality = 2;         // 0 off, 1 medium, 2 high: the ripple sheet round the camera (128 / 256 cells over 64 m) and the bed seen through the water
     bool ambientOcclusion = true;
     bool reflections = true;
     float reflectionStrength = 1.0f; // 0.25 .. 1.5: how strongly glass, water, paint and wet streets mirror (1 = true to life)

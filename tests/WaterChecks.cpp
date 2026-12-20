@@ -11,6 +11,7 @@
 #include "World.h"
 #include "water/WaterSystem.h"
 #include "water/WaterDetail.h"
+#include "water/WaterFields.h"
 #include "water/Waves.h"
 
 #include <cmath>
@@ -279,6 +280,77 @@ int main()
         check(atlas.size == uint32_t(4 * (kDetailN + 2)) && atlas.rgba.size() == size_t(atlas.size) * atlas.size * 4,
               "the renderers' atlas: 4 x 4 frames with borders", atlas.size);
         check(detailStrength(0.0f) < 0.2f && detailStrength(8.0f) > 0.8f, "glassy in a calm, rippled by a breeze", detailStrength(8.0f));
+    }
+
+    std::printf("The close-up fields: the bed seen through the water, rings on it (water look W2)\n");
+    {
+        // Depth coding: centimetres in the shallows, metres far out, both ways through a byte.
+        double worst = 0.0;
+        for (float d : {0.0f, 0.05f, 0.3f, 1.0f, 2.5f, 6.0f})
+            worst = std::max(worst, double(std::fabs(decodeBedDepth(float(encodeBedDepth(d)) / 255.0f) - d)));
+        check(worst < 0.12, "bed depth survives its byte to 6 m (worst error, m)", worst);
+        check(std::fabs(decodeBedDepth(float(encodeBedDepth(0.1f)) / 255.0f) - 0.1f) < 0.03, "ankle deep stays ankle deep (+-3 cm)",
+              decodeBedDepth(float(encodeBedDepth(0.1f)) / 255.0f));
+        check(decodeBedDepth(float(encodeBedDepth(-1.0f)) / 255.0f) < -0.8f, "dry land reads as dry land", decodeBedDepth(float(encodeBedDepth(-1.0f)) / 255.0f));
+        // A beach: sand shelving 1 in 30 out from x = 0, a sea wall along z = 300.
+        WaterBedMap bed;
+        auto beach = [](glm::vec2 p) {
+            WaterBedMap::Sample s;
+            s.depth = p.y > 300.0f ? -2.0f : p.x / 30.0f;
+            return s;
+        };
+        check(bed.update({0.0f, 0.0f}, beach), "the bed map builds round the camera", 1.0);
+        check(!bed.update({100.0f, 50.0f}, beach), "and stays put while the camera stays near", 0.0);
+        check(std::fabs(bed.depthAt({60.0f, 0.0f}) - 2.0f) < 0.15f, "60 m out from the beach: 2 m of water", bed.depthAt({60.0f, 0.0f}));
+        const int i = int((296.0f - bed.origin().y) / WaterBedMap::kCell) * WaterBedMap::kCells + int((150.0f - bed.origin().x) / WaterBedMap::kCell);
+        check(bed.bytes()[size_t(i) * 2 + 1] > 128, "deep water against the wall counts as hard (waves burst there)", bed.bytes()[size_t(i) * 2 + 1]);
+        std::vector<glm::uvec4> rows;
+        bed.pack(rows);
+        check(rows.size() == size_t(WaterBedMap::kRows), "the renderers' rows: 8 cells a row", double(rows.size()));
+        check(bed.update({700.0f, 0.0f}, beach), "it moves on when the camera has gone 256 m", 1.0);
+
+        // Rings: a stone dropped in still water.
+        RippleField r;
+        r.setQuality(2);
+        r.step(0.0f, {0.0f, 0.0f}, 0.0f);
+        r.push({0.0f, 0.0f}, 0.2f, 0.04f, 0.5f);
+        for (int k = 0; k < 120; ++k) // 2 s
+            r.step(1.0f / 60.0f, {0.0f, 0.0f}, 0.0f);
+        // Where is the ring? The biggest swing along a line out from the centre.
+        float best = 0.0f, at = 0.0f;
+        for (float x = 0.0f; x < 6.0f; x += 0.125f)
+            best = std::max(best, std::fabs(r.heightAt({x, 0.0f})));
+        for (float x = 0.0f; x < 6.0f; x += 0.125f)
+            if (std::fabs(r.heightAt({x, 0.0f})) > best * 0.15f)
+                at = x;
+        check(at > 1.0f && at < 2.6f, "after 2 s the rings reach 1-2 m out (front, m)", at);
+        check(std::fabs(r.heightAt({20.0f, 0.0f})) < 1e-5f, "and hasn't reached 20 m", r.heightAt({20.0f, 0.0f}));
+        const float e2 = r.energy();
+        for (int k = 0; k < 360; ++k) // 6 s more
+            r.step(1.0f / 60.0f, {0.0f, 0.0f}, 0.0f);
+        check(r.energy() < e2 * 0.4f, "rings die away within seconds", r.energy() / std::max(e2, 1e-12f));
+        check(r.foamAt({0.0f, 0.0f}) < 0.05f, "and the white water with them", r.foamAt({0.0f, 0.0f}));
+        // The sheet follows the camera: a ring stays where it was in the world.
+        r.push({3.0f, 2.0f}, 0.3f, 0.05f);
+        const float before = r.heightAt({3.0f, 2.0f});
+        r.step(0.0f, {9.0f, -4.0f}, 0.0f);
+        check(std::fabs(r.heightAt({3.0f, 2.0f}) - before) < 1e-6f, "the camera moves on, the dent stays put in the world", r.heightAt({3.0f, 2.0f}));
+        // Rain roughens the whole sheet.
+        RippleField rain;
+        rain.setQuality(1);
+        for (int k = 0; k < 120; ++k)
+            rain.step(1.0f / 60.0f, {0.0f, 0.0f}, 10.0f);
+        check(rain.energy() > 1e-4f, "10 mm/h of rain dimples the water everywhere (mean |h|, m)", rain.energy());
+        RippleField off;
+        off.setQuality(0);
+        off.step(0.016f, {0.0f, 0.0f}, 10.0f);
+        std::vector<glm::uvec4> rrows;
+        off.pack(rrows);
+        r.pack(rrows);
+        check(off.cells() == 0 && rrows.size() == size_t(256 * 256 / 4), "quality off: no sheet; high: 256 x 256 cells, 4 a row", double(rrows.size()));
+        const FieldConstants fc = fieldConstants(bed, r);
+        check(fc.fields.x == 256.0f && fc.fields.y == 256.0f && fc.fields.w == float(WaterBedMap::kRows) && std::fabs(1.0f / fc.ripple.z - 0.25f) < 1e-6f,
+              "the shaders' constants: sizes, rows, 25 cm cells", fc.fields.w);
     }
 
     std::printf(g_failures ? "\n%d check(s) FAILED\n" : "\nAll water checks passed\n", g_failures);

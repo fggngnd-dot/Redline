@@ -5,6 +5,7 @@
 #include "../HairSim.h"
 #include "../HumanBody.h"
 #include "../Simulation.h"
+#include "../water/WaterSystem.h"
 
 #include <redline/Log.h>
 #include <redline/MeshBuilder.h>
@@ -696,8 +697,27 @@ glm::vec2 CombatView::update(Simulation& sim, float dt, const glm::vec3& viewPos
     Combat& combat = sim.combat();
     const std::vector<ShotEvent> shots = combat.takeShots();
     const std::vector<ImpactEvent> impacts = combat.takeImpacts();
-    for (const ShotEvent& s : shots)
+    for (const ShotEvent& s : shots) {
         onShot(s, sim);
+        // A round that ends under the water went in somewhere along its way: a little
+        // spout where it broke the surface (and a ring, WaterFields).
+        if (s.dry || s.swing)
+            continue;
+        water::WaterSystem& wtr = sim.water();
+        auto below = [&](const glm::vec3& p) { return p.y - wtr.heightAt({p.x, p.z}); };
+        if (below(s.end) >= 0.0f || below(s.muzzle) <= 0.0f)
+            continue;
+        float a = 0.0f, b = 1.0f; // muzzle above the surface, end below: find the crossing
+        for (int k = 0; k < 18; ++k) {
+            const float m = 0.5f * (a + b);
+            (below(s.muzzle + (s.end - s.muzzle) * m) > 0.0f ? a : b) = m;
+        }
+        glm::vec3 at = s.muzzle + (s.end - s.muzzle) * b;
+        at.y = wtr.heightAt({at.x, at.z});
+        const glm::vec3 dir = glm::normalize(s.end - s.muzzle);
+        waterSplash(at, dir * 4.0f, 0.22f);
+        m_waterEntries.push_back(at);
+    }
     for (const ImpactEvent& e : impacts)
         onImpact(e);
     m_audio.update(shots, impacts, combat, viewPos, viewRight, dt);
