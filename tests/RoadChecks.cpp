@@ -92,18 +92,45 @@ void writePicture(const World& w, const RoadNetwork& net, const char* path)
                 c[0] = R, c[1] = G, c[2] = B;
             }
     };
+    // Zoomed in (under ~1.5 m a pixel) the pavement is drawn its real width,
+    // lowest decks first so the bridges lie over what they cross.
+    const bool wide = mpp < 1.5f;
+    struct Piece { const Route* r; const RouteSample* s; };
+    std::vector<Piece> pieces;
     for (const Route& r : net.routes())
-        for (const RouteSample& s : r.samples) {
-            const bool big = r.spec.kind != RouteKind::Highway;
-            switch (s.form) {
-            case RouteForm::Trench: plot(s.p, big ? 1 : 0, 120, 200, 255); break;
-            case RouteForm::Elevated: plot(s.p, big ? 1 : 0, 255, 150, 60); break;
-            case RouteForm::Bridge: plot(s.p, big ? 1 : 0, 255, 90, 200); break;
-            case RouteForm::Tunnel: plot(s.p, big ? 1 : 0, 40, 40, 40); break;
-            case RouteForm::Cut: plot(s.p, big ? 1 : 0, 200, 200, 120); break;
-            default: plot(s.p, big ? 1 : 0, big ? 255 : 240, big ? 220 : 240, big ? 60 : 240); break;
-            }
+        for (const RouteSample& s : r.samples)
+            pieces.push_back({&r, &s});
+    if (wide)
+        std::stable_sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.s->deck < b.s->deck; });
+    for (const Piece& pc : pieces) {
+        const Route& r = *pc.r;
+        const RouteSample& s = *pc.s;
+        const bool big = r.spec.kind != RouteKind::Highway;
+        unsigned char R = 255, G = 220, B = 60;
+        switch (s.form) {
+        case RouteForm::Trench: R = 120, G = 200, B = 255; break;
+        case RouteForm::Elevated: R = 255, G = 150, B = 60; break;
+        case RouteForm::Bridge: R = 255, G = 90, B = 200; break;
+        case RouteForm::Tunnel: R = 40, G = 40, B = 40; break;
+        case RouteForm::Cut: R = 200, G = 200, B = 120; break;
+        default:
+            if (!big)
+                R = 240, G = 240, B = 240;
+            break;
         }
+        if (!wide) {
+            plot(s.p, big ? 1 : 0, R, G, B);
+            continue;
+        }
+        if (r.spec.kind == RouteKind::Ramp) // ramps a shade paler
+            R = (unsigned char)(R / 2 + 110), G = (unsigned char)(G / 2 + 110), B = (unsigned char)(B / 2 + 110);
+        const glm::vec2 side{-s.dir.y, s.dir.x};
+        for (float o = -r.halfWidth; o <= r.halfWidth; o += mpp * 0.7f) {
+            const bool edge = std::abs(o) > r.halfWidth - 1.2f * mpp;
+            for (float a = 0.0f; a < 8.0f; a += mpp * 0.7f) // to the next sample (kStep apart)
+                plot(s.p + side * o + s.dir * a, 0, edge ? 20 : R, edge ? 20 : G, edge ? 20 : B);
+        }
+    }
     for (const Interchange& ic : net.interchanges())
         plot(ic.at, ic.system ? 4 : 2, ic.system ? 255 : 0, ic.system ? 40 : 230, ic.system ? 40 : 120);
     FILE* f = std::fopen(path, "wb");
@@ -327,7 +354,7 @@ int main()
             const float level = world.districtAt(f.p) ? 0.0f : groundAt(world, (f.p + b.p) * 0.5f);
             const RouteSample& street = gf < gb ? b : f;
             badGore += std::min(gf, gb) > 0.05f;
-            badEnd += std::abs(street.deck - level) > 1.0f && world.districtAt(f.p) != nullptr;
+            badEnd += r.joins < 0 && std::abs(street.deck - level) > 1.0f && world.districtAt(f.p) != nullptr;
             for (size_t i = 1; i < r.samples.size(); ++i) {
                 const float g = std::abs(r.samples[i].deck - r.samples[i - 1].deck) / std::max(r.samples[i].s - r.samples[i - 1].s, 0.5f);
                 worst = std::max(worst, g);
@@ -529,6 +556,92 @@ int main()
             }
             check(hits > 0, "the Kennerly's pavement is in its chunk's collision", hits);
         }
+    }
+
+    std::printf("System interchanges (connectors)\n");
+    {
+        // Free-flowing ramps from one expressway to another: cloverleafs where
+        // two cross, directional T's (left turns fly over) where one ends on another.
+        auto deckOn = [](const Route& r, glm::vec2 q) {
+            float best = 1e9f, deck = 0.0f;
+            for (size_t k = 0; k + 1 < r.samples.size(); ++k) {
+                const glm::vec2 a = r.samples[k].p, c = r.samples[k + 1].p, ab = c - a;
+                const float t = std::clamp(glm::dot(q - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                const float d = glm::length(q - (a + ab * t));
+                if (d < best) {
+                    best = d;
+                    deck = glm::mix(r.samples[k].deck, r.samples[k + 1].deck, t);
+                }
+            }
+            return std::pair{best, deck};
+        };
+        int connectors = 0, loops = 0, flyovers = 0, offLevel = 0, clashes = 0, unposted = 0;
+        float steepest = 0.0f, tightest = 1e9f, highest = -1e9f;
+        const auto& routes = net.routes();
+        for (const Route& r : routes) {
+            if (r.spec.kind != RouteKind::Ramp || r.joins < 0)
+                continue;
+            ++connectors;
+            loops += r.spec.name.find("(loop)") != std::string::npos;
+            flyovers += r.spec.name.find("(flyover)") != std::string::npos;
+            const Route& from = routes[size_t(r.parent)];
+            const Route& to = routes[size_t(r.joins)];
+            const auto [df, kf] = deckOn(from, r.samples.front().p);
+            const auto [dt, kt] = deckOn(to, r.samples.back().p);
+            const bool bad = std::abs(kf - r.samples.front().deck) > 0.05f || std::abs(kt - r.samples.back().deck) > 0.05f ||
+                             df > from.halfWidth + 5.6f || dt > to.halfWidth + 5.6f;
+            offLevel += bad;
+            if (bad)
+                std::printf("    off level: %s (%.2f vs %.2f at %.0f m, %.2f vs %.2f at %.0f m)\n", r.spec.name.c_str(), r.samples.front().deck, kf, df,
+                            r.samples.back().deck, kt, dt);
+            for (size_t i = 1; i < r.samples.size(); ++i) {
+                const RouteSample& q = r.samples[i];
+                steepest = std::max(steepest, std::abs(q.deck - r.samples[i - 1].deck) / std::max(q.s - r.samples[i - 1].s, 0.5f));
+                highest = std::max(highest, q.deck - q.ground);
+                if (q.curvature > 1e-4f) {
+                    tightest = std::min(tightest, 1.0f / q.curvature);
+                    if (1.0f / q.curvature < 50.0f && std::getenv("REDLINE_ROADS_STEPS"))
+                        std::printf("    tight: %s s=%.0f of %.0f radius %.0f\n", r.spec.name.c_str(), q.s, r.length, 1.0f / q.curvature);
+                    unposted += 1.0f / q.curvature < 150.0f && q.advisoryKmh <= 0.0f;
+                }
+                // Nothing crosses it at its own level (away from where it splits off and joins).
+                if (q.s < 60.0f || q.s > r.length - 60.0f)
+                    continue;
+                for (const Route& o : routes) {
+                    if (&o == &r || o.spec.kind == RouteKind::Rail)
+                        continue;
+                    if (q.p.x < o.min.x - 5.0f || q.p.x > o.max.x + 5.0f || q.p.y < o.min.y - 5.0f || q.p.y > o.max.y + 5.0f)
+                        continue;
+                    if (o.spec.kind == RouteKind::Ramp &&
+                        (glm::distance(o.samples.front().p, r.samples.front().p) < 80.0f || glm::distance(o.samples.back().p, r.samples.back().p) < 80.0f ||
+                         glm::distance(o.samples.front().p, r.samples.back().p) < 80.0f || glm::distance(o.samples.back().p, r.samples.front().p) < 80.0f))
+                        continue;
+                    const auto [d, k] = deckOn(o, q.p);
+                    if (d < o.halfWidth + 2.3f && std::abs(k - q.deck) < 5.5f) {
+                        ++clashes;
+                        if (std::getenv("REDLINE_ROADS_STEPS"))
+                            std::printf("    clash: %s s=%.0f deck %.1f with %s deck %.1f (%.0f m)\n", r.spec.name.c_str(), q.s, q.deck, o.spec.name.c_str(), k, d);
+                        break;
+                    }
+                }
+            }
+        }
+        std::printf("  %d connector ramps (%d loops, %d flyovers), steepest %.1f%%, tightest %.0f m, up to %.1f m above the ground\n", connectors, loops,
+                    flyovers, steepest * 100.0f, tightest, highest);
+        check(connectors >= 30, "free-flowing connector ramps at the system interchanges", connectors);
+        check(loops == 8, "two cloverleafs, four loops each", loops);
+        check(flyovers >= 6, "left turns fly over at the T junctions", flyovers);
+        check(offLevel == 0, "every connector leaves and joins its expressway level with it", offLevel);
+        check(steepest <= 0.09f, "no connector steeper than 9% (worst %)", steepest * 100.0f);
+        check(tightest >= 45.0f, "no connector curve much tighter than a 55 m loop (m)", tightest);
+        check(unposted == 0, "a posted speed on every sharp connector curve (points)", unposted);
+        check(clashes == 0, "no road crosses a connector at its own level (points)", clashes);
+        // The ending route of each T stops short of the road it joins (the connectors carry on).
+        int crossings = 0;
+        for (const Interchange& ic : net.interchanges())
+            crossings += ic.system && ic.sA > 60.0f && ic.sA < routes[size_t(ic.routeA)].length - 60.0f && ic.sB > 60.0f &&
+                         ic.sB < routes[size_t(ic.routeB)].length - 60.0f;
+        check(crossings == 2, "two expressways cross mid-route (both cloverleafs)", crossings);
     }
 
     std::printf("Railways\n");

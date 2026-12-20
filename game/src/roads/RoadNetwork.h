@@ -111,6 +111,7 @@ struct Route {
     float maxGrade = 0.0f;           // steepest slope allowed
     glm::vec2 min{0.0f}, max{0.0f};  // bounding box (with the half width)
     int parent = -1;                 // a ramp: the route it leaves or joins
+    int joins = -1;                  // a system connector (R3): the route it joins (parent: the one it leaves)
     int legsRouted = 0;              // legs of the plan found over the land (LandRouter)
     int legsUnrouted = 0;            // legs that needed it but no way was found
     int legsCramped = 0;             // legs whose way comes too close to itself (kept for want of better)
@@ -258,6 +259,21 @@ private:
     void buildRail();
     void findInterchanges();
     void buildRamps();
+    // R3: the expressway-to-expressway interchanges (cloverleafs where two
+    // cross, directional T's where one ends on another), built as connector
+    // ramps; routes ending on another are cut back to make room.
+    void buildSystemInterchanges();
+    struct LanePoint {
+        int route;
+        float s;      // where on it
+        float sign;   // travelling with increasing s (+1) or against (-1)
+        float offset; // metres right of the centre line, for that travel direction
+    };
+    // One connector ramp from one carriageway to another: `lead` metres
+    // alongside each end, a curve between (or the given points: a loop).
+    bool addConnector(const std::string& name, LanePoint from, LanePoint to, float leadIn, float leadOut,
+                      const std::vector<glm::vec2>& curve = {}, float handle = 0.42f, bool flyover = false);
+    void trimRoute(int index, bool atStart, float length);
     void computeDecks(Route& route) const;
     void buildIndex();
     const std::vector<SegRef>* cell(int bx, int bz) const;
