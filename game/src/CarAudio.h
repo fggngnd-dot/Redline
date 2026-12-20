@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace redline::audio {
@@ -81,6 +82,9 @@ public:
                const glm::vec3& listenerRight);
 
 private:
+    // A one-shot heard from a place (direction, walls, air, delay: SceneAcoustics).
+    void playAt(const std::vector<redline::audio::ClipPtr>& takes, const glm::vec3& at, const glm::vec3& listener,
+                const glm::vec3& listenerRight, float gain, float pitch, float fallbackCutoff, float extraDelay = 0.0f);
     void playOneShot(const std::vector<redline::audio::ClipPtr>& takes, float gain, float pan, float pitch, float cutoff,
                      float delay = 0.0f);
 
@@ -101,6 +105,8 @@ private:
     static constexpr int kTrafficVoices = 5;
     TrafficVoice m_traffic[kTrafficVoices];
     uint32_t m_engineCar = 0;
+    std::unordered_map<uint32_t, glm::vec3> m_sirenLast; // where each siren was last frame
+    float m_sirenDt = 1.0f / 60.0f;
     uint32_t m_seed = 1;
     bool m_hornWasOn = false;
 };

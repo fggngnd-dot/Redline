@@ -51,6 +51,7 @@ struct GameSettings {
     float radioVolume = 0.8f;
     float interfaceVolume = 0.7f;
     bool monoAudio = false;
+    bool headphones3D = false; // 3D sound for headphones (head model: time and level between the ears)
 
     // --- Controls ---
     float mouseSensitivity = 1.0f;
