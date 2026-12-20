@@ -12,6 +12,10 @@ The score (`score/`) is the exception to the table below: real orchestral and dr
 recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 (see `score/README.md`).
 
+The headphone mode's measured head (`hrtf/kemar.hrtf`) comes from the MIT Media Lab
+KEMAR measurements by Bill Gardner and Keith Martin (1994), provided without usage
+restrictions with a request to cite them (see `hrtf/README.md`).
+
 | Used for | Recording | By | Licence |
 |---|---|---|---|
 | amb/city_day | [New York Street Ambience.wav](https://freesound.org/people/lazymonk/sounds/214319/) | lazymonk | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -126,6 +130,10 @@ recordings from the CC0 libraries VSCO 2 CE and VCSL, played from Claude's notes
 | city/mower | [166cc gas-powered pushmower, sitting nine months, "cold" start](https://freesound.org/people/Mihacappy/sounds/807190/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/trimmer | [Gasoline grass trimmer: start, idle, rev, shutoff](https://freesound.org/people/Mihacappy/sounds/746334/) | Mihacappy | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/blower | [Leaf Blower.wav](https://freesound.org/people/Kiano.ow/sounds/594138/) | Kiano.ow | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [Rodrigo_Raymond_Antropo_fonia_Carrito_paletas.wav](https://freesound.org/people/artesmediales/sounds/385765/) | artesmediales | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/paletero_bells | [pablo_giraldo_alta_fidelidad_paletas.wav](https://freesound.org/people/patrickgiraldo/sounds/416729/) | patrickgiraldo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/ice_cream_tune | [Ice Cream Truck 2](https://freesound.org/people/Filmscore/sounds/846364/) | Filmscore | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| city/cart_wheels | [Shopping cart - wheels, slow speed.wav](https://freesound.org/people/SpliceSound/sounds/218329/) | SpliceSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | city/shovel | [Gravels lifting with a Shovel](https://freesound.org/people/Zeinel-2-and-Hope-sounds-3/sounds/787858/) | Zeinel-2-and-Hope-sounds-3 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-004.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457358/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | doors/close, doors/open | [DOOR OPEN CLOSE-002.wav](https://freesound.org/people/EricsSoundschmiede/sounds/457356/) | EricsSoundschmiede | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

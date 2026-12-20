@@ -91,6 +91,8 @@ add_library(RedlineGame STATIC
     src/Landmarks.cpp
     src/buildings/Buildings.cpp
     src/buildings/Buildings.h
+    src/buildings/Catalog.cpp
+    src/buildings/Catalog.h
     src/buildings/Elevator.cpp
     src/buildings/MarinaPity.cpp
     src/buildings/Collection.cpp
@@ -421,6 +423,7 @@ add_library(RedlineGame STATIC
     src/city/SnowPlowView.cpp
     src/city/SnowBans.cpp
     src/city/Landscapers.cpp
+    src/city/StreetVendors.cpp
     src/city/CityServices.h
     src/city/CityView.cpp
     src/city/CityView.h
