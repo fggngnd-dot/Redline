@@ -115,6 +115,7 @@ add_library(RedlineGame STATIC
     src/Signs.cpp
     src/Signs.h
     src/Simulation.cpp
+    src/ExcavatorRide.cpp
     src/Simulation.h
     src/Streets.cpp
     src/Streets.h
@@ -312,7 +313,11 @@ add_library(RedlineGame STATIC
     src/destruction/GlassSystem.cpp
     src/destruction/PropKnocks.cpp
     src/destruction/Spans.cpp
+    src/destruction/Craters.cpp
+    src/destruction/Facades.cpp
+    src/destruction/TowerFire.cpp
     src/destruction/Spans.h
+    src/destruction/Craters.h
     src/destruction/GlassView.cpp
     src/destruction/BlastMarks.cpp
     src/destruction/Structure.h
@@ -442,6 +447,7 @@ add_library(RedlineGame STATIC
     src/city/RoadCrews.cpp
     src/city/LineCrews.cpp
     src/city/ConstructionCrews.cpp
+    src/city/Excavators.cpp
     src/city/CoronerCrews.cpp
     src/city/MailCarriers.cpp
     src/city/SchoolBuses.cpp
