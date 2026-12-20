@@ -47,6 +47,7 @@ namespace sandbox {
 class Simulation;
 class World;
 class PlaceSystem;
+struct PlaceSound;
 class Island;
 
 // Metres to the nearest mountain stream's bank (1e9 when there are none).
@@ -127,8 +128,13 @@ public:
     void construction(const construction::ConstructionSystem& sites, double clockHours, const glm::vec3& listener,
                       const glm::vec3& listenerRight, bool paused);
 
-    // The places' doors swinging open and shut (after PlaceSystem::update).
-    void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight);
+    // The places' doors swinging open and shut (after PlaceSystem::update); roller
+    // shutters and garage doors running up and down; the bank vault: its time lock
+    // giving, the heavy door swinging, the drill on the lock and the alarm bell
+    // (audio A3). dt: real seconds (0 while paused: the loops go quiet).
+    void doors(const PlaceSystem& places, const glm::vec3& listener, const glm::vec3& listenerRight, float dt = 0.0f);
+    // Tills and safes (PlaceSystem::takeSounds): the scanner's beep, the drawer, the receipt.
+    void placeSounds(const std::vector<PlaceSound>& sounds, const glm::vec3& listener, const glm::vec3& listenerRight);
 
     // Footsteps heard this frame (for the checks).
     int stepsPlayed() const { return m_stepsPlayed; }
@@ -138,6 +144,10 @@ public:
     int screams() const { return m_screams; }
     int crowdPanics() const { return m_crowdPanics; }
     int doorSounds() const { return m_doorSounds; }
+    int tillSounds() const { return m_tillSounds; }
+    float rollerGain() const;    // the loudest roller door running now (for the checks)
+    float drillGain() const;
+    float alarmBellGain() const;
     int sparks() const { return m_sparks; }
     int thunderPlayed() const { return m_thunderPlayed; }
     float rainGain() const; // the loudest rain bed now (for the checks)
@@ -195,6 +205,15 @@ private:
         m_rubbleSlide;
     float m_creakQuiet = 0.0f; // a short gap between groans
     std::vector<redline::audio::ClipPtr> m_bodyFall, m_scream, m_crowdPanic, m_doorOpen, m_doorClose, m_shopBell, m_spark;
+    // Audio A3: roller doors, the vault, tills.
+    std::vector<redline::audio::ClipPtr> m_rollerStart, m_rollerStop, m_vaultLock, m_vaultSwing, m_scan, m_tillOpen, m_receipt;
+    std::array<std::shared_ptr<redline::audio::LoopVoice>, 2> m_rollerRun; // the two nearest doors running
+    std::shared_ptr<redline::audio::LoopVoice> m_drill, m_alarmBell;
+    std::unordered_map<uint32_t, float> m_doorLast;     // by place * 64 + door: how open last frame
+    std::unordered_map<uint32_t, bool> m_doorMoving;    // by place * 64 + door
+    std::unordered_map<uint32_t, bool> m_vaultWasOpen;  // by place
+    std::unordered_map<uint32_t, float> m_bellFor;      // by place: seconds the bell has rung
+    int m_tillSounds = 0;
     std::shared_ptr<redline::audio::LoopVoice> m_hum;
     // Weather: rain beds, rain on leaves / a car roof / a window, storm wind; thunder.
     std::shared_ptr<redline::audio::LoopVoice> m_rainLight, m_rainHeavy, m_rainLeaves, m_rainRoof, m_rainWindow, m_stormWind;
@@ -222,5 +241,8 @@ private:
 // Writes a minute of the world's sound (each ambience bed in turn, footsteps on
 // each surface, the El and every animal) to a WAV file.
 bool renderWorldAudioDemo(const std::string& path);
+// Audio A3's sound gaps one after another (wet road, spray, flat tyre, roller
+// shutter, the bank vault job, a sale, the new animal voices) to a WAV file.
+bool renderSoundGapsDemo(const std::string& path);
 
 } // namespace sandbox

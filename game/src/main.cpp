@@ -392,6 +392,7 @@ bool writeRadioDemo(const std::string& path)
 //   --gun-audio-demo FILE.wav  write every gun, reload and impact sound to a WAV file, then quit
 //   --acoustics-demo FILE.wav  write the 3D sound demo (siren passing, steps circling, a shot behind a wall), then quit
 //   --acoustics-demo-phones FILE.wav  the same through the headphone head model
+//   --sound-gaps-demo FILE.wav  audio A3: wet road, spray, flat tyre, roller shutter, vault job, tills, new animals
 //   --weapon N                 start holding weapon N (0 fists, 1 knife, 2 bat, 3 pistol, 4 SMG, 5 rifle, 6 shotgun,
 //                              7 hunting rifle, 8 bow; the last two are bought at Bass Ackwards, given here for testing)
 //   --aim                      hold the aim button
@@ -598,6 +599,7 @@ struct Options {
     std::string gunAudioDemo;
     std::string acousticsDemo;
     bool acousticsDemoPhones = false;
+    std::string soundGapsDemo;
     std::string radioDemo;
     bool radio = true;
     bool subtitles = false;
@@ -913,9 +915,15 @@ Options parseOptions(int argc, char** argv)
             o.mute = true;
         } else if (!std::strcmp(argv[i], "--audio-demo") && i + 1 < argc) {
             o.audioDemo = argv[++i];
-        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones")) && i + 1 < argc) {
-            o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
-            o.acousticsDemo = argv[++i];
+        } else if ((!std::strcmp(argv[i], "--acoustics-demo") || !std::strcmp(argv[i], "--acoustics-demo-phones") ||
+                    !std::strcmp(argv[i], "--sound-gaps-demo")) && i + 1 < argc) {
+            // (one branch for the three: MSVC's nesting limit, see PR 53)
+            if (!std::strcmp(argv[i], "--sound-gaps-demo")) {
+                o.soundGapsDemo = argv[++i];
+            } else {
+                o.acousticsDemoPhones = !std::strcmp(argv[i], "--acoustics-demo-phones");
+                o.acousticsDemo = argv[++i];
+            }
         } else if (!std::strcmp(argv[i], "--gun-audio-demo") && i + 1 < argc) {
             o.gunAudioDemo = argv[++i];
         } else if (!std::strcmp(argv[i], "--weapon") && i + 1 < argc) {
@@ -1452,6 +1460,11 @@ int run(int argc, char** argv)
     if (!opt.radioDemo.empty()) {
         const bool ok = writeRadioDemo(opt.radioDemo);
         redline::log::info(ok ? "Wrote " + opt.radioDemo : "Could not write " + opt.radioDemo);
+        return ok ? 0 : 1;
+    }
+    if (!opt.soundGapsDemo.empty()) {
+        const bool ok = sandbox::renderSoundGapsDemo(opt.soundGapsDemo);
+        redline::log::info(ok ? "Wrote " + opt.soundGapsDemo : "Could not write " + opt.soundGapsDemo);
         return ok ? 0 : 1;
     }
     if (!opt.acousticsDemo.empty()) {
@@ -5837,6 +5850,10 @@ int run(int argc, char** argv)
                 const glm::vec3 to = viewPos - air.position;
                 carAudio.helicopter(air.position, air.rotor, glm::dot(air.velocity, to) / std::max(glm::length(to), 1.0f), paused, viewPos, right);
             }
+            {
+                const sandbox::weather::GroundWater g = sim.weather().groundAt(viewPos);
+                carAudio.roadWet = std::clamp(g.wet, 0.0f, 1.0f) * (1.0f - std::clamp(g.roadSnow / 2.5f, 0.0f, 1.0f));
+            }
             carAudio.traffic(sim.traffic(), sim.playerCar(), viewPos, right, paused ? 0.0f : dt);
             worldAudio.update(sim, *world.world, viewPos, right, peopleHour(), paused, dt);
             boatAudio.update(sim, viewPos, right, paused, dt);
@@ -5891,8 +5908,10 @@ int run(int argc, char** argv)
                                        (sim.hasReactor() && int(sim.reactor().ecl()) >= int(sandbox::nuclear::Ecl::Alert));
                 worldAudio.nuclear(sim, viewPos, right, dosimeter, rate, paused, paused ? 0.0f : dt);
             }
-            if (places && !paused)
-                worldAudio.doors(*places, viewPos, right);
+            if (places && !paused) {
+                worldAudio.doors(*places, viewPos, right, dt);
+                worldAudio.placeSounds(places->takeSounds(), viewPos, right);
+            }
         }
         for (const sandbox::PoliceCall& call : sim.takePoliceCalls()) {
             const std::string where = placeName(*world.world, call.position);

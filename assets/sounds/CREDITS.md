@@ -296,3 +296,23 @@ cut by `tools/sounds/build_dice_sounds.py`.
 | reverb/hall | [I&R Esperaza's church - center - OKM1](https://freesound.org/people/Sadiquecat/sounds/816203/) | Sadiquecat | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | reverb/woods | [IR_In The Forest.Distance 10m.Front 1-2_EM](https://freesound.org/people/newlocknew/sounds/779204/) | newlocknew | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | reverb/car | [Car Interior Impulse Response](https://freesound.org/people/jamespeacock4616/sounds/555786/) | jamespeacock4616 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/road_wet | [Car Interior, Driving on Highway, Wet Pavement, with Slow Acceleration at Beginning and Abrupt Stop at End](https://freesound.org/people/bmacphail/sounds/795866/) | bmacphail | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/wet_pass | [Zsd_Long Wet Car Bys_Schuylkill County_FSP4824.wav](https://freesound.org/people/ericstrausser/sounds/114175/) | ericstrausser | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/wet_pass | [Passing Car (Wet road)](https://freesound.org/people/Breviceps/sounds/462862/) | Breviceps | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cars/tyre_flap | [flat tire.mp3](https://freesound.org/people/Jadeth30/sounds/514586/) | Jadeth30 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/roller_run, doors/roller_start, doors/roller_stop | [Automatic Garage Roller Door Opening.wav](https://freesound.org/people/freesoundjon01/sounds/202666/) | freesoundjon01 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_lock | [Bank Vault Combination Lock Sound - V4](https://freesound.org/people/Pixeliota/sounds/678252/) | Pixeliota | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_lock | [Bank Vault Combination Lock Sound - V6](https://freesound.org/people/Pixeliota/sounds/678254/) | Pixeliota | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| doors/vault_swing | [gate big rusty metal door garage open heavy creak rattle.flac](https://freesound.org/people/kyles/sounds/637583/) | kyles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/scan | [Store Scanner Beep](https://freesound.org/people/zerolagtime/sounds/144418/) | zerolagtime | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/till_open | [cash drawer and receipt.wav](https://freesound.org/people/kalisemorrison/sounds/202531/) | kalisemorrison | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/receipt | [epson receipt printer5](https://freesound.org/people/azumarill/sounds/345054/) | azumarill | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/vault_drill | [Corded Drill Drilling Into Metal Bar.wav](https://freesound.org/people/shelbyshark/sounds/501176/) | shelbyshark | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| shop/alarm_bell | [Bell better mic  off axis.wav](https://freesound.org/people/jameswrowles/sounds/323239/) | jameswrowles | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/groundhog | [whistling at night 20240915](https://freesound.org/people/todorrobot/sounds/754589/) | todorrobot | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/groundhog | [weird whistling in the woods 20240915](https://freesound.org/people/todorrobot/sounds/754588/) | todorrobot | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/porcupine | [S27-31 Porcupine puffing grunting & rattling quills.wav](https://freesound.org/people/craigsmith/sounds/675452/) | craigsmith | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| animals/rhino | [white Rhino   fighting](https://freesound.org/people/geoffvt/sounds/792852/) | geoffvt | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/heron | [grey heron calls at night on lake](https://freesound.org/people/Garuda1982/sounds/645157/) | Garuda1982 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| birds/ostrich | [Ratites - Ostrich; Snort, Close Perspective](https://freesound.org/people/TheKingOfGeeks360/sounds/867550/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| birds/ostrich | [Ratites - Ostrich; Male, Single](https://freesound.org/people/TheKingOfGeeks360/sounds/846529/) | TheKingOfGeeks360 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
